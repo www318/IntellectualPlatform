@@ -2,6 +2,16 @@
 
 更新日期：2026-11-28
 
+本页后半部分保留各阶段当时的验收记录；最新实测结果见下节，早期的“Docker 不可用”记录已被本次容器验证取代。
+
+## 最新集成验证（2026-11-28）
+
+- 本地 Compose `core` + `workflow` 已启动；Flyway 在真实 PostgreSQL 中迁移成功，Java Identity、Python API、Temporal、审批 Worker、MCP Server、RabbitMQ、RustFS、Go Feishu Connector 均达到启动状态。
+- Java Identity 修复 refresh session 写入 `Instant` 时 PostgreSQL JDBC 无法推断类型的错误，改用 `Timestamp`；Maven 测试通过。HTTP 双租户实测完成注册、登录、知识库创建，租户 A 越权登记租户 B 文档返回 404。复测脚本：`scripts/smoke_identity_postgres.py`。
+- Temporal 审批链路完成 HIGH 风险 `knowledge_search` 的创建、等待、审批 Signal、参数快照执行及审计；等待时重启审批 Worker 后仍能完成。复测脚本：`services/approval_workflow/smoke.py`。
+- 修复 Feishu worker 在 RabbitMQ 上声明默认 exchange 导致循环崩溃的问题；Go Connector 单元测试通过。Python 全量测试 15/15，Compose 配置检查通过。
+- **未解决的集成边界**：Java/PostgreSQL 身份库与 Python/SQLite 业务及飞书映射仍是两条数据路径；未用真实飞书应用完成卡片发送和回调；外部写操作 MCP 的多语言端到端执行、工具版本生命周期尚未验收。不能将当前状态称为整个 IPX 项目完成。
+
 ## 当前交付
 
 项目已从空目录建立为 Git 管理的 Monorepo，并实现第一条可运行的知识问答闭环原型。
@@ -17,8 +27,8 @@
 | Phase 5 RAG | 原型 | 检索片段拼接式回答；尚未接入 LLM、向量库或重排器 |
 | Web 工作区 | MVP 版 | 中文注册/登录、知识库管理、上传文档、问答与引用展示 |
 | Engineering Baseline | 初版 | 服务边界、协议、数据隔离原则与发布门禁 |
-| WP02 Identity | 进行中 | SQL 基线、RLS、Go 网关入口完成；Java 身份服务与集成验证待实现 |
-| WP03 Identity | 第一轮 | Spring Security、租户注册/登录、BCrypt、HS256 JWT、refresh rotation、重放撤销、logout、me；PostgreSQL E2E 待验证 |
+| WP02 Identity | 基础联调完成 | SQL 基线、RLS、Go 网关、Java Identity；真实 PostgreSQL 中双租户 HTTP 隔离实测通过 |
+| WP03 Identity | 基础联调完成 | Spring Security、租户注册/登录、BCrypt、HS256 JWT、refresh rotation、重放撤销、logout、me；PostgreSQL 注册/登录/隔离 HTTP 实测通过 |
 | WP04 Organization | 第一轮 | 多租户组织、部门层级/递归树、部门成员角色与审计接口；管理能力继续完善中 |
 | WP05 Knowledge | 第一轮 | Java 知识库/成员 ACL/文档元数据登记与 outbox；真实 PostgreSQL 验证待执行 |
 | WP06 Object Storage | 第一轮 | RustFS S3 适配、预签名上传/下载、文档对象校验与清理；容器联调待执行 |
@@ -26,8 +36,8 @@
 | WP08 Agent Runtime | 第一轮 | 持久化同步 Agent Run/会话/步骤、只读工具白名单、MCP JSON-RPC 搜索入口；LLM/LangGraph/异步恢复待实现 |
 | WP09 MCP Tool Platform | 第一轮可运行骨架 | 官方 Python MCP SDK Streamable HTTP 服务、HMAC 身份边界、工具绑定/审批/审计 API 与外部 MCP 目录同步；SQLite 开发存储，Java/PostgreSQL 正式管理面待接入 |
 | WP10 Feishu Connector | 第一轮 | Go webhook、Python worker、Java 绑定管理接口和 Flyway V005；Java 绑定库尚未接入 worker，真实飞书联调待完成 |
-| WP11 Temporal/人工审批 | 工程骨架 | 官方 Python SDK 的可持久等待/Signal Workflow、独立 Worker、Compose workflow profile；尚未接入 Agent 工具节点或 Java 审批，飞书卡片路径使用独立 Python/SQLite 数据 |
-| WP11.2 风险门禁 | 第一轮 | 工具风险等级、HIGH/CRITICAL 执行前拦截、租户/用户/Agent/工具/参数审批快照、独立 MCP 服务拒绝未经批准的高风险调用；Temporal 恢复执行和一次性 grant 未接通 |
+| WP11 Temporal/人工审批 | 本地闭环已实测 | 官方 Python SDK 的等待/Signal Workflow、独立 Worker、审批 Activity；Compose 中的 MCP 高风险工具创建审批，Signal 后按快照执行，仍使用 Python/SQLite 身份数据 |
+| WP11.2 风险门禁 | 本地闭环已实测 | HIGH/CRITICAL 执行前拦截、租户/用户/Agent/工具/参数审批快照、MCP 服务端拒绝、Temporal 执行；外部写工具和一次性 grant 尚未实测 |
 | WP11.3 飞书审批卡片 | 本地链路 | 指定审批人、脱敏卡片、Go 验签回调、点击者映射与审批 API；Java/PostgreSQL 身份源及 Temporal 恢复执行未接通 |
 
 ### 2026-11-28 持续实现
@@ -117,11 +127,11 @@
 - 不包含交互卡片审批、Feishu 用户自动身份联合/SCIM、群组同步、长任务消息更新，也没有外部 MCP Server 的完整凭证保险库。需要配置飞书应用并向飞书提供 HTTPS 回调地址才能做真实联调。
 - 数据仍落在开发用共享 SQLite 卷，生产部署前必须先将身份映射、幂等表、工具目录与审计迁移到 PostgreSQL，并加密存储外部密钥。
 
-### WP11 Temporal 工作流：工程骨架
+### WP11 Temporal 工作流：本地审批闭环
 
 - 新增官方 Temporal Python SDK `ApprovalWorkflow`、独立 Worker、开发用 CLI，以及 Compose Temporal Server、独立 PostgreSQL 和 UI（`workflow` profile）。Workflow 使用 `wait_condition` 等待 Signal，超时返回 `EXPIRED`，Signal 需匹配启动时固定的参数 SHA-256 摘要。现有工具审批 API 同时保存参数摘要，决策时拒绝被篡改的参数快照。
-- 该工作流目前独立于现有 `/api/mcp` 工具审批路径；未实现 Java 审批 API、飞书交互卡片、Agent 暂停/恢复、经批准参数的工具重放。原贴所称 WP11.1 的这些部分在仓库中并不存在，不能作为已完成能力。
-- SDK 定义已在本机导入验证；真实 Temporal Server、重启恢复和 PostgreSQL 迁移尚未实测。详见 [WP11 实施记录](wp11-temporal-approvals.md)。
+- `/api/mcp` 已在 Compose 的 Temporal 模式下启动审批工作流；决策 Signal 由 API 发送，独立 Activity 读取原参数快照、复核工具绑定并执行。已用真实 Temporal Server、API 和 Worker 完成一次 HIGH 风险知识检索审批。Java 审批 API 尚未接入该链路；飞书卡片仍走 Python/SQLite 身份数据。
+- Flyway 已在真实 PostgreSQL 容器执行完成；业务数据仍未迁移到该库。重启恢复需单独验证。详见 [WP11 实施记录](wp11-temporal-approvals.md)。
 
 ### WP11.2 工具风险门禁：第一轮
 

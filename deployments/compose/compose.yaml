@@ -17,10 +17,12 @@ services:
       IPX_S3_CORS_ORIGINS: ${IPX_S3_CORS_ORIGINS:-http://localhost:8000}
       IPX_MCP_SERVER_URL: http://mcp-server:8104/mcp
       IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
+      IPX_TEMPORAL_ADDRESS: temporal:7233
+      IPX_TEMPORAL_TASK_QUEUE: ipx-approvals
       IPX_MCP_ALLOWED_HOSTS: ${IPX_MCP_ALLOWED_HOSTS:-}
       IPX_MCP_ALLOWED_ORIGINS: ${IPX_MCP_ALLOWED_ORIGINS:-http://localhost:8000}
       IPX_MCP_TOKEN_DEMO: ${IPX_MCP_TOKEN_DEMO:-}
-    ports: ["8000:8000"]
+    ports: ["${IPX_API_PORT:-18000}:8000"]
     volumes: ["ipx-data:/app/data"]
     depends_on:
       rustfs-probe: { condition: service_healthy }
@@ -69,7 +71,7 @@ services:
       POSTGRES_DB: ipx
       POSTGRES_USER: ipx
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-this-local-password}
-    ports: ["5432:5432"]
+    ports: ["${IPX_POSTGRES_PORT:-55432}:5432"]
     volumes: ["postgres-data:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ipx -d ipx"]
@@ -256,9 +258,14 @@ services:
       context: ../..
       dockerfile: deployments/docker/api.Dockerfile
     command: ["python", "-m", "services.approval_workflow.worker"]
+    restart: unless-stopped
     environment:
       IPX_TEMPORAL_ADDRESS: temporal:7233
       IPX_TEMPORAL_TASK_QUEUE: ipx-approvals
+      IPX_DATABASE_URL: sqlite:////app/data/ipx.db
+      IPX_MCP_ALLOWED_HOSTS: ${IPX_MCP_ALLOWED_HOSTS:-mcp-server,localhost}
+      IPX_MCP_TOKEN_DEMO: ${IPX_MCP_TOKEN_DEMO:-}
+    volumes: ["ipx-data:/app/data"]
     depends_on:
       temporal: { condition: service_started }
     profiles: [workflow]

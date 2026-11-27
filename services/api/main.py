@@ -599,6 +599,20 @@ async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionReque
         db.execute("UPDATE tool_executions SET status='expired',completed_at=CURRENT_TIMESTAMP WHERE id=?", (approval["execution_id"],))
         db.commit()
         raise HTTPException(410, "Approval request has expired")
+    temporal_address = os.getenv("IPX_TEMPORAL_ADDRESS", "").strip()
+    if temporal_address:
+        try:
+            from temporalio.client import Client
+            from services.approval_workflow.workflow import ApprovalWorkflow
+            client = await Client.connect(temporal_address)
+            await client.get_workflow_handle(f"ipx-approval-{approval_id}").signal(
+                ApprovalWorkflow.decide, args=[body.decision.upper(), approval["arguments_sha256"], auth["sub"]]
+            )
+        except Exception as error:
+            raise HTTPException(503, "Approval workflow is unavailable; no tool was executed") from error
+        audit(db, auth, "tool.approval.signaled", "tool_execution", approval["execution_id"], {"approval_id": approval_id, "decision": body.decision})
+        db.commit()
+        return {"approval_id": approval_id, "status": "decision_accepted", "workflow_id": f"ipx-approval-{approval_id}"}
     if body.decision == "rejected":
         changed = db.execute("UPDATE tool_approvals SET status='rejected',resolved_by=?,reason=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'", (auth["sub"], body.reason, approval_id)).rowcount
         if changed != 1:
@@ -914,6 +928,21 @@ async def mcp_endpoint(request: Request, auth=Depends(current_user), db=Depends(
                 expires_at = (datetime.now(UTC) + timedelta(minutes=10)).isoformat()
                 digest = snapshot_digest(auth["tenant"], auth["sub"], agent["id"], tool_row["id"], tool_name, arguments)
                 db.execute("INSERT INTO tool_approvals(id,tenant_id,execution_id,requested_by,approver_user_id,expires_at,arguments_sha256) VALUES(?,?,?,?,?,?,?)", (approval_id, auth["tenant"], execution_id, auth["sub"], approver_user_id, expires_at, digest))
+                temporal_address = os.getenv("IPX_TEMPORAL_ADDRESS", "").strip()
+                if temporal_address:
+                    try:
+                        from temporalio.client import Client
+                        from services.approval_workflow.workflow import ApprovalWorkflow, ApprovalRequest
+                        client = await Client.connect(temporal_address)
+                        await client.start_workflow(
+                            ApprovalWorkflow.run,
+                            ApprovalRequest(approval_id, auth["tenant"], execution_id, digest, 600),
+                            id=f"ipx-approval-{approval_id}",
+                            task_queue=os.getenv("IPX_TEMPORAL_TASK_QUEUE", "ipx-approvals"),
+                        )
+                    except Exception:
+                        db.rollback()
+                        return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32000, "message": "Approval workflow is unavailable; no tool was queued"}})
                 audit(db, auth, "tool.approval.requested", "tool_execution", execution_id, {"approval_id": approval_id, "tool": tool_name})
                 db.commit()
                 result = {"content": [{"type": "text", "text": f"Approval required. Approval ID: {approval_id}"}], "structuredContent": {"approval_required": True, "approval_id": approval_id}, "isError": False}

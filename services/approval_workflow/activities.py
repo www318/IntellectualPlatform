@@ -1,0 +1,100 @@
+"""Approval state transition and one-shot tool execution.
+
+The activity claims a pending row before any external side effect. Temporal
+does not retry it automatically because a remote call can have an ambiguous
+outcome after a worker crash; that case needs operator reconciliation.
+"""
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import UTC, datetime
+
+from temporalio import activity
+
+from services.api.database import connect
+from services.api.retrieval import answer, search
+from services.agent_runtime.approval_gate import snapshot_digest
+from services.agent_runtime.mcp_client import call_tool, validate_server_url
+
+
+def _audit(db, tenant_id: str, actor_id: str | None, action: str, execution_id: str, details: dict) -> None:
+    db.execute(
+        "INSERT INTO audit_logs(id,tenant_id,user_id,action,resource_type,resource_id,details) VALUES(?,?,?,?,?,?,?)",
+        (str(uuid.uuid4()), tenant_id, actor_id, action, "tool_execution", execution_id, json.dumps(details, ensure_ascii=False)),
+    )
+
+
+@activity.defn
+async def finish_approval(request: dict, decision: str, approver_user_id: str) -> str:
+    db = connect()
+    try:
+        row = db.execute(
+            "SELECT a.*,e.agent_id,e.tool_id,e.tool_name,e.arguments_json,e.tenant_id AS execution_tenant,"
+            "t.transport,t.remote_name,s.endpoint_url,s.auth_env,s.protocol_version "
+            "FROM tool_approvals a JOIN tool_executions e ON e.id=a.execution_id "
+            "JOIN tool_definitions t ON t.id=e.tool_id LEFT JOIN mcp_servers s ON s.id=t.server_id "
+            "WHERE a.id=? AND a.tenant_id=? AND a.execution_id=?",
+            (request["approval_id"], request["tenant_id"], request["execution_id"]),
+        ).fetchone()
+        if not row or row["status"] != "pending":
+            raise RuntimeError("Approval is unavailable or already processed")
+        args = json.loads(row["arguments_json"])
+        digest = snapshot_digest(row["execution_tenant"], row["requested_by"], row["agent_id"], row["tool_id"], row["tool_name"], args)
+        if digest != row["arguments_sha256"] or digest != request["arguments_sha256"]:
+            raise RuntimeError("Approval snapshot changed")
+        if decision in {"APPROVED", "REJECTED"}:
+            if approver_user_id != row["approver_user_id"] or approver_user_id == row["requested_by"]:
+                raise RuntimeError("Decision was not made by the assigned approver")
+        if decision == "EXPIRED" or datetime.fromisoformat(row["expires_at"]) <= datetime.now(UTC):
+            db.execute("UPDATE tool_approvals SET status='expired',resolved_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'", (row["id"],))
+            db.execute("UPDATE tool_executions SET status='expired',completed_at=CURRENT_TIMESTAMP WHERE id=?", (row["execution_id"],))
+            _audit(db, row["tenant_id"], None, "tool.approval.expired", row["execution_id"], {"approval_id": row["id"]})
+            db.commit()
+            return "EXPIRED"
+        if decision == "REJECTED":
+            db.execute("UPDATE tool_approvals SET status='rejected',resolved_by=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'", (approver_user_id, row["id"]))
+            db.execute("UPDATE tool_executions SET status='rejected',completed_at=CURRENT_TIMESTAMP WHERE id=?", (row["execution_id"],))
+            _audit(db, row["tenant_id"], approver_user_id, "tool.approval.rejected", row["execution_id"], {"approval_id": row["id"]})
+            db.commit()
+            return "REJECTED"
+        if decision != "APPROVED":
+            raise RuntimeError("Invalid approval decision")
+        authorized = db.execute(
+            "SELECT 1 FROM agent_tool_bindings b JOIN agent_definitions a ON a.id=b.agent_id "
+            "JOIN tool_definitions t ON t.id=b.tool_id WHERE b.tenant_id=? AND b.agent_id=? "
+            "AND b.tool_id=? AND b.enabled=1 AND a.status='active' AND t.enabled=1 AND t.name=?",
+            (row["tenant_id"], row["agent_id"], row["tool_id"], row["tool_name"]),
+        ).fetchone()
+        if not authorized:
+            raise RuntimeError("Agent tool binding was revoked")
+        changed = db.execute("UPDATE tool_approvals SET status='approved',resolved_by=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'", (approver_user_id, row["id"])).rowcount
+        if changed != 1:
+            raise RuntimeError("Approval was already claimed")
+        db.execute("UPDATE tool_executions SET status='running' WHERE id=? AND status='waiting_approval'", (row["execution_id"],))
+        _audit(db, row["tenant_id"], approver_user_id, "tool.approval.approved", row["execution_id"], {"approval_id": row["id"], "arguments_sha256": digest})
+        db.commit()
+        try:
+            if row["transport"] == "mcp":
+                validate_server_url(row["endpoint_url"])
+                result = await call_tool(row["endpoint_url"], row["remote_name"], args, row["auth_env"], row["protocol_version"])
+            elif row["tool_name"] == "knowledge_search":
+                kb = db.execute("SELECT id FROM knowledge_bases WHERE id=? AND tenant_id=?", (args["knowledge_base_id"], row["tenant_id"])).fetchone()
+                if not kb:
+                    raise RuntimeError("Knowledge base is unavailable")
+                docs = [dict(item) for item in db.execute("SELECT id,filename,content FROM documents WHERE tenant_id=? AND knowledge_base_id=? AND status='indexed'", (row["tenant_id"], args["knowledge_base_id"])).fetchall()]
+                hits = search(args["query"], docs, int(args.get("limit", 5)))
+                result = {"answer": answer(args["query"], hits), "citations": hits}
+            else:
+                raise RuntimeError("Tool transport is unavailable")
+            db.execute("UPDATE tool_executions SET status='completed',result_json=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (json.dumps(result, ensure_ascii=False, default=str), row["execution_id"]))
+            _audit(db, row["tenant_id"], approver_user_id, "tool.execution.completed", row["execution_id"], {"approval_id": row["id"]})
+            db.commit()
+            return "COMPLETED"
+        except Exception as error:
+            db.execute("UPDATE tool_executions SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (str(error)[:1000], row["execution_id"]))
+            _audit(db, row["tenant_id"], approver_user_id, "tool.execution.failed", row["execution_id"], {"approval_id": row["id"]})
+            db.commit()
+            raise
+    finally:
+        db.close()

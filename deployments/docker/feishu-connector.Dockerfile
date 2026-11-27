@@ -5,8 +5,10 @@ RUN go mod download
 COPY services/feishu-connector/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/feishu-connector .
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM alpine:3.20
+RUN addgroup -S ipx && adduser -S -G ipx -u 10001 ipx
 COPY --from=builder /out/feishu-connector /feishu-connector
-USER nonroot:nonroot
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+USER ipx
 EXPOSE 8085
 ENTRYPOINT ["/feishu-connector"]

@@ -239,7 +239,7 @@ def main() -> None:
         try:
             connection = pika.BlockingConnection(pika.URLParameters(url))
             channel = connection.channel()
-            channel.exchange_declare(exchange="", exchange_type="direct", durable=True)
+            # RabbitMQ's default exchange is built in and cannot be declared.
             channel.queue_declare(queue=EVENT_QUEUE, durable=True)
             channel.queue_declare(queue=DLQ_QUEUE, durable=True)
             channel.queue_declare(queue=RETRY_QUEUE, durable=True, arguments={"x-message-ttl": 5000, "x-dead-letter-exchange": "", "x-dead-letter-routing-key": EVENT_QUEUE})

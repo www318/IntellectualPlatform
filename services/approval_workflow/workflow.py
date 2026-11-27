@@ -2,8 +2,13 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from datetime import timedelta
 
 from temporalio import workflow
+from temporalio.common import RetryPolicy
+
+with workflow.unsafe.imports_passed_through():
+    from services.approval_workflow.activities import finish_approval
 
 
 @dataclass
@@ -21,22 +26,29 @@ class ApprovalWorkflow:
     def __init__(self, request: ApprovalRequest) -> None:
         self._decision: str | None = None
         self._arguments_sha256 = request.arguments_sha256
+        self._approver_user_id = ""
 
     @workflow.run
     async def run(self, request: ApprovalRequest) -> str:
         try:
             await workflow.wait_condition(lambda: self._decision is not None, timeout=request.timeout_seconds)
         except asyncio.TimeoutError:
-            return "EXPIRED"
-        return self._decision or "EXPIRED"
+            self._decision = "EXPIRED"
+        return await workflow.execute_activity(
+            finish_approval,
+            args=[request.__dict__, self._decision or "EXPIRED", self._approver_user_id],
+            start_to_close_timeout=timedelta(seconds=60),
+            retry_policy=RetryPolicy(maximum_attempts=1),
+        )
 
     @workflow.signal
-    def decide(self, decision: str, arguments_sha256: str) -> None:
+    def decide(self, decision: str, arguments_sha256: str, approver_user_id: str) -> None:
         if self._decision is not None or decision not in {"APPROVED", "REJECTED"}:
             return
         if arguments_sha256 != self._arguments_sha256:
             return
         self._decision = decision
+        self._approver_user_id = approver_user_id
 
     @workflow.query
     def status(self) -> str:

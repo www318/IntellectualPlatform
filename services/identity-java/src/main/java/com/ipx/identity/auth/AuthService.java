@@ -4,6 +4,7 @@ import static com.ipx.identity.auth.AuthDtos.*;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
@@ -115,7 +116,7 @@ public class AuthService {
         String access=jwtEncoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(),claims)).getTokenValue();
         byte[] bytes=new byte[32]; random.nextBytes(bytes);
         String refresh=tenantId+"."+Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        jdbc.update("INSERT INTO refresh_sessions(tenant_id,user_id,token_hash,family_id,expires_at) VALUES(?,?,?,?,?)",tenantId,userId,sha256(refresh),family,now.plus(refreshTtl));
+        jdbc.update("INSERT INTO refresh_sessions(tenant_id,user_id,token_hash,family_id,expires_at) VALUES(?,?,?,?,?)",tenantId,userId,sha256(refresh),family,Timestamp.from(now.plus(refreshTtl)));
         return new TokenResponse(access,refresh,"Bearer",accessTtl.toSeconds(),user);
     }
 

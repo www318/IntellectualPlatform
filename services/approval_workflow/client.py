@@ -27,6 +27,7 @@ async def main() -> None:
     decide.add_argument("approval_id")
     decide.add_argument("decision", choices=["APPROVED", "REJECTED"])
     decide.add_argument("arguments_json")
+    decide.add_argument("approver_user_id")
     args = parser.parse_args()
     client = await Client.connect(os.getenv("IPX_TEMPORAL_ADDRESS", "localhost:7233"))
     digest = hashlib.sha256(json.dumps(json.loads(args.arguments_json), sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -35,7 +36,7 @@ async def main() -> None:
         await client.start_workflow(ApprovalWorkflow.run, request, id=f"ipx-approval-{args.approval_id}", task_queue=os.getenv("IPX_TEMPORAL_TASK_QUEUE", "ipx-approvals"))
         print(f"started ipx-approval-{args.approval_id}")
     else:
-        await client.get_workflow_handle(f"ipx-approval-{args.approval_id}").signal(ApprovalWorkflow.decide, args.decision, digest)
+        await client.get_workflow_handle(f"ipx-approval-{args.approval_id}").signal(ApprovalWorkflow.decide, args=[args.decision, digest, args.approver_user_id])
         print(f"signaled ipx-approval-{args.approval_id}")
 
 
