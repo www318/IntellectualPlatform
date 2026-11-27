@@ -25,7 +25,7 @@
 | WP07 Hybrid Retrieval | 未落地到当前代码 | 当前仓库检索仍为本地 BM25 + 字符重合；Qdrant/Elasticsearch、Java HMAC Retrieval 调用未发现实现 |
 | WP08 Agent Runtime | 第一轮 | 持久化同步 Agent Run/会话/步骤、只读工具白名单、MCP JSON-RPC 搜索入口；LLM/LangGraph/异步恢复待实现 |
 | WP09 MCP Tool Platform | 第一轮可运行骨架 | 官方 Python MCP SDK Streamable HTTP 服务、HMAC 身份边界、工具绑定/审批/审计 API 与外部 MCP 目录同步；SQLite 开发存储，Java/PostgreSQL 正式管理面待接入 |
-| WP10 Feishu Connector | 第一轮 | Go webhook 接收器（签名/解密/幂等队列）、Python worker（身份映射、私聊/群聊知识库范围、Agent 调用、文字回复、重试/DLQ）；真实飞书凭据与公网回调联调待完成 |
+| WP10 Feishu Connector | 第一轮 | Go webhook、Python worker、Java 绑定管理接口和 Flyway V005；Java 绑定库尚未接入 worker，真实飞书联调待完成 |
 | WP11+ | 未开始 | Temporal 持久工作流、卡片审批、生产级部署、安全沙箱、管理控制台 |
 
 ### 2026-11-28 持续实现
@@ -106,6 +106,8 @@
 - 验证：官方 MCP SDK 真实握手、初始化、工具列表和授权知识搜索测试；Origin 拒绝测试。更完整结果见本轮验证记录。
 
 ### WP10 Feishu Connector：第一轮
+
+详细实施与集成边界见 [WP10 飞书集成实施记录](wp10-feishu-integration.md)。Java `FeishuBindingController` 和 PostgreSQL V005 已加入工程；worker 当前仍读 SQLite 映射，Java 绑定表及 PostgreSQL Inbox/Outbox 尚未接入事件处理链路。
 
 - 新增 Go webhook 服务，处理 URL challenge、验证 token / SHA-256 签名、AES-256-CBC 解密、时间窗口、2 MiB 请求上限；事件通过 RabbitMQ 持久队列发布并等待 publisher confirm 后才返回成功。
 - 新增 Python worker：按 Feishu `open_id` 映射 IPX 用户；私聊只使用用户默认知识库，群聊必须存在同租户的 `chat_id` 显式绑定；把用户/租户身份签发为本地访问令牌后调用 Agent API，并通过 Feishu 消息 API 回复文字答案和来源文件名。

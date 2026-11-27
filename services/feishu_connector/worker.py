@@ -107,15 +107,14 @@ def _tenant_access_token(client: httpx.Client) -> str:
     return str(TOKEN_CACHE["token"])
 
 
-def _send_reply(client: httpx.Client, chat_id: str, event_id: str, text: str) -> None:
+def _send_reply(client: httpx.Client, message_id: str, event_id: str, text: str) -> None:
     token = _tenant_access_token(client)
     request_id = hashlib.sha256(event_id.encode()).hexdigest()[:40]
     content = json.dumps({"text": text[:12000]}, ensure_ascii=False)
     response = client.post(
-        f"{FEISHU_BASE}/open-apis/im/v1/messages",
-        params={"receive_id_type": "chat_id"},
+        f"{FEISHU_BASE}/open-apis/im/v1/messages/{message_id}/reply",
         headers={"Authorization": f"Bearer {token}"},
-        json={"receive_id": chat_id, "msg_type": "text", "content": content, "uuid": request_id},
+        json={"msg_type": "text", "content": content, "uuid": request_id},
     )
     response.raise_for_status()
     if response.json().get("code") != 0:
@@ -136,10 +135,11 @@ def process_message(event: dict[str, Any]) -> None:
         return
     open_id = str(sender_id.get("open_id") or "")
     chat_id = str(message.get("chat_id") or "")
+    message_id = str(message.get("message_id") or "")
     chat_type = str(message.get("chat_type") or "p2p")
     event_id = event_identifier(event)
     scope = _resolve_scope(open_id, chat_id, chat_type)
-    if not scope:
+    if not scope or not message_id:
         logger.warning("Ignored Feishu message without authorized user/chat mapping: event_id=%s", event_id)
         return
 
@@ -157,7 +157,7 @@ def process_message(event: dict[str, Any]) -> None:
         sources = list(dict.fromkeys(str(item.get("filename", "")) for item in citations if item.get("filename")))
         if sources:
             reply += "\n\n来源：" + "、".join(sources[:5])
-        _send_reply(client, chat_id, event_id, reply)
+        _send_reply(client, message_id, event_id, reply)
 
 
 def _retry_message(channel, method, properties, body, retries: int, error: str) -> None:
