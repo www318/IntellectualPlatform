@@ -26,7 +26,7 @@
 | WP08 Agent Runtime | 第一轮 | 持久化同步 Agent Run/会话/步骤、只读工具白名单、MCP JSON-RPC 搜索入口；LLM/LangGraph/异步恢复待实现 |
 | WP09 MCP Tool Platform | 第一轮可运行骨架 | 官方 Python MCP SDK Streamable HTTP 服务、HMAC 身份边界、工具绑定/审批/审计 API 与外部 MCP 目录同步；SQLite 开发存储，Java/PostgreSQL 正式管理面待接入 |
 | WP10 Feishu Connector | 第一轮 | Go webhook、Python worker、Java 绑定管理接口和 Flyway V005；Java 绑定库尚未接入 worker，真实飞书联调待完成 |
-| WP11+ | 未开始 | Temporal 持久工作流、卡片审批、生产级部署、安全沙箱、管理控制台 |
+| WP11 Temporal/人工审批 | 工程骨架 | 官方 Python SDK 的可持久等待/Signal Workflow、独立 Worker、Compose workflow profile；尚未接入 Agent 工具节点、Java 审批或飞书卡片 |
 
 ### 2026-11-28 持续实现
 
@@ -114,6 +114,12 @@
 - 消费端按事件 ID 记录处理状态和租约，重复事件幂等确认；可重试失败经延迟队列重投，超过次数进入 DLQ。API 增加 Feishu 用户映射及群聊绑定的管理接口。
 - 不包含交互卡片审批、Feishu 用户自动身份联合/SCIM、群组同步、长任务消息更新，也没有外部 MCP Server 的完整凭证保险库。需要配置飞书应用并向飞书提供 HTTPS 回调地址才能做真实联调。
 - 数据仍落在开发用共享 SQLite 卷，生产部署前必须先将身份映射、幂等表、工具目录与审计迁移到 PostgreSQL，并加密存储外部密钥。
+
+### WP11 Temporal 工作流：工程骨架
+
+- 新增官方 Temporal Python SDK `ApprovalWorkflow`、独立 Worker、开发用 CLI，以及 Compose Temporal Server、独立 PostgreSQL 和 UI（`workflow` profile）。Workflow 使用 `wait_condition` 等待 Signal，超时返回 `EXPIRED`，Signal 需匹配启动时固定的参数 SHA-256 摘要。现有工具审批 API 同时保存参数摘要，决策时拒绝被篡改的参数快照。
+- 该工作流目前独立于现有 `/api/mcp` 工具审批路径；未实现 Java 审批 API、飞书交互卡片、Agent 暂停/恢复、经批准参数的工具重放。原贴所称 WP11.1 的这些部分在仓库中并不存在，不能作为已完成能力。
+- SDK 定义已在本机导入验证；真实 Temporal Server、重启恢复和 PostgreSQL 迁移尚未实测。详见 [WP11 实施记录](wp11-temporal-approvals.md)。
 - 验证：Go webhook 签名/解密/challenge 单测，Python MCP/Feishu API 与身份范围测试，Compose 静态解析。容器实启及真实 Feishu/RabbitMQ/PostgreSQL 联调受当前 Docker daemon 不可用和缺少应用凭据影响。
 
 ## 当前技术边界

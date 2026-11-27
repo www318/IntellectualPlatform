@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import json
+import hashlib
 import sqlite3
 import uuid
 from pathlib import Path
@@ -152,6 +153,7 @@ def initialize() -> None:
                 requested_by TEXT NOT NULL REFERENCES users(id), resolved_by TEXT REFERENCES users(id),
                 status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected','expired')),
                 reason TEXT NOT NULL DEFAULT '', expires_at TEXT NOT NULL,
+                arguments_sha256 TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, resolved_at TEXT
             );
             CREATE TABLE IF NOT EXISTS feishu_user_mappings (
@@ -234,6 +236,12 @@ def initialize() -> None:
         run_columns = {row[1] for row in db.execute("PRAGMA table_info(agent_runs)")}
         if "agent_id" not in run_columns:
             db.execute("ALTER TABLE agent_runs ADD COLUMN agent_id TEXT REFERENCES agent_definitions(id) ON DELETE SET NULL")
+        approval_columns = {row[1] for row in db.execute("PRAGMA table_info(tool_approvals)")}
+        if "arguments_sha256" not in approval_columns:
+            db.execute("ALTER TABLE tool_approvals ADD COLUMN arguments_sha256 TEXT NOT NULL DEFAULT ''")
+        for approval in db.execute("SELECT a.id,e.arguments_json FROM tool_approvals a JOIN tool_executions e ON e.id=a.execution_id WHERE a.arguments_sha256='' AND a.status='pending'").fetchall():
+            canonical = json.dumps(json.loads(approval["arguments_json"]), sort_keys=True, separators=(",", ":"))
+            db.execute("UPDATE tool_approvals SET arguments_sha256=? WHERE id=?", (hashlib.sha256(canonical.encode()).hexdigest(), approval["id"]))
         for tenant in db.execute("SELECT id FROM tenants").fetchall():
             tenant_id = tenant["id"]
             role = db.execute("SELECT id FROM roles WHERE tenant_id=? AND name='admin'", (tenant_id,)).fetchone()

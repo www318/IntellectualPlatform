@@ -579,6 +579,9 @@ async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionReque
         raise HTTPException(409, "Approval has already been resolved")
     if approval["requested_by"] == auth["sub"]:
         raise HTTPException(403, "A different tenant administrator must resolve this approval")
+    canonical = json.dumps(json.loads(approval["arguments_json"]), sort_keys=True, separators=(",", ":"))
+    if not approval["arguments_sha256"] or hashlib.sha256(canonical.encode()).hexdigest() != approval["arguments_sha256"]:
+        raise HTTPException(409, "Approval arguments no longer match the requested snapshot")
     if datetime.fromisoformat(approval["expires_at"]) < datetime.now(UTC):
         db.execute("UPDATE tool_approvals SET status='expired',resolved_by=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?", (auth["sub"], approval_id))
         db.execute("UPDATE tool_executions SET status='expired',completed_at=CURRENT_TIMESTAMP WHERE id=?", (approval["execution_id"],))
@@ -878,7 +881,9 @@ async def mcp_endpoint(request: Request, auth=Depends(current_user), db=Depends(
             if tool_row["requires_approval"]:
                 approval_id = str(uuid.uuid4())
                 expires_at = (datetime.now(UTC) + timedelta(minutes=10)).isoformat()
-                db.execute("INSERT INTO tool_approvals(id,tenant_id,execution_id,requested_by,expires_at) VALUES(?,?,?,?,?)", (approval_id, auth["tenant"], execution_id, auth["sub"], expires_at))
+                canonical = json.dumps(arguments, sort_keys=True, separators=(",", ":"))
+                digest = hashlib.sha256(canonical.encode()).hexdigest()
+                db.execute("INSERT INTO tool_approvals(id,tenant_id,execution_id,requested_by,expires_at,arguments_sha256) VALUES(?,?,?,?,?,?)", (approval_id, auth["tenant"], execution_id, auth["sub"], expires_at, digest))
                 audit(db, auth, "tool.approval.requested", "tool_execution", execution_id, {"approval_id": approval_id, "tool": tool_name})
                 db.commit()
                 result = {"content": [{"type": "text", "text": f"Approval required. Approval ID: {approval_id}"}], "structuredContent": {"approval_required": True, "approval_id": approval_id}, "isError": False}

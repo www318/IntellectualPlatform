@@ -212,7 +212,17 @@ def test_agent_tool_binding_and_two_person_approval_audit(tmp_path, monkeypatch)
         result = pending.json()["result"]["structuredContent"]
         assert result["approval_required"] is True
         approval_id = result["approval_id"]
+        db = database.connect()
+        db.execute("UPDATE tool_executions SET arguments_json=? WHERE id=(SELECT execution_id FROM tool_approvals WHERE id=?)", (json.dumps({"event_id": "ev-2"}), approval_id))
+        db.commit()
+        db.close()
         approver_headers = {**headers, "Authorization": f"Bearer {issue_token(approver_id, tenant_id)}"}
+        tampered = client.post(f"/api/tool-approvals/{approval_id}/decision", headers=approver_headers, json={"decision": "approved"})
+        assert tampered.status_code == 409
+        db = database.connect()
+        db.execute("UPDATE tool_executions SET arguments_json=? WHERE id=(SELECT execution_id FROM tool_approvals WHERE id=?)", (json.dumps({"event_id": "ev-1"}), approval_id))
+        db.commit()
+        db.close()
         resolved = client.post(f"/api/tool-approvals/{approval_id}/decision", headers=approver_headers, json={"decision": "rejected", "reason": "Requester lacks authority"})
         assert resolved.json()["status"] == "rejected"
         assert client.get("/api/tool-approvals", headers=approver_headers).json()[0]["status"] == "rejected"
