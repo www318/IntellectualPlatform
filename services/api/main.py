@@ -7,9 +7,9 @@ import json
 import uuid
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
@@ -18,7 +18,7 @@ from services.api.ingestion import extract_payload, extract_text
 from services.api import object_storage
 from services.api.retrieval import answer, search
 from services.api.security import current_user, hash_password, issue_token, verify_password
-from services.agent_runtime.core import ToolRegistry, run_knowledge_agent
+from services.agent_runtime.core import RunState, ToolRegistry, run_knowledge_agent
 
 
 @asynccontextmanager
@@ -33,7 +33,7 @@ app.add_middleware(
     allow_origins=os.getenv("IPX_CORS_ORIGINS", "http://localhost:8000").split(","),
     allow_credentials=True,
     allow_methods=["GET", "POST", "DELETE"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "MCP-Protocol-Version", "MCP-Session-Id"],
 )
 class RegisterRequest(BaseModel):
     tenant_name: str = Field(min_length=2, max_length=120)
@@ -71,6 +71,14 @@ class KnowledgeBaseRequest(BaseModel):
 class QueryRequest(BaseModel):
     question: str = Field(min_length=2, max_length=2000)
     limit: int = Field(default=5, ge=1, le=20)
+    conversation_id: str | None = Field(default=None, max_length=64)
+
+
+class AgentRunRequest(BaseModel):
+    knowledge_base_id: str
+    question: str = Field(min_length=2, max_length=2000)
+    limit: int = Field(default=5, ge=1, le=20)
+    conversation_id: str | None = Field(default=None, max_length=64)
 
 
 class OrganizationRequest(BaseModel):
@@ -382,26 +390,178 @@ def query_knowledge_base(kb_id: str, body: QueryRequest, auth=Depends(current_us
 @app.get("/api/agent/tools")
 def list_agent_tools(auth=Depends(current_user)):
     registry = ToolRegistry()
-    registry.register("knowledge_search", "Search documents in the selected knowledge base", lambda **_: None)
+    registry.register(
+        "knowledge_search", "Search authorized documents in the selected knowledge base", lambda **_: None,
+        {"type": "object", "properties": {"question": {"type": "string", "minLength": 2}}, "required": ["question"], "additionalProperties": False},
+    )
     return {"tools": registry.describe()}
 
 
-@app.post("/api/knowledge-bases/{kb_id}/agent")
-def run_agent(kb_id: str, body: QueryRequest, auth=Depends(current_user), db=Depends(get_db)):
+def execute_agent_run(kb_id: str, body: QueryRequest, auth, db):
     owned_kb(db, auth["tenant"], kb_id)
+    conversation_id = body.conversation_id or str(uuid.uuid4())
+    if body.conversation_id:
+        conversation = db.execute(
+            "SELECT id FROM agent_conversations WHERE id=? AND tenant_id=? AND user_id=? AND knowledge_base_id=?",
+            (conversation_id, auth["tenant"], auth["sub"], kb_id),
+        ).fetchone()
+        if not conversation:
+            raise HTTPException(404, "Conversation not found")
+    else:
+        db.execute(
+            "INSERT INTO agent_conversations(id,tenant_id,user_id,knowledge_base_id,title) VALUES(?,?,?,?,?)",
+            (conversation_id, auth["tenant"], auth["sub"], kb_id, body.question[:120]),
+        )
+    run_id = str(uuid.uuid4())
+    db.execute(
+        "INSERT INTO agent_runs(id,tenant_id,user_id,knowledge_base_id,conversation_id,question,status) VALUES(?,?,?,?,?,?,'running')",
+        (run_id, auth["tenant"], auth["sub"], kb_id, conversation_id, body.question),
+    )
+    db.execute(
+        "INSERT INTO agent_messages(id,conversation_id,run_id,role,content,sequence_no) "
+        "VALUES(?,?,?,'user',?,COALESCE((SELECT MAX(sequence_no)+1 FROM agent_messages WHERE conversation_id=?),1))",
+        (str(uuid.uuid4()), conversation_id, run_id, body.question, conversation_id),
+    )
+    db.execute("UPDATE agent_conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?", (conversation_id,))
+    db.commit()
     docs = [dict(row) for row in db.execute(
-        "SELECT id,filename,content FROM documents WHERE knowledge_base_id=? AND tenant_id=?",
+        "SELECT id,filename,content FROM documents WHERE knowledge_base_id=? AND tenant_id=? AND status='indexed'",
         (kb_id, auth["tenant"]),
     ).fetchall()]
+    arguments = {"question": body.question}
+    step_id = str(uuid.uuid4())
+    db.execute(
+        "INSERT INTO agent_run_steps(id,run_id,step_index,tool_name,status,arguments_json) VALUES(?,?,1,'knowledge_search','running',?)",
+        (step_id, run_id, json.dumps(arguments, ensure_ascii=False)),
+    )
+    db.commit()
     registry = ToolRegistry()
     registry.register(
-        "knowledge_search", "Search documents in the selected knowledge base",
+        "knowledge_search", "Search authorized documents in the selected knowledge base",
         lambda question: {
             "answer": answer(question, (hits := search(question, docs, body.limit))),
             "citations": hits,
         },
+        {"type": "object", "properties": {"question": {"type": "string", "minLength": 2}}, "required": ["question"], "additionalProperties": False},
     )
-    return {"question": body.question, **run_knowledge_agent(body.question, registry), "mode": "tool-runtime"}
+    try:
+        result = run_knowledge_agent(body.question, registry)
+        db.execute(
+            "UPDATE agent_run_steps SET status='completed',result_json=?,completed_at=CURRENT_TIMESTAMP WHERE id=?",
+            (json.dumps({"citations": result["citations"]}, ensure_ascii=False, default=str), step_id),
+        )
+        db.execute(
+            "INSERT INTO agent_messages(id,conversation_id,run_id,role,content,citations_json,sequence_no) "
+            "VALUES(?,?,?,'assistant',?,?,COALESCE((SELECT MAX(sequence_no)+1 FROM agent_messages WHERE conversation_id=?),1))",
+            (str(uuid.uuid4()), conversation_id, run_id, result["answer"], json.dumps(result["citations"], ensure_ascii=False, default=str), conversation_id),
+        )
+        db.execute("UPDATE agent_runs SET status=?,answer=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (RunState.COMPLETED.value, result["answer"], run_id))
+        audit(db, auth, "agent.run.completed", "agent_run", run_id, {"knowledge_base_id": kb_id, "conversation_id": conversation_id})
+        db.commit()
+        return {"run_id": run_id, "conversation_id": conversation_id, "status": RunState.COMPLETED.value,
+                "question": body.question, **result, "mode": "tool-runtime"}
+    except Exception as error:
+        db.execute(
+            "UPDATE agent_run_steps SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP WHERE id=?",
+            (str(error)[:1000], step_id),
+        )
+        db.execute("UPDATE agent_runs SET status=?,error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (RunState.FAILED.value, str(error)[:1000], run_id))
+        db.commit()
+        raise HTTPException(500, "Agent run failed") from error
+
+
+@app.post("/api/knowledge-bases/{kb_id}/agent")
+def run_agent(kb_id: str, body: QueryRequest, auth=Depends(current_user), db=Depends(get_db)):
+    return execute_agent_run(kb_id, body, auth, db)
+
+
+@app.post("/api/agent/runs", status_code=201)
+def create_agent_run(body: AgentRunRequest, auth=Depends(current_user), db=Depends(get_db)):
+    return execute_agent_run(body.knowledge_base_id, QueryRequest(question=body.question, limit=body.limit, conversation_id=body.conversation_id), auth, db)
+
+
+@app.get("/api/agent/runs/{run_id}")
+def get_agent_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    run = db.execute("SELECT * FROM agent_runs WHERE id=? AND tenant_id=? AND user_id=?", (run_id, auth["tenant"], auth["sub"])).fetchone()
+    if not run:
+        raise HTTPException(404, "Agent run not found")
+    steps = db.execute("SELECT step_index,tool_name,status,arguments_json,result_json,error,created_at,completed_at FROM agent_run_steps WHERE run_id=? ORDER BY step_index", (run_id,)).fetchall()
+    return {**dict(run), "steps": [{**dict(step), "arguments": json.loads(step["arguments_json"]), "result": json.loads(step["result_json"])} for step in steps]}
+
+
+@app.get("/api/agent/conversations/{conversation_id}")
+def get_agent_conversation(conversation_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    conversation = db.execute("SELECT id,knowledge_base_id,title,created_at,updated_at FROM agent_conversations WHERE id=? AND tenant_id=? AND user_id=?", (conversation_id, auth["tenant"], auth["sub"])).fetchone()
+    if not conversation:
+        raise HTTPException(404, "Conversation not found")
+    messages = db.execute("SELECT id,run_id,role,content,citations_json,created_at FROM agent_messages WHERE conversation_id=? ORDER BY sequence_no", (conversation_id,)).fetchall()
+    return {**dict(conversation), "messages": [{**dict(message), "citations": json.loads(message["citations_json"])} for message in messages]}
+
+
+MCP_PROTOCOL_VERSIONS = {"2025-11-25", "2025-06-18", "2025-03-26"}
+
+
+@app.post("/api/mcp")
+async def mcp_endpoint(request: Request, auth=Depends(current_user), db=Depends(get_db)):
+    origin = request.headers.get("origin")
+    allowed_origins = {origin.strip() for origin in os.getenv("IPX_MCP_ALLOWED_ORIGINS", "http://localhost:8000").split(",") if origin.strip()}
+    if origin and origin not in allowed_origins:
+        raise HTTPException(403, "MCP Origin is not allowed")
+    accepted = {value.strip().split(";", 1)[0].lower() for value in request.headers.get("accept", "").split(",") if value.strip()}
+    if not {"application/json", "text/event-stream"}.issubset(accepted):
+        raise HTTPException(406, "MCP clients must accept application/json and text/event-stream")
+    protocol = request.headers.get("mcp-protocol-version", "2025-03-26")
+    if protocol not in MCP_PROTOCOL_VERSIONS:
+        raise HTTPException(400, "Unsupported MCP protocol version")
+    message = await request.json()
+    if not isinstance(message, dict) or message.get("jsonrpc") != "2.0" or not isinstance(message.get("method"), str):
+        return JSONResponse({"jsonrpc": "2.0", "id": message.get("id") if isinstance(message, dict) else None,
+                             "error": {"code": -32600, "message": "Invalid JSON-RPC request"}})
+    method, request_id = message["method"], message.get("id")
+    if method.startswith("notifications/") and request_id is None:
+        return Response(status_code=202)
+    params = message.get("params") or {}
+    if not isinstance(params, dict):
+        return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": "params must be an object"}})
+    if method == "initialize":
+        requested = params.get("protocolVersion", protocol)
+        if requested not in MCP_PROTOCOL_VERSIONS:
+            return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": "Unsupported MCP protocol version"}})
+        result = {"protocolVersion": requested, "capabilities": {"tools": {"listChanged": False}},
+                  "serverInfo": {"name": "ipx-agent-runtime", "version": app.version}}
+    elif method == "ping":
+        result = {}
+    elif method == "tools/list":
+        registry = ToolRegistry()
+        registry.register("knowledge_search", "Search only documents in a knowledge base available to the authenticated tenant.", lambda **_: None,
+            {"type": "object", "properties": {"knowledge_base_id": {"type": "string"}, "query": {"type": "string", "minLength": 2}, "limit": {"type": "integer", "minimum": 1, "maximum": 20}}, "required": ["knowledge_base_id", "query"], "additionalProperties": False})
+        result = {"tools": registry.describe()}
+    elif method == "tools/call":
+        tool_name = params.get("name")
+        arguments = params.get("arguments") or {}
+        if tool_name != "knowledge_search" or not isinstance(arguments, dict):
+            return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": "Unknown tool or invalid arguments"}})
+        try:
+            kb_id = arguments.get("knowledge_base_id", "")
+            owned_kb(db, auth["tenant"], kb_id)
+            query = QueryRequest(question=arguments.get("query", ""), limit=arguments.get("limit", 5))
+            rows = db.execute("SELECT id,filename,content FROM documents WHERE knowledge_base_id=? AND tenant_id=? AND status='indexed'", (kb_id, auth["tenant"])).fetchall()
+            hits = search(query.question, [dict(row) for row in rows], query.limit)
+            payload = {"question": query.question, "answer": answer(query.question, hits), "citations": hits}
+            result = {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}], "structuredContent": payload, "isError": False}
+        except (ValueError, HTTPException) as error:
+            detail = error.detail if isinstance(error, HTTPException) else str(error)
+            result = {"content": [{"type": "text", "text": str(detail)}], "isError": True}
+    else:
+        return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32601, "message": "Method not found"}})
+    if request_id is None:
+        return Response(status_code=202)
+    return JSONResponse({"jsonrpc": "2.0", "id": request_id, "result": result}, headers={"MCP-Protocol-Version": protocol})
+
+
+@app.get("/api/mcp")
+def mcp_get_not_supported(auth=Depends(current_user)):
+    return Response(status_code=405, headers={"Allow": "POST"})
 
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")

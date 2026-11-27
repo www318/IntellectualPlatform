@@ -86,9 +86,44 @@ def initialize() -> None:
                 action TEXT NOT NULL, resource_type TEXT NOT NULL, resource_id TEXT NOT NULL,
                 details TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
+            CREATE TABLE IF NOT EXISTS agent_conversations (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                knowledge_base_id TEXT NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+                title TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS agent_runs (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                knowledge_base_id TEXT NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+                conversation_id TEXT NOT NULL REFERENCES agent_conversations(id) ON DELETE CASCADE,
+                question TEXT NOT NULL, status TEXT NOT NULL,
+                answer TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS agent_run_steps (
+                id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+                step_index INTEGER NOT NULL, tool_name TEXT NOT NULL, status TEXT NOT NULL,
+                arguments_json TEXT NOT NULL, result_json TEXT NOT NULL DEFAULT '{}',
+                error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                completed_at TEXT, UNIQUE(run_id, step_index)
+            );
+            CREATE TABLE IF NOT EXISTS agent_messages (
+                id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES agent_conversations(id) ON DELETE CASCADE,
+                run_id TEXT REFERENCES agent_runs(id) ON DELETE SET NULL,
+                role TEXT NOT NULL CHECK(role IN ('user','assistant','tool')),
+                content TEXT NOT NULL, citations_json TEXT NOT NULL DEFAULT '[]',
+                sequence_no INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
             CREATE INDEX IF NOT EXISTS idx_kb_tenant ON knowledge_bases(tenant_id);
             CREATE INDEX IF NOT EXISTS idx_docs_kb ON documents(knowledge_base_id, tenant_id);
             CREATE INDEX IF NOT EXISTS idx_audit_tenant_time ON audit_logs(tenant_id, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_agent_runs_owner ON agent_runs(tenant_id,user_id,created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_agent_messages_conversation ON agent_messages(conversation_id,created_at);
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_messages_sequence ON agent_messages(conversation_id,sequence_no);
             """
         )
         # Upgrade databases created by earlier MVP commits in place.
@@ -101,6 +136,9 @@ def initialize() -> None:
         ):
             if name not in columns:
                 db.execute(f"ALTER TABLE documents ADD COLUMN {name} {declaration}")
+        message_columns = {row[1] for row in db.execute("PRAGMA table_info(agent_messages)")}
+        if "sequence_no" not in message_columns:
+            db.execute("ALTER TABLE agent_messages ADD COLUMN sequence_no INTEGER NOT NULL DEFAULT 0")
         for tenant in db.execute("SELECT id FROM tenants").fetchall():
             tenant_id = tenant["id"]
             role = db.execute("SELECT id FROM roles WHERE tenant_id=? AND name='admin'", (tenant_id,)).fetchone()

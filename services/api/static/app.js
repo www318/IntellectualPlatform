@@ -1,4 +1,4 @@
-const state = { token: localStorage.getItem('ipx_token'), mode: 'register', knowledgeBases: [], activeKb: null };
+const state = { token: localStorage.getItem('ipx_token'), mode: 'register', knowledgeBases: [], activeKb: null, conversationId: null };
 const $ = (id) => document.getElementById(id);
 const api = async (path, options = {}) => {
   const headers = new Headers(options.headers || {});
@@ -74,6 +74,7 @@ $('kb-form').addEventListener('submit', async (event) => {
 });
 async function openKnowledgeBase(id) {
   state.activeKb = state.knowledgeBases.find(kb => kb.id === id); if (!state.activeKb) return;
+  state.conversationId = null;
   $('detail-name').textContent = state.activeKb.name; $('detail-description').textContent = state.activeKb.description || '暂无描述'; $('answer-box').hidden = true; $('question').value = '';
   $('detail-dialog').showModal(); await loadDocuments();
 }
@@ -101,9 +102,12 @@ $('upload-file').addEventListener('change', async (event) => {
 $('query-form').addEventListener('submit', async (event) => {
   event.preventDefault(); const button = event.submitter; button.disabled = true; button.textContent = '正在检索…';
   try {
-    const result = await api(`/knowledge-bases/${state.activeKb.id}/agent`, { method: 'POST', body: JSON.stringify({ question: $('question').value }) });
+    const result = await api(`/knowledge-bases/${state.activeKb.id}/agent`, { method: 'POST', body: JSON.stringify({ question: $('question').value, conversation_id: state.conversationId }) });
+    state.conversationId = result.conversation_id;
     const trace = result.plan.map(step => `步骤 ${step.step} · ${step.action} · ${step.status}`).join('\n');
-    $('answer-box').innerHTML = `<strong>Agent 执行轨迹</strong><br>${escapeHtml(trace)}<hr>${escapeHtml(result.answer)}${result.citations.map(item => `<div class="citation"><strong>${escapeHtml(item.filename)} · 片段 ${item.chunk_index + 1}</strong><br>${escapeHtml(item.text)}</div>`).join('')}`; $('answer-box').hidden = false;
+    const conversation = await api(`/agent/conversations/${state.conversationId}`);
+    const history = conversation.messages.map(message => `<div class="conversation-message ${message.role}"><strong>${message.role === 'user' ? '你' : 'IPX Agent'}</strong><br>${escapeHtml(message.content)}${message.role === 'assistant' ? message.citations.map(item => `<div class="citation"><strong>${escapeHtml(item.filename)} · 片段 ${(item.chunk_index || 0) + 1}</strong><br>${escapeHtml(item.text)}</div>`).join('') : ''}</div>`).join('');
+    $('answer-box').innerHTML = `<strong>Agent 执行轨迹</strong><br>${escapeHtml(trace)}<hr>${history}`; $('answer-box').hidden = false;
   } catch (error) { toast(error.message); } finally { button.disabled = false; button.innerHTML = '检索并回答 <span>→</span>'; }
 });
 $('back-kbs').addEventListener('click', () => { $('detail-dialog').close(); loadKnowledgeBases(); }); $('close-detail').addEventListener('click', () => $('detail-dialog').close());

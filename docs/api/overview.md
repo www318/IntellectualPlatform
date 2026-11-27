@@ -33,9 +33,15 @@
 | POST | `/api/knowledge-bases/{id}/query` | BM25 + 字符重合度检索，返回答案及引用片段 |
 | GET | `/api/agent/tools` | 列出当前可用的显式注册工具 |
 | POST | `/api/knowledge-bases/{id}/agent` | 运行带计划和工具调用轨迹的知识 Agent |
+| POST | `/api/agent/runs` | 启动 Agent Run，可延续用户自己的会话 |
+| GET | `/api/agent/runs/{runId}` | 查询持久化运行状态与步骤检查点 |
+| GET | `/api/agent/conversations/{conversationId}` | 读取当前用户会话记忆与消息引用 |
+| POST | `/api/mcp` | MCP Streamable HTTP JSON-RPC 初始化、工具列表和工具调用 |
 
 上传支持可提取文本的 PDF、TXT、Markdown，默认上限 20 MB。扫描件 OCR、Office 文档、异步处理及向量 Embedding 检索尚未实现。问答返回 `mode: extractive`，表示其内容来自检索片段摘录。BM25 是词项检索；字符重合只是中文无分词下的轻量补偿，不等同语义向量检索。
 
 同名文件再次上传会创建新版本并保留旧版本；响应包含 `version` 和 SHA-256 内容校验和。文档当前同步解析，状态为 `indexed`。审计接口仅限租户管理员。
 
 RustFS 直传步骤：先以原文件 SHA-256 调用 presign，浏览器按返回的 `headers` 执行 PUT，再调用 complete。对象键包含 tenant、knowledge base 和 document UUID；服务端重新读取对象验证真实 SHA-256。老的 multipart API 仍保留用于兼容，且同样将原始对象存入 RustFS。
+
+Agent Run 当前使用同步的一步只读知识检索策略，但每次运行、工具参数/结果、状态、用户消息、回答和引用均持久化。会话和运行查询同时按 tenant 与 user 过滤。MCP HTTP endpoint 使用 JSON 响应（不提供 SSE/GET 推送），要求 Bearer Token，校验请求 Origin；当前仅开放只读 `knowledge_search` 工具，并在工具执行时再次验证知识库属于当前租户。

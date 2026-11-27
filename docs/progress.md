@@ -20,7 +20,11 @@
 | WP02 Identity | 进行中 | SQL 基线、RLS、Go 网关入口完成；Java 身份服务与集成验证待实现 |
 | WP03 Identity | 第一轮 | Spring Security、租户注册/登录、BCrypt、HS256 JWT、refresh rotation、重放撤销、logout、me；PostgreSQL E2E 待验证 |
 | WP04 Organization | 第一轮 | 多租户组织、部门层级/递归树、部门成员角色与审计接口；管理能力继续完善中 |
-| Phase 6–11 | 未开始 | MCP、飞书、多 Agent 工作流、知识图谱、生产化 |
+| WP05 Knowledge | 第一轮 | Java 知识库/成员 ACL/文档元数据登记与 outbox；真实 PostgreSQL 验证待执行 |
+| WP06 Object Storage | 第一轮 | RustFS S3 适配、预签名上传/下载、文档对象校验与清理；容器联调待执行 |
+| WP07 Hybrid Retrieval | 未落地到当前代码 | 当前仓库检索仍为本地 BM25 + 字符重合；Qdrant/Elasticsearch、Java HMAC Retrieval 调用未发现实现 |
+| WP08 Agent Runtime | 第一轮 | 持久化同步 Agent Run/会话/步骤、只读工具白名单、MCP JSON-RPC 搜索入口；LLM/LangGraph/异步恢复待实现 |
+| Phase 9–11 | 未开始 | 飞书连接器、知识图谱和生产化能力 |
 
 ### 2026-11-28 持续实现
 
@@ -35,7 +39,7 @@
 - WP02：新增 Go Gateway HTTP 代理入口，包含 identity/knowledge 路由、health endpoint、请求体大小上限和上游错误处理。
 - Go Gateway `go test ./...` 编译通过（当前无 Go 测试用例）。
 - WP02 未完成：Java Spring Boot Identity Service、JWT/OAuth2、Repository、PostgreSQL 集成与跨租户安全测试。
-- Agent 当前是确定性单工具策略，未接入 LLM 规划器；MCP 协议服务、对话记忆和多步检查点仍未实现。
+- Agent 在早期提交中是确定性单工具策略；WP08 第一轮已增加 MCP JSON-RPC、持久化对话与单步运行检查点，但尚无 LLM 规划器、多步流程和跨请求恢复。
 
 ### WP01 工程基线补齐
 
@@ -81,6 +85,15 @@
 - 上传仍由 API 同步解析并写 SQLite；杀毒扫描、RabbitMQ 消费者、Office/OCR 解析、Qdrant/Elasticsearch 索引仍未实现。跨数据库与对象存储删除不具备分布式事务保证，后续应加入删除 outbox/补偿任务。
 - 验证：`pytest -q` 3/3 通过；Python API 编译/导入通过；`docker compose ... config --quiet` 与 `git diff --check` 通过。Docker daemon socket 当前拒绝连接，因此尚无 RustFS 容器实启、S3 上传/下载实测或 UI 端到端验证。
 
+### WP08 Agent Runtime：第一轮（当前工作区）
+
+- SQLite 新增 agent conversations、runs、run steps、messages 持久化表；升级路径为既有数据库增加消息顺序字段，保留用户/租户/知识库归属。
+- Agent API 现持久化同步运行步骤、工具结果、状态、会话消息和引用；新增运行详情与对话查询 API，查询范围同时受 tenant/user 约束。Web 在知识库会话内续接 conversation id 并展示历史问答。
+- Tool Registry 增加 JSON Schema 基础参数检查、allowlist 和 `requires_approval` 执行门控。当前实际注册的 `knowledge_search` 是只读工具。
+- 新增受 Bearer Token 保护的 MCP Streamable HTTP JSON-RPC POST endpoint：initialize、ping、tools/list、tools/call；验证 MCP Origin，只执行当前租户知识库搜索。当前 endpoint 返回 JSON，不提供 SSE 或 GET 推送。
+- 验证：新增 Agent/MCP 测试后 `pytest -q` 7/7 通过；契约、Python compile、Go build、Compose config 通过。Docker 服务未实启。
+- 未完成：LangGraph 编排、LLM tool planner、跨请求运行恢复/后台队列、可操作审批 API、外部业务写入工具、长期语义记忆，以及 Java Identity 到独立 Retrieval API 的签名调用链。不能将此阶段描述为完整企业 Agent 平台。
+
 ## 当前技术边界
 
 - API 与首版业务模块使用 Python/FastAPI；当前数据适配器是 SQLite，方便零依赖本地启动。
@@ -94,8 +107,9 @@
 1. 将 SQLite 数据访问抽象替换为 PostgreSQL，并加入版本化数据库迁移。
 2. 将文档摄取改为 RabbitMQ 异步任务并增加处理状态、杀毒扫描和失败重试。
 3. 接入 Embedding + Qdrant 与 Elasticsearch，实现混合检索。
-4. 接入可配置的模型网关，生成有引用的 RAG 答案。
-5. 增加组织/角色权限、审计日志、API 限流与生产级身份集成。
+4. 将 Agent Runtime 替换/扩展为 LangGraph 状态图并提供后台任务恢复与 Human-in-the-loop 审批。
+5. 接入可配置的模型网关、MCP 外部工具和带引用的生成式 RAG。
+6. 增加组织/角色权限、审计日志、API 限流与生产级身份集成。
 
 ## 如何运行
 
