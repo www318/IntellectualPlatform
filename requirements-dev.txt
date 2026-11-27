@@ -2,3 +2,4 @@
 jsonschema>=4.20,<5
 PyYAML>=6,<7
 pytest>=8,<9
+grpcio-tools>=1.68,<2

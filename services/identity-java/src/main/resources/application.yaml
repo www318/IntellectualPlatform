@@ -1,0 +1,17 @@
+server:
+  port: ${SERVER_PORT:8081}
+spring:
+  application:
+    name: ipx-identity
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/ipx}
+    username: ${DATABASE_USER:ipx}
+    password: ${DATABASE_PASSWORD:ipx-local-change-me}
+  flyway:
+    enabled: ${FLYWAY_ENABLED:true}
+    locations: classpath:db/migration
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

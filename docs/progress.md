@@ -43,6 +43,10 @@
 - 添加 3 份文档事件 JSON Schema。契约检查覆盖 3 JSON Schema、OpenAPI 3.1 YAML、protobuf 语法头。
 - 本机验证：契约验证通过、Python 编译通过、Go 编译通过、Compose config 通过、pytest 通过。
 - 环境限制：Docker daemon 当前不可达；Java Identity Service 尚未建立，Flyway 实际连库迁移留待 daemon 可用和 WP02 完成后验证。
+- 增加 C17 缓冲区核心、C++20 cosine similarity、Rust RRF 检索核及单元测试；Clang 与 Rust 测试已在本机运行通过。
+- 新增 Maven/Spring Boot Identity 构建骨架并接入 Flyway classpath migration；CI 增加 Java、Rust、C/C++ 构建任务。
+- 增加 protoc Go/Python gRPC 生成脚本；CI 安装 protoc 与 Go 插件后生成代码。
+- Docker Compose 为 Qdrant、Elasticsearch、MinIO 增加健康检查。
 
 ## 当前技术边界
 
