@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IPX · Enterprise Knowledge Platform</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <main class="shell">
+    <aside class="sidebar">
+      <div class="brand"><div class="mark">IP</div><div><strong>Intellectual Platform</strong><small>KNOWLEDGE WORKSPACE</small></div></div>
+      <div class="side-label">工作区</div>
+      <button class="nav active"><span>▦</span>知识库</button>
+      <div class="side-label bottom-label">平台</div>
+      <div class="platform-note"><div class="status-dot"></div><span>本地开发环境</span><span class="version">MVP</span></div>
+      <div class="profile"><div class="avatar">IP</div><div><strong id="profile-name">欢迎使用</strong><small id="profile-email">请先创建账户</small></div><button id="logout" class="icon-button" title="退出登录" hidden>↪</button></div>
+    </aside>
+    <section class="main">
+      <header><div><div class="eyebrow">ENTERPRISE KNOWLEDGE</div><h1>知识工作区</h1><p>汇集团队知识，通过检索与引用获得可靠答案。</p></div><div class="header-actions"><button id="new-kb" class="button primary" hidden>＋ 新建知识库</button></div></header>
+      <section id="auth-panel" class="auth-card">
+        <div class="auth-copy"><span class="eyebrow">开始使用 IPX</span><h2>建立你的知识工作区</h2><p>注册后即可创建知识库、上传文档并对内容进行检索问答。</p></div>
+        <form id="auth-form">
+          <div class="tabs"><button type="button" class="tab selected" data-mode="register">创建账户</button><button type="button" class="tab" data-mode="login">登录</button></div>
+          <label id="tenant-field">企业名称<input name="tenant_name" placeholder="例如：Acme 科技" required minlength="2"></label>
+          <label id="name-field">你的姓名<input name="name" placeholder="姓名" required></label>
+          <label>工作邮箱<input name="email" type="email" placeholder="you@company.com" required></label>
+          <label>密码<input name="password" type="password" placeholder="至少 10 位" required minlength="10"></label>
+          <button class="button primary full" type="submit" id="auth-submit">创建账户</button><div id="auth-error" class="error"></div>
+        </form>
+      </section>
+      <section id="workspace" hidden>
+        <div class="toolbar"><div class="section-title"><h2>知识库</h2><span id="kb-count" class="count">0</span></div><div class="search-wrap"><span>⌕</span><input id="filter-kb" placeholder="筛选知识库"></div></div>
+        <div id="kb-grid" class="kb-grid"></div>
+        <div id="empty-state" class="empty-state" hidden><div class="empty-icon">▤</div><h3>还没有知识库</h3><p>创建一个知识库，开始汇集团队文档。</p><button class="button primary" id="empty-create">创建第一个知识库</button></div>
+      </section>
+    </section>
+  </main>
+  <dialog id="kb-dialog"><form id="kb-form" method="dialog"><div class="dialog-head"><div><span class="eyebrow">KNOWLEDGE BASE</span><h2>新建知识库</h2></div><button class="icon-button" value="cancel" type="submit">×</button></div><label>名称<input name="name" required maxlength="120" placeholder="例如：产品与技术文档"></label><label>描述<textarea name="description" rows="3" maxlength="1000" placeholder="说明知识库内容和用途"></textarea></label><div class="dialog-actions"><button class="button subtle" value="cancel" type="submit">取消</button><button class="button primary" id="create-kb-submit" value="default">创建知识库</button></div></form></dialog>
+  <dialog id="detail-dialog" class="detail-dialog"><div class="detail-head"><button id="back-kbs" class="back-button">← 全部知识库</button><button id="close-detail" class="icon-button">×</button></div><div class="detail-title"><div class="kb-icon large">▤</div><div><span class="eyebrow">KNOWLEDGE BASE</span><h2 id="detail-name"></h2><p id="detail-description"></p></div></div><div class="detail-columns"><section class="panel"><div class="panel-head"><div><h3>文档</h3><p>上传 PDF、TXT 或 Markdown 文件</p></div><label class="button primary upload-button">＋ 上传文档<input type="file" id="upload-file" accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown" hidden></label></div><div id="documents" class="document-list"></div></section><section class="panel ask-panel"><div class="panel-head"><div><h3>知识问答</h3><p>回答会附上匹配的原文片段</p></div></div><form id="query-form"><textarea id="question" rows="3" placeholder="例如：我们的产品如何进行部署？" required></textarea><button class="button primary full">检索并回答 <span>→</span></button></form><div id="answer-box" class="answer-box" hidden></div></section></div></dialog>
+  <div id="toast" role="status" class="toast"></div>
+  <script src="/static/app.js" defer></script>
+</body></html>

@@ -1,0 +1,17 @@
+# API 概览
+
+所有 `/api` 业务路由除注册、登录和健康检查外均需 `Authorization: Bearer <access_token>`。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/health` | 健康状态 |
+| POST | `/api/auth/register` | 创建租户和首位用户 |
+| POST | `/api/auth/login` | 登录并获取 24 小时令牌 |
+| GET | `/api/auth/me` | 当前用户 |
+| GET/POST | `/api/knowledge-bases` | 列出/创建当前租户知识库 |
+| DELETE | `/api/knowledge-bases/{id}` | 删除知识库及文档 |
+| GET/POST | `/api/knowledge-bases/{id}/documents` | 列出/上传文档 |
+| DELETE | `/api/documents/{id}` | 删除文档 |
+| POST | `/api/knowledge-bases/{id}/query` | 检索并返回答案及引用片段 |
+
+上传支持可提取文本的 PDF、TXT、Markdown，默认上限 20 MB。扫描件 OCR、Office 文档、异步处理及向量检索尚未实现。问答返回 `mode: extractive`，表示其内容来自检索片段摘录。
