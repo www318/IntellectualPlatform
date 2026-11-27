@@ -18,6 +18,7 @@
 | Web 工作区 | MVP 版 | 中文注册/登录、知识库管理、上传文档、问答与引用展示 |
 | Engineering Baseline | 初版 | 服务边界、协议、数据隔离原则与发布门禁 |
 | WP02 Identity | 进行中 | SQL 基线、RLS、Go 网关入口完成；Java 身份服务与集成验证待实现 |
+| WP03 Identity | 第一轮 | Spring Security、租户注册/登录、BCrypt、HS256 JWT、refresh rotation、重放撤销、logout、me；PostgreSQL E2E 待验证 |
 | Phase 6–11 | 未开始 | MCP、飞书、多 Agent 工作流、知识图谱、生产化 |
 
 ### 2026-11-28 持续实现
@@ -47,6 +48,14 @@
 - 新增 Maven/Spring Boot Identity 构建骨架并接入 Flyway classpath migration；CI 增加 Java、Rust、C/C++ 构建任务。
 - 增加 protoc Go/Python gRPC 生成脚本；CI 安装 protoc 与 Go 插件后生成代码。
 - Docker Compose 为 Qdrant、Elasticsearch、MinIO 增加健康检查。
+
+### WP03 Identity 第一轮（当前提交）
+
+- Java Identity Service 实现企业注册、按 tenant slug 登录、JWT Access Token、哈希存储 Refresh Token、轮换、重放后撤销 token family、登出、当前用户/角色/权限。
+- 增加 V2 refresh session 与 login attempt Flyway migration，Spring Security stateless JWT filter chain，BCrypt cost 12。
+- Go Gateway 保留 `/api/...` 原始路径并代理到 Identity/Knowledge 上游；Compose 增加 Java Identity、Gateway，并等待 Flyway/健康检查。
+- Maven Security/JWT 单测 2/2 通过；Go 编译、Compose config 通过。
+- 未完成/未验证：Java 用户 CRUD、动态 RBAC/ABAC、限流锁定、密钥轮换/JWKS、双租户 PostgreSQL E2E；Docker daemon 不可达，迁移未实跑。
 
 ## 当前技术边界
 

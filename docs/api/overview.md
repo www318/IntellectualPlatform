@@ -8,6 +8,11 @@
 | POST | `/api/auth/register` | 创建租户和首位用户 |
 | POST | `/api/auth/login` | 登录并获取 24 小时令牌 |
 | GET | `/api/auth/me` | 当前用户 |
+| POST | `/api/v1/auth/register` | Java Identity 注册企业管理员并返回 Access/Refresh Token |
+| POST | `/api/v1/auth/login` | 按企业 slug、邮箱、密码登录 |
+| POST | `/api/v1/auth/refresh` | 轮换 Refresh Token；检测重放并撤销整个会话族 |
+| POST | `/api/v1/auth/logout` | 撤销 Refresh Token |
+| GET | `/api/v1/auth/me` | 以 JWT 租户上下文读取当前用户、角色和权限 |
 | GET/POST | `/api/organizations` | 查询/创建当前租户组织（创建需管理员） |
 | GET | `/api/audit-logs` | 查询租户审计记录（管理员） |
 | GET/POST | `/api/knowledge-bases` | 列出/创建当前租户知识库 |

@@ -28,7 +28,7 @@ func proxy(target, prefix string) http.HandlerFunc {
 		log.Fatalf("invalid upstream URL: %v", err)
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
-		if strings.Contains(strings.ToLower(r.URL.Path), "..") {
+		if strings.Contains(r.URL.Path, "..") {
 			http.Error(w, "invalid path", http.StatusBadRequest)
 			return
 		}
@@ -36,7 +36,7 @@ func proxy(target, prefix string) http.HandlerFunc {
 		proxy.Director = func(req *http.Request) {
 			req.URL.Scheme = base.Scheme
 			req.URL.Host = base.Host
-			req.URL.Path = strings.TrimPrefix(r.URL.Path, prefix)
+			req.URL.Path = r.URL.Path
 			req.Host = base.Host
 			req.Header.Set("X-Request-Id", r.Header.Get("X-Request-Id"))
 		}

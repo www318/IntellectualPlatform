@@ -15,12 +15,45 @@ services:
       interval: 10s
       timeout: 3s
       retries: 10
+    profiles: [core]
+  identity:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/identity-java.Dockerfile
+    environment:
+      DATABASE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-ipx}
+      DATABASE_USER: ${POSTGRES_USER:-ipx}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-change-this-local-password}
+      IPX_JWT_SECRET: ${IPX_JWT_SECRET:-replace-this-local-secret-with-32-bytes-minimum}
+    ports: ["8081:8081"]
+    depends_on:
+      db-migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/actuator/health/readiness"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    profiles: [core]
+  gateway:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/gateway.Dockerfile
+    environment:
+      IPX_GATEWAY_ADDR: :8080
+      IPX_IDENTITY_URL: http://identity:8081
+      IPX_KNOWLEDGE_URL: http://api:8000
+    ports: ["8080:8080"]
+    depends_on:
+      identity: { condition: service_healthy }
+      api: { condition: service_healthy }
+    profiles: [core]
   postgres:
     image: postgres:17-alpine
     environment:
       POSTGRES_DB: ipx
       POSTGRES_USER: ipx
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ipx-local-change-me}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-this-local-password}
     ports: ["5432:5432"]
     volumes: ["postgres-data:/var/lib/postgresql/data"]
     healthcheck:
