@@ -19,6 +19,7 @@ from services.api.database import get_db, initialize, seed_agent_platform
 from services.api.ingestion import extract_payload, extract_text
 from services.api import object_storage
 from services.api.retrieval import answer, search
+from services.api.tool_sync import synchronize_server_tools
 from services.api.security import current_user, hash_password, issue_token, verify_password
 from services.agent_runtime.core import RunState, ToolRegistry, run_knowledge_agent
 from services.agent_runtime.mcp_client import call_ipx_tool
@@ -543,16 +544,14 @@ async def sync_mcp_server(server_id: str, auth=Depends(current_user), db=Depends
     try:
         validate_server_url(server["endpoint_url"])
         protocol, tools = await discover_tools(server["endpoint_url"], server["auth_env"])
-        db.execute("DELETE FROM tool_definitions WHERE server_id=?", (server_id,))
-        for item in tools:
-            db.execute("INSERT INTO tool_definitions(id,tenant_id,name,version,description,input_schema_json,transport,server_id,remote_name) VALUES(?,?,?,?,?,?,'mcp',?,?)", (str(uuid.uuid4()), auth["tenant"], f"{server['name']}__{item['name']}", "1.0.0", item.get("description", "")[:1000], json.dumps(item["inputSchema"], ensure_ascii=False), server_id, item["name"]))
+        summary = synchronize_server_tools(db, auth["tenant"], server, tools)
         db.execute("UPDATE mcp_servers SET protocol_version=?,status='active' WHERE id=?", (protocol, server_id))
-        audit(db, auth, "mcp.server.sync", "mcp_server", server_id, {"tool_count": len(tools)})
+        audit(db, auth, "mcp.server.sync", "mcp_server", server_id, {"tool_count": len(tools), **summary})
         db.commit()
     except Exception as error:
         db.rollback()
         raise HTTPException(502, "Could not synchronize tools from the MCP server") from error
-    return {"id": server_id, "protocol_version": protocol, "tools": [item["name"] for item in tools]}
+    return {"id": server_id, "protocol_version": protocol, "tools": [item["name"] for item in tools], **summary}
 
 
 @app.get("/api/tool-executions")

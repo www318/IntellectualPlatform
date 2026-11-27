@@ -10,7 +10,8 @@
 - Java Identity 修复 refresh session 写入 `Instant` 时 PostgreSQL JDBC 无法推断类型的错误，改用 `Timestamp`；Maven 测试通过。HTTP 双租户实测完成注册、登录、知识库创建，租户 A 越权登记租户 B 文档返回 404。复测脚本：`scripts/smoke_identity_postgres.py`。
 - Temporal 审批链路完成 HIGH 风险 `knowledge_search` 的创建、等待、审批 Signal、参数快照执行及审计；等待时重启审批 Worker 后仍能完成。复测脚本：`services/approval_workflow/smoke.py`。
 - 修复 Feishu worker 在 RabbitMQ 上声明默认 exchange 导致循环崩溃的问题；Go Connector 单元测试通过。Python 全量测试 15/15，Compose 配置检查通过。
-- **未解决的集成边界**：Java/PostgreSQL 身份库与 Python/SQLite 业务及飞书映射仍是两条数据路径；未用真实飞书应用完成卡片发送和回调；外部写操作 MCP 的多语言端到端执行、工具版本生命周期尚未验收。不能将当前状态称为整个 IPX 项目完成。
+- MCP Server 同步改为保留历史工具与绑定；Schema 或描述变化时创建新版本并迁移绑定，远端移除的工具禁用。Python 全量测试现为 16/16。尚未用多语言远端 MCP Server 做端到端验收。
+- **未解决的集成边界**：Java/PostgreSQL 身份库与 Python/SQLite 业务及飞书映射仍是两条数据路径；未用真实飞书应用完成卡片发送和回调；外部写操作 MCP 的多语言端到端执行、工具版本发布/回滚策略尚未验收。不能将当前状态称为整个 IPX 项目完成。
 
 ## 当前交付
 
