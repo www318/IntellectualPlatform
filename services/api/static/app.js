@@ -50,8 +50,8 @@ function showKbDialog() { $('kb-dialog').showModal(); }
 $('new-kb').addEventListener('click', showKbDialog); $('empty-create').addEventListener('click', showKbDialog);
 $('kb-form').addEventListener('submit', async (event) => {
   if (event.submitter?.value === 'cancel') return;
-  event.preventDefault(); const data = Object.fromEntries(new FormData(event.currentTarget));
-  try { await api('/knowledge-bases', { method: 'POST', body: JSON.stringify(data) }); $('kb-dialog').close(); event.currentTarget.reset(); await loadKnowledgeBases(); toast('知识库已创建'); }
+  event.preventDefault(); const form = event.currentTarget; const data = Object.fromEntries(new FormData(form));
+  try { await api('/knowledge-bases', { method: 'POST', body: JSON.stringify(data) }); $('kb-dialog').close(); form.reset(); await loadKnowledgeBases(); toast('知识库已创建'); }
   catch (error) { toast(error.message); }
 });
 async function openKnowledgeBase(id) {
@@ -73,8 +73,9 @@ $('upload-file').addEventListener('change', async (event) => {
 $('query-form').addEventListener('submit', async (event) => {
   event.preventDefault(); const button = event.submitter; button.disabled = true; button.textContent = '正在检索…';
   try {
-    const result = await api(`/knowledge-bases/${state.activeKb.id}/query`, { method: 'POST', body: JSON.stringify({ question: $('question').value }) });
-    $('answer-box').innerHTML = `${escapeHtml(result.answer)}${result.citations.map(item => `<div class="citation"><strong>${escapeHtml(item.filename)} · 片段 ${item.chunk_index + 1}</strong><br>${escapeHtml(item.text)}</div>`).join('')}`; $('answer-box').hidden = false;
+    const result = await api(`/knowledge-bases/${state.activeKb.id}/agent`, { method: 'POST', body: JSON.stringify({ question: $('question').value }) });
+    const trace = result.plan.map(step => `步骤 ${step.step} · ${step.action} · ${step.status}`).join('\n');
+    $('answer-box').innerHTML = `<strong>Agent 执行轨迹</strong><br>${escapeHtml(trace)}<hr>${escapeHtml(result.answer)}${result.citations.map(item => `<div class="citation"><strong>${escapeHtml(item.filename)} · 片段 ${item.chunk_index + 1}</strong><br>${escapeHtml(item.text)}</div>`).join('')}`; $('answer-box').hidden = false;
   } catch (error) { toast(error.message); } finally { button.disabled = false; button.innerHTML = '检索并回答 <span>→</span>'; }
 });
 $('back-kbs').addEventListener('click', () => { $('detail-dialog').close(); loadKnowledgeBases(); }); $('close-detail').addEventListener('click', () => $('detail-dialog').close());
