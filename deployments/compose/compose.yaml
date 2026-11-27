@@ -8,8 +8,17 @@ services:
       IPX_DATABASE_URL: sqlite:////app/data/ipx.db
       IPX_SECRET_KEY: ${IPX_SECRET_KEY:-local-compose-change-this-secret}
       IPX_MAX_UPLOAD_MB: ${IPX_MAX_UPLOAD_MB:-20}
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-ipx-local}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-local-development-only-change-me}
+      IPX_S3_INTERNAL_ENDPOINT: http://rustfs:9000
+      IPX_S3_PUBLIC_ENDPOINT: ${IPX_S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+      IPX_S3_BUCKET: ${IPX_S3_BUCKET:-ipx-documents}
+      IPX_S3_REGION: ${IPX_S3_REGION:-us-east-1}
+      IPX_S3_CORS_ORIGINS: ${IPX_S3_CORS_ORIGINS:-http://localhost:8000}
     ports: ["8000:8000"]
     volumes: ["ipx-data:/app/data"]
+    depends_on:
+      rustfs-probe: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
       interval: 10s
@@ -103,19 +112,34 @@ services:
       timeout: 10s
       retries: 20
     profiles: [search]
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
+  rustfs:
+    image: rustfs/rustfs:latest
+    command: /data
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-ipx}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-ipx-local-change-me}
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-ipx-local}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-local-development-only-change-me}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CORS_ALLOWED_ORIGINS: ${IPX_S3_CORS_ORIGINS:-http://localhost:8000}
+      RUSTFS_CONSOLE_CORS_ALLOWED_ORIGINS: ${IPX_S3_CORS_ORIGINS:-http://localhost:8000}
+      RUSTFS_OBS_LOGGER_LEVEL: error
+      RUSTFS_OBS_LOG_DIRECTORY: /var/log/rustfs/
     ports: ["9000:9000", "9001:9001"]
-    volumes: ["minio-data:/data"]
+    volumes: ["rustfs-data:/data", "rustfs-logs:/var/log/rustfs"]
+    profiles: [core]
+  rustfs-probe:
+    image: curlimages/curl:8.12.1
+    entrypoint: ["sh", "-c"]
+    command: ["while true; do sleep 3600; done"]
+    depends_on:
+      rustfs: { condition: service_started }
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD", "curl", "--fail", "http://rustfs:9000/health"]
       interval: 10s
       timeout: 5s
       retries: 12
+      start_period: 20s
     profiles: [core]
   rabbitmq:
     image: rabbitmq:4-management-alpine
@@ -133,5 +157,6 @@ volumes:
   redis-data:
   qdrant-data:
   elasticsearch-data:
-  minio-data:
+  rustfs-data:
+  rustfs-logs:
   rabbitmq-data:

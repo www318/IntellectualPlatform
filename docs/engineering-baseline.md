@@ -14,7 +14,7 @@ Date: 2026-11-28. This baseline governs implementation; changes require a short 
 | Core engine | C17 | Stable native data structure ABI | C ABI |
 | Search engine | C++20 | Vector kernels and indexing experiments | C ABI / gRPC adapter |
 
-PostgreSQL is the system of record. MinIO stores source objects. RabbitMQ carries durable document jobs. Qdrant stores embeddings; Elasticsearch supplies BM25. Redis is a cache, never the source of truth. All tenant-owned SQL rows carry `tenant_id` and PostgreSQL RLS enforces it. Internal RPC uses versioned protobuf. External REST and async messages have versioned OpenAPI and JSON Schema contracts.
+PostgreSQL is the system of record. RustFS stores source objects through its S3-compatible API. RabbitMQ carries durable document jobs. Qdrant stores embeddings; Elasticsearch supplies BM25. Redis is a cache, never the source of truth. All tenant-owned SQL rows carry `tenant_id` and PostgreSQL RLS enforces it. Internal RPC uses versioned protobuf. External REST and async messages have versioned OpenAPI and JSON Schema contracts.
 
 ```mermaid
 flowchart LR
@@ -25,7 +25,7 @@ flowchart LR
   PY --> MQ[RabbitMQ]
   JAVA --> PG[(PostgreSQL)]
   PY --> PG
-  PY --> OBJ[(MinIO)]
+  PY --> OBJ[(RustFS S3 API)]
   RUST --> Q[(Qdrant)]
   RUST --> ES[(Elasticsearch)]
   C[C17 Core] --> CPP[C++ Search Engine]

@@ -56,6 +56,7 @@ def initialize() -> None:
                 filename TEXT NOT NULL, media_type TEXT NOT NULL, content TEXT NOT NULL,
                 byte_size INTEGER NOT NULL, version INTEGER NOT NULL DEFAULT 1,
                 status TEXT NOT NULL DEFAULT 'indexed', checksum TEXT NOT NULL DEFAULT '',
+                object_key TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS organizations (
@@ -96,6 +97,7 @@ def initialize() -> None:
             ("version", "INTEGER NOT NULL DEFAULT 1"),
             ("status", "TEXT NOT NULL DEFAULT 'indexed'"),
             ("checksum", "TEXT NOT NULL DEFAULT ''"),
+            ("object_key", "TEXT NOT NULL DEFAULT ''"),
         ):
             if name not in columns:
                 db.execute(f"ALTER TABLE documents ADD COLUMN {name} {declaration}")

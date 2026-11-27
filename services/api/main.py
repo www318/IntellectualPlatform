@@ -14,7 +14,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 from services.api.database import get_db, initialize
-from services.api.ingestion import extract_text
+from services.api.ingestion import extract_payload, extract_text
+from services.api import object_storage
 from services.api.retrieval import answer, search
 from services.api.security import current_user, hash_password, issue_token, verify_password
 from services.agent_runtime.core import ToolRegistry, run_knowledge_agent
@@ -74,6 +75,13 @@ class QueryRequest(BaseModel):
 
 class OrganizationRequest(BaseModel):
     name: str = Field(min_length=2, max_length=160)
+
+
+class PresignUploadRequest(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    media_type: str = Field(min_length=1, max_length=160)
+    byte_size: int = Field(gt=0)
+    sha256: str = Field(pattern=r"^[a-fA-F0-9]{64}$")
 
 
 def audit(db, auth, action: str, resource_type: str, resource_id: str, details: dict | None = None):
@@ -215,6 +223,13 @@ def create_knowledge_base(body: KnowledgeBaseRequest, auth=Depends(current_user)
 @app.delete("/api/knowledge-bases/{kb_id}", status_code=204)
 def delete_knowledge_base(kb_id: str, auth=Depends(current_user), db=Depends(get_db)):
     owned_kb(db, auth["tenant"], kb_id)
+    object_rows = db.execute("SELECT object_key FROM documents WHERE knowledge_base_id=? AND tenant_id=?", (kb_id, auth["tenant"])).fetchall()
+    try:
+        for object_row in object_rows:
+            object_storage.delete_object(object_row["object_key"])
+    except Exception as error:
+        raise HTTPException(503, "Could not remove all knowledge base objects") from error
+    db.execute("DELETE FROM documents WHERE knowledge_base_id=? AND tenant_id=?", (kb_id, auth["tenant"]))
     db.execute("DELETE FROM knowledge_bases WHERE id=? AND tenant_id=?", (kb_id, auth["tenant"]))
     audit(db, auth, "delete", "knowledge_base", kb_id)
     db.commit()
@@ -231,6 +246,82 @@ def list_documents(kb_id: str, auth=Depends(current_user), db=Depends(get_db)):
     return [dict(row) for row in rows]
 
 
+@app.post("/api/knowledge-bases/{kb_id}/uploads/presign", status_code=201)
+def presign_document_upload(kb_id: str, body: PresignUploadRequest, auth=Depends(current_user), db=Depends(get_db)):
+    owned_kb(db, auth["tenant"], kb_id)
+    max_bytes = int(os.getenv("IPX_MAX_UPLOAD_MB", "20")) * 1024 * 1024
+    if body.byte_size > max_bytes:
+        raise HTTPException(413, f"File exceeds the {max_bytes // (1024 * 1024)} MB limit")
+    filename = body.filename.replace("\\", "/").split("/")[-1].strip()
+    if not filename or filename in {".", ".."}:
+        raise HTTPException(400, "Invalid filename")
+    if filename.rsplit(".", 1)[-1].lower() not in {"pdf", "txt", "md"}:
+        raise HTTPException(415, "Supported file types are PDF, TXT, and Markdown")
+    existing = db.execute(
+        "SELECT MAX(version) FROM documents WHERE tenant_id=? AND knowledge_base_id=? AND filename=?",
+        (auth["tenant"], kb_id, filename),
+    ).fetchone()[0]
+    version, doc_id = (existing or 0) + 1, str(uuid.uuid4())
+    key = f"{auth['tenant']}/{kb_id}/{doc_id}/v{version}/{filename}"
+    try:
+        object_storage.ensure_bucket()
+        upload_url = object_storage.presign_put(key, body.media_type, body.sha256.lower())
+    except Exception as error:
+        raise HTTPException(503, "Object storage is unavailable") from error
+    db.execute(
+        "INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,version,status,checksum,object_key) "
+        "VALUES(?,?,?,?,?,'',?,?,'upload_pending',?,?)",
+        (doc_id, auth["tenant"], kb_id, filename, body.media_type, body.byte_size, version, body.sha256.lower(), key),
+    )
+    audit(db, auth, "upload.presign", "document", doc_id, {"filename": filename, "version": version, "object_key": key})
+    db.commit()
+    return {"document_id": doc_id, "upload_url": upload_url, "method": "PUT", "expires_in": 900,
+            "headers": {"Content-Type": body.media_type, "x-amz-meta-sha256": body.sha256.lower()}}
+
+
+@app.post("/api/documents/{doc_id}/complete")
+def complete_document_upload(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    row = db.execute("SELECT * FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"])).fetchone()
+    if not row:
+        raise HTTPException(404, "Document not found")
+    if row["status"] == "indexed":
+        return {"id": doc_id, "status": "indexed", "byte_size": row["byte_size"], "checksum": row["checksum"]}
+    if row["status"] != "upload_pending" or not row["object_key"]:
+        raise HTTPException(409, "Document is not awaiting upload")
+    try:
+        stored = object_storage.head_object(row["object_key"])
+        if stored["ContentLength"] != row["byte_size"]:
+            raise HTTPException(422, "Uploaded file size does not match the upload request")
+        if stored.get("Metadata", {}).get("sha256", "").lower() != row["checksum"].lower():
+            raise HTTPException(422, "Uploaded file checksum metadata does not match")
+        payload = object_storage.read_object(row["object_key"])
+    except HTTPException:
+        raise
+    except Exception as error:
+        raise HTTPException(503, "Could not verify uploaded object") from error
+    content, byte_size = extract_payload(row["filename"], row["media_type"], payload, int(os.getenv("IPX_MAX_UPLOAD_MB", "20")) * 1024 * 1024)
+    actual_checksum = hashlib.sha256(payload).hexdigest()
+    if actual_checksum != row["checksum"].lower():
+        raise HTTPException(422, "Uploaded file checksum does not match")
+    db.execute("UPDATE documents SET content=?,byte_size=?,status='indexed' WHERE id=? AND tenant_id=?", (content, byte_size, doc_id, auth["tenant"]))
+    audit(db, auth, "upload.complete", "document", doc_id, {"byte_size": byte_size, "checksum": actual_checksum})
+    db.commit()
+    return {"id": doc_id, "filename": row["filename"], "byte_size": byte_size, "version": row["version"], "checksum": actual_checksum, "status": "indexed"}
+
+
+@app.get("/api/documents/{doc_id}/download-url")
+def document_download_url(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    row = db.execute("SELECT filename,object_key,status FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"])).fetchone()
+    if not row:
+        raise HTTPException(404, "Document not found")
+    if not row["object_key"] or row["status"] != "indexed":
+        raise HTTPException(409, "Document object is not available")
+    try:
+        return {"download_url": object_storage.presign_get(row["object_key"], row["filename"]), "expires_in": 900}
+    except Exception as error:
+        raise HTTPException(503, "Object storage is unavailable") from error
+
+
 @app.post("/api/knowledge-bases/{kb_id}/documents", status_code=201)
 async def upload_document(kb_id: str, file: UploadFile = File(...), auth=Depends(current_user), db=Depends(get_db)):
     owned_kb(db, auth["tenant"], kb_id)
@@ -243,10 +334,18 @@ async def upload_document(kb_id: str, file: UploadFile = File(...), auth=Depends
         (auth["tenant"], kb_id, filename),
     ).fetchone()[0]
     version = (existing or 0) + 1
-    checksum = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    await file.seek(0)
+    payload = await file.read()
+    checksum = hashlib.sha256(payload).hexdigest()
+    key = f"{auth['tenant']}/{kb_id}/{doc_id}/v{version}/{filename}"
+    try:
+        object_storage.ensure_bucket()
+        object_storage.internal_client().put_object(Bucket=object_storage.bucket_name(), Key=key, Body=payload, ContentType=file.content_type or "application/octet-stream")
+    except Exception as error:
+        raise HTTPException(503, "Object storage is unavailable") from error
     db.execute(
-        "INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,version,status,checksum) VALUES(?,?,?,?,?,?,?,?,'indexed',?)",
-        (doc_id, auth["tenant"], kb_id, filename, file.content_type or "application/octet-stream", content, byte_size, version, checksum),
+        "INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,version,status,checksum,object_key) VALUES(?,?,?,?,?,?,?,?,'indexed',?,?)",
+        (doc_id, auth["tenant"], kb_id, filename, file.content_type or "application/octet-stream", content, byte_size, version, checksum, key),
     )
     audit(db, auth, "upload", "document", doc_id, {"filename": filename, "version": version, "checksum": checksum})
     db.commit()
@@ -255,6 +354,13 @@ async def upload_document(kb_id: str, file: UploadFile = File(...), auth=Depends
 
 @app.delete("/api/documents/{doc_id}", status_code=204)
 def delete_document(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    row = db.execute("SELECT object_key FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"])).fetchone()
+    if not row:
+        raise HTTPException(404, "Document not found")
+    try:
+        object_storage.delete_object(row["object_key"])
+    except Exception as error:
+        raise HTTPException(503, "Could not remove document object") from error
     result = db.execute("DELETE FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"]))
     if result.rowcount == 0:
         raise HTTPException(404, "Document not found")

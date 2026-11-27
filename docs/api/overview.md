@@ -26,6 +26,9 @@
 | GET/POST | `/api/knowledge-bases` | 列出/创建当前租户知识库 |
 | DELETE | `/api/knowledge-bases/{id}` | 删除知识库及文档 |
 | GET/POST | `/api/knowledge-bases/{id}/documents` | 列出/上传文档 |
+| POST | `/api/knowledge-bases/{id}/uploads/presign` | 创建租户隔离的预签名 RustFS PUT 上传 |
+| POST | `/api/documents/{id}/complete` | 校验对象长度与 SHA-256，解析并完成摄取 |
+| GET | `/api/documents/{id}/download-url` | 创建 15 分钟有效的预签名下载链接 |
 | DELETE | `/api/documents/{id}` | 删除文档 |
 | POST | `/api/knowledge-bases/{id}/query` | BM25 + 字符重合度检索，返回答案及引用片段 |
 | GET | `/api/agent/tools` | 列出当前可用的显式注册工具 |
@@ -34,3 +37,5 @@
 上传支持可提取文本的 PDF、TXT、Markdown，默认上限 20 MB。扫描件 OCR、Office 文档、异步处理及向量 Embedding 检索尚未实现。问答返回 `mode: extractive`，表示其内容来自检索片段摘录。BM25 是词项检索；字符重合只是中文无分词下的轻量补偿，不等同语义向量检索。
 
 同名文件再次上传会创建新版本并保留旧版本；响应包含 `version` 和 SHA-256 内容校验和。文档当前同步解析，状态为 `indexed`。审计接口仅限租户管理员。
+
+RustFS 直传步骤：先以原文件 SHA-256 调用 presign，浏览器按返回的 `headers` 执行 PUT，再调用 complete。对象键包含 tenant、knowledge base 和 document UUID；服务端重新读取对象验证真实 SHA-256。老的 multipart API 仍保留用于兼容，且同样将原始对象存入 RustFS。

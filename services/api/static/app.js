@@ -79,13 +79,23 @@ async function openKnowledgeBase(id) {
 }
 async function loadDocuments() {
   const docs = await api(`/knowledge-bases/${state.activeKb.id}/documents`);
-  $('documents').innerHTML = docs.length ? docs.map(doc => `<div class="doc-row"><div class="file-icon">${escapeHtml(doc.filename.split('.').pop().toUpperCase())}</div><div class="doc-info"><strong>${escapeHtml(doc.filename)} · v${doc.version}</strong><small>${formatBytes(doc.byte_size)} · ${escapeHtml(doc.status)} · ${escapeHtml(doc.checksum.slice(0,12))}</small></div><button class="doc-remove" data-id="${doc.id}" title="删除文档">×</button></div>`).join('') : '<div class="doc-empty">上传文档后即可开始检索</div>';
+  $('documents').innerHTML = docs.length ? docs.map(doc => `<div class="doc-row"><div class="file-icon">${escapeHtml(doc.filename.split('.').pop().toUpperCase())}</div><div class="doc-info"><strong>${escapeHtml(doc.filename)} · v${doc.version}</strong><small>${formatBytes(doc.byte_size)} · ${escapeHtml(doc.status)} · ${escapeHtml(doc.checksum.slice(0,12))}</small></div><button class="doc-download" data-id="${doc.id}" title="下载文档">↓</button><button class="doc-remove" data-id="${doc.id}" title="删除文档">×</button></div>`).join('') : '<div class="doc-empty">上传文档后即可开始检索</div>';
+  document.querySelectorAll('.doc-download').forEach(button => button.addEventListener('click', async () => { try { const result = await api(`/documents/${button.dataset.id}/download-url`); window.open(result.download_url, '_blank', 'noopener'); } catch (error) { toast(error.message); } }));
   document.querySelectorAll('.doc-remove').forEach(button => button.addEventListener('click', async () => { try { await api(`/documents/${button.dataset.id}`, { method: 'DELETE' }); await loadDocuments(); await loadKnowledgeBases(); toast('文档已删除'); } catch (error) { toast(error.message); } }));
 }
 function formatBytes(bytes) { return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`; }
 $('upload-file').addEventListener('change', async (event) => {
-  const file = event.target.files[0]; if (!file) return; const body = new FormData(); body.append('file', file);
-  try { await api(`/knowledge-bases/${state.activeKb.id}/documents`, { method: 'POST', body }); await loadDocuments(); await loadKnowledgeBases(); toast('文档已解析并建立索引'); }
+  const file = event.target.files[0]; if (!file) return;
+  try {
+    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    const checksum = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    const mediaType = file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'text/plain');
+    const signed = await api(`/knowledge-bases/${state.activeKb.id}/uploads/presign`, { method: 'POST', body: JSON.stringify({ filename: file.name, media_type: mediaType, byte_size: file.size, sha256: checksum }) });
+    const uploaded = await fetch(signed.upload_url, { method: 'PUT', headers: signed.headers, body: file });
+    if (!uploaded.ok) throw new Error(`RustFS upload failed (${uploaded.status})`);
+    await api(`/documents/${signed.document_id}/complete`, { method: 'POST' });
+    await loadDocuments(); await loadKnowledgeBases(); toast('文档已上传并解析');
+  }
   catch (error) { toast(error.message); } finally { event.target.value = ''; }
 });
 $('query-form').addEventListener('submit', async (event) => {

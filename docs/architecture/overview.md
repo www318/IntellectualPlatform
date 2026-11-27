@@ -20,7 +20,7 @@ IPX 的目标是企业知识与智能体平台。采用单仓库组织代码，�
 | Web | 知识工作区、管理台、Agent Studio | React + TypeScript |
 | Gateway / Identity | API 入口、租户、认证授权 | Go Gateway、Java 企业核心 |
 | Knowledge | 知识库、文档元数据、版本和连接器 | Java / PostgreSQL |
-| Document Pipeline | 解析、分块、Embedding | Python、RabbitMQ、MinIO |
+| Document Pipeline | 解析、分块、Embedding | Python、RabbitMQ、RustFS |
 | Retrieval | 向量、全文、融合排序 | Qdrant、Elasticsearch，后续评估 Rust |
 | Agent Runtime | 规划、工具调用、记忆与检查点 | Python |
 | Integration / Workflow | MCP、飞书、审批和长流程 | 独立演进 |

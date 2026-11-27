@@ -72,10 +72,19 @@
 - `objectKey` 要求以 tenant UUID 为前缀；尚未实现 MinIO 预签名上传、对象存在性/病毒校验、解析和索引消费者。
 - Maven 3 个 Java 单测通过；真实 PostgreSQL migration/RLS 和双租户 HTTP 测试未执行。
 
+### WP06 Object Storage：RustFS（当前工作区）
+
+- 已将 Compose 对象存储服务从 MinIO 替换为官方 `rustfs/rustfs`，启用 S3 API/Console、健康检查及数据/日志 named volumes；API 容器等待 RustFS healthy。
+- Python API 新增 boto3 S3 adapter，区分浏览器可访问 public endpoint 与容器 internal endpoint，配置 path-style SigV4 和 bucket CORS。
+- Web 新增签名上传流程：服务端生成 tenant-scoped object key 和限时 PUT URL，浏览器直传；complete 接口核对对象长度、SHA-256 metadata 与服务端重算 checksum 后解析入库。增加限时下载链接。
+- 文档行记录 object key；单文档和知识库删除都先清理对应对象。历史 SQLite 数据库通过启动时的列升级兼容。
+- 上传仍由 API 同步解析并写 SQLite；杀毒扫描、RabbitMQ 消费者、Office/OCR 解析、Qdrant/Elasticsearch 索引仍未实现。跨数据库与对象存储删除不具备分布式事务保证，后续应加入删除 outbox/补偿任务。
+- 验证：`pytest -q` 3/3 通过；Python API 编译/导入通过；`docker compose ... config --quiet` 与 `git diff --check` 通过。Docker daemon socket 当前拒绝连接，因此尚无 RustFS 容器实启、S3 上传/下载实测或 UI 端到端验证。
+
 ## 当前技术边界
 
 - API 与首版业务模块使用 Python/FastAPI；当前数据适配器是 SQLite，方便零依赖本地启动。
-- Compose 已定义 PostgreSQL、Redis、Qdrant、Elasticsearch（可选 profile）、MinIO、RabbitMQ；应用目前尚未连接这些容器。
+- Compose 已定义 PostgreSQL、Redis、Qdrant、Elasticsearch（可选 profile）、RustFS、RabbitMQ；Python API 当前接入 RustFS，但主要业务元数据仍使用 SQLite。
 - BM25 + 字符重合仍是词项检索，不是向量语义检索；Compose 容器仍未接入应用数据路径。
 - “问答”是可解释的检索摘录，不调用大模型。前端明确显示来源片段，避免将原型误认为已具备生成式推理能力。
 - 当前登录令牌为自实现 HMAC 签名令牌，适合本地 MVP，不是 OAuth2/OIDC 企业认证实现。
@@ -83,7 +92,7 @@
 ## 下一阶段建议
 
 1. 将 SQLite 数据访问抽象替换为 PostgreSQL，并加入版本化数据库迁移。
-2. 把上传文件存入 MinIO，文档处理改为 RabbitMQ 异步任务并增加处理状态。
+2. 将文档摄取改为 RabbitMQ 异步任务并增加处理状态、杀毒扫描和失败重试。
 3. 接入 Embedding + Qdrant 与 Elasticsearch，实现混合检索。
 4. 接入可配置的模型网关，生成有引用的 RAG 答案。
 5. 增加组织/角色权限、审计日志、API 限流与生产级身份集成。
