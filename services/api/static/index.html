@@ -11,6 +11,7 @@
       <div class="brand"><div class="mark">IP</div><div><strong>Intellectual Platform</strong><small>KNOWLEDGE WORKSPACE</small></div></div>
       <div class="side-label">工作区</div>
       <button class="nav active"><span>▦</span>知识库</button>
+      <button class="nav" id="admin-nav" hidden><span>⚙</span>企业管理</button>
       <div class="side-label bottom-label">平台</div>
       <div class="platform-note"><div class="status-dot"></div><span>本地开发环境</span><span class="version">MVP</span></div>
       <div class="profile"><div class="avatar">IP</div><div><strong id="profile-name">欢迎使用</strong><small id="profile-email">请先创建账户</small></div><button id="logout" class="icon-button" title="退出登录" hidden>↪</button></div>
@@ -32,6 +33,13 @@
         <div class="toolbar"><div class="section-title"><h2>知识库</h2><span id="kb-count" class="count">0</span></div><div class="search-wrap"><span>⌕</span><input id="filter-kb" placeholder="筛选知识库"></div></div>
         <div id="kb-grid" class="kb-grid"></div>
         <div id="empty-state" class="empty-state" hidden><div class="empty-icon">▤</div><h3>还没有知识库</h3><p>创建一个知识库，开始汇集团队文档。</p><button class="button primary" id="empty-create">创建第一个知识库</button></div>
+      </section>
+      <section id="admin-workspace" hidden>
+        <div class="toolbar"><div class="section-title"><h2>企业管理</h2><span class="count">管理员</span></div></div>
+        <div class="detail-columns">
+          <section class="panel"><div class="panel-head"><div><h3>组织</h3><p>管理当前租户的组织单位</p></div></div><form id="org-form" class="inline-form"><input name="name" required minlength="2" maxlength="160" placeholder="组织名称"><button class="button primary">添加组织</button></form><div id="org-list" class="document-list"></div></section>
+          <section class="panel"><div class="panel-head"><div><h3>操作审计</h3><p>最近的账户与内容操作</p></div></div><div id="audit-list" class="document-list"></div></section>
+        </div>
       </section>
     </section>
   </main>

@@ -21,11 +21,29 @@ function setMode(mode) {
   $('auth-submit').textContent = mode === 'register' ? '创建账户' : '登录'; $('auth-error').textContent = '';
 }
 document.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', () => setMode(tab.dataset.mode)));
-function logout() { state.token = null; localStorage.removeItem('ipx_token'); $('workspace').hidden = true; $('auth-panel').hidden = false; $('new-kb').hidden = true; $('logout').hidden = true; $('profile-name').textContent = '欢迎使用'; $('profile-email').textContent = '请先创建账户'; }
+function logout() { state.token = null; localStorage.removeItem('ipx_token'); $('workspace').hidden = true; $('admin-workspace').hidden = true; $('admin-nav').hidden = true; $('auth-panel').hidden = false; $('new-kb').hidden = true; $('logout').hidden = true; $('profile-name').textContent = '欢迎使用'; $('profile-email').textContent = '请先创建账户'; }
 async function refreshProfile() {
-  try { const user = await api('/auth/me'); $('profile-name').textContent = user.display_name; $('profile-email').textContent = user.email; $('auth-panel').hidden = true; $('workspace').hidden = false; $('new-kb').hidden = false; $('logout').hidden = false; await loadKnowledgeBases(); }
+  try { const user = await api('/auth/me'); $('profile-name').textContent = user.display_name; $('profile-email').textContent = user.email; $('auth-panel').hidden = true; $('workspace').hidden = false; $('new-kb').hidden = false; $('logout').hidden = false; $('admin-nav').hidden = !(user.roles || []).includes('admin'); await loadKnowledgeBases(); }
   catch { logout(); }
 }
+$('admin-nav').addEventListener('click', async () => {
+  $('workspace').hidden = true; $('admin-workspace').hidden = false; $('new-kb').hidden = true;
+  try { await Promise.all([loadOrganizations(), loadAudit()]); } catch (error) { toast(error.message); }
+});
+document.querySelector('.nav.active').addEventListener('click', () => { $('admin-workspace').hidden = true; $('workspace').hidden = false; $('new-kb').hidden = false; });
+async function loadOrganizations() {
+  const organizations = await api('/organizations');
+  $('org-list').innerHTML = organizations.length ? organizations.map(org => `<div class="doc-row"><div class="kb-icon">⌂</div><div class="doc-info"><strong>${escapeHtml(org.name)}</strong><small>${org.department_count} 个部门</small></div></div>`).join('') : '<div class="doc-empty">还没有组织</div>';
+}
+async function loadAudit() {
+  const logs = await api('/audit-logs?limit=30');
+  $('audit-list').innerHTML = logs.length ? logs.map(item => `<div class="doc-row"><div class="file-icon">${escapeHtml(item.action)}</div><div class="doc-info"><strong>${escapeHtml(item.resource_type)} · ${escapeHtml(item.resource_id.slice(0,8))}</strong><small>${escapeHtml(item.created_at)}</small></div></div>`).join('') : '<div class="doc-empty">暂无审计记录</div>';
+}
+$('org-form').addEventListener('submit', async event => {
+  event.preventDefault(); const form=event.currentTarget; const data=Object.fromEntries(new FormData(form));
+  try { await api('/organizations', {method:'POST', body:JSON.stringify(data)}); form.reset(); await Promise.all([loadOrganizations(),loadAudit()]); toast('组织已添加'); }
+  catch(error) { toast(error.message); }
+});
 $('logout').addEventListener('click', logout);
 $('auth-form').addEventListener('submit', async (event) => {
   event.preventDefault(); $('auth-error').textContent = '';
@@ -61,7 +79,7 @@ async function openKnowledgeBase(id) {
 }
 async function loadDocuments() {
   const docs = await api(`/knowledge-bases/${state.activeKb.id}/documents`);
-  $('documents').innerHTML = docs.length ? docs.map(doc => `<div class="doc-row"><div class="file-icon">${escapeHtml(doc.filename.split('.').pop().toUpperCase())}</div><div class="doc-info"><strong>${escapeHtml(doc.filename)}</strong><small>${formatBytes(doc.byte_size)} · 已建立索引</small></div><button class="doc-remove" data-id="${doc.id}" title="删除文档">×</button></div>`).join('') : '<div class="doc-empty">上传文档后即可开始检索</div>';
+  $('documents').innerHTML = docs.length ? docs.map(doc => `<div class="doc-row"><div class="file-icon">${escapeHtml(doc.filename.split('.').pop().toUpperCase())}</div><div class="doc-info"><strong>${escapeHtml(doc.filename)} · v${doc.version}</strong><small>${formatBytes(doc.byte_size)} · ${escapeHtml(doc.status)} · ${escapeHtml(doc.checksum.slice(0,12))}</small></div><button class="doc-remove" data-id="${doc.id}" title="删除文档">×</button></div>`).join('') : '<div class="doc-empty">上传文档后即可开始检索</div>';
   document.querySelectorAll('.doc-remove').forEach(button => button.addEventListener('click', async () => { try { await api(`/documents/${button.dataset.id}`, { method: 'DELETE' }); await loadDocuments(); await loadKnowledgeBases(); toast('文档已删除'); } catch (error) { toast(error.message); } }));
 }
 function formatBytes(bytes) { return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`; }
