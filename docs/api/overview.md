@@ -37,6 +37,20 @@
 | GET | `/api/agent/runs/{runId}` | 查询持久化运行状态与步骤检查点 |
 | GET | `/api/agent/conversations/{conversationId}` | 读取当前用户会话记忆与消息引用 |
 | POST | `/api/mcp` | MCP Streamable HTTP JSON-RPC 初始化、工具列表和工具调用 |
+| GET/POST | `/api/tool-registry` | 列出租户内工具目录/注册工具（管理员） |
+| GET/POST | `/api/agents` | 列出租户 Agent/创建 Agent（管理员） |
+| PUT | `/api/agents/{agentId}/tools/{toolId}` | 绑定或更新 Agent 工具授权 |
+| GET/POST | `/api/mcp/servers` | 列出或通过 MCP `initialize`/`tools/list` 注册远端 Server（管理员） |
+| POST | `/api/mcp/servers/{serverId}/sync` | 重新发现远端工具 |
+| GET | `/api/tool-executions` | 查询当前租户工具执行审计（管理员） |
+| GET | `/api/tool-approvals` | 查询审批记录（管理员） |
+| POST | `/api/tool-approvals/{approvalId}/decision` | 批准/拒绝；必须由不同于请求人的租户管理员处理 |
+| GET/POST/DELETE | `/api/feishu/user-mappings` | 管理 Feishu `open_id` 与 IPX 用户、默认知识库映射（管理员） |
+| GET/POST/DELETE | `/api/feishu/chat-bindings` | 管理群聊 `chat_id` 与同租户知识库绑定（管理员） |
+
+独立官方 Python MCP SDK 服务监听容器端口 `8104`，MCP endpoint 为 `/mcp`，健康检查 `/health`。该服务使用 Streamable HTTP；内部 IPX 调用需在原始 HTTP body 上计算 HMAC 并携带 tenant/user ID、时间戳及单次 nonce。外部 MCP Client 尚未获得公开接入凭据/API 网关配置。
+
+Feishu Go Connector 的 webhook 路径为 `/webhooks/feishu/events`（默认本机 `:8085`）；接收事件后发布到 RabbitMQ，Python worker 使用用户映射和群聊白名单决定是否调用 Agent。公网上线前需要为 webhook 配置 HTTPS 和飞书应用凭据。当前不支持交互式审批卡片，也不应把 SQLite 开发服务作为多副本生产系统。
 
 上传支持可提取文本的 PDF、TXT、Markdown，默认上限 20 MB。扫描件 OCR、Office 文档、异步处理及向量 Embedding 检索尚未实现。问答返回 `mode: extractive`，表示其内容来自检索片段摘录。BM25 是词项检索；字符重合只是中文无分词下的轻量补偿，不等同语义向量检索。
 

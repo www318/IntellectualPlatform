@@ -64,6 +64,27 @@ Compose 同时启动 IPX API/Web，访问 http://localhost:8000。RustFS S3 API 
 
 开发环境默认 RustFS 密钥仅供本机体验。部署前必须设置强随机 `RUSTFS_ACCESS_KEY`、`RUSTFS_SECRET_KEY`，启用 TLS，并设置 `IPX_SECRET_KEY`。健康检查：`curl --fail http://localhost:9000/health`。上传使用预签名 PUT（15 分钟有效），完成接口检查对象长度、SHA-256 元数据和真实 SHA-256 后解析；下载 URL 同样 15 分钟有效。当前解析仍由 API 同步完成，异步队列摄取和病毒扫描尚未接入。
 
+## MCP 与飞书开发联调
+
+Compose 的 `core` profile 会启动 API、官方 MCP SDK 服务、RabbitMQ、Go Feishu webhook 和 Python Feishu worker。先复制 `.env.example` 到 `.env`，至少设置随机 `IPX_SECRET_KEY`、`IPX_INTERNAL_HMAC_SECRET` 与唯一的 RabbitMQ 密码。MCP 服务容器内监听 `8104` 的 `/mcp`，健康检查在 `/health`；浏览器来源通过 `IPX_MCP_ALLOWED_ORIGINS` 限制，Host 由 `IPX_MCP_ALLOWED_HOSTS` 限制。直接运行 MCP Python 单测需要先安装项目依赖：
+
+```bash
+python3 -m pip install -r requirements.txt
+python3 -m pytest tests/test_agent_runtime.py tests/test_feishu_connector.py -q
+```
+
+Agent 配置了 `IPX_MCP_SERVER_URL=http://mcp-server:8104/mcp` 后使用内部 HMAC MCP 客户端；当前只通过 `knowledge_search` 做只读检索。MCP 工具绑定与审批管理接口见 [API 概览](../api/overview.md)。
+
+飞书接入步骤：
+
+1. 在 `.env` 配置 `FEISHU_VERIFICATION_TOKEN`、`FEISHU_ENCRYPT_KEY`、`FEISHU_APP_ID`、`FEISHU_APP_SECRET`；本地不需要把真实密钥提交到 Git。
+2. 启动 `docker compose --profile core up -d`。Go webhook 为 `http://localhost:8085/webhooks/feishu/events`；飞书要求可从公网访问的 HTTPS 回调地址，开发时需自行提供 HTTPS tunnel 或反向代理。
+3. 飞书应用订阅 `im.message.receive_v1` 事件，并启用机器人收发消息权限。服务只接受文本消息，收到事件先签名校验/解密，再写 RabbitMQ 持久队列。
+4. 使用管理员访问令牌调用 `POST /api/feishu/user-mappings`，将飞书 `open_id` 映射到 IPX 用户与默认知识库。群聊另需 `POST /api/feishu/chat-bindings` 将 `chat_id` 显式绑定到同租户知识库；未映射用户或未绑定群聊不会触发 Agent。
+5. 查看 `docker compose logs -f feishu-connector feishu-worker`。处理失败会延迟重试，超过 `FEISHU_MAX_RETRIES` 后进入 `ipx.feishu.dlq`。
+
+当前飞书实现只支持文本问答和文字回复，不支持交互卡片审批、富媒体消息、群组自动同步和长任务状态卡片。当前服务还使用 SQLite 开发数据卷，不可直接作为生产多副本部署；实际飞书 HTTP 调用必须使用你自己的应用配置和公网 HTTPS 回调完成验收。
+
 ## Git
 
 仓库采用主分支 `main`。建议功能分支使用 `feature/<scope>`，修复分支使用 `fix/<scope>`，提交信息使用简明动词描述，例如 `feat: add knowledge base API`。

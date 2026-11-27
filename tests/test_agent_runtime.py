@@ -37,6 +37,86 @@ def test_registry_requires_approval_for_side_effect_tools():
     assert registry.describe()[0]["annotations"]["readOnlyHint"] is False
 
 
+def test_internal_mcp_hmac_signs_identity_and_exact_body():
+    from services.mcp_server.auth import canonical_signature, verify_signature
+
+    signature = canonical_signature("secret", "1800000000", "nonce-1", "POST", "/mcp", b'{"jsonrpc":"2.0"}')
+    assert verify_signature("secret", "1800000000", "nonce-1", "POST", "/mcp", b'{"jsonrpc":"2.0"}', signature)
+    assert not verify_signature("secret", "1800000000", "nonce-1", "POST", "/mcp", b'{"jsonrpc":"2.0","id":1}', signature)
+    assert not verify_signature("wrong", "1800000000", "nonce-1", "POST", "/mcp", b'{"jsonrpc":"2.0"}', signature)
+
+
+def test_official_mcp_sdk_handshake_tool_discovery_and_tenant_bound_search(tmp_path, monkeypatch):
+    import json
+    import time
+    import uuid
+
+    from fastapi.testclient import TestClient
+    from services.api import database
+    from services.api.security import issue_token
+    from services.mcp_server.auth import canonical_signature
+    from services.mcp_server.main import app as mcp_app
+
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "sdk-mcp.db"))
+    monkeypatch.setenv("IPX_INTERNAL_HMAC_SECRET", "sdk-test-secret")
+    monkeypatch.setenv("IPX_MCP_ALLOWED_HOSTS", "localhost:8104")
+    monkeypatch.setenv("IPX_MCP_ALLOWED_ORIGINS", "https://trusted.example")
+    database.initialize()
+    db = database.connect()
+    db.execute("INSERT INTO tenants(id,name,slug) VALUES('tenant-sdk','SDK Tenant','sdk')")
+    db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES('user-sdk','tenant-sdk','sdk@example.test','SDK User','hash')")
+    db.execute("INSERT INTO knowledge_bases(id,tenant_id,name) VALUES('kb-sdk','tenant-sdk','SDK Knowledge')")
+    db.execute("INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,status) VALUES('doc-sdk','tenant-sdk','kb-sdk','policy.txt','text/plain','Annual leave policy allows twenty days per year.',49,'indexed')")
+    agent_id = database.seed_agent_platform(db, "tenant-sdk", "user-sdk")
+    db.commit()
+    db.close()
+
+    def signed_headers(body: bytes, method: str = "POST", path: str = "/mcp", session_id: str | None = None, protocol: str | None = None, origin: str | None = None):
+        timestamp, nonce = str(int(time.time())), str(uuid.uuid4())
+        headers = {
+            "Host": "localhost:8104", "Accept": "application/json, text/event-stream", "Content-Type": "application/json",
+            "X-IPX-Tenant-ID": "tenant-sdk", "X-IPX-User-ID": "user-sdk", "X-IPX-Timestamp": timestamp,
+            "X-IPX-Nonce": nonce, "X-IPX-Signature": canonical_signature("sdk-test-secret", timestamp, nonce, method, path, body),
+        }
+        if session_id:
+            headers["MCP-Session-Id"] = session_id
+        if protocol:
+            headers["MCP-Protocol-Version"] = protocol
+        if origin:
+            headers["Origin"] = origin
+        return headers
+
+    def read_jsonrpc(response):
+        if "application/json" in response.headers.get("content-type", ""):
+            return response.json()
+        events = [line[6:].strip() for line in response.text.splitlines() if line.startswith("data:") and line[6:].strip()]
+        assert events, response.text
+        return json.loads(events[-1])
+
+    with TestClient(mcp_app) as client:
+        init_body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "pytest", "version": "1"}}}, separators=(",", ":")).encode()
+        blocked = client.post("/mcp", content=init_body, headers=signed_headers(init_body, origin="https://untrusted.example"))
+        assert blocked.status_code == 403
+        initialized = client.post("/mcp", content=init_body, headers=signed_headers(init_body))
+        assert initialized.status_code == 200
+        init_result = read_jsonrpc(initialized)["result"]
+        session_id = initialized.headers.get("MCP-Session-Id")
+        protocol = init_result["protocolVersion"]
+
+        notice = json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}, separators=(",", ":")).encode()
+        ack = client.post("/mcp", content=notice, headers=signed_headers(notice, session_id=session_id, protocol=protocol))
+        assert ack.status_code == 202
+
+        list_body = json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "list_agent_tools", "arguments": {"agent_id": agent_id}}}, separators=(",", ":")).encode()
+        listed = client.post("/mcp", content=list_body, headers=signed_headers(list_body, session_id=session_id, protocol=protocol))
+        assert "knowledge_search" in read_jsonrpc(listed)["result"]["content"][0]["text"]
+
+        call_body = json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "knowledge_search", "arguments": {"agent_id": agent_id, "knowledge_base_id": "kb-sdk", "query": "How many annual leave days?", "limit": 3}}}, separators=(",", ":")).encode()
+        called = client.post("/mcp", content=call_body, headers=signed_headers(call_body, session_id=session_id, protocol=protocol))
+        assert called.status_code == 200
+        assert "twenty days" in read_jsonrpc(called)["result"]["content"][0]["text"]
+
+
 def test_agent_runs_are_persisted_with_steps_and_conversation_memory(tmp_path, monkeypatch):
     from services.api import database
     from services.api.main import QueryRequest, execute_agent_run
@@ -47,6 +127,7 @@ def test_agent_runs_are_persisted_with_steps_and_conversation_memory(tmp_path, m
     db.execute("INSERT INTO tenants(id,name,slug) VALUES('t1','Tenant','tenant')")
     db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES('u1','t1','user@example.test','User','hash')")
     db.execute("INSERT INTO knowledge_bases(id,tenant_id,name) VALUES('kb1','t1','Knowledge')")
+    database.seed_agent_platform(db, "t1", "u1")
     db.execute("INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,status) VALUES('d1','t1','kb1','guide.txt','text/plain','Deploy with a signed release and verify the health endpoint.',60,'indexed')")
     auth = {"tenant": "t1", "sub": "u1"}
 
@@ -91,3 +172,47 @@ def test_mcp_streamable_http_json_tools_and_origin_guard(tmp_path, monkeypatch):
         assert started.status_code == 200
         conversation = client.get(f"/api/agent/conversations/{started.json()['conversation_id']}", headers=bearer)
         assert [message["role"] for message in conversation.json()["messages"]] == ["user", "assistant"]
+
+
+def test_agent_tool_binding_and_two_person_approval_audit(tmp_path, monkeypatch):
+    import json
+    import uuid
+
+    from fastapi.testclient import TestClient
+    from services.api import database
+    from services.api.main import app
+    from services.api.security import issue_token
+
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "tool-platform.db"))
+    headers = {"Accept": "application/json, text/event-stream", "Origin": "http://localhost:8000"}
+    with TestClient(app) as client:
+        account = client.post("/api/auth/register", json={
+            "tenant_name": "Tool Platform", "name": "Requester", "email": "requester@example.test", "password": "strong-password-123",
+        }).json()
+        tenant_id = account["user"]["tenant_id"]
+        requester_id = account["user"]["id"]
+        requester_headers = {**headers, "Authorization": f"Bearer {account['access_token']}"}
+        default_agent = client.get("/api/agents", headers=requester_headers).json()[0]
+        db = database.connect()
+        remote_tool_id = str(uuid.uuid4())
+        db.execute("INSERT INTO mcp_servers(id,tenant_id,name,endpoint_url) VALUES('srv1',?,'calendar','https://calendar.example/mcp')", (tenant_id,))
+        schema = {"type": "object", "properties": {"event_id": {"type": "string"}}, "required": ["event_id"], "additionalProperties": False}
+        db.execute("INSERT INTO tool_definitions(id,tenant_id,name,version,description,input_schema_json,transport,server_id,remote_name) VALUES(?,?,'calendar__delete_event','1.0.0','Delete a calendar event',?,'mcp','srv1','delete_event')", (remote_tool_id, tenant_id, json.dumps(schema)))
+        db.execute("INSERT INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,requires_approval) VALUES(?,?,?,?,1)", (str(uuid.uuid4()), tenant_id, default_agent["id"], remote_tool_id))
+        approver_id = str(uuid.uuid4())
+        approver_role = str(uuid.uuid4())
+        db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES(?,?,?,'Approver','hash')", (approver_id, tenant_id, "approver@example.test"))
+        db.execute("SELECT id FROM roles WHERE tenant_id=? AND name='admin'", (tenant_id,))
+        admin_role = db.execute("SELECT id FROM roles WHERE tenant_id=? AND name='admin'", (tenant_id,)).fetchone()["id"]
+        db.execute("INSERT INTO user_roles(user_id,role_id) VALUES(?,?)", (approver_id, admin_role))
+        db.commit()
+        db.close()
+
+        pending = client.post("/api/mcp", headers=requester_headers, json={"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"agent_id": default_agent["id"], "name": "calendar__delete_event", "arguments": {"event_id": "ev-1"}}})
+        result = pending.json()["result"]["structuredContent"]
+        assert result["approval_required"] is True
+        approval_id = result["approval_id"]
+        approver_headers = {**headers, "Authorization": f"Bearer {issue_token(approver_id, tenant_id)}"}
+        resolved = client.post(f"/api/tool-approvals/{approval_id}/decision", headers=approver_headers, json={"decision": "rejected", "reason": "Requester lacks authority"})
+        assert resolved.json()["status"] == "rejected"
+        assert client.get("/api/tool-approvals", headers=approver_headers).json()[0]["status"] == "rejected"

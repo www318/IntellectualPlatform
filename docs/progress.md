@@ -24,7 +24,9 @@
 | WP06 Object Storage | 第一轮 | RustFS S3 适配、预签名上传/下载、文档对象校验与清理；容器联调待执行 |
 | WP07 Hybrid Retrieval | 未落地到当前代码 | 当前仓库检索仍为本地 BM25 + 字符重合；Qdrant/Elasticsearch、Java HMAC Retrieval 调用未发现实现 |
 | WP08 Agent Runtime | 第一轮 | 持久化同步 Agent Run/会话/步骤、只读工具白名单、MCP JSON-RPC 搜索入口；LLM/LangGraph/异步恢复待实现 |
-| Phase 9–11 | 未开始 | 飞书连接器、知识图谱和生产化能力 |
+| WP09 MCP Tool Platform | 第一轮可运行骨架 | 官方 Python MCP SDK Streamable HTTP 服务、HMAC 身份边界、工具绑定/审批/审计 API 与外部 MCP 目录同步；SQLite 开发存储，Java/PostgreSQL 正式管理面待接入 |
+| WP10 Feishu Connector | 第一轮 | Go webhook 接收器（签名/解密/幂等队列）、Python worker（身份映射、私聊/群聊知识库范围、Agent 调用、文字回复、重试/DLQ）；真实飞书凭据与公网回调联调待完成 |
+| WP11+ | 未开始 | Temporal 持久工作流、卡片审批、生产级部署、安全沙箱、管理控制台 |
 
 ### 2026-11-28 持续实现
 
@@ -94,6 +96,24 @@
 - 验证：新增 Agent/MCP 测试后 `pytest -q` 7/7 通过；契约、Python compile、Go build、Compose config 通过。Docker 服务未实启。
 - 未完成：LangGraph 编排、LLM tool planner、跨请求运行恢复/后台队列、可操作审批 API、外部业务写入工具、长期语义记忆，以及 Java Identity 到独立 Retrieval API 的签名调用链。不能将此阶段描述为完整企业 Agent 平台。
 
+### WP09 MCP Tool Platform：第一轮
+
+- 新增独立 `services/mcp_server`，使用官方 Python MCP SDK 暴露 Streamable HTTP `/mcp`，工具包含 `knowledge_search`、`list_agent_tools`、`get_agent_run`；父 Starlette lifespan 管理 SDK session manager。
+- 内部服务只接受带时间戳、nonce、tenant/user 和原始请求体 HMAC 签名的请求；nonce 写入 SQLite 防重放，校验 Host 与可配置 Origin 白名单。tenant/user 不从 MCP tool 参数获取。
+- API 提供租户工具/Agent/远端 MCP Server 注册与绑定、JSON Schema 校验、工具调用审计和审批记录；要求审批的调用先创建待审批项，并要求不同管理员批准/拒绝。远端 MCP 工具发现使用 MCP initialize/tools/list，并限制 endpoint 主机及仅引用环境变量中的 token。
+- Agent 可在配置 `IPX_MCP_SERVER_URL` 后通过 MCP HTTP 调用知识工具；未配置则保持本地工具路径。
+- 当前控制面与 MCP 数据服务仍是同一 Python API/SQLite schema；此前报告中提及的 Java `ToolRegistryController`、PostgreSQL V8 migration 并未出现在本仓库，不能作为已交付内容。
+- 验证：官方 MCP SDK 真实握手、初始化、工具列表和授权知识搜索测试；Origin 拒绝测试。更完整结果见本轮验证记录。
+
+### WP10 Feishu Connector：第一轮
+
+- 新增 Go webhook 服务，处理 URL challenge、验证 token / SHA-256 签名、AES-256-CBC 解密、时间窗口、2 MiB 请求上限；事件通过 RabbitMQ 持久队列发布并等待 publisher confirm 后才返回成功。
+- 新增 Python worker：按 Feishu `open_id` 映射 IPX 用户；私聊只使用用户默认知识库，群聊必须存在同租户的 `chat_id` 显式绑定；把用户/租户身份签发为本地访问令牌后调用 Agent API，并通过 Feishu 消息 API 回复文字答案和来源文件名。
+- 消费端按事件 ID 记录处理状态和租约，重复事件幂等确认；可重试失败经延迟队列重投，超过次数进入 DLQ。API 增加 Feishu 用户映射及群聊绑定的管理接口。
+- 不包含交互卡片审批、Feishu 用户自动身份联合/SCIM、群组同步、长任务消息更新，也没有外部 MCP Server 的完整凭证保险库。需要配置飞书应用并向飞书提供 HTTPS 回调地址才能做真实联调。
+- 数据仍落在开发用共享 SQLite 卷，生产部署前必须先将身份映射、幂等表、工具目录与审计迁移到 PostgreSQL，并加密存储外部密钥。
+- 验证：Go webhook 签名/解密/challenge 单测，Python MCP/Feishu API 与身份范围测试，Compose 静态解析。容器实启及真实 Feishu/RabbitMQ/PostgreSQL 联调受当前 Docker daemon 不可用和缺少应用凭据影响。
+
 ## 当前技术边界
 
 - API 与首版业务模块使用 Python/FastAPI；当前数据适配器是 SQLite，方便零依赖本地启动。
@@ -104,13 +124,13 @@
 
 ## 下一阶段建议
 
-1. 将 SQLite 数据访问抽象替换为 PostgreSQL，并加入版本化数据库迁移。
-2. 将文档摄取改为 RabbitMQ 异步任务并增加处理状态、杀毒扫描和失败重试。
-3. 接入 Embedding + Qdrant 与 Elasticsearch，实现混合检索。
-4. 将 Agent Runtime 替换/扩展为 LangGraph 状态图并提供后台任务恢复与 Human-in-the-loop 审批。
-5. 接入可配置的模型网关、MCP 外部工具和带引用的生成式 RAG。
-6. 增加组织/角色权限、审计日志、API 限流与生产级身份集成。
+1. 把现有 API、Agent、MCP、Feishu 身份映射和幂等记录迁移到 PostgreSQL，并将 Java Identity/JWT 作为唯一身份签发方。
+2. 运行 Compose 全栈，实测 Flyway、RustFS、RabbitMQ、MCP 握手、跨租户拒绝及 Feishu webhook -> worker -> Agent -> 回复。
+3. 配置真实 Feishu 应用和 HTTPS 回调，补充审批交互卡片及事件订阅验收。
+4. 将文档摄取改为可恢复 RabbitMQ 任务并增加病毒扫描、Office/OCR 解析与失败重试。
+5. 接入 Embedding + Qdrant 与 Elasticsearch，实现真正混合检索；当前检索不是向量检索。
+6. 接入可配置模型网关、LangGraph/持久工作流、完整外部 MCP sandbox 与生产级密钥管理。
 
 ## 如何运行
 
-见 [本地开发指南](development/local-setup.md)。本次未运行测试或拉起容器；API 导入与语法检查完成，当前交付状态以源码和配置为准。
+见 [本地开发指南](development/local-setup.md)。本轮的运行检查、不能验证的依赖以及交付边界已记录在本页与本地开发指南中；当前交付状态以源码和配置为准。

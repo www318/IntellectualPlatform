@@ -1,0 +1,231 @@
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import time
+import uuid
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
+from typing import Any
+
+from mcp.server.fastmcp import FastMCP
+from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Mount, Route
+
+from services.api.database import connect
+from services.api.retrieval import answer, search
+from services.mcp_server.auth import verify_signature
+
+Principal = dict[str, str]
+current_principal: ContextVar[Principal | None] = ContextVar("ipx_mcp_principal", default=None)
+
+
+def _allow_host(host: str) -> bool:
+    allowed = {value.strip().lower() for value in os.getenv("IPX_MCP_ALLOWED_HOSTS", "mcp-server:8104,localhost:8104").split(",") if value.strip()}
+    return host.lower() in allowed
+
+
+def _allow_origin(origin: str) -> bool:
+    # MCP clients without a browser Origin are valid. Browser clients must be
+    # explicitly allowed to prevent cross-origin DNS-rebinding requests.
+    if not origin:
+        return True
+    allowed = {value.strip().rstrip("/").lower() for value in os.getenv("IPX_MCP_ALLOWED_ORIGINS", "").split(",") if value.strip()}
+    return origin.rstrip("/").lower() in allowed
+
+
+def _claim_nonce(nonce: str, ttl: int = 300) -> bool:
+    db = connect()
+    try:
+        db.execute("CREATE TABLE IF NOT EXISTS mcp_request_nonces(nonce TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)")
+        now = int(time.time())
+        db.execute("DELETE FROM mcp_request_nonces WHERE expires_at<?", (now,))
+        try:
+            db.execute("INSERT INTO mcp_request_nonces(nonce,expires_at) VALUES(?,?)", (nonce, now + ttl))
+            db.commit()
+            return True
+        except sqlite3.IntegrityError:
+            db.rollback()
+            return False
+    finally:
+        db.close()
+
+
+class HmacAuthMiddleware:
+    """Validate signed gateway identity on every MCP POST; nonce replay is persisted."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        if scope.get("path") == "/health":
+            await self.app(scope, receive, send)
+            return
+        headers = {key.decode("latin1").lower(): value.decode("latin1") for key, value in scope.get("headers", [])}
+        host = headers.get("host", "")
+        if not _allow_host(host):
+            await self._reject(send, 421, "Host is not allowed")
+            return
+        if not _allow_origin(headers.get("origin", "")):
+            await self._reject(send, 403, "Origin is not allowed")
+            return
+        body_parts = []
+        more_body = True
+        while more_body:
+            event = await receive()
+            if event["type"] == "http.disconnect":
+                return
+            body_parts.append(event.get("body", b""))
+            more_body = event.get("more_body", False)
+            if sum(map(len, body_parts)) > 2 * 1024 * 1024:
+                await self._reject(send, 413, "MCP request exceeds 2 MiB")
+                return
+        body = b"".join(body_parts)
+        timestamp = headers.get("x-ipx-timestamp", "")
+        nonce = headers.get("x-ipx-nonce", "")
+        tenant_id = headers.get("x-ipx-tenant-id", "")
+        user_id = headers.get("x-ipx-user-id", "")
+        signature = headers.get("x-ipx-signature", "")
+        secret = os.getenv("IPX_INTERNAL_HMAC_SECRET", "")
+        try:
+            timestamp_int = int(timestamp)
+        except ValueError:
+            timestamp_int = 0
+        if not secret or not tenant_id or not user_id or not nonce or abs(int(time.time()) - timestamp_int) > 300:
+            await self._reject(send, 401, "Invalid internal identity")
+            return
+        path = scope.get("path", "/")
+        if not verify_signature(secret, timestamp, nonce, scope["method"], path, body, signature):
+            await self._reject(send, 401, "Invalid internal signature")
+            return
+        if not _claim_nonce(nonce):
+            await self._reject(send, 401, "Request nonce has already been used")
+            return
+        principal_token = current_principal.set({"tenant": tenant_id, "sub": user_id})
+        delivered = False
+
+        async def replay_receive():
+            nonlocal delivered
+            if not delivered:
+                delivered = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            return await receive()
+
+        try:
+            await self.app(scope, replay_receive, send)
+        finally:
+            current_principal.reset(principal_token)
+
+    @staticmethod
+    async def _reject(send, status: int, message: str):
+        payload = json.dumps({"detail": message}).encode()
+        await send({"type": "http.response.start", "status": status, "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(payload)).encode())]})
+        await send({"type": "http.response.body", "body": payload})
+
+
+mcp = FastMCP("ipx-tool-platform", stateless_http=True)
+
+
+def _principal() -> Principal:
+    principal = current_principal.get()
+    if principal is None:
+        raise PermissionError("An authenticated IPX principal is required")
+    return principal
+
+
+def _binding(db, agent_id: str, tenant_id: str, tool_name: str):
+    row = db.execute(
+        "SELECT t.id,t.name,t.description FROM agent_tool_bindings b "
+        "JOIN agent_definitions a ON a.id=b.agent_id AND a.tenant_id=b.tenant_id "
+        "JOIN tool_definitions t ON t.id=b.tool_id AND t.tenant_id=b.tenant_id "
+        "WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=1 AND a.status='active' "
+        "AND t.name=? AND t.enabled=1",
+        (agent_id, tenant_id, tool_name),
+    ).fetchone()
+    if not row:
+        raise PermissionError("The tool is not bound to this Agent")
+    return row
+
+
+@mcp.tool()
+def knowledge_search(agent_id: str, knowledge_base_id: str, query: str, limit: int = 5) -> dict[str, Any]:
+    """Search indexed enterprise knowledge accessible to the authenticated tenant."""
+    principal = _principal()
+    if not 1 <= limit <= 20 or len(query.strip()) < 2:
+        raise ValueError("query must contain at least two characters and limit must be 1..20")
+    db = connect()
+    execution_id = str(uuid.uuid4())
+    started = time.monotonic()
+    arguments = {"agent_id": agent_id, "knowledge_base_id": knowledge_base_id, "query": query, "limit": limit}
+    try:
+        _binding(db, agent_id, principal["tenant"], "knowledge_search")
+        kb = db.execute("SELECT id FROM knowledge_bases WHERE id=? AND tenant_id=?", (knowledge_base_id, principal["tenant"])).fetchone()
+        if not kb:
+            raise PermissionError("Knowledge base is not available to this tenant")
+        tool = db.execute("SELECT id FROM tool_definitions WHERE tenant_id=? AND name='knowledge_search' AND version='1.0.0'", (principal["tenant"],)).fetchone()
+        db.execute("INSERT INTO tool_executions(id,tenant_id,agent_id,tool_id,requested_by,tool_name,status,arguments_json) VALUES(?,?,?,?,?,'knowledge_search','running',?)", (execution_id, principal["tenant"], agent_id, tool["id"] if tool else None, principal["sub"], json.dumps(arguments)))
+        db.commit()
+        documents = [dict(row) for row in db.execute("SELECT id,filename,content FROM documents WHERE tenant_id=? AND knowledge_base_id=? AND status='indexed'", (principal["tenant"], knowledge_base_id)).fetchall()]
+        citations = search(query, documents, limit)
+        result = {"query": query, "answer": answer(query, citations), "citations": citations}
+        elapsed = int((time.monotonic() - started) * 1000)
+        db.execute("UPDATE tool_executions SET status='completed',result_json=?,duration_ms=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (json.dumps(result, ensure_ascii=False, default=str), elapsed, execution_id))
+        db.commit()
+        return result
+    except Exception as error:
+        db.execute("UPDATE tool_executions SET status='failed',error=?,duration_ms=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (str(error)[:1000], int((time.monotonic() - started) * 1000), execution_id))
+        db.commit()
+        raise
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def list_agent_tools(agent_id: str) -> list[dict[str, Any]]:
+    """List the tools explicitly bound to an Agent for the authenticated tenant."""
+    principal = _principal()
+    db = connect()
+    try:
+        agent = db.execute("SELECT id FROM agent_definitions WHERE id=? AND tenant_id=? AND status='active'", (agent_id, principal["tenant"])).fetchone()
+        if not agent:
+            raise PermissionError("Agent is not available to this tenant")
+        rows = db.execute("SELECT t.name,t.version,t.description,t.input_schema_json FROM agent_tool_bindings b JOIN tool_definitions t ON t.id=b.tool_id WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=1 AND t.enabled=1 ORDER BY t.name", (agent_id, principal["tenant"])).fetchall()
+        return [{"name": row["name"], "version": row["version"], "description": row["description"], "inputSchema": json.loads(row["input_schema_json"])} for row in rows]
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def get_agent_run(run_id: str) -> dict[str, Any]:
+    """Read an Agent run created by the authenticated user in the current tenant."""
+    principal = _principal()
+    db = connect()
+    try:
+        run = db.execute("SELECT id,status,question,answer,error,created_at,updated_at FROM agent_runs WHERE id=? AND tenant_id=? AND user_id=?", (run_id, principal["tenant"], principal["sub"])).fetchone()
+        if not run:
+            raise PermissionError("Agent run is not available to this user")
+        steps = db.execute("SELECT step_index,tool_name,status,result_json,error FROM agent_run_steps WHERE run_id=? ORDER BY step_index", (run_id,)).fetchall()
+        return {**dict(run), "steps": [{**dict(step), "result": json.loads(step["result_json"])} for step in steps]}
+    finally:
+        db.close()
+
+
+async def health(_: Request):
+    return JSONResponse({"status": "ok", "service": "ipx-mcp-server"})
+
+
+@asynccontextmanager
+async def lifespan(_):
+    async with mcp.session_manager.run():
+        yield
+
+
+sdk_app = mcp.streamable_http_app()
+app = Starlette(routes=[Route("/health", health, methods=["GET"]), Mount("/", app=sdk_app)], middleware=[Middleware(HmacAuthMiddleware)], lifespan=lifespan)

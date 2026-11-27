@@ -4,8 +4,10 @@ import os
 import re
 import hashlib
 import json
+import time
 import uuid
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,12 +15,14 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
-from services.api.database import get_db, initialize
+from services.api.database import get_db, initialize, seed_agent_platform
 from services.api.ingestion import extract_payload, extract_text
 from services.api import object_storage
 from services.api.retrieval import answer, search
 from services.api.security import current_user, hash_password, issue_token, verify_password
 from services.agent_runtime.core import RunState, ToolRegistry, run_knowledge_agent
+from services.agent_runtime.mcp_client import call_ipx_tool
+from services.agent_runtime.mcp_client import call_tool as call_remote_tool, discover_tools, validate_server_url
 
 
 @asynccontextmanager
@@ -72,13 +76,54 @@ class QueryRequest(BaseModel):
     question: str = Field(min_length=2, max_length=2000)
     limit: int = Field(default=5, ge=1, le=20)
     conversation_id: str | None = Field(default=None, max_length=64)
+    agent_id: str | None = None
 
 
 class AgentRunRequest(BaseModel):
     knowledge_base_id: str
+    agent_id: str | None = None
     question: str = Field(min_length=2, max_length=2000)
     limit: int = Field(default=5, ge=1, le=20)
     conversation_id: str | None = Field(default=None, max_length=64)
+
+
+class AgentCreateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    description: str = Field(default="", max_length=1000)
+    tool_ids: list[str] = Field(default_factory=list, max_length=40)
+    max_steps: int = Field(default=8, ge=1, le=32)
+
+
+class AgentToolBindingRequest(BaseModel):
+    enabled: bool = True
+    requires_approval: bool = False
+
+
+class McpServerCreateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+    endpoint_url: str = Field(min_length=10, max_length=2048)
+    auth_env: str = Field(default="", pattern=r"^(|IPX_MCP_TOKEN_[A-Z0-9_]+)$")
+
+
+class SyncMcpServerRequest(BaseModel):
+    pass
+
+
+class ToolApprovalDecisionRequest(BaseModel):
+    decision: str = Field(pattern=r"^(approved|rejected)$")
+    reason: str = Field(default="", max_length=500)
+
+
+class FeishuUserMappingRequest(BaseModel):
+    open_id: str = Field(min_length=3, max_length=160)
+    user_id: str
+    default_knowledge_base_id: str | None = None
+
+
+class FeishuChatBindingRequest(BaseModel):
+    chat_id: str = Field(min_length=3, max_length=160)
+    knowledge_base_id: str
+    enabled: bool = True
 
 
 class OrganizationRequest(BaseModel):
@@ -147,6 +192,7 @@ def register(body: RegisterRequest, db=Depends(get_db)):
         role_id = str(uuid.uuid4())
         db.execute("INSERT INTO roles(id,tenant_id,name) VALUES(?,?,'admin')", (role_id, tenant_id))
         db.execute("INSERT INTO user_roles(user_id,role_id) VALUES(?,?)", (user_id, role_id))
+        seed_agent_platform(db, tenant_id, user_id)
         db.execute(
             "INSERT INTO audit_logs(id,tenant_id,user_id,action,resource_type,resource_id) VALUES(?,?,?,'register','tenant',?)",
             (str(uuid.uuid4()), tenant_id, user_id, tenant_id),
@@ -397,8 +443,255 @@ def list_agent_tools(auth=Depends(current_user)):
     return {"tools": registry.describe()}
 
 
+@app.get("/api/tool-registry")
+def list_tool_registry(auth=Depends(current_user), db=Depends(get_db)):
+    tools = db.execute(
+        "SELECT id,name,version,description,input_schema_json,transport,server_id,enabled,created_at "
+        "FROM tool_definitions WHERE tenant_id=? ORDER BY name,version DESC", (auth["tenant"],)
+    ).fetchall()
+    return [{**dict(tool), "input_schema": json.loads(tool["input_schema_json"])} for tool in tools]
+
+
+@app.get("/api/agents")
+def list_agents(auth=Depends(current_user), db=Depends(get_db)):
+    rows = db.execute("SELECT id,name,description,status,max_steps,created_at FROM agent_definitions WHERE tenant_id=? ORDER BY created_at", (auth["tenant"],)).fetchall()
+    return [dict(row) for row in rows]
+
+
+@app.post("/api/agents", status_code=201)
+def create_agent(body: AgentCreateRequest, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    tool_ids = body.tool_ids
+    if not tool_ids:
+        default = db.execute("SELECT id FROM tool_definitions WHERE tenant_id=? AND name='knowledge_search' AND enabled=1 ORDER BY version DESC LIMIT 1", (auth["tenant"],)).fetchone()
+        tool_ids = [default["id"]] if default else []
+    if tool_ids:
+        placeholders = ",".join("?" for _ in tool_ids)
+        owned = db.execute(f"SELECT id FROM tool_definitions WHERE tenant_id=? AND enabled=1 AND id IN ({placeholders})", (auth["tenant"], *tool_ids)).fetchall()
+        if len(owned) != len(set(tool_ids)):
+            raise HTTPException(400, "One or more tools are unavailable in this tenant")
+    agent_id = str(uuid.uuid4())
+    try:
+        db.execute("INSERT INTO agent_definitions(id,tenant_id,created_by,name,description,max_steps) VALUES(?,?,?,?,?,?)", (agent_id, auth["tenant"], auth["sub"], body.name.strip(), body.description, body.max_steps))
+        for tool_id in set(tool_ids):
+            db.execute("INSERT INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id) VALUES(?,?,?,?)", (str(uuid.uuid4()), auth["tenant"], agent_id, tool_id))
+        audit(db, auth, "agent.create", "agent", agent_id, {"name": body.name})
+        db.commit()
+    except Exception as error:
+        db.rollback()
+        raise HTTPException(409, "Agent name already exists") from error
+    return {"id": agent_id, "name": body.name, "status": "active", "tools": list(set(tool_ids))}
+
+
+@app.put("/api/agents/{agent_id}/tools/{tool_id}")
+def bind_agent_tool(agent_id: str, tool_id: str, body: AgentToolBindingRequest, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    agent = db.execute("SELECT id FROM agent_definitions WHERE id=? AND tenant_id=?", (agent_id, auth["tenant"])).fetchone()
+    tool = db.execute("SELECT id FROM tool_definitions WHERE id=? AND tenant_id=? AND enabled=1", (tool_id, auth["tenant"])).fetchone()
+    if not agent or not tool:
+        raise HTTPException(404, "Agent or tool not found")
+    db.execute("INSERT INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,enabled,requires_approval) VALUES(?,?,?,?,?,?) ON CONFLICT(agent_id,tool_id) DO UPDATE SET enabled=excluded.enabled,requires_approval=excluded.requires_approval", (str(uuid.uuid4()), auth["tenant"], agent_id, tool_id, int(body.enabled), int(body.requires_approval)))
+    audit(db, auth, "agent.tool.bind", "agent", agent_id, {"tool_id": tool_id, "enabled": body.enabled, "requires_approval": body.requires_approval})
+    db.commit()
+    return {"agent_id": agent_id, "tool_id": tool_id, "enabled": body.enabled, "requires_approval": body.requires_approval}
+
+
+@app.get("/api/mcp/servers")
+def list_mcp_servers(auth=Depends(current_user), db=Depends(get_db)):
+    rows = db.execute("SELECT s.id,s.name,s.endpoint_url,s.protocol_version,s.status,s.created_at,CASE WHEN s.auth_env='' THEN 0 ELSE 1 END AS credential_configured,(SELECT COUNT(*) FROM tool_definitions t WHERE t.server_id=s.id) AS tool_count FROM mcp_servers s WHERE s.tenant_id=? ORDER BY s.created_at DESC", (auth["tenant"],)).fetchall()
+    return [dict(row) for row in rows]
+
+
+@app.post("/api/mcp/servers", status_code=201)
+async def register_mcp_server(body: McpServerCreateRequest, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    name = re.sub(r"[^a-z0-9_-]+", "-", body.name.lower()).strip("-_")
+    if not name:
+        raise HTTPException(422, "Server name must contain letters or digits")
+    try:
+        validate_server_url(body.endpoint_url)
+        protocol, tools = await discover_tools(body.endpoint_url, body.auth_env)
+    except (ValueError, RuntimeError) as error:
+        raise HTTPException(400, str(error)) from error
+    except Exception as error:
+        raise HTTPException(502, "Could not initialize or discover tools from the MCP server") from error
+    server_id = str(uuid.uuid4())
+    try:
+        db.execute("INSERT INTO mcp_servers(id,tenant_id,name,endpoint_url,auth_env,protocol_version) VALUES(?,?,?,?,?,?)", (server_id, auth["tenant"], name, body.endpoint_url, body.auth_env, protocol))
+        registered = []
+        for item in tools:
+            remote_name = item["name"]
+            local_name = f"{name}__{remote_name}"
+            schema = item["inputSchema"]
+            db.execute("INSERT INTO tool_definitions(id,tenant_id,name,version,description,input_schema_json,transport,server_id,remote_name) VALUES(?,?,?,?,? ,?,'mcp',?,?)", (str(uuid.uuid4()), auth["tenant"], local_name, "1.0.0", item.get("description", "")[:1000], json.dumps(schema, ensure_ascii=False), server_id, remote_name))
+            registered.append(local_name)
+        audit(db, auth, "mcp.server.register", "mcp_server", server_id, {"name": name, "discovered_tool_count": len(registered)})
+        db.commit()
+    except Exception as error:
+        db.rollback()
+        raise HTTPException(409, "Could not register MCP server; the name or tool versions may already exist") from error
+    return {"id": server_id, "name": name, "protocol_version": protocol, "tools": registered}
+
+
+@app.post("/api/mcp/servers/{server_id}/sync")
+async def sync_mcp_server(server_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    server = db.execute("SELECT * FROM mcp_servers WHERE id=? AND tenant_id=?", (server_id, auth["tenant"])).fetchone()
+    if not server:
+        raise HTTPException(404, "MCP server not found")
+    try:
+        validate_server_url(server["endpoint_url"])
+        protocol, tools = await discover_tools(server["endpoint_url"], server["auth_env"])
+        db.execute("DELETE FROM tool_definitions WHERE server_id=?", (server_id,))
+        for item in tools:
+            db.execute("INSERT INTO tool_definitions(id,tenant_id,name,version,description,input_schema_json,transport,server_id,remote_name) VALUES(?,?,?,?,?,?,'mcp',?,?)", (str(uuid.uuid4()), auth["tenant"], f"{server['name']}__{item['name']}", "1.0.0", item.get("description", "")[:1000], json.dumps(item["inputSchema"], ensure_ascii=False), server_id, item["name"]))
+        db.execute("UPDATE mcp_servers SET protocol_version=?,status='active' WHERE id=?", (protocol, server_id))
+        audit(db, auth, "mcp.server.sync", "mcp_server", server_id, {"tool_count": len(tools)})
+        db.commit()
+    except Exception as error:
+        db.rollback()
+        raise HTTPException(502, "Could not synchronize tools from the MCP server") from error
+    return {"id": server_id, "protocol_version": protocol, "tools": [item["name"] for item in tools]}
+
+
+@app.get("/api/tool-executions")
+def list_tool_executions(limit: int = 100, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    limit = min(max(limit, 1), 500)
+    rows = db.execute("SELECT id,agent_id,run_id,requested_by,tool_name,status,arguments_json,result_json,error,duration_ms,created_at,completed_at FROM tool_executions WHERE tenant_id=? ORDER BY created_at DESC LIMIT ?", (auth["tenant"], limit)).fetchall()
+    return [{**dict(row), "arguments": json.loads(row["arguments_json"]), "result": json.loads(row["result_json"])} for row in rows]
+
+
+@app.get("/api/tool-approvals")
+def list_tool_approvals(auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    rows = db.execute("SELECT a.id,a.execution_id,a.requested_by,a.resolved_by,a.status,a.reason,a.expires_at,a.created_at,a.resolved_at,e.tool_name,e.arguments_json FROM tool_approvals a JOIN tool_executions e ON e.id=a.execution_id WHERE a.tenant_id=? ORDER BY a.created_at DESC LIMIT 500", (auth["tenant"],)).fetchall()
+    return [{**dict(row), "arguments": json.loads(row["arguments_json"])} for row in rows]
+
+
+@app.post("/api/tool-approvals/{approval_id}/decision")
+async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionRequest, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    approval = db.execute("SELECT a.*,e.id AS execution_id,e.tool_id,e.tool_name,e.arguments_json,e.tenant_id AS execution_tenant,t.transport,t.remote_name,s.endpoint_url,s.auth_env,s.protocol_version FROM tool_approvals a JOIN tool_executions e ON e.id=a.execution_id LEFT JOIN tool_definitions t ON t.id=e.tool_id LEFT JOIN mcp_servers s ON s.id=t.server_id WHERE a.id=? AND a.tenant_id=?", (approval_id, auth["tenant"])).fetchone()
+    if not approval:
+        raise HTTPException(404, "Approval request not found")
+    if approval["status"] != "pending":
+        raise HTTPException(409, "Approval has already been resolved")
+    if approval["requested_by"] == auth["sub"]:
+        raise HTTPException(403, "A different tenant administrator must resolve this approval")
+    if datetime.fromisoformat(approval["expires_at"]) < datetime.now(UTC):
+        db.execute("UPDATE tool_approvals SET status='expired',resolved_by=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?", (auth["sub"], approval_id))
+        db.execute("UPDATE tool_executions SET status='expired',completed_at=CURRENT_TIMESTAMP WHERE id=?", (approval["execution_id"],))
+        db.commit()
+        raise HTTPException(410, "Approval request has expired")
+    if body.decision == "rejected":
+        db.execute("UPDATE tool_approvals SET status='rejected',resolved_by=?,reason=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?", (auth["sub"], body.reason, approval_id))
+        db.execute("UPDATE tool_executions SET status='rejected',error=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (body.reason, approval["execution_id"]))
+        audit(db, auth, "tool.approval.rejected", "tool_execution", approval["execution_id"], {"approval_id": approval_id, "reason": body.reason})
+        db.commit()
+        return {"approval_id": approval_id, "status": "rejected"}
+    try:
+        arguments = json.loads(approval["arguments_json"])
+        if approval["transport"] == "mcp":
+            validate_server_url(approval["endpoint_url"])
+            result = await call_remote_tool(approval["endpoint_url"], approval["remote_name"], arguments, approval["auth_env"], approval["protocol_version"])
+        elif approval["tool_name"] == "knowledge_search":
+            owned_kb(db, auth["tenant"], arguments["knowledge_base_id"])
+            docs = [dict(row) for row in db.execute("SELECT id,filename,content FROM documents WHERE tenant_id=? AND knowledge_base_id=? AND status='indexed'", (auth["tenant"], arguments["knowledge_base_id"])).fetchall()]
+            hits = search(arguments["query"], docs, int(arguments.get("limit", 5)))
+            result = {"answer": answer(arguments["query"], hits), "citations": hits}
+        else:
+            raise RuntimeError("Tool transport is not available")
+    except Exception as error:
+        db.execute("UPDATE tool_approvals SET status='approved',resolved_by=?,reason=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?", (auth["sub"], body.reason, approval_id))
+        db.execute("UPDATE tool_executions SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (str(error)[:1000], approval["execution_id"]))
+        audit(db, auth, "tool.approval.execution_failed", "tool_execution", approval["execution_id"], {"approval_id": approval_id})
+        db.commit()
+        raise HTTPException(502, "Approved tool execution failed") from error
+    encoded = json.dumps(result, ensure_ascii=False, default=str)
+    db.execute("UPDATE tool_approvals SET status='approved',resolved_by=?,reason=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?", (auth["sub"], body.reason, approval_id))
+    db.execute("UPDATE tool_executions SET status='completed',result_json=?,duration_ms=0,completed_at=CURRENT_TIMESTAMP WHERE id=?", (encoded, approval["execution_id"]))
+    audit(db, auth, "tool.approval.approved", "tool_execution", approval["execution_id"], {"approval_id": approval_id})
+    db.commit()
+    return {"approval_id": approval_id, "status": "approved", "result": result}
+
+
+@app.get("/api/feishu/user-mappings")
+def list_feishu_user_mappings(auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    rows = db.execute("SELECT m.id,m.open_id,m.user_id,u.email,u.display_name,m.default_knowledge_base_id,m.enabled,m.created_at FROM feishu_user_mappings m JOIN users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id WHERE m.tenant_id=? ORDER BY m.created_at DESC", (auth["tenant"],)).fetchall()
+    return [dict(row) for row in rows]
+
+
+@app.post("/api/feishu/user-mappings", status_code=201)
+def upsert_feishu_user_mapping(body: FeishuUserMappingRequest, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    user = db.execute("SELECT id FROM users WHERE id=? AND tenant_id=?", (body.user_id, auth["tenant"])).fetchone()
+    if not user:
+        raise HTTPException(404, "User not found in this tenant")
+    if body.default_knowledge_base_id:
+        owned_kb(db, auth["tenant"], body.default_knowledge_base_id)
+    mapping_id = str(uuid.uuid4())
+    db.execute("INSERT INTO feishu_user_mappings(id,tenant_id,user_id,open_id,default_knowledge_base_id) VALUES(?,?,?,?,?) ON CONFLICT(tenant_id,open_id) DO UPDATE SET user_id=excluded.user_id,default_knowledge_base_id=excluded.default_knowledge_base_id,enabled=1", (mapping_id, auth["tenant"], body.user_id, body.open_id, body.default_knowledge_base_id))
+    row = db.execute("SELECT id FROM feishu_user_mappings WHERE tenant_id=? AND open_id=?", (auth["tenant"], body.open_id)).fetchone()
+    audit(db, auth, "feishu.identity.map", "feishu_user_mapping", row["id"], {"open_id": body.open_id, "user_id": body.user_id})
+    db.commit()
+    return {"id": row["id"], "open_id": body.open_id, "user_id": body.user_id, "default_knowledge_base_id": body.default_knowledge_base_id, "enabled": True}
+
+
+@app.delete("/api/feishu/user-mappings/{open_id}", status_code=204)
+def delete_feishu_user_mapping(open_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    row = db.execute("SELECT id FROM feishu_user_mappings WHERE tenant_id=? AND open_id=?", (auth["tenant"], open_id)).fetchone()
+    if not row:
+        raise HTTPException(404, "Mapping not found")
+    db.execute("DELETE FROM feishu_user_mappings WHERE id=?", (row["id"],))
+    audit(db, auth, "feishu.identity.unmap", "feishu_user_mapping", row["id"], {"open_id": open_id})
+    db.commit()
+
+
+@app.get("/api/feishu/chat-bindings")
+def list_feishu_chat_bindings(auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    rows = db.execute("SELECT c.id,c.chat_id,c.knowledge_base_id,k.name AS knowledge_base_name,c.enabled,c.created_at FROM feishu_chat_bindings c JOIN knowledge_bases k ON k.id=c.knowledge_base_id AND k.tenant_id=c.tenant_id WHERE c.tenant_id=? ORDER BY c.created_at DESC", (auth["tenant"],)).fetchall()
+    return [dict(row) for row in rows]
+
+
+@app.post("/api/feishu/chat-bindings", status_code=201)
+def upsert_feishu_chat_binding(body: FeishuChatBindingRequest, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    owned_kb(db, auth["tenant"], body.knowledge_base_id)
+    binding_id = str(uuid.uuid4())
+    db.execute("INSERT INTO feishu_chat_bindings(id,tenant_id,chat_id,knowledge_base_id,enabled) VALUES(?,?,?,?,?) ON CONFLICT(tenant_id,chat_id) DO UPDATE SET knowledge_base_id=excluded.knowledge_base_id,enabled=excluded.enabled", (binding_id, auth["tenant"], body.chat_id, body.knowledge_base_id, int(body.enabled)))
+    row = db.execute("SELECT id FROM feishu_chat_bindings WHERE tenant_id=? AND chat_id=?", (auth["tenant"], body.chat_id)).fetchone()
+    audit(db, auth, "feishu.chat.bind", "feishu_chat_binding", row["id"], {"chat_id": body.chat_id, "knowledge_base_id": body.knowledge_base_id, "enabled": body.enabled})
+    db.commit()
+    return {"id": row["id"], "chat_id": body.chat_id, "knowledge_base_id": body.knowledge_base_id, "enabled": body.enabled}
+
+
+@app.delete("/api/feishu/chat-bindings/{chat_id}", status_code=204)
+def delete_feishu_chat_binding(chat_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    row = db.execute("SELECT id FROM feishu_chat_bindings WHERE tenant_id=? AND chat_id=?", (auth["tenant"], chat_id)).fetchone()
+    if not row:
+        raise HTTPException(404, "Binding not found")
+    db.execute("DELETE FROM feishu_chat_bindings WHERE id=?", (row["id"],))
+    audit(db, auth, "feishu.chat.unbind", "feishu_chat_binding", row["id"], {"chat_id": chat_id})
+    db.commit()
+
+
 def execute_agent_run(kb_id: str, body: QueryRequest, auth, db):
     owned_kb(db, auth["tenant"], kb_id)
+    if body.agent_id:
+        agent_row = db.execute("SELECT id FROM agent_definitions WHERE id=? AND tenant_id=? AND status='active'", (body.agent_id, auth["tenant"])).fetchone()
+    else:
+        agent_row = db.execute("SELECT id FROM agent_definitions WHERE tenant_id=? AND name='Knowledge Assistant' AND status='active'", (auth["tenant"],)).fetchone()
+    if not agent_row:
+        raise HTTPException(404, "Agent not found")
+    agent_id = agent_row["id"]
+    binding = db.execute("SELECT t.id FROM agent_tool_bindings b JOIN tool_definitions t ON t.id=b.tool_id WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=1 AND t.name='knowledge_search' AND t.enabled=1", (agent_id, auth["tenant"])).fetchone()
+    if not binding:
+        raise HTTPException(403, "Agent does not have the knowledge_search tool bound")
     conversation_id = body.conversation_id or str(uuid.uuid4())
     if body.conversation_id:
         conversation = db.execute(
@@ -414,8 +707,8 @@ def execute_agent_run(kb_id: str, body: QueryRequest, auth, db):
         )
     run_id = str(uuid.uuid4())
     db.execute(
-        "INSERT INTO agent_runs(id,tenant_id,user_id,knowledge_base_id,conversation_id,question,status) VALUES(?,?,?,?,?,?,'running')",
-        (run_id, auth["tenant"], auth["sub"], kb_id, conversation_id, body.question),
+        "INSERT INTO agent_runs(id,tenant_id,user_id,agent_id,knowledge_base_id,conversation_id,question,status) VALUES(?,?,?,?,?,?,?,'running')",
+        (run_id, auth["tenant"], auth["sub"], agent_id, kb_id, conversation_id, body.question),
     )
     db.execute(
         "INSERT INTO agent_messages(id,conversation_id,run_id,role,content,sequence_no) "
@@ -434,6 +727,8 @@ def execute_agent_run(kb_id: str, body: QueryRequest, auth, db):
         "INSERT INTO agent_run_steps(id,run_id,step_index,tool_name,status,arguments_json) VALUES(?,?,1,'knowledge_search','running',?)",
         (step_id, run_id, json.dumps(arguments, ensure_ascii=False)),
     )
+    execution_id = str(uuid.uuid4())
+    db.execute("INSERT INTO tool_executions(id,tenant_id,agent_id,run_id,tool_id,requested_by,tool_name,status,arguments_json) VALUES(?,?,?,?,?,?,'knowledge_search','running',?)", (execution_id, auth["tenant"], agent_id, run_id, binding["id"], auth["sub"], json.dumps(arguments, ensure_ascii=False)))
     db.commit()
     registry = ToolRegistry()
     registry.register(
@@ -445,11 +740,24 @@ def execute_agent_run(kb_id: str, body: QueryRequest, auth, db):
         {"type": "object", "properties": {"question": {"type": "string", "minLength": 2}}, "required": ["question"], "additionalProperties": False},
     )
     try:
-        result = run_knowledge_agent(body.question, registry)
+        mcp_endpoint = os.getenv("IPX_MCP_SERVER_URL", "").strip()
+        if mcp_endpoint:
+            secret = os.getenv("IPX_INTERNAL_HMAC_SECRET", "")
+            if not secret:
+                raise RuntimeError("IPX_INTERNAL_HMAC_SECRET is required when MCP is enabled")
+            payload = call_ipx_tool(mcp_endpoint, auth["tenant"], auth["sub"], secret, "knowledge_search", {
+                "agent_id": agent_id, "knowledge_base_id": kb_id, "query": body.question, "limit": body.limit,
+            })
+            result = {"answer": payload["answer"], "citations": payload["citations"],
+                      "plan": [{"step": 1, "action": "knowledge_search via MCP", "status": "completed"}],
+                      "tool_calls": [{"name": "knowledge_search", "arguments": arguments}]}
+        else:
+            result = run_knowledge_agent(body.question, registry)
         db.execute(
             "UPDATE agent_run_steps SET status='completed',result_json=?,completed_at=CURRENT_TIMESTAMP WHERE id=?",
             (json.dumps({"citations": result["citations"]}, ensure_ascii=False, default=str), step_id),
         )
+        db.execute("UPDATE tool_executions SET status='completed',result_json=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (json.dumps({"answer": result["answer"], "citations": result["citations"]}, ensure_ascii=False, default=str), execution_id))
         db.execute(
             "INSERT INTO agent_messages(id,conversation_id,run_id,role,content,citations_json,sequence_no) "
             "VALUES(?,?,?,'assistant',?,?,COALESCE((SELECT MAX(sequence_no)+1 FROM agent_messages WHERE conversation_id=?),1))",
@@ -465,6 +773,7 @@ def execute_agent_run(kb_id: str, body: QueryRequest, auth, db):
             "UPDATE agent_run_steps SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP WHERE id=?",
             (str(error)[:1000], step_id),
         )
+        db.execute("UPDATE tool_executions SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (str(error)[:1000], execution_id))
         db.execute("UPDATE agent_runs SET status=?,error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (RunState.FAILED.value, str(error)[:1000], run_id))
         db.commit()
         raise HTTPException(500, "Agent run failed") from error
@@ -532,26 +841,75 @@ async def mcp_endpoint(request: Request, auth=Depends(current_user), db=Depends(
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        registry = ToolRegistry()
-        registry.register("knowledge_search", "Search only documents in a knowledge base available to the authenticated tenant.", lambda **_: None,
-            {"type": "object", "properties": {"knowledge_base_id": {"type": "string"}, "query": {"type": "string", "minLength": 2}, "limit": {"type": "integer", "minimum": 1, "maximum": 20}}, "required": ["knowledge_base_id", "query"], "additionalProperties": False})
-        result = {"tools": registry.describe()}
+        agent_id = params.get("agent_id")
+        if agent_id:
+            agent = db.execute("SELECT id FROM agent_definitions WHERE id=? AND tenant_id=? AND status='active'", (agent_id, auth["tenant"])).fetchone()
+        else:
+            agent = db.execute("SELECT id FROM agent_definitions WHERE tenant_id=? AND name='Knowledge Assistant' AND status='active'", (auth["tenant"],)).fetchone()
+        if not agent:
+            result = {"tools": []}
+        else:
+            bindings = db.execute("SELECT t.name,t.description,t.input_schema_json,b.requires_approval FROM agent_tool_bindings b JOIN tool_definitions t ON t.id=b.tool_id WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=1 AND t.enabled=1 ORDER BY t.name", (agent["id"], auth["tenant"])).fetchall()
+            result = {"tools": [{"name": row["name"], "description": row["description"], "inputSchema": json.loads(row["input_schema_json"]), "annotations": {"readOnlyHint": not bool(row["requires_approval"]), "destructiveHint": bool(row["requires_approval"])}} for row in bindings]}
     elif method == "tools/call":
         tool_name = params.get("name")
         arguments = params.get("arguments") or {}
-        if tool_name != "knowledge_search" or not isinstance(arguments, dict):
+        if not isinstance(tool_name, str) or not isinstance(arguments, dict):
             return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": "Unknown tool or invalid arguments"}})
-        try:
-            kb_id = arguments.get("knowledge_base_id", "")
-            owned_kb(db, auth["tenant"], kb_id)
-            query = QueryRequest(question=arguments.get("query", ""), limit=arguments.get("limit", 5))
-            rows = db.execute("SELECT id,filename,content FROM documents WHERE knowledge_base_id=? AND tenant_id=? AND status='indexed'", (kb_id, auth["tenant"])).fetchall()
-            hits = search(query.question, [dict(row) for row in rows], query.limit)
-            payload = {"question": query.question, "answer": answer(query.question, hits), "citations": hits}
-            result = {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}], "structuredContent": payload, "isError": False}
-        except (ValueError, HTTPException) as error:
-            detail = error.detail if isinstance(error, HTTPException) else str(error)
-            result = {"content": [{"type": "text", "text": str(detail)}], "isError": True}
+        agent_id = params.get("agent_id")
+        if agent_id:
+            agent = db.execute("SELECT id FROM agent_definitions WHERE id=? AND tenant_id=? AND status='active'", (agent_id, auth["tenant"])).fetchone()
+        else:
+            agent = db.execute("SELECT id FROM agent_definitions WHERE tenant_id=? AND name='Knowledge Assistant' AND status='active'", (auth["tenant"],)).fetchone()
+        tool_row = None
+        if agent:
+            tool_row = db.execute("SELECT t.*,b.requires_approval,s.endpoint_url,s.auth_env,s.protocol_version FROM agent_tool_bindings b JOIN tool_definitions t ON t.id=b.tool_id LEFT JOIN mcp_servers s ON s.id=t.server_id WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=1 AND t.name=? AND t.enabled=1", (agent["id"], auth["tenant"], tool_name)).fetchone()
+        if not tool_row:
+            result = {"content": [{"type": "text", "text": "Tool is not available to this Agent"}], "isError": True}
+        else:
+            registry = ToolRegistry()
+            registry.register(tool_name, tool_row["description"], lambda **_: None, json.loads(tool_row["input_schema_json"]))
+            try:
+                registry.invoke(tool_name, arguments)
+            except (ValueError, KeyError) as error:
+                return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": str(error)}})
+            execution_id = str(uuid.uuid4())
+            db.execute("INSERT INTO tool_executions(id,tenant_id,agent_id,tool_id,requested_by,tool_name,status,arguments_json) VALUES(?,?,?,?,?,?,?,?)", (execution_id, auth["tenant"], agent["id"], tool_row["id"], auth["sub"], tool_name, "waiting_approval" if tool_row["requires_approval"] else "running", json.dumps(arguments, ensure_ascii=False)))
+            if tool_row["requires_approval"]:
+                approval_id = str(uuid.uuid4())
+                expires_at = (datetime.now(UTC) + timedelta(minutes=10)).isoformat()
+                db.execute("INSERT INTO tool_approvals(id,tenant_id,execution_id,requested_by,expires_at) VALUES(?,?,?,?,?)", (approval_id, auth["tenant"], execution_id, auth["sub"], expires_at))
+                audit(db, auth, "tool.approval.requested", "tool_execution", execution_id, {"approval_id": approval_id, "tool": tool_name})
+                db.commit()
+                result = {"content": [{"type": "text", "text": f"Approval required. Approval ID: {approval_id}"}], "structuredContent": {"approval_required": True, "approval_id": approval_id}, "isError": False}
+            else:
+                started = time.monotonic()
+                try:
+                    if tool_row["transport"] == "builtin" and tool_name == "knowledge_search":
+                        kb_id = arguments["knowledge_base_id"]
+                        owned_kb(db, auth["tenant"], kb_id)
+                        query = arguments["query"]
+                        limit = int(arguments.get("limit", 5))
+                        rows = db.execute("SELECT id,filename,content FROM documents WHERE knowledge_base_id=? AND tenant_id=? AND status='indexed'", (kb_id, auth["tenant"])).fetchall()
+                        hits = search(query, [dict(row) for row in rows], limit)
+                        payload = {"question": query, "answer": answer(query, hits), "citations": hits}
+                    elif tool_row["transport"] == "mcp":
+                        validate_server_url(tool_row["endpoint_url"])
+                        payload = await call_remote_tool(tool_row["endpoint_url"], tool_row["remote_name"], arguments, tool_row["auth_env"], tool_row["protocol_version"])
+                    else:
+                        raise RuntimeError("Tool transport is unavailable")
+                    duration_ms = int((time.monotonic() - started) * 1000)
+                    encoded = json.dumps(payload, ensure_ascii=False, default=str)
+                    db.execute("UPDATE tool_executions SET status='completed',result_json=?,duration_ms=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (encoded, duration_ms, execution_id))
+                    audit(db, auth, "tool.execution.completed", "tool_execution", execution_id, {"tool": tool_name, "duration_ms": duration_ms})
+                    db.commit()
+                    result = {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, default=str)}], "structuredContent": payload, "isError": False}
+                except Exception as error:
+                    duration_ms = int((time.monotonic() - started) * 1000)
+                    db.execute("UPDATE tool_executions SET status='failed',error=?,duration_ms=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (str(error)[:1000], duration_ms, execution_id))
+                    audit(db, auth, "tool.execution.failed", "tool_execution", execution_id, {"tool": tool_name})
+                    db.commit()
+                    result = {"content": [{"type": "text", "text": "Tool execution failed"}], "isError": True}
     else:
         return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32601, "message": "Method not found"}})
     if request_id is None:

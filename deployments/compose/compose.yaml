@@ -15,10 +15,16 @@ services:
       IPX_S3_BUCKET: ${IPX_S3_BUCKET:-ipx-documents}
       IPX_S3_REGION: ${IPX_S3_REGION:-us-east-1}
       IPX_S3_CORS_ORIGINS: ${IPX_S3_CORS_ORIGINS:-http://localhost:8000}
+      IPX_MCP_SERVER_URL: http://mcp-server:8104/mcp
+      IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
+      IPX_MCP_ALLOWED_HOSTS: ${IPX_MCP_ALLOWED_HOSTS:-}
+      IPX_MCP_ALLOWED_ORIGINS: ${IPX_MCP_ALLOWED_ORIGINS:-http://localhost:8000}
+      IPX_MCP_TOKEN_DEMO: ${IPX_MCP_TOKEN_DEMO:-}
     ports: ["8000:8000"]
     volumes: ["ipx-data:/app/data"]
     depends_on:
       rustfs-probe: { condition: service_healthy }
+      mcp-server: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
       interval: 10s
@@ -141,8 +147,28 @@ services:
       retries: 12
       start_period: 20s
     profiles: [core]
+  mcp-server:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/mcp-server.Dockerfile
+    environment:
+      IPX_DATABASE_URL: sqlite:////app/data/ipx.db
+      IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
+      IPX_MCP_ALLOWED_HOSTS: mcp-server:8104,localhost:8104
+    volumes: ["ipx-data:/app/data"]
+    expose: ["8104"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8104/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 15s
+    profiles: [core]
   rabbitmq:
     image: rabbitmq:4-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-ipx}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-change-this-rabbitmq-password}
     ports: ["5672:5672", "15672:15672"]
     volumes: ["rabbitmq-data:/var/lib/rabbitmq"]
     healthcheck:
@@ -150,6 +176,47 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+    profiles: [core]
+  feishu-connector:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/feishu-connector.Dockerfile
+    environment:
+      FEISHU_CONNECTOR_ADDR: :8085
+      FEISHU_VERIFICATION_TOKEN: ${FEISHU_VERIFICATION_TOKEN:-}
+      FEISHU_ENCRYPT_KEY: ${FEISHU_ENCRYPT_KEY:-}
+      FEISHU_QUEUE: ipx.feishu.events
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-ipx}:${RABBITMQ_PASSWORD:-change-this-rabbitmq-password}@rabbitmq:5672/
+    ports: ["8085:8085"]
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "/feishu-connector", "healthcheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    profiles: [core]
+  feishu-worker:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/api.Dockerfile
+    command: ["python", "-m", "services.feishu_connector.worker"]
+    environment:
+      IPX_DATABASE_URL: sqlite:////app/data/ipx.db
+      IPX_SECRET_KEY: ${IPX_SECRET_KEY:-local-compose-change-this-secret}
+      IPX_API_URL: http://api:8000
+      FEISHU_APP_ID: ${FEISHU_APP_ID:-}
+      FEISHU_APP_SECRET: ${FEISHU_APP_SECRET:-}
+      FEISHU_API_BASE_URL: ${FEISHU_API_BASE_URL:-https://open.feishu.cn}
+      FEISHU_QUEUE: ipx.feishu.events
+      FEISHU_RETRY_QUEUE: ipx.feishu.retry
+      FEISHU_DLQ_QUEUE: ipx.feishu.dlq
+      FEISHU_MAX_RETRIES: ${FEISHU_MAX_RETRIES:-5}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-ipx}:${RABBITMQ_PASSWORD:-change-this-rabbitmq-password}@rabbitmq:5672/
+    volumes: ["ipx-data:/app/data"]
+    depends_on:
+      api: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
     profiles: [core]
 volumes:
   ipx-data:

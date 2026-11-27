@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import os
+import json
 import sqlite3
+import uuid
 from pathlib import Path
 from typing import Iterator
 
@@ -29,6 +31,24 @@ def connect() -> sqlite3.Connection:
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
+
+
+def seed_agent_platform(db: sqlite3.Connection, tenant_id: str, user_id: str) -> str:
+    agent = db.execute("SELECT id FROM agent_definitions WHERE tenant_id=? AND name='Knowledge Assistant'", (tenant_id,)).fetchone()
+    if agent is None:
+        agent_id = str(uuid.uuid4())
+        db.execute("INSERT INTO agent_definitions(id,tenant_id,created_by,name,description) VALUES(?,?,?,'Knowledge Assistant','Default tenant knowledge assistant')", (agent_id, tenant_id, user_id))
+    else:
+        agent_id = agent["id"]
+    tool = db.execute("SELECT id FROM tool_definitions WHERE tenant_id=? AND name='knowledge_search' AND version='1.0.0'", (tenant_id,)).fetchone()
+    if tool is None:
+        tool_id = str(uuid.uuid4())
+        schema = {"type": "object", "properties": {"knowledge_base_id": {"type": "string"}, "query": {"type": "string", "minLength": 2}, "limit": {"type": "integer", "minimum": 1, "maximum": 20}}, "required": ["knowledge_base_id", "query"], "additionalProperties": False}
+        db.execute("INSERT INTO tool_definitions(id,tenant_id,name,version,description,input_schema_json,transport) VALUES(?,?,'knowledge_search','1.0.0','Search documents accessible in the authenticated tenant knowledge base',?,'builtin')", (tool_id, tenant_id, json.dumps(schema)))
+    else:
+        tool_id = tool["id"]
+    db.execute("INSERT OR IGNORE INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,enabled) VALUES(?,?,?,?,1)", (str(uuid.uuid4()), tenant_id, agent_id, tool_id))
+    return agent_id
 
 
 def initialize() -> None:
@@ -86,6 +106,73 @@ def initialize() -> None:
                 action TEXT NOT NULL, resource_type TEXT NOT NULL, resource_id TEXT NOT NULL,
                 details TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
+            CREATE TABLE IF NOT EXISTS mcp_servers (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                name TEXT NOT NULL, endpoint_url TEXT NOT NULL, auth_env TEXT NOT NULL DEFAULT '',
+                protocol_version TEXT NOT NULL DEFAULT '2025-11-25', status TEXT NOT NULL DEFAULT 'active',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(tenant_id,name)
+            );
+            CREATE TABLE IF NOT EXISTS tool_definitions (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                name TEXT NOT NULL, version TEXT NOT NULL, description TEXT NOT NULL,
+                input_schema_json TEXT NOT NULL, transport TEXT NOT NULL CHECK(transport IN ('builtin','mcp')),
+                server_id TEXT REFERENCES mcp_servers(id) ON DELETE CASCADE,
+                remote_name TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(tenant_id,name,version)
+            );
+            CREATE TABLE IF NOT EXISTS agent_definitions (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                created_by TEXT REFERENCES users(id) ON DELETE SET NULL, name TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'active',
+                max_steps INTEGER NOT NULL DEFAULT 8, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(tenant_id,name)
+            );
+            CREATE TABLE IF NOT EXISTS agent_tool_bindings (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                agent_id TEXT NOT NULL REFERENCES agent_definitions(id) ON DELETE CASCADE,
+                tool_id TEXT NOT NULL REFERENCES tool_definitions(id) ON DELETE CASCADE,
+                enabled INTEGER NOT NULL DEFAULT 1, requires_approval INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(agent_id,tool_id)
+            );
+            CREATE TABLE IF NOT EXISTS tool_executions (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                agent_id TEXT REFERENCES agent_definitions(id) ON DELETE SET NULL,
+                run_id TEXT REFERENCES agent_runs(id) ON DELETE SET NULL,
+                tool_id TEXT REFERENCES tool_definitions(id) ON DELETE SET NULL,
+                requested_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+                tool_name TEXT NOT NULL, status TEXT NOT NULL,
+                arguments_json TEXT NOT NULL, result_json TEXT NOT NULL DEFAULT '{}',
+                error TEXT NOT NULL DEFAULT '', duration_ms INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, completed_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS tool_approvals (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                execution_id TEXT NOT NULL UNIQUE REFERENCES tool_executions(id) ON DELETE CASCADE,
+                requested_by TEXT NOT NULL REFERENCES users(id), resolved_by TEXT REFERENCES users(id),
+                status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected','expired')),
+                reason TEXT NOT NULL DEFAULT '', expires_at TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, resolved_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS feishu_user_mappings (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                open_id TEXT NOT NULL, default_knowledge_base_id TEXT REFERENCES knowledge_bases(id) ON DELETE SET NULL,
+                enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(tenant_id,open_id)
+            );
+            CREATE TABLE IF NOT EXISTS feishu_chat_bindings (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                chat_id TEXT NOT NULL, knowledge_base_id TEXT NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+                enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(tenant_id,chat_id)
+            );
+            CREATE TABLE IF NOT EXISTS feishu_processed_events (
+                event_id TEXT PRIMARY KEY, status TEXT NOT NULL,
+                lease_until INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                completed_at TEXT
+            );
             CREATE TABLE IF NOT EXISTS agent_conversations (
                 id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
                 user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -96,6 +183,7 @@ def initialize() -> None:
             CREATE TABLE IF NOT EXISTS agent_runs (
                 id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
                 user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                agent_id TEXT REFERENCES agent_definitions(id) ON DELETE SET NULL,
                 knowledge_base_id TEXT NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
                 conversation_id TEXT NOT NULL REFERENCES agent_conversations(id) ON DELETE CASCADE,
                 question TEXT NOT NULL, status TEXT NOT NULL,
@@ -124,6 +212,10 @@ def initialize() -> None:
             CREATE INDEX IF NOT EXISTS idx_agent_runs_owner ON agent_runs(tenant_id,user_id,created_at DESC);
             CREATE INDEX IF NOT EXISTS idx_agent_messages_conversation ON agent_messages(conversation_id,created_at);
             CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_messages_sequence ON agent_messages(conversation_id,sequence_no);
+            CREATE INDEX IF NOT EXISTS idx_tool_executions_tenant_time ON tool_executions(tenant_id,created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_tool_approvals_tenant_status ON tool_approvals(tenant_id,status,created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_feishu_user_mapping_open ON feishu_user_mappings(open_id,enabled);
+            CREATE INDEX IF NOT EXISTS idx_feishu_chat_binding_chat ON feishu_chat_bindings(chat_id,enabled);
             """
         )
         # Upgrade databases created by earlier MVP commits in place.
@@ -139,11 +231,14 @@ def initialize() -> None:
         message_columns = {row[1] for row in db.execute("PRAGMA table_info(agent_messages)")}
         if "sequence_no" not in message_columns:
             db.execute("ALTER TABLE agent_messages ADD COLUMN sequence_no INTEGER NOT NULL DEFAULT 0")
+        run_columns = {row[1] for row in db.execute("PRAGMA table_info(agent_runs)")}
+        if "agent_id" not in run_columns:
+            db.execute("ALTER TABLE agent_runs ADD COLUMN agent_id TEXT REFERENCES agent_definitions(id) ON DELETE SET NULL")
         for tenant in db.execute("SELECT id FROM tenants").fetchall():
             tenant_id = tenant["id"]
             role = db.execute("SELECT id FROM roles WHERE tenant_id=? AND name='admin'", (tenant_id,)).fetchone()
             if role is None:
-                role_id = str(__import__("uuid").uuid4())
+                role_id = str(uuid.uuid4())
                 db.execute("INSERT INTO roles(id,tenant_id,name) VALUES(?,?,'admin')", (role_id, tenant_id))
             else:
                 role_id = role["id"]
@@ -152,6 +247,9 @@ def initialize() -> None:
                 "SELECT id,? FROM users WHERE tenant_id=? ORDER BY created_at LIMIT 1",
                 (role_id, tenant_id),
             )
+            first_user = db.execute("SELECT id FROM users WHERE tenant_id=? ORDER BY created_at,id LIMIT 1", (tenant_id,)).fetchone()
+            if first_user:
+                seed_agent_platform(db, tenant_id, first_user["id"])
         db.commit()
 
 

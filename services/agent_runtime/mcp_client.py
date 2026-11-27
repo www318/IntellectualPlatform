@@ -1,0 +1,171 @@
+from __future__ import annotations
+
+import os
+import json
+import time
+import uuid
+from typing import Any
+from urllib.parse import urlparse
+
+import httpx
+
+PROTOCOL_VERSION = "2025-11-25"
+MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+
+
+def validate_server_url(endpoint_url: str) -> str:
+    parsed = urlparse(endpoint_url)
+    allowed_hosts = {host.strip().lower() for host in os.getenv("IPX_MCP_ALLOWED_HOSTS", "").split(",") if host.strip()}
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password or parsed.fragment:
+        raise ValueError("MCP endpoint must be an absolute HTTP(S) URL without user info or fragment")
+    if parsed.hostname.lower() not in allowed_hosts:
+        raise ValueError("MCP endpoint host is not in IPX_MCP_ALLOWED_HOSTS")
+    if parsed.scheme != "https" and os.getenv("IPX_ENV", "development") != "development":
+        raise ValueError("External MCP endpoints must use HTTPS outside development")
+    return parsed.hostname.lower()
+
+
+def _headers(auth_env: str = "", protocol: str | None = None, session_id: str | None = None) -> dict[str, str]:
+    headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+    if protocol:
+        headers["MCP-Protocol-Version"] = protocol
+    if session_id:
+        headers["MCP-Session-Id"] = session_id
+    if auth_env:
+        if not auth_env.startswith("IPX_MCP_TOKEN_"):
+            raise ValueError("External MCP auth must reference an IPX_MCP_TOKEN_* environment variable")
+        token = os.getenv(auth_env)
+        if not token:
+            raise RuntimeError(f"The configured MCP credential environment variable {auth_env} is empty")
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+async def _post(client: httpx.AsyncClient, endpoint_url: str, payload: dict[str, Any], headers: dict[str, str]) -> tuple[dict[str, Any], str | None]:
+    response = await client.post(endpoint_url, json=payload, headers=headers)
+    if len(response.content) > MAX_RESPONSE_BYTES:
+        raise RuntimeError("MCP server response exceeds the 2 MiB limit")
+    response.raise_for_status()
+    if "application/json" not in response.headers.get("content-type", ""):
+        raise RuntimeError("MCP server must return application/json; SSE responses are not supported by this client")
+    content_type = response.headers.get("content-type", "")
+    if "application/json" in content_type:
+        body = response.json()
+    elif "text/event-stream" in content_type:
+        data = [line[6:].strip() for line in response.text.splitlines() if line.startswith("data:") and line[6:].strip()]
+        if not data:
+            raise RuntimeError("MCP SSE response did not contain a JSON-RPC data event")
+        body = json.loads(data[-1])
+    else:
+        raise RuntimeError(f"Unsupported MCP response content type: {content_type}")
+    if not isinstance(body, dict):
+        raise RuntimeError("MCP server returned a non-object JSON-RPC response")
+    if body.get("error"):
+        raise RuntimeError(f"Remote MCP error: {body['error'].get('message', 'request failed')}")
+    return body.get("result", {}), response.headers.get("MCP-Session-Id")
+
+
+def call_ipx_tool(endpoint_url: str, tenant_id: str, user_id: str, secret: str, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    """Call the private IPX MCP endpoint with signed tenant/user identity."""
+    from services.mcp_server.auth import canonical_signature
+
+    parsed = urlparse(endpoint_url)
+    path = parsed.path or "/mcp"
+    if not parsed.hostname or parsed.scheme not in {"http", "https"}:
+        raise ValueError("IPX MCP endpoint must be an absolute HTTP(S) URL")
+    timeout = httpx.Timeout(15.0, connect=3.0)
+    with httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False) as client:
+        session_id = None
+        protocol = None
+
+        def post(payload: dict[str, Any]):
+            nonlocal session_id
+            raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            timestamp, nonce = str(int(time.time())), str(uuid.uuid4())
+            headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json",
+                       "X-IPX-Tenant-ID": tenant_id, "X-IPX-User-ID": user_id,
+                       "X-IPX-Timestamp": timestamp, "X-IPX-Nonce": nonce,
+                       "X-IPX-Signature": canonical_signature(secret, timestamp, nonce, "POST", path, raw)}
+            if protocol:
+                headers["MCP-Protocol-Version"] = protocol
+            if session_id:
+                headers["MCP-Session-Id"] = session_id
+            response = client.post(endpoint_url, content=raw, headers=headers)
+            session_id = response.headers.get("MCP-Session-Id", session_id)
+            response.raise_for_status()
+            if "application/json" in response.headers.get("content-type", ""):
+                result = response.json()
+            else:
+                events = [line[6:].strip() for line in response.text.splitlines() if line.startswith("data:") and line[6:].strip()]
+                if not events:
+                    raise RuntimeError("IPX MCP response is missing a JSON-RPC result")
+                result = json.loads(events[-1])
+            if result.get("error"):
+                raise RuntimeError(result["error"].get("message", "IPX MCP call failed"))
+            return result.get("result", {})
+
+        initialized = post({"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "initialize",
+                            "params": {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},
+                                       "clientInfo": {"name": "ipx-agent-runtime", "version": "0.1.0"}}})
+        protocol = initialized.get("protocolVersion", PROTOCOL_VERSION)
+        raw = json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}, separators=(",", ":")).encode()
+        timestamp, nonce = str(int(time.time())), str(uuid.uuid4())
+        notification_headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json",
+                                "MCP-Protocol-Version": protocol, "X-IPX-Tenant-ID": tenant_id, "X-IPX-User-ID": user_id,
+                                "X-IPX-Timestamp": timestamp, "X-IPX-Nonce": nonce,
+                                "X-IPX-Signature": canonical_signature(secret, timestamp, nonce, "POST", path, raw)}
+        if session_id:
+            notification_headers["MCP-Session-Id"] = session_id
+        ack = client.post(endpoint_url, content=raw, headers=notification_headers)
+        ack.raise_for_status()
+        response = post({"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "tools/call",
+                         "params": {"name": tool_name, "arguments": arguments}})
+        if response.get("isError"):
+            raise RuntimeError("IPX MCP tool execution failed")
+        payload = response.get("structuredContent")
+        if isinstance(payload, dict):
+            return payload
+        content = response.get("content", [])
+        for block in content:
+            if block.get("type") == "text":
+                return json.loads(block.get("text", "{}"))
+        return response
+
+
+async def discover_tools(endpoint_url: str, auth_env: str = "") -> tuple[str, list[dict[str, Any]]]:
+    timeout = httpx.Timeout(12.0, connect=4.0)
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=False) as client:
+        init, session = await _post(client, endpoint_url, {
+            "jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "initialize",
+            "params": {"protocolVersion": PROTOCOL_VERSION, "capabilities": {}, "clientInfo": {"name": "ipx-tool-platform", "version": "0.1.0"}},
+        }, _headers(auth_env))
+        negotiated = init.get("protocolVersion", PROTOCOL_VERSION)
+        await client.post(endpoint_url, json={"jsonrpc": "2.0", "method": "notifications/initialized"}, headers=_headers(auth_env, negotiated, session))
+        result, _ = await _post(client, endpoint_url, {"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "tools/list", "params": {}}, _headers(auth_env, negotiated, session))
+    tools = result.get("tools")
+    if not isinstance(tools, list):
+        raise RuntimeError("MCP tools/list response did not contain a tools array")
+    normalized = []
+    for tool in tools:
+        if not isinstance(tool, dict) or not isinstance(tool.get("name"), str) or not isinstance(tool.get("inputSchema"), dict):
+            raise RuntimeError("MCP server advertised an invalid tool definition")
+        if len(tool["name"]) > 128 or tool["inputSchema"].get("type") != "object":
+            raise RuntimeError("MCP tool name/schema is not supported")
+        normalized.append(tool)
+    return negotiated, normalized
+
+
+async def call_tool(endpoint_url: str, tool_name: str, arguments: dict[str, Any], auth_env: str = "", protocol: str = PROTOCOL_VERSION) -> dict[str, Any]:
+    timeout = httpx.Timeout(20.0, connect=4.0)
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=False) as client:
+        initialized, session = await _post(client, endpoint_url, {
+            "jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "initialize",
+            "params": {"protocolVersion": protocol, "capabilities": {}, "clientInfo": {"name": "ipx-tool-platform", "version": "0.1.0"}},
+        }, _headers(auth_env))
+        negotiated = initialized.get("protocolVersion", protocol)
+        await client.post(endpoint_url, json={"jsonrpc": "2.0", "method": "notifications/initialized"}, headers=_headers(auth_env, negotiated, session))
+        payload = {"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "tools/call", "params": {"name": tool_name, "arguments": arguments}}
+        result, _ = await _post(client, endpoint_url, payload, _headers(auth_env, negotiated, session))
+    if result.get("isError"):
+        raise RuntimeError("Remote MCP tool returned an execution error")
+    return result
