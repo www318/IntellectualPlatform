@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import re
 from collections import Counter
 
@@ -30,18 +31,44 @@ def search(query: str, documents: list[dict], limit: int = 5) -> list[dict]:
     if not terms:
         return []
     query_counts = Counter(terms)
-    hits = []
+    corpus = []
     for doc in documents:
         for index, chunk in enumerate(split_chunks(doc["content"])):
             tokens = [token.lower() for token in WORD.findall(chunk)]
-            counts = Counter(tokens)
-            score = sum(min(counts[term], 3) * count for term, count in query_counts.items())
-            if score:
-                hits.append({
-                    "document_id": doc["id"], "filename": doc["filename"],
-                    "chunk_index": index, "text": chunk, "score": score,
-                })
-    return sorted(hits, key=lambda hit: (-hit["score"], hit["filename"], hit["chunk_index"]))[:limit]
+            corpus.append({
+                "document_id": doc["id"], "filename": doc["filename"],
+                "chunk_index": index, "text": chunk, "tokens": tokens,
+            })
+    if not corpus:
+        return []
+    avg_length = sum(len(item["tokens"]) for item in corpus) / len(corpus) or 1
+    document_frequency = Counter(
+        term for item in corpus for term in set(item["tokens"])
+    )
+    query_chars = set("".join(terms))
+    scored = []
+    for item in corpus:
+        counts = Counter(item["tokens"])
+        length = len(item["tokens"]) or 1
+        bm25 = 0.0
+        for term, qcount in query_counts.items():
+            tf = counts[term]
+            if tf:
+                idf = math.log(1 + (len(corpus) - document_frequency[term] + 0.5) / (document_frequency[term] + 0.5))
+                denominator = tf + 1.2 * (1 - 0.75 + 0.75 * length / avg_length)
+                bm25 += idf * tf * 2.2 / denominator * min(qcount, 2)
+        chunk_chars = set("".join(item["tokens"]))
+        semantic = len(query_chars & chunk_chars) / math.sqrt(max(1, len(query_chars) * len(chunk_chars)))
+        if bm25 > 0 or semantic > 0:
+            item["score"] = round(bm25 + semantic * 0.35, 4)
+            item["score_breakdown"] = {"bm25": round(bm25, 4), "character_similarity": round(semantic, 4)}
+            item.pop("tokens")
+            scored.append(item)
+    # BM25 remains primary; character overlap compensates for Chinese tokenization.
+    return sorted(
+        scored,
+        key=lambda hit: (-hit["score"], hit["filename"].casefold(), hit["chunk_index"]),
+    )[:limit]
 
 
 def answer(query: str, hits: list[dict]) -> str:

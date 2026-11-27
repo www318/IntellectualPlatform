@@ -12,8 +12,8 @@
 | DELETE | `/api/knowledge-bases/{id}` | 删除知识库及文档 |
 | GET/POST | `/api/knowledge-bases/{id}/documents` | 列出/上传文档 |
 | DELETE | `/api/documents/{id}` | 删除文档 |
-| POST | `/api/knowledge-bases/{id}/query` | 检索并返回答案及引用片段 |
+| POST | `/api/knowledge-bases/{id}/query` | BM25 + 字符重合度检索，返回答案及引用片段 |
 | GET | `/api/agent/tools` | 列出当前可用的显式注册工具 |
 | POST | `/api/knowledge-bases/{id}/agent` | 运行带计划和工具调用轨迹的知识 Agent |
 
-上传支持可提取文本的 PDF、TXT、Markdown，默认上限 20 MB。扫描件 OCR、Office 文档、异步处理及向量检索尚未实现。问答返回 `mode: extractive`，表示其内容来自检索片段摘录。
+上传支持可提取文本的 PDF、TXT、Markdown，默认上限 20 MB。扫描件 OCR、Office 文档、异步处理及向量 Embedding 检索尚未实现。问答返回 `mode: extractive`，表示其内容来自检索片段摘录。BM25 是词项检索；字符重合只是中文无分词下的轻量补偿，不等同语义向量检索。
