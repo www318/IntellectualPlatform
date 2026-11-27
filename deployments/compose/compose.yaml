@@ -1,5 +1,20 @@
 name: ipx
 services:
+  api:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/api.Dockerfile
+    environment:
+      IPX_DATABASE_URL: sqlite:////app/data/ipx.db
+      IPX_SECRET_KEY: ${IPX_SECRET_KEY:-local-compose-change-this-secret}
+      IPX_MAX_UPLOAD_MB: ${IPX_MAX_UPLOAD_MB:-20}
+    ports: ["8000:8000"]
+    volumes: ["ipx-data:/app/data"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
   postgres:
     image: postgres:17-alpine
     environment:
@@ -53,6 +68,7 @@ services:
       timeout: 5s
       retries: 10
 volumes:
+  ipx-data:
   postgres-data:
   redis-data:
   qdrant-data:

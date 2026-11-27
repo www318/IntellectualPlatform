@@ -33,6 +33,8 @@ docker compose -f deployments/compose/compose.yaml --profile search up -d
 
 当前 API 原型尚未连接这些服务；容器用于后续阶段接入。
 
+Compose 同时启动 IPX API/Web，访问 http://localhost:8000。开发数据保存在 `ipx-data` 卷中。默认 Compose 密钥仅供本机体验，部署前必须设置 `IPX_SECRET_KEY`。
+
 ## Git
 
 仓库采用主分支 `main`。建议功能分支使用 `feature/<scope>`，修复分支使用 `fix/<scope>`，提交信息使用简明动词描述，例如 `feat: add knowledge base API`。

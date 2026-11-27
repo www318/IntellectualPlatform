@@ -15,6 +15,7 @@ from services.api.database import get_db, initialize
 from services.api.ingestion import extract_text
 from services.api.retrieval import answer, search
 from services.api.security import current_user, hash_password, issue_token, verify_password
+from services.agent_runtime.core import ToolRegistry, run_knowledge_agent
 
 
 @asynccontextmanager
@@ -192,6 +193,31 @@ def query_knowledge_base(kb_id: str, body: QueryRequest, auth=Depends(current_us
     ).fetchall()]
     hits = search(body.question, docs, body.limit)
     return {"question": body.question, "answer": answer(body.question, hits), "citations": hits, "mode": "extractive"}
+
+
+@app.get("/api/agent/tools")
+def list_agent_tools(auth=Depends(current_user)):
+    registry = ToolRegistry()
+    registry.register("knowledge_search", "Search documents in the selected knowledge base", lambda **_: None)
+    return {"tools": registry.describe()}
+
+
+@app.post("/api/knowledge-bases/{kb_id}/agent")
+def run_agent(kb_id: str, body: QueryRequest, auth=Depends(current_user), db=Depends(get_db)):
+    owned_kb(db, auth["tenant"], kb_id)
+    docs = [dict(row) for row in db.execute(
+        "SELECT id,filename,content FROM documents WHERE knowledge_base_id=? AND tenant_id=?",
+        (kb_id, auth["tenant"]),
+    ).fetchall()]
+    registry = ToolRegistry()
+    registry.register(
+        "knowledge_search", "Search documents in the selected knowledge base",
+        lambda question: {
+            "answer": answer(question, (hits := search(question, docs, body.limit))),
+            "citations": hits,
+        },
+    )
+    return {"question": body.question, **run_knowledge_agent(body.question, registry), "mode": "tool-runtime"}
 
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
