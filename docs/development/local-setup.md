@@ -33,6 +33,16 @@ docker compose -f deployments/compose/compose.yaml --profile search up -d
 
 当前 API 原型尚未连接这些服务；容器用于后续阶段接入。
 
+Go Gateway 本地开发：
+
+```bash
+cd services/gateway
+go test ./...
+IPX_IDENTITY_URL=http://localhost:8081 IPX_KNOWLEDGE_URL=http://localhost:8000 go run .
+```
+
+Gateway 监听 `:8080`，存活检查为 `/health/live`。当前是路由代理，JWT 校验需在身份服务集成阶段完成，不应直接暴露到不可信网络。
+
 Compose 同时启动 IPX API/Web，访问 http://localhost:8000。开发数据保存在 `ipx-data` 卷中。默认 Compose 密钥仅供本机体验，部署前必须设置 `IPX_SECRET_KEY`。
 
 ## Git

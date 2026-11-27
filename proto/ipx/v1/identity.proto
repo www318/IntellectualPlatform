@@ -1,0 +1,12 @@
+syntax = "proto3";
+package ipx.v1;
+option go_package = "github.com/ipx-platform/intellectual-platform/packages/proto/gen/go/ipx/v1;ipxv1";
+
+service IdentityService {
+  rpc ValidateAccessToken(ValidateAccessTokenRequest) returns (ValidateAccessTokenResponse);
+  rpc GetUser(GetUserRequest) returns (User);
+}
+message ValidateAccessTokenRequest { string access_token = 1; }
+message ValidateAccessTokenResponse { bool valid = 1; string user_id = 2; string tenant_id = 3; repeated string permissions = 4; }
+message GetUserRequest { string tenant_id = 1; string user_id = 2; }
+message User { string id = 1; string tenant_id = 2; string email = 3; string display_name = 4; repeated string roles = 5; }

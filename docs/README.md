@@ -2,5 +2,7 @@
 
 - [开发进度与当前交付](progress.md)
 - [架构与实施路线](architecture/overview.md)
+- [Engineering Baseline](engineering-baseline.md)
+- [Identity ER](database/identity-er.md)
 - [本地开发指南](development/local-setup.md)
 - [API 概览](api/overview.md)

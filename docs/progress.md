@@ -16,7 +16,9 @@
 | Phase 4 检索 | 初版 | BM25 + 字符相似度本地检索，返回引用及分项评分 |
 | Phase 5 RAG | 原型 | 检索片段拼接式回答；尚未接入 LLM、向量库或重排器 |
 | Web 工作区 | MVP 版 | 中文注册/登录、知识库管理、上传文档、问答与引用展示 |
-| Phase 6–11 | 未开始 | Agent、MCP、飞书、多 Agent 工作流、知识图谱、生产化 |
+| Engineering Baseline | 初版 | 服务边界、协议、数据隔离原则与发布门禁 |
+| WP02 Identity | 进行中 | SQL 基线、RLS、Go 网关入口完成；Java 身份服务与集成验证待实现 |
+| Phase 6–11 | 未开始 | MCP、飞书、多 Agent 工作流、知识图谱、生产化 |
 
 ### 2026-11-28 持续实现
 
@@ -27,6 +29,10 @@
 - 检索排序升级为 BM25 与字符相似度融合，并返回分项评分。
 - 增加租户管理员角色、组织查询/创建与管理员审计日志接口。
 - 同名文档上传形成保留式版本，记录版本号、状态和 SHA-256 校验和。
+- Engineering Baseline：新增服务职责图、身份 ER 模型、PostgreSQL RLS 迁移、Identity protobuf/OpenAPI 与文档上传事件契约。
+- WP02：新增 Go Gateway HTTP 代理入口，包含 identity/knowledge 路由、health endpoint、请求体大小上限和上游错误处理。
+- Go Gateway `go test ./...` 编译通过（当前无 Go 测试用例）。
+- WP02 未完成：Java Spring Boot Identity Service、JWT/OAuth2、Repository、PostgreSQL 集成与跨租户安全测试。
 - Agent 当前是确定性单工具策略，未接入 LLM 规划器；MCP 协议服务、对话记忆和多步检查点仍未实现。
 
 ## 当前技术边界
