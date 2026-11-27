@@ -19,6 +19,7 @@ from starlette.routing import Mount, Route
 from services.api.database import connect
 from services.api.retrieval import answer, search
 from services.mcp_server.auth import verify_signature
+from services.agent_runtime.approval_gate import needs_approval
 
 Principal = dict[str, str]
 current_principal: ContextVar[Principal | None] = ContextVar("ipx_mcp_principal", default=None)
@@ -142,7 +143,7 @@ def _principal() -> Principal:
 
 def _binding(db, agent_id: str, tenant_id: str, tool_name: str):
     row = db.execute(
-        "SELECT t.id,t.name,t.description FROM agent_tool_bindings b "
+        "SELECT t.id,t.name,t.description,t.risk_level,b.requires_approval FROM agent_tool_bindings b "
         "JOIN agent_definitions a ON a.id=b.agent_id AND a.tenant_id=b.tenant_id "
         "JOIN tool_definitions t ON t.id=b.tool_id AND t.tenant_id=b.tenant_id "
         "WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=1 AND a.status='active' "
@@ -151,6 +152,8 @@ def _binding(db, agent_id: str, tenant_id: str, tool_name: str):
     ).fetchone()
     if not row:
         raise PermissionError("The tool is not bound to this Agent")
+    if needs_approval(row["risk_level"], bool(row["requires_approval"])):
+        raise PermissionError("This tool requires an approved execution grant")
     return row
 
 

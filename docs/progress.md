@@ -27,6 +27,7 @@
 | WP09 MCP Tool Platform | 第一轮可运行骨架 | 官方 Python MCP SDK Streamable HTTP 服务、HMAC 身份边界、工具绑定/审批/审计 API 与外部 MCP 目录同步；SQLite 开发存储，Java/PostgreSQL 正式管理面待接入 |
 | WP10 Feishu Connector | 第一轮 | Go webhook、Python worker、Java 绑定管理接口和 Flyway V005；Java 绑定库尚未接入 worker，真实飞书联调待完成 |
 | WP11 Temporal/人工审批 | 工程骨架 | 官方 Python SDK 的可持久等待/Signal Workflow、独立 Worker、Compose workflow profile；尚未接入 Agent 工具节点、Java 审批或飞书卡片 |
+| WP11.2 风险门禁 | 第一轮 | 工具风险等级、HIGH/CRITICAL 执行前拦截、租户/用户/Agent/工具/参数审批快照、独立 MCP 服务拒绝未经批准的高风险调用；Temporal 恢复执行和一次性 grant 未接通 |
 
 ### 2026-11-28 持续实现
 
@@ -120,6 +121,10 @@
 - 新增官方 Temporal Python SDK `ApprovalWorkflow`、独立 Worker、开发用 CLI，以及 Compose Temporal Server、独立 PostgreSQL 和 UI（`workflow` profile）。Workflow 使用 `wait_condition` 等待 Signal，超时返回 `EXPIRED`，Signal 需匹配启动时固定的参数 SHA-256 摘要。现有工具审批 API 同时保存参数摘要，决策时拒绝被篡改的参数快照。
 - 该工作流目前独立于现有 `/api/mcp` 工具审批路径；未实现 Java 审批 API、飞书交互卡片、Agent 暂停/恢复、经批准参数的工具重放。原贴所称 WP11.1 的这些部分在仓库中并不存在，不能作为已完成能力。
 - SDK 定义已在本机导入验证；真实 Temporal Server、重启恢复和 PostgreSQL 迁移尚未实测。详见 [WP11 实施记录](wp11-temporal-approvals.md)。
+
+### WP11.2 工具风险门禁：第一轮
+
+详见 [WP11.2 风险与审批门禁](wp11-2-risk-approval-gate.md)。新增高风险工具强制审批、完整操作快照摘要和 MCP 服务端拒绝逻辑。审批后经 Temporal 恢复高风险 MCP 调用仍未实现，不应视为端到端闭环。
 - 验证：Go webhook 签名/解密/challenge 单测，Python MCP/Feishu API 与身份范围测试，Compose 静态解析。容器实启及真实 Feishu/RabbitMQ/PostgreSQL 联调受当前 Docker daemon 不可用和缺少应用凭据影响。
 
 ## 当前技术边界

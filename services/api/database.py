@@ -7,6 +7,7 @@ import sqlite3
 import uuid
 from pathlib import Path
 from typing import Iterator
+from services.agent_runtime.approval_gate import snapshot_digest
 
 DATABASE_URL = os.getenv("IPX_DATABASE_URL", "sqlite:///./data/ipx.db")
 
@@ -45,7 +46,7 @@ def seed_agent_platform(db: sqlite3.Connection, tenant_id: str, user_id: str) ->
     if tool is None:
         tool_id = str(uuid.uuid4())
         schema = {"type": "object", "properties": {"knowledge_base_id": {"type": "string"}, "query": {"type": "string", "minLength": 2}, "limit": {"type": "integer", "minimum": 1, "maximum": 20}}, "required": ["knowledge_base_id", "query"], "additionalProperties": False}
-        db.execute("INSERT INTO tool_definitions(id,tenant_id,name,version,description,input_schema_json,transport) VALUES(?,?,'knowledge_search','1.0.0','Search documents accessible in the authenticated tenant knowledge base',?,'builtin')", (tool_id, tenant_id, json.dumps(schema)))
+        db.execute("INSERT INTO tool_definitions(id,tenant_id,name,version,description,input_schema_json,transport,risk_level) VALUES(?,?,'knowledge_search','1.0.0','Search documents accessible in the authenticated tenant knowledge base',?,'builtin','LOW')", (tool_id, tenant_id, json.dumps(schema)))
     else:
         tool_id = tool["id"]
     db.execute("INSERT OR IGNORE INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,enabled) VALUES(?,?,?,?,1)", (str(uuid.uuid4()), tenant_id, agent_id, tool_id))
@@ -119,6 +120,7 @@ def initialize() -> None:
                 input_schema_json TEXT NOT NULL, transport TEXT NOT NULL CHECK(transport IN ('builtin','mcp')),
                 server_id TEXT REFERENCES mcp_servers(id) ON DELETE CASCADE,
                 remote_name TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1,
+                risk_level TEXT NOT NULL DEFAULT 'HIGH' CHECK(risk_level IN ('LOW','MEDIUM','HIGH','CRITICAL')),
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE(tenant_id,name,version)
             );
@@ -239,9 +241,13 @@ def initialize() -> None:
         approval_columns = {row[1] for row in db.execute("PRAGMA table_info(tool_approvals)")}
         if "arguments_sha256" not in approval_columns:
             db.execute("ALTER TABLE tool_approvals ADD COLUMN arguments_sha256 TEXT NOT NULL DEFAULT ''")
-        for approval in db.execute("SELECT a.id,e.arguments_json FROM tool_approvals a JOIN tool_executions e ON e.id=a.execution_id WHERE a.arguments_sha256='' AND a.status='pending'").fetchall():
-            canonical = json.dumps(json.loads(approval["arguments_json"]), sort_keys=True, separators=(",", ":"))
-            db.execute("UPDATE tool_approvals SET arguments_sha256=? WHERE id=?", (hashlib.sha256(canonical.encode()).hexdigest(), approval["id"]))
+        tool_columns = {row[1] for row in db.execute("PRAGMA table_info(tool_definitions)")}
+        if "risk_level" not in tool_columns:
+            db.execute("ALTER TABLE tool_definitions ADD COLUMN risk_level TEXT NOT NULL DEFAULT 'LOW'")
+            db.execute("UPDATE tool_definitions SET risk_level='HIGH' WHERE transport='mcp'")
+        for approval in db.execute("SELECT a.id,e.tenant_id,e.requested_by,e.agent_id,e.tool_id,e.tool_name,e.arguments_json FROM tool_approvals a JOIN tool_executions e ON e.id=a.execution_id WHERE a.arguments_sha256='' AND a.status='pending'").fetchall():
+            digest = snapshot_digest(approval["tenant_id"], approval["requested_by"], approval["agent_id"], approval["tool_id"], approval["tool_name"], json.loads(approval["arguments_json"]))
+            db.execute("UPDATE tool_approvals SET arguments_sha256=? WHERE id=?", (digest, approval["id"]))
         for tenant in db.execute("SELECT id FROM tenants").fetchall():
             tenant_id = tenant["id"]
             role = db.execute("SELECT id FROM roles WHERE tenant_id=? AND name='admin'", (tenant_id,)).fetchone()

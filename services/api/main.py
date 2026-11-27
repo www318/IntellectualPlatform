@@ -23,6 +23,7 @@ from services.api.security import current_user, hash_password, issue_token, veri
 from services.agent_runtime.core import RunState, ToolRegistry, run_knowledge_agent
 from services.agent_runtime.mcp_client import call_ipx_tool
 from services.agent_runtime.mcp_client import call_tool as call_remote_tool, discover_tools, validate_server_url
+from services.agent_runtime.approval_gate import needs_approval, snapshot_digest
 
 
 @asynccontextmanager
@@ -446,7 +447,7 @@ def list_agent_tools(auth=Depends(current_user)):
 @app.get("/api/tool-registry")
 def list_tool_registry(auth=Depends(current_user), db=Depends(get_db)):
     tools = db.execute(
-        "SELECT id,name,version,description,input_schema_json,transport,server_id,enabled,created_at "
+        "SELECT id,name,version,description,input_schema_json,transport,server_id,enabled,risk_level,created_at "
         "FROM tool_definitions WHERE tenant_id=? ORDER BY name,version DESC", (auth["tenant"],)
     ).fetchall()
     return [{**dict(tool), "input_schema": json.loads(tool["input_schema_json"])} for tool in tools]
@@ -572,16 +573,25 @@ def list_tool_approvals(auth=Depends(current_user), db=Depends(get_db)):
 @app.post("/api/tool-approvals/{approval_id}/decision")
 async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
-    approval = db.execute("SELECT a.*,e.id AS execution_id,e.tool_id,e.tool_name,e.arguments_json,e.tenant_id AS execution_tenant,t.transport,t.remote_name,s.endpoint_url,s.auth_env,s.protocol_version FROM tool_approvals a JOIN tool_executions e ON e.id=a.execution_id LEFT JOIN tool_definitions t ON t.id=e.tool_id LEFT JOIN mcp_servers s ON s.id=t.server_id WHERE a.id=? AND a.tenant_id=?", (approval_id, auth["tenant"])).fetchone()
+    approval = db.execute("SELECT a.*,e.id AS execution_id,e.agent_id,e.tool_id,e.tool_name,e.arguments_json,e.tenant_id AS execution_tenant,t.transport,t.remote_name,s.endpoint_url,s.auth_env,s.protocol_version FROM tool_approvals a JOIN tool_executions e ON e.id=a.execution_id LEFT JOIN tool_definitions t ON t.id=e.tool_id LEFT JOIN mcp_servers s ON s.id=t.server_id WHERE a.id=? AND a.tenant_id=?", (approval_id, auth["tenant"])).fetchone()
     if not approval:
         raise HTTPException(404, "Approval request not found")
     if approval["status"] != "pending":
         raise HTTPException(409, "Approval has already been resolved")
     if approval["requested_by"] == auth["sub"]:
         raise HTTPException(403, "A different tenant administrator must resolve this approval")
-    canonical = json.dumps(json.loads(approval["arguments_json"]), sort_keys=True, separators=(",", ":"))
-    if not approval["arguments_sha256"] or hashlib.sha256(canonical.encode()).hexdigest() != approval["arguments_sha256"]:
+    digest = snapshot_digest(approval["execution_tenant"], approval["requested_by"], approval["agent_id"], approval["tool_id"], approval["tool_name"], json.loads(approval["arguments_json"]))
+    if not approval["arguments_sha256"] or digest != approval["arguments_sha256"]:
         raise HTTPException(409, "Approval arguments no longer match the requested snapshot")
+    authorized = db.execute(
+        "SELECT 1 FROM agent_tool_bindings b JOIN agent_definitions a ON a.id=b.agent_id "
+        "JOIN tool_definitions t ON t.id=b.tool_id WHERE b.tenant_id=? AND b.agent_id=? "
+        "AND b.tool_id=? AND b.enabled=1 AND a.tenant_id=? AND a.status='active' "
+        "AND t.tenant_id=? AND t.name=? AND t.enabled=1",
+        (auth["tenant"], approval["agent_id"], approval["tool_id"], auth["tenant"], auth["tenant"], approval["tool_name"]),
+    ).fetchone()
+    if not authorized:
+        raise HTTPException(409, "Agent tool authorization was revoked before approval execution")
     if datetime.fromisoformat(approval["expires_at"]) < datetime.now(UTC):
         db.execute("UPDATE tool_approvals SET status='expired',resolved_by=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?", (auth["sub"], approval_id))
         db.execute("UPDATE tool_executions SET status='expired',completed_at=CURRENT_TIMESTAMP WHERE id=?", (approval["execution_id"],))
@@ -852,8 +862,8 @@ async def mcp_endpoint(request: Request, auth=Depends(current_user), db=Depends(
         if not agent:
             result = {"tools": []}
         else:
-            bindings = db.execute("SELECT t.name,t.description,t.input_schema_json,b.requires_approval FROM agent_tool_bindings b JOIN tool_definitions t ON t.id=b.tool_id WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=1 AND t.enabled=1 ORDER BY t.name", (agent["id"], auth["tenant"])).fetchall()
-            result = {"tools": [{"name": row["name"], "description": row["description"], "inputSchema": json.loads(row["input_schema_json"]), "annotations": {"readOnlyHint": not bool(row["requires_approval"]), "destructiveHint": bool(row["requires_approval"])}} for row in bindings]}
+            bindings = db.execute("SELECT t.name,t.description,t.input_schema_json,t.risk_level,b.requires_approval FROM agent_tool_bindings b JOIN tool_definitions t ON t.id=b.tool_id WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=1 AND t.enabled=1 ORDER BY t.name", (agent["id"], auth["tenant"])).fetchall()
+            result = {"tools": [{"name": row["name"], "description": row["description"], "inputSchema": json.loads(row["input_schema_json"]), "annotations": {"readOnlyHint": not needs_approval(row["risk_level"], bool(row["requires_approval"])), "destructiveHint": needs_approval(row["risk_level"], bool(row["requires_approval"]))}} for row in bindings]}
     elif method == "tools/call":
         tool_name = params.get("name")
         arguments = params.get("arguments") or {}
@@ -877,12 +887,12 @@ async def mcp_endpoint(request: Request, auth=Depends(current_user), db=Depends(
             except (ValueError, KeyError) as error:
                 return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": str(error)}})
             execution_id = str(uuid.uuid4())
-            db.execute("INSERT INTO tool_executions(id,tenant_id,agent_id,tool_id,requested_by,tool_name,status,arguments_json) VALUES(?,?,?,?,?,?,?,?)", (execution_id, auth["tenant"], agent["id"], tool_row["id"], auth["sub"], tool_name, "waiting_approval" if tool_row["requires_approval"] else "running", json.dumps(arguments, ensure_ascii=False)))
-            if tool_row["requires_approval"]:
+            approval_required = needs_approval(tool_row["risk_level"], bool(tool_row["requires_approval"]))
+            db.execute("INSERT INTO tool_executions(id,tenant_id,agent_id,tool_id,requested_by,tool_name,status,arguments_json) VALUES(?,?,?,?,?,?,?,?)", (execution_id, auth["tenant"], agent["id"], tool_row["id"], auth["sub"], tool_name, "waiting_approval" if approval_required else "running", json.dumps(arguments, ensure_ascii=False)))
+            if approval_required:
                 approval_id = str(uuid.uuid4())
                 expires_at = (datetime.now(UTC) + timedelta(minutes=10)).isoformat()
-                canonical = json.dumps(arguments, sort_keys=True, separators=(",", ":"))
-                digest = hashlib.sha256(canonical.encode()).hexdigest()
+                digest = snapshot_digest(auth["tenant"], auth["sub"], agent["id"], tool_row["id"], tool_name, arguments)
                 db.execute("INSERT INTO tool_approvals(id,tenant_id,execution_id,requested_by,expires_at,arguments_sha256) VALUES(?,?,?,?,?,?)", (approval_id, auth["tenant"], execution_id, auth["sub"], expires_at, digest))
                 audit(db, auth, "tool.approval.requested", "tool_execution", execution_id, {"approval_id": approval_id, "tool": tool_name})
                 db.commit()

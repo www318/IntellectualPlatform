@@ -115,6 +115,12 @@ def test_official_mcp_sdk_handshake_tool_discovery_and_tenant_bound_search(tmp_p
         called = client.post("/mcp", content=call_body, headers=signed_headers(call_body, session_id=session_id, protocol=protocol))
         assert called.status_code == 200
         assert "twenty days" in read_jsonrpc(called)["result"]["content"][0]["text"]
+        db = database.connect()
+        db.execute("UPDATE tool_definitions SET risk_level='HIGH' WHERE tenant_id='tenant-sdk' AND name='knowledge_search'")
+        db.commit()
+        db.close()
+        denied = client.post("/mcp", content=call_body, headers=signed_headers(call_body, session_id=session_id, protocol=protocol))
+        assert read_jsonrpc(denied)["result"]["isError"] is True
 
 
 def test_agent_runs_are_persisted_with_steps_and_conversation_memory(tmp_path, monkeypatch):
@@ -198,7 +204,7 @@ def test_agent_tool_binding_and_two_person_approval_audit(tmp_path, monkeypatch)
         db.execute("INSERT INTO mcp_servers(id,tenant_id,name,endpoint_url) VALUES('srv1',?,'calendar','https://calendar.example/mcp')", (tenant_id,))
         schema = {"type": "object", "properties": {"event_id": {"type": "string"}}, "required": ["event_id"], "additionalProperties": False}
         db.execute("INSERT INTO tool_definitions(id,tenant_id,name,version,description,input_schema_json,transport,server_id,remote_name) VALUES(?,?,'calendar__delete_event','1.0.0','Delete a calendar event',?,'mcp','srv1','delete_event')", (remote_tool_id, tenant_id, json.dumps(schema)))
-        db.execute("INSERT INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,requires_approval) VALUES(?,?,?,?,1)", (str(uuid.uuid4()), tenant_id, default_agent["id"], remote_tool_id))
+        db.execute("INSERT INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,requires_approval) VALUES(?,?,?,?,0)", (str(uuid.uuid4()), tenant_id, default_agent["id"], remote_tool_id))
         approver_id = str(uuid.uuid4())
         approver_role = str(uuid.uuid4())
         db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES(?,?,?,'Approver','hash')", (approver_id, tenant_id, "approver@example.test"))
