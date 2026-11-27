@@ -153,6 +153,7 @@ def initialize() -> None:
                 id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
                 execution_id TEXT NOT NULL UNIQUE REFERENCES tool_executions(id) ON DELETE CASCADE,
                 requested_by TEXT NOT NULL REFERENCES users(id), resolved_by TEXT REFERENCES users(id),
+                approver_user_id TEXT REFERENCES users(id),
                 status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected','expired')),
                 reason TEXT NOT NULL DEFAULT '', expires_at TEXT NOT NULL,
                 arguments_sha256 TEXT NOT NULL DEFAULT '',
@@ -176,6 +177,11 @@ def initialize() -> None:
                 lease_until INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '',
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 completed_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS feishu_approval_cards (
+                approval_id TEXT PRIMARY KEY REFERENCES tool_approvals(id) ON DELETE CASCADE,
+                tenant_id TEXT NOT NULL REFERENCES tenants(id), approver_open_id TEXT NOT NULL,
+                message_id TEXT NOT NULL, delivered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS agent_conversations (
                 id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
@@ -241,6 +247,8 @@ def initialize() -> None:
         approval_columns = {row[1] for row in db.execute("PRAGMA table_info(tool_approvals)")}
         if "arguments_sha256" not in approval_columns:
             db.execute("ALTER TABLE tool_approvals ADD COLUMN arguments_sha256 TEXT NOT NULL DEFAULT ''")
+        if "approver_user_id" not in approval_columns:
+            db.execute("ALTER TABLE tool_approvals ADD COLUMN approver_user_id TEXT REFERENCES users(id)")
         tool_columns = {row[1] for row in db.execute("PRAGMA table_info(tool_definitions)")}
         if "risk_level" not in tool_columns:
             db.execute("ALTER TABLE tool_definitions ADD COLUMN risk_level TEXT NOT NULL DEFAULT 'LOW'")

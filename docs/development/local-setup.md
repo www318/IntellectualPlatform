@@ -83,6 +83,8 @@ Agent 配置了 `IPX_MCP_SERVER_URL=http://mcp-server:8104/mcp` 后使用内部 
 4. 使用管理员访问令牌调用 `POST /api/feishu/user-mappings`，将飞书 `open_id` 映射到 IPX 用户与默认知识库。群聊另需 `POST /api/feishu/chat-bindings` 将 `chat_id` 显式绑定到同租户知识库；未映射用户或未绑定群聊不会触发 Agent。
 5. 查看 `docker compose logs -f feishu-connector feishu-worker`。处理失败会延迟重试，超过 `FEISHU_MAX_RETRIES` 后进入 `ipx.feishu.dlq`。
 
+高风险 MCP `tools/call` 需在 `params.approver_user_id` 指定同租户的另一位管理员。要通过飞书审批，该管理员还需有启用的 `open_id` 映射。将飞书卡片回调 URL 配置为 `https://你的域名/webhook/card-actions`，与消息 webhook 一起转发到 Go Connector 的 8085 端口。worker 每五秒检查待投递审批卡片；卡片发出后，点击者的 Open ID 会与指定审批人重新核对。此开发链路当前仍使用 Python/SQLite 数据源，Java/PostgreSQL 绑定表和 Temporal 工具恢复尚未接通。
+
 当前飞书实现只支持文本问答和文字回复，不支持交互卡片审批、富媒体消息、群组自动同步和长任务状态卡片。当前服务还使用 SQLite 开发数据卷，不可直接作为生产多副本部署；实际飞书 HTTP 调用必须使用你自己的应用配置和公网 HTTPS 回调完成验收。
 
 ## Git

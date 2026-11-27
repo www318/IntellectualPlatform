@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+import json
+import logging
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+
+from services.api.database import connect
+from services.feishu_connector.worker import FEISHU_BASE, _tenant_access_token
+
+logger = logging.getLogger("ipx.feishu.approval_cards")
+
+
+def redact(value: Any, key: str = "") -> Any:
+    if any(part in key.lower() for part in ("secret", "token", "password", "key", "credential", "authorization", "email", "recipient", "phone", "address")):
+        return "[已脱敏]"
+    if isinstance(value, dict):
+        return {name: redact(item, name) for name, item in value.items()}
+    if isinstance(value, list):
+        return [redact(item) for item in value]
+    return value
+
+
+def build_card(approval: dict[str, Any]) -> dict[str, Any]:
+    safe_args = json.dumps(redact(json.loads(approval["arguments_json"])), ensure_ascii=False)[:1200]
+    details = f"工具：{approval['tool_name']}\n风险：{approval['risk_level']}\n截止：{approval['expires_at']}\n参数：{safe_args}"
+    return {
+        "header": {"title": {"tag": "plain_text", "content": "IPX 工具执行审批"}, "template": "orange"},
+        "elements": [
+            {"tag": "div", "text": {"tag": "plain_text", "content": details}},
+            {"tag": "action", "actions": [
+                {"tag": "button", "text": {"tag": "plain_text", "content": "同意"}, "type": "primary", "value": {"approval_id": approval["id"], "decision": "APPROVED"}},
+                {"tag": "button", "text": {"tag": "plain_text", "content": "拒绝"}, "type": "danger", "value": {"approval_id": approval["id"], "decision": "REJECTED"}},
+            ]},
+        ],
+    }
+
+
+def deliver_pending_cards() -> int:
+    db = connect()
+    try:
+        rows = db.execute(
+            "SELECT a.id,a.tenant_id,a.expires_at,e.tool_name,e.arguments_json,t.risk_level,m.open_id "
+            "FROM tool_approvals a JOIN tool_executions e ON e.id=a.execution_id "
+            "JOIN tool_definitions t ON t.id=e.tool_id "
+            "JOIN feishu_user_mappings m ON m.user_id=a.approver_user_id AND m.tenant_id=a.tenant_id AND m.enabled=1 "
+            "LEFT JOIN feishu_approval_cards c ON c.approval_id=a.id "
+            "WHERE a.status='pending' AND c.approval_id IS NULL LIMIT 20"
+        ).fetchall()
+        sent = 0
+        with httpx.Client(timeout=httpx.Timeout(10.0, connect=3.0), follow_redirects=False) as client:
+            for row in rows:
+                approval = dict(row)
+                if datetime.fromisoformat(approval["expires_at"]) <= datetime.now(UTC):
+                    continue
+                token = _tenant_access_token(client)
+                response = client.post(
+                    f"{FEISHU_BASE}/open-apis/im/v1/messages",
+                    params={"receive_id_type": "open_id"},
+                    headers={"Authorization": f"Bearer {token}"},
+                    json={"receive_id": approval["open_id"], "msg_type": "interactive", "content": json.dumps(build_card(approval), ensure_ascii=False), "uuid": approval["id"]},
+                )
+                response.raise_for_status()
+                payload = response.json()
+                if payload.get("code") != 0 or not (payload.get("data") or {}).get("message_id"):
+                    raise RuntimeError("Feishu approval card delivery was not confirmed")
+                db.execute("INSERT OR IGNORE INTO feishu_approval_cards(approval_id,tenant_id,approver_open_id,message_id) VALUES(?,?,?,?)", (approval["id"], approval["tenant_id"], approval["open_id"], payload["data"]["message_id"]))
+                db.commit()
+                sent += 1
+        return sent
+    finally:
+        db.close()

@@ -50,7 +50,8 @@
 
 独立官方 Python MCP SDK 服务监听容器端口 `8104`，MCP endpoint 为 `/mcp`，健康检查 `/health`。该服务使用 Streamable HTTP；内部 IPX 调用需在原始 HTTP body 上计算 HMAC 并携带 tenant/user ID、时间戳及单次 nonce。外部 MCP Client 尚未获得公开接入凭据/API 网关配置。
 
-Feishu Go Connector 的 webhook 路径为 `/webhooks/feishu/events`（默认本机 `:8085`）；接收事件后发布到 RabbitMQ，Python worker 使用用户映射和群聊白名单决定是否调用 Agent。公网上线前需要为 webhook 配置 HTTPS 和飞书应用凭据。当前不支持交互式审批卡片，也不应把 SQLite 开发服务作为多副本生产系统。
+Feishu Go Connector 的 webhook 路径为 `/webhooks/feishu/events`（默认本机 `:8085`）；接收事件后发布到 RabbitMQ，Python worker 使用用户映射和群聊白名单决定是否调用 Agent。公网上线前需要为 webhook 配置 HTTPS 和飞书应用凭据。当前 SQLite 开发服务不可作为多副本生产系统。
+高风险 MCP `tools/call` 必须在 `params.approver_user_id` 指定同租户的另一位管理员。飞书卡片回调由 Go Connector 的 `/webhook/card-actions` 接收；当前卡片路径使用 Python/SQLite 身份映射，尚未接入 Java/PostgreSQL 或 Temporal 恢复执行。
 
 上传支持可提取文本的 PDF、TXT、Markdown，默认上限 20 MB。扫描件 OCR、Office 文档、异步处理及向量 Embedding 检索尚未实现。问答返回 `mode: extractive`，表示其内容来自检索片段摘录。BM25 是词项检索；字符重合只是中文无分词下的轻量补偿，不等同语义向量检索。
 

@@ -16,9 +16,9 @@ import (
 )
 
 type fakePublisher struct {
-	id string
+	id   string
 	body []byte
-	err error
+	err  error
 }
 
 func (p *fakePublisher) Publish(_ context.Context, id string, body []byte) error {
@@ -35,33 +35,76 @@ func signedBody(timestamp, nonce, key string, body []byte) string {
 func TestVerifySignatureAndDecryptEvent(t *testing.T) {
 	timestamp, nonce, key := "1800000000", "nonce", "encrypt-key"
 	body := []byte(`{"type":"event"}`)
-	if !verifySignature(timestamp, nonce, key, body, signedBody(timestamp, nonce, key, body)) { t.Fatal("signature was rejected") }
-	if verifySignature(timestamp, nonce, key, []byte("tampered"), signedBody(timestamp, nonce, key, body)) { t.Fatal("tampered event was accepted") }
+	if !verifySignature(timestamp, nonce, key, body, signedBody(timestamp, nonce, key, body)) {
+		t.Fatal("signature was rejected")
+	}
+	if verifySignature(timestamp, nonce, key, []byte("tampered"), signedBody(timestamp, nonce, key, body)) {
+		t.Fatal("tampered event was accepted")
+	}
 
 	plain := []byte(`{"header":{"event_id":"event-1"}}`)
 	pad := aes.BlockSize - len(plain)%aes.BlockSize
 	plain = append(plain, bytes.Repeat([]byte{byte(pad)}, pad)...)
 	keyHash := sha256.Sum256([]byte(key))
-	block, err := aes.NewCipher(keyHash[:]); if err != nil { t.Fatal(err) }
-	iv := make([]byte, aes.BlockSize); if _, err := rand.Read(iv); err != nil { t.Fatal(err) }
-	ciphertext := make([]byte, len(plain)); cipher.NewCBCEncrypter(block, iv).CryptBlocks(ciphertext, plain)
+	block, err := aes.NewCipher(keyHash[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	iv := make([]byte, aes.BlockSize)
+	if _, err := rand.Read(iv); err != nil {
+		t.Fatal(err)
+	}
+	ciphertext := make([]byte, len(plain))
+	cipher.NewCBCEncrypter(block, iv).CryptBlocks(ciphertext, plain)
 	encoded := base64.StdEncoding.EncodeToString(append(iv, ciphertext...))
-	decoded, err := decryptEvent(encoded, key); if err != nil { t.Fatal(err) }
-	if string(decoded) != `{"header":{"event_id":"event-1"}}` { t.Fatalf("unexpected plaintext: %s", decoded) }
+	decoded, err := decryptEvent(encoded, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(decoded) != `{"header":{"event_id":"event-1"}}` {
+		t.Fatalf("unexpected plaintext: %s", decoded)
+	}
 }
 
 func TestFeishuChallengeAndEventEnqueue(t *testing.T) {
 	publisher := &fakePublisher{}
 	handler := eventHandler(publisher, "verify-token", "")
 	challenge := httptest.NewRequest(http.MethodPost, "/webhooks/feishu/events", bytes.NewBufferString(`{"type":"url_verification","token":"verify-token","challenge":"abc"}`))
-	challengeResult := httptest.NewRecorder(); handler.ServeHTTP(challengeResult, challenge)
+	challengeResult := httptest.NewRecorder()
+	handler.ServeHTTP(challengeResult, challenge)
 	var challengeBody map[string]string
-	if err := json.Unmarshal(challengeResult.Body.Bytes(), &challengeBody); err != nil { t.Fatal(err) }
-	if challengeResult.Code != http.StatusOK || challengeBody["challenge"] != "abc" { t.Fatalf("challenge failed: %d %s", challengeResult.Code, challengeResult.Body) }
+	if err := json.Unmarshal(challengeResult.Body.Bytes(), &challengeBody); err != nil {
+		t.Fatal(err)
+	}
+	if challengeResult.Code != http.StatusOK || challengeBody["challenge"] != "abc" {
+		t.Fatalf("challenge failed: %d %s", challengeResult.Code, challengeResult.Body)
+	}
 
 	event := []byte(`{"token":"verify-token","uuid":"evt-2","header":{"event_id":"evt-2","event_type":"im.message.receive_v1"}}`)
 	request := httptest.NewRequest(http.MethodPost, "/webhooks/feishu/events", bytes.NewReader(event))
-	result := httptest.NewRecorder(); handler.ServeHTTP(result, request)
-	if result.Code != http.StatusOK || publisher.id != "evt-2" || !bytes.Equal(publisher.body, event) { t.Fatalf("event was not enqueued: status=%d id=%s body=%s", result.Code, publisher.id, result.Body) }
+	result := httptest.NewRecorder()
+	handler.ServeHTTP(result, request)
+	if result.Code != http.StatusOK || publisher.id != "evt-2" || !bytes.Equal(publisher.body, event) {
+		t.Fatalf("event was not enqueued: status=%d id=%s body=%s", result.Code, publisher.id, result.Body)
+	}
 }
 
+func TestCardCallbackUsesVerifiedOperatorEvent(t *testing.T) {
+	publisher := &fakePublisher{}
+	handler := eventHandler(publisher, "verify-token", "")
+	card := []byte(`{"header":{"token":"verify-token","event_type":"card.action.trigger","event_id":"card-1"},"event":{"operator":{"open_id":"ou_admin"},"action":{"value":{"approval_id":"approval-1","decision":"APPROVED"}}}}`)
+	request := httptest.NewRequest(http.MethodPost, "/webhook/card-actions", bytes.NewReader(card))
+	result := httptest.NewRecorder()
+	handler.ServeHTTP(result, request)
+	if result.Code != http.StatusOK || publisher.id != "card-1" {
+		t.Fatalf("card callback was not enqueued: %d %s", result.Code, result.Body)
+	}
+	request = httptest.NewRequest(http.MethodPost, "/webhook/card-actions", bytes.NewReader(card))
+	request.Header.Set("X-Lark-Signature", "forged")
+	secure := eventHandler(publisher, "verify-token", "encrypt-key")
+	denied := httptest.NewRecorder()
+	secure.ServeHTTP(denied, request)
+	if denied.Code != http.StatusUnauthorized {
+		t.Fatalf("unsigned callback was accepted: %d", denied.Code)
+	}
+}

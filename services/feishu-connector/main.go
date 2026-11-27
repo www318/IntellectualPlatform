@@ -25,14 +25,15 @@ import (
 const maxWebhookBody = 2 << 20
 
 type eventEnvelope struct {
-	Type      string          `json:"type"`
-	Challenge string          `json:"challenge"`
-	Token     string          `json:"token"`
-	Encrypt   string          `json:"encrypt"`
-	UUID      string          `json:"uuid"`
+	Type      string `json:"type"`
+	Challenge string `json:"challenge"`
+	Token     string `json:"token"`
+	Encrypt   string `json:"encrypt"`
+	UUID      string `json:"uuid"`
 	Header    struct {
 		EventID   string `json:"event_id"`
 		EventType string `json:"event_type"`
+		Token     string `json:"token"`
 	} `json:"header"`
 }
 
@@ -53,15 +54,32 @@ func (p *rabbitPublisher) connectLocked() error {
 	if p.channel != nil && !p.channel.IsClosed() && p.conn != nil && !p.conn.IsClosed() {
 		return nil
 	}
-	if p.channel != nil { _ = p.channel.Close() }
-	if p.conn != nil { _ = p.conn.Close() }
+	if p.channel != nil {
+		_ = p.channel.Close()
+	}
+	if p.conn != nil {
+		_ = p.conn.Close()
+	}
 	conn, err := amqp091.Dial(p.url)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	channel, err := conn.Channel()
-	if err != nil { _ = conn.Close(); return err }
+	if err != nil {
+		_ = conn.Close()
+		return err
+	}
 	_, err = channel.QueueDeclare(p.queue, true, false, false, false, nil)
-	if err != nil { _ = channel.Close(); _ = conn.Close(); return err }
-	if err = channel.Confirm(false); err != nil { _ = channel.Close(); _ = conn.Close(); return err }
+	if err != nil {
+		_ = channel.Close()
+		_ = conn.Close()
+		return err
+	}
+	if err = channel.Confirm(false); err != nil {
+		_ = channel.Close()
+		_ = conn.Close()
+		return err
+	}
 	p.conn, p.channel, p.confirms = conn, channel, channel.NotifyPublish(make(chan amqp091.Confirmation, 1))
 	return nil
 }
@@ -69,14 +87,20 @@ func (p *rabbitPublisher) connectLocked() error {
 func (p *rabbitPublisher) Publish(ctx context.Context, eventID string, payload []byte) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if err := p.connectLocked(); err != nil { return err }
+	if err := p.connectLocked(); err != nil {
+		return err
+	}
 	if err := p.channel.PublishWithContext(ctx, "", p.queue, false, false, amqp091.Publishing{
 		ContentType: "application/json", DeliveryMode: amqp091.Persistent,
 		MessageId: eventID, Timestamp: time.Now().UTC(), Body: payload,
-	}); err != nil { return err }
+	}); err != nil {
+		return err
+	}
 	select {
 	case confirmation, ok := <-p.confirms:
-		if !ok || !confirmation.Ack { return errors.New("RabbitMQ did not confirm event persistence") }
+		if !ok || !confirmation.Ack {
+			return errors.New("RabbitMQ did not confirm event persistence")
+		}
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -84,7 +108,9 @@ func (p *rabbitPublisher) Publish(ctx context.Context, eventID string, payload [
 }
 
 func verifySignature(timestamp, nonce, encryptKey string, body []byte, signature string) bool {
-	if timestamp == "" || nonce == "" || encryptKey == "" || signature == "" { return false }
+	if timestamp == "" || nonce == "" || encryptKey == "" || signature == "" {
+		return false
+	}
 	content := append([]byte(timestamp+nonce+encryptKey), body...)
 	digest := sha256.Sum256(content)
 	expected := hex.EncodeToString(digest[:])
@@ -93,68 +119,115 @@ func verifySignature(timestamp, nonce, encryptKey string, body []byte, signature
 
 func decryptEvent(ciphertext, encryptKey string) ([]byte, error) {
 	encoded, err := base64.StdEncoding.DecodeString(ciphertext)
-	if err != nil { return nil, fmt.Errorf("decode event ciphertext: %w", err) }
+	if err != nil {
+		return nil, fmt.Errorf("decode event ciphertext: %w", err)
+	}
 	if len(encoded) < aes.BlockSize*2 || (len(encoded)-aes.BlockSize)%aes.BlockSize != 0 {
 		return nil, errors.New("invalid AES-CBC event ciphertext length")
 	}
 	key := sha256.Sum256([]byte(encryptKey))
 	block, err := aes.NewCipher(key[:])
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	iv, encrypted := encoded[:aes.BlockSize], encoded[aes.BlockSize:]
 	plain := make([]byte, len(encrypted))
 	cipher.NewCBCDecrypter(block, iv).CryptBlocks(plain, encrypted)
 	padding := int(plain[len(plain)-1])
-	if padding == 0 || padding > aes.BlockSize || padding > len(plain) { return nil, errors.New("invalid AES-CBC padding") }
+	if padding == 0 || padding > aes.BlockSize || padding > len(plain) {
+		return nil, errors.New("invalid AES-CBC padding")
+	}
 	for _, value := range plain[len(plain)-padding:] {
-		if int(value) != padding { return nil, errors.New("invalid AES-CBC padding") }
+		if int(value) != padding {
+			return nil, errors.New("invalid AES-CBC padding")
+		}
 	}
 	return plain[:len(plain)-padding], nil
 }
 
 func eventID(envelope eventEnvelope) string {
-	if envelope.Header.EventID != "" { return envelope.Header.EventID }
+	if envelope.Header.EventID != "" {
+		return envelope.Header.EventID
+	}
 	return envelope.UUID
 }
 
 func eventHandler(publisher eventPublisher, verificationToken, encryptKey string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost { http.Error(w, "method not allowed", http.StatusMethodNotAllowed); return }
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxWebhookBody))
-		if err != nil { http.Error(w, "invalid request body", http.StatusRequestEntityTooLarge); return }
+		if err != nil {
+			http.Error(w, "invalid request body", http.StatusRequestEntityTooLarge)
+			return
+		}
 		var envelope eventEnvelope
-		if err := json.Unmarshal(body, &envelope); err != nil { http.Error(w, "invalid event envelope", http.StatusBadRequest); return }
+		if err := json.Unmarshal(body, &envelope); err != nil {
+			http.Error(w, "invalid event envelope", http.StatusBadRequest)
+			return
+		}
 		if envelope.Type == "url_verification" {
 			if verificationToken == "" || subtle.ConstantTimeCompare([]byte(envelope.Token), []byte(verificationToken)) != 1 {
-				http.Error(w, "invalid verification token", http.StatusUnauthorized); return
+				http.Error(w, "invalid verification token", http.StatusUnauthorized)
+				return
 			}
 			writeJSON(w, http.StatusOK, map[string]string{"challenge": envelope.Challenge})
 			return
 		}
 		if encryptKey != "" {
 			if !verifySignature(r.Header.Get("X-Lark-Request-Timestamp"), r.Header.Get("X-Lark-Request-Nonce"), encryptKey, body, r.Header.Get("X-Lark-Signature")) {
-				http.Error(w, "invalid event signature", http.StatusUnauthorized); return
+				http.Error(w, "invalid event signature", http.StatusUnauthorized)
+				return
 			}
 			timestamp, parseErr := time.ParseDuration(r.Header.Get("X-Lark-Request-Timestamp") + "s")
 			if parseErr != nil || time.Since(time.Unix(int64(timestamp.Seconds()), 0)) > 5*time.Minute || time.Until(time.Unix(int64(timestamp.Seconds()), 0)) > 5*time.Minute {
-				http.Error(w, "event timestamp is outside the accepted window", http.StatusUnauthorized); return
+				http.Error(w, "event timestamp is outside the accepted window", http.StatusUnauthorized)
+				return
 			}
-			if envelope.Encrypt == "" { http.Error(w, "encrypted event payload is missing", http.StatusBadRequest); return }
+			if envelope.Encrypt == "" {
+				http.Error(w, "encrypted event payload is missing", http.StatusBadRequest)
+				return
+			}
 			body, err = decryptEvent(envelope.Encrypt, encryptKey)
-			if err != nil { http.Error(w, "could not decrypt event", http.StatusBadRequest); return }
+			if err != nil {
+				http.Error(w, "could not decrypt event", http.StatusBadRequest)
+				return
+			}
 		} else {
-			if verificationToken == "" || subtle.ConstantTimeCompare([]byte(envelope.Token), []byte(verificationToken)) != 1 {
-				http.Error(w, "invalid verification token", http.StatusUnauthorized); return
+			token := envelope.Token
+			if token == "" {
+				token = envelope.Header.Token
+			}
+			if verificationToken == "" || subtle.ConstantTimeCompare([]byte(token), []byte(verificationToken)) != 1 {
+				http.Error(w, "invalid verification token", http.StatusUnauthorized)
+				return
 			}
 		}
 		var event eventEnvelope
-		if err := json.Unmarshal(body, &event); err != nil { http.Error(w, "invalid event payload", http.StatusBadRequest); return }
+		if err := json.Unmarshal(body, &event); err != nil {
+			http.Error(w, "invalid event payload", http.StatusBadRequest)
+			return
+		}
 		id := eventID(event)
-		if id == "" { http.Error(w, "event id is required", http.StatusBadRequest); return }
+		if id == "" && r.URL.Path == "/webhook/card-actions" {
+			digest := sha256.Sum256(body)
+			id = hex.EncodeToString(digest[:])
+		}
+		if id == "" {
+			http.Error(w, "event id is required", http.StatusBadRequest)
+			return
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), 2200*time.Millisecond)
 		defer cancel()
 		if err := publisher.Publish(ctx, id, body); err != nil {
 			log.Printf("event enqueue failed event_id=%s: %v", id, err)
 			http.Error(w, "event queue unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if r.URL.Path == "/webhook/card-actions" {
+			writeJSON(w, http.StatusOK, map[string]any{})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"code": 0, "msg": "success"})
@@ -170,28 +243,41 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		response, err := http.Get("http://127.0.0.1:8085/health")
-		if err != nil || response.StatusCode != http.StatusOK { os.Exit(1) }
+		if err != nil || response.StatusCode != http.StatusOK {
+			os.Exit(1)
+		}
 		_ = response.Body.Close()
 		return
 	}
 	queue := env("FEISHU_QUEUE", "ipx.feishu.events")
 	publisher := &rabbitPublisher{url: env("RABBITMQ_URL", "amqp://ipx:ipx-local-change-me@rabbitmq:5672/"), queue: queue}
 	for attempt := 0; ; attempt++ {
-		publisher.mu.Lock(); err := publisher.connectLocked(); publisher.mu.Unlock()
-		if err == nil { break }
-		if attempt >= 30 { log.Fatalf("could not connect to RabbitMQ: %v", err) }
+		publisher.mu.Lock()
+		err := publisher.connectLocked()
+		publisher.mu.Unlock()
+		if err == nil {
+			break
+		}
+		if attempt >= 30 {
+			log.Fatalf("could not connect to RabbitMQ: %v", err)
+		}
 		log.Printf("waiting for RabbitMQ: %v", err)
 		time.Sleep(time.Second)
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "service": "ipx-feishu-connector"}) })
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "service": "ipx-feishu-connector"})
+	})
 	mux.HandleFunc("POST /webhooks/feishu/events", eventHandler(publisher, os.Getenv("FEISHU_VERIFICATION_TOKEN"), os.Getenv("FEISHU_ENCRYPT_KEY")))
+	mux.HandleFunc("POST /webhook/card-actions", eventHandler(publisher, os.Getenv("FEISHU_VERIFICATION_TOKEN"), os.Getenv("FEISHU_ENCRYPT_KEY")))
 	server := &http.Server{Addr: env("FEISHU_CONNECTOR_ADDR", ":8085"), Handler: mux, ReadHeaderTimeout: time.Second, ReadTimeout: 2500 * time.Millisecond, WriteTimeout: 2500 * time.Millisecond, IdleTimeout: 30 * time.Second}
 	log.Printf("Feishu event connector listening on %s", server.Addr)
 	log.Fatal(server.ListenAndServe())
 }
 
 func env(name, fallback string) string {
-	if value := os.Getenv(name); value != "" { return value }
+	if value := os.Getenv(name); value != "" {
+		return value
+	}
 	return fallback
 }

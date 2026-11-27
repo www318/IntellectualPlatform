@@ -160,6 +160,40 @@ def process_message(event: dict[str, Any]) -> None:
         _send_reply(client, message_id, event_id, reply)
 
 
+def process_card_action(event: dict[str, Any]) -> None:
+    if (event.get("header") or {}).get("event_type") != "card.action.trigger":
+        return
+    payload = event.get("event") or {}
+    operator = payload.get("operator") or {}
+    open_id = str(operator.get("open_id") or (operator.get("operator_id") or {}).get("open_id") or "")
+    value = (payload.get("action") or {}).get("value") or {}
+    approval_id = str(value.get("approval_id") or "")
+    decision = str(value.get("decision") or "").upper()
+    if not open_id or not approval_id or decision not in {"APPROVED", "REJECTED"}:
+        raise ValueError("Invalid Feishu approval action")
+    db = connect()
+    try:
+        row = db.execute(
+            "SELECT a.tenant_id,a.approver_user_id,m.user_id FROM tool_approvals a "
+            "JOIN feishu_user_mappings m ON m.tenant_id=a.tenant_id AND m.open_id=? AND m.enabled=1 "
+            "JOIN feishu_approval_cards c ON c.approval_id=a.id AND c.approver_open_id=? "
+            "WHERE a.id=? AND a.status='pending'",
+            (open_id, open_id, approval_id),
+        ).fetchone()
+        if not row or row["user_id"] != row["approver_user_id"]:
+            raise PermissionError("Feishu card operator is not the assigned approver")
+        token = issue_token(row["user_id"], row["tenant_id"])
+    finally:
+        db.close()
+    with httpx.Client(timeout=httpx.Timeout(20.0, connect=3.0), follow_redirects=False) as client:
+        response = client.post(
+            f"{API_BASE}/api/tool-approvals/{approval_id}/decision",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"decision": decision.lower(), "reason": "Feishu card action"},
+        )
+        response.raise_for_status()
+
+
 def _retry_message(channel, method, properties, body, retries: int, error: str) -> None:
     import pika
 
@@ -187,6 +221,7 @@ def _event_callback(channel, method, properties, body):
         return
     try:
         event = json.loads(body)
+        process_card_action(event)
         process_message(event)
         complete_event(event_id)
         channel.basic_ack(method.delivery_tag)
@@ -209,9 +244,15 @@ def main() -> None:
             channel.queue_declare(queue=DLQ_QUEUE, durable=True)
             channel.queue_declare(queue=RETRY_QUEUE, durable=True, arguments={"x-message-ttl": 5000, "x-dead-letter-exchange": "", "x-dead-letter-routing-key": EVENT_QUEUE})
             channel.basic_qos(prefetch_count=1)
-            channel.basic_consume(queue=EVENT_QUEUE, on_message_callback=_event_callback, auto_ack=False)
             logger.info("Feishu worker consuming queue=%s", EVENT_QUEUE)
-            channel.start_consuming()
+            from services.feishu_connector.approval_cards import deliver_pending_cards
+            for method, properties, body in channel.consume(EVENT_QUEUE, auto_ack=False, inactivity_timeout=5):
+                if method is not None:
+                    _event_callback(channel, method, properties, body)
+                try:
+                    deliver_pending_cards()
+                except Exception:
+                    logger.exception("Feishu approval card delivery failed; will retry on next poll")
         except Exception:
             logger.exception("Feishu worker connection failed; retrying")
             time.sleep(3)

@@ -214,7 +214,7 @@ def test_agent_tool_binding_and_two_person_approval_audit(tmp_path, monkeypatch)
         db.commit()
         db.close()
 
-        pending = client.post("/api/mcp", headers=requester_headers, json={"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"agent_id": default_agent["id"], "name": "calendar__delete_event", "arguments": {"event_id": "ev-1"}}})
+        pending = client.post("/api/mcp", headers=requester_headers, json={"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"agent_id": default_agent["id"], "name": "calendar__delete_event", "arguments": {"event_id": "ev-1"}, "approver_user_id": approver_id}})
         result = pending.json()["result"]["structuredContent"]
         assert result["approval_required"] is True
         approval_id = result["approval_id"]
@@ -231,4 +231,6 @@ def test_agent_tool_binding_and_two_person_approval_audit(tmp_path, monkeypatch)
         db.close()
         resolved = client.post(f"/api/tool-approvals/{approval_id}/decision", headers=approver_headers, json={"decision": "rejected", "reason": "Requester lacks authority"})
         assert resolved.json()["status"] == "rejected"
+        repeated = client.post(f"/api/tool-approvals/{approval_id}/decision", headers=approver_headers, json={"decision": "rejected"})
+        assert repeated.status_code == 409
         assert client.get("/api/tool-approvals", headers=approver_headers).json()[0]["status"] == "rejected"

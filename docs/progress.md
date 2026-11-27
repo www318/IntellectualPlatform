@@ -26,8 +26,9 @@
 | WP08 Agent Runtime | 第一轮 | 持久化同步 Agent Run/会话/步骤、只读工具白名单、MCP JSON-RPC 搜索入口；LLM/LangGraph/异步恢复待实现 |
 | WP09 MCP Tool Platform | 第一轮可运行骨架 | 官方 Python MCP SDK Streamable HTTP 服务、HMAC 身份边界、工具绑定/审批/审计 API 与外部 MCP 目录同步；SQLite 开发存储，Java/PostgreSQL 正式管理面待接入 |
 | WP10 Feishu Connector | 第一轮 | Go webhook、Python worker、Java 绑定管理接口和 Flyway V005；Java 绑定库尚未接入 worker，真实飞书联调待完成 |
-| WP11 Temporal/人工审批 | 工程骨架 | 官方 Python SDK 的可持久等待/Signal Workflow、独立 Worker、Compose workflow profile；尚未接入 Agent 工具节点、Java 审批或飞书卡片 |
+| WP11 Temporal/人工审批 | 工程骨架 | 官方 Python SDK 的可持久等待/Signal Workflow、独立 Worker、Compose workflow profile；尚未接入 Agent 工具节点或 Java 审批，飞书卡片路径使用独立 Python/SQLite 数据 |
 | WP11.2 风险门禁 | 第一轮 | 工具风险等级、HIGH/CRITICAL 执行前拦截、租户/用户/Agent/工具/参数审批快照、独立 MCP 服务拒绝未经批准的高风险调用；Temporal 恢复执行和一次性 grant 未接通 |
+| WP11.3 飞书审批卡片 | 本地链路 | 指定审批人、脱敏卡片、Go 验签回调、点击者映射与审批 API；Java/PostgreSQL 身份源及 Temporal 恢复执行未接通 |
 
 ### 2026-11-28 持续实现
 
@@ -125,6 +126,10 @@
 ### WP11.2 工具风险门禁：第一轮
 
 详见 [WP11.2 风险与审批门禁](wp11-2-risk-approval-gate.md)。新增高风险工具强制审批、完整操作快照摘要和 MCP 服务端拒绝逻辑。审批后经 Temporal 恢复高风险 MCP 调用仍未实现，不应视为端到端闭环。
+
+### WP11.3 飞书审批卡片：本地链路
+
+详见 [WP11.3 实施状态](wp11-3-feishu-approval-cards.md)。Go Connector 与 Python worker 已处理卡片发送和回调，指定审批人及参数快照由 Python API 验证。Java/PostgreSQL 与 Python/SQLite 双路径仍是重大集成缺口。
 - 验证：Go webhook 签名/解密/challenge 单测，Python MCP/Feishu API 与身份范围测试，Compose 静态解析。容器实启及真实 Feishu/RabbitMQ/PostgreSQL 联调受当前 Docker daemon 不可用和缺少应用凭据影响。
 
 ## 当前技术边界
