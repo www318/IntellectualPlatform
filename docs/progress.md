@@ -35,6 +35,15 @@
 - WP02 未完成：Java Spring Boot Identity Service、JWT/OAuth2、Repository、PostgreSQL 集成与跨租户安全测试。
 - Agent 当前是确定性单工具策略，未接入 LLM 规划器；MCP 协议服务、对话记忆和多步检查点仍未实现。
 
+### WP01 工程基线补齐
+
+- 新增 `scripts/doctor.sh`、`scripts/validate_contracts.py`、开发依赖清单和 `.env.example`。
+- Compose 增加 `core` profile 与 Flyway migration runner。
+- 增加 GitHub Actions：契约验证、Python 编译/pytest、Go 编译、Compose 配置校验。
+- 添加 3 份文档事件 JSON Schema。契约检查覆盖 3 JSON Schema、OpenAPI 3.1 YAML、protobuf 语法头。
+- 本机验证：契约验证通过、Python 编译通过、Go 编译通过、Compose config 通过、pytest 通过。
+- 环境限制：Docker daemon 当前不可达；Java Identity Service 尚未建立，Flyway 实际连库迁移留待 daemon 可用和 WP02 完成后验证。
+
 ## 当前技术边界
 
 - API 与首版业务模块使用 Python/FastAPI；当前数据适配器是 SQLite，方便零依赖本地启动。

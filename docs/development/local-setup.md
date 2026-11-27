@@ -31,17 +31,34 @@ PostgreSQL、Redis、Qdrant、MinIO、RabbitMQ 默认启动。Elasticsearch 使�
 docker compose -f deployments/compose/compose.yaml --profile search up -d
 ```
 
-当前 API 原型尚未连接这些服务；容器用于后续阶段接入。
+核心基础设施和数据库迁移启动：
 
-Go Gateway 本地开发：
+```bash
+cp .env.example .env
+docker compose --profile core up -d
+docker compose ps
+```
+
+Compose 中 `db-migrate` 使用 Flyway 自动执行 `deployments/postgres/migrations`。Gateway 本地开发：
 
 ```bash
 cd services/gateway
-go test ./...
+GOCACHE=/tmp/ipx-go-cache go test ./...
 IPX_IDENTITY_URL=http://localhost:8081 IPX_KNOWLEDGE_URL=http://localhost:8000 go run .
 ```
 
-Gateway 监听 `:8080`，存活检查为 `/health/live`。当前是路由代理，JWT 校验需在身份服务集成阶段完成，不应直接暴露到不可信网络。
+Gateway 监听 `:8080`，存活检查为 `/health/live`。目前是路由代理，JWT 校验需在 WP02 身份服务集成后完成。
+
+## 基线检查
+
+```bash
+./scripts/doctor.sh
+python3 -m pip install -r requirements-dev.txt
+python3 scripts/validate_contracts.py
+pytest -q
+```
+
+doctor 将 Docker daemon 不可达报告为阻塞状态；启动 Docker Desktop 后再执行 Compose 命令。本地 `.env` 不提交到 Git。
 
 Compose 同时启动 IPX API/Web，访问 http://localhost:8000。开发数据保存在 `ipx-data` 卷中。默认 Compose 密钥仅供本机体验，部署前必须设置 `IPX_SECRET_KEY`。
 

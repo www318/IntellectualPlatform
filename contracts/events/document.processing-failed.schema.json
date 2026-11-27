@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ipx.example/schemas/document.processing-failed.v1.json",
+  "title": "DocumentProcessingFailed",
+  "type": "object",
+  "required": ["id", "type", "occurred_at", "tenant_id", "trace_id", "data"],
+  "properties": {
+    "id": { "type": "string", "format": "uuid" },
+    "type": { "const": "ipx.document.processing-failed.v1" },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "tenant_id": { "type": "string", "format": "uuid" },
+    "trace_id": { "type": "string" },
+    "data": { "type": "object", "required": ["document_id", "error_code", "retryable"], "properties": { "document_id": { "type": "string", "format": "uuid" }, "error_code": { "type": "string" }, "retryable": { "type": "boolean" } }, "additionalProperties": false }
+  },
+  "additionalProperties": false
+}
