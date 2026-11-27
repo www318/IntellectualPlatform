@@ -8,6 +8,7 @@ import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.Jwt;
 
 class SecurityConfigTest {
     private final SecurityConfig config = new SecurityConfig();
@@ -29,5 +30,15 @@ class SecurityConfigTest {
             .claim("tenant_id", "tenant-a").build())).getTokenValue();
         assertEquals("tenant-a", decoder.decode(token).getClaimAsString("tenant_id"));
         assertThrows(IllegalStateException.class, () -> config.jwtSecretKey("short"));
+    }
+
+    @Test void permissionClaimsBecomeMethodSecurityAuthorities() {
+        var converter = config.jwtAuthenticationConverter();
+        var jwt = Jwt.withTokenValue("token").header("alg", "HS256").claim("sub", "user-1")
+            .claim("permissions", java.util.List.of("identity:read", "audit:read")).build();
+        var authentication = converter.convert(jwt);
+        assertNotNull(authentication);
+        assertTrue(authentication.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("identity:read")));
+        assertFalse(authentication.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("identity:write")));
     }
 }

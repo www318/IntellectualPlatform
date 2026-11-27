@@ -22,3 +22,16 @@ def test_document_event_schemas_share_envelope():
     for path in schemas:
         schema = json.loads(path.read_text())
         assert {"id", "type", "occurred_at", "tenant_id", "trace_id", "data"} <= set(schema["required"])
+
+
+def test_flyway_migrations_are_sequential_and_synced():
+    import re
+
+    source = ROOT / "deployments/postgres/migrations"
+    target = ROOT / "services/identity-java/src/main/resources/db/migration"
+    files = sorted(source.glob("V*.sql"))
+    versions = [int(re.match(r"V(\d+)_", path.name).group(1)) for path in files]
+    assert versions == list(range(1, len(versions) + 1))
+    assert {p.name for p in files} == {p.name for p in target.glob("V*.sql")}
+    for path in files:
+        assert (target / path.name).read_bytes() == path.read_bytes()

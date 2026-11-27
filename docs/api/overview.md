@@ -13,6 +13,14 @@
 | POST | `/api/v1/auth/refresh` | 轮换 Refresh Token；检测重放并撤销整个会话族 |
 | POST | `/api/v1/auth/logout` | 撤销 Refresh Token |
 | GET | `/api/v1/auth/me` | 以 JWT 租户上下文读取当前用户、角色和权限 |
+| GET/POST | `/api/v1/organizations` | 按当前租户列出/创建组织；创建需 `identity:write` |
+| POST | `/api/v1/organizations/{orgId}/departments` | 创建部门及可选父部门 |
+| GET | `/api/v1/organizations/{orgId}/departments/tree` | PostgreSQL Recursive CTE 查询部门树 |
+| PUT | `/api/v1/organizations/departments/{departmentId}/members` | 按企业邮箱设置 owner/manager/member 角色 |
+| DELETE | `/api/v1/organizations/departments/{departmentId}/members/{userId}` | 移除部门成员 |
+| GET/POST | `/api/v1/knowledge-bases` | 列出当前用户可访问知识库/创建知识库 |
+| PUT | `/api/v1/knowledge-bases/{kbId}/members` | 设置知识库成员 viewer/editor/admin 权限 |
+| POST | `/api/v1/knowledge-bases/{kbId}/documents` | 登记对象元数据、版本、摄取任务和事务 Outbox 事件 |
 | GET/POST | `/api/organizations` | 查询/创建当前租户组织（创建需管理员） |
 | GET | `/api/audit-logs` | 查询租户审计记录（管理员） |
 | GET/POST | `/api/knowledge-bases` | 列出/创建当前租户知识库 |

@@ -19,6 +19,7 @@
 | Engineering Baseline | 初版 | 服务边界、协议、数据隔离原则与发布门禁 |
 | WP02 Identity | 进行中 | SQL 基线、RLS、Go 网关入口完成；Java 身份服务与集成验证待实现 |
 | WP03 Identity | 第一轮 | Spring Security、租户注册/登录、BCrypt、HS256 JWT、refresh rotation、重放撤销、logout、me；PostgreSQL E2E 待验证 |
+| WP04 Organization | 第一轮 | 多租户组织、部门层级/递归树、部门成员角色与审计接口；管理能力继续完善中 |
 | Phase 6–11 | 未开始 | MCP、飞书、多 Agent 工作流、知识图谱、生产化 |
 
 ### 2026-11-28 持续实现
@@ -56,6 +57,20 @@
 - Go Gateway 保留 `/api/...` 原始路径并代理到 Identity/Knowledge 上游；Compose 增加 Java Identity、Gateway，并等待 Flyway/健康检查。
 - Maven Security/JWT 单测 2/2 通过；Go 编译、Compose config 通过。
 - 未完成/未验证：Java 用户 CRUD、动态 RBAC/ABAC、限流锁定、密钥轮换/JWKS、双租户 PostgreSQL E2E；Docker daemon 不可达，迁移未实跑。
+
+### WP04 Organization 第一轮
+
+- 新增组织查询/创建、部门创建、Recursive CTE 部门树、部门成员添加/移除及 owner/manager/member 角色。
+- JWT permissions claim 映射为 Spring authorities，组织与部门写操作同事务记录审计。
+- V3 migration 增加部门父级约束与树索引，并升级已有部门成员表。
+- Maven 测试覆盖 JWT 权限声明映射；真实 PostgreSQL 双租户隔离测试仍待 Docker 环境验证。
+
+### WP05 Knowledge 第一轮
+
+- V4 migration 建立 knowledge base、成员 ACL、document、document version、ingestion job、outbox 表及 tenant RLS。
+- Java API 支持知识库创建/受权列表/成员授权、文档对象元数据登记；版本、摄取任务与上传事件在同一事务落库。
+- `objectKey` 要求以 tenant UUID 为前缀；尚未实现 MinIO 预签名上传、对象存在性/病毒校验、解析和索引消费者。
+- Maven 3 个 Java 单测通过；真实 PostgreSQL migration/RLS 和双租户 HTTP 测试未执行。
 
 ## 当前技术边界
 

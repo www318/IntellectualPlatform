@@ -10,7 +10,7 @@
     "occurred_at": { "type": "string", "format": "date-time" },
     "tenant_id": { "type": "string", "format": "uuid" },
     "trace_id": { "type": "string", "minLength": 1 },
-    "data": { "type": "object", "required": ["document_id", "knowledge_base_id", "object_key", "sha256"], "properties": { "document_id": { "type": "string", "format": "uuid" }, "knowledge_base_id": { "type": "string", "format": "uuid" }, "object_key": { "type": "string" }, "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }, "additionalProperties": false }
+    "data": { "type": "object", "required": ["document_id", "knowledge_base_id", "object_key", "sha256", "version"], "properties": { "document_id": { "type": "string", "format": "uuid" }, "knowledge_base_id": { "type": "string", "format": "uuid" }, "object_key": { "type": "string" }, "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }, "version": { "type": "integer", "minimum": 1 } }, "additionalProperties": false }
   },
   "additionalProperties": false
 }
