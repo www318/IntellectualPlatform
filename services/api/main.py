@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import os
 import re
+import hashlib
+import json
 import uuid
 from contextlib import asynccontextmanager
 
@@ -70,6 +72,27 @@ class QueryRequest(BaseModel):
     limit: int = Field(default=5, ge=1, le=20)
 
 
+class OrganizationRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+
+
+def audit(db, auth, action: str, resource_type: str, resource_id: str, details: dict | None = None):
+    db.execute(
+        "INSERT INTO audit_logs(id,tenant_id,user_id,action,resource_type,resource_id,details) VALUES(?,?,?,?,?,?,?)",
+        (str(uuid.uuid4()), auth["tenant"], auth["sub"], action, resource_type, resource_id, json.dumps(details or {}, ensure_ascii=False)),
+    )
+
+
+def require_admin(db, auth):
+    row = db.execute(
+        "SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id "
+        "WHERE ur.user_id=? AND r.tenant_id=? AND r.name='admin'",
+        (auth["sub"], auth["tenant"]),
+    ).fetchone()
+    if not row:
+        raise HTTPException(403, "Tenant administrator role required")
+
+
 def user_row(db, user_id: str):
     row = db.execute(
         "SELECT id, tenant_id, email, display_name FROM users WHERE id = ?", (user_id,)
@@ -105,6 +128,13 @@ def register(body: RegisterRequest, db=Depends(get_db)):
             "INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES(?,?,?,?,?)",
             (user_id, tenant_id, email, body.name, hash_password(body.password)),
         )
+        role_id = str(uuid.uuid4())
+        db.execute("INSERT INTO roles(id,tenant_id,name) VALUES(?,?,'admin')", (role_id, tenant_id))
+        db.execute("INSERT INTO user_roles(user_id,role_id) VALUES(?,?)", (user_id, role_id))
+        db.execute(
+            "INSERT INTO audit_logs(id,tenant_id,user_id,action,resource_type,resource_id) VALUES(?,?,?,'register','tenant',?)",
+            (str(uuid.uuid4()), tenant_id, user_id, tenant_id),
+        )
         db.commit()
     except Exception as exc:
         db.rollback()
@@ -122,7 +152,45 @@ def login(body: LoginRequest, db=Depends(get_db)):
 
 @app.get("/api/auth/me")
 def me(auth=Depends(current_user), db=Depends(get_db)):
-    return user_row(db, auth["sub"])
+    user = user_row(db, auth["sub"])
+    user["roles"] = [row[0] for row in db.execute(
+        "SELECT r.name FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=? AND r.tenant_id=?",
+        (auth["sub"], auth["tenant"]),
+    ).fetchall()]
+    return user
+
+
+@app.get("/api/organizations")
+def list_organizations(auth=Depends(current_user), db=Depends(get_db)):
+    return [dict(row) for row in db.execute(
+        "SELECT o.*, COUNT(d.id) AS department_count FROM organizations o "
+        "LEFT JOIN departments d ON d.organization_id=o.id WHERE o.tenant_id=? "
+        "GROUP BY o.id ORDER BY o.created_at", (auth["tenant"],)
+    ).fetchall()]
+
+
+@app.post("/api/organizations", status_code=201)
+def create_organization(body: OrganizationRequest, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    org_id = str(uuid.uuid4())
+    try:
+        db.execute("INSERT INTO organizations(id,tenant_id,name) VALUES(?,?,?)", (org_id, auth["tenant"], body.name))
+        audit(db, auth, "create", "organization", org_id, {"name": body.name})
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(409, "Organization name already exists") from exc
+    return {"id": org_id, "name": body.name}
+
+
+@app.get("/api/audit-logs")
+def list_audit_logs(limit: int = 100, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    limit = max(1, min(limit, 500))
+    return [dict(row) for row in db.execute(
+        "SELECT id,user_id,action,resource_type,resource_id,details,created_at FROM audit_logs "
+        "WHERE tenant_id=? ORDER BY created_at DESC LIMIT ?", (auth["tenant"], limit)
+    ).fetchall()]
 
 
 @app.get("/api/knowledge-bases")
@@ -139,6 +207,7 @@ def list_knowledge_bases(auth=Depends(current_user), db=Depends(get_db)):
 def create_knowledge_base(body: KnowledgeBaseRequest, auth=Depends(current_user), db=Depends(get_db)):
     kb_id = str(uuid.uuid4())
     db.execute("INSERT INTO knowledge_bases(id,tenant_id,name,description) VALUES(?,?,?,?)", (kb_id, auth["tenant"], body.name, body.description))
+    audit(db, auth, "create", "knowledge_base", kb_id, {"name": body.name})
     db.commit()
     return owned_kb(db, auth["tenant"], kb_id)
 
@@ -147,6 +216,7 @@ def create_knowledge_base(body: KnowledgeBaseRequest, auth=Depends(current_user)
 def delete_knowledge_base(kb_id: str, auth=Depends(current_user), db=Depends(get_db)):
     owned_kb(db, auth["tenant"], kb_id)
     db.execute("DELETE FROM knowledge_bases WHERE id=? AND tenant_id=?", (kb_id, auth["tenant"]))
+    audit(db, auth, "delete", "knowledge_base", kb_id)
     db.commit()
 
 
@@ -154,7 +224,7 @@ def delete_knowledge_base(kb_id: str, auth=Depends(current_user), db=Depends(get
 def list_documents(kb_id: str, auth=Depends(current_user), db=Depends(get_db)):
     owned_kb(db, auth["tenant"], kb_id)
     rows = db.execute(
-        "SELECT id,filename,media_type,byte_size,created_at FROM documents "
+        "SELECT id,filename,media_type,byte_size,version,status,checksum,created_at FROM documents "
         "WHERE knowledge_base_id=? AND tenant_id=? ORDER BY created_at DESC",
         (kb_id, auth["tenant"]),
     ).fetchall()
@@ -168,12 +238,19 @@ async def upload_document(kb_id: str, file: UploadFile = File(...), auth=Depends
     content, byte_size = await extract_text(file, max_bytes)
     doc_id = str(uuid.uuid4())
     filename = (file.filename or "document").replace("\\", "/").split("/")[-1][:255]
+    existing = db.execute(
+        "SELECT MAX(version) FROM documents WHERE tenant_id=? AND knowledge_base_id=? AND filename=?",
+        (auth["tenant"], kb_id, filename),
+    ).fetchone()[0]
+    version = (existing or 0) + 1
+    checksum = hashlib.sha256(content.encode("utf-8")).hexdigest()
     db.execute(
-        "INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size) VALUES(?,?,?,?,?,?,?)",
-        (doc_id, auth["tenant"], kb_id, filename, file.content_type or "application/octet-stream", content, byte_size),
+        "INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,version,status,checksum) VALUES(?,?,?,?,?,?,?,?,'indexed',?)",
+        (doc_id, auth["tenant"], kb_id, filename, file.content_type or "application/octet-stream", content, byte_size, version, checksum),
     )
+    audit(db, auth, "upload", "document", doc_id, {"filename": filename, "version": version, "checksum": checksum})
     db.commit()
-    return {"id": doc_id, "filename": filename, "byte_size": byte_size, "status": "indexed"}
+    return {"id": doc_id, "filename": filename, "byte_size": byte_size, "version": version, "checksum": checksum, "status": "indexed"}
 
 
 @app.delete("/api/documents/{doc_id}", status_code=204)
@@ -181,6 +258,7 @@ def delete_document(doc_id: str, auth=Depends(current_user), db=Depends(get_db))
     result = db.execute("DELETE FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"]))
     if result.rowcount == 0:
         raise HTTPException(404, "Document not found")
+    audit(db, auth, "delete", "document", doc_id)
     db.commit()
 
 

@@ -8,6 +8,8 @@
 | POST | `/api/auth/register` | 创建租户和首位用户 |
 | POST | `/api/auth/login` | 登录并获取 24 小时令牌 |
 | GET | `/api/auth/me` | 当前用户 |
+| GET/POST | `/api/organizations` | 查询/创建当前租户组织（创建需管理员） |
+| GET | `/api/audit-logs` | 查询租户审计记录（管理员） |
 | GET/POST | `/api/knowledge-bases` | 列出/创建当前租户知识库 |
 | DELETE | `/api/knowledge-bases/{id}` | 删除知识库及文档 |
 | GET/POST | `/api/knowledge-bases/{id}/documents` | 列出/上传文档 |
@@ -17,3 +19,5 @@
 | POST | `/api/knowledge-bases/{id}/agent` | 运行带计划和工具调用轨迹的知识 Agent |
 
 上传支持可提取文本的 PDF、TXT、Markdown，默认上限 20 MB。扫描件 OCR、Office 文档、异步处理及向量 Embedding 检索尚未实现。问答返回 `mode: extractive`，表示其内容来自检索片段摘录。BM25 是词项检索；字符重合只是中文无分词下的轻量补偿，不等同语义向量检索。
+
+同名文件再次上传会创建新版本并保留旧版本；响应包含 `version` 和 SHA-256 内容校验和。文档当前同步解析，状态为 `indexed`。审计接口仅限租户管理员。

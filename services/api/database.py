@@ -54,12 +54,65 @@ def initialize() -> None:
                 id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id),
                 knowledge_base_id TEXT NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
                 filename TEXT NOT NULL, media_type TEXT NOT NULL, content TEXT NOT NULL,
-                byte_size INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                byte_size INTEGER NOT NULL, version INTEGER NOT NULL DEFAULT 1,
+                status TEXT NOT NULL DEFAULT 'indexed', checksum TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS organizations (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(tenant_id, name)
+            );
+            CREATE TABLE IF NOT EXISTS departments (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+                name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(organization_id, name)
+            );
+            CREATE TABLE IF NOT EXISTS roles (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(tenant_id, name)
+            );
+            CREATE TABLE IF NOT EXISTS user_roles (
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                role_id TEXT NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+                PRIMARY KEY(user_id, role_id)
+            );
+            CREATE TABLE IF NOT EXISTS audit_logs (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+                action TEXT NOT NULL, resource_type TEXT NOT NULL, resource_id TEXT NOT NULL,
+                details TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
             CREATE INDEX IF NOT EXISTS idx_kb_tenant ON knowledge_bases(tenant_id);
             CREATE INDEX IF NOT EXISTS idx_docs_kb ON documents(knowledge_base_id, tenant_id);
+            CREATE INDEX IF NOT EXISTS idx_audit_tenant_time ON audit_logs(tenant_id, created_at DESC);
             """
         )
+        # Upgrade databases created by earlier MVP commits in place.
+        columns = {row[1] for row in db.execute("PRAGMA table_info(documents)")}
+        for name, declaration in (
+            ("version", "INTEGER NOT NULL DEFAULT 1"),
+            ("status", "TEXT NOT NULL DEFAULT 'indexed'"),
+            ("checksum", "TEXT NOT NULL DEFAULT ''"),
+        ):
+            if name not in columns:
+                db.execute(f"ALTER TABLE documents ADD COLUMN {name} {declaration}")
+        for tenant in db.execute("SELECT id FROM tenants").fetchall():
+            tenant_id = tenant["id"]
+            role = db.execute("SELECT id FROM roles WHERE tenant_id=? AND name='admin'", (tenant_id,)).fetchone()
+            if role is None:
+                role_id = str(__import__("uuid").uuid4())
+                db.execute("INSERT INTO roles(id,tenant_id,name) VALUES(?,?,'admin')", (role_id, tenant_id))
+            else:
+                role_id = role["id"]
+            db.execute(
+                "INSERT OR IGNORE INTO user_roles(user_id,role_id) "
+                "SELECT id,? FROM users WHERE tenant_id=? ORDER BY created_at LIMIT 1",
+                (role_id, tenant_id),
+            )
+        db.commit()
 
 
 def get_db() -> Iterator[sqlite3.Connection]:
