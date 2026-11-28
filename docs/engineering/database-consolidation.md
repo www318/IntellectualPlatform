@@ -19,6 +19,7 @@ PostgreSQL 是 IPX 所有业务元数据和权限数据的唯一权威数据库�
 - Python 编译检查：通过（包含上述 smoke 脚本修复后）。
 - PostgreSQL V001–V016 已在当前 Docker 数据卷执行。
 - 当前 SQLite 数据库包含 13 个租户、16 个用户、7 个知识库、3 个文档以及 Agent/工作流执行记录；不能删除或覆盖。
+- 这些 SQLite 租户均为 `agent-smoke`、`approval-smoke`、`dag-smoke` 验证数据；导入工具默认排除此类租户，避免把测试账号和运行记录混进正式业务数据。确需保留时需显式使用 `--include-smoke-data`。
 - 当前 PostgreSQL 中已有 3 个不同的集成测试租户；其余 SQLite 数据尚未导入。
 - V017 在数据库上尝试时因当前持久化数据卷缺少 `ipx_app` 登录角色而事务回滚，V017 尚未应用。当前 Compose 的 Python 服务仍使用 SQLite，因此尚未切换数据库，也没有宣称统一切换完成。
 
