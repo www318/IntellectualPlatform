@@ -7,6 +7,22 @@ on:
 jobs:
   contracts-and-python:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        # The only supported backend; the suite migrates this database itself.
+        image: postgres:17
+        env:
+          POSTGRES_USER: ipx
+          POSTGRES_PASSWORD: change-this-local-password
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ipx"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      IPX_TEST_DATABASE_URL: postgresql://ipx:change-this-local-password@127.0.0.1:5432/ipx_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -16,6 +32,7 @@ jobs:
         with: { version: '29.x' }
       - run: go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.5 && go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
       - run: echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - run: sudo apt-get update && sudo apt-get install -y postgresql-client
       - run: ./scripts/generate_proto.sh
       - run: python scripts/validate_contracts.py
       - run: python -m compileall -q services

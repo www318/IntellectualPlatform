@@ -13,8 +13,9 @@ IPX 的目标是企业知识与智能体平台。采用单仓库组织代码，�
                        ├── outbox-relay  ── RabbitMQ（事务性发件箱投递）
                        └── Qdrant / Elasticsearch / RustFS / Redis / Temporal
 
-所有 Python 服务与 Worker 的 Compose 默认 DSN 都是 PostgreSQL；SQLite 仅作为
-不设置 IPX_DATABASE_URL 时的本地/测试后端保留，不再是并行业务数据源。
+所有 Python 服务、Worker 与测试都只使用 PostgreSQL：`IPX_DATABASE_URL` 是唯一
+数据源，未配置时服务直接启动失败，不再有 SQLite 兜底。Schema 由 Flyway 迁移
+（V001–V024）维护，运行时不做任何建表或 ALTER。
 ```
 
 ### 事件投递归属

@@ -1,8 +1,49 @@
 # IPX 开发进度
 
-更新日期：2026-11-28
+更新日期：2026-11-29
 
-## 当日最终核对（2026-11-28 · 本节为最新状态，其下均为历史记录）
+## 当日核对（2026-11-29 · 本节为最新状态）
+
+### 1. 身份：Java Identity 是唯一种子方
+
+- Python `/api/auth/register|login` 改为薄代理：请求转给 identity，响应映射回
+  `access_token` / `tenant_slug` / snake_case `user`；`services/api/security.py` 只剩验签。
+- 自签 HS256（`issue_token`）、`hash_password`、`verify_password` 已从生产代码删除；
+  注册时 Java 写租户、用户与 admin 角色，Python 只补 `agent_definitions` 默认数据。
+- 新增 `POST /api/v1/internal/tokens`：服务方用 `IPX_INTERNAL_HMAC_SECRET` 对
+  `timestamp.tenantId.userId` 签名换取短期用户票；飞书 worker 与审批 smoke 脚本改用此路径，
+  不再持有任何签发密钥。契约 `contracts/openapi/identity-v1.yaml` 已同步（23 个操作）。
+- 测试侧 `tests/conftest.py` 提供与 Java 同形的 `issue_token` 和 `register_account`，
+  避免测试再造一套签发逻辑。
+
+### 2. 数据：PostgreSQL 是唯一后端
+
+- 删除 SQLite 运行分支：`sqlite3`、`PRAGMA`、`initialize()` 建表、`DB_PATH`、
+  `INSERT OR IGNORE` 正则翻译全部移除；`IPX_DATABASE_URL` 未配置时直接报错启动。
+- `initialize()` 改为校验 `flyway_schema_history` 版本 ≥ V023，schema 只由 Flyway 维护。
+- 查询仍写 `?` 占位符，但只保留一个 `_to_pyformat` 适配函数；JSONB 参数改为按类型
+  （`dict`/`list` → `Jsonb`）适配，uuid 列按文本加载，避免 `UUID` 对象流入 JSON 响应。
+- 所有 `is_postgres()` 分支删除：飞书 scope/卡片查询统一走 SECURITY DEFINER 函数，
+  reconcile/outbox-relay 不再接受 `postgres=` 参数。
+- 测试改为真库：`IPX_TEST_DATABASE_URL`（默认 `postgresql://...:55432/ipx_test`），
+  `conftest` 自动建库、执行 V001–V024、每个用例前 TRUNCATE；CI 增加 `postgres:17` service。
+- `scripts/migrate_sqlite_to_postgres.py` 删除（已无 SQLite 数据源）。
+
+### 3. 本轮验证
+
+| 检查 | 结果 |
+|---|---|
+| `python3 -m pytest -q` | 269 passed（PostgreSQL，含 RLS 用例） |
+| `python3 scripts/validate_contracts.py` | 通过，23 个控制器操作与契约一致 |
+| `go test ./...`（gateway、feishu-connector） | 通过 |
+| `mvn -B test`（identity-java） | 通过（新增内部 HMAC 校验单测） |
+
+## 历史记录（2026-11-28 及以前）
+
+以下章节按时间倒序保留各阶段实施记录；其中出现的"业务数据仍写 SQLite"
+"PostgreSQL 未启用"等描述是**历史状态**，不再代表当前代码。
+
+## 当日最终核对（2026-11-28）
 
 本节记录**当前代码与实跑环境**的真实状态。以下章节按时间倒序保留了各阶段的实施记录；
 其中出现的"业务数据仍写 SQLite""PostgreSQL 未启用"等描述是**历史状态**，不再代表当前代码。

@@ -1,34 +1,40 @@
 # Database unification status
 
-## Current status: done (2026-11-28)
+## Current status: PostgreSQL only (2026-11-29)
 
 PostgreSQL **is** the business database for Java Identity, the Python API, the MCP service,
-the Feishu workers and the Temporal activities. Flyway owns the schema; the Python services
-refuse to start unless the PostgreSQL schema is at V023 or newer (current local version: V024).
+the Feishu workers and the Temporal activities, and it is the only backend the code knows.
+Flyway owns the schema; `services/api/database.py::initialize()` refuses to start unless
+`flyway_schema_history` reports V023 or newer (current local version: V024).
+`IPX_DATABASE_URL` is required — there is no SQLite fallback, and no runtime DDL.
 
 Evidence:
 
 | Check | Result |
 |---|---|
-| `GET /api/health/ready` | `{"status":"ready","backend":"postgresql"}` |
-| Compose DSNs (`api`, `mcp-server`, `feishu-worker`, `ingestion-worker`, `outbox-relay`, `reconcile`, `approval-worker`, `agent-worker`) | `IPX_DATABASE_URL` set; the SQLite branch is disabled as soon as it is set |
+| `GET /api/health/ready` | `{"status":"ready"}` (no `backend` field: one backend) |
+| Compose DSNs (`api`, `mcp-server`, `feishu-worker`, `ingestion-worker`, `outbox-relay`, `reconcile`, `approval-worker`, `agent-worker`) | `IPX_DATABASE_URL` set for every service |
 | Flyway history | V001–V024 applied, `success = true` |
-| Python runtime tables once missing from Flyway | created by `V017__python_runtime_schema_compat.sql` (`agent_conversations`, `agent_messages`, `agent_run_steps`, `feishu_user_mappings`, `feishu_chat_bindings`, `feishu_processed_events`, `feishu_approval_cards`), `feishu_conversations` by V024, `feishu_outbox_events` by V005 |
-| Existing local tenant data | imported from SQLite with `scripts/migrate_sqlite_to_postgres.py`; the old file is kept as a backup |
+| Python runtime tables | `V017__python_runtime_schema_compat.sql` (`agent_conversations`, `agent_messages`, `agent_run_steps`, `feishu_user_mappings`, `feishu_chat_bindings`, `feishu_processed_events`, `feishu_approval_cards`), `feishu_conversations` by V024, `feishu_outbox_events` by V005 |
+| Tests | `pytest` runs against a real database: `IPX_TEST_DATABASE_URL` (default `postgresql://...@127.0.0.1:55432/ipx_test`), created and migrated by `tests/conftest.py`, truncated before every test |
+| CI | `.github/workflows/ci.yml` starts a `postgres:17` service and installs `postgresql-client` |
 
-SQLite is now only a unit-test backend: it is selected when `IPX_DATABASE_URL` is **unset**,
-it is initialised by `services/api/database.py::initialize()`, and it must never be used by a
-Compose service.
+What changed in this pass:
 
-Remaining database-level work — not blocking the current deployment, but required before
-declaring the platform production-ready:
+1. Deleted the SQLite branch (`sqlite3`, `PRAGMA`, `initialize()` DDL, `DB_PATH`) and the
+   `INSERT OR IGNORE` → `ON CONFLICT` regex; call sites now use PostgreSQL syntax directly.
+2. Replaced the regex-based JSONB parameter detection with type-driven adaptation
+   (`dict`/`list` → `Jsonb`), and load `uuid` columns as text so identifiers stay strings.
+3. Only `?` → `%s` translation remains, in one function (`_to_pyformat`); it is a paramstyle
+   shim, not a dialect emulation, and has its own tests in `tests/test_sql_adapter.py`.
+4. Removed every `is_postgres()` branch: Feishu scope/card queries call their SECURITY
+   DEFINER functions, and the workers/reconciler no longer take a `postgres=` flag.
+5. `scripts/migrate_sqlite_to_postgres.py` is gone: there is no SQLite source left to import.
 
-1. Python registration/login still issues its own HS256 token; Java Identity is the intended
-   single issuer (shared key material / JWKS not implemented).
-2. The Python side keeps `qmark` placeholders translated to `%s`; a native repository layer
-   would make dialect limitations explicit instead of emulated.
-3. Cross-tenant tests run against the `ipx_app` role; RLS bypass by a superuser connection is
-   still possible if an operator changes the DSN.
+Known trade-off: the test suite connects as the database owner (needed to arrange fixtures and
+truncate), so RLS is asserted explicitly through `ipx_app` in
+`tests/test_sql_adapter.py::test_tenant_context_hides_another_tenants_rows` rather than by every
+test. Production connections still run as `ipx_app` with `app.tenant_id` set per request.
 
 ---
 
