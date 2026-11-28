@@ -2,6 +2,15 @@
 
 更新日期：2026-11-28
 
+## WP11.11 DAG Workflow Engine
+
+- 已实现租户工作流创建、不可变版本发布、启动和运行查询 API；编译器验证节点、依赖、循环、重试/超时及条件来源。当前只注册安全内置数据节点，不运行任意用户代码或 MCP 工具。
+- Temporal `ipx-dag-workflows` 队列负责并行层调度和 Activity 重试；节点输出与状态写入 SQLite，成功结果可在 Activity 重投时复用。失败节点完成重试后，按逆序调用已成功节点声明的补偿动作。
+- PostgreSQL Flyway V016 已实际执行；本地 PostgreSQL 到版本 016。Compose `workflow-worker` 启动正常。
+- 实测 DAG：CRM=10 和 ERP=7 并行，SUM=17，条件分支写出 `approved`；API 查询状态为 `SUCCEEDED`。测试脚本：`scripts/smoke_workflow_dag.py`。
+- 验证：Python 130/130，Maven、OpenAPI/Event/Proto 契约、Compose 配置检查通过。失败+逆序补偿由本地 Activity 单测验证。
+- 边界：节点/定义/Run 运行时存储仍走 SQLite，V016 PostgreSQL 表已迁移但尚未作为 Python Repository 使用；补偿目前是受限的 `mark_compensated` 数据节点状态动作，不回滚外部系统副作用。并行分支同时失败时只报告首个错误，其他已成功分支会按定义补偿。
+
 本页后半部分保留各阶段当时的验收记录；最新实测结果见下节，早期的“Docker 不可用”记录已被本次容器验证取代。
 
 ## WP11.10 最新状态

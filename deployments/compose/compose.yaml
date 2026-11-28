@@ -295,6 +295,19 @@ services:
       temporal: { condition: service_started }
       mcp-server: { condition: service_healthy }
     profiles: [workflow]
+  workflow-worker:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/api.Dockerfile
+    command: ["python", "-m", "services.workflow_engine.worker"]
+    restart: unless-stopped
+    environment:
+      IPX_TEMPORAL_ADDRESS: temporal:7233
+      IPX_DATABASE_URL: sqlite:////app/data/ipx.db
+    volumes: ["ipx-data:/app/data"]
+    depends_on:
+      temporal: { condition: service_started }
+    profiles: [workflow]
   # ------------------------------------------------------------------
   # IPX Multi-Language MCP HTTP services (WP11.7)
   #

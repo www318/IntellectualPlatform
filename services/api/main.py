@@ -39,6 +39,13 @@ from services.agent_runtime.orchestrator import execute_plan, summarize
 from services.agent_runtime.planner import build_plan
 from services.agent_runtime.durable import durable_executor, load_checkpoint, save_checkpoint
 from services.agent_runtime.orchestrator import Plan, PlanStep
+from services.workflow_engine.workflow_dag import compile_definition
+
+
+class WorkflowDefinitionRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    description: str = Field(default="", max_length=1000)
+    definition: dict
 
 
 @asynccontextmanager
@@ -201,6 +208,72 @@ def owned_kb(db, tenant_id: str, kb_id: str):
 @app.get("/api/health")
 def health():
     return {"status": "ok", "service": "ipx-api", "version": app.version}
+
+
+@app.post("/v1/workflows", status_code=201)
+def create_workflow(body: WorkflowDefinitionRequest, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    try:
+        compile_definition(body.definition)
+    except (ValueError, TypeError) as error:
+        raise HTTPException(422, str(error)) from error
+    workflow_id = str(uuid.uuid4())
+    db.execute("INSERT INTO workflow_definitions(id,tenant_id,name,description,created_by) VALUES(?,?,?,?,?)", (workflow_id, auth["tenant"], body.name, body.description, auth["sub"]))
+    db.commit()
+    return {"id": workflow_id, "name": body.name, "active_version": 0}
+
+
+@app.post("/v1/workflows/{workflow_id}/versions", status_code=201)
+def publish_workflow(workflow_id: str, body: dict, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    workflow = db.execute("SELECT * FROM workflow_definitions WHERE id=? AND tenant_id=?", (workflow_id, auth["tenant"])).fetchone()
+    if not workflow:
+        raise HTTPException(404, "Workflow not found")
+    try:
+        compile_definition(body)
+    except (ValueError, TypeError) as error:
+        raise HTTPException(422, str(error)) from error
+    version = workflow["active_version"] + 1
+    definition_json = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(definition_json.encode()).hexdigest()
+    version_id = str(uuid.uuid4())
+    db.execute("INSERT INTO workflow_definition_versions(id,tenant_id,workflow_id,version,definition_json,definition_sha256,created_by) VALUES(?,?,?,?,?,?,?)", (version_id, auth["tenant"], workflow_id, version, definition_json, digest, auth["sub"]))
+    db.execute("UPDATE workflow_definitions SET active_version=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (version, workflow_id))
+    db.commit()
+    return {"id": version_id, "workflow_id": workflow_id, "version": version, "sha256": digest}
+
+
+@app.post("/v1/workflows/{workflow_id}/runs", status_code=202)
+async def start_workflow(workflow_id: str, body: dict | None = None, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    row = db.execute("SELECT v.* FROM workflow_definitions d JOIN workflow_definition_versions v ON v.workflow_id=d.id AND v.tenant_id=d.tenant_id AND v.version=d.active_version WHERE d.id=? AND d.tenant_id=?", (workflow_id, auth["tenant"])).fetchone()
+    if not row:
+        raise HTTPException(409, "Workflow has no published version")
+    run_id = str(uuid.uuid4())
+    temporal_id = f"ipx-dag-{run_id}"
+    db.execute("INSERT INTO workflow_runs(id,tenant_id,workflow_id,version_id,version,started_by,temporal_workflow_id,status,input_json) VALUES(?,?,?,?,?,?,?,'QUEUED',?)", (run_id, auth["tenant"], workflow_id, row["id"], row["version"], auth["sub"], temporal_id, json.dumps(body or {}, ensure_ascii=False)))
+    db.commit()
+    try:
+        from temporalio.client import Client
+        from services.workflow_engine.dag_activities import DagWorkflow
+        client = await Client.connect(os.getenv("IPX_TEMPORAL_ADDRESS", "temporal:7233"))
+        definition = json.loads(row["definition_json"])
+        payload = {"run_id": run_id, "tenant_id": auth["tenant"], "definition": definition, "input": body or {}}
+        await client.start_workflow(DagWorkflow.run, payload, id=temporal_id, task_queue="ipx-dag-workflows")
+    except Exception as error:
+        db.execute("UPDATE workflow_runs SET status='DISPATCH_FAILED',error=? WHERE id=?", (str(error)[:1000], run_id))
+        db.commit()
+        raise HTTPException(503, "Could not dispatch workflow") from error
+    return {"run_id": run_id, "workflow_id": workflow_id, "version": row["version"], "status": "QUEUED"}
+
+
+@app.get("/v1/workflows/runs/{run_id}")
+def get_workflow_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    row = db.execute("SELECT * FROM workflow_runs WHERE id=? AND tenant_id=? AND started_by=?", (run_id, auth["tenant"], auth["sub"])).fetchone()
+    if not row:
+        raise HTTPException(404, "Workflow run not found")
+    nodes = db.execute("SELECT node_id,node_type,status,input_json,output_json,error,attempt_count,started_at,completed_at FROM workflow_node_runs WHERE workflow_run_id=? ORDER BY started_at,node_id", (run_id,)).fetchall()
+    return {**dict(row), "input": json.loads(row["input_json"]), "result": json.loads(row["result_json"]), "nodes": [{**dict(node), "input": json.loads(node["input_json"]), "output": json.loads(node["output_json"])} for node in nodes]}
 
 
 @app.post("/api/auth/register", status_code=201)

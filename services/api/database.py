@@ -230,6 +230,36 @@ def initialize() -> None:
                 state_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 PRIMARY KEY(tenant_id,run_id,checkpoint_key)
             );
+            CREATE TABLE IF NOT EXISTS workflow_definitions (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', active_version INTEGER NOT NULL DEFAULT 0,
+                created_by TEXT REFERENCES users(id), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(tenant_id,name)
+            );
+            CREATE TABLE IF NOT EXISTS workflow_definition_versions (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                workflow_id TEXT NOT NULL REFERENCES workflow_definitions(id) ON DELETE CASCADE,
+                version INTEGER NOT NULL, definition_json TEXT NOT NULL, definition_sha256 TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'published', created_by TEXT REFERENCES users(id),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(tenant_id,workflow_id,version)
+            );
+            CREATE TABLE IF NOT EXISTS workflow_runs (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                workflow_id TEXT NOT NULL REFERENCES workflow_definitions(id), version_id TEXT NOT NULL REFERENCES workflow_definition_versions(id),
+                version INTEGER NOT NULL, started_by TEXT REFERENCES users(id), temporal_workflow_id TEXT NOT NULL UNIQUE,
+                status TEXT NOT NULL, input_json TEXT NOT NULL DEFAULT '{}', result_json TEXT NOT NULL DEFAULT '{}',
+                error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                started_at TEXT, completed_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS workflow_node_runs (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                workflow_run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
+                node_id TEXT NOT NULL, node_type TEXT NOT NULL, status TEXT NOT NULL,
+                input_json TEXT NOT NULL DEFAULT '{}', output_json TEXT NOT NULL DEFAULT '{}',
+                error TEXT NOT NULL DEFAULT '', attempt_count INTEGER NOT NULL DEFAULT 0,
+                compensation_json TEXT NOT NULL DEFAULT '{}',
+                started_at TEXT, completed_at TEXT, UNIQUE(workflow_run_id,node_id)
+            );
             CREATE TABLE IF NOT EXISTS agent_tool_executions (
                 id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
                 run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
