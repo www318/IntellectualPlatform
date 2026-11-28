@@ -1,0 +1,283 @@
+"""MCP server registry, remote endpoint gateway and the JSON-RPC endpoint."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+import uuid
+from datetime import UTC, datetime, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
+
+from services.agent_runtime.approval_gate import needs_approval, snapshot_digest
+from services.agent_runtime.core import ToolRegistry
+from services.agent_runtime.mcp_client import call_tool as call_remote_tool, discover_tools, validate_server_url
+from services.agent_runtime.mcp_gateway import (
+    GatewayError,
+    list_endpoint_health,
+    probe_endpoint,
+    register_endpoint,
+    sync_endpoint_tools,
+)
+from services.api.database import get_db
+from services.api.routers.common import audit, knowledge_answer, owned_kb, require_admin
+from services.api.routers.models import McpEndpointCreateRequest, McpServerCreateRequest
+from services.api.security import current_user
+from services.api.tool_sync import synchronize_server_tools
+from services.api.secrets import secret
+
+router = APIRouter()
+
+MCP_PROTOCOL_VERSIONS = {"2025-11-25", "2025-06-18", "2025-03-26"}
+
+
+@router.get("/api/mcp/servers")
+def list_mcp_servers(auth=Depends(current_user), db=Depends(get_db)):
+    rows = db.execute("SELECT s.id,s.name,s.endpoint_url,s.protocol_version,s.status,s.created_at,CASE WHEN s.auth_env='' THEN 0 ELSE 1 END AS credential_configured,(SELECT COUNT(*) FROM tool_definitions t WHERE t.server_id=s.id) AS tool_count FROM mcp_servers s WHERE s.tenant_id=? ORDER BY s.created_at DESC", (auth["tenant"],)).fetchall()
+    return [dict(row) for row in rows]
+
+
+@router.post("/api/mcp/servers", status_code=201)
+async def register_mcp_server(body: McpServerCreateRequest, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    name = re.sub(r"[^a-z0-9_-]+", "-", body.name.lower()).strip("-_")
+    if not name:
+        raise HTTPException(422, "Server name must contain letters or digits")
+    try:
+        validate_server_url(body.endpoint_url)
+        protocol, tools = await discover_tools(body.endpoint_url, body.auth_env)
+    except (ValueError, RuntimeError) as error:
+        raise HTTPException(400, str(error)) from error
+    except Exception as error:
+        raise HTTPException(502, "Could not initialize or discover tools from the MCP server") from error
+    server_id = str(uuid.uuid4())
+    try:
+        db.execute("INSERT INTO mcp_servers(id,tenant_id,name,endpoint_url,auth_env,protocol_version) VALUES(?,?,?,?,?,?)", (server_id, auth["tenant"], name, body.endpoint_url, body.auth_env, protocol))
+        registered = []
+        for item in tools:
+            remote_name = item["name"]
+            local_name = f"{name}__{remote_name}"
+            schema = item["inputSchema"]
+            db.execute("INSERT INTO tool_definitions(id,tenant_id,name,version,description,input_schema_json,transport,server_id,remote_name) VALUES(?,?,?,?,? ,?,'mcp',?,?)", (str(uuid.uuid4()), auth["tenant"], local_name, "1.0.0", item.get("description", "")[:1000], json.dumps(schema, ensure_ascii=False), server_id, remote_name))
+            registered.append(local_name)
+        audit(db, auth, "mcp.server.register", "mcp_server", server_id, {"name": name, "discovered_tool_count": len(registered)})
+        db.commit()
+    except Exception as error:
+        db.rollback()
+        raise HTTPException(409, "Could not register MCP server; the name or tool versions may already exist") from error
+    return {"id": server_id, "name": name, "protocol_version": protocol, "tools": registered}
+
+
+@router.post("/api/mcp/servers/{server_id}/sync")
+async def sync_mcp_server(server_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    server = db.execute("SELECT * FROM mcp_servers WHERE id=? AND tenant_id=?", (server_id, auth["tenant"])).fetchone()
+    if not server:
+        raise HTTPException(404, "MCP server not found")
+    try:
+        validate_server_url(server["endpoint_url"])
+        protocol, tools = await discover_tools(server["endpoint_url"], server["auth_env"])
+        summary = synchronize_server_tools(db, auth["tenant"], server, tools)
+        db.execute("UPDATE mcp_servers SET protocol_version=?,status='active' WHERE id=?", (protocol, server_id))
+        audit(db, auth, "mcp.server.sync", "mcp_server", server_id, {"tool_count": len(tools), **summary})
+        db.commit()
+    except Exception as error:
+        db.rollback()
+        raise HTTPException(502, "Could not synchronize tools from the MCP server") from error
+    return {"id": server_id, "protocol_version": protocol, "tools": [item["name"] for item in tools], **summary}
+
+
+def _internal_secret() -> str:
+    hmac_secret = secret("IPX_INTERNAL_HMAC_SECRET")
+    if not hmac_secret:
+        raise HTTPException(503, "IPX_INTERNAL_HMAC_SECRET is not configured")
+    return hmac_secret
+
+
+@router.get("/api/mcp/endpoints")
+def list_mcp_endpoints(auth=Depends(current_user), db=Depends(get_db)):
+    """Endpoint inventory with health status, failure count and circuit state."""
+    require_admin(db, auth)
+    return list_endpoint_health(db, auth["tenant"])
+
+
+@router.post("/api/mcp/endpoints", status_code=201)
+def register_mcp_endpoint(body: McpEndpointCreateRequest, auth=Depends(current_user), db=Depends(get_db)):
+    """Register a remote MCP endpoint; the credential is referenced, never stored."""
+    require_admin(db, auth)
+    name = re.sub(r"[^a-z0-9_-]+", "-", body.name.lower()).strip("-_")
+    if not name:
+        raise HTTPException(422, "Endpoint name must contain letters or digits")
+    try:
+        registered = register_endpoint(
+            db, auth["tenant"], name, body.endpointUrl, body.authSecretRef, body.protocolVersion
+        )
+    except GatewayError as error:
+        raise HTTPException(error.status_code, str(error)) from error
+    audit(db, auth, "mcp.endpoint.register", "mcp_endpoint", registered["id"],
+          {"name": name, "endpoint_url": body.endpointUrl, "auth_secret_ref": body.authSecretRef})
+    db.commit()
+    return registered
+
+
+@router.post("/api/mcp/endpoints/{endpoint_id}/probe")
+def probe_mcp_endpoint(endpoint_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    """Run one health probe and persist the endpoint health and circuit state."""
+    require_admin(db, auth)
+    result = probe_endpoint(db, auth["tenant"], endpoint_id, _internal_secret())
+    audit(db, auth, "mcp.endpoint.probe", "mcp_endpoint", endpoint_id,
+          {"status": result["status"], "consecutive_failures": result["consecutive_failures"]})
+    db.commit()
+    return result
+
+
+@router.post("/api/mcp/endpoints/{endpoint_id}/sync")
+def sync_mcp_endpoint(endpoint_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    """Discover the remote tools and register them as tenant tool definitions."""
+    require_admin(db, auth)
+    try:
+        result = sync_endpoint_tools(db, auth["tenant"], endpoint_id, _internal_secret())
+    except GatewayError as error:
+        raise HTTPException(error.status_code, str(error)) from error
+    audit(db, auth, "mcp.endpoint.sync", "mcp_endpoint", endpoint_id, {"tool_count": len(result["tools"])})
+    db.commit()
+    return result
+
+
+@router.post("/api/mcp")
+async def mcp_endpoint(request: Request, auth=Depends(current_user), db=Depends(get_db)):
+    origin = request.headers.get("origin")
+    allowed_origins = {origin.strip() for origin in os.getenv("IPX_MCP_ALLOWED_ORIGINS", "http://localhost:8000").split(",") if origin.strip()}
+    if origin and origin not in allowed_origins:
+        raise HTTPException(403, "MCP Origin is not allowed")
+    accepted = {value.strip().split(";", 1)[0].lower() for value in request.headers.get("accept", "").split(",") if value.strip()}
+    if not {"application/json", "text/event-stream"}.issubset(accepted):
+        raise HTTPException(406, "MCP clients must accept application/json and text/event-stream")
+    protocol = request.headers.get("mcp-protocol-version", "2025-03-26")
+    if protocol not in MCP_PROTOCOL_VERSIONS:
+        raise HTTPException(400, "Unsupported MCP protocol version")
+    message = await request.json()
+    if not isinstance(message, dict) or message.get("jsonrpc") != "2.0" or not isinstance(message.get("method"), str):
+        return JSONResponse({"jsonrpc": "2.0", "id": message.get("id") if isinstance(message, dict) else None,
+                             "error": {"code": -32600, "message": "Invalid JSON-RPC request"}})
+    method, request_id = message["method"], message.get("id")
+    if method.startswith("notifications/") and request_id is None:
+        return Response(status_code=202)
+    params = message.get("params") or {}
+    if not isinstance(params, dict):
+        return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": "params must be an object"}})
+    if method == "initialize":
+        requested = params.get("protocolVersion", protocol)
+        if requested not in MCP_PROTOCOL_VERSIONS:
+            return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": "Unsupported MCP protocol version"}})
+        result = {"protocolVersion": requested, "capabilities": {"tools": {"listChanged": False}},
+                  "serverInfo": {"name": "ipx-agent-runtime", "version": request.app.version}}
+    elif method == "ping":
+        result = {}
+    elif method == "tools/list":
+        agent_id = params.get("agent_id")
+        if agent_id:
+            agent = db.execute("SELECT id FROM agent_definitions WHERE id=? AND tenant_id=? AND status='active'", (agent_id, auth["tenant"])).fetchone()
+        else:
+            agent = db.execute("SELECT id FROM agent_definitions WHERE tenant_id=? AND name='Knowledge Assistant' AND status='active'", (auth["tenant"],)).fetchone()
+        if not agent:
+            result = {"tools": []}
+        else:
+            bindings = db.execute("SELECT t.name,t.description,t.input_schema_json,t.risk_level,b.requires_approval FROM agent_tool_bindings b JOIN tool_definitions t ON t.id=b.tool_id WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=TRUE AND t.enabled=TRUE ORDER BY t.name", (agent["id"], auth["tenant"])).fetchall()
+            result = {"tools": [{"name": row["name"], "description": row["description"], "inputSchema": json.loads(row["input_schema_json"]), "annotations": {"readOnlyHint": not needs_approval(row["risk_level"], bool(row["requires_approval"])), "destructiveHint": needs_approval(row["risk_level"], bool(row["requires_approval"]))}} for row in bindings]}
+    elif method == "tools/call":
+        tool_name = params.get("name")
+        arguments = params.get("arguments") or {}
+        if not isinstance(tool_name, str) or not isinstance(arguments, dict):
+            return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": "Unknown tool or invalid arguments"}})
+        agent_id = params.get("agent_id")
+        if agent_id:
+            agent = db.execute("SELECT id FROM agent_definitions WHERE id=? AND tenant_id=? AND status='active'", (agent_id, auth["tenant"])).fetchone()
+        else:
+            agent = db.execute("SELECT id FROM agent_definitions WHERE tenant_id=? AND name='Knowledge Assistant' AND status='active'", (auth["tenant"],)).fetchone()
+        tool_row = None
+        if agent:
+            tool_row = db.execute("SELECT t.*,b.requires_approval,s.endpoint_url,s.auth_env,s.protocol_version FROM agent_tool_bindings b JOIN tool_definitions t ON t.id=b.tool_id LEFT JOIN mcp_servers s ON s.id=t.server_id WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=TRUE AND t.name=? AND t.enabled=TRUE", (agent["id"], auth["tenant"], tool_name)).fetchone()
+        if not tool_row:
+            result = {"content": [{"type": "text", "text": "Tool is not available to this Agent"}], "isError": True}
+        else:
+            registry = ToolRegistry()
+            registry.register(tool_name, tool_row["description"], lambda **_: None, json.loads(tool_row["input_schema_json"]))
+            try:
+                registry.invoke(tool_name, arguments)
+            except (ValueError, KeyError) as error:
+                return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": str(error)}})
+            execution_id = str(uuid.uuid4())
+            approval_required = needs_approval(tool_row["risk_level"], bool(tool_row["requires_approval"]))
+            db.execute("INSERT INTO tool_executions(id,tenant_id,agent_id,tool_id,requested_by,tool_name,status,arguments_json) VALUES(?,?,?,?,?,?,?,?)", (execution_id, auth["tenant"], agent["id"], tool_row["id"], auth["sub"], tool_name, "waiting_approval" if approval_required else "running", json.dumps(arguments, ensure_ascii=False)))
+            if approval_required:
+                approver_user_id = params.get("approver_user_id")
+                approver = db.execute(
+                    "SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id "
+                    "WHERE u.id=? AND u.tenant_id=? AND r.tenant_id=? AND r.name='admin'",
+                    (approver_user_id, auth["tenant"], auth["tenant"]),
+                ).fetchone()
+                if not approver or approver_user_id == auth["sub"]:
+                    db.rollback()
+                    return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": "A different tenant administrator must be selected as approver"}})
+                approval_id = str(uuid.uuid4())
+                expires_at = (datetime.now(UTC) + timedelta(minutes=10)).isoformat()
+                digest = snapshot_digest(auth["tenant"], auth["sub"], agent["id"], tool_row["id"], tool_name, arguments)
+                db.execute("INSERT INTO tool_approvals(id,tenant_id,execution_id,requested_by,approver_user_id,expires_at,arguments_sha256) VALUES(?,?,?,?,?,?,?)", (approval_id, auth["tenant"], execution_id, auth["sub"], approver_user_id, expires_at, digest))
+                temporal_address = os.getenv("IPX_TEMPORAL_ADDRESS", "").strip()
+                if temporal_address:
+                    try:
+                        from temporalio.client import Client
+                        from services.approval_workflow.workflow import ApprovalWorkflow, ApprovalRequest
+                        client = await Client.connect(temporal_address)
+                        await client.start_workflow(
+                            ApprovalWorkflow.run,
+                            ApprovalRequest(approval_id, auth["tenant"], execution_id, digest, 600),
+                            id=f"ipx-approval-{approval_id}",
+                            task_queue=os.getenv("IPX_TEMPORAL_TASK_QUEUE", "ipx-approvals"),
+                        )
+                    except Exception:
+                        db.rollback()
+                        return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32000, "message": "Approval workflow is unavailable; no tool was queued"}})
+                audit(db, auth, "tool.approval.requested", "tool_execution", execution_id, {"approval_id": approval_id, "tool": tool_name})
+                db.commit()
+                result = {"content": [{"type": "text", "text": f"Approval required. Approval ID: {approval_id}"}], "structuredContent": {"approval_required": True, "approval_id": approval_id}, "isError": False}
+            else:
+                started = time.monotonic()
+                try:
+                    if tool_row["transport"] == "builtin" and tool_name == "knowledge_search":
+                        kb_id = arguments["knowledge_base_id"]
+                        owned_kb(db, auth["tenant"], kb_id)
+                        query = arguments["query"]
+                        limit = int(arguments.get("limit", 5))
+                        answer_result = knowledge_answer(db, auth["tenant"], kb_id, query, limit)
+                        payload = {"question": query, "answer": answer_result["answer"], "citations": answer_result["citations"]}
+                    elif tool_row["transport"] == "mcp":
+                        validate_server_url(tool_row["endpoint_url"])
+                        payload = await call_remote_tool(tool_row["endpoint_url"], tool_row["remote_name"], arguments, tool_row["auth_env"], tool_row["protocol_version"])
+                    else:
+                        raise RuntimeError("Tool transport is unavailable")
+                    duration_ms = int((time.monotonic() - started) * 1000)
+                    encoded = json.dumps(payload, ensure_ascii=False, default=str)
+                    db.execute("UPDATE tool_executions SET status='completed',result_json=?,duration_ms=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (encoded, duration_ms, execution_id))
+                    audit(db, auth, "tool.execution.completed", "tool_execution", execution_id, {"tool": tool_name, "duration_ms": duration_ms})
+                    db.commit()
+                    result = {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, default=str)}], "structuredContent": payload, "isError": False}
+                except Exception as error:
+                    duration_ms = int((time.monotonic() - started) * 1000)
+                    db.execute("UPDATE tool_executions SET status='failed',error=?,duration_ms=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (str(error)[:1000], duration_ms, execution_id))
+                    audit(db, auth, "tool.execution.failed", "tool_execution", execution_id, {"tool": tool_name})
+                    db.commit()
+                    result = {"content": [{"type": "text", "text": "Tool execution failed"}], "isError": True}
+    else:
+        return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32601, "message": "Method not found"}})
+    if request_id is None:
+        return Response(status_code=202)
+    return JSONResponse({"jsonrpc": "2.0", "id": request_id, "result": result}, headers={"MCP-Protocol-Version": protocol})
+
+
+@router.get("/api/mcp")
+def mcp_get_not_supported(auth=Depends(current_user)):
+    return Response(status_code=405, headers={"Allow": "POST"})

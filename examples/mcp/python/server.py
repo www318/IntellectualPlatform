@@ -336,7 +336,9 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     port = int(os.getenv("IPX_MCP_PORT", "8201"))
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    # Loopback by default; set IPX_MCP_HOST=0.0.0.0 to run it as a container.
+    host = os.getenv("IPX_MCP_HOST", "127.0.0.1")
+    server = ThreadingHTTPServer((host, port), Handler)
     server.serve_forever()
 
 

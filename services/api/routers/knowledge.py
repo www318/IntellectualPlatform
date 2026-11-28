@@ -1,0 +1,231 @@
+"""Knowledge base, document upload and retrieval routes."""
+from __future__ import annotations
+
+import hashlib
+import os
+import uuid
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import JSONResponse
+
+from services.api import object_storage
+from services.api.database import get_db
+from services.api.ingestion import extract_payload, extract_text
+from services.api.routers.common import audit, dispatch_ingestion, knowledge_answer, owned_kb
+from services.api.routers.models import KnowledgeBaseRequest, PresignUploadRequest, QueryRequest
+from services.api.security import current_user
+
+router = APIRouter()
+
+
+@router.get("/api/knowledge-bases")
+def list_knowledge_bases(auth=Depends(current_user), db=Depends(get_db)):
+    rows = db.execute(
+        "SELECT k.*, COUNT(d.id) AS document_count FROM knowledge_bases k "
+        "LEFT JOIN documents d ON d.knowledge_base_id=k.id AND d.tenant_id=k.tenant_id "
+        "WHERE k.tenant_id=? GROUP BY k.id ORDER BY k.created_at DESC", (auth["tenant"],)
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+@router.post("/api/knowledge-bases", status_code=201)
+def create_knowledge_base(body: KnowledgeBaseRequest, auth=Depends(current_user), db=Depends(get_db)):
+    kb_id = str(uuid.uuid4())
+    db.execute("INSERT INTO knowledge_bases(id,tenant_id,name,description,created_by) VALUES(?,?,?,?,?)", (kb_id, auth["tenant"], body.name, body.description, auth["sub"]))
+    audit(db, auth, "create", "knowledge_base", kb_id, {"name": body.name})
+    db.commit()
+    return owned_kb(db, auth["tenant"], kb_id)
+
+
+@router.delete("/api/knowledge-bases/{kb_id}", status_code=204)
+def delete_knowledge_base(kb_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    owned_kb(db, auth["tenant"], kb_id)
+    object_rows = db.execute("SELECT object_key FROM documents WHERE knowledge_base_id=? AND tenant_id=?", (kb_id, auth["tenant"])).fetchall()
+    try:
+        for object_row in object_rows:
+            object_storage.delete_object(object_row["object_key"])
+    except Exception as error:
+        raise HTTPException(503, "Could not remove all knowledge base objects") from error
+    db.execute("DELETE FROM documents WHERE knowledge_base_id=? AND tenant_id=?", (kb_id, auth["tenant"]))
+    db.execute("DELETE FROM knowledge_bases WHERE id=? AND tenant_id=?", (kb_id, auth["tenant"]))
+    audit(db, auth, "delete", "knowledge_base", kb_id)
+    db.commit()
+
+
+@router.get("/api/knowledge-bases/{kb_id}/documents")
+def list_documents(kb_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    owned_kb(db, auth["tenant"], kb_id)
+    rows = db.execute(
+        "SELECT id,filename,media_type,byte_size,version,status,checksum,chunk_count,index_error,created_at FROM documents "
+        "WHERE knowledge_base_id=? AND tenant_id=? ORDER BY created_at DESC",
+        (kb_id, auth["tenant"]),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+@router.post("/api/knowledge-bases/{kb_id}/uploads/presign", status_code=201)
+def presign_document_upload(kb_id: str, body: PresignUploadRequest, auth=Depends(current_user), db=Depends(get_db)):
+    owned_kb(db, auth["tenant"], kb_id)
+    max_bytes = int(os.getenv("IPX_MAX_UPLOAD_MB", "20")) * 1024 * 1024
+    if body.byte_size > max_bytes:
+        raise HTTPException(413, f"File exceeds the {max_bytes // (1024 * 1024)} MB limit")
+    filename = body.filename.replace("\\", "/").split("/")[-1].strip()
+    if not filename or filename in {".", ".."}:
+        raise HTTPException(400, "Invalid filename")
+    if filename.rsplit(".", 1)[-1].lower() not in {"pdf", "txt", "md"}:
+        raise HTTPException(415, "Supported file types are PDF, TXT, and Markdown")
+    existing = db.execute(
+        "SELECT MAX(version) FROM documents WHERE tenant_id=? AND knowledge_base_id=? AND filename=?",
+        (auth["tenant"], kb_id, filename),
+    ).fetchone()[0]
+    version, doc_id = (existing or 0) + 1, str(uuid.uuid4())
+    key = f"{auth['tenant']}/{kb_id}/{doc_id}/v{version}/{filename}"
+    try:
+        object_storage.ensure_bucket()
+        upload_url = object_storage.presign_put(key, body.media_type, body.sha256.lower())
+    except Exception as error:
+        raise HTTPException(503, "Object storage is unavailable") from error
+    db.execute(
+        "INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,version,status,checksum,object_key,created_by) "
+        "VALUES(?,?,?,?,?,'',?,?,'upload_pending',?,?,?)",
+        (doc_id, auth["tenant"], kb_id, filename, body.media_type, body.byte_size, version, body.sha256.lower(), key, auth["sub"]),
+    )
+    audit(db, auth, "upload.presign", "document", doc_id, {"filename": filename, "version": version, "object_key": key})
+    db.commit()
+    return {"document_id": doc_id, "upload_url": upload_url, "method": "PUT", "expires_in": 900,
+            "headers": {"Content-Type": body.media_type, "x-amz-meta-sha256": body.sha256.lower()}}
+
+
+@router.post("/api/documents/{doc_id}/complete")
+def complete_document_upload(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    row = db.execute("SELECT * FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"])).fetchone()
+    if not row:
+        raise HTTPException(404, "Document not found")
+    if row["status"] in {"indexed", "queued", "indexing"}:
+        return {"id": doc_id, "status": row["status"], "byte_size": row["byte_size"], "checksum": row["checksum"]}
+    if row["status"] != "upload_pending" or not row["object_key"]:
+        raise HTTPException(409, "Document is not awaiting upload")
+    try:
+        stored = object_storage.head_object(row["object_key"])
+        if stored["ContentLength"] != row["byte_size"]:
+            raise HTTPException(422, "Uploaded file size does not match the upload request")
+        if stored.get("Metadata", {}).get("sha256", "").lower() != row["checksum"].lower():
+            raise HTTPException(422, "Uploaded file checksum metadata does not match")
+        payload = object_storage.read_object(row["object_key"])
+    except HTTPException:
+        raise
+    except Exception as error:
+        raise HTTPException(503, "Could not verify uploaded object") from error
+    content, byte_size = extract_payload(row["filename"], row["media_type"], payload, int(os.getenv("IPX_MAX_UPLOAD_MB", "20")) * 1024 * 1024)
+    actual_checksum = hashlib.sha256(payload).hexdigest()
+    if actual_checksum != row["checksum"].lower():
+        raise HTTPException(422, "Uploaded file checksum does not match")
+    db.execute("UPDATE documents SET content=?,byte_size=? WHERE id=? AND tenant_id=?", (content, byte_size, doc_id, auth["tenant"]))
+    db.commit()
+    updated = db.execute("SELECT * FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"])).fetchone()
+    status = dispatch_ingestion(db, auth["tenant"], updated)
+    audit(db, auth, "upload.complete", "document", doc_id, {"byte_size": byte_size, "checksum": actual_checksum, "status": status})
+    payload_body = {"id": doc_id, "filename": row["filename"], "byte_size": byte_size, "version": row["version"], "checksum": actual_checksum, "status": status}
+    return JSONResponse(status_code=202 if status == "queued" else 200, content=payload_body)
+
+
+@router.get("/api/documents/{doc_id}/download-url")
+def document_download_url(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    row = db.execute("SELECT filename,object_key,status FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"])).fetchone()
+    if not row:
+        raise HTTPException(404, "Document not found")
+    if not row["object_key"] or row["status"] != "indexed":
+        raise HTTPException(409, "Document object is not available")
+    try:
+        return {"download_url": object_storage.presign_get(row["object_key"], row["filename"]), "expires_in": 900}
+    except Exception as error:
+        raise HTTPException(503, "Object storage is unavailable") from error
+
+
+@router.get("/api/documents/{doc_id}")
+def get_document(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    row = db.execute(
+        "SELECT id,filename,media_type,byte_size,version,status,checksum,chunk_count,index_error,created_at "
+        "FROM documents WHERE id=? AND tenant_id=?",
+        (doc_id, auth["tenant"]),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Document not found")
+    return dict(row)
+
+
+@router.post("/api/documents/{doc_id}/reindex")
+def reindex_document(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    row = db.execute("SELECT * FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"])).fetchone()
+    if not row:
+        raise HTTPException(404, "Document not found")
+    if not row["content"] and not row["object_key"]:
+        raise HTTPException(409, "Document has no stored content to index")
+    status = dispatch_ingestion(db, auth["tenant"], row)
+    audit(db, auth, "document.reindex", "document", doc_id, {"status": status})
+    return JSONResponse(status_code=202 if status == "queued" else 200, content={"id": doc_id, "status": status})
+
+
+@router.post("/api/knowledge-bases/{kb_id}/documents", status_code=201)
+async def upload_document(kb_id: str, file: UploadFile = File(...), auth=Depends(current_user), db=Depends(get_db)):
+    owned_kb(db, auth["tenant"], kb_id)
+    max_bytes = int(os.getenv("IPX_MAX_UPLOAD_MB", "20")) * 1024 * 1024
+    content, byte_size = await extract_text(file, max_bytes)
+    doc_id = str(uuid.uuid4())
+    filename = (file.filename or "document").replace("\\", "/").split("/")[-1][:255]
+    existing = db.execute(
+        "SELECT MAX(version) FROM documents WHERE tenant_id=? AND knowledge_base_id=? AND filename=?",
+        (auth["tenant"], kb_id, filename),
+    ).fetchone()[0]
+    version = (existing or 0) + 1
+    await file.seek(0)
+    payload = await file.read()
+    checksum = hashlib.sha256(payload).hexdigest()
+    key = f"{auth['tenant']}/{kb_id}/{doc_id}/v{version}/{filename}"
+    try:
+        object_storage.ensure_bucket()
+        object_storage.internal_client().put_object(Bucket=object_storage.bucket_name(), Key=key, Body=payload, ContentType=file.content_type or "application/octet-stream")
+    except Exception as error:
+        raise HTTPException(503, "Object storage is unavailable") from error
+    db.execute(
+        "INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,version,status,checksum,object_key,created_by) VALUES(?,?,?,?,?,?,?,?,'queued',?,?,?)",
+        (doc_id, auth["tenant"], kb_id, filename, file.content_type or "application/octet-stream", content, byte_size, version, checksum, key, auth["sub"]),
+    )
+    db.commit()
+    inserted = db.execute("SELECT * FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"])).fetchone()
+    status = dispatch_ingestion(db, auth["tenant"], inserted)
+    audit(db, auth, "upload", "document", doc_id, {"filename": filename, "version": version, "checksum": checksum, "status": status})
+    return {"id": doc_id, "filename": filename, "byte_size": byte_size, "version": version, "checksum": checksum, "status": status}
+
+
+@router.delete("/api/documents/{doc_id}", status_code=204)
+def delete_document(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    row = db.execute("SELECT object_key FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"])).fetchone()
+    if not row:
+        raise HTTPException(404, "Document not found")
+    try:
+        object_storage.delete_object(row["object_key"])
+    except Exception as error:
+        raise HTTPException(503, "Could not remove document object") from error
+    result = db.execute("DELETE FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"]))
+    if result.rowcount == 0:
+        raise HTTPException(404, "Document not found")
+    try:
+        from services.api.vector_store import get_vector_store
+        get_vector_store().delete_document(auth["tenant"], doc_id)
+    except Exception:
+        pass
+    try:
+        from services.api.lexical_store import get_lexical_store
+        get_lexical_store().delete_document(auth["tenant"], doc_id)
+    except Exception:
+        pass
+    audit(db, auth, "delete", "document", doc_id)
+    db.commit()
+
+
+@router.post("/api/knowledge-bases/{kb_id}/query")
+def query_knowledge_base(kb_id: str, body: QueryRequest, auth=Depends(current_user), db=Depends(get_db)):
+    owned_kb(db, auth["tenant"], kb_id)
+    result = knowledge_answer(db, auth["tenant"], kb_id, body.question, body.limit)
+    return {"question": body.question, "answer": result["answer"], "citations": result["citations"], "mode": result["mode"]}

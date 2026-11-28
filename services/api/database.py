@@ -11,7 +11,12 @@ from typing import Iterator
 from fastapi import Request
 from services.agent_runtime.approval_gate import snapshot_digest
 
-DATABASE_URL = os.getenv("IPX_DATABASE_URL", "sqlite:///./data/ipx.db")
+DEFAULT_SQLITE_URL = "sqlite:///./data/ipx.db"
+
+#: Configured backend. Empty means "use the zero-dependency local SQLite file".
+#: Any non-empty value must be a PostgreSQL URL: once an operator names a
+#: database, the SQLite branch is disabled instead of silently taking over.
+DATABASE_URL = os.getenv("IPX_DATABASE_URL", "").strip()
 
 
 def _postgres_enabled() -> bool:
@@ -20,6 +25,20 @@ def _postgres_enabled() -> bool:
 
 def is_postgres() -> bool:
     return _postgres_enabled()
+
+
+def sqlite_enabled() -> bool:
+    """SQLite is only available when no IPX_DATABASE_URL is configured."""
+    return not DATABASE_URL
+
+
+def database_url() -> str:
+    """The URL actually connected to; never empty."""
+    return DATABASE_URL or DEFAULT_SQLITE_URL
+
+
+def backend_name() -> str:
+    return "postgresql" if _postgres_enabled() else "sqlite"
 
 
 class _HybridRow(dict):
@@ -161,7 +180,7 @@ class _PostgresConnection:
         return self._connection.execute(_translate_sql(sql), tuple(values))
 
     def set_tenant_context(self, tenant_id: str) -> None:
-        self._connection.execute("SELECT set_config('app.tenant_id', %s, false)", (tenant_id,))
+        self._connection.execute("SELECT set_config('app.tenant_id', %s::text, false)", (str(tenant_id),))
         self._connection.commit()
 
     def __enter__(self):
@@ -192,9 +211,11 @@ def is_integrity_error(error: Exception) -> bool:
 def _database_path() -> str:
     if _postgres_enabled():
         return ""
-    if not DATABASE_URL.startswith("sqlite:///"):
-        raise RuntimeError("IPX_DATABASE_URL must use postgresql://, postgres://, or sqlite:///")
-    path = DATABASE_URL.removeprefix("sqlite:///")
+    if DATABASE_URL:
+        raise RuntimeError(
+            "IPX_DATABASE_URL must be a postgresql:// URL; unset it to use the local SQLite default"
+        )
+    path = DEFAULT_SQLITE_URL.removeprefix("sqlite:///")
     if path == ":memory:":
         return path
     db_path = Path(path)
@@ -211,7 +232,7 @@ def connect(tenant_id: str | None = None):
     if _postgres_enabled():
         import psycopg
         from psycopg.types.json import set_json_loads
-        connection = psycopg.connect(DATABASE_URL, row_factory=_postgres_row)
+        connection = psycopg.connect(database_url(), row_factory=_postgres_row)
         set_json_loads(lambda raw: raw.decode("utf-8") if isinstance(raw, bytes) else raw, connection)
         # Every service connection is short-lived. A session-scoped setting keeps
         # tenant RLS active across the route's explicit transaction commits.
@@ -219,6 +240,8 @@ def connect(tenant_id: str | None = None):
         if tenant_id:
             wrapped.set_tenant_context(tenant_id)
         return wrapped
+    if not sqlite_enabled():
+        raise RuntimeError("IPX_DATABASE_URL is set, so the SQLite branch is disabled")
     connection = sqlite3.connect(DB_PATH, check_same_thread=False)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
@@ -252,8 +275,8 @@ def initialize() -> None:
                 ).fetchone()
             except Exception as error:
                 raise RuntimeError("PostgreSQL must be migrated by Flyway before starting IPX API/Workers") from error
-            if not row or int(row["version"]) < 17:
-                raise RuntimeError("PostgreSQL schema V017 or newer is required before starting IPX API/Workers")
+            if not row or int(row["version"]) < 23:
+                raise RuntimeError("PostgreSQL schema V023 or newer is required before starting IPX API/Workers")
         return
     with connect() as db:
         db.executescript(
@@ -283,6 +306,36 @@ def initialize() -> None:
                 byte_size INTEGER NOT NULL, version INTEGER NOT NULL DEFAULT 1,
                 status TEXT NOT NULL DEFAULT 'indexed', checksum TEXT NOT NULL DEFAULT '',
                 object_key TEXT NOT NULL DEFAULT '', created_by TEXT REFERENCES users(id),
+                chunk_count INTEGER NOT NULL DEFAULT 0, index_error TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS document_chunks (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                knowledge_base_id TEXT NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+                document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                version INTEGER NOT NULL, chunk_index INTEGER NOT NULL, text TEXT NOT NULL,
+                start_offset INTEGER NOT NULL DEFAULT 0, end_offset INTEGER NOT NULL DEFAULT 0,
+                page_start INTEGER, page_end INTEGER,
+                token_count INTEGER NOT NULL DEFAULT 0, embedding_model TEXT NOT NULL DEFAULT '',
+                embedding_dim INTEGER NOT NULL DEFAULT 0, content_hash TEXT NOT NULL DEFAULT '',
+                indexed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(document_id, version, chunk_index)
+            );
+            CREATE TABLE IF NOT EXISTS ingestion_jobs (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                version INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'queued',
+                attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '',
+                idempotency_key TEXT NOT NULL, lease_until INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(tenant_id, idempotency_key)
+            );
+            CREATE TABLE IF NOT EXISTS model_usage (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                purpose TEXT NOT NULL, model TEXT NOT NULL DEFAULT '',
+                prompt_tokens INTEGER NOT NULL DEFAULT 0, completion_tokens INTEGER NOT NULL DEFAULT 0,
+                latency_ms INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'ok',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS organizations (
@@ -332,6 +385,10 @@ def initialize() -> None:
                 server_id TEXT REFERENCES mcp_servers(id) ON DELETE CASCADE,
                 remote_name TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1,
                 risk_level TEXT NOT NULL DEFAULT 'HIGH' CHECK(risk_level IN ('LOW','MEDIUM','HIGH','CRITICAL')),
+                -- Written by the Java tool registry (V013/V017 on PostgreSQL) so
+                -- both backends can hold the same row.
+                execution_mode TEXT NOT NULL DEFAULT 'REMOTE',
+                timeout_ms INTEGER NOT NULL DEFAULT 30000,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE(tenant_id,name,version)
             );
@@ -394,15 +451,50 @@ def initialize() -> None:
             CREATE TABLE IF NOT EXISTS mcp_request_nonces (
                 nonce TEXT PRIMARY KEY, expires_at INTEGER NOT NULL
             );
+            -- Transactional outbox. Writers only INSERT inside their business
+            -- transaction; services/outbox_relay delivers and stamps published_at.
+            CREATE TABLE IF NOT EXISTS outbox_events (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id),
+                aggregate_type TEXT NOT NULL, aggregate_id TEXT NOT NULL, event_type TEXT NOT NULL,
+                payload TEXT NOT NULL, occurred_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                published_at TEXT, publish_attempts INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT NOT NULL DEFAULT '', next_attempt_at TEXT, dead_lettered_at TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_outbox_pending
+                ON outbox_events(next_attempt_at) WHERE published_at IS NULL AND dead_lettered_at IS NULL;
+            CREATE TABLE IF NOT EXISTS feishu_conversations (
+                tenant_id TEXT NOT NULL REFERENCES tenants(id), chat_id TEXT NOT NULL,
+                open_id TEXT NOT NULL, conversation_id TEXT NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (tenant_id, chat_id, open_id)
+            );
+            CREATE TABLE IF NOT EXISTS feishu_outbox_events (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id),
+                inbox_event_id TEXT NOT NULL UNIQUE, topic TEXT NOT NULL DEFAULT 'ipx.agent.run',
+                payload TEXT NOT NULL, published_at TEXT,
+                publish_attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '',
+                next_attempt_at TEXT, dead_lettered_at TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_feishu_outbox_pending
+                ON feishu_outbox_events(next_attempt_at) WHERE published_at IS NULL AND dead_lettered_at IS NULL;
             CREATE TABLE IF NOT EXISTS feishu_approval_cards (
                 approval_id TEXT PRIMARY KEY REFERENCES tool_approvals(id) ON DELETE CASCADE,
                 tenant_id TEXT NOT NULL REFERENCES tenants(id), approver_open_id TEXT NOT NULL,
                 message_id TEXT NOT NULL, delivered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
+            CREATE TABLE IF NOT EXISTS feishu_approval_origins (
+                approval_id TEXT PRIMARY KEY REFERENCES tool_approvals(id) ON DELETE CASCADE,
+                tenant_id TEXT NOT NULL REFERENCES tenants(id),
+                chat_id TEXT NOT NULL DEFAULT '', message_id TEXT NOT NULL,
+                requester_open_id TEXT NOT NULL DEFAULT '', notified_at TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
             CREATE TABLE IF NOT EXISTS feishu_message_deliveries (
                 event_id TEXT PRIMARY KEY, tenant_id TEXT, message_id TEXT NOT NULL,
                 request_uuid TEXT NOT NULL UNIQUE,
                 status TEXT NOT NULL CHECK(status IN ('STARTED','SENT','UNCERTAIN')),
+                attempts INTEGER NOT NULL DEFAULT 0,
                 error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
@@ -499,6 +591,9 @@ def initialize() -> None:
             CREATE INDEX IF NOT EXISTS idx_tool_approvals_tenant_status ON tool_approvals(tenant_id,status,created_at DESC);
             CREATE INDEX IF NOT EXISTS idx_feishu_user_mapping_open ON feishu_user_mappings(open_id,enabled);
             CREATE INDEX IF NOT EXISTS idx_feishu_chat_binding_chat ON feishu_chat_bindings(chat_id,enabled);
+            CREATE INDEX IF NOT EXISTS idx_document_chunks_kb ON document_chunks(tenant_id,knowledge_base_id);
+            CREATE INDEX IF NOT EXISTS idx_document_chunks_doc ON document_chunks(tenant_id,document_id,version);
+            CREATE INDEX IF NOT EXISTS idx_model_usage_tenant_time ON model_usage(tenant_id,created_at DESC);
             """
         )
         # Upgrade databases created by earlier MVP commits in place.
@@ -511,6 +606,8 @@ def initialize() -> None:
         delivery_columns = {row[1] for row in db.execute("PRAGMA table_info(feishu_message_deliveries)")}
         if "tenant_id" not in delivery_columns:
             db.execute("ALTER TABLE feishu_message_deliveries ADD COLUMN tenant_id TEXT")
+        if "attempts" not in delivery_columns:
+            db.execute("ALTER TABLE feishu_message_deliveries ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0")
         role_columns = {row[1] for row in db.execute("PRAGMA table_info(user_roles)")}
         if "tenant_id" not in role_columns:
             db.execute("ALTER TABLE user_roles ADD COLUMN tenant_id TEXT")
@@ -521,6 +618,11 @@ def initialize() -> None:
         document_columns = {row[1] for row in db.execute("PRAGMA table_info(documents)")}
         if "created_by" not in document_columns:
             db.execute("ALTER TABLE documents ADD COLUMN created_by TEXT REFERENCES users(id)")
+        chunk_columns = {row[1] for row in db.execute("PRAGMA table_info(document_chunks)")}
+        if "page_start" not in chunk_columns:
+            db.execute("ALTER TABLE document_chunks ADD COLUMN page_start INTEGER")
+        if "page_end" not in chunk_columns:
+            db.execute("ALTER TABLE document_chunks ADD COLUMN page_end INTEGER")
         step_columns = {row[1] for row in db.execute("PRAGMA table_info(agent_run_steps)")}
         if "tenant_id" not in step_columns:
             db.execute("ALTER TABLE agent_run_steps ADD COLUMN tenant_id TEXT")
@@ -535,6 +637,8 @@ def initialize() -> None:
             ("status", "TEXT NOT NULL DEFAULT 'indexed'"),
             ("checksum", "TEXT NOT NULL DEFAULT ''"),
             ("object_key", "TEXT NOT NULL DEFAULT ''"),
+            ("chunk_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("index_error", "TEXT NOT NULL DEFAULT ''"),
         ):
             if name not in columns:
                 db.execute(f"ALTER TABLE documents ADD COLUMN {name} {declaration}")

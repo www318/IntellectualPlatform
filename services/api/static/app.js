@@ -162,7 +162,7 @@ $('query-form').addEventListener('submit', async (event) => {
     state.conversationId = result.conversation_id;
     const trace = result.plan.map(step => `步骤 ${step.step} · ${step.action} · ${step.status}`).join('\n');
     const conversation = await api(`/agent/conversations/${state.conversationId}`);
-    const history = conversation.messages.map(message => `<div class="conversation-message ${message.role}"><strong>${message.role === 'user' ? '你' : 'IPX Agent'}</strong><br>${escapeHtml(message.content)}${message.role === 'assistant' ? message.citations.map(item => `<div class="citation"><strong>${escapeHtml(item.filename)} · 片段 ${(item.chunk_index || 0) + 1}</strong><br>${escapeHtml(item.text)}</div>`).join('') : ''}</div>`).join('');
+    const history = conversation.messages.map(message => `<div class="conversation-message ${message.role}"><strong>${message.role === 'user' ? '你' : 'IPX Agent'}</strong><br>${escapeHtml(message.content)}${message.role === 'assistant' ? message.citations.map(item => `<div class="citation"><strong>${escapeHtml(item.filename)}${item.page_start ? ` · 第 ${item.page_start}${item.page_end && item.page_end !== item.page_start ? `—${item.page_end}` : ''} 页` : ''} · 片段 ${(item.chunk_index || 0) + 1}</strong><br>${escapeHtml(item.text)}</div>`).join('') : ''}</div>`).join('');
     $('answer-box').innerHTML = `<strong>Agent 执行轨迹</strong><br>${escapeHtml(trace)}<hr>${history}`; $('answer-box').hidden = false;
   } catch (error) { toast(error.message); } finally { button.disabled = false; button.innerHTML = '检索并回答 <span>→</span>'; }
 });

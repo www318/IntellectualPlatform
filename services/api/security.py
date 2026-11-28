@@ -4,15 +4,20 @@ import base64
 import hashlib
 import hmac
 import json
-import os
-import secrets
 import time
-import hmac
+
 import bcrypt
 
 from fastapi import Header, HTTPException
 
-SECRET_KEY = os.getenv("IPX_JWT_SECRET", os.getenv("IPX_SECRET_KEY", "development-only-change-me"))
+from services.api.secrets import secret
+
+FALLBACK_SECRET = "development-only-change-me"
+
+
+def secret_key() -> str:
+    """Resolved per call so ``*_FILE`` container secrets work and rotation is possible."""
+    return secret("IPX_JWT_SECRET") or secret("IPX_SECRET_KEY", FALLBACK_SECRET)
 
 
 def hash_password(password: str) -> str:
@@ -36,7 +41,7 @@ def issue_token(user_id: str, tenant_id: str) -> str:
     header = base64.urlsafe_b64encode(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode()).decode().rstrip("=")
     payload = base64.urlsafe_b64encode(json.dumps({"sub": str(user_id), "tenant_id": str(tenant_id), "exp": int(time.time()) + 86400}, separators=(",", ":")).encode()).decode().rstrip("=")
     signing_input = f"{header}.{payload}"
-    signature = hmac.new(SECRET_KEY.encode(), signing_input.encode(), hashlib.sha256).digest()
+    signature = hmac.new(secret_key().encode(), signing_input.encode(), hashlib.sha256).digest()
     return f"{signing_input}.{base64.urlsafe_b64encode(signature).decode().rstrip('=')}"
 
 
@@ -54,7 +59,7 @@ def decode_token(token: str) -> dict[str, str]:
             signing_input = payload
         else:
             raise ValueError("token shape")
-        expected = hmac.new(SECRET_KEY.encode(), signing_input.encode(), hashlib.sha256).digest()
+        expected = hmac.new(secret_key().encode(), signing_input.encode(), hashlib.sha256).digest()
         supplied = base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))
         if not hmac.compare_digest(expected, supplied):
             raise ValueError("signature")
