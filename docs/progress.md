@@ -27,6 +27,11 @@
 全量验证：**362 passed, 2 skipped**；契约、Compose config、`compileall`、
 `git diff --check` 通过。
 
+真实 Compose 冒烟：`scripts/e2e_smoke.py` 打通
+`edge → API → filesystem Connector → 摄取 → Qdrant → 查询/引用/ACL`；
+30 次查询、5 并发、0 错误，p50≈1.78s、p95≈1.90s（摘录模式，未配置模型）。
+详见 [E2E 冒烟](engineering/e2e-smoke.md)。
+
 ## Connector Hub Phase 1（2026-11-29）
 
 按「吸收算法与设计、原生实现」的策略，完成企业数据接入第一批：
@@ -226,6 +231,9 @@ Java Identity 唯一签发，数据库仍只有 PostgreSQL。逐项说明见
 - 组件拆分：`AuthPanel`（注册/登录）、`Workspace`（知识库列表/创建/筛选）、
   `KnowledgeBaseDetail`（上传/下载/删除/问答轨迹/引用）、`AdminWorkspace`（组织/审计/Workflow Studio）。
 - 上传仍是三步直传：`presign` → 浏览器 `PUT` 到 RustFS → `complete`，校验 SHA-256 落在服务端。
+- 视觉层重做为统一的 `web/src/app.css` 设计系统（深色侧栏 + 渐变品牌块、卡片阴影与悬停抬升、
+  `focus-visible` 焦点环、文档状态徽章、对话气泡与引用卡、概览指标条、骨架与空状态、移动端断点）；
+  旧 `services/api/static/styles.css` 单行样式已被 Vite 产物取代。
 
 本次同时修掉三个"重新部署就会踩"的环境缺陷：
 

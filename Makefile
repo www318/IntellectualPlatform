@@ -7,6 +7,10 @@
 run:
 	uvicorn services.api.main:app --reload --host 0.0.0.0 --port 8000
 
+# End-to-end smoke against the running Compose edge (core profile + Qdrant).
+e2e-smoke:
+	python3 scripts/e2e_smoke.py --load 30 --concurrency 5
+
 # --- web workspace (React + TypeScript, built into services/api/static) ---
 web:
 	cd web && npm install --no-audit --no-fund && npm run build
