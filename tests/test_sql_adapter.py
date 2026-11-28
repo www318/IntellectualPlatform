@@ -162,8 +162,7 @@ def test_tenant_context_hides_another_tenants_rows(tenant):
     The suite connects as the database owner (which bypasses RLS to arrange
     data), so this assertion runs through the non-superuser runtime role.
     """
-    import psycopg
-    from conftest import RUNTIME_DATABASE_URL
+    from conftest import runtime_connection
 
     db = database.connect(tenant)
     try:
@@ -175,7 +174,7 @@ def test_tenant_context_hides_another_tenants_rows(tenant):
     finally:
         db.close()
 
-    with psycopg.connect(RUNTIME_DATABASE_URL) as runtime:
+    with runtime_connection() as runtime:
         runtime.execute("SELECT set_config('app.tenant_id', %s, false)", (tenant,))
         runtime.commit()
         assert runtime.execute("SELECT COUNT(*) FROM roles WHERE name='leaked'").fetchone()[0] == 0

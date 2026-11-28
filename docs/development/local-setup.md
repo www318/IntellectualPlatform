@@ -15,9 +15,26 @@ pip install -r requirements.txt
 make run
 ```
 
-裸机运行访问 http://localhost:8000，API 文档在 http://localhost:8000/docs。默认数据库在 `data/ipx.db`。
+裸机运行访问 http://localhost:8000，API 文档在 http://localhost:8000/docs。业务库是 PostgreSQL
+（`IPX_DATABASE_URL`），裸机启动前必须先跑 Flyway 迁移；SQLite 只作为单元测试后端。
 
 生产或共享环境启动前，设置 `IPX_SECRET_KEY` 为随机密钥，并按 `.env.example` 调整端口、上传大小和数据库 URL。
+
+## Web 工作区（React + TypeScript）
+
+前端源码在 `web/`（Vite + React 19 + TypeScript），构建产物直接输出到 `services/api/static/`，
+由 API 继续托管 `/` 与 `/static/*`，不需要额外的静态服务器。
+
+```bash
+make web          # npm install + 生产构建（写入 services/api/static）
+make web-dev      # 开发服务器 http://localhost:5173，/api 代理到 18000
+IPX_API_ORIGIN=http://localhost:8000 npm run dev   # 裸机 make run 时改代理目标
+```
+
+- 修改 `web/src/**` 后必须重新 `make web`，Compose 里的 `api` 镜像才带上新产物；
+  若只在浏览器里调试，用 `make web-dev` 热更新即可。
+- `web/src/styles.css` 与旧版页面共用同一套设计变量，改样式时不要引入第二套 token。
+- 类型与接口契约放在 `web/src/types.ts`，新增或修改 API 字段时同步更新。
 
 ## 入口与 API 多副本
 
@@ -78,7 +95,7 @@ Compose 同时启动 IPX API/Web，访问 http://localhost:8000。`outbox-relay`
 `IPX_PLANNER_MODE` 控制 Agent 规划器（`auto` 需配置 `IPX_CHAT_*`）；`IPX_OTEL_ENABLED`
 默认关闭，开启后按 `IPX_OTEL_ENDPOINT` 导出 OTLP 追踪。RustFS S3 API 为 http://localhost:9000，控制台为 http://localhost:9001；文档对象保存在 `rustfs-data` named volume。独立 probe 容器轮询 `/health`，API 等待 probe 健康后启动。首次上传签名请求会自动创建 `IPX_S3_BUCKET`；RustFS CORS listener 使用 `IPX_S3_CORS_ORIGINS` 环境变量配置。浏览器直传签名 URL 使用 `IPX_S3_PUBLIC_ENDPOINT`；API 容器访问 RustFS 使用 Compose 内部地址 `http://rustfs:9000`。远程访问时需将 public endpoint 和 CORS origin 改为浏览器可达的域名。
 
-开发环境默认 RustFS 密钥仅供本机体验。部署前必须设置强随机 `RUSTFS_ACCESS_KEY`、`RUSTFS_SECRET_KEY`，启用 TLS，并设置 `IPX_SECRET_KEY`。健康检查：`curl --fail http://localhost:9000/health`。上传使用预签名 PUT（15 分钟有效），完成接口检查对象长度、SHA-256 元数据和真实 SHA-256 后解析；下载 URL 同样 15 分钟有效。当前解析仍由 API 同步完成，异步队列摄取和病毒扫描尚未接入。
+开发环境默认 RustFS 密钥仅供本机体验。部署前必须设置强随机 `RUSTFS_ACCESS_KEY`、`RUSTFS_SECRET_KEY`，启用 TLS，并设置 `IPX_SECRET_KEY`。健康检查：`curl --fail http://localhost:9000/health`。上传使用预签名 PUT（15 分钟有效），完成接口检查对象长度、SHA-256 元数据和真实 SHA-256 后解析；下载 URL 同样 15 分钟有效。解析由 `ingestion-worker` 异步完成：`complete` 只做校验并把事件投递到 RabbitMQ（`ipx.document.events`，失败进 `ipx.document.retry`，超限进 `ipx.document.dlq`）；病毒扫描目前只是策略占位，未接入真实扫描器。
 
 ## MCP 与飞书开发联调
 
@@ -103,7 +120,7 @@ Agent 配置了 `IPX_MCP_SERVER_URL=http://mcp-server:8104/mcp` 后使用内部 
 
 高风险 MCP `tools/call` 需在 `params.approver_user_id` 指定同租户的另一位管理员。要通过飞书审批，该管理员还需有启用的 `open_id` 映射。将飞书卡片回调 URL 配置为 `https://你的域名/webhook/card-actions`，与消息 webhook 一起转发到 Go Connector 的 8085 端口。worker 每五秒检查待投递审批卡片；卡片发出后，点击者的 Open ID 会与指定审批人重新核对。令牌只由 Java Identity 签发：Python `/api/auth/*` 是薄代理，飞书 worker 通过内部 HMAC 换票端点 `/api/v1/internal/tokens` 获取用户票。
 
-当前飞书实现只支持文本问答和文字回复，不支持交互卡片审批、富媒体消息、群组自动同步和长任务状态卡片。本地与测试都连 PostgreSQL（`IPX_DATABASE_URL`），pytest 通过 `IPX_TEST_DATABASE_URL`（默认 `postgresql://ipx:...@127.0.0.1:55432/ipx_test`）自动建库并执行迁移；实际飞书 HTTP 调用必须使用你自己的应用配置和公网 HTTPS 回调完成验收。
+飞书实现已支持文本问答、文字回复和审批卡片（卡片点击者会与指定审批人重新核对，结果写入 `feishu_approval_cards`）；富媒体消息、群组自动同步和长任务状态卡片尚未实现。本地与测试都连 PostgreSQL（`IPX_DATABASE_URL`），pytest 通过 `IPX_TEST_DATABASE_URL`（默认 `postgresql://ipx:...@127.0.0.1:55432/ipx_test`）自动建库并执行迁移；实际飞书 HTTP 调用必须使用你自己的应用配置和公网 HTTPS 回调完成验收。
 
 ## Git
 

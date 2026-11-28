@@ -1,10 +1,20 @@
 .PHONY: run infra-up infra-down doctor contracts check proto c ctest cpp cpptest rust java \
         native native-test edge-reload scale-api backup restore secrets certs prod-up prod-down k8s-validate \
+        web web-dev \
         build-mcp-examples test-mcp-examples mcp-examples-python mcp-examples-typescript \
         mcp-examples-go mcp-examples-rust mcp-examples-java mcp-examples-c mcp-examples-cpp
 
 run:
 	uvicorn services.api.main:app --reload --host 0.0.0.0 --port 8000
+
+# --- web workspace (React + TypeScript, built into services/api/static) ---
+web:
+	cd web && npm install --no-audit --no-fund && npm run build
+
+# Hot reload against the Compose edge (18000) or a bare `make run` (8000):
+#   IPX_API_ORIGIN is documented in web/vite.config.ts
+web-dev:
+	cd web && npm run dev
 
 infra-up:
 	docker compose --profile core -f deployments/compose/compose.yaml up -d

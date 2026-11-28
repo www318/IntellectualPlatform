@@ -10,6 +10,7 @@ __pycache__/
 .pytest_cache/
 node_modules/
 dist/
+*.tsbuildinfo
 target/
 build/
 cmake-build-*/

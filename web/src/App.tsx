@@ -1,0 +1,175 @@
+import { useCallback, useEffect, useState } from "react";
+
+import { api, onUnauthorized, session } from "./api";
+import { AdminWorkspace } from "./components/AdminWorkspace";
+import { AuthPanel } from "./components/AuthPanel";
+import { Icon } from "./components/Icon";
+import { Toast, useToast } from "./components/Toast";
+import { Workspace } from "./components/Workspace";
+import type { KnowledgeBase, User } from "./types";
+
+type View = "workspace" | "admin";
+
+export default function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [view, setView] = useState<View>("workspace");
+  const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
+  const [booting, setBooting] = useState(Boolean(session.token()));
+  const { message, notify } = useToast();
+
+  const logout = useCallback(() => {
+    session.clear();
+    setUser(null);
+    setKnowledgeBases([]);
+    setView("workspace");
+  }, []);
+
+  const loadKnowledgeBases = useCallback(async () => {
+    setKnowledgeBases(await api.knowledgeBases());
+  }, []);
+
+  const enter = useCallback(
+    async (authenticated: User) => {
+      setUser(authenticated);
+      setView("workspace");
+      await loadKnowledgeBases();
+    },
+    [loadKnowledgeBases],
+  );
+
+  useEffect(() => {
+    onUnauthorized(logout);
+    return () => onUnauthorized(null);
+  }, [logout]);
+
+  useEffect(() => {
+    if (!session.token()) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const current = await api.me();
+        if (!cancelled) await enter(current);
+      } catch {
+        if (!cancelled) logout();
+      } finally {
+        if (!cancelled) setBooting(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [enter, logout]);
+
+  const isAdmin = (user?.roles ?? []).includes("admin");
+  const showAdmin = view === "admin" && isAdmin;
+
+  return (
+    <main className="shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="mark">IP</div>
+          <div>
+            <strong>Intellectual Platform</strong>
+            <small>Knowledge Workspace</small>
+          </div>
+        </div>
+
+        {user && (
+          <>
+            <div className="side-label">工作区</div>
+            <button
+              className={`nav${view === "workspace" ? " active" : ""}`}
+              onClick={() => setView("workspace")}
+            >
+              <Icon name="grid" size={16} />
+              知识库
+            </button>
+            {isAdmin && (
+              <button
+                id="admin-nav"
+                className={`nav${view === "admin" ? " active" : ""}`}
+                onClick={() => setView("admin")}
+              >
+                <Icon name="settings" size={16} />
+                企业管理
+              </button>
+            )}
+          </>
+        )}
+
+        <div className="side-label bottom-label">平台</div>
+        <div className="platform-note">
+          <span className="status-dot" />
+          <span>本地开发环境</span>
+          <span className="version">MVP</span>
+        </div>
+
+        <div className="profile">
+          <div className="avatar">{(user?.display_name ?? "IP").slice(0, 2).toUpperCase()}</div>
+          <div>
+            <strong id="profile-name">{user ? user.display_name : "欢迎使用"}</strong>
+            <small id="profile-email">{user ? user.email : "请先创建账户"}</small>
+          </div>
+          {user && (
+            <button id="logout" className="icon-button" title="退出登录" onClick={logout}>
+              <Icon name="arrow-left" size={16} />
+            </button>
+          )}
+        </div>
+      </aside>
+
+      <section className="main">
+        <header>
+          <div>
+            <span className="eyebrow">{showAdmin ? "Operations" : "Enterprise Knowledge"}</span>
+            <h1>{showAdmin ? "企业管理" : "知识工作区"}</h1>
+            <p>
+              {showAdmin
+                ? "组织、审计与工作流编排，全部操作留痕。"
+                : "汇集团队知识，通过混合检索与引用溯源获得可靠答案。"}
+            </p>
+          </div>
+          <div className="header-actions" />
+        </header>
+
+        {booting && (
+          <div className="empty-state">
+            <div className="empty-icon">
+              <Icon name="clock" size={22} />
+            </div>
+            <h3>正在恢复会话</h3>
+            <p>校验登录状态并加载工作区…</p>
+          </div>
+        )}
+
+        {!booting && !user && (
+          <AuthPanel
+            onAuthenticated={(current) =>
+              void enter(current).catch((error: unknown) =>
+                notify(error instanceof Error ? error.message : "加载失败"),
+              )
+            }
+          />
+        )}
+
+        {!booting && user && view === "workspace" && (
+          <Workspace
+            knowledgeBases={knowledgeBases}
+            notify={notify}
+            onReload={async () => {
+              try {
+                await loadKnowledgeBases();
+              } catch (error) {
+                notify(error instanceof Error ? error.message : "刷新失败");
+              }
+            }}
+          />
+        )}
+
+        {!booting && user && showAdmin && <AdminWorkspace notify={notify} />}
+      </section>
+
+      <Toast message={message} />
+    </main>
+  );
+}

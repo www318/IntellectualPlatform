@@ -29,6 +29,15 @@ psql -v ON_ERROR_STOP=1 \
         :'app_user', :'app_password')
     WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_user')
     \gexec
+
+    -- The role may already exist from an earlier volume while the configured
+    -- password changed since: without this every service fails to start with
+    -- "password authentication failed for user ipx_app". Keeping the password
+    -- in sync is what makes the script safe to run again.
+    SELECT format(
+        'ALTER ROLE %I WITH LOGIN NOSUPERUSER PASSWORD %L',
+        :'app_user', :'app_password')
+    \gexec
 EOSQL
 
 echo "application role ${APP_USER} is ready (NOSUPERUSER, RLS enforced)"

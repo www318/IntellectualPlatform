@@ -18,7 +18,6 @@ import hashlib
 import hmac
 import json
 import os
-import re
 import subprocess
 import time
 import uuid
@@ -40,8 +39,20 @@ TEST_DATABASE_URL = os.getenv(
 os.environ["IPX_DATABASE_URL"] = TEST_DATABASE_URL
 os.environ.setdefault("IPX_JWT_SECRET", "test-jwt-secret-with-at-least-32-bytes-long")
 
-#: Same database reached as the non-superuser role, which is where RLS applies.
-RUNTIME_DATABASE_URL = re.sub(r"//[^@/]*@", "//ipx_app:test-only-password@", TEST_DATABASE_URL)
+def runtime_connection():
+    """A connection whose ``current_user`` is the non-superuser runtime role.
+
+    ``SET ROLE`` gives the suite the RLS context it needs without knowing - or
+    changing - the role's password. The old approach rewrote ``ipx_app``'s
+    password on the shared cluster, which broke every running service the next
+    time the suite ran against the development database.
+    """
+    import psycopg
+
+    connection = psycopg.connect(TEST_DATABASE_URL)
+    connection.execute("SET ROLE ipx_app")
+    connection.commit()
+    return connection
 
 
 def issue_token(user_id: str, tenant_id: str, roles: list[str] | None = None,
@@ -132,9 +143,10 @@ def _ensure_database() -> None:
             "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='ipx_app') "
             "THEN CREATE ROLE ipx_app LOGIN; END IF; END $$"
         )
-        # RLS only applies to the non-superuser runtime role, so its password is
-        # known to the tests that exercise isolation.
-        connection.execute("ALTER ROLE ipx_app WITH LOGIN PASSWORD 'test-only-password'")
+        # The role's password is never touched here: the cluster may be the same
+        # one the development stack runs against, and rewriting the credential
+        # would lock every running service out. Isolation tests use
+        # `runtime_connection()`, which switches role instead.
 
 
 FLYWAY_HISTORY = (
