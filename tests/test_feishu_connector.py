@@ -1,5 +1,15 @@
 from __future__ import annotations
 
+
+def test_citation_sources_include_verified_pdf_pages():
+    from services.feishu_connector.worker import _citation_sources
+
+    assert _citation_sources([
+        {"filename": "policy.pdf", "page_start": 12, "page_end": 12},
+        {"filename": "policy.pdf", "page_start": 11, "page_end": 11},
+        {"filename": "notes.md", "page_start": None},
+    ]) == ["policy.pdf（第12、11页）", "notes.md"]
+
 import uuid
 
 
@@ -35,6 +45,126 @@ def test_feishu_event_claim_is_idempotent_and_reclaimable(tmp_path, monkeypatch)
     assert claim_event("evt-1") == "busy"
     complete_event("evt-1")
     assert claim_event("evt-1") == "done"
+
+
+def test_history_item_normalizes_to_message_event():
+    from services.feishu_connector.worker import delivery_identifier, history_item_event
+
+    event = history_item_event({
+        "message_id": "om_test", "chat_id": "oc_test", "chat_type": "p2p", "msg_type": "text",
+        "body": {"content": '{"text":"hello"}'},
+        "sender": {"id": "ou_test", "sender_type": "user"},
+    })
+    assert event["event"]["sender"]["sender_id"]["open_id"] == "ou_test"
+    assert event["event"]["message"]["message_type"] == "text"
+    assert delivery_identifier(event) == "message:om_test"
+
+
+class _FakeResponse:
+    def __init__(self, payload=None):
+        self._payload = payload or {"code": 0}
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return self._payload
+
+
+class _FakeClient:
+    def __init__(self, fail=False):
+        self.fail = fail
+        self.requests = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def post(self, url, headers=None, json=None):
+        self.requests.append(json)
+        if self.fail:
+            raise RuntimeError("Cannot send a request, as the client has been closed.")
+        return _FakeResponse({"code": 0, **({"answer": "answer", "citations": []} if "agent" in url else {})})
+
+
+def test_send_reply_retries_uncertain_delivery_with_same_uuid(tmp_path, monkeypatch):
+    import pytest
+    from services.api import database
+    from services.feishu_connector import worker
+
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "delivery.db"))
+    database.initialize()
+    monkeypatch.setattr(worker, "_tenant_access_token", lambda client: "token")
+
+    with pytest.raises(RuntimeError):
+        worker._send_reply(_FakeClient(fail=True), "om_1", "message:om_1", "hi")
+
+    db = database.connect()
+    row = db.execute("SELECT status,attempts,request_uuid FROM feishu_message_deliveries WHERE event_id='message:om_1'").fetchone()
+    db.close()
+    assert row["status"] == "UNCERTAIN" and row["attempts"] == 1
+    uuid = row["request_uuid"]
+
+    client = _FakeClient()
+    worker._send_reply(client, "om_1", "message:om_1", "hi")
+    worker._send_reply(client, "om_1", "message:om_1", "hi")
+
+    assert len(client.requests) == 1
+    assert client.requests[0]["uuid"] == uuid
+    db = database.connect()
+    row = db.execute("SELECT status,attempts FROM feishu_message_deliveries WHERE event_id='message:om_1'").fetchone()
+    db.close()
+    assert row["status"] == "SENT" and row["attempts"] == 2
+
+
+def test_send_reply_stops_after_max_attempts(tmp_path, monkeypatch):
+    import pytest
+    from services.api import database
+    from services.feishu_connector import worker
+
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "delivery-cap.db"))
+    database.initialize()
+    monkeypatch.setattr(worker, "_tenant_access_token", lambda client: "token")
+    monkeypatch.setattr(worker, "MAX_DELIVERY_ATTEMPTS", 1)
+
+    with pytest.raises(RuntimeError):
+        worker._send_reply(_FakeClient(fail=True), "om_2", "message:om_2", "hi")
+    with pytest.raises(worker.FeishuDeliveryPermanentError):
+        worker._send_reply(_FakeClient(), "om_2", "message:om_2", "hi")
+
+
+def test_process_message_replies_without_citations(tmp_path, monkeypatch):
+    from services.api import database
+    from services.feishu_connector import worker
+
+    # The worker looks up the chat conversation before calling the API, so the
+    # test must own its database: without this it reads whatever SQLite file the
+    # process happened to inherit.
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "multiturn.db"))
+    database.initialize()
+    monkeypatch.setattr(worker, "_resolve_scope", lambda *args: {"tenant_id": "t1", "user_id": "u1", "knowledge_base_id": "kb1"})
+    monkeypatch.setattr(worker, "issue_token", lambda *args: "token")
+    monkeypatch.setattr(worker.httpx, "Client", lambda **kwargs: _FakeClient())
+    sent = []
+    monkeypatch.setattr(
+        worker, "_send_reply",
+        lambda client, message_id, event_id, text, tenant_id=None: sent.append((message_id, event_id, text)),
+    )
+
+    worker.process_message({
+        "header": {"event_type": "im.message.receive_v1"},
+        "event": {
+            "sender": {"sender_id": {"open_id": "ou_1"}},
+            "message": {
+                "message_id": "om_3", "chat_id": "oc_1", "chat_type": "p2p",
+                "message_type": "text", "content": '{"text":"hello"}',
+            },
+        },
+    })
+
+    assert sent == [("om_3", "message:om_3", "answer")]
 
 
 def test_approval_card_redacts_sensitive_arguments():

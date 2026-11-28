@@ -276,6 +276,11 @@ func startWebSocket(publisher eventPublisher, appID, appSecret string) {
 	}
 	handler := dispatcher.NewEventDispatcher("", "").
 		OnP2MessageReceiveV1(func(ctx context.Context, event *larkim.P2MessageReceiveV1) error {
+			eventID := ""
+			if event != nil && event.EventV2Base != nil && event.EventV2Base.Header != nil {
+				eventID = event.EventV2Base.Header.EventID
+			}
+			log.Printf("websocket message event received event_id=%s", eventID)
 			if err := publishWebSocketMessage(ctx, publisher, event); err != nil {
 				log.Printf("websocket event enqueue failed: %v", err)
 				return err

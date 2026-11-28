@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import time
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -20,7 +21,19 @@ DLQ_QUEUE = os.getenv("FEISHU_DLQ_QUEUE", "ipx.feishu.dlq")
 API_BASE = os.getenv("IPX_API_URL", "http://api:8000").rstrip("/")
 FEISHU_BASE = os.getenv("FEISHU_API_BASE_URL", "https://open.feishu.cn").rstrip("/")
 MAX_RETRIES = int(os.getenv("FEISHU_MAX_RETRIES", "5"))
+MAX_DELIVERY_ATTEMPTS = int(os.getenv("FEISHU_MAX_DELIVERY_ATTEMPTS", "10"))
+POLL_ENABLED = os.getenv("FEISHU_POLL_ENABLED", "false").lower() in {"1", "true", "yes"}
 TOKEN_CACHE: dict[str, Any] = {"token": "", "expires_at": 0.0}
+POLL_INITIALIZED: set[str] = set()
+TERMINAL_EVENT_STATUS = "dropped"
+
+
+class FeishuDeliveryError(RuntimeError):
+    """Feishu reply delivery failed and may be retried."""
+
+
+class FeishuDeliveryPermanentError(FeishuDeliveryError):
+    """Feishu reply delivery exhausted its retry budget and must not be retried."""
 
 
 def claim_event(event_id: str, lease_seconds: int = 180) -> str:
@@ -28,7 +41,7 @@ def claim_event(event_id: str, lease_seconds: int = 180) -> str:
     try:
         inserted = db.execute("INSERT OR IGNORE INTO feishu_processed_events(event_id,status,lease_until) VALUES(?,'processing',?)", (event_id, int(time.time()) + lease_seconds)).rowcount
         row = db.execute("SELECT status,lease_until FROM feishu_processed_events WHERE event_id=?", (event_id,)).fetchone()
-        if row["status"] == "processed":
+        if row["status"] in {"processed", TERMINAL_EVENT_STATUS}:
             return "done"
         if row["status"] == "processing" and row["lease_until"] > int(time.time()) and inserted == 0:
             return "busy"
@@ -39,10 +52,12 @@ def claim_event(event_id: str, lease_seconds: int = 180) -> str:
         db.close()
 
 
-def complete_event(event_id: str, error: str = "") -> None:
+def complete_event(event_id: str, error: str = "", final: bool = False) -> None:
     db = connect()
     try:
-        if error:
+        if final:
+            db.execute("UPDATE feishu_processed_events SET status=?,error=?,lease_until=0,updated_at=CURRENT_TIMESTAMP WHERE event_id=?", (TERMINAL_EVENT_STATUS, error[:1000], event_id))
+        elif error:
             db.execute("UPDATE feishu_processed_events SET status='failed',error=?,lease_until=0,updated_at=CURRENT_TIMESTAMP WHERE event_id=?", (error[:1000], event_id))
         else:
             db.execute("UPDATE feishu_processed_events SET status='processed',error='',lease_until=0,completed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE event_id=?", (event_id,))
@@ -56,6 +71,179 @@ def event_identifier(event: dict[str, Any]) -> str:
     return str(header.get("event_id") or event.get("uuid") or "")
 
 
+def delivery_identifier(event: dict[str, Any], fallback: str = "") -> str:
+    message_id = str(((event.get("event") or {}).get("message") or {}).get("message_id") or "")
+    return f"message:{message_id}" if message_id else (event_identifier(event) or fallback)
+
+
+def history_item_event(item: dict[str, Any]) -> dict[str, Any]:
+    sender = item.get("sender") or {}
+    return {
+        "schema": "2.0",
+        "header": {"event_id": f"poll:{item.get('message_id', '')}", "event_type": "im.message.receive_v1"},
+        "event": {
+            "sender": {"sender_id": {"open_id": sender.get("id", "")}, "sender_type": sender.get("sender_type", "")},
+            "message": {
+                "message_id": item.get("message_id", ""), "chat_id": item.get("chat_id", ""),
+                "chat_type": item.get("chat_type", "p2p"), "message_type": item.get("msg_type", ""),
+                "content": (item.get("body") or {}).get("content", ""),
+            },
+        },
+    }
+
+
+def poll_feishu_messages() -> None:
+    if not POLL_ENABLED:
+        return
+    db = connect()
+    try:
+        query = "SELECT * FROM ipx_feishu_poll_chats()" if is_postgres() else "SELECT DISTINCT chat_id FROM feishu_chat_bindings WHERE enabled=TRUE"
+        chats = [str(row["chat_id"]) for row in db.execute(query).fetchall()]
+    finally:
+        db.close()
+    if not chats:
+        return
+    with httpx.Client(timeout=httpx.Timeout(15.0, connect=3.0)) as client:
+        token = _tenant_access_token(client)
+        for chat_id in chats:
+            response = client.get(
+                f"{FEISHU_BASE}/open-apis/im/v1/messages",
+                params={"container_id_type": "chat", "container_id": chat_id, "sort_type": "ByCreateTimeDesc", "page_size": 20},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            response.raise_for_status()
+            payload = response.json()
+            if payload.get("code", 0) != 0:
+                raise RuntimeError(f"Feishu message history failed: {payload.get('msg', 'unknown error')}")
+            items = [item for item in (payload.get("data") or {}).get("items", []) if (item.get("sender") or {}).get("sender_type") == "user"]
+            items.sort(key=lambda item: int(item.get("create_time") or 0))
+            if chat_id not in POLL_INITIALIZED:
+                items = items[-1:]
+                POLL_INITIALIZED.add(chat_id)
+            for item in items:
+                event = history_item_event(item)
+                event_id = delivery_identifier(event)
+                state = claim_event(event_id)
+                if state != "claimed":
+                    continue
+                try:
+                    process_message(event)
+                    complete_event(event_id)
+                    logger.info("Polled Feishu message processed message_id=%s", item.get("message_id"))
+                except FeishuDeliveryPermanentError as error:
+                    complete_event(event_id, str(error), final=True)
+                    logger.error("Polled Feishu message dropped message_id=%s error=%s", item.get("message_id"), error)
+                except Exception as error:
+                    complete_event(event_id, str(error))
+                    logger.exception("Polled Feishu message failed message_id=%s", item.get("message_id"))
+
+
+CONVERSATION_TTL_MINUTES = int(os.getenv("IPX_FEISHU_CONVERSATION_TTL_MINUTES", "30") or 30)
+ATTACHMENT_MAX_BYTES = int(os.getenv("IPX_UPLOAD_MAX_BYTES", str(20 * 1024 * 1024)) or 20 * 1024 * 1024)
+#: Only formats the ingestion pipeline can actually parse.
+ATTACHMENT_TYPES = {"pdf": "application/pdf", "md": "text/markdown", "txt": "text/plain"}
+
+
+def _parse_timestamp(value: Any) -> float:
+    """ParseSQLite's ``YYYY-MM-DD HH:MM:SS`` (UTC) and PostgreSQL's ISO output.
+
+    SQLite's CURRENT_TIMESTAMP is UTC without a zone marker, so treating it as
+    local time would make every conversation look eight hours old in CST.
+    """
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, datetime):
+        moment = value
+    else:
+        text = str(value or "").strip()
+        if not text:
+            return 0.0
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        try:
+            moment = datetime.fromisoformat(text)
+        except ValueError:
+            return 0.0
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return moment.timestamp()
+
+
+def _conversation_for(db, tenant_id: str, chat_id: str, open_id: str) -> str | None:
+    """Reuse the chat's conversation while it is fresh, so follow-ups keep context."""
+    row = db.execute(
+        "SELECT conversation_id,updated_at FROM feishu_conversations WHERE tenant_id=? AND chat_id=? AND open_id=?",
+        (tenant_id, chat_id, open_id),
+    ).fetchone()
+    if not row:
+        return None
+    age_minutes = (time.time() - _parse_timestamp(row["updated_at"])) / 60
+    if age_minutes > CONVERSATION_TTL_MINUTES:
+        return None
+    return str(row["conversation_id"])
+
+
+def _remember_conversation(db, tenant_id: str, chat_id: str, open_id: str, conversation_id: str) -> None:
+    db.execute(
+        "INSERT INTO feishu_conversations(tenant_id,chat_id,open_id,conversation_id,updated_at) "
+        "VALUES(?,?,?,?,CURRENT_TIMESTAMP) "
+        "ON CONFLICT(tenant_id,chat_id,open_id) DO UPDATE SET "
+        "conversation_id=excluded.conversation_id, updated_at=CURRENT_TIMESTAMP",
+        (tenant_id, chat_id, open_id, conversation_id),
+    )
+    db.commit()
+
+
+def _message_attachment(message: dict[str, Any]) -> dict[str, str] | None:
+    """Describe a file/image message, or ``None`` for text messages."""
+    message_type = str(message.get("message_type") or "")
+    if message_type not in {"file", "image"}:
+        return None
+    try:
+        content = json.loads(message.get("content") or "{}")
+    except json.JSONDecodeError:
+        return None
+    if message_type == "image":
+        return {"kind": "image", "file_key": str(content.get("image_key") or ""), "name": ""}
+    return {
+        "kind": "file",
+        "file_key": str(content.get("file_key") or ""),
+        "name": str(content.get("file_name") or ""),
+    }
+
+
+def _download_resource(client: httpx.Client, message_id: str, file_key: str, kind: str) -> bytes:
+    token = _tenant_access_token(client)
+    response = client.get(
+        f"{FEISHU_BASE}/open-apis/im/v1/messages/{message_id}/resources/{file_key}",
+        params={"type": "image" if kind == "image" else "file"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    response.raise_for_status()
+    return response.content
+
+
+def _upload_document(client: httpx.Client, token: str, knowledge_base_id: str, filename: str,
+                     payload: bytes, media_type: str) -> dict[str, Any]:
+    response = client.post(
+        f"{API_BASE}/api/knowledge-bases/{knowledge_base_id}/documents",
+        headers={"Authorization": f"Bearer {token}"},
+        files={"file": (filename, payload, media_type)},
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def _attachment_error(attachment: dict[str, str]) -> str:
+    """Message to reply with when the attachment cannot be ingested, else ''."""
+    if attachment["kind"] == "image":
+        return "暂不支持图片消息，请把内容发成 PDF、Markdown 或 TXT 文件。"
+    suffix = attachment["name"].lower().rsplit(".", 1)[-1] if "." in attachment["name"] else ""
+    if suffix not in ATTACHMENT_TYPES:
+        return "只支持 PDF、Markdown、TXT 三种文件，其他格式请先转换。"
+    return ""
+
+
 def _message_question(message: dict[str, Any]) -> str:
     if message.get("message_type") != "text":
         return ""
@@ -64,6 +252,68 @@ def _message_question(message: dict[str, Any]) -> str:
     except json.JSONDecodeError:
         return ""
     return str(content.get("text", "")).strip()[:4000]
+
+
+def _handle_attachment(client: httpx.Client, attachment: dict[str, str], message_id: str,
+                       event_id: str, scope: dict[str, str], token: str) -> None:
+    """Ingest a file sent to the bot into the chat's bound knowledge base."""
+    tenant_id = scope["tenant_id"]
+    problem = _attachment_error(attachment)
+    if problem:
+        _send_reply(client, message_id, event_id, problem, tenant_id)
+        return
+
+    try:
+        payload = _download_resource(client, message_id, attachment["file_key"], attachment["kind"])
+    except Exception:
+        logger.exception("Feishu attachment download failed message_id=%s", message_id)
+        _send_reply(client, message_id, event_id, "文件下载失败，请重新发送一次。", tenant_id)
+        return
+    if len(payload) > ATTACHMENT_MAX_BYTES:
+        _send_reply(
+            client, message_id, event_id,
+            f"文件超过 {ATTACHMENT_MAX_BYTES // (1024 * 1024)}MB 上限，请拆分后再发。", tenant_id,
+        )
+        return
+
+    filename = attachment["name"] or "attachment.txt"
+    media_type = ATTACHMENT_TYPES[filename.lower().rsplit(".", 1)[-1]]
+    try:
+        stored = _upload_document(client, token, scope["knowledge_base_id"], filename, payload, media_type)
+    except httpx.HTTPStatusError as error:
+        detail = ""
+        try:
+            detail = str(error.response.json().get("detail") or "")
+        except Exception:
+            detail = error.response.text[:200]
+        logger.warning("Feishu attachment rejected message_id=%s status=%s detail=%s",
+                       message_id, error.response.status_code, detail)
+        _send_reply(client, message_id, event_id, f"文件未能入库：{detail or '服务暂时不可用'}", tenant_id)
+        return
+    except Exception:
+        logger.exception("Feishu attachment upload failed message_id=%s", message_id)
+        _send_reply(client, message_id, event_id, "文件入库失败，请稍后重试。", tenant_id)
+        return
+
+    status = str(stored.get("status") or "unknown")
+    version = stored.get("version")
+    reply = f"已收到《{filename}》（v{version}，状态：{status}）。现在可以直接问我它相关的问题。"
+    _send_reply(client, message_id, event_id, reply, tenant_id)
+
+
+def _citation_sources(citations: list[dict[str, Any]]) -> list[str]:
+    by_file: dict[str, list[str]] = {}
+    for item in citations:
+        filename = str(item.get("filename") or "")
+        if not filename:
+            continue
+        pages = by_file.setdefault(filename, [])
+        start, end = item.get("page_start"), item.get("page_end")
+        if start:
+            label = str(start) if not end or start == end else f"{start}—{end}"
+            if label not in pages:
+                pages.append(label)
+    return [f"{name}（第{'、'.join(pages[:5])}页）" if pages else name for name, pages in list(by_file.items())[:5]]
 
 
 def _resolve_scope(open_id: str, chat_id: str, chat_type: str) -> dict[str, str] | None:
@@ -118,18 +368,33 @@ def _send_reply(client: httpx.Client, message_id: str, event_id: str, text: str,
     request_id = hashlib.sha256(event_id.encode()).hexdigest()[:40]
     db = connect(tenant_id)
     try:
-        inserted = db.execute(
+        db.execute(
             "INSERT OR IGNORE INTO feishu_message_deliveries(event_id,tenant_id,message_id,request_uuid,status) "
             "VALUES(?,?,?,?,'STARTED')", (event_id, tenant_id, message_id, request_id),
-        ).rowcount
+        )
         db.commit()
-        if not inserted:
-            row = db.execute("SELECT status,message_id FROM feishu_message_deliveries WHERE event_id=?", (event_id,)).fetchone()
-            if row["message_id"] != message_id:
-                raise RuntimeError("Feishu event ID was reused for a different message")
-            if row["status"] == "SENT":
-                return
-            raise RuntimeError("Feishu delivery has an uncertain outcome; manual reconciliation required")
+        row = db.execute(
+            "SELECT status,message_id,request_uuid,attempts FROM feishu_message_deliveries WHERE event_id=?",
+            (event_id,),
+        ).fetchone()
+        if not row:
+            raise FeishuDeliveryError("Feishu delivery ledger row could not be created")
+        if row["message_id"] != message_id:
+            raise FeishuDeliveryError("Feishu event ID was reused for a different message")
+        if row["status"] == "SENT":
+            return
+        if row["attempts"] >= MAX_DELIVERY_ATTEMPTS:
+            raise FeishuDeliveryPermanentError(
+                f"Feishu reply delivery gave up after {row['attempts']} attempts: {row['status']}"
+            )
+        # Reuse the original uuid: the Feishu reply API treats it as an
+        # idempotency key, so retries after an UNKNOWN outcome are safe.
+        request_id = str(row["request_uuid"])
+        db.execute(
+            "UPDATE feishu_message_deliveries SET status='STARTED',attempts=attempts+1,error='',updated_at=CURRENT_TIMESTAMP WHERE event_id=?",
+            (event_id,),
+        )
+        db.commit()
         try:
             token = _tenant_access_token(client)
             content = json.dumps({"text": text[:12000]}, ensure_ascii=False)
@@ -151,6 +416,20 @@ def _send_reply(client: httpx.Client, message_id: str, event_id: str, text: str,
         db.close()
 
 
+def _record_approval_origin(approval_id: str, tenant_id: str, chat_id: str, message_id: str, open_id: str) -> None:
+    """Remember which message to answer once the approval is decided."""
+    db = connect(tenant_id)
+    try:
+        db.execute(
+            "INSERT OR IGNORE INTO feishu_approval_origins"
+            "(approval_id,tenant_id,chat_id,message_id,requester_open_id) VALUES(?,?,?,?,?)",
+            (approval_id, tenant_id, chat_id, message_id, open_id),
+        )
+        db.commit()
+    finally:
+        db.close()
+
+
 def process_message(event: dict[str, Any]) -> None:
     header = event.get("header") or {}
     event_type = header.get("event_type") or event.get("type")
@@ -160,34 +439,67 @@ def process_message(event: dict[str, Any]) -> None:
     message = payload.get("message") or {}
     sender = payload.get("sender") or {}
     sender_id = sender.get("sender_id") or {}
-    question = _message_question(message)
-    if not question:
+    attachment = _message_attachment(message)
+    question = "" if attachment else _message_question(message)
+    if not attachment and not question:
         return
     open_id = str(sender_id.get("open_id") or "")
     chat_id = str(message.get("chat_id") or "")
     message_id = str(message.get("message_id") or "")
     chat_type = str(message.get("chat_type") or "p2p")
-    event_id = event_identifier(event)
+    event_id = delivery_identifier(event)
     scope = _resolve_scope(open_id, chat_id, chat_type)
     if not scope or not message_id:
         logger.warning("Ignored Feishu message without authorized user/chat mapping: event_id=%s", event_id)
         return
 
     token = issue_token(scope["user_id"], scope["tenant_id"])
-    with httpx.Client(timeout=httpx.Timeout(20.0, connect=3.0), follow_redirects=False) as client:
+    with httpx.Client(timeout=httpx.Timeout(60.0, connect=3.0), follow_redirects=False) as client:
+        if attachment:
+            _handle_attachment(client, attachment, message_id, event_id, scope, token)
+            return
+
+        db = connect(scope["tenant_id"])
+        try:
+            conversation_id = _conversation_for(db, scope["tenant_id"], chat_id, open_id)
+        finally:
+            db.close()
+        request_body: dict[str, Any] = {"question": question}
+        if conversation_id:
+            # Follow-up questions keep their context ("那第二季度呢?").
+            request_body["conversation_id"] = conversation_id
         response = client.post(
             f"{API_BASE}/api/knowledge-bases/{scope['knowledge_base_id']}/agent",
             headers={"Authorization": f"Bearer {token}"},
-            json={"question": question},
+            json=request_body,
         )
         response.raise_for_status()
         result = response.json()
+        new_conversation = str(result.get("conversation_id") or "")
+        if new_conversation:
+            db = connect(scope["tenant_id"])
+            try:
+                _remember_conversation(db, scope["tenant_id"], chat_id, open_id, new_conversation)
+            finally:
+                db.close()
+        if result.get("status") == "waiting_approval":
+            # The run stopped on the approval gate. Remember the message so the
+            # poll loop can deliver the outcome after a human decides.
+            approval_id = str(result.get("approval_id") or "")
+            if approval_id:
+                _record_approval_origin(approval_id, scope["tenant_id"], chat_id, message_id, open_id)
+            _send_reply(
+                client, message_id, event_id,
+                "这个问题需要执行高风险工具，已提交审批。审批通过后我会在这里回复结果。",
+                scope["tenant_id"],
+            )
+            return
         reply = result.get("answer", "暂时无法生成回答。")
         citations = result.get("citations", [])
-        sources = list(dict.fromkeys(str(item.get("filename", "")) for item in citations if item.get("filename")))
-        if sources:
+        sources = _citation_sources(citations)
+        if sources and "来源：" not in reply:
             reply += "\n\n来源：" + "、".join(sources[:5])
-    _send_reply(client, message_id, event_id, reply, scope["tenant_id"])
+        _send_reply(client, message_id, event_id, reply, scope["tenant_id"])
 
 
 def process_card_action(event: dict[str, Any]) -> None:
@@ -244,11 +556,17 @@ def _retry_message(channel, method, properties, body, retries: int, error: str) 
 
 
 def _event_callback(channel, method, properties, body):
-    event_id = properties.message_id or ""
+    fallback_id = properties.message_id or ""
     retries = int((properties.headers or {}).get("x-ipx-retries", 0))
-    if not event_id:
+    if not fallback_id:
         _retry_message(channel, method, properties, body, MAX_RETRIES, "missing event id")
         return
+    try:
+        event = json.loads(body)
+    except Exception as error:
+        _retry_message(channel, method, properties, body, MAX_RETRIES, f"invalid event JSON: {error}")
+        return
+    event_id = delivery_identifier(event, fallback_id)
     state = claim_event(event_id)
     if state == "done":
         channel.basic_ack(method.delivery_tag)
@@ -257,10 +575,13 @@ def _event_callback(channel, method, properties, body):
         _retry_message(channel, method, properties, body, retries, "event processing lease is active")
         return
     try:
-        event = json.loads(body)
         process_card_action(event)
         process_message(event)
         complete_event(event_id)
+        channel.basic_ack(method.delivery_tag)
+    except FeishuDeliveryPermanentError as error:
+        complete_event(event_id, str(error), final=True)
+        logger.error("Feishu event dropped event_id=%s error=%s", event_id, error)
         channel.basic_ack(method.delivery_tag)
     except Exception as error:
         complete_event(event_id, str(error))
@@ -282,7 +603,7 @@ def main() -> None:
             channel.queue_declare(queue=RETRY_QUEUE, durable=True, arguments={"x-message-ttl": 5000, "x-dead-letter-exchange": "", "x-dead-letter-routing-key": EVENT_QUEUE})
             channel.basic_qos(prefetch_count=1)
             logger.info("Feishu worker consuming queue=%s", EVENT_QUEUE)
-            from services.feishu_connector.approval_cards import deliver_pending_cards
+            from services.feishu_connector.approval_cards import deliver_approval_results, deliver_pending_cards
             for method, properties, body in channel.consume(EVENT_QUEUE, auto_ack=False, inactivity_timeout=5):
                 if method is not None:
                     _event_callback(channel, method, properties, body)
@@ -290,6 +611,14 @@ def main() -> None:
                     deliver_pending_cards()
                 except Exception:
                     logger.exception("Feishu approval card delivery failed; will retry on next poll")
+                try:
+                    deliver_approval_results()
+                except Exception:
+                    logger.exception("Feishu approval result delivery failed; will retry on next poll")
+                try:
+                    poll_feishu_messages()
+                except Exception:
+                    logger.exception("Feishu message history polling failed; will retry on next poll")
         except Exception:
             logger.exception("Feishu worker connection failed; retrying")
             time.sleep(3)
