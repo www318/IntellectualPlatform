@@ -13,12 +13,30 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	larkevent "github.com/larksuite/oapi-sdk-go/v3/event"
+	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 )
 
 type fakePublisher struct {
 	id   string
 	body []byte
 	err  error
+}
+
+func TestWebSocketMessageEnqueue(t *testing.T) {
+	publisher := &fakePublisher{}
+	event := &larkim.P2MessageReceiveV1{
+		EventV2Base: &larkevent.EventV2Base{Header: &larkevent.EventHeader{
+			EventID: "ws-event-1", EventType: "im.message.receive_v1",
+		}},
+	}
+	if err := publishWebSocketMessage(context.Background(), publisher, event); err != nil {
+		t.Fatal(err)
+	}
+	if publisher.id != "ws-event-1" || !bytes.Contains(publisher.body, []byte(`"event_id":"ws-event-1"`)) {
+		t.Fatalf("websocket event was not enqueued: id=%s body=%s", publisher.id, publisher.body)
+	}
 }
 
 func (p *fakePublisher) Publish(_ context.Context, id string, body []byte) error {

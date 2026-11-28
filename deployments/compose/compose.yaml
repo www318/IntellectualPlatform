@@ -193,6 +193,9 @@ services:
       dockerfile: deployments/docker/feishu-connector.Dockerfile
     environment:
       FEISHU_CONNECTOR_ADDR: :8085
+      FEISHU_EVENT_MODE: ${FEISHU_EVENT_MODE:-websocket}
+      FEISHU_APP_ID: ${FEISHU_APP_ID:-}
+      FEISHU_APP_SECRET: ${FEISHU_APP_SECRET:-}
       FEISHU_VERIFICATION_TOKEN: ${FEISHU_VERIFICATION_TOKEN:-}
       FEISHU_ENCRYPT_KEY: ${FEISHU_ENCRYPT_KEY:-}
       FEISHU_QUEUE: ipx.feishu.events

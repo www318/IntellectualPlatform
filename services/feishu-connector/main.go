@@ -19,6 +19,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
+	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
+	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
 	"github.com/rabbitmq/amqp091-go"
 )
 
@@ -240,6 +243,40 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 	_ = json.NewEncoder(w).Encode(body)
 }
 
+func publishWebSocketMessage(ctx context.Context, publisher eventPublisher, event *larkim.P2MessageReceiveV1) error {
+	if event == nil || event.EventV2Base == nil || event.EventV2Base.Header == nil || event.EventV2Base.Header.EventID == "" {
+		return errors.New("Feishu websocket event id is required")
+	}
+	body, err := json.Marshal(event)
+	if err != nil {
+		return fmt.Errorf("encode Feishu websocket event: %w", err)
+	}
+	publishCtx, cancel := context.WithTimeout(ctx, 2200*time.Millisecond)
+	defer cancel()
+	return publisher.Publish(publishCtx, event.EventV2Base.Header.EventID, body)
+}
+
+func startWebSocket(publisher eventPublisher, appID, appSecret string) {
+	if appID == "" || appSecret == "" {
+		log.Fatal("FEISHU_APP_ID and FEISHU_APP_SECRET are required in websocket mode")
+	}
+	handler := dispatcher.NewEventDispatcher("", "").
+		OnP2MessageReceiveV1(func(ctx context.Context, event *larkim.P2MessageReceiveV1) error {
+			if err := publishWebSocketMessage(ctx, publisher, event); err != nil {
+				log.Printf("websocket event enqueue failed: %v", err)
+				return err
+			}
+			return nil
+		})
+	client := larkws.NewClient(appID, appSecret, larkws.WithEventHandler(handler))
+	go func() {
+		log.Printf("Feishu websocket connector starting")
+		if err := client.Start(context.Background()); err != nil {
+			log.Fatalf("Feishu websocket connector stopped: %v", err)
+		}
+	}()
+}
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		response, err := http.Get("http://127.0.0.1:8085/health")
@@ -263,6 +300,9 @@ func main() {
 		}
 		log.Printf("waiting for RabbitMQ: %v", err)
 		time.Sleep(time.Second)
+	}
+	if strings.EqualFold(env("FEISHU_EVENT_MODE", "webhook"), "websocket") {
+		startWebSocket(publisher, os.Getenv("FEISHU_APP_ID"), os.Getenv("FEISHU_APP_SECRET"))
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
