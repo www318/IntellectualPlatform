@@ -7,19 +7,30 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 )
 
 func main() {
 	identity := env("IPX_IDENTITY_URL", "http://identity-java:8081")
 	knowledge := env("IPX_KNOWLEDGE_URL", "http://knowledge-python:8000")
+	server := &http.Server{
+		Addr:              env("IPX_GATEWAY_ADDR", ":8080"),
+		Handler:           requestLimit(newMux(identity, knowledge)),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	log.Printf("gateway listening on %s", server.Addr)
+	log.Fatal(server.ListenAndServe())
+}
+
+// newMux builds the route table. Split out of main so the tests exercise the
+// exact routing the process serves instead of a copy of it.
+func newMux(identity, knowledge string) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("/api/v1/auth/", proxy(identity, "/api/v1/auth/"))
 	mux.HandleFunc("/api/v1/identity/", proxy(identity, "/api/v1/identity/"))
 	mux.HandleFunc("/api/", proxy(knowledge, "/api/"))
-	server := &http.Server{Addr: env("IPX_GATEWAY_ADDR", ":8080"), Handler: requestLimit(mux), ReadHeaderTimeout: 5_000_000_000}
-	log.Printf("gateway listening on %s", server.Addr)
-	log.Fatal(server.ListenAndServe())
+	return mux
 }
 
 func proxy(target, prefix string) http.HandlerFunc {
