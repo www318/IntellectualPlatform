@@ -23,6 +23,7 @@
         <form id="auth-form">
           <div class="tabs"><button type="button" class="tab selected" data-mode="register">创建账户</button><button type="button" class="tab" data-mode="login">登录</button></div>
           <label id="tenant-field">企业名称<input name="tenant_name" placeholder="例如：Acme 科技" required minlength="2"></label>
+          <label id="tenant-slug-field" hidden>企业标识<input name="tenant_slug" placeholder="注册完成后显示的企业标识"></label>
           <label id="name-field">你的姓名<input name="name" placeholder="姓名" required></label>
           <label>工作邮箱<input name="email" type="email" placeholder="you@company.com" required></label>
           <label>密码<input name="password" type="password" placeholder="至少 10 位" required minlength="10"></label>

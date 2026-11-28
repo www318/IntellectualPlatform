@@ -24,7 +24,7 @@ async def execute_agent_activity(run_id: str, tenant_id: str, user_id: str, kb_i
                 continue
 
     task = asyncio.create_task(heartbeat())
-    db = connect()
+    db = connect(tenant_id)
     try:
         row = db.execute(
             "SELECT question,agent_id,status FROM agent_runs WHERE id=? AND tenant_id=? AND user_id=? AND knowledge_base_id=?",

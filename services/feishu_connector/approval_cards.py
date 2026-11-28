@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 
-from services.api.database import connect
+from services.api.database import connect, is_postgres, set_tenant_context
 from services.feishu_connector.worker import FEISHU_BASE, _tenant_access_token
 
 logger = logging.getLogger("ipx.feishu.approval_cards")
@@ -41,19 +41,25 @@ def build_card(approval: dict[str, Any]) -> dict[str, Any]:
 def deliver_pending_cards() -> int:
     db = connect()
     try:
-        rows = db.execute(
-            "SELECT a.id,a.tenant_id,a.expires_at,e.tool_name,e.arguments_json,t.risk_level,m.open_id "
-            "FROM tool_approvals a JOIN tool_executions e ON e.id=a.execution_id "
-            "JOIN tool_definitions t ON t.id=e.tool_id "
-            "JOIN feishu_user_mappings m ON m.user_id=a.approver_user_id AND m.tenant_id=a.tenant_id AND m.enabled=1 "
-            "LEFT JOIN feishu_approval_cards c ON c.approval_id=a.id "
-            "WHERE a.status='pending' AND c.approval_id IS NULL LIMIT 20"
-        ).fetchall()
+        if is_postgres():
+            rows = db.execute("SELECT * FROM ipx_feishu_pending_approval_cards()").fetchall()
+        else:
+            rows = db.execute(
+                "SELECT a.id,a.tenant_id,a.expires_at,e.tool_name,e.arguments_json,t.risk_level,m.open_id "
+                "FROM tool_approvals a JOIN tool_executions e ON e.id=a.execution_id "
+                "JOIN tool_definitions t ON t.id=e.tool_id "
+                "JOIN feishu_user_mappings m ON m.user_id=a.approver_user_id AND m.tenant_id=a.tenant_id AND m.enabled=TRUE "
+                "LEFT JOIN feishu_approval_cards c ON c.approval_id=a.id "
+                "WHERE a.status='pending' AND c.approval_id IS NULL LIMIT 20"
+            ).fetchall()
         sent = 0
         with httpx.Client(timeout=httpx.Timeout(10.0, connect=3.0), follow_redirects=False) as client:
             for row in rows:
                 approval = dict(row)
-                if datetime.fromisoformat(approval["expires_at"]) <= datetime.now(UTC):
+                expires_at = approval["expires_at"]
+                if isinstance(expires_at, str):
+                    expires_at = datetime.fromisoformat(expires_at)
+                if expires_at <= datetime.now(UTC):
                     continue
                 token = _tenant_access_token(client)
                 response = client.post(
@@ -66,6 +72,7 @@ def deliver_pending_cards() -> int:
                 payload = response.json()
                 if payload.get("code") != 0 or not (payload.get("data") or {}).get("message_id"):
                     raise RuntimeError("Feishu approval card delivery was not confirmed")
+                set_tenant_context(db, str(approval["tenant_id"]))
                 db.execute("INSERT OR IGNORE INTO feishu_approval_cards(approval_id,tenant_id,approver_open_id,message_id) VALUES(?,?,?,?)", (approval["id"], approval["tenant_id"], approval["open_id"], payload["data"]["message_id"]))
                 db.commit()
                 sent += 1

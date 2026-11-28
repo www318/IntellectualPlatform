@@ -7,20 +7,22 @@ import json
 import os
 import secrets
 import time
+import hmac
+import bcrypt
 
 from fastapi import Header, HTTPException
 
-SECRET_KEY = os.getenv("IPX_SECRET_KEY", "development-only-change-me")
+SECRET_KEY = os.getenv("IPX_JWT_SECRET", os.getenv("IPX_SECRET_KEY", "development-only-change-me"))
 
 
 def hash_password(password: str) -> str:
-    salt = secrets.token_bytes(16)
-    derived = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
-    return f"{base64.urlsafe_b64encode(salt).decode()}${base64.urlsafe_b64encode(derived).decode()}"
+    return bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=12)).decode()
 
 
 def verify_password(password: str, encoded: str) -> bool:
     try:
+        if encoded.startswith(("$2a$", "$2b$", "$2y$")):
+            return bcrypt.checkpw(password.encode(), encoded.encode())
         salt_text, expected_text = encoded.split("$", 1)
         salt = base64.urlsafe_b64decode(salt_text)
         expected = base64.urlsafe_b64decode(expected_text)
@@ -31,23 +33,36 @@ def verify_password(password: str, encoded: str) -> bool:
 
 
 def issue_token(user_id: str, tenant_id: str) -> str:
-    payload = base64.urlsafe_b64encode(
-        json.dumps({"sub": user_id, "tenant": tenant_id, "exp": int(time.time()) + 86400}).encode()
-    ).decode().rstrip("=")
-    signature = hmac.new(SECRET_KEY.encode(), payload.encode(), hashlib.sha256).digest()
-    return f"{payload}.{base64.urlsafe_b64encode(signature).decode().rstrip('=')}"
+    header = base64.urlsafe_b64encode(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode()).decode().rstrip("=")
+    payload = base64.urlsafe_b64encode(json.dumps({"sub": str(user_id), "tenant_id": str(tenant_id), "exp": int(time.time()) + 86400}, separators=(",", ":")).encode()).decode().rstrip("=")
+    signing_input = f"{header}.{payload}"
+    signature = hmac.new(SECRET_KEY.encode(), signing_input.encode(), hashlib.sha256).digest()
+    return f"{signing_input}.{base64.urlsafe_b64encode(signature).decode().rstrip('=')}"
 
 
 def decode_token(token: str) -> dict[str, str]:
     try:
-        payload, signature = token.split(".", 1)
-        expected = hmac.new(SECRET_KEY.encode(), payload.encode(), hashlib.sha256).digest()
+        parts = token.split(".")
+        if len(parts) == 3:
+            header_text, payload, signature = parts
+            header = json.loads(base64.urlsafe_b64decode(header_text + "=" * (-len(header_text) % 4)))
+            if header.get("alg") != "HS256":
+                raise ValueError("unsupported algorithm")
+            signing_input = f"{header_text}.{payload}"
+        elif len(parts) == 2:  # accept already-issued development tokens during migration
+            payload, signature = parts
+            signing_input = payload
+        else:
+            raise ValueError("token shape")
+        expected = hmac.new(SECRET_KEY.encode(), signing_input.encode(), hashlib.sha256).digest()
         supplied = base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))
         if not hmac.compare_digest(expected, supplied):
             raise ValueError("signature")
         data = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
         if data["exp"] < time.time():
             raise ValueError("expired")
+        if "tenant" not in data and "tenant_id" in data:
+            data["tenant"] = data["tenant_id"]
         return data
     except (ValueError, KeyError, json.JSONDecodeError):
         raise HTTPException(status_code=401, detail="Invalid or expired access token") from None

@@ -37,13 +37,18 @@ def synchronize_server_tools(db, tenant_id: str, server, discovered: list[dict])
              server["id"], remote_name, active["risk_level"] if active else "HIGH"),
         )
         if active:
-            db.execute(
-                "INSERT INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,enabled,requires_approval) "
-                "SELECT lower(hex(randomblob(16))),tenant_id,agent_id,?,enabled,requires_approval "
-                "FROM agent_tool_bindings WHERE tool_id=?",
-                (tool_id, active["id"]),
-            )
-            db.execute("UPDATE tool_definitions SET enabled=0 WHERE id=?", (active["id"],))
+            bindings = db.execute(
+                "SELECT tenant_id,agent_id,enabled,requires_approval FROM agent_tool_bindings WHERE tool_id=?",
+                (active["id"],),
+            ).fetchall()
+            for binding in bindings:
+                db.execute(
+                    "INSERT INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,enabled,requires_approval) "
+                    "VALUES(?,?,?,?,?,?) ON CONFLICT(agent_id,tool_id) DO NOTHING",
+                    (str(uuid.uuid4()), binding["tenant_id"], binding["agent_id"], tool_id,
+                     binding["enabled"], binding["requires_approval"]),
+                )
+            db.execute("UPDATE tool_definitions SET enabled=FALSE WHERE id=?", (active["id"],))
             changed += 1
         else:
             created += 1
@@ -52,7 +57,7 @@ def synchronize_server_tools(db, tenant_id: str, server, discovered: list[dict])
     for remote_name, history in by_remote.items():
         if remote_name not in names:
             removed += db.execute(
-                "UPDATE tool_definitions SET enabled=0 WHERE server_id=? AND remote_name=? AND enabled=1",
+                "UPDATE tool_definitions SET enabled=FALSE WHERE server_id=? AND remote_name=? AND enabled=TRUE",
                 (server["id"], remote_name),
             ).rowcount
     return {"created": created, "versioned": changed, "disabled": removed}

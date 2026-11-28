@@ -19,6 +19,7 @@ import json
 import os
 import time
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -32,6 +33,7 @@ from services.agent_runtime.remote_mcp import (
     validate_endpoint_url,
 )
 from services.api.tool_sync import synchronize_server_tools
+from services.api.database import is_postgres
 
 #: Number of consecutive probe failures before the circuit opens.
 CIRCUIT_FAILURE_THRESHOLD = 3
@@ -44,6 +46,12 @@ health_tracker = HealthTracker(
     failure_threshold=CIRCUIT_FAILURE_THRESHOLD,
     cooldown_seconds=CIRCUIT_COOLDOWN_SECONDS,
 )
+
+
+def _db_health_time(value: float):
+    if is_postgres():
+        return datetime.fromtimestamp(value, UTC) if value else None
+    return value
 
 
 class GatewayError(RuntimeError):
@@ -125,17 +133,18 @@ def probe_endpoint(db, tenant_id: str, endpoint_id: str, secret: str) -> dict[st
         db.execute(
             "UPDATE mcp_servers SET endpoint_health_status=?,endpoint_last_checked_at=?,endpoint_last_error=?,"
             "endpoint_consecutive_failures=?,endpoint_circuit_open_until=? WHERE id=? AND tenant_id=?",
-            (state.status, state.last_checked_at, state.last_error, state.consecutive_failures,
-             state.circuit_open_until, endpoint_id, tenant_id),
+            (state.status, _db_health_time(state.last_checked_at), state.last_error, state.consecutive_failures,
+             _db_health_time(state.circuit_open_until), endpoint_id, tenant_id),
         )
         db.commit()
         return {**state.as_dict(), "endpoint_id": endpoint_id, "healthy": False}
 
+    circuit_reset = None if is_postgres() else 0
     db.execute(
         "UPDATE mcp_servers SET endpoint_health_status=?,endpoint_last_checked_at=?,endpoint_last_error='',"
-        "endpoint_consecutive_failures=0,endpoint_circuit_open_until=0,endpoint_discovered_tools=?,"
+        "endpoint_consecutive_failures=0,endpoint_circuit_open_until=?,endpoint_discovered_tools=?,"
         "protocol_version=? WHERE id=? AND tenant_id=?",
-        (state.status, state.last_checked_at, json.dumps(state.discovered_tools, ensure_ascii=False),
+        (state.status, _db_health_time(state.last_checked_at), circuit_reset, json.dumps(state.discovered_tools, ensure_ascii=False),
          state.protocol_version or server["protocol_version"], endpoint_id, tenant_id),
     )
     db.commit()
@@ -162,7 +171,7 @@ def sync_endpoint_tools(db, tenant_id: str, endpoint_id: str, secret: str) -> di
     db.execute(
         "UPDATE mcp_servers SET protocol_version=?,status='active',endpoint_health_status='HEALTHY',"
         "endpoint_last_checked_at=?,endpoint_discovered_tools=? WHERE id=? AND tenant_id=?",
-        (init.get("protocolVersion", server["protocol_version"]), time.time(),
+        (init.get("protocolVersion", server["protocol_version"]), _db_health_time(time.time()),
          json.dumps(tools, ensure_ascii=False), endpoint_id, tenant_id),
     )
     db.commit()
@@ -185,7 +194,7 @@ def call_remote_tool(
     """
     tool = db.execute(
         "SELECT t.*,s.endpoint_url,s.auth_env,s.protocol_version FROM tool_definitions t "
-        "JOIN mcp_servers s ON s.id=t.server_id WHERE t.id=? AND t.tenant_id=? AND t.enabled=1",
+        "JOIN mcp_servers s ON s.id=t.server_id WHERE t.id=? AND t.tenant_id=? AND t.enabled=TRUE",
         (tool_id, tenant_id),
     ).fetchone()
     if not tool:
@@ -256,7 +265,7 @@ def bind_tool_to_agent(db, tenant_id: str, agent_id: str, tool_id: str, enabled:
     db.execute(
         "INSERT INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,enabled,requires_approval) VALUES(?,?,?,?,?,?) "
         "ON CONFLICT(agent_id,tool_id) DO UPDATE SET enabled=excluded.enabled,requires_approval=excluded.requires_approval",
-        (str(uuid.uuid4()), tenant_id, agent_id, tool_id, 1 if enabled else 0, 1 if requires_approval else 0),
+        (str(uuid.uuid4()), tenant_id, agent_id, tool_id, enabled, requires_approval),
     )
     db.commit()
     return {"agent_id": agent_id, "tool_id": tool_id, "enabled": enabled, "requires_approval": requires_approval}
@@ -299,16 +308,19 @@ def list_endpoint_health(db, tenant_id: str) -> list[dict[str, Any]]:
     rows = db.execute(
         "SELECT id,name,endpoint_url,auth_env,protocol_version,status,endpoint_health_status,"
         "endpoint_last_checked_at,endpoint_last_error,endpoint_consecutive_failures,endpoint_circuit_open_until,"
-        "endpoint_discovered_tools,(SELECT COUNT(*) FROM tool_definitions t WHERE t.server_id=mcp_servers.id AND t.enabled=1) "
+        "endpoint_discovered_tools,(SELECT COUNT(*) FROM tool_definitions t WHERE t.server_id=mcp_servers.id AND t.enabled=TRUE) "
         "AS tool_count FROM mcp_servers WHERE tenant_id=? ORDER BY created_at DESC",
         (tenant_id,),
     ).fetchall()
-    now = time.time()
+    now = datetime.now(UTC) if is_postgres() else time.time()
     inventory = []
     for row in rows:
         item = dict(row)
         item["credential_configured"] = bool(item.pop("auth_env", ""))
-        item["circuit_open"] = bool(item["endpoint_circuit_open_until"] and item["endpoint_circuit_open_until"] > now)
+        opened_until = item["endpoint_circuit_open_until"]
+        if isinstance(opened_until, datetime) and opened_until.tzinfo is None:
+            opened_until = opened_until.replace(tzinfo=UTC)
+        item["circuit_open"] = bool(opened_until and opened_until > now)
         try:
             item["discovered_tools"] = json.loads(item["endpoint_discovered_tools"] or "[]")
         except json.JSONDecodeError:

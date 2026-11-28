@@ -25,12 +25,12 @@ def main() -> None:
         kb_id = kb_response.json()["id"]
 
         approver_id = str(uuid.uuid4())
-        db = connect()
+        db = connect(tenant_id)
         try:
             db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES(?,?,?,?,?)", (approver_id, tenant_id, f"approver-{unique}@example.test", "Approver", "smoke-only"))
             role_id = db.execute("SELECT id FROM roles WHERE tenant_id=? AND name='admin'", (tenant_id,)).fetchone()["id"]
-            db.execute("INSERT INTO user_roles(user_id,role_id) VALUES(?,?)", (approver_id, role_id))
-            db.execute("INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,status) VALUES(?,?,?,?,?,?,?,'indexed')", (str(uuid.uuid4()), tenant_id, kb_id, "policy.txt", "text/plain", "Annual leave is twenty days per year.", 37))
+            db.execute("INSERT INTO user_roles(tenant_id,user_id,role_id) VALUES(?,?,?)", (tenant_id, approver_id, role_id))
+            db.execute("INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,status,created_by) VALUES(?,?,?,?,?,?,?,'indexed',?)", (str(uuid.uuid4()), tenant_id, kb_id, "policy.txt", "text/plain", "Annual leave is twenty days per year.", 37, requester_id))
             tool = db.execute("SELECT id FROM tool_definitions WHERE tenant_id=? AND name='knowledge_search'", (tenant_id,)).fetchone()
             db.execute("UPDATE tool_definitions SET risk_level='HIGH' WHERE id=?", (tool["id"],))
             agent_id = db.execute("SELECT id FROM agent_definitions WHERE tenant_id=? AND name='Knowledge Assistant'", (tenant_id,)).fetchone()["id"]
@@ -43,7 +43,7 @@ def main() -> None:
         result = call.json()["result"]["structuredContent"]
         assert result["approval_required"], call.text
         approval_id = result["approval_id"]
-        db = connect()
+        db = connect(tenant_id)
         try:
             execution_id = db.execute("SELECT execution_id FROM tool_approvals WHERE id=?", (approval_id,)).fetchone()["execution_id"]
             assert db.execute("SELECT status FROM tool_executions WHERE id=?", (execution_id,)).fetchone()["status"] == "waiting_approval"
@@ -57,7 +57,7 @@ def main() -> None:
         decision.raise_for_status()
         assert decision.json()["status"] == "decision_accepted"
         for _ in range(40):
-            db = connect()
+            db = connect(tenant_id)
             try:
                 row = db.execute("SELECT status,result_json,error FROM tool_executions WHERE id=?", (execution_id,)).fetchone()
                 if row["status"] in {"completed", "failed"}:

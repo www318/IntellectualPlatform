@@ -23,7 +23,7 @@ def _tool_row(db, tenant_id: str, name: str):
     return db.execute(
         "SELECT t.*,s.endpoint_url,s.auth_env,s.protocol_version FROM tool_definitions t "
         "LEFT JOIN mcp_servers s ON s.id=t.server_id "
-        "WHERE t.tenant_id=? AND t.name=? AND t.enabled=1 ORDER BY t.created_at DESC",
+        "WHERE t.tenant_id=? AND t.name=? AND t.enabled=TRUE ORDER BY t.created_at DESC",
         (tenant_id, name),
     ).fetchone()
 
@@ -56,7 +56,7 @@ def make_executor(
         binding = db.execute(
             "SELECT b.requires_approval FROM agent_tool_bindings b "
             "JOIN agent_definitions a ON a.id=b.agent_id AND a.tenant_id=b.tenant_id "
-            "WHERE b.agent_id=? AND b.tenant_id=? AND b.tool_id=? AND b.enabled=1",
+            "WHERE b.agent_id=? AND b.tenant_id=? AND b.tool_id=? AND b.enabled=TRUE",
             (identity.get("agent_id", ""), tenant_id, row["id"]),
         ).fetchone()
         requires_approval = bool(binding["requires_approval"]) if binding else False

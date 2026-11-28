@@ -35,7 +35,7 @@ def main() -> None:
         else:
             raise AssertionError("Temporal Agent Worker did not finish within 20 seconds")
         assert run.json()["status"] == "completed", run.text
-        db = connect()
+        db = connect(register.json()["user"]["tenant_id"])
         try:
             checkpoints = db.execute("SELECT COUNT(*) FROM agent_run_checkpoints WHERE run_id=?", (run_id,)).fetchone()[0]
             executions = db.execute("SELECT COUNT(*) FROM agent_tool_executions WHERE run_id=? AND status='SUCCEEDED'", (run_id,)).fetchone()[0]

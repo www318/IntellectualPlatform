@@ -27,7 +27,7 @@ def _audit(db, tenant_id: str, actor_id: str | None, action: str, execution_id: 
 
 @activity.defn
 async def finish_approval(request: dict, decision: str, approver_user_id: str) -> str:
-    db = connect()
+    db = connect(request["tenant_id"])
     try:
         row = db.execute(
             "SELECT a.*,e.agent_id,e.tool_id,e.tool_name,e.arguments_json,e.tenant_id AS execution_tenant,"
@@ -46,7 +46,12 @@ async def finish_approval(request: dict, decision: str, approver_user_id: str) -
         if decision in {"APPROVED", "REJECTED"}:
             if approver_user_id != row["approver_user_id"] or approver_user_id == row["requested_by"]:
                 raise RuntimeError("Decision was not made by the assigned approver")
-        if decision == "EXPIRED" or datetime.fromisoformat(row["expires_at"]) <= datetime.now(UTC):
+        expires_at = row["expires_at"]
+        if isinstance(expires_at, str):
+            expires_at = datetime.fromisoformat(expires_at)
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=UTC)
+        if decision == "EXPIRED" or expires_at <= datetime.now(UTC):
             db.execute("UPDATE tool_approvals SET status='expired',resolved_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'", (row["id"],))
             db.execute("UPDATE tool_executions SET status='expired',completed_at=CURRENT_TIMESTAMP WHERE id=?", (row["execution_id"],))
             _audit(db, row["tenant_id"], None, "tool.approval.expired", row["execution_id"], {"approval_id": row["id"]})
@@ -63,7 +68,7 @@ async def finish_approval(request: dict, decision: str, approver_user_id: str) -
         authorized = db.execute(
             "SELECT 1 FROM agent_tool_bindings b JOIN agent_definitions a ON a.id=b.agent_id "
             "JOIN tool_definitions t ON t.id=b.tool_id WHERE b.tenant_id=? AND b.agent_id=? "
-            "AND b.tool_id=? AND b.enabled=1 AND a.status='active' AND t.enabled=1 AND t.name=?",
+            "AND b.tool_id=? AND b.enabled=TRUE AND a.status='active' AND t.enabled=TRUE AND t.name=?",
             (row["tenant_id"], row["agent_id"], row["tool_id"], row["tool_name"]),
         ).fetchone()
         if not authorized:

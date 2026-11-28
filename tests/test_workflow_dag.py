@@ -8,11 +8,13 @@ from services.workflow_engine.workflow_dag import compile_definition, condition_
 
 
 def test_database_postgres_qmark_compatibility():
-    from services.api.database import _HybridRow, _translate_sql
+    from services.api.database import _HybridRow, _jsonb_parameter_indexes, _translate_sql
 
     assert _translate_sql("SELECT * FROM documents WHERE tenant_id=? AND filename='what?'") == "SELECT * FROM documents WHERE tenant_id=%s AND filename='what?'"
     assert _translate_sql("INSERT OR IGNORE INTO items(id,value) VALUES(?,?)") == "INSERT INTO items(id,value) VALUES(%s,%s) ON CONFLICT DO NOTHING"
     assert _HybridRow({"id": "x", "name": "n"})[0] == "x"
+    assert _jsonb_parameter_indexes("INSERT INTO audit_logs(id,details,action) VALUES(?,?,?)") == {1}
+    assert _jsonb_parameter_indexes("UPDATE tool_executions SET result_json=?,duration_ms=? WHERE id=?") == {0}
 
 
 def test_compiler_levels_cycle_missing_and_duplicate_ids():

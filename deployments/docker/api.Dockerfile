@@ -4,6 +4,7 @@ WORKDIR /app
 COPY requirements.txt pyproject.toml ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY services ./services
+COPY scripts ./scripts
 RUN useradd --create-home --uid 10001 ipx && mkdir -p /app/data && chown -R ipx:ipx /app
 USER ipx
 EXPOSE 8000

@@ -4,13 +4,17 @@
 
 IPX 的目标是企业知识与智能体平台。采用单仓库组织代码，按业务边界演进为服务，避免在业务闭环验证前部署过多独立进程。
 
-## 当前运行链路
+## 当前运行链路（数据库统一进行中）
 
 ```text
-浏览器
-  └── FastAPI (身份、知识库、文档、检索问答)
-        ├── SQLite（当前开发适配器）
-        └── 本地词项检索与引用片段
+浏览器 / Gateway / Java Identity ── PostgreSQL（唯一业务数据源，RLS）
+                       │
+                       ├── FastAPI API / MCP / Agent / Workflow / Feishu workers
+                       └── Flyway V001–V017
+
+当前过渡状态：Python 兼容层和 V017 已写入；当前持久化 PostgreSQL 数据卷
+缺少 ipx_app 角色，V017 执行失败后事务回滚，Compose Python 服务暂仍使用 SQLite。
+切换前必须建立最小权限 app role、导入并核对 SQLite 数据，再启用 PostgreSQL URL。
 ```
 
 ## 目标领域边界
@@ -31,4 +35,5 @@ IPX 的目标是企业知识与智能体平台。采用单仓库组织代码，�
 1. 保持 API 契约稳定，再把单体边界拆成服务。
 2. 每种语言在对应模块形成真实职责后再引入，不用空壳服务制造维护成本。
 3. 文件对象存储、消息队列、向量检索和全文检索通过适配层接入。
-4. 所有查询必须从认证上下文带出 tenant_id；后续再补 RBAC/ABAC 和审计。
+4. 所有业务查询必须从认证上下文带出 tenant_id，并由 PostgreSQL RLS 再次隔离。
+5. RustFS、Qdrant、Elasticsearch、Redis、消息系统和 Temporal 各自保存对象、派生索引、缓存、事件和工作流历史；不承担 IPX 业务数据库职责。

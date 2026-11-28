@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
-from services.api.database import get_db, initialize, seed_agent_platform
+from services.api.database import get_db, initialize, is_postgres, seed_agent_platform, set_tenant_context
 from services.api.ingestion import extract_payload, extract_text
 from services.api import object_storage
 from services.api.retrieval import answer, search
@@ -80,6 +80,7 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: str = Field(min_length=5, max_length=254)
     password: str
+    tenant_slug: str | None = Field(default=None, min_length=2, max_length=120)
 
     @field_validator("email")
     @classmethod
@@ -174,6 +175,13 @@ def audit(db, auth, action: str, resource_type: str, resource_id: str, details: 
         "INSERT INTO audit_logs(id,tenant_id,user_id,action,resource_type,resource_id,details) VALUES(?,?,?,?,?,?,?)",
         (str(uuid.uuid4()), auth["tenant"], auth["sub"], action, resource_type, resource_id, json.dumps(details or {}, ensure_ascii=False)),
     )
+
+
+def db_datetime(value):
+    if isinstance(value, datetime):
+        return value.replace(tzinfo=UTC) if value.tzinfo is None else value
+    parsed = datetime.fromisoformat(value)
+    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed
 
 
 def require_admin(db, auth):
@@ -318,13 +326,14 @@ def register(body: RegisterRequest, db=Depends(get_db)):
     tenant_id, user_id = str(uuid.uuid4()), str(uuid.uuid4())
     try:
         db.execute("INSERT INTO tenants(id,name,slug) VALUES(?,?,?)", (tenant_id, body.tenant_name, f"{slug}-{tenant_id[:8]}"))
+        set_tenant_context(db, tenant_id)
         db.execute(
             "INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES(?,?,?,?,?)",
             (user_id, tenant_id, email, body.name, hash_password(body.password)),
         )
         role_id = str(uuid.uuid4())
         db.execute("INSERT INTO roles(id,tenant_id,name) VALUES(?,?,'admin')", (role_id, tenant_id))
-        db.execute("INSERT INTO user_roles(user_id,role_id) VALUES(?,?)", (user_id, role_id))
+        db.execute("INSERT INTO user_roles(tenant_id,user_id,role_id) VALUES(?,?,?)", (tenant_id, user_id, role_id))
         seed_agent_platform(db, tenant_id, user_id)
         db.execute(
             "INSERT INTO audit_logs(id,tenant_id,user_id,action,resource_type,resource_id) VALUES(?,?,?,'register','tenant',?)",
@@ -334,12 +343,22 @@ def register(body: RegisterRequest, db=Depends(get_db)):
     except Exception as exc:
         db.rollback()
         raise HTTPException(409, "Could not create account") from exc
-    return {"access_token": issue_token(user_id, tenant_id), "token_type": "bearer", "user": {"id": user_id, "tenant_id": tenant_id, "email": email, "name": body.name}}
+    return {"access_token": issue_token(user_id, tenant_id), "token_type": "bearer", "tenant_slug": f"{slug}-{tenant_id[:8]}", "user": {"id": user_id, "tenant_id": tenant_id, "email": email, "name": body.name}}
 
 
 @app.post("/api/auth/login")
 def login(body: LoginRequest, db=Depends(get_db)):
-    row = db.execute("SELECT * FROM users WHERE email=?", (body.email.lower().strip(),)).fetchone()
+    if is_postgres() and not body.tenant_slug:
+        raise HTTPException(422, "tenant_slug is required for PostgreSQL tenant-scoped login")
+    if body.tenant_slug:
+        tenant = db.execute("SELECT id FROM tenants WHERE slug=? AND status='active'", (body.tenant_slug.lower().strip(),)).fetchone()
+        if not tenant:
+            raise HTTPException(401, "Email or password is incorrect")
+        tenant_id = tenant["id"]
+        set_tenant_context(db, tenant_id)
+        row = db.execute("SELECT * FROM users WHERE tenant_id=? AND email=?", (tenant_id, body.email.lower().strip())).fetchone()
+    else:
+        row = db.execute("SELECT * FROM users WHERE email=?", (body.email.lower().strip(),)).fetchone()
     if not row or not verify_password(body.password, row["password_hash"]):
         raise HTTPException(401, "Email or password is incorrect")
     return {"access_token": issue_token(row["id"], row["tenant_id"]), "token_type": "bearer", "user": {"id": row["id"], "tenant_id": row["tenant_id"], "email": row["email"], "name": row["display_name"]}}
@@ -401,7 +420,7 @@ def list_knowledge_bases(auth=Depends(current_user), db=Depends(get_db)):
 @app.post("/api/knowledge-bases", status_code=201)
 def create_knowledge_base(body: KnowledgeBaseRequest, auth=Depends(current_user), db=Depends(get_db)):
     kb_id = str(uuid.uuid4())
-    db.execute("INSERT INTO knowledge_bases(id,tenant_id,name,description) VALUES(?,?,?,?)", (kb_id, auth["tenant"], body.name, body.description))
+    db.execute("INSERT INTO knowledge_bases(id,tenant_id,name,description,created_by) VALUES(?,?,?,?,?)", (kb_id, auth["tenant"], body.name, body.description, auth["sub"]))
     audit(db, auth, "create", "knowledge_base", kb_id, {"name": body.name})
     db.commit()
     return owned_kb(db, auth["tenant"], kb_id)
@@ -456,9 +475,9 @@ def presign_document_upload(kb_id: str, body: PresignUploadRequest, auth=Depends
     except Exception as error:
         raise HTTPException(503, "Object storage is unavailable") from error
     db.execute(
-        "INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,version,status,checksum,object_key) "
-        "VALUES(?,?,?,?,?,'',?,?,'upload_pending',?,?)",
-        (doc_id, auth["tenant"], kb_id, filename, body.media_type, body.byte_size, version, body.sha256.lower(), key),
+        "INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,version,status,checksum,object_key,created_by) "
+        "VALUES(?,?,?,?,?,'',?,?,'upload_pending',?,?,?)",
+        (doc_id, auth["tenant"], kb_id, filename, body.media_type, body.byte_size, version, body.sha256.lower(), key, auth["sub"]),
     )
     audit(db, auth, "upload.presign", "document", doc_id, {"filename": filename, "version": version, "object_key": key})
     db.commit()
@@ -531,8 +550,8 @@ async def upload_document(kb_id: str, file: UploadFile = File(...), auth=Depends
     except Exception as error:
         raise HTTPException(503, "Object storage is unavailable") from error
     db.execute(
-        "INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,version,status,checksum,object_key) VALUES(?,?,?,?,?,?,?,?,'indexed',?,?)",
-        (doc_id, auth["tenant"], kb_id, filename, file.content_type or "application/octet-stream", content, byte_size, version, checksum, key),
+        "INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,version,status,checksum,object_key,created_by) VALUES(?,?,?,?,?,?,?,?,'indexed',?,?,?)",
+        (doc_id, auth["tenant"], kb_id, filename, file.content_type or "application/octet-stream", content, byte_size, version, checksum, key, auth["sub"]),
     )
     audit(db, auth, "upload", "document", doc_id, {"filename": filename, "version": version, "checksum": checksum})
     db.commit()
@@ -596,11 +615,11 @@ def create_agent(body: AgentCreateRequest, auth=Depends(current_user), db=Depend
     require_admin(db, auth)
     tool_ids = body.tool_ids
     if not tool_ids:
-        default = db.execute("SELECT id FROM tool_definitions WHERE tenant_id=? AND name='knowledge_search' AND enabled=1 ORDER BY version DESC LIMIT 1", (auth["tenant"],)).fetchone()
+        default = db.execute("SELECT id FROM tool_definitions WHERE tenant_id=? AND name='knowledge_search' AND enabled=TRUE ORDER BY version DESC LIMIT 1", (auth["tenant"],)).fetchone()
         tool_ids = [default["id"]] if default else []
     if tool_ids:
         placeholders = ",".join("?" for _ in tool_ids)
-        owned = db.execute(f"SELECT id FROM tool_definitions WHERE tenant_id=? AND enabled=1 AND id IN ({placeholders})", (auth["tenant"], *tool_ids)).fetchall()
+        owned = db.execute(f"SELECT id FROM tool_definitions WHERE tenant_id=? AND enabled=TRUE AND id IN ({placeholders})", (auth["tenant"], *tool_ids)).fetchall()
         if len(owned) != len(set(tool_ids)):
             raise HTTPException(400, "One or more tools are unavailable in this tenant")
     agent_id = str(uuid.uuid4())
@@ -620,10 +639,10 @@ def create_agent(body: AgentCreateRequest, auth=Depends(current_user), db=Depend
 def bind_agent_tool(agent_id: str, tool_id: str, body: AgentToolBindingRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     agent = db.execute("SELECT id FROM agent_definitions WHERE id=? AND tenant_id=?", (agent_id, auth["tenant"])).fetchone()
-    tool = db.execute("SELECT id FROM tool_definitions WHERE id=? AND tenant_id=? AND enabled=1", (tool_id, auth["tenant"])).fetchone()
+    tool = db.execute("SELECT id FROM tool_definitions WHERE id=? AND tenant_id=? AND enabled=TRUE", (tool_id, auth["tenant"])).fetchone()
     if not agent or not tool:
         raise HTTPException(404, "Agent or tool not found")
-    db.execute("INSERT INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,enabled,requires_approval) VALUES(?,?,?,?,?,?) ON CONFLICT(agent_id,tool_id) DO UPDATE SET enabled=excluded.enabled,requires_approval=excluded.requires_approval", (str(uuid.uuid4()), auth["tenant"], agent_id, tool_id, int(body.enabled), int(body.requires_approval)))
+    db.execute("INSERT INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,enabled,requires_approval) VALUES(?,?,?,?,?,?) ON CONFLICT(agent_id,tool_id) DO UPDATE SET enabled=excluded.enabled,requires_approval=excluded.requires_approval", (str(uuid.uuid4()), auth["tenant"], agent_id, tool_id, body.enabled, body.requires_approval))
     audit(db, auth, "agent.tool.bind", "agent", agent_id, {"tool_id": tool_id, "enabled": body.enabled, "requires_approval": body.requires_approval})
     db.commit()
     return {"agent_id": agent_id, "tool_id": tool_id, "enabled": body.enabled, "requires_approval": body.requires_approval}
@@ -774,7 +793,7 @@ def list_tenant_tools(auth=Depends(current_user), db=Depends(get_db)):
     """Every tool registered for this tenant, whether bound to an Agent or not."""
     rows = db.execute(
         "SELECT t.id,t.name,t.version,t.description,t.input_schema_json,t.risk_level,t.transport,t.remote_name,"
-        "t.server_id,t.enabled,s.endpoint_url,(SELECT COUNT(*) FROM agent_tool_bindings b WHERE b.tool_id=t.id AND b.enabled=1) "
+        "t.server_id,t.enabled,s.endpoint_url,(SELECT COUNT(*) FROM agent_tool_bindings b WHERE b.tool_id=t.id AND b.enabled=TRUE) "
         "AS binding_count FROM tool_definitions t LEFT JOIN mcp_servers s ON s.id=t.server_id "
         "WHERE t.tenant_id=? ORDER BY t.name,t.version",
         (auth["tenant"],),
@@ -839,13 +858,13 @@ async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionReque
     authorized = db.execute(
         "SELECT 1 FROM agent_tool_bindings b JOIN agent_definitions a ON a.id=b.agent_id "
         "JOIN tool_definitions t ON t.id=b.tool_id WHERE b.tenant_id=? AND b.agent_id=? "
-        "AND b.tool_id=? AND b.enabled=1 AND a.tenant_id=? AND a.status='active' "
-        "AND t.tenant_id=? AND t.name=? AND t.enabled=1",
+        "AND b.tool_id=? AND b.enabled=TRUE AND a.tenant_id=? AND a.status='active' "
+        "AND t.tenant_id=? AND t.name=? AND t.enabled=TRUE",
         (auth["tenant"], approval["agent_id"], approval["tool_id"], auth["tenant"], auth["tenant"], approval["tool_name"]),
     ).fetchone()
     if not authorized:
         raise HTTPException(409, "Agent tool authorization was revoked before approval execution")
-    if datetime.fromisoformat(approval["expires_at"]) < datetime.now(UTC):
+    if db_datetime(approval["expires_at"]) < datetime.now(UTC):
         db.execute("UPDATE tool_approvals SET status='expired',resolved_by=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?", (auth["sub"], approval_id))
         db.execute("UPDATE tool_executions SET status='expired',completed_at=CURRENT_TIMESTAMP WHERE id=?", (approval["execution_id"],))
         db.commit()
@@ -921,7 +940,7 @@ def upsert_feishu_user_mapping(body: FeishuUserMappingRequest, auth=Depends(curr
     if body.default_knowledge_base_id:
         owned_kb(db, auth["tenant"], body.default_knowledge_base_id)
     mapping_id = str(uuid.uuid4())
-    db.execute("INSERT INTO feishu_user_mappings(id,tenant_id,user_id,open_id,default_knowledge_base_id) VALUES(?,?,?,?,?) ON CONFLICT(tenant_id,open_id) DO UPDATE SET user_id=excluded.user_id,default_knowledge_base_id=excluded.default_knowledge_base_id,enabled=1", (mapping_id, auth["tenant"], body.user_id, body.open_id, body.default_knowledge_base_id))
+    db.execute("INSERT INTO feishu_user_mappings(id,tenant_id,user_id,open_id,default_knowledge_base_id) VALUES(?,?,?,?,?) ON CONFLICT(tenant_id,open_id) DO UPDATE SET user_id=excluded.user_id,default_knowledge_base_id=excluded.default_knowledge_base_id,enabled=TRUE", (mapping_id, auth["tenant"], body.user_id, body.open_id, body.default_knowledge_base_id))
     row = db.execute("SELECT id FROM feishu_user_mappings WHERE tenant_id=? AND open_id=?", (auth["tenant"], body.open_id)).fetchone()
     audit(db, auth, "feishu.identity.map", "feishu_user_mapping", row["id"], {"open_id": body.open_id, "user_id": body.user_id})
     db.commit()
@@ -951,7 +970,7 @@ def upsert_feishu_chat_binding(body: FeishuChatBindingRequest, auth=Depends(curr
     require_admin(db, auth)
     owned_kb(db, auth["tenant"], body.knowledge_base_id)
     binding_id = str(uuid.uuid4())
-    db.execute("INSERT INTO feishu_chat_bindings(id,tenant_id,chat_id,knowledge_base_id,enabled) VALUES(?,?,?,?,?) ON CONFLICT(tenant_id,chat_id) DO UPDATE SET knowledge_base_id=excluded.knowledge_base_id,enabled=excluded.enabled", (binding_id, auth["tenant"], body.chat_id, body.knowledge_base_id, int(body.enabled)))
+    db.execute("INSERT INTO feishu_chat_bindings(id,tenant_id,chat_id,knowledge_base_id,enabled) VALUES(?,?,?,?,?) ON CONFLICT(tenant_id,chat_id) DO UPDATE SET knowledge_base_id=excluded.knowledge_base_id,enabled=excluded.enabled", (binding_id, auth["tenant"], body.chat_id, body.knowledge_base_id, body.enabled))
     row = db.execute("SELECT id FROM feishu_chat_bindings WHERE tenant_id=? AND chat_id=?", (auth["tenant"], body.chat_id)).fetchone()
     audit(db, auth, "feishu.chat.bind", "feishu_chat_binding", row["id"], {"chat_id": body.chat_id, "knowledge_base_id": body.knowledge_base_id, "enabled": body.enabled})
     db.commit()
@@ -976,7 +995,7 @@ def load_bound_tools(db, tenant_id: str, agent_id: str) -> list[dict]:
         "t.server_id,b.requires_approval,s.endpoint_url FROM agent_tool_bindings b "
         "JOIN tool_definitions t ON t.id=b.tool_id AND t.tenant_id=b.tenant_id "
         "LEFT JOIN mcp_servers s ON s.id=t.server_id "
-        "WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=1 AND t.enabled=1 ORDER BY t.name",
+        "WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=TRUE AND t.enabled=TRUE ORDER BY t.name",
         (agent_id, tenant_id),
     ).fetchall()
     return [
@@ -1037,9 +1056,9 @@ async def execute_agent_run(kb_id: str, body: QueryRequest, auth, db, existing_r
             (run_id, auth["tenant"], auth["sub"], agent_id, kb_id, conversation_id, body.question, "queued" if queue_only else "running"),
         )
         db.execute(
-            "INSERT INTO agent_messages(id,conversation_id,run_id,role,content,sequence_no) "
-            "VALUES(?,?,?,'user',?,COALESCE((SELECT MAX(sequence_no)+1 FROM agent_messages WHERE conversation_id=?),1))",
-            (str(uuid.uuid4()), conversation_id, run_id, body.question, conversation_id),
+            "INSERT INTO agent_messages(id,tenant_id,conversation_id,run_id,role,content,sequence_no) "
+            "VALUES(?,?,?,?,'user',?,COALESCE((SELECT MAX(sequence_no)+1 FROM agent_messages WHERE conversation_id=?),1))",
+            (str(uuid.uuid4()), auth["tenant"], conversation_id, run_id, body.question, conversation_id),
         )
     else:
         db.execute("UPDATE agent_runs SET status='running',error='',updated_at=CURRENT_TIMESTAMP WHERE id=?", (run_id,))
@@ -1092,10 +1111,10 @@ async def execute_agent_run(kb_id: str, body: QueryRequest, auth, db, existing_r
     # Persist the plan and its outcomes.
     for index, (step, outcome) in enumerate(zip(plan.steps, outcomes), start=1):
         db.execute(
-            "INSERT INTO agent_run_steps(id,run_id,step_index,tool_name,status,arguments_json,result_json,error,created_at,completed_at) "
-            "VALUES(?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) "
+            "INSERT INTO agent_run_steps(id,tenant_id,run_id,step_index,tool_name,status,arguments_json,result_json,error,created_at,completed_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) "
             "ON CONFLICT(run_id,step_index) DO UPDATE SET status=excluded.status,result_json=excluded.result_json,error=excluded.error,completed_at=CURRENT_TIMESTAMP",
-            (str(uuid.uuid4()), run_id, index, step.tool, outcome.status,
+            (str(uuid.uuid4()), auth["tenant"], run_id, index, step.tool, outcome.status,
              json.dumps({k: v for k, v in step.arguments.items() if not k.startswith("__")}, ensure_ascii=False, default=str),
              json.dumps(outcome.result, ensure_ascii=False, default=str) if outcome.result is not None else "{}",
              outcome.error),
@@ -1119,9 +1138,9 @@ async def execute_agent_run(kb_id: str, body: QueryRequest, auth, db, existing_r
         status = "waiting_approval"
     db.execute("DELETE FROM agent_messages WHERE run_id=? AND role='assistant'", (run_id,))
     db.execute(
-        "INSERT INTO agent_messages(id,conversation_id,run_id,role,content,citations_json,sequence_no) "
-        "VALUES(?,?,?,'assistant',?,?,COALESCE((SELECT MAX(sequence_no)+1 FROM agent_messages WHERE conversation_id=?),1))",
-        (str(uuid.uuid4()), conversation_id, run_id, answer_text or summarize(outcomes),
+        "INSERT INTO agent_messages(id,tenant_id,conversation_id,run_id,role,content,citations_json,sequence_no) "
+        "VALUES(?,?,?,?,'assistant',?,?,COALESCE((SELECT MAX(sequence_no)+1 FROM agent_messages WHERE conversation_id=?),1))",
+        (str(uuid.uuid4()), auth["tenant"], conversation_id, run_id, answer_text or summarize(outcomes),
          json.dumps(citations, ensure_ascii=False, default=str), conversation_id),
     )
     db.execute("UPDATE agent_runs SET status=?,answer=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (status, answer_text, run_id))
@@ -1236,7 +1255,7 @@ async def mcp_endpoint(request: Request, auth=Depends(current_user), db=Depends(
         if not agent:
             result = {"tools": []}
         else:
-            bindings = db.execute("SELECT t.name,t.description,t.input_schema_json,t.risk_level,b.requires_approval FROM agent_tool_bindings b JOIN tool_definitions t ON t.id=b.tool_id WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=1 AND t.enabled=1 ORDER BY t.name", (agent["id"], auth["tenant"])).fetchall()
+            bindings = db.execute("SELECT t.name,t.description,t.input_schema_json,t.risk_level,b.requires_approval FROM agent_tool_bindings b JOIN tool_definitions t ON t.id=b.tool_id WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=TRUE AND t.enabled=TRUE ORDER BY t.name", (agent["id"], auth["tenant"])).fetchall()
             result = {"tools": [{"name": row["name"], "description": row["description"], "inputSchema": json.loads(row["input_schema_json"]), "annotations": {"readOnlyHint": not needs_approval(row["risk_level"], bool(row["requires_approval"])), "destructiveHint": needs_approval(row["risk_level"], bool(row["requires_approval"]))}} for row in bindings]}
     elif method == "tools/call":
         tool_name = params.get("name")
@@ -1250,7 +1269,7 @@ async def mcp_endpoint(request: Request, auth=Depends(current_user), db=Depends(
             agent = db.execute("SELECT id FROM agent_definitions WHERE tenant_id=? AND name='Knowledge Assistant' AND status='active'", (auth["tenant"],)).fetchone()
         tool_row = None
         if agent:
-            tool_row = db.execute("SELECT t.*,b.requires_approval,s.endpoint_url,s.auth_env,s.protocol_version FROM agent_tool_bindings b JOIN tool_definitions t ON t.id=b.tool_id LEFT JOIN mcp_servers s ON s.id=t.server_id WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=1 AND t.name=? AND t.enabled=1", (agent["id"], auth["tenant"], tool_name)).fetchone()
+            tool_row = db.execute("SELECT t.*,b.requires_approval,s.endpoint_url,s.auth_env,s.protocol_version FROM agent_tool_bindings b JOIN tool_definitions t ON t.id=b.tool_id LEFT JOIN mcp_servers s ON s.id=t.server_id WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=TRUE AND t.name=? AND t.enabled=TRUE", (agent["id"], auth["tenant"], tool_name)).fetchone()
         if not tool_row:
             result = {"content": [{"type": "text", "text": "Tool is not available to this Agent"}], "isError": True}
         else:

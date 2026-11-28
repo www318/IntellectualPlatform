@@ -6,7 +6,7 @@
 sequenceDiagram
   participant UI as Web / Client
   participant API as IPX API
-  participant DB as SQLite (development metadata)
+  participant DB as PostgreSQL (canonical metadata; SQLite test adapter)
   participant Tool as knowledge_search
   UI->>API: POST /api/knowledge-bases/{id}/agent
   API->>API: Verify bearer, tenant and knowledge base
@@ -27,7 +27,7 @@ sequenceDiagram
 - `agent_run_steps`: ordered tool name, arguments, result, status and error.
 - `agent_messages`: user/assistant/tool transcript and citation JSON, ordered by a monotonic per-conversation sequence.
 
-SQLite initializes these tables on application startup and adds `sequence_no` when upgrading older local databases. The metadata database remains SQLite in the current API; these tables are not yet part of the Java/PostgreSQL migrations.
+PostgreSQL stores Agent metadata and execution history under tenant RLS. V017 adds the conversation/message/step tables and JSON compatibility columns used by the Python runtime. SQLite initialization remains available for isolated tests. Runtime cutover is pending because the existing Docker PostgreSQL volume has no `ipx_app` login role; see [database consolidation](../engineering/database-consolidation.md).
 
 ## Tool safety
 

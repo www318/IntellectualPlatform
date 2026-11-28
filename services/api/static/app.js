@@ -17,6 +17,8 @@ function setMode(mode) {
   state.mode = mode;
   document.querySelectorAll('.tab').forEach(tab => tab.classList.toggle('selected', tab.dataset.mode === mode));
   $('tenant-field').hidden = mode === 'login'; $('name-field').hidden = mode === 'login';
+  $('tenant-slug-field').hidden = mode !== 'login';
+  $('tenant-slug-field').querySelector('input').value = localStorage.getItem('ipx_tenant_slug') || '';
   $('tenant-field').querySelector('input').required = mode === 'register'; $('name-field').querySelector('input').required = mode === 'register';
   $('auth-submit').textContent = mode === 'register' ? '创建账户' : '登录'; $('auth-error').textContent = '';
 }
@@ -102,8 +104,8 @@ $('logout').addEventListener('click', logout);
 $('auth-form').addEventListener('submit', async (event) => {
   event.preventDefault(); $('auth-error').textContent = '';
   const data = Object.fromEntries(new FormData(event.currentTarget));
-  const payload = state.mode === 'register' ? data : { email: data.email, password: data.password };
-  try { const result = await api(`/auth/${state.mode}`, { method: 'POST', body: JSON.stringify(payload) }); state.token = result.access_token; localStorage.setItem('ipx_token', state.token); await refreshProfile(); }
+  const payload = state.mode === 'register' ? data : { email: data.email, password: data.password, tenant_slug: data.tenant_slug || localStorage.getItem('ipx_tenant_slug') || undefined };
+  try { const result = await api(`/auth/${state.mode}`, { method: 'POST', body: JSON.stringify(payload) }); state.token = result.access_token; localStorage.setItem('ipx_token', state.token); if(result.tenant_slug){localStorage.setItem('ipx_tenant_slug',result.tenant_slug);$('tenant-slug-field').querySelector('input').value=result.tenant_slug;} await refreshProfile(); }
   catch (error) { $('auth-error').textContent = error.message; }
 });
 async function loadKnowledgeBases() {

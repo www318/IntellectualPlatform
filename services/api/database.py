@@ -8,6 +8,7 @@ import uuid
 import re
 from pathlib import Path
 from typing import Iterator
+from fastapi import Request
 from services.agent_runtime.approval_gate import snapshot_digest
 
 DATABASE_URL = os.getenv("IPX_DATABASE_URL", "sqlite:///./data/ipx.db")
@@ -15,6 +16,10 @@ DATABASE_URL = os.getenv("IPX_DATABASE_URL", "sqlite:///./data/ipx.db")
 
 def _postgres_enabled() -> bool:
     return DATABASE_URL.startswith(("postgresql://", "postgres://"))
+
+
+def is_postgres() -> bool:
+    return _postgres_enabled()
 
 
 class _HybridRow(dict):
@@ -60,6 +65,85 @@ def _translate_sql(sql: str) -> str:
     return translated
 
 
+_JSONB_COLUMNS = {
+    "audit_logs": {"details"},
+    "tool_definitions": {"input_schema_json"},
+    "tool_executions": {"arguments_json", "result_json"},
+    "agent_messages": {"citations_json"},
+    "agent_run_steps": {"arguments_json", "result_json"},
+    "mcp_servers": {"endpoint_discovered_tools"},
+    "outbox_events": {"payload"},
+    "feishu_outbox_events": {"payload"},
+}
+
+
+def _split_sql_list(source: str) -> list[str]:
+    parts, start, depth, quote, index = [], 0, 0, None, 0
+    while index < len(source):
+        char = source[index]
+        if quote:
+            if char == quote:
+                if index + 1 < len(source) and source[index + 1] == quote:
+                    index += 1
+                else:
+                    quote = None
+        elif char in ("'", '"'):
+            quote = char
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+        elif char == "," and depth == 0:
+            parts.append(source[start:index].strip()); start = index + 1
+        index += 1
+    parts.append(source[start:].strip())
+    return parts
+
+
+def _qmark_count(source: str) -> int:
+    count, quote, index = 0, None, 0
+    while index < len(source):
+        char = source[index]
+        if quote:
+            if char == quote:
+                if index + 1 < len(source) and source[index + 1] == quote:
+                    index += 1
+                else:
+                    quote = None
+        elif char in ("'", '"'):
+            quote = char
+        elif char == "?":
+            count += 1
+        index += 1
+    return count
+
+
+def _jsonb_parameter_indexes(sql: str) -> set[int]:
+    insert = re.search(r"INSERT\s+(?:OR\s+IGNORE\s+)?INTO\s+(\w+)\s*\((.*?)\)\s*VALUES\s*\((.*?)\)", sql, re.I | re.S)
+    if insert:
+        table, columns, values = insert.groups()
+        columns, values = _split_sql_list(columns), _split_sql_list(values)
+        offset, indexes = 0, set()
+        for column, value in zip(columns, values):
+            count = _qmark_count(value)
+            if column.strip().strip('"').lower() in _JSONB_COLUMNS.get(table.lower(), set()):
+                indexes.update(range(offset, offset + count))
+            offset += count
+        return indexes
+    update = re.search(r"UPDATE\s+(\w+)\s+SET\s+(.*?)(?:\s+WHERE\s+|$)", sql, re.I | re.S)
+    if update:
+        table, assignments = update.groups()
+        offset, indexes = 0, set()
+        for assignment in _split_sql_list(assignments):
+            column, _, expression = assignment.partition("=")
+            count = _qmark_count(expression)
+            if column.strip().strip('"').lower() in _JSONB_COLUMNS.get(table.lower(), set()):
+                indexes.update(range(offset, offset + count))
+            offset += count
+        return indexes
+    return set()
+
+
 class _PostgresConnection:
     """Thin DB-API compatibility layer for existing qmark-based service SQL."""
 
@@ -67,17 +151,49 @@ class _PostgresConnection:
         self._connection = connection
 
     def execute(self, sql, parameters=()):
-        return self._connection.execute(_translate_sql(sql), parameters)
+        values = list(parameters)
+        if values:
+            from psycopg.types.json import Jsonb
+            for index in _jsonb_parameter_indexes(sql):
+                if index < len(values) and values[index] is not None and not isinstance(values[index], Jsonb):
+                    value = values[index]
+                    values[index] = Jsonb(json.loads(value) if isinstance(value, str) else value)
+        return self._connection.execute(_translate_sql(sql), tuple(values))
+
+    def set_tenant_context(self, tenant_id: str) -> None:
+        self._connection.execute("SELECT set_config('app.tenant_id', %s, false)", (tenant_id,))
+        self._connection.commit()
+
+    def __enter__(self):
+        self._connection.__enter__()
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        return self._connection.__exit__(exc_type, exc, traceback)
 
     def __getattr__(self, name):
         return getattr(self._connection, name)
+
+
+def set_tenant_context(connection, tenant_id: str) -> None:
+    if _postgres_enabled():
+        connection.set_tenant_context(tenant_id)
+
+
+def is_integrity_error(error: Exception) -> bool:
+    if isinstance(error, sqlite3.IntegrityError):
+        return True
+    if _postgres_enabled():
+        import psycopg
+        return isinstance(error, psycopg.IntegrityError)
+    return False
 
 
 def _database_path() -> str:
     if _postgres_enabled():
         return ""
     if not DATABASE_URL.startswith("sqlite:///"):
-        raise RuntimeError("The MVP currently supports SQLite. PostgreSQL adapter is planned next.")
+        raise RuntimeError("IPX_DATABASE_URL must use postgresql://, postgres://, or sqlite:///")
     path = DATABASE_URL.removeprefix("sqlite:///")
     if path == ":memory:":
         return path
@@ -94,12 +210,15 @@ DB_PATH = _database_path()
 def connect(tenant_id: str | None = None):
     if _postgres_enabled():
         import psycopg
+        from psycopg.types.json import set_json_loads
         connection = psycopg.connect(DATABASE_URL, row_factory=_postgres_row)
+        set_json_loads(lambda raw: raw.decode("utf-8") if isinstance(raw, bytes) else raw, connection)
         # Every service connection is short-lived. A session-scoped setting keeps
         # tenant RLS active across the route's explicit transaction commits.
+        wrapped = _PostgresConnection(connection)
         if tenant_id:
-            connection.execute("SELECT set_config('app.tenant_id', %s, false)", (tenant_id,))
-        return _PostgresConnection(connection)
+            wrapped.set_tenant_context(tenant_id)
+        return wrapped
     connection = sqlite3.connect(DB_PATH, check_same_thread=False)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
@@ -120,27 +239,41 @@ def seed_agent_platform(db: sqlite3.Connection, tenant_id: str, user_id: str) ->
         db.execute("INSERT INTO tool_definitions(id,tenant_id,name,version,description,input_schema_json,transport,risk_level) VALUES(?,?,'knowledge_search','1.0.0','Search documents accessible in the authenticated tenant knowledge base',?,'builtin','LOW')", (tool_id, tenant_id, json.dumps(schema)))
     else:
         tool_id = tool["id"]
-    db.execute("INSERT OR IGNORE INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,enabled) VALUES(?,?,?,?,1)", (str(uuid.uuid4()), tenant_id, agent_id, tool_id))
+    db.execute("INSERT OR IGNORE INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,enabled) VALUES(?,?,?,?,TRUE)", (str(uuid.uuid4()), tenant_id, agent_id, tool_id))
     return agent_id
 
 
 def initialize() -> None:
+    if _postgres_enabled():
+        with connect() as db:
+            try:
+                row = db.execute(
+                    "SELECT version FROM flyway_schema_history WHERE success=TRUE ORDER BY installed_rank DESC LIMIT 1"
+                ).fetchone()
+            except Exception as error:
+                raise RuntimeError("PostgreSQL must be migrated by Flyway before starting IPX API/Workers") from error
+            if not row or int(row["version"]) < 17:
+                raise RuntimeError("PostgreSQL schema V017 or newer is required before starting IPX API/Workers")
+        return
     with connect() as db:
         db.executescript(
             """
             CREATE TABLE IF NOT EXISTS tenants (
                 id TEXT PRIMARY KEY, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE,
+                status TEXT NOT NULL DEFAULT 'active',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS users (
                 id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id),
                 email TEXT NOT NULL, display_name TEXT NOT NULL, password_hash TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'active',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE(tenant_id, email)
             );
             CREATE TABLE IF NOT EXISTS knowledge_bases (
                 id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id),
                 name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+                created_by TEXT REFERENCES users(id),
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS documents (
@@ -149,7 +282,7 @@ def initialize() -> None:
                 filename TEXT NOT NULL, media_type TEXT NOT NULL, content TEXT NOT NULL,
                 byte_size INTEGER NOT NULL, version INTEGER NOT NULL DEFAULT 1,
                 status TEXT NOT NULL DEFAULT 'indexed', checksum TEXT NOT NULL DEFAULT '',
-                object_key TEXT NOT NULL DEFAULT '',
+                object_key TEXT NOT NULL DEFAULT '', created_by TEXT REFERENCES users(id),
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS organizations (
@@ -169,6 +302,7 @@ def initialize() -> None:
                 UNIQUE(tenant_id, name)
             );
             CREATE TABLE IF NOT EXISTS user_roles (
+                tenant_id TEXT,
                 user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 role_id TEXT NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
                 PRIMARY KEY(user_id, role_id)
@@ -257,13 +391,16 @@ def initialize() -> None:
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 completed_at TEXT
             );
+            CREATE TABLE IF NOT EXISTS mcp_request_nonces (
+                nonce TEXT PRIMARY KEY, expires_at INTEGER NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS feishu_approval_cards (
                 approval_id TEXT PRIMARY KEY REFERENCES tool_approvals(id) ON DELETE CASCADE,
                 tenant_id TEXT NOT NULL REFERENCES tenants(id), approver_open_id TEXT NOT NULL,
                 message_id TEXT NOT NULL, delivered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS feishu_message_deliveries (
-                event_id TEXT PRIMARY KEY, message_id TEXT NOT NULL,
+                event_id TEXT PRIMARY KEY, tenant_id TEXT, message_id TEXT NOT NULL,
                 request_uuid TEXT NOT NULL UNIQUE,
                 status TEXT NOT NULL CHECK(status IN ('STARTED','SENT','UNCERTAIN')),
                 error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -288,7 +425,7 @@ def initialize() -> None:
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS agent_run_steps (
-                id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+                id TEXT PRIMARY KEY, tenant_id TEXT, run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
                 step_index INTEGER NOT NULL, tool_name TEXT NOT NULL, status TEXT NOT NULL,
                 arguments_json TEXT NOT NULL, result_json TEXT NOT NULL DEFAULT '{}',
                 error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -345,7 +482,7 @@ def initialize() -> None:
             );
             CREATE INDEX IF NOT EXISTS idx_agent_tool_executions_run ON agent_tool_executions(tenant_id,run_id);
             CREATE TABLE IF NOT EXISTS agent_messages (
-                id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES agent_conversations(id) ON DELETE CASCADE,
+                id TEXT PRIMARY KEY, tenant_id TEXT, conversation_id TEXT NOT NULL REFERENCES agent_conversations(id) ON DELETE CASCADE,
                 run_id TEXT REFERENCES agent_runs(id) ON DELETE SET NULL,
                 role TEXT NOT NULL CHECK(role IN ('user','assistant','tool')),
                 content TEXT NOT NULL, citations_json TEXT NOT NULL DEFAULT '[]',
@@ -365,6 +502,33 @@ def initialize() -> None:
             """
         )
         # Upgrade databases created by earlier MVP commits in place.
+        tenant_columns = {row[1] for row in db.execute("PRAGMA table_info(tenants)")}
+        if "status" not in tenant_columns:
+            db.execute("ALTER TABLE tenants ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
+        user_columns = {row[1] for row in db.execute("PRAGMA table_info(users)")}
+        if "status" not in user_columns:
+            db.execute("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
+        delivery_columns = {row[1] for row in db.execute("PRAGMA table_info(feishu_message_deliveries)")}
+        if "tenant_id" not in delivery_columns:
+            db.execute("ALTER TABLE feishu_message_deliveries ADD COLUMN tenant_id TEXT")
+        role_columns = {row[1] for row in db.execute("PRAGMA table_info(user_roles)")}
+        if "tenant_id" not in role_columns:
+            db.execute("ALTER TABLE user_roles ADD COLUMN tenant_id TEXT")
+            db.execute("UPDATE user_roles SET tenant_id=(SELECT tenant_id FROM roles WHERE roles.id=user_roles.role_id)")
+        kb_columns = {row[1] for row in db.execute("PRAGMA table_info(knowledge_bases)")}
+        if "created_by" not in kb_columns:
+            db.execute("ALTER TABLE knowledge_bases ADD COLUMN created_by TEXT REFERENCES users(id)")
+        document_columns = {row[1] for row in db.execute("PRAGMA table_info(documents)")}
+        if "created_by" not in document_columns:
+            db.execute("ALTER TABLE documents ADD COLUMN created_by TEXT REFERENCES users(id)")
+        step_columns = {row[1] for row in db.execute("PRAGMA table_info(agent_run_steps)")}
+        if "tenant_id" not in step_columns:
+            db.execute("ALTER TABLE agent_run_steps ADD COLUMN tenant_id TEXT")
+            db.execute("UPDATE agent_run_steps SET tenant_id=(SELECT tenant_id FROM agent_runs WHERE agent_runs.id=agent_run_steps.run_id)")
+        agent_message_columns = {row[1] for row in db.execute("PRAGMA table_info(agent_messages)")}
+        if "tenant_id" not in agent_message_columns:
+            db.execute("ALTER TABLE agent_messages ADD COLUMN tenant_id TEXT")
+            db.execute("UPDATE agent_messages SET tenant_id=(SELECT tenant_id FROM agent_conversations WHERE agent_conversations.id=agent_messages.conversation_id)")
         columns = {row[1] for row in db.execute("PRAGMA table_info(documents)")}
         for name, declaration in (
             ("version", "INTEGER NOT NULL DEFAULT 1"),
@@ -431,8 +595,14 @@ def initialize() -> None:
         db.commit()
 
 
-def get_db() -> Iterator[sqlite3.Connection]:
-    db = connect()
+def get_db(request: Request) -> Iterator[sqlite3.Connection]:
+    tenant_id = None
+    if _postgres_enabled() and request is not None:
+        authorization = request.headers.get("authorization", "")
+        if authorization.lower().startswith("bearer "):
+            from services.api.security import decode_token
+            tenant_id = decode_token(authorization[7:].strip()).get("tenant")
+    db = connect(tenant_id)
     try:
         yield db
     finally:

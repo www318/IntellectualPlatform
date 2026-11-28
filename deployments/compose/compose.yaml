@@ -7,6 +7,7 @@ services:
     environment:
       IPX_DATABASE_URL: sqlite:////app/data/ipx.db
       IPX_SECRET_KEY: ${IPX_SECRET_KEY:-local-compose-change-this-secret}
+      IPX_JWT_SECRET: ${IPX_JWT_SECRET:-replace-this-local-secret-with-32-bytes-minimum}
       IPX_MAX_UPLOAD_MB: ${IPX_MAX_UPLOAD_MB:-20}
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-ipx-local}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-local-development-only-change-me}

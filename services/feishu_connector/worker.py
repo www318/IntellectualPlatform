@@ -8,7 +8,7 @@ import time
 from typing import Any
 
 import httpx
-from services.api.database import connect
+from services.api.database import connect, is_postgres, set_tenant_context
 from services.api.security import issue_token
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -26,14 +26,12 @@ TOKEN_CACHE: dict[str, Any] = {"token": "", "expires_at": 0.0}
 def claim_event(event_id: str, lease_seconds: int = 180) -> str:
     db = connect()
     try:
-        db.execute("INSERT OR IGNORE INTO feishu_processed_events(event_id,status,lease_until) VALUES(?,'processing',?)", (event_id, int(time.time()) + lease_seconds))
+        inserted = db.execute("INSERT OR IGNORE INTO feishu_processed_events(event_id,status,lease_until) VALUES(?,'processing',?)", (event_id, int(time.time()) + lease_seconds)).rowcount
         row = db.execute("SELECT status,lease_until FROM feishu_processed_events WHERE event_id=?", (event_id,)).fetchone()
         if row["status"] == "processed":
             return "done"
-        if row["status"] == "processing" and row["lease_until"] > int(time.time()):
-            inserted = db.execute("SELECT changes()").fetchone()[0]
-            if inserted == 0:
-                return "busy"
+        if row["status"] == "processing" and row["lease_until"] > int(time.time()) and inserted == 0:
+            return "busy"
         db.execute("UPDATE feishu_processed_events SET status='processing',lease_until=?,error='',updated_at=CURRENT_TIMESTAMP WHERE event_id=?", (int(time.time()) + lease_seconds, event_id))
         db.commit()
         return "claimed"
@@ -71,11 +69,20 @@ def _message_question(message: dict[str, Any]) -> str:
 def _resolve_scope(open_id: str, chat_id: str, chat_type: str) -> dict[str, str] | None:
     db = connect()
     try:
-        mapping = db.execute("SELECT tenant_id,user_id,default_knowledge_base_id FROM feishu_user_mappings WHERE open_id=? AND enabled=1", (open_id,)).fetchone()
+        if is_postgres():
+            row = db.execute(
+                "SELECT * FROM ipx_feishu_resolve_scope(?,?,?)",
+                (open_id, chat_id, chat_type in {"group", "topic_group"}),
+            ).fetchone()
+            if not row:
+                return None
+            return {"tenant_id": str(row["tenant_id"]), "user_id": str(row["user_id"]),
+                    "knowledge_base_id": str(row["knowledge_base_id"])}
+        mapping = db.execute("SELECT tenant_id,user_id,default_knowledge_base_id FROM feishu_user_mappings WHERE open_id=? AND enabled=TRUE", (open_id,)).fetchone()
         if not mapping:
             return None
         if chat_type in {"group", "topic_group"}:
-            binding = db.execute("SELECT tenant_id,knowledge_base_id FROM feishu_chat_bindings WHERE chat_id=? AND enabled=1", (chat_id,)).fetchone()
+            binding = db.execute("SELECT tenant_id,knowledge_base_id FROM feishu_chat_bindings WHERE chat_id=? AND enabled=TRUE", (chat_id,)).fetchone()
             if not binding or binding["tenant_id"] != mapping["tenant_id"]:
                 return None
             kb_id = binding["knowledge_base_id"]
@@ -107,13 +114,13 @@ def _tenant_access_token(client: httpx.Client) -> str:
     return str(TOKEN_CACHE["token"])
 
 
-def _send_reply(client: httpx.Client, message_id: str, event_id: str, text: str) -> None:
+def _send_reply(client: httpx.Client, message_id: str, event_id: str, text: str, tenant_id: str | None = None) -> None:
     request_id = hashlib.sha256(event_id.encode()).hexdigest()[:40]
-    db = connect()
+    db = connect(tenant_id)
     try:
         inserted = db.execute(
-            "INSERT OR IGNORE INTO feishu_message_deliveries(event_id,message_id,request_uuid,status) "
-            "VALUES(?,?,?,'STARTED')", (event_id, message_id, request_id),
+            "INSERT OR IGNORE INTO feishu_message_deliveries(event_id,tenant_id,message_id,request_uuid,status) "
+            "VALUES(?,?,?,?,'STARTED')", (event_id, tenant_id, message_id, request_id),
         ).rowcount
         db.commit()
         if not inserted:
@@ -180,7 +187,7 @@ def process_message(event: dict[str, Any]) -> None:
         sources = list(dict.fromkeys(str(item.get("filename", "")) for item in citations if item.get("filename")))
         if sources:
             reply += "\n\n来源：" + "、".join(sources[:5])
-        _send_reply(client, message_id, event_id, reply)
+    _send_reply(client, message_id, event_id, reply, scope["tenant_id"])
 
 
 def process_card_action(event: dict[str, Any]) -> None:
@@ -196,16 +203,23 @@ def process_card_action(event: dict[str, Any]) -> None:
         raise ValueError("Invalid Feishu approval action")
     db = connect()
     try:
-        row = db.execute(
-            "SELECT a.tenant_id,a.approver_user_id,m.user_id FROM tool_approvals a "
-            "JOIN feishu_user_mappings m ON m.tenant_id=a.tenant_id AND m.open_id=? AND m.enabled=1 "
-            "JOIN feishu_approval_cards c ON c.approval_id=a.id AND c.approver_open_id=? "
-            "WHERE a.id=? AND a.status='pending'",
-            (open_id, open_id, approval_id),
-        ).fetchone()
-        if not row or row["user_id"] != row["approver_user_id"]:
-            raise PermissionError("Feishu card operator is not the assigned approver")
-        token = issue_token(row["user_id"], row["tenant_id"])
+        if is_postgres():
+            row = db.execute("SELECT * FROM ipx_feishu_approval_identity(?,?)", (open_id, approval_id)).fetchone()
+            if not row:
+                raise PermissionError("Feishu card operator is not the assigned approver")
+            tenant_id, user_id = str(row["tenant_id"]), str(row["user_id"])
+        else:
+            row = db.execute(
+                "SELECT a.tenant_id,a.approver_user_id,m.user_id FROM tool_approvals a "
+                "JOIN feishu_user_mappings m ON m.tenant_id=a.tenant_id AND m.open_id=? AND m.enabled=TRUE "
+                "JOIN feishu_approval_cards c ON c.approval_id=a.id AND c.approver_open_id=? "
+                "WHERE a.id=? AND a.status='pending'",
+                (open_id, open_id, approval_id),
+            ).fetchone()
+            if not row or row["user_id"] != row["approver_user_id"]:
+                raise PermissionError("Feishu card operator is not the assigned approver")
+            tenant_id, user_id = str(row["tenant_id"]), str(row["user_id"])
+        token = issue_token(user_id, tenant_id)
     finally:
         db.close()
     with httpx.Client(timeout=httpx.Timeout(20.0, connect=3.0), follow_redirects=False) as client:

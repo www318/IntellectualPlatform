@@ -28,7 +28,7 @@ def _execute(node_type: str, data: dict, inputs: list, workflow_input: dict):
 @activity.defn
 async def execute_dag_node(payload: dict) -> Any:
     from services.api.database import connect
-    db = connect()
+    db = connect(payload.get("tenant_id"))
     started = False
     try:
         row = db.execute("SELECT status FROM workflow_node_runs WHERE workflow_run_id=? AND node_id=?", (payload["run_id"], payload["node_id"])).fetchone()
@@ -60,7 +60,7 @@ async def execute_dag_node(payload: dict) -> Any:
 @activity.defn
 async def compensate_dag_node(payload: dict) -> str:
     from services.api.database import connect
-    db = connect()
+    db = connect(payload.get("tenant_id"))
     try:
         node = db.execute("SELECT status,compensation_json FROM workflow_node_runs WHERE workflow_run_id=? AND node_id=?", (payload["run_id"], payload["node_id"])).fetchone()
         if not node or node["status"] == "COMPENSATED":
@@ -88,7 +88,7 @@ class DagWorkflow:
         results: dict = {}
         succeeded: list[str] = []
         try:
-            await workflow.execute_activity(_mark_workflow_status, args=[payload["run_id"], "RUNNING", ""], start_to_close_timeout=timedelta(seconds=20))
+            await workflow.execute_activity(_mark_workflow_status, args=[payload["tenant_id"], payload["run_id"], "RUNNING", ""], start_to_close_timeout=timedelta(seconds=20))
             for level in levels:
                 runnable = []
                 for node_id in level:
@@ -117,7 +117,7 @@ class DagWorkflow:
                         succeeded.append(node_id)
                 if failures:
                     raise RuntimeError(f"Workflow node {failures[0][0]} failed: {failures[0][1]}")
-            await workflow.execute_activity(_mark_workflow_status, args=[payload["run_id"], "SUCCEEDED", json.dumps({"status": "SUCCEEDED", "results": results}, ensure_ascii=False)], start_to_close_timeout=timedelta(seconds=20))
+            await workflow.execute_activity(_mark_workflow_status, args=[payload["tenant_id"], payload["run_id"], "SUCCEEDED", json.dumps({"status": "SUCCEEDED", "results": results}, ensure_ascii=False)], start_to_close_timeout=timedelta(seconds=20))
             return {"status": "SUCCEEDED", "results": results}
         except Exception as error:
             for node_id in reversed(succeeded):
@@ -128,14 +128,14 @@ class DagWorkflow:
                         start_to_close_timeout=timedelta(seconds=30),
                         retry_policy=RetryPolicy(maximum_attempts=3),
                     )
-            await workflow.execute_activity(_mark_workflow_status, args=[payload["run_id"], "FAILED", str(error)[:1000]], start_to_close_timeout=timedelta(seconds=20))
+            await workflow.execute_activity(_mark_workflow_status, args=[payload["tenant_id"], payload["run_id"], "FAILED", str(error)[:1000]], start_to_close_timeout=timedelta(seconds=20))
             raise
 
 
 @activity.defn
-async def _mark_workflow_status(run_id: str, status: str, result_or_error: str) -> None:
+async def _mark_workflow_status(tenant_id: str, run_id: str, status: str, result_or_error: str) -> None:
     from services.api.database import connect
-    db = connect()
+    db = connect(tenant_id)
     try:
         if status == "SUCCEEDED":
             db.execute("UPDATE workflow_runs SET status=?,result_json=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (status, result_or_error, run_id))

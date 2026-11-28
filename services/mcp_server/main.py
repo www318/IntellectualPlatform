@@ -17,7 +17,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 
-from services.api.database import connect
+from services.api.database import connect, is_integrity_error
 from services.api.retrieval import answer, search
 from services.mcp_server.auth import (
     HEADER_VERSION,
@@ -49,14 +49,15 @@ def _allow_origin(origin: str) -> bool:
 def _claim_nonce(nonce: str, ttl: int = 300) -> bool:
     db = connect()
     try:
-        db.execute("CREATE TABLE IF NOT EXISTS mcp_request_nonces(nonce TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)")
         now = int(time.time())
         db.execute("DELETE FROM mcp_request_nonces WHERE expires_at<?", (now,))
         try:
             db.execute("INSERT INTO mcp_request_nonces(nonce,expires_at) VALUES(?,?)", (nonce, now + ttl))
             db.commit()
             return True
-        except sqlite3.IntegrityError:
+        except Exception as error:
+            if not is_integrity_error(error):
+                raise
             db.rollback()
             return False
     finally:
@@ -173,8 +174,8 @@ def _binding(db, agent_id: str, tenant_id: str, tool_name: str):
         "SELECT t.id,t.name,t.description,t.risk_level,b.requires_approval FROM agent_tool_bindings b "
         "JOIN agent_definitions a ON a.id=b.agent_id AND a.tenant_id=b.tenant_id "
         "JOIN tool_definitions t ON t.id=b.tool_id AND t.tenant_id=b.tenant_id "
-        "WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=1 AND a.status='active' "
-        "AND t.name=? AND t.enabled=1",
+        "WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=TRUE AND a.status='active' "
+        "AND t.name=? AND t.enabled=TRUE",
         (agent_id, tenant_id, tool_name),
     ).fetchone()
     if not row:
@@ -191,7 +192,7 @@ def knowledge_search(agent_id: str, knowledge_base_id: str, query: str, limit: i
     if not 1 <= limit <= 20 or len(query.strip()) < 2:
         raise ValueError("query must contain at least two characters and limit must be 1..20")
     agent_id = _assert_signed_agent(principal, agent_id)
-    db = connect()
+    db = connect(principal["tenant"])
     execution_id = str(uuid.uuid4())
     started = time.monotonic()
     arguments = {"agent_id": agent_id, "knowledge_base_id": knowledge_base_id, "query": query, "limit": limit}
@@ -223,12 +224,12 @@ def list_agent_tools(agent_id: str) -> list[dict[str, Any]]:
     """List the tools explicitly bound to an Agent for the authenticated tenant."""
     principal = _principal()
     agent_id = _assert_signed_agent(principal, agent_id)
-    db = connect()
+    db = connect(principal["tenant"])
     try:
         agent = db.execute("SELECT id FROM agent_definitions WHERE id=? AND tenant_id=? AND status='active'", (agent_id, principal["tenant"])).fetchone()
         if not agent:
             raise PermissionError("Agent is not available to this tenant")
-        rows = db.execute("SELECT t.name,t.version,t.description,t.input_schema_json FROM agent_tool_bindings b JOIN tool_definitions t ON t.id=b.tool_id WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=1 AND t.enabled=1 ORDER BY t.name", (agent_id, principal["tenant"])).fetchall()
+        rows = db.execute("SELECT t.name,t.version,t.description,t.input_schema_json FROM agent_tool_bindings b JOIN tool_definitions t ON t.id=b.tool_id WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=TRUE AND t.enabled=TRUE ORDER BY t.name", (agent_id, principal["tenant"])).fetchall()
         return [{"name": row["name"], "version": row["version"], "description": row["description"], "inputSchema": json.loads(row["input_schema_json"])} for row in rows]
     finally:
         db.close()
@@ -238,7 +239,7 @@ def list_agent_tools(agent_id: str) -> list[dict[str, Any]]:
 def get_agent_run(run_id: str) -> dict[str, Any]:
     """Read an Agent run created by the authenticated user in the current tenant."""
     principal = _principal()
-    db = connect()
+    db = connect(principal["tenant"])
     try:
         run = db.execute("SELECT id,status,question,answer,error,created_at,updated_at FROM agent_runs WHERE id=? AND tenant_id=? AND user_id=?", (run_id, principal["tenant"], principal["sub"])).fetchone()
         if not run:
