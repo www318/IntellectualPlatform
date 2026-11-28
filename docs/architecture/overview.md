@@ -7,7 +7,7 @@ IPX 的目标是企业知识与智能体平台。采用单仓库组织代码，�
 ## 当前运行链路
 
 ```text
-浏览器 / Gateway / Java Identity ── PostgreSQL（唯一业务数据源，RLS，Flyway V023）
+浏览器 / Gateway / Java Identity ── PostgreSQL（唯一业务数据源，RLS，Flyway V028）
                        │
                        ├── FastAPI API / MCP / Agent / Workflow / Feishu workers
                        ├── outbox-relay  ── RabbitMQ（事务性发件箱投递）
@@ -15,7 +15,28 @@ IPX 的目标是企业知识与智能体平台。采用单仓库组织代码，�
 
 所有 Python 服务、Worker 与测试都只使用 PostgreSQL：`IPX_DATABASE_URL` 是唯一
 数据源，未配置时服务直接启动失败，不再有 SQLite 兜底。Schema 由 Flyway 迁移
-（V001–V024）维护，运行时不做任何建表或 ALTER。
+（V001–V028）维护，运行时不做任何建表或 ALTER。
+
+## 当前实现状态（2026-11-29）
+
+- 身份：Java Identity 唯一签发 JWT；Python 只验签与代理；服务间用
+  `IPX_INTERNAL_HMAC_SECRET` 换短期票。
+- 数据：PostgreSQL + RLS + Flyway V028；迁移同时存在于
+  `deployments/postgres/migrations` 与 Java `resources/db/migration`。
+- 摄取：`api → outbox/document.uploaded → ingestion-worker`，支持 PDF 页码、
+  混合检索索引、可选外部解析（MinerU/Docling）与原生 Document Intelligence
+  （`IPX_DOCUMENT_IR`）。
+- 连接器：`packages/connector_hub` + `services/connector_hub`，支持
+  filesystem/S3/GitHub/Feishu Wiki/WebDAV/PostgreSQL，增量检查点、删除检测、
+  ACL、OAuth、Temporal 同步与 Kafka 变更事件。
+- 检索：Qdrant 稠密 + Elasticsearch/BM25 词法 + RRF + rerank；可选知识图谱
+  一跳扩展；数据源文档在进入 LLM 前做 ACL 过滤。
+- 模型：Model Gateway 统一出口，支持 OpenAI 兼容端点、LiteLLM 路由与主备
+  Fallback，`model_usage` 按租户记账。
+- 工作流：Temporal 承载审批、Agent 恢复与 DAG 工作流；`workflow` profile
+  独立启动。
+- 可选组件：Kafka、Debezium、MinerU/Docling、LiteLLM、n8n、Prometheus/OTel
+  均通过 Compose profile 启用，默认关闭。
 ```
 
 ### 事件投递归属
@@ -44,6 +65,23 @@ IPX 的目标是企业知识与智能体平台。采用单仓库组织代码，�
 | Agent Runtime | 规划、工具调用、记忆与检查点 | Python |
 | Integration / Workflow | MCP、飞书、审批和长流程 | 独立演进 |
 | Engines | 底层数据结构与高性能搜索实验 | C、C++ |
+
+## 存储扩展评估（P3）
+
+当前单 PostgreSQL 主库足够支撑开发与中小规模部署；连接器与文档量上来后按
+以下顺序评估，而不是先拆库：
+
+1. **连接管理**：API/Worker 前置 PgBouncer，限制每个进程连接数；
+2. **读副本**：报表、审计查询、`/api/model-usage` 走只读副本；
+3. **分区/归档**：`audit_logs`、`model_usage`、`outbox_events`、
+   `document_chunks` 按时间或哈希分区，历史数据归档到对象存储；
+4. **索引治理**：`document_chunks` 只保留检索必需列，IR 放 `documents.ir_json`
+   并考虑大对象单独存储；
+5. **派生索引独立扩展**：Qdrant/Elasticsearch 分片与副本按检索 QPS 扩容，
+   通过 reconcile 保证与 PostgreSQL 的最终一致；
+6. **备份/恢复演练**：PITR + 对象存储版本化，定期做恢复演练；
+7. **最后才考虑分库**：按租户分库会破坏跨租户统计与 RLS 简单性，只有单库
+   写入/存储确实成为瓶颈时才评估。
 
 ## 演进原则
 

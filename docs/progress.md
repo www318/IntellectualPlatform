@@ -2,6 +2,119 @@
 
 更新日期：2026-11-29
 
+## 架构收口（2026-11-29）
+
+按架构评审的 P0–P2 建议完成第一批：
+
+- **P0 文档校正**：`overview.md` 更新到 V028；重写 `agent-runtime.md`，
+  删除 SQLite 测试适配与“只有确定性规划器”等过期描述。
+- **P1 Document Intelligence 接入**：`IPX_DOCUMENT_IR=off|auto|native`；
+  PDF 走 `analyze_pdf`，文本走 `analyze_text`；V028 保存 `documents.ir_json`、
+  `document_chunks.chunk_kind/parent_chunk_index`；parent 不写向量，
+  child 写 Qdrant/ES；检索回填 `parent_text`。
+- **P1 ACL 统一**：V028 `document_acl`；Connector 同步双写该表；人工上传可
+  通过 `GET/PUT /api/documents/{id}/acl` 设置；检索优先读显式 ACL，
+  无记录时回退旧的 `data_source_records.acl_json`。
+- **P2 连接器异步**：`IPX_CONNECTOR_SYNC_MODE=inline|async`；`?mode=async`
+  提交 Temporal 并返回 202。
+- **P2 事件平面**：新增 `IPX_OUTBOX_TRANSPORT=split`，文档/连接器事件走
+  Kafka，飞书/审批留在 RabbitMQ；默认仍为 Rabbit。
+- **P2 可观测性**：新增 outbox 死信、Feishu 死信、连接器同步耗时/失败指标，
+  并补 Prometheus 告警。
+
+本轮新增/更新用例：`test_document_intelligence`、`test_ingestion_pipeline`、
+`test_document_acl`、`test_data_sources`、`test_eventbus`。
+全量验证：**362 passed, 2 skipped**；契约、Compose config、`compileall`、
+`git diff --check` 通过。
+
+## Connector Hub Phase 1（2026-11-29）
+
+按「吸收算法与设计、原生实现」的策略，完成企业数据接入第一批：
+
+- 源码研究：Onyx（MIT，`ee/` 除外）、Airbyte Python CDK（MIT）、
+  Meltano/Singer SDK（Apache-2.0）、rclone（MIT），并记录 Nango（Elastic 2.0）
+  与 Debezium（Apache-2.0）的边界，见
+  [研究报告](research/connector-projects-study.md)。
+- 新增原生 Connector Hub SDK（`packages/connector_hub`）：Connector/Sink/State
+  协议、增量同步引擎、检查点、删除检测、ACL、注册表，以及本地目录、S3
+  （RustFS/MinIO）、GitHub 仓库、飞书 Wiki、WebDAV 与 PostgreSQL 查询连接器。
+- 新增 V026：`data_sources`、`data_source_sync_runs`、`data_source_records`
+  （RLS + 迁移双份同步），并接入 `services/connector_hub` 与
+  `DatabaseSink`（文本/PDF → documents → 可选内联索引）。
+- 新增 V027：`oauth_connections`。OAuth 2.0/PKCE 授权、state HMAC 签名、
+  token Fernet 加密与自动刷新；GitHub 连接器可直接使用
+  `oauth_connection_id` 而不是长期 Token。
+- 飞书 Wiki 支持可选协作者权限同步（user/group 映射，未映射时 fail closed）。
+- 新增管理 API：`/api/data-sources` 的 CRUD、立即同步、Temporal 异步同步、
+  运行历史、已同步对象列表（管理员、租户隔离、审计），以及管理页
+  `/data-sources`（含 OAuth 入口）；`/api/oauth/connections` 与公开回调
+  `/api/oauth/callback`。
+- 新增 Temporal 工作流/Worker（`ipx-connector-sync`）与
+  `scripts/schedule_connector_sync.py --cron` 周期调度。
+- 新增文档级 ACL：数据源 `acl_json` 在检索结果进入 LLM 前过滤（user / 角色 /
+  部门），覆盖知识库问答、MCP 工具与内置检索。
+- 新增 Kafka 变更事件 `ipx.connector.document.changed.v1` 与消费示例
+  `scripts/connector_event_consumer.py`。
+- 新增可选 Debezium `cdc` Compose profile（默认不注册 connector）。
+- 设计文档：[Connector Hub](architecture/connector-hub.md)。
+
+本轮验证：`pytest -q tests/test_connector_hub.py tests/test_data_sources.py
+tests/test_document_acl.py tests/test_oauth.py tests/test_connector_event_consumer.py`
+→ **35 passed**。已知边界：Debezium 仅提供可选 profile 与说明，未自动注册
+connector；飞书权限同步需要在应用中开通 Drive 协作者读取权限；数据库连接器
+为轮询而非日志 CDC。
+
+## 开源技术吸收：Document Intelligence Phase 1（2026-11-29）
+
+集成策略从「部署开源项目」调整为「吸收算法与设计并原生实现」，见
+[吸收策略](architecture/open-source-absorption.md)。第一批交付：
+
+- 完成 MinerU 源码研究（commit `097de7f`）：分级 effort、原生文本表格优先、
+  规范化、阅读顺序、标题层级与许可证边界，见
+  [研究报告](research/mineru-source-study.md)。MinerU 实际是 Apache-2.0 +
+  附加条款，不是 AGPL，已修正旧文档。
+- 新增 IPX 原生 Document Intelligence（`packages/document_intelligence`）：
+  `IPXDocumentIR`、pypdf 文本层、标题/段落/页眉页脚、XY-cut 阅读顺序、
+  文本层表格、规范文本与 Markdown、结构感知父子块、可选 Tesseract OCR、
+  PDF 检查脚本 `scripts/document_ir.py`。
+- 设计文档：[Document Intelligence](architecture/document-intelligence.md)，
+  包含 Phase 2 接入既有摄取链路、V026 IR/父子块持久化与回滚方案。
+
+本轮验证：`pytest -q tests/test_document_intelligence.py` → **11 passed**。
+尚未接入生产摄取链路，默认行为不变。
+
+## WP13 开源集成（2026-11-29）
+
+九项集成全部采用「代码接入层 + 可选 Compose profile」，默认关闭；身份仍由
+Java Identity 唯一签发，数据库仍只有 PostgreSQL。逐项说明见
+[集成文档总览](integrations/README.md)。
+
+| 集成 | 落地内容 | 主开关 | profile |
+|---|---|---|---|
+| Kafka | `services/eventbus`、outbox/摄取 Worker 双传输、V025 之前的迁移无改动 | `IPX_KAFKA_BROKERS` | `events` |
+| MinerU / Docling | `services/api/parsers`，外部 HTTP 解析，失败回退原生 | `IPX_PARSER_MINERU_URL` / `IPX_PARSER_DOCLING_URL` | `parsing` |
+| LiteLLM | `provider_chain()` + `FallbackChatClient`，主备模型 | `IPX_LLM_PROVIDER=litellm` | `models` |
+| OpenTelemetry | 检索/LLM/MCP span、消息 `traceparent` 续接、metrics 管道 | `IPX_OTEL_ENABLED` | `observability` |
+| RAGFlow | 启动期按租户幂等登记 MCP server + 检索工具 | `IPX_RAGFLOW_ENABLED` | 远端 |
+| n8n | `WebhookPublisher`，outbox 事件推送 | `IPX_OUTBOX_TRANSPORT=webhook` | `automation` |
+| Haystack | `scripts/retrieval_benchmark.py` 离线 A/B（不引入运行时依赖） | 脚本参数 | 无 |
+| 知识图谱 | V025 三表 + 实体抽取 + 一跳邻居扩展 | `IPX_GRAPH_ENABLED` / `IPX_GRAPH_RETRIEVAL_ENABLED` | 无 |
+
+本轮验证：
+
+| 检查 | 结果 |
+|---|---|
+| `pytest -q` | **310 passed, 2 skipped**（跳过项为需要真实 Kafka broker 的往返用例与既有可选用例） |
+| `python3 scripts/validate_contracts.py` | 通过（3 Schema、23 个控制器操作、protobuf） |
+| `go test ./...`（gateway、feishu-connector） | 通过 |
+| `mvn -B -q test`（identity-java） | 通过 |
+| `docker compose ... config --quiet` | 通过 |
+| `git diff --check` | 通过 |
+
+边界：Kafka、MinerU、Docling、LiteLLM、RAGFlow、n8n 只完成代码与编排接入，
+未在本机实际拉取镜像或联调（缺镜像/凭据）；知识图谱只做一跳共享实体扩展，
+不做实体消歧与多跳推理。
+
 ## 当日核对（2026-11-29 · 本节为最新状态）
 
 ### 1. 身份：Java Identity 是唯一种子方
@@ -20,7 +133,7 @@
 
 - 删除 SQLite 运行分支：`sqlite3`、`PRAGMA`、`initialize()` 建表、`DB_PATH`、
   `INSERT OR IGNORE` 正则翻译全部移除；`IPX_DATABASE_URL` 未配置时直接报错启动。
-- `initialize()` 改为校验 `flyway_schema_history` 版本 ≥ V023，schema 只由 Flyway 维护。
+- `initialize()` 改为校验 `flyway_schema_history` 版本 ≥ V028，schema 只由 Flyway 维护。
 - 查询仍写 `?` 占位符，但只保留一个 `_to_pyformat` 适配函数；JSONB 参数改为按类型
   （`dict`/`list` → `Jsonb`）适配，uuid 列按文本加载，避免 `UUID` 对象流入 JSON 响应。
 - 所有 `is_postgres()` 分支删除：飞书 scope/卡片查询统一走 SECURITY DEFINER 函数，
@@ -101,9 +214,32 @@
 
 1. **真实飞书应用联调**：卡片回调、群绑定与真实消息回复只有 stub 级验证，缺应用凭据与公网回调。
 2. **文档解析面**：仅 TXT/Markdown/可提取文本 PDF；扫描件 OCR、Office、表格结构化未实现。
-3. **Web 端**：`static/` 仍为单页 MVP（约 240 行 JS），无 React 工程，Workflow Studio 是 JSON 编辑器而非拖拽画布。
+3. **Web 端**：已迁到 React + TypeScript 工程（`web/`），但功能面仍与旧页面等价；
+   Workflow Studio 是 JSON 编辑器而非拖拽画布，审批与 MCP 工具管理仍只有 API。
 4. **DAG 工作流**：只调度内置数据节点，不支持任意代码/MCP 工具；补偿是状态标记，不回滚外部副作用。
 5. **生产验证证据**：缺压测、SLO、备份恢复演练；K8s 清单仅覆盖 namespace/secret/api/edge/jobs。
+
+### 6. Web 工作区迁到 React + TypeScript（2026-11-29）
+
+- 新增 `web/`：Vite 7 + React 19 + TypeScript，构建产物输出到 `services/api/static`，
+  API 继续托管 `/` 与 `/static/*`，无新增部署单元。`make web` 构建，`make web-dev` 热更新。
+- 组件拆分：`AuthPanel`（注册/登录）、`Workspace`（知识库列表/创建/筛选）、
+  `KnowledgeBaseDetail`（上传/下载/删除/问答轨迹/引用）、`AdminWorkspace`（组织/审计/Workflow Studio）。
+- 上传仍是三步直传：`presign` → 浏览器 `PUT` 到 RustFS → `complete`，校验 SHA-256 落在服务端。
+
+本次同时修掉三个"重新部署就会踩"的环境缺陷：
+
+| 缺陷 | 症状 | 修复 |
+|---|---|---|
+| `api.Dockerfile` 未 `COPY packages` | 重建镜像后容器启动即 `ModuleNotFoundError: packages` | 补 `COPY packages ./packages` |
+| `tests/conftest.py` 改写共享集群的 `ipx_app` 密码 | 跑一次 `pytest`，所有运行中的服务立刻 `password authentication failed` | 改用 `SET ROLE` 的 `runtime_connection()`，不再触碰角色密码 |
+| PostgreSQL init 脚本不更新已存在角色的密码 | 改过 `POSTGRES_PASSWORD` 后 `ipx_app` 永久不匹配 | init 脚本追加幂等 `ALTER ROLE ... PASSWORD` |
+
+验证：`pytest` 353 passed / 2 skipped（连上 PostgreSQL 测试库后，之前被跳过的集成用例已全部执行；
+`test_connector_hub` 在全量首跑时偶发失败一次，复跑不复现，属既有测试隔离问题，待单独处理）；
+`/api/health/ready` 200；
+`/` 返回 Vite 产物；组织、审计、工作流、知识库、文档、工具、飞书映射等端点在 edge 上逐个探活 200；
+工作流 DAG 实跑 `SUCCEEDED`（`sum = 17.0`）。
 
 ## 边缘代理与 DeepSeek 接入（2026-11-28）
 
