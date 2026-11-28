@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
 	"github.com/rabbitmq/amqp091-go"
@@ -256,6 +257,19 @@ func publishWebSocketMessage(ctx context.Context, publisher eventPublisher, even
 	return publisher.Publish(publishCtx, event.EventV2Base.Header.EventID, body)
 }
 
+func publishWebSocketCardAction(ctx context.Context, publisher eventPublisher, event *callback.CardActionTriggerEvent) error {
+	if event == nil || event.EventV2Base == nil || event.EventV2Base.Header == nil || event.EventV2Base.Header.EventID == "" {
+		return errors.New("Feishu websocket card action event id is required")
+	}
+	body, err := json.Marshal(event)
+	if err != nil {
+		return fmt.Errorf("encode Feishu websocket card action: %w", err)
+	}
+	publishCtx, cancel := context.WithTimeout(ctx, 2200*time.Millisecond)
+	defer cancel()
+	return publisher.Publish(publishCtx, event.EventV2Base.Header.EventID, body)
+}
+
 func startWebSocket(publisher eventPublisher, appID, appSecret string) {
 	if appID == "" || appSecret == "" {
 		log.Fatal("FEISHU_APP_ID and FEISHU_APP_SECRET are required in websocket mode")
@@ -267,6 +281,13 @@ func startWebSocket(publisher eventPublisher, appID, appSecret string) {
 				return err
 			}
 			return nil
+		}).
+		OnP2CardActionTrigger(func(ctx context.Context, event *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error) {
+			if err := publishWebSocketCardAction(ctx, publisher, event); err != nil {
+				log.Printf("websocket card action enqueue failed: %v", err)
+				return nil, err
+			}
+			return &callback.CardActionTriggerResponse{}, nil
 		})
 	client := larkws.NewClient(appID, appSecret, larkws.WithEventHandler(handler))
 	go func() {

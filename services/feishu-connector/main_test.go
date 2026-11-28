@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	larkevent "github.com/larksuite/oapi-sdk-go/v3/event"
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 )
 
@@ -36,6 +37,25 @@ func TestWebSocketMessageEnqueue(t *testing.T) {
 	}
 	if publisher.id != "ws-event-1" || !bytes.Contains(publisher.body, []byte(`"event_id":"ws-event-1"`)) {
 		t.Fatalf("websocket event was not enqueued: id=%s body=%s", publisher.id, publisher.body)
+	}
+}
+
+func TestWebSocketCardActionEnqueue(t *testing.T) {
+	publisher := &fakePublisher{}
+	event := &callback.CardActionTriggerEvent{
+		EventV2Base: &larkevent.EventV2Base{Header: &larkevent.EventHeader{
+			EventID: "ws-card-1", EventType: "card.action.trigger",
+		}},
+		Event: &callback.CardActionTriggerRequest{
+			Operator: &callback.Operator{OpenID: "ou_approver"},
+			Action:   &callback.CallBackAction{Value: map[string]interface{}{"decision": "APPROVED"}},
+		},
+	}
+	if err := publishWebSocketCardAction(context.Background(), publisher, event); err != nil {
+		t.Fatal(err)
+	}
+	if publisher.id != "ws-card-1" || !bytes.Contains(publisher.body, []byte(`"decision":"APPROVED"`)) {
+		t.Fatalf("websocket card action was not enqueued: id=%s body=%s", publisher.id, publisher.body)
 	}
 }
 
