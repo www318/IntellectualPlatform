@@ -1,0 +1,95 @@
+# Production overlay. Use it on top of the base file:
+#
+#   docker compose --env-file .env \
+#     -f deployments/compose/compose.yaml \
+#     -f deployments/compose/compose.prod.yaml \
+#     --profile core --profile observability up -d
+#
+# What changes versus development: secrets come from files, insecure defaults
+# abort startup, malware scanning becomes mandatory, TLS terminates at the edge
+# and traces are exported.
+services:
+  api:
+    restart: always
+    environment:
+      IPX_ENV: prod
+      IPX_STRICT_SECRETS: "true"
+      IPX_JWT_SECRET_FILE: /run/secrets/ipx_jwt_secret
+      IPX_SECRET_KEY_FILE: /run/secrets/ipx_secret_key
+      IPX_INTERNAL_HMAC_SECRET_FILE: /run/secrets/ipx_internal_hmac_secret
+      IPX_RATE_LIMIT_PER_MINUTE: ${IPX_RATE_LIMIT_PER_MINUTE:-120}
+      IPX_VIRUS_SCAN_MODE: required
+      IPX_CLAMAV_HOST: clamav
+      IPX_OTEL_ENABLED: "true"
+      IPX_OTEL_ENDPOINT: http://otel-collector:4318/v1/traces
+    secrets:
+      - ipx_jwt_secret
+      - ipx_secret_key
+      - ipx_internal_hmac_secret
+    deploy:
+      resources:
+        limits: { cpus: "2", memory: 2g }
+        reservations: { memory: 512m }
+    depends_on:
+      clamav: { condition: service_started }
+      otel-collector: { condition: service_started }
+
+  mcp-server:
+    restart: always
+    environment:
+      IPX_INTERNAL_HMAC_SECRET_FILE: /run/secrets/ipx_internal_hmac_secret
+    secrets:
+      - ipx_internal_hmac_secret
+
+  outbox-relay:
+    restart: always
+
+  reconcile:
+    restart: always
+
+  # ClamAV needs ~1.2 GB of RAM once the signature database is loaded.
+  clamav:
+    image: clamav/clamav:stable
+    environment:
+      CLAMAV_NO_MILTERD: "true"
+    volumes: ["clamav-data:/var/lib/clamav"]
+    healthcheck:
+      test: ["CMD", "clamdscan", "--version"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+    profiles: [core]
+
+  edge:
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ../nginx/tls.conf:/etc/nginx/nginx.conf:ro
+      - ../nginx/certs:/etc/nginx/certs:ro
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "--no-check-certificate", "-qO-", "https://127.0.0.1/nginx-health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  prometheus:
+    restart: unless-stopped
+    ports: ["${IPX_PROMETHEUS_PORT:-9090}:9090"]
+
+  # Tracing is required in production, so the collector follows the core
+  # profile instead of the optional observability one.
+  otel-collector:
+    restart: unless-stopped
+    profiles: [core, observability]
+
+volumes:
+  clamav-data:
+
+secrets:
+  ipx_jwt_secret:
+    file: ../../secrets/ipx_jwt_secret
+  ipx_secret_key:
+    file: ../../secrets/ipx_secret_key
+  ipx_internal_hmac_secret:
+    file: ../../secrets/ipx_internal_hmac_secret

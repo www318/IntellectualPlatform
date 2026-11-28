@@ -4,18 +4,32 @@
 
 IPX 的目标是企业知识与智能体平台。采用单仓库组织代码，按业务边界演进为服务，避免在业务闭环验证前部署过多独立进程。
 
-## 当前运行链路（数据库统一进行中）
+## 当前运行链路
 
 ```text
-浏览器 / Gateway / Java Identity ── PostgreSQL（唯一业务数据源，RLS）
+浏览器 / Gateway / Java Identity ── PostgreSQL（唯一业务数据源，RLS，Flyway V023）
                        │
                        ├── FastAPI API / MCP / Agent / Workflow / Feishu workers
-                       └── Flyway V001–V017
+                       ├── outbox-relay  ── RabbitMQ（事务性发件箱投递）
+                       └── Qdrant / Elasticsearch / RustFS / Redis / Temporal
 
-当前过渡状态：Python 兼容层和 V017 已写入；当前持久化 PostgreSQL 数据卷
-缺少 ipx_app 角色，V017 执行失败后事务回滚，Compose Python 服务暂仍使用 SQLite。
-切换前必须建立最小权限 app role、导入并核对 SQLite 数据，再启用 PostgreSQL URL。
+所有 Python 服务与 Worker 的 Compose 默认 DSN 都是 PostgreSQL；SQLite 仅作为
+不设置 IPX_DATABASE_URL 时的本地/测试后端保留，不再是并行业务数据源。
 ```
+
+### 事件投递归属
+
+写入方只在业务事务内 `INSERT` 到 `outbox_events` / `feishu_outbox_events`，
+不直接发布消息。`services/outbox_relay` 是唯一投递方：先用 SECURITY DEFINER
+函数租约领取（`ipx_outbox_claim`），拿到 broker confirm 后才回写 `published_at`，
+失败按指数退避重试，超过预算写入 `dead_lettered_at`。因此多副本安全，投递语义为
+至少一次，由消费方幂等键去重。
+
+### 模型调用归属
+
+`services/model_gateway` 统一出口：答案生成（`answer`）、多步规划（`planner`）
+与后续 rerank/embedding 均经 `record_usage` 记账到租户级 `model_usage`。
+`IPX_PLANNER_MODE=auto` 时，配置了 `IPX_CHAT_*` 就用 LLM 规划，否则回退确定性规划器。
 
 ## 目标领域边界
 

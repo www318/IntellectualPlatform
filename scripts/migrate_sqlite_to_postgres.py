@@ -16,7 +16,7 @@ from pathlib import Path
 
 TABLE_ORDER = [
     "tenants", "users", "organizations", "departments", "roles", "user_roles",
-    "knowledge_bases", "documents", "audit_logs", "mcp_servers", "agent_definitions",
+    "knowledge_bases", "documents", "document_versions", "document_chunks", "ingestion_jobs", "model_usage", "audit_logs", "mcp_servers", "agent_definitions",
     "agent_conversations", "agent_runs", "tool_definitions", "agent_tool_bindings",
     "agent_run_steps", "agent_messages", "tool_executions", "tool_approvals",
     "agent_run_checkpoints", "agent_tool_executions", "feishu_user_mappings",
@@ -38,7 +38,7 @@ USER_REFERENCE_COLUMNS = {
 def _value(value, pg_type: str, column: str):
     if value is None:
         return None
-    if pg_type == "jsonb" or column in JSON_COLUMNS:
+    if pg_type == "jsonb":
         return json.loads(value) if isinstance(value, str) else value
     if pg_type == "boolean":
         return bool(value)
@@ -103,10 +103,14 @@ def migrate(source: Path, target_url: str, apply: bool, include_smoke_data: bool
                 # Reuse existing tenant-local users by email, otherwise retain source UUIDs.
                 cur.execute("SELECT id,tenant_id,email FROM users")
                 existing_users = {(str(tid), email): str(uid) for uid, tid, email in cur.fetchall()}
+                source_slug_by_id = {tenant["id"]: tenant["slug"] for tenant in all_source_tenants}
+                first_user_by_tenant = {
+                    tenant_id: user_id for user_id, tenant_id in src.execute(
+                        "SELECT id,tenant_id FROM users ORDER BY created_at DESC"
+                    )
+                }
                 for row in src.execute("SELECT id,tenant_id,email FROM users"):
-                    cur.execute("SELECT slug FROM tenants WHERE id=%s", (row["tenant_id"],))
-                    tenant = cur.fetchone()
-                    target_tenant = tenant_map.get(tenant[0]) if tenant else None
+                    target_tenant = tenant_map.get(source_slug_by_id.get(row["tenant_id"]))
                     existing = existing_users.get((target_tenant, row["email"]))
                     if existing and existing != row["id"]:
                         user_map[row["id"]] = existing
@@ -124,9 +128,8 @@ def migrate(source: Path, target_url: str, apply: bool, include_smoke_data: bool
                     if not shared:
                         continue
                     quoted = ",".join('"' + name + '"' for name in shared)
-                    cur.execute(f'SELECT {quoted} FROM "{table}"')
-                    existing_source_columns = [d.name for d in cur.description]
-                    rows = [dict(zip(existing_source_columns, row)) for row in cur.fetchall()]
+                    source_select = ",".join('"user_id" AS "actor_user_id"' if name == "actor_user_id" else '"' + name + '"' for name in shared)
+                    rows = [dict(row) for row in src.execute(f'SELECT {source_select} FROM "{table}"')]
                     rows = [row for row in rows if row.get("tenant_id") not in smoke_tenant_ids]
                     if table == "tenants":
                         rows = [row for row in rows if row.get("id") not in smoke_tenant_ids]
@@ -135,13 +138,15 @@ def migrate(source: Path, target_url: str, apply: bool, include_smoke_data: bool
                         placeholders = ",".join("%s" for _ in shared)
                         sql = f'INSERT INTO "{table}" ({quoted}) VALUES ({placeholders}) ON CONFLICT DO NOTHING'
                         for record in rows:
+                            source_tenant_id = record.get("tenant_id")
                             if "tenant_id" in record and record["tenant_id"]:
-                                cur.execute("SELECT slug FROM tenants WHERE id=%s", (record["tenant_id"],))
-                                found = cur.fetchone()
-                                if found:
-                                    record["tenant_id"] = tenant_map[found[0]]
+                                slug = source_slug_by_id.get(record["tenant_id"])
+                                if slug in tenant_map:
+                                    record["tenant_id"] = tenant_map[slug]
                             if table == "tenants" and record.get("slug") in tenant_map:
                                 record["id"] = tenant_map[record["slug"]]
+                            if table in {"knowledge_bases", "documents"} and not record.get("created_by"):
+                                record["created_by"] = first_user_by_tenant.get(source_tenant_id)
                             for key in list(record):
                                 if key in USER_REFERENCE_COLUMNS and record[key] in user_map:
                                     record[key] = user_map[record[key]]
@@ -154,6 +159,25 @@ def migrate(source: Path, target_url: str, apply: bool, include_smoke_data: bool
                             if table == "tenants" and record.get("slug"):
                                 tenant_map[record["slug"]] = str(record["id"])
                     counts[table] = inserted if apply else len(rows)
+                # SQLite stored only the current document version on documents.
+                # PostgreSQL requires a matching version record for Java clients.
+                source_document_ids = [
+                    row["id"] for row in src.execute("SELECT id,tenant_id FROM documents")
+                    if row["tenant_id"] not in smoke_tenant_ids
+                ] if "documents" in src_tables else []
+                if apply:
+                    generated = 0
+                    for document_id in source_document_ids:
+                        cur.execute(
+                            "INSERT INTO document_versions(tenant_id,document_id,version,object_key,sha256,byte_size,created_by) "
+                            "SELECT tenant_id,id,version,object_key,checksum,byte_size,created_by FROM documents "
+                            "WHERE id=%s AND length(checksum)=64 ON CONFLICT DO NOTHING",
+                            (document_id,),
+                        )
+                        generated += cur.rowcount
+                    counts["document_versions_generated"] = generated
+                else:
+                    counts["document_versions_generated"] = len(source_document_ids)
                 if apply:
                     # Validate core row counts and FK constraints before commit.
                     cur.execute("SET CONSTRAINTS ALL IMMEDIATE")

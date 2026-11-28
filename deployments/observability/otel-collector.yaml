@@ -1,0 +1,29 @@
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+      grpc:
+        endpoint: 0.0.0.0:4317
+
+processors:
+  batch:
+    timeout: 5s
+  # Keep cardinality bounded: tenant ids and tool names are wanted, raw paths are not.
+  attributes/scrub:
+    actions:
+      - key: http.target
+        action: delete
+
+exporters:
+  # Local development sink: spans land in `docker logs ipx-otel-collector-1`.
+  # Swap for otlphttp (Tempo/Jaeger/APM) in production by editing this file.
+  debug:
+    verbosity: detailed
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch, attributes/scrub]
+      exporters: [debug]

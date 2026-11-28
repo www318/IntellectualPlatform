@@ -1,0 +1,40 @@
+# Single-host deployment unit (the "boots on reboot" tier before Kubernetes).
+#
+#   sudo install -m 644 deployments/systemd/ipx-stack.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now ipx-stack
+#
+# Secrets stay in /etc/ipx/secrets (root-only); compose mounts them as files and
+# the API refuses to start with development defaults when IPX_ENV=prod.
+[Unit]
+Description=IPX platform (docker compose)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=true
+WorkingDirectory=/opt/ipx
+EnvironmentFile=/etc/ipx/ipx.env
+ExecStart=/usr/bin/docker compose --env-file /etc/ipx/ipx.env \
+    -f deployments/compose/compose.yaml \
+    -f deployments/compose/compose.prod.yaml \
+    --profile core --profile observability up -d --remove-orphans
+ExecStop=/usr/bin/docker compose --env-file /etc/ipx/ipx.env \
+    -f deployments/compose/compose.yaml \
+    -f deployments/compose/compose.prod.yaml \
+    --profile core --profile observability down
+ExecReload=/usr/bin/docker compose --env-file /etc/ipx/ipx.env exec -T edge nginx -s reload
+TimeoutStartSec=600
+TimeoutStopSec=300
+
+# Hardening: the unit only needs the docker socket and the compose project.
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

@@ -2,11 +2,112 @@
 
 更新日期：2026-11-28
 
-## 数据库统一（进行中）
+## 当日最终核对（2026-11-28 · 本节为最新状态，其下均为历史记录）
 
-- 已加入 psycopg 3 依赖和 SQLite SQL 调用兼容层的 PostgreSQL 分支，保留 SQLite 测试路径；增加占位符转换和行访问单测。
-- 尚未切换运行服务。当前 Flyway schema 与 Python schema 有结构差异，且租户 RLS context、Java/Python 统一登录、7 张缺失表、SQLite 特有语句和现有 SQLite 数据迁移未完成。此时改变 Compose DSN 会造成服务无法启动或安全策略失效。
-- 迁移验收清单见 [数据库统一迁移状态](database-unification.md)。
+本节记录**当前代码与实跑环境**的真实状态。以下章节按时间倒序保留了各阶段的实施记录；
+其中出现的"业务数据仍写 SQLite""PostgreSQL 未启用"等描述是**历史状态**，不再代表当前代码。
+
+### 1. 数据后端：PostgreSQL 已是唯一业务库
+
+- `/api/health/ready` 实测返回 `{"status":"ready","backend":"postgresql"}`。
+- Compose 中全部 Python 服务（`api`、`mcp-server`、`feishu-worker`、`ingestion-worker`、
+  `outbox-relay`、`reconcile`、`approval-worker`、`agent-worker`、`workflow-worker`）
+  的默认 DSN 都是 PostgreSQL；
+  `IPX_DATABASE_URL` 一旦设置，SQLite 分支即被禁用，SQLite 只作为单元测试后端。
+- Flyway 在本地 PostgreSQL 已迁移到 **V024**（API 启动硬性要求 V023 以上）。
+
+### 2. 远端 MCP 工具 + 两人审批：端到端实测通过
+
+链路：注册远端 MCP Server → 发现两个工具 → Agent 绑定 → 提问 → 两步计划 →
+高风险工具暂停 → 另一管理员审批 → Worker 执行 → run 完成。
+
+```text
+1) plan: crm_customer_lookup(completed) -> crm_customer_report(waiting_approval)
+2) decision: decision_accepted
+3) run: completed
+   answer: 客户 C-10086 等级 VIP，经营分析报告已生成
+   execution: report completed {'level': 'VIP', 'customer_id': 'C-10086'}
+```
+
+关键点：第二步的 `level` **不是模型编的**，而是第一步 `crm_customer_lookup` 输出的
+`structuredContent.level` 按字段名回填；模型幻觉出的 `level: "A"` 在计划阶段即被丢弃。
+
+### 3. 本轮修复的缺陷
+
+| 缺陷 | 影响 | 修复位置 |
+|---|---|---|
+| JSON Schema 只校验类型，不校验 `enum`/`pattern`/数值边界 | 非法参数直接发往远端，run 以远端错误失败 | `agent_runtime/remote_mcp.py` |
+| 跨步骤取值只查 MCP 结果顶层 | `structuredContent` 里的字段永远取不到，依赖交接形同虚设 | `agent_runtime/orchestrator.py` |
+| 占位符只认 `{{step.field}}`，且解析失败时保留原文 | `{step1.data.level}` 被当作字面量发给远端 | `orchestrator.py` |
+| LLM 计划未经 schema 复核就执行 | 幻觉参数/缺失必填参数导致运行失败 | `agent_runtime/planner.py` |
+| `make_executor(...)` 传入 `secret` 函数而非密钥 | 远端调用必抛 `AttributeError`，被幂等层掩盖为 UNCERTAIN | `api/routers/agent.py` |
+| `RemoteMcpClient` 发送裸 token | bearer 模式服务端一律拒绝（`missing bearer token`） | `remote_mcp.py` |
+| 审批活动把结果 JSON 直接当答案 | 用户看到原始 MCP 信封 | `approval_workflow/activities.py` |
+| 飞书多轮测试未隔离数据库 | 测试读进程继承的旧 SQLite 而失败 | `tests/test_feishu_connector.py` |
+
+### 4. 本轮验证
+
+| 检查 | 结果 |
+|---|---|
+| `pytest -q` | **270 passed** |
+| `validate_contracts.py` | 3 JSON Schema + OpenAPI + protobuf 通过 |
+| `/api/health/ready` | `backend: postgresql` |
+| 远端 MCP 审批闭环 | 通过（见上） |
+| 七语言 MCP 一致性 | 本轮未重跑；既有记录 9/9（`make test-mcp-examples`） |
+| Java Identity / Go Gateway | 本轮未重跑 |
+
+### 5. 仍未完成（不要视为已交付）
+
+1. **真实飞书应用联调**：卡片回调、群绑定与真实消息回复只有 stub 级验证，缺应用凭据与公网回调。
+2. **文档解析面**：仅 TXT/Markdown/可提取文本 PDF；扫描件 OCR、Office、表格结构化未实现。
+3. **Web 端**：`static/` 仍为单页 MVP（约 240 行 JS），无 React 工程，Workflow Studio 是 JSON 编辑器而非拖拽画布。
+4. **DAG 工作流**：只调度内置数据节点，不支持任意代码/MCP 工具；补偿是状态标记，不回滚外部副作用。
+5. **生产验证证据**：缺压测、SLO、备份恢复演练；K8s 清单仅覆盖 namespace/secret/api/edge/jobs。
+
+## 边缘代理与 DeepSeek 接入（2026-11-28）
+
+- **nginx 边缘代理**（`deployments/nginx/nginx.conf`，Compose 服务 `edge`）：API 不再
+  绑定宿主端口，只 `expose`，由 nginx 统一发布 `${IPX_API_PORT}`。上游 keepalive、
+  `proxy_next_upstream` 故障转移、`X-IPX-Upstream` 响应头标注实际副本。
+  实跑 3 副本各 10/10/10 均匀轮询；`make scale-api N=3` 一键扩容并 reload。
+- **DeepSeek 接入**：`.env` 的 `DEEPSEEK_*` 凭据映射到 `IPX_CHAT_*`，模型
+  `deepseek-flash`，`IPX_PLANNER_MODE=auto`。实测一次 Agent 运行：planner 300→201
+  tokens（2.1s），answer 120→11 tokens，`model_usage` 分别记为 `planner` 与 `answer`。
+- **MCP 服务补模型配置**：`knowledge_search` 由 MCP 服务执行，缺 `IPX_CHAT_*` 时
+  回答会退回摘录；已补齐，复跑返回 LLM 答案「员工年假为每年十五天 [1]」。
+
+## 五个交付缺口收口（2026-11-28）
+
+1. **数据路径统一**：Python API 与全部 Worker 的 Compose DSN 已是 PostgreSQL，
+   `IPX_DATABASE_URL` 一旦设置 SQLite 分支即禁用；SQLite 只作为测试后端。
+   实测 `/api/health/ready` 返回 `backend: postgresql`。
+2. **Outbox 投递器**（新增 `services/outbox_relay`，Flyway V023）：租约领取 →
+   RabbitMQ publisher confirm → 回写 `published_at`；失败指数退避，超预算写
+   `dead_lettered_at`。实测单条事件投递成功；双副本并发下 10 条事件恰好投递
+   10 次、队列计数 11（含先前 1 条），无重复。
+3. **检索主链路**：hybrid 检索已用 Qdrant 稠密召回 + BM25/ES 词法召回 + RRF 融合
+   + rerank，Qdrant 集合 `ipx_chunks_1024` 实存 26 个向量点，链路已在主路径上。
+4. **LLM 规划器**（新增 `services/model_gateway/planner.py`）：把绑定工具的
+   Function Calling Schema 交给模型，输出结构化计划；步骤按注册工具白名单过滤，
+   失败/不可解析时回退确定性规划器。`IPX_PLANNER_MODE=auto|llm|deterministic`。
+5. **生产化**：`/api/model-usage` 租户级 Token 报表（`planner`/`answer` 均记账）；
+   可选 OpenTelemetry（`IPX_OTEL_ENABLED`，未安装 SDK 时零开销降级）；
+   Redis 共享熔断状态（实测跨进程可见）；网关补齐 6 组 Go 测试；
+   API 第二副本实跑并与第一副本共享 PostgreSQL 数据。
+
+验证：`pytest` 225 passed；`go test ./...`（gateway）通过；Flyway 迁移至 V023。
+
+## PDF 页码引用（本地实装）
+
+- Flyway V021 为文档片段增加真实 PDF 页范围；摄取时用原文件逐页提取，并且只在重解析文本与已存文本完全一致时写入页码。
+- PDF 按页切分，避免单个检索片段跨页；API、Web 引用和飞书来源显示页码。现有飞书政策 PDF 已重建为 23 个片段，23 个均有页码，跨页片段为 0；Qdrant 中的对应向量点为 23 个。
+- 扫描件 OCR、表格结构化解析以及无页码来源的推断仍未实现；不会虚构页码。
+
+## 数据库统一（本地运行路径已切换）
+
+- 业务服务的 Compose 默认 DSN 已统一为 PostgreSQL；Flyway V020 已应用，正式租户和飞书测试 PDF 已从 SQLite 导入，旧库与备份保留。
+- PostgreSQL API 的登录、知识检索、Agent 执行及 RLS 双租户隔离已实测。飞书 Worker 已在新库下读取绑定会话；切换后的真人消息回复仍待验证。
+- 详细迁移、检查和剩余限制见 [数据库统一实施记录](engineering/database-consolidation.md)。本页后续旧阶段描述是当时的历史状态。
 
 ## 2026-11-28 Web Workflow Studio 接入
 
@@ -26,11 +127,11 @@
 
 本页后半部分保留各阶段当时的验收记录；最新实测结果见下节，早期的“Docker 不可用”记录已被本次容器验证取代。
 
-## WP11.10 最新状态
+## WP11.10 状态（阶段记录）
 
 Temporal `ipx-agent-runs` 队列、独立 Agent Worker、单轮 Planner 检查点、工具调用幂等记录和飞书回复去重已接入当前 Python 执行路径。Flyway V015 已在本地 PostgreSQL 17 实际迁移；Python 业务执行仍写 SQLite。Worker 停机期间提交的任务在重启后完成，完整 Python 测试 126/126 通过；七语言 MCP 一致性测试各 14/14 通过。远端写操作的业务幂等、执行中崩溃的人工核对、PostgreSQL 业务路径统一、DAG/Saga 尚未完成。详见 [WP11.10 实测记录](wp11-10-agent-recovery.md)。
 
-## 最新集成验证（2026-11-28 · WP11.4 / WP11.5 / WP11.6）
+## WP11.4 / WP11.5 / WP11.6 集成验证记录
 
 本轮把 IPX 从「固定三个内置工具的 Agent 平台」推进为「可扩展的跨语言企业工具生态」。
 
@@ -129,7 +230,7 @@ Java/PostgreSQL 身份与工具注册中心，与 Python/SQLite 业务运行时�
 - MCP Server 同步改为保留历史工具与绑定；Schema 或描述变化时创建新版本并迁移绑定，远端移除的工具禁用。Python 全量测试现为 16/16。尚未用多语言远端 MCP Server 做端到端验收。
 - **未解决的集成边界**：Java/PostgreSQL 身份库与 Python/SQLite 业务及飞书映射仍是两条数据路径；未用真实飞书应用完成卡片发送和回调；外部写操作 MCP 的多语言端到端执行、工具版本发布/回滚策略尚未验收。不能将当前状态称为整个 IPX 项目完成。
 
-## 当前交付
+## 阶段交付快照（早期，已被顶部的当日核对取代）
 
 项目已从空目录建立为 Git 管理的 Monorepo，并实现第一条可运行的知识问答闭环原型。
 
@@ -259,7 +360,7 @@ Java/PostgreSQL 身份与工具注册中心，与 Python/SQLite 业务运行时�
 详见 [WP11.3 实施状态](wp11-3-feishu-approval-cards.md)。Go Connector 与 Python worker 已处理卡片发送和回调，指定审批人及参数快照由 Python API 验证。Java/PostgreSQL 与 Python/SQLite 双路径仍是重大集成缺口。
 - 验证：Go webhook 签名/解密/challenge 单测，Python MCP/Feishu API 与身份范围测试，Compose 静态解析。容器实启及真实 Feishu/RabbitMQ/PostgreSQL 联调受当前 Docker daemon 不可用和缺少应用凭据影响。
 
-## 当前技术边界
+## 当时的技术边界（早期）
 
 - API 与首版业务模块使用 Python/FastAPI；当前数据适配器是 SQLite，方便零依赖本地启动。
 - Compose 已定义 PostgreSQL、Redis、Qdrant、Elasticsearch（可选 profile）、RustFS、RabbitMQ；Python API 当前接入 RustFS，但主要业务元数据仍使用 SQLite。
@@ -267,7 +368,7 @@ Java/PostgreSQL 身份与工具注册中心，与 Python/SQLite 业务运行时�
 - “问答”是可解释的检索摘录，不调用大模型。前端明确显示来源片段，避免将原型误认为已具备生成式推理能力。
 - 当前登录令牌为自实现 HMAC 签名令牌，适合本地 MVP，不是 OAuth2/OIDC 企业认证实现。
 
-## 下一阶段建议
+## 当时的下一阶段建议（大部分已完成，见顶部）
 
 1. 把现有 API、Agent、MCP、Feishu 身份映射和幂等记录迁移到 PostgreSQL，并将 Java Identity/JWT 作为唯一身份签发方。
 2. 运行 Compose 全栈，实测 Flyway、RustFS、RabbitMQ、MCP 握手、跨租户拒绝及 Feishu webhook -> worker -> Agent -> 回复。

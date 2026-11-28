@@ -4,7 +4,9 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/health` | 健康状态 |
+| GET | `/api/health` | 存活状态（不触库） |
+| GET | `/api/health/ready` | 就绪状态：探测数据库与 schema，失败返回 503 |
+| GET | `/api/model-usage` | 租户 LLM 用量报表（管理员，按用途/模型聚合 Token 与延迟） |
 | POST | `/api/auth/register` | 创建租户和首位用户 |
 | POST | `/api/auth/login` | 登录并获取 24 小时令牌 |
 | GET | `/api/auth/me` | 当前用户 |

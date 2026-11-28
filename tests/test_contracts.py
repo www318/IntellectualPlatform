@@ -56,6 +56,46 @@ def test_java_services_scope_the_tenant_setting_inside_a_transaction():
         assert "@Transactional" in preceding, f"{method} must run inside a transaction"
 
 
+def _identity_contract():
+    import yaml
+
+    path = ROOT / "contracts/openapi/identity-v1.yaml"
+    return path, yaml.safe_load(path.read_text())
+
+
+def test_identity_contract_matches_the_java_controllers():
+    path, document = _identity_contract()
+    assert validator.compare_java_to_openapi(path, document) == []
+    operations = validator.parse_controllers()
+    documented = sum(
+        1
+        for item in document["paths"].values()
+        for method in item
+        if method in {"get", "post", "put", "delete", "patch"}
+    )
+    assert documented == len(operations) >= 20
+
+
+def test_contract_comparison_detects_route_and_field_drift():
+    """A rubber-stamp comparator is worse than none: prove it fails on drift."""
+    path, document = _identity_contract()
+
+    document["paths"].pop("/api/v1/mcp-endpoints")
+    document["paths"]["/api/v1/ghost"] = {"get": {"responses": {"200": {"description": "x"}}}}
+    document["components"]["schemas"]["LoginRequest"]["required"] = ["tenantSlug"]
+    document["paths"]["/api/v1/auth/login"]["post"]["responses"] = {"201": {"description": "x"}}
+    document["paths"]["/api/v1/auth/me"]["get"]["parameters"] = [
+        {"name": "ghostId", "in": "path", "required": True, "schema": {"type": "string"}}
+    ]
+
+    problems = "\n".join(validator.compare_java_to_openapi(path, document))
+    assert "missing from the contract" in problems
+    assert "no controller implements it" in problems
+    assert "required fields differ" in problems
+    assert "returns 200 but the contract documents" in problems
+    assert "path parameters differ" in problems
+
+
 def test_flyway_migrations_are_ordered_and_synced():
     import re
 

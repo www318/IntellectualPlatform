@@ -134,11 +134,11 @@ V013/V014 已在**真实 PostgreSQL 16** 上执行验证（本地实例，非 Do
 
 ## 未完成
 
-- Java 注册中心与 Python Gateway 之间仍是两条存储路径：
-  Java 写 PostgreSQL，Python 读 SQLite。生产部署前必须合并，
-  否则两边注册的工具集合会不一致。
-  **当前端到端测试覆盖的是 Python 侧路径**（`/api/mcp/endpoints` 注册 → 同步 → 绑定 → 调用），
-  `POST /api/v1/tools`（Java 侧）写入的工具目前**不能**被 Python 运行时调用
+- ~~Java 注册中心与 Python Gateway 之间仍是两条存储路径~~：已合并为同一个
+  PostgreSQL 库（`tool_definitions` + `mcp_servers`）。Java `POST /api/v1/tools`
+  写入的 `transport` / `server_id` / `remote_name` 与 Python 运行时读取的列一致，
+  `tests/test_tool_registry_unity.py` 用 Java 的写入形态断言 Python 能被 `load_bound_tools`
+  取到并可执行。两端不再各自维护一份工具集合。
 - LangGraph 动态工具选择当前为**确定性选择器**（词法打分 + 可注入的 planner 接口），
   尚未接入真实 LLM 规划器
 - Compose 全栈未实启（当前环境 Docker daemon 不可达），

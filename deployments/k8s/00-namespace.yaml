@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ipx
+  labels:
+    app.kubernetes.io/part-of: ipx
+---
+# Non-secret runtime configuration. Anything marked REPLACE must be adjusted
+# per environment; secrets live in 01-config.yaml's Secret.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ipx-config
+  namespace: ipx
+data:
+  IPX_ENV: "prod"
+  IPX_STRICT_SECRETS: "true"
+  IPX_RATE_LIMIT_PER_MINUTE: "120"
+  IPX_INGESTION_MODE: "async"
+  IPX_VECTOR_BACKEND: "qdrant"
+  IPX_QDRANT_URL: "http://qdrant.ipx.svc.cluster.local:6333"
+  IPX_QDRANT_COLLECTION: "ipx_chunks_1024"
+  IPX_ANSWER_MODE: "auto"
+  IPX_PLANNER_MODE: "auto"
+  IPX_OTEL_ENABLED: "true"
+  IPX_OTEL_ENDPOINT: "http://otel-collector.ipx.svc.cluster.local:4318/v1/traces"
+  IPX_VIRUS_SCAN_MODE: "required"
+  IPX_CLAMAV_HOST: "clamav.ipx.svc.cluster.local"
+  RABBITMQ_URL: "amqp://ipx:REPLACE@rabbitmq.ipx.svc.cluster.local:5672/"
+  IPX_MCP_SERVER_URL: "http://mcp-server.ipx.svc.cluster.local:8104"
+  IPX_REDIS_URL: "redis://redis.ipx.svc.cluster.local:6379/0"

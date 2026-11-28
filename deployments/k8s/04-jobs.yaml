@@ -1,0 +1,72 @@
+# Flyway migrations, run once before a rollout (and by the upgrade procedure).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ipx-migrate
+  namespace: ipx
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: flyway
+          image: flyway/flyway:10-alpine
+          args:
+            - -url=jdbc:postgresql://postgres.ipx.svc.cluster.local:5432/ipx
+            - -user=ipx
+            - -password=$(POSTGRES_PASSWORD)
+            - -locations=filesystem:/flyway/sql
+            - -baselineOnMigrate=true
+            - -connectRetries=10
+            - migrate
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: ipx-secrets, key: POSTGRES_PASSWORD }
+          volumeMounts:
+            - { name: sql, mountPath: /flyway/sql }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+      volumes:
+        - name: sql
+          configMap: { name: ipx-migrations }
+---
+# Nightly logical backup into a PVC; the checksum is what makes a restore safe.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ipx-backup
+  namespace: ipx
+spec:
+  schedule: "0 2 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: pgdump
+              image: postgres:16-alpine
+              command:
+                - sh
+                - -c
+                - |
+                  set -e
+                  STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+                  pg_dump -Fc --no-owner -d "$IPX_DATABASE_URL" > "/backups/ipx-$STAMP.dump"
+                  sha256sum "/backups/ipx-$STAMP.dump" > "/backups/ipx-$STAMP.dump.sha256"
+                  find /backups -name 'ipx-*.dump*' -mtime +14 -delete
+              envFrom:
+                - secretRef: { name: ipx-secrets }
+              volumeMounts:
+                - { name: backups, mountPath: /backups }
+              resources:
+                requests: { cpu: 100m, memory: 256Mi }
+          volumes:
+            - name: backups
+              persistentVolumeClaim: { claimName: ipx-backups }

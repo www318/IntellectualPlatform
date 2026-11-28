@@ -15,9 +15,22 @@ pip install -r requirements.txt
 make run
 ```
 
-访问 http://localhost:8000，API 文档在 http://localhost:8000/docs。默认数据库在 `data/ipx.db`。
+裸机运行访问 http://localhost:8000，API 文档在 http://localhost:8000/docs。默认数据库在 `data/ipx.db`。
 
-生产或共享环境启动前，设置 `IPX_SECRET_KEY` 为随机密钥，并按 `.env.example` 调整端口、上传大小和数据库 URL。首版只支持 SQLite 数据库 URL。
+生产或共享环境启动前，设置 `IPX_SECRET_KEY` 为随机密钥，并按 `.env.example` 调整端口、上传大小和数据库 URL。
+
+## 入口与 API 多副本
+
+Compose 里 API **不再绑定宿主端口**，唯一入口是 `edge`（nginx）：`http://localhost:18000`。
+这样 API 才能横向扩容：
+
+```bash
+make scale-api N=3     # 启动 3 个副本并让 nginx 重新解析服务名
+curl -sD - -o /dev/null http://localhost:18000/api/health | grep -i x-ipx-upstream
+```
+
+nginx 会按副本轮询、失败时重试下一个副本（`proxy_next_upstream`），并将结果写在
+`X-IPX-Upstream` 响应头里便于核对。`nginx -s reload` 只重读配置与 DNS，不断开连接。
 
 ## 启动基础设施
 
@@ -60,7 +73,10 @@ pytest -q
 
 doctor 将 Docker daemon 不可达报告为阻塞状态；启动 Docker Desktop 后再执行 Compose 命令。本地 `.env` 不提交到 Git。
 
-Compose 同时启动 IPX API/Web，访问 http://localhost:8000。RustFS S3 API 为 http://localhost:9000，控制台为 http://localhost:9001；文档对象保存在 `rustfs-data` named volume。独立 probe 容器轮询 `/health`，API 等待 probe 健康后启动。首次上传签名请求会自动创建 `IPX_S3_BUCKET`；RustFS CORS listener 使用 `IPX_S3_CORS_ORIGINS` 环境变量配置。浏览器直传签名 URL 使用 `IPX_S3_PUBLIC_ENDPOINT`；API 容器访问 RustFS 使用 Compose 内部地址 `http://rustfs:9000`。远程访问时需将 public endpoint 和 CORS origin 改为浏览器可达的域名。
+Compose 同时启动 IPX API/Web，访问 http://localhost:8000。`outbox-relay` 负责投递
+`outbox_events`／`feishu_outbox_events`，可用 `--scale outbox-relay=2` 验证多副本安全；
+`IPX_PLANNER_MODE` 控制 Agent 规划器（`auto` 需配置 `IPX_CHAT_*`）；`IPX_OTEL_ENABLED`
+默认关闭，开启后按 `IPX_OTEL_ENDPOINT` 导出 OTLP 追踪。RustFS S3 API 为 http://localhost:9000，控制台为 http://localhost:9001；文档对象保存在 `rustfs-data` named volume。独立 probe 容器轮询 `/health`，API 等待 probe 健康后启动。首次上传签名请求会自动创建 `IPX_S3_BUCKET`；RustFS CORS listener 使用 `IPX_S3_CORS_ORIGINS` 环境变量配置。浏览器直传签名 URL 使用 `IPX_S3_PUBLIC_ENDPOINT`；API 容器访问 RustFS 使用 Compose 内部地址 `http://rustfs:9000`。远程访问时需将 public endpoint 和 CORS origin 改为浏览器可达的域名。
 
 开发环境默认 RustFS 密钥仅供本机体验。部署前必须设置强随机 `RUSTFS_ACCESS_KEY`、`RUSTFS_SECRET_KEY`，启用 TLS，并设置 `IPX_SECRET_KEY`。健康检查：`curl --fail http://localhost:9000/health`。上传使用预签名 PUT（15 分钟有效），完成接口检查对象长度、SHA-256 元数据和真实 SHA-256 后解析；下载 URL 同样 15 分钟有效。当前解析仍由 API 同步完成，异步队列摄取和病毒扫描尚未接入。
 

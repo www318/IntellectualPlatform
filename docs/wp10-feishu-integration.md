@@ -2,6 +2,13 @@
 
 更新：2026-11-28
 
+> **状态更新（2026-11-28 晚）**：下文"当前集成边界"一节记录的
+> "Python worker 仍使用 SQLite `feishu_user_mappings`""PostgreSQL Inbox/Outbox 尚未接入"
+> 已被后续迁移取代：Python 服务的 DSN 已切到 PostgreSQL（`/api/health/ready` 返回
+> `backend: postgresql`，Flyway V024），映射表、Inbox/Outbox 与 `feishu_conversations`
+> 都在 PostgreSQL 上。**仍未完成的是真实飞书应用联调**（应用凭据、公网 HTTPS 回调、
+> 卡片交互真实点击），其余描述作为历史记录保留。
+
 ## 已落地
 
 - Go `feishu-connector` 验证 Webhook、解密事件，持久发布 RabbitMQ 并等待 publisher confirm。

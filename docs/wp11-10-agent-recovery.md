@@ -2,6 +2,13 @@
 
 更新：2026-11-28
 
+> **状态更新（2026-11-28 晚）**：本文中"Python API/Worker 仍写共享 SQLite""V015 表不是
+> 执行路径的业务数据源""Java/PostgreSQL 与 Python/SQLite 尚未统一"均为**历史状态**。
+> 当前 Python 服务的 Compose DSN 全部是 PostgreSQL（Flyway 已到 V024），
+> `agent_run_checkpoints` / `agent_tool_executions` / `feishu_message_deliveries`
+> 已在业务执行路径上。仍成立的是：多轮 Planner 检查点、Saga 补偿、远端副作用的
+> 故障注入与 `UNCERTAIN` 人工核对流程尚未完成。
+
 ## 已接入的执行路径
 
 - `POST /api/agent/runs` 在配置 `IPX_TEMPORAL_ADDRESS` 时先持久化 `queued` Run，再以固定 Workflow ID 提交到 `ipx-agent-runs`。独立 `agent-worker` 执行 Activity；`GET /api/agent/runs/{run_id}` 可查询结果。Web 使用的 `/api/knowledge-bases/{kb_id}/agent` 目前仍是同步路径。
