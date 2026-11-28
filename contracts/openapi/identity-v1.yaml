@@ -69,6 +69,38 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/TokenResponse'}
+  /api/v1/internal/tokens:
+    post:
+      tags: [auth]
+      summary: Exchange an internal HMAC signature for a user access token
+      description: |
+        Service-to-service only: the caller signs `<timestamp>.<tenantId>.<userId>`
+        with `IPX_INTERNAL_HMAC_SECRET` and sends the hex digest in
+        `X-IPX-Service-Signature`. This keeps the identity service the single
+        JWT issuer while Python workers can still act for a mapped user.
+      security: []
+      parameters:
+        - name: X-IPX-Service-Timestamp
+          in: header
+          required: true
+          schema: {type: string}
+        - name: X-IPX-Service-Signature
+          in: header
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InternalTokenRequest'}
+      responses:
+        '200':
+          description: Access token for the named user
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ServiceToken'}
+        '400': {description: tenantId or userId is not a UUID}
+        '401': {description: Missing, stale or invalid service signature}
   /api/v1/auth/logout:
     post:
       tags: [auth]
@@ -381,6 +413,20 @@ components:
         expiresIn: {type: integer, format: int64}
         user: {$ref: '#/components/schemas/UserView'}
       required: [accessToken, refreshToken, tokenType, expiresIn, user]
+    InternalTokenRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        tenantId: {type: string}
+        userId: {type: string}
+      required: [tenantId, userId]
+    ServiceToken:
+      type: object
+      properties:
+        accessToken: {type: string}
+        tokenType: {type: string}
+        expiresIn: {type: integer, format: int64}
+      required: [accessToken, tokenType, expiresIn]
     UserView:
       type: object
       properties:

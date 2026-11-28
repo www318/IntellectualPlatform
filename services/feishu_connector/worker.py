@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx
 from services.api.database import connect, is_postgres, set_tenant_context
-from services.api.security import issue_token
+from services.api import identity
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger("ipx.feishu.worker")
@@ -24,6 +24,9 @@ MAX_RETRIES = int(os.getenv("FEISHU_MAX_RETRIES", "5"))
 MAX_DELIVERY_ATTEMPTS = int(os.getenv("FEISHU_MAX_DELIVERY_ATTEMPTS", "10"))
 POLL_ENABLED = os.getenv("FEISHU_POLL_ENABLED", "false").lower() in {"1", "true", "yes"}
 TOKEN_CACHE: dict[str, Any] = {"token": "", "expires_at": 0.0}
+#: (tenant, user) -> (access token, unix expiry). Tokens come from the identity
+#: service, so the worker holds no signing key of its own.
+USER_TOKENS: dict[tuple[str, str], tuple[str, float]] = {}
 POLL_INITIALIZED: set[str] = set()
 TERMINAL_EVENT_STATUS = "dropped"
 
@@ -64,6 +67,18 @@ def complete_event(event_id: str, error: str = "", final: bool = False) -> None:
         db.commit()
     finally:
         db.close()
+
+
+def _user_token(tenant_id: str, user_id: str) -> str:
+    """Access token for a Feishu-mapped user, obtained from the identity service."""
+    cache_key = (str(tenant_id), str(user_id))
+    cached = USER_TOKENS.get(cache_key)
+    if cached and cached[1] > time.time():
+        return cached[0]
+    token, expires_in = identity.service_token(tenant_id, user_id)
+    # Refresh a minute early so a token cannot expire mid-request.
+    USER_TOKENS[cache_key] = (token, time.time() + max(expires_in - 60, 0))
+    return token
 
 
 def event_identifier(event: dict[str, Any]) -> str:
@@ -453,7 +468,7 @@ def process_message(event: dict[str, Any]) -> None:
         logger.warning("Ignored Feishu message without authorized user/chat mapping: event_id=%s", event_id)
         return
 
-    token = issue_token(scope["user_id"], scope["tenant_id"])
+    token = _user_token(scope["tenant_id"], scope["user_id"])
     with httpx.Client(timeout=httpx.Timeout(60.0, connect=3.0), follow_redirects=False) as client:
         if attachment:
             _handle_attachment(client, attachment, message_id, event_id, scope, token)
@@ -531,7 +546,7 @@ def process_card_action(event: dict[str, Any]) -> None:
             if not row or row["user_id"] != row["approver_user_id"]:
                 raise PermissionError("Feishu card operator is not the assigned approver")
             tenant_id, user_id = str(row["tenant_id"]), str(row["user_id"])
-        token = issue_token(user_id, tenant_id)
+        token = _user_token(tenant_id, user_id)
     finally:
         db.close()
     with httpx.Client(timeout=httpx.Timeout(20.0, connect=3.0), follow_redirects=False) as client:

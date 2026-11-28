@@ -145,7 +145,7 @@ def test_process_message_replies_without_citations(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "multiturn.db"))
     database.initialize()
     monkeypatch.setattr(worker, "_resolve_scope", lambda *args: {"tenant_id": "t1", "user_id": "u1", "knowledge_base_id": "kb1"})
-    monkeypatch.setattr(worker, "issue_token", lambda *args: "token")
+    monkeypatch.setattr(worker, "_user_token", lambda *args: "token")
     monkeypatch.setattr(worker.httpx, "Client", lambda **kwargs: _FakeClient())
     sent = []
     monkeypatch.setattr(

@@ -1,62 +1,56 @@
-"""Authentication, tenant profile and administrator audit routes."""
+"""Authentication, tenant profile and administrator audit routes.
+
+Credentials are owned by the identity service: registration and login are
+forwarded to it, and this module only seeds the tenant's Python-side defaults.
+The routes keep the browser's snake_case contract.
+"""
 from __future__ import annotations
 
-import re
+import logging
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from services.api.database import get_db, is_postgres, seed_agent_platform, set_tenant_context
+from services.api import identity
+from services.api.database import get_db, seed_agent_platform, set_tenant_context
 from services.api.routers.common import audit, require_admin, user_row
 from services.api.routers.models import LoginRequest, OrganizationRequest, RegisterRequest
-from services.api.security import current_user, hash_password, issue_token, verify_password
+from services.api.security import current_user
+
+logger = logging.getLogger("ipx.api.auth")
 
 router = APIRouter()
 
 
+def _forward(call):
+    try:
+        return call()
+    except identity.IdentityError as error:
+        raise HTTPException(error.status_code, error.detail) from None
+
+
 @router.post("/api/auth/register", status_code=201)
 def register(body: RegisterRequest, db=Depends(get_db)):
-    email = body.email.lower().strip()
-    slug = re.sub(r"[^a-z0-9]+", "-", body.tenant_name.lower()).strip("-")[:80] or str(uuid.uuid4())
-    tenant_id, user_id = str(uuid.uuid4()), str(uuid.uuid4())
+    session = _forward(lambda: identity.register(body.tenant_name, body.name, body.email, body.password))
+    tenant_id, user_id = session["user"]["tenant_id"], session["user"]["id"]
     try:
-        db.execute("INSERT INTO tenants(id,name,slug) VALUES(?,?,?)", (tenant_id, body.tenant_name, f"{slug}-{tenant_id[:8]}"))
+        # The account already exists in the identity service; a missing default
+        # agent is recoverable, so it must not turn a successful signup into an
+        # error response.
         set_tenant_context(db, tenant_id)
-        db.execute(
-            "INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES(?,?,?,?,?)",
-            (user_id, tenant_id, email, body.name, hash_password(body.password)),
-        )
-        role_id = str(uuid.uuid4())
-        db.execute("INSERT INTO roles(id,tenant_id,name) VALUES(?,?,'admin')", (role_id, tenant_id))
-        db.execute("INSERT INTO user_roles(tenant_id,user_id,role_id) VALUES(?,?,?)", (tenant_id, user_id, role_id))
         seed_agent_platform(db, tenant_id, user_id)
-        db.execute(
-            "INSERT INTO audit_logs(id,tenant_id,user_id,action,resource_type,resource_id) VALUES(?,?,?,'register','tenant',?)",
-            (str(uuid.uuid4()), tenant_id, user_id, tenant_id),
-        )
         db.commit()
-    except Exception as exc:
+    except Exception as error:  # noqa: BLE001 - bootstrap is best effort
         db.rollback()
-        raise HTTPException(409, "Could not create account") from exc
-    return {"access_token": issue_token(user_id, tenant_id), "token_type": "bearer", "tenant_slug": f"{slug}-{tenant_id[:8]}", "user": {"id": user_id, "tenant_id": tenant_id, "email": email, "name": body.name}}
+        logger.warning("could not seed default agent platform for tenant %s: %s", tenant_id, error)
+    return session
 
 
 @router.post("/api/auth/login")
-def login(body: LoginRequest, db=Depends(get_db)):
-    if is_postgres() and not body.tenant_slug:
-        raise HTTPException(422, "tenant_slug is required for PostgreSQL tenant-scoped login")
-    if body.tenant_slug:
-        tenant = db.execute("SELECT id FROM tenants WHERE slug=? AND status='active'", (body.tenant_slug.lower().strip(),)).fetchone()
-        if not tenant:
-            raise HTTPException(401, "Email or password is incorrect")
-        tenant_id = tenant["id"]
-        set_tenant_context(db, tenant_id)
-        row = db.execute("SELECT * FROM users WHERE tenant_id=? AND email=?", (tenant_id, body.email.lower().strip())).fetchone()
-    else:
-        row = db.execute("SELECT * FROM users WHERE email=?", (body.email.lower().strip(),)).fetchone()
-    if not row or not verify_password(body.password, row["password_hash"]):
-        raise HTTPException(401, "Email or password is incorrect")
-    return {"access_token": issue_token(row["id"], row["tenant_id"]), "token_type": "bearer", "user": {"id": row["id"], "tenant_id": row["tenant_id"], "email": row["email"], "name": row["display_name"]}}
+def login(body: LoginRequest):
+    if not body.tenant_slug:
+        raise HTTPException(422, "tenant_slug is required")
+    return _forward(lambda: identity.login(body.tenant_slug, body.email, body.password))
 
 
 @router.get("/api/auth/me")

@@ -107,17 +107,37 @@ public class AuthService {
     @Transactional(readOnly=true)
     public UserView me(UUID tenantId, UUID userId) { tenantContext.set(tenantId); return loadUser(tenantId,userId); }
 
+    /**
+     * Mints a short-lived access token for a service acting on behalf of a user.
+     *
+     * Python workers (Feishu, approval smoke tests) never sign their own tokens:
+     * they present a shared-HMAC signature and receive a token from here, so
+     * claim shape and TTL stay in one place.
+     */
+    @Transactional(readOnly=true)
+    public ServiceToken serviceToken(UUID tenantId,UUID userId) {
+        tenantContext.set(tenantId);
+        UserView user=loadUser(tenantId,userId);
+        return new ServiceToken(encodeAccess(tenantId,userId,user.email(),user),"Bearer",accessTtl.toSeconds());
+    }
+
     private TokenResponse issue(UUID tenantId,UUID userId,String email,String name) { return issue(tenantId,userId,email,name,UUID.randomUUID()); }
     private TokenResponse issue(UUID tenantId,UUID userId,String email,String name,UUID family) {
         tenantContext.set(tenantId);
         UserView user=loadUser(tenantId,userId);
+        String access=encodeAccess(tenantId,userId,email,user);
         Instant now=Instant.now();
-        JwtClaimsSet claims=JwtClaimsSet.builder().issuer(issuer).issuedAt(now).expiresAt(now.plus(accessTtl)).subject(userId.toString()).claim("tenant_id",tenantId.toString()).claim("email",email).claim("roles",user.roles()).claim("permissions",user.permissions()).build();
-        String access=jwtEncoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(),claims)).getTokenValue();
         byte[] bytes=new byte[32]; random.nextBytes(bytes);
         String refresh=tenantId+"."+Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         jdbc.update("INSERT INTO refresh_sessions(tenant_id,user_id,token_hash,family_id,expires_at) VALUES(?,?,?,?,?)",tenantId,userId,sha256(refresh),family,Timestamp.from(now.plus(refreshTtl)));
         return new TokenResponse(access,refresh,"Bearer",accessTtl.toSeconds(),user);
+    }
+
+    /** Single place where an access token is encoded; every issuer goes through it. */
+    private String encodeAccess(UUID tenantId,UUID userId,String email,UserView user) {
+        Instant now=Instant.now();
+        JwtClaimsSet claims=JwtClaimsSet.builder().issuer(issuer).issuedAt(now).expiresAt(now.plus(accessTtl)).subject(userId.toString()).claim("tenant_id",tenantId.toString()).claim("email",email).claim("roles",user.roles()).claim("permissions",user.permissions()).build();
+        return jwtEncoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(),claims)).getTokenValue();
     }
 
     private UserView loadUser(UUID tenantId,UUID userId) {

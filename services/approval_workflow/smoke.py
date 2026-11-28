@@ -8,8 +8,8 @@ import uuid
 
 import httpx
 
+from services.api import identity
 from services.api.database import connect
-from services.api.security import issue_token
 
 
 def main() -> None:
@@ -53,7 +53,8 @@ def main() -> None:
         if pause:
             print(json.dumps({"approval_id": approval_id, "status": "waiting_approval", "pause_seconds": pause}), flush=True)
             time.sleep(pause)
-        decision = client.post(f"/api/tool-approvals/{approval_id}/decision", headers={"Authorization": f"Bearer {issue_token(approver_id, tenant_id)}"}, json={"decision": "approved", "reason": "Local smoke test"})
+        approver_token, _ = identity.service_token(tenant_id, approver_id)
+        decision = client.post(f"/api/tool-approvals/{approval_id}/decision", headers={"Authorization": f"Bearer {approver_token}"}, json={"decision": "approved", "reason": "Local smoke test"})
         decision.raise_for_status()
         assert decision.json()["status"] == "decision_accepted"
         for _ in range(40):

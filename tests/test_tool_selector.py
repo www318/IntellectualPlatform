@@ -130,7 +130,7 @@ def test_agent_run_dispatches_a_bound_remote_tool_through_the_gateway(tmp_path, 
 
     from services.api import database
     from services.api.main import app as api_app
-    from services.api.security import issue_token
+    from conftest import issue_token
 
     root = Path(__file__).resolve().parents[1]
     example = root / "examples" / "mcp" / "python"

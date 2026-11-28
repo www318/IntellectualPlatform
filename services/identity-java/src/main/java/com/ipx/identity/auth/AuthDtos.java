@@ -13,5 +13,7 @@ public final class AuthDtos {
     public record RefreshRequest(@NotBlank String refreshToken) {}
     public record TokenResponse(String accessToken, String refreshToken, String tokenType,
       long expiresIn, UserView user) {}
+    /** Access token handed to a trusted internal service; no refresh session is created. */
+    public record ServiceToken(String accessToken, String tokenType, long expiresIn) {}
     public record UserView(String id, String tenantId, String email, String name, java.util.List<String> roles, java.util.List<String> permissions) {}
 }

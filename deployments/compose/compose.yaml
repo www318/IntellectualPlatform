@@ -8,6 +8,8 @@ services:
       IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_SECRET_KEY: ${IPX_SECRET_KEY:-local-compose-change-this-secret}
       IPX_JWT_SECRET: ${IPX_JWT_SECRET:-replace-this-local-secret-with-32-bytes-minimum}
+      # The API verifies tokens; it does not issue them.
+      IPX_IDENTITY_URL: http://identity:8081
       IPX_MAX_UPLOAD_MB: ${IPX_MAX_UPLOAD_MB:-20}
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-ipx-local}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-local-development-only-change-me}
@@ -105,6 +107,8 @@ services:
       DATABASE_USER: ${IPX_DB_APP_USER:-ipx_app}
       DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-change-this-local-password}
       IPX_JWT_SECRET: ${IPX_JWT_SECRET:-replace-this-local-secret-with-32-bytes-minimum}
+      # Shared secret for the service-to-service token exchange.
+      IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
     ports: ["8081:8081"]
     depends_on:
       db-migrate: { condition: service_completed_successfully }
@@ -303,6 +307,9 @@ services:
       IPX_SECRET_KEY: ${IPX_SECRET_KEY:-local-compose-change-this-secret}
       IPX_JWT_SECRET: ${IPX_JWT_SECRET:-replace-this-local-secret-with-32-bytes-minimum}
       IPX_API_URL: http://api:8000
+      # Tokens are minted by the identity service, never by this worker.
+      IPX_IDENTITY_URL: http://identity:8081
+      IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
       FEISHU_APP_ID: ${FEISHU_APP_ID:-}
       FEISHU_APP_SECRET: ${FEISHU_APP_SECRET:-}
       FEISHU_API_BASE_URL: ${FEISHU_API_BASE_URL:-https://open.feishu.cn}

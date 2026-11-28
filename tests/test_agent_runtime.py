@@ -80,7 +80,7 @@ def test_official_mcp_sdk_handshake_tool_discovery_and_tenant_bound_search(tmp_p
 
     from fastapi.testclient import TestClient
     from services.api import database
-    from services.api.security import issue_token
+    from conftest import issue_token
     from services.mcp_server.main import app as mcp_app
 
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "sdk-mcp.db"))
@@ -223,15 +223,13 @@ def test_mcp_streamable_http_json_tools_and_origin_guard(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from services.api import database
     from services.api.main import app
+    from conftest import register_account
 
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "mcp.db"))
     headers = {"Accept": "application/json, text/event-stream", "Origin": "http://localhost:8000"}
     with TestClient(app) as client:
-        registered = client.post("/api/auth/register", json={
-            "tenant_name": "MCP Test", "name": "MCP User", "email": "mcp@example.test", "password": "strong-password-123",
-        })
-        assert registered.status_code == 201
-        bearer = {**headers, "Authorization": f"Bearer {registered.json()['access_token']}"}
+        account = register_account(tenant_name="MCP Test", name="MCP User", email="mcp@example.test")
+        bearer = {**headers, "Authorization": f"Bearer {account['access_token']}"}
         created = client.post("/api/knowledge-bases", headers=bearer, json={"name": "Manuals", "description": ""})
         kb_id = created.json()["id"]
         init = client.post("/api/mcp", headers=bearer, json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}})
@@ -257,14 +255,12 @@ def test_agent_tool_binding_and_two_person_approval_audit(tmp_path, monkeypatch)
     from fastapi.testclient import TestClient
     from services.api import database
     from services.api.main import app
-    from services.api.security import issue_token
+    from conftest import issue_token, register_account
 
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "tool-platform.db"))
     headers = {"Accept": "application/json, text/event-stream", "Origin": "http://localhost:8000"}
     with TestClient(app) as client:
-        account = client.post("/api/auth/register", json={
-            "tenant_name": "Tool Platform", "name": "Requester", "email": "requester@example.test", "password": "strong-password-123",
-        }).json()
+        account = register_account(tenant_name="Tool Platform", name="Requester", email="requester@example.test")
         tenant_id = account["user"]["tenant_id"]
         requester_id = account["user"]["id"]
         requester_headers = {**headers, "Authorization": f"Bearer {account['access_token']}"}

@@ -162,10 +162,14 @@ class Db:
 
 
 def password_hash(password: str) -> str:
-    sys.path.insert(0, str(ROOT))
-    from services.api.security import hash_password
+    """BCrypt cost 12, the format the identity service's encoder produces.
 
-    return hash_password(password)
+    The platform has no invite API yet, so this harness is the only place
+    outside the identity service that writes a credential hash.
+    """
+    import bcrypt
+
+    return bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=12)).decode()
 
 
 def register(client: httpx.Client) -> dict:
