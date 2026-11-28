@@ -9,6 +9,7 @@ from typing import Any
 from services.api.retrieval import answer as extractive_answer
 from services.model_gateway.client import ChatClient, get_chat_client
 from services.model_gateway.usage import record_usage
+from services.observability import record_exception, span
 
 logger = logging.getLogger("ipx.model_gateway.answer")
 
@@ -28,7 +29,9 @@ def _context(hits: list[dict], max_items: int = 5, max_chars: int = 1200) -> str
         if hit.get("page_start"):
             end_page = hit.get("page_end") or hit["page_start"]
             label += f" 第{hit['page_start']}页" if end_page == hit["page_start"] else f" 第{hit['page_start']}—{end_page}页"
-        lines.append(f"[{index}] {label}\n{str(hit.get('text', ''))[:max_chars]}")
+        # Parent-Child：子块命中后把父章节交给模型，子块本身仍用于引用定位。
+        content = hit.get("parent_text") or hit.get("text", "")
+        lines.append(f"[{index}] {label}\n{str(content)[:max_chars]}")
     return "\n\n".join(lines)
 
 
@@ -125,17 +128,30 @@ def generate_answer(
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": f"资料：\n{_context(hits)}\n\n问题：{question}"},
     ]
-    try:
-        result = client.complete(messages)
-    except Exception as error:
-        logger.warning("model gateway failed; using extractive answer: %s", error)
-        _log_usage(db, tenant_id, getattr(client, "model", ""), 0, 0, int((time.monotonic() - started) * 1000), "error")
-        return fallback
-    if not result.text:
-        _log_usage(db, tenant_id, result.model, result.prompt_tokens, result.completion_tokens, result.latency_ms, "fallback")
-        return fallback
-    _log_usage(db, tenant_id, result.model, result.prompt_tokens, result.completion_tokens, result.latency_ms, "ok")
-    return {
+    with span("ipx.llm.answer", {
+        "ipx.tenant_id": tenant_id,
+        "ipx.answer_mode": mode,
+        "ipx.model": getattr(client, "model", ""),
+        "ipx.hit_count": len(hits),
+    }) as current:
+        try:
+            result = client.complete(messages)
+        except Exception as error:
+            record_exception(current, error)
+            logger.warning("model gateway failed; using extractive answer: %s", error)
+            _log_usage(db, tenant_id, getattr(client, "model", ""), 0, 0, int((time.monotonic() - started) * 1000), "error")
+            return fallback
+        if not result.text:
+            _log_usage(db, tenant_id, result.model, result.prompt_tokens, result.completion_tokens, result.latency_ms, "fallback")
+            return fallback
+        _log_usage(db, tenant_id, result.model, result.prompt_tokens, result.completion_tokens, result.latency_ms, "ok")
+        if current is not None:
+            current.set_attribute("ipx.answer_mode", "llm")
+            current.set_attribute("ipx.model", result.model)
+            current.set_attribute("ipx.prompt_tokens", result.prompt_tokens)
+            current.set_attribute("ipx.completion_tokens", result.completion_tokens)
+            current.set_attribute("ipx.latency_ms", result.latency_ms)
+        return {
         "answer": result.text,
         "citations": citations,
         "mode": "llm",

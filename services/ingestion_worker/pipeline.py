@@ -6,7 +6,7 @@ import time
 
 from services.api.ingestion import extract_payload, extract_pdf_pages, pdf_page_spans
 from services.api import object_storage
-from services.api.chunk_store import replace_document_chunks
+from services.api.chunk_store import replace_document_chunks, replace_document_chunks_v2
 from services.api.database import connect
 from services.api.embeddings import Embedder, get_embedder
 from services.api.lexical_store import get_lexical_store
@@ -14,6 +14,65 @@ from services.api.retrieval import split_chunks_with_offsets
 from services.api.vector_store import VectorStore, get_vector_store
 
 logger = logging.getLogger("ipx.ingestion")
+
+
+def _finish_index(db, tenant_id: str, document: dict, count: int) -> int:
+    document_id = str(document["id"])
+    content = document.get("content") or ""
+    try:
+        from services.api.graph_index import index_document_entities
+
+        index_document_entities(db, tenant_id, document_id, content)
+    except Exception as error:
+        logger.warning("graph entity indexing failed document=%s: %s", document_id, error)
+    db.execute("UPDATE documents SET status='indexed',index_error='' WHERE id=? AND tenant_id=?", (document_id, tenant_id))
+    db.commit()
+    logger.info("indexed document %s version %s chunks=%d", document_id, document["version"], count)
+    return count
+
+
+def _index_with_ir(db, tenant_id: str, document: dict, content: str, embedder, store) -> int:
+    """Native IR path: parse → IR → parent/child chunks → indexes."""
+    from packages.document_intelligence import analyze_pdf, analyze_text, chunk_document, render_text
+
+    document_id = str(document["id"])
+    filename = str(document.get("filename") or "")
+    media_type = str(document.get("media_type") or "")
+    is_pdf = media_type == "application/pdf" or filename.lower().endswith(".pdf")
+    if is_pdf and document.get("object_key"):
+        payload = object_storage.read_object(document["object_key"])
+        ir = analyze_pdf(payload, document_id=document_id, source=filename)
+    else:
+        ir = analyze_text(content, document_id=document_id, source=filename)
+    if not ir.pages:
+        raise ValueError("document IR has no pages")
+    rendered = render_text(ir)
+    if not rendered.text.strip():
+        raise ValueError("document has no searchable text")
+    chunks = chunk_document(ir)
+    if not chunks:
+        raise ValueError("document has no searchable chunks")
+    db.execute(
+        "UPDATE documents SET content=?,ir_json=? WHERE id=? AND tenant_id=?",
+        (rendered.text, ir.to_dict(), document_id, tenant_id),
+    )
+    db.commit()
+    document["content"] = rendered.text
+    count = replace_document_chunks_v2(
+        db, tenant_id, str(document["knowledge_base_id"]), document_id,
+        int(document["version"]), chunks, embedder, store,
+    )
+    lexical = get_lexical_store()
+    try:
+        lexical.delete_document(tenant_id, document_id)
+        lexical.upsert_document(
+            tenant_id, str(document["knowledge_base_id"]), document_id,
+            int(document["version"]), filename,
+            [(chunk.start, chunk.end, chunk.text) for chunk in chunks if chunk.kind != "parent"],
+        )
+    except Exception as error:
+        logger.warning("lexical index update failed document=%s: %s", document_id, error)
+    return _finish_index(db, tenant_id, document, count)
 
 
 def index_document(
@@ -44,6 +103,23 @@ def index_document(
             )
             db.execute("UPDATE documents SET content=?,byte_size=? WHERE id=? AND tenant_id=?", (content, byte_size, document_id, tenant_id))
             db.commit()
+        ir_mode = os.getenv("IPX_DOCUMENT_IR", "off").strip().lower()
+        if ir_mode not in {"", "off"}:
+            embedder = embedder or get_embedder()
+            store = store or get_vector_store()
+            try:
+                store.delete_document(tenant_id, document_id)
+                return _index_with_ir(db, tenant_id, document, content, embedder, store)
+            except Exception as error:
+                if ir_mode == "native":
+                    raise
+                logger.warning("document IR failed; falling back to flat chunks document=%s: %s", document_id, error)
+                db.rollback()
+                db.execute(
+                    "UPDATE documents SET content=?,ir_json=NULL WHERE id=? AND tenant_id=?",
+                    (content, document_id, tenant_id),
+                )
+                db.commit()
         page_spans = []
         if str(document.get("media_type")) == "application/pdf" or str(document.get("filename", "")).lower().endswith(".pdf"):
             try:
@@ -77,10 +153,7 @@ def index_document(
             )
         except Exception as error:
             logger.warning("lexical index update failed document=%s: %s", document_id, error)
-        db.execute("UPDATE documents SET status='indexed',index_error='' WHERE id=? AND tenant_id=?", (document_id, tenant_id))
-        db.commit()
-        logger.info("indexed document %s version %s chunks=%d", document_id, document["version"], count)
-        return count
+        return _finish_index(db, tenant_id, document, count)
     except Exception as error:
         db.rollback()
         db.execute(

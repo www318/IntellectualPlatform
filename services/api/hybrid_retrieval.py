@@ -4,12 +4,14 @@ import logging
 import os
 import re
 
-from services.api.chunk_store import active_documents, load_chunks
+from services.api.chunk_store import active_documents, attach_parent_context, load_chunks
 from services.api.embeddings import Embedder, get_embedder
+from services.api.graph_retrieval import enabled as graph_enabled, expand_hits
 from services.api.lexical_store import get_lexical_store
 from services.api.rerank import Reranker, get_reranker
 from services.api.retrieval import bm25_rank, rrf_fuse, search
 from services.api.vector_store import VectorStore, document_key, get_vector_store
+from services.observability import record_exception, span
 
 logger = logging.getLogger("ipx.retrieval")
 
@@ -93,20 +95,66 @@ def retrieve(
     reranker: Reranker | None = None,
 ) -> list[dict]:
     """Hybrid retrieval with graceful degradation to legacy BM25."""
+    with span("ipx.retrieval.hybrid", {
+        "ipx.tenant_id": tenant_id,
+        "ipx.knowledge_base_id": knowledge_base_id,
+        "ipx.limit": limit,
+        "ipx.graph_enabled": graph_enabled(),
+    }) as current:
+        try:
+            hits = _retrieve_hits(
+                db, tenant_id, knowledge_base_id, question, limit,
+                embedder=embedder, store=store, reranker=reranker, current=current,
+            )
+            if current is not None:
+                current.set_attribute("ipx.hit_count", len(hits))
+                current.set_attribute("ipx.top_score", float(hits[0].get("score", 0)) if hits else 0.0)
+            return hits
+        except Exception as error:
+            record_exception(current, error)
+            raise
+
+
+def _retrieve_hits(
+    db,
+    tenant_id: str,
+    knowledge_base_id: str,
+    question: str,
+    limit: int,
+    *,
+    embedder: Embedder | None,
+    store: VectorStore | None,
+    reranker: Reranker | None,
+    current=None,
+) -> list[dict]:
+    def attribute(name: str, value) -> None:
+        if current is not None:
+            current.set_attribute(name, value)
+
     try:
         if not hybrid_enabled():
-            return _legacy_hits(db, tenant_id, knowledge_base_id, question, limit)
+            attribute("ipx.retrieval.mode", "bm25")
+            return expand_hits(
+                db, tenant_id, knowledge_base_id, question,
+                _legacy_hits(db, tenant_id, knowledge_base_id, question, limit), limit,
+            )
+        attribute("ipx.retrieval.mode", "hybrid")
         documents = active_documents(db, tenant_id, knowledge_base_id)
         if not documents:
             return []
         chunks = load_chunks(db, tenant_id, knowledge_base_id, documents)
         if not chunks:
-            return _legacy_hits(db, tenant_id, knowledge_base_id, question, limit)
+            attribute("ipx.retrieval.mode", "bm25-fallback")
+            return expand_hits(
+                db, tenant_id, knowledge_base_id, question,
+                _legacy_hits(db, tenant_id, knowledge_base_id, question, limit), limit,
+            )
 
         embedder = embedder or get_embedder()
         store = store or get_vector_store()
         reranker = reranker or get_reranker()
         candidate_limit = max(limit * 4, 20)
+        attribute("ipx.candidate_limit", candidate_limit)
         allowed = {document_key(str(document["id"]), int(document["version"])) for document in documents}
         by_key = {
             (str(chunk["document_id"]), int(chunk["version"]), int(chunk["chunk_index"])): chunk
@@ -155,13 +203,22 @@ def retrieve(
                 lexical_hits = None
         if lexical_hits is None:
             lexical_hits = bm25_rank(question, chunks, candidate_limit)
+        attribute("ipx.dense_hits", len(dense_hits))
+        attribute("ipx.lexical_hits", len(lexical_hits))
         if dense_hits and lexical_hits:
             fused = rrf_fuse([lexical_hits, dense_hits], k=int(os.getenv("IPX_RRF_K", "60")), weights=[1.0, 1.0])
         else:
             fused = dense_hits or lexical_hits
         if not fused:
             return []
-        return reranker.rerank(question, prioritize_query_entities(question, fused), limit)
+        ranked = reranker.rerank(question, prioritize_query_entities(question, fused), limit)
+        ranked = attach_parent_context(db, tenant_id, knowledge_base_id, ranked)
+        return expand_hits(db, tenant_id, knowledge_base_id, question, ranked, limit)
     except Exception as error:
         logger.warning("hybrid retrieval failed; falling back to legacy search: %s", error)
-        return _legacy_hits(db, tenant_id, knowledge_base_id, question, limit)
+        if current is not None:
+            current.set_attribute("ipx.retrieval.mode", "legacy-fallback")
+        return expand_hits(
+            db, tenant_id, knowledge_base_id, question,
+            _legacy_hits(db, tenant_id, knowledge_base_id, question, limit), limit,
+        )

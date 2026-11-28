@@ -66,6 +66,28 @@ def test_version_mismatch_is_rejected(tmp_path, monkeypatch):
         index_document(db, TENANT, DOC, 2, embedder=HashEmbedder(32), store=MemoryVectorStore())
 
 
+def test_document_ir_pipeline_stores_ir_and_parent_child_chunks(tmp_path, monkeypatch):
+    from services.api.embeddings import HashEmbedder
+    from services.api.vector_store import MemoryVectorStore
+    from services.ingestion_worker.pipeline import index_document
+
+    content = "# 总则\n\n员工年假十五天。\n\n## 申请\n\n提前三个工作日申请，主管审批。"
+    db = _seed(tmp_path, monkeypatch, content)
+    monkeypatch.setenv("IPX_DOCUMENT_IR", "native")
+    count = index_document(db, TENANT, DOC, 1, embedder=HashEmbedder(32), store=MemoryVectorStore())
+
+    assert count >= 2
+    kinds = [row["chunk_kind"] for row in db.execute("SELECT chunk_kind FROM document_chunks").fetchall()]
+    assert "parent" in kinds and "text" in kinds
+    children = db.execute(
+        "SELECT parent_chunk_index FROM document_chunks WHERE chunk_kind <> 'parent'"
+    ).fetchall()
+    assert children and all(row["parent_chunk_index"] is not None for row in children)
+    ir = db.execute("SELECT ir_json FROM documents WHERE id=?", (DOC,)).fetchone()["ir_json"]
+    assert ir and "pages" in ir
+    assert db.execute("SELECT chunk_count FROM documents WHERE id=?", (DOC,)).fetchone()["chunk_count"] == count
+
+
 def test_pdf_page_intervals_are_saved_with_chunks(tmp_path, monkeypatch):
     from services.api.embeddings import HashEmbedder
     from services.api.vector_store import MemoryVectorStore

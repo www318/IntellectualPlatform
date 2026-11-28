@@ -27,9 +27,11 @@ def load_chunks(db, tenant_id: str, knowledge_base_id: str, documents: list[dict
     versions = {str(document["id"]): int(document["version"]) for document in documents}
     placeholders = ",".join("?" for _ in documents)
     rows = db.execute(
-        "SELECT c.id,c.document_id,c.version,c.chunk_index,c.text,c.start_offset,c.end_offset,c.page_start,c.page_end,c.token_count,d.filename "
+        "SELECT c.id,c.document_id,c.version,c.chunk_index,c.text,c.start_offset,c.end_offset,c.page_start,c.page_end,"
+        "c.token_count,c.chunk_kind,c.parent_chunk_index,d.filename "
         "FROM document_chunks c JOIN documents d ON d.id=c.document_id AND d.tenant_id=c.tenant_id "
-        f"WHERE c.tenant_id=? AND c.knowledge_base_id=? AND c.document_id IN ({placeholders})",
+        f"WHERE c.tenant_id=? AND c.knowledge_base_id=? AND c.document_id IN ({placeholders}) "
+        "AND c.chunk_kind <> 'parent'",
         (tenant_id, knowledge_base_id, *versions.keys()),
     ).fetchall()
     chunks = []
@@ -102,3 +104,105 @@ def replace_document_chunks(
     db.execute("UPDATE documents SET chunk_count=? WHERE id=? AND tenant_id=?", (len(chunks), document_id, tenant_id))
     db.commit()
     return len(chunks)
+
+
+def replace_document_chunks_v2(
+    db,
+    tenant_id: str,
+    knowledge_base_id: str,
+    document_id: str,
+    version: int,
+    chunks: list,
+    embedder: Embedder,
+    store: VectorStore,
+) -> int:
+    """Persist IR chunks: embed children, store parents without vectors.
+
+    ``chunks`` are ``packages.document_intelligence.Chunk`` objects. Their
+    ``start/end`` offsets refer to the canonical IR text, which the caller has
+    already stored in ``documents.content``.
+    """
+    parents = [chunk for chunk in chunks if chunk.kind == "parent"]
+    children = [chunk for chunk in chunks if chunk.kind != "parent"]
+    if not children:
+        raise ValueError("document has no searchable chunks")
+    texts = [chunk.text for chunk in children]
+    vectors = embedder.embed(texts)
+    if len(vectors) != len(children):
+        raise RuntimeError("embedding provider returned an unexpected number of vectors")
+    store.ensure(len(vectors[0]))
+    points = [
+        VectorPoint(
+            id=point_id(document_id, version, chunk.chunk_index),
+            vector=vector,
+            payload={
+                "tenant_id": tenant_id,
+                "knowledge_base_id": knowledge_base_id,
+                "document_id": document_id,
+                "document_key": document_key(document_id, version),
+                "version": version,
+                "chunk_index": chunk.chunk_index,
+                "parent_chunk_index": chunk.parent_index,
+                "page_start": chunk.page_start,
+                "page_end": chunk.page_end,
+            },
+        )
+        for chunk, vector in zip(children, vectors)
+    ]
+    store.upsert(tenant_id, points)
+    db.execute("DELETE FROM document_chunks WHERE document_id=? AND version=?", (document_id, version))
+    insert_sql = (
+        "INSERT INTO document_chunks(id,tenant_id,knowledge_base_id,document_id,version,chunk_index,text,"
+        "start_offset,end_offset,page_start,page_end,token_count,embedding_model,embedding_dim,content_hash,"
+        "chunk_kind,parent_chunk_index) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+    )
+    vector_by_index = {chunk.chunk_index: vector for chunk, vector in zip(children, vectors)}
+    for chunk in parents:
+        db.execute(insert_sql, (
+            str(uuid.uuid4()), tenant_id, knowledge_base_id, document_id, version,
+            chunk.chunk_index, chunk.text, chunk.start, chunk.end,
+            chunk.page_start, chunk.page_end, len(chunk.text.split()), "", 0,
+            hashlib.sha256(chunk.text.encode("utf-8")).hexdigest(), "parent", None,
+        ))
+    for chunk in children:
+        vector = vector_by_index[chunk.chunk_index]
+        db.execute(insert_sql, (
+            str(uuid.uuid4()), tenant_id, knowledge_base_id, document_id, version,
+            chunk.chunk_index, chunk.text, chunk.start, chunk.end,
+            chunk.page_start, chunk.page_end, len(chunk.text.split()), embedder.name, len(vector),
+            hashlib.sha256(chunk.text.encode("utf-8")).hexdigest(), chunk.kind, chunk.parent_index,
+        ))
+    db.execute(
+        "UPDATE documents SET chunk_count=? WHERE id=? AND tenant_id=?",
+        (len(children), document_id, tenant_id),
+    )
+    db.commit()
+    return len(children)
+
+
+def attach_parent_context(db, tenant_id: str, knowledge_base_id: str, hits: list[dict]) -> list[dict]:
+    """Attach parent section text to child hits for answer context."""
+    keys = {
+        (str(hit.get("document_id", "")), int(hit.get("version") or 0), int(hit.get("parent_chunk_index") or -1))
+        for hit in hits
+        if hit.get("parent_chunk_index") is not None
+    }
+    if not keys:
+        return hits
+    document_ids = {key[0] for key in keys}
+    placeholders = ",".join("?" for _ in document_ids)
+    rows = db.execute(
+        "SELECT document_id,version,chunk_index,text FROM document_chunks "
+        f"WHERE tenant_id=? AND knowledge_base_id=? AND chunk_kind='parent' AND document_id IN ({placeholders})",
+        (tenant_id, knowledge_base_id, *document_ids),
+    ).fetchall()
+    parent_text = {
+        (str(row["document_id"]), int(row["version"]), int(row["chunk_index"])): row["text"]
+        for row in rows
+    }
+    for hit in hits:
+        key = (str(hit.get("document_id", "")), int(hit.get("version") or 0), int(hit.get("parent_chunk_index") or -1))
+        text = parent_text.get(key)
+        if text:
+            hit["parent_text"] = text
+    return hits
