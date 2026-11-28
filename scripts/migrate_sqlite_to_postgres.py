@@ -60,7 +60,7 @@ def _columns(cur, table: str) -> dict[str, str]:
     return dict(cur.fetchall())
 
 
-def migrate(source: Path, target_url: str, apply: bool) -> dict[str, int]:
+def migrate(source: Path, target_url: str, apply: bool, include_smoke_data: bool = False) -> dict[str, int]:
     if not source.is_file():
         raise FileNotFoundError(f"SQLite source not found: {source}")
     src = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
@@ -77,10 +77,19 @@ def migrate(source: Path, target_url: str, apply: bool) -> dict[str, int]:
                     raise RuntimeError("Apply PostgreSQL Flyway migrations through V017 before importing SQLite data")
                 cur.execute("SELECT slug,id FROM tenants")
                 tenant_map = {slug: str(tenant_id) for slug, tenant_id in cur.fetchall()}
-                source_tenants = [dict(row) for row in src.execute("SELECT id,slug FROM tenants ORDER BY slug")]
+                all_source_tenants = [dict(row) for row in src.execute("SELECT id,slug FROM tenants ORDER BY slug")]
+                smoke_tenant_ids = {
+                    tenant["id"] for tenant in all_source_tenants
+                    if "smoke" in tenant["slug"].lower()
+                } if not include_smoke_data else set()
+                source_tenants = [t for t in all_source_tenants if t["id"] not in smoke_tenant_ids]
                 counts: dict[str, int] = {}
                 if not apply:
-                    print(f"Dry run: source has {len(source_tenants)} tenants; target already has {len(tenant_map)} tenant slugs")
+                    print(
+                        f"Dry run: source has {len(source_tenants)} importable tenants; "
+                        f"{len(smoke_tenant_ids)} smoke-test tenants excluded; "
+                        f"target already has {len(tenant_map)} tenant slugs"
+                    )
                 for source_tenant in source_tenants:
                     target_tenant = tenant_map.get(source_tenant["slug"])
                     if target_tenant:
@@ -118,6 +127,9 @@ def migrate(source: Path, target_url: str, apply: bool) -> dict[str, int]:
                     cur.execute(f'SELECT {quoted} FROM "{table}"')
                     existing_source_columns = [d.name for d in cur.description]
                     rows = [dict(zip(existing_source_columns, row)) for row in cur.fetchall()]
+                    rows = [row for row in rows if row.get("tenant_id") not in smoke_tenant_ids]
+                    if table == "tenants":
+                        rows = [row for row in rows if row.get("id") not in smoke_tenant_ids]
                     inserted = 0
                     if apply:
                         placeholders = ",".join("%s" for _ in shared)
@@ -159,13 +171,14 @@ def main() -> None:
     parser.add_argument("--source", type=Path, required=True, help="SQLite database path")
     parser.add_argument("--target-url", required=True, help="Privileged PostgreSQL URL")
     parser.add_argument("--apply", action="store_true", help="Perform import; default is dry-run")
+    parser.add_argument("--include-smoke-data", action="store_true", help="Also migrate tenants whose slug contains 'smoke'")
     args = parser.parse_args()
     if args.apply:
         backup = args.source.with_suffix(args.source.suffix + ".pre-postgres.bak")
         if not backup.exists():
             shutil.copy2(args.source, backup)
             print(f"Created SQLite backup: {backup}")
-    counts = migrate(args.source, args.target_url, args.apply)
+    counts = migrate(args.source, args.target_url, args.apply, args.include_smoke_data)
     print(json.dumps({"mode": "apply" if args.apply else "dry-run", "rows": counts}, indent=2, sort_keys=True))
 
 
