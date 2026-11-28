@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 
 from services.agent_runtime.orchestrator import resolve_arguments
 from services.agent_runtime.planner import build_plan, deterministic_plan
@@ -10,12 +11,13 @@ from services.model_gateway.client import ChatResult
 from services.model_gateway.planner import make_llm_planner, normalize_steps, planner_mode, planner_for
 
 
+TENANT = str(uuid.uuid4())
+
+
 def _db(tmp_path, monkeypatch):
-    monkeypatch.setattr(database, "DATABASE_URL", "")
-    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "planner.db"))
     database.initialize()
     connection = database.connect()
-    connection.execute("INSERT INTO tenants(id,name,slug) VALUES('t1','T','t1')")
+    connection.execute("INSERT INTO tenants(id,name,slug) VALUES(?, 'T', ?)", (TENANT, TENANT))
     connection.commit()
     return connection
 
@@ -74,7 +76,7 @@ def test_llm_plan_is_used_and_usage_is_recorded(tmp_path, monkeypatch):
         ]
     }))
 
-    planner = make_llm_planner(db, "t1", client=client)
+    planner = make_llm_planner(db, TENANT, client=client)
     plan = build_plan("c-1 客户的退款政策是什么", _tools(), planner)
 
     assert [step.tool for step in plan.steps] == ["crm_lookup", "knowledge_search"]
@@ -96,7 +98,7 @@ def test_hallucinated_tools_are_dropped(tmp_path, monkeypatch):
         ]
     }))
 
-    steps = make_llm_planner(db, "t1", client=client)("年假", _tools())
+    steps = make_llm_planner(db, TENANT, client=client)("年假", _tools())
 
     assert [step["tool"] for step in steps] == ["knowledge_search"]
     row = db.execute("SELECT status FROM model_usage").fetchone()
@@ -109,14 +111,14 @@ def test_markdown_fenced_json_is_parsed(tmp_path, monkeypatch):
         "steps": [{"tool": "knowledge_search", "arguments": {"query": "年假"}}]
     }) + "\n```")
 
-    assert len(make_llm_planner(db, "t1", client=client)("年假", _tools())) == 1
+    assert len(make_llm_planner(db, TENANT, client=client)("年假", _tools())) == 1
 
 
 def test_unparsable_answer_falls_back_to_the_deterministic_plan(tmp_path, monkeypatch):
     db = _db(tmp_path, monkeypatch)
     client = JsonClient("我无法给出计划")
 
-    plan = build_plan("年假政策", _tools(), make_llm_planner(db, "t1", client=client))
+    plan = build_plan("年假政策", _tools(), make_llm_planner(db, TENANT, client=client))
 
     assert plan.steps == build_plan("年假政策", _tools()).steps
     assert db.execute("SELECT status FROM model_usage").fetchone()["status"] == "fallback"
@@ -124,7 +126,7 @@ def test_unparsable_answer_falls_back_to_the_deterministic_plan(tmp_path, monkey
 
 def test_planner_failure_never_breaks_the_run(tmp_path, monkeypatch):
     db = _db(tmp_path, monkeypatch)
-    plan = build_plan("年假政策", _tools(), make_llm_planner(db, "t1", client=BrokenClient()))
+    plan = build_plan("年假政策", _tools(), make_llm_planner(db, TENANT, client=BrokenClient()))
 
     assert plan.steps == deterministic_plan("年假政策", _tools())[: len(plan.steps)] or plan.steps
     assert len(plan.steps) >= 1
@@ -134,7 +136,7 @@ def test_planner_failure_never_breaks_the_run(tmp_path, monkeypatch):
 def test_deterministic_mode_never_calls_a_model(monkeypatch):
     monkeypatch.setenv("IPX_PLANNER_MODE", "deterministic")
     assert planner_mode() == "deterministic"
-    assert planner_for(None, "t1", _tools()) is None
+    assert planner_for(None, TENANT, _tools()) is None
 
 
 def test_steps_are_capped(tmp_path, monkeypatch):
@@ -142,7 +144,7 @@ def test_steps_are_capped(tmp_path, monkeypatch):
     client = JsonClient(json.dumps({
         "steps": [{"tool": "knowledge_search", "arguments": {"query": f"q{index}"}} for index in range(10)]
     }))
-    steps = make_llm_planner(db, "t1", client=client, max_steps=3)("q", _tools())
+    steps = make_llm_planner(db, TENANT, client=client, max_steps=3)("q", _tools())
     assert len(steps) == 3
 
 

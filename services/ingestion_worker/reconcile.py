@@ -62,7 +62,7 @@ class DriftReport:
         }
 
 
-def expected_points(conn, *, postgres: bool = False, max_details: int = 200) -> tuple[dict[str, dict[str, Any]], list[str]]:
+def expected_points(conn, *, max_details: int = 200) -> tuple[dict[str, dict[str, Any]], list[str]]:
     """Map point id -> its chunk identity, for every served document version.
 
     RLS is forced on ``document_chunks``, so the scan walks tenants and sets
@@ -73,8 +73,7 @@ def expected_points(conn, *, postgres: bool = False, max_details: int = 200) -> 
     tenants = [str(row[0]) for row in conn.execute("SELECT id FROM tenants").fetchall()]
     expected: dict[str, dict[str, Any]] = {}
     for tenant_id in tenants:
-        if postgres:
-            set_tenant_context(conn, tenant_id)
+        set_tenant_context(conn, tenant_id)
         # Only the document's current version is served, so only it is expected.
         # Status is deliberately ignored: a document that is mid-reindex or
         # failed still owns its chunks, and deleting its vectors because of a
@@ -98,8 +97,8 @@ def expected_points(conn, *, postgres: bool = False, max_details: int = 200) -> 
     return expected, tenants
 
 
-def check_drift(conn, store: VectorStore, *, postgres: bool = False) -> DriftReport:
-    expected, _ = expected_points(conn, postgres=postgres)
+def check_drift(conn, store: VectorStore) -> DriftReport:
+    expected, _ = expected_points(conn)
     actual = store.all_point_ids()
     report = DriftReport(
         expected=len(expected),
@@ -111,7 +110,7 @@ def check_drift(conn, store: VectorStore, *, postgres: bool = False) -> DriftRep
     return report
 
 
-def repair(conn, store: VectorStore, report: DriftReport, *, postgres: bool = False, requeue: bool = True,
+def repair(conn, store: VectorStore, report: DriftReport, *, requeue: bool = True,
            publisher=None) -> DriftReport:
     """Delete orphan vectors and re-queue documents that lost their vectors."""
     if report.orphan_ids:
@@ -132,8 +131,7 @@ def repair(conn, store: VectorStore, report: DriftReport, *, postgres: bool = Fa
 
     publish = publisher or publish_uploaded
     for tenant_id, items in by_tenant.items():
-        if postgres:
-            set_tenant_context(conn, tenant_id)
+        set_tenant_context(conn, tenant_id)
         for document_id in sorted({str(item["document_id"]) for item in items}):
             row = conn.execute(
                 "SELECT version,knowledge_base_id,object_key,checksum FROM documents WHERE id=? AND tenant_id=?",
@@ -170,12 +168,12 @@ def repair(conn, store: VectorStore, report: DriftReport, *, postgres: bool = Fa
     return report
 
 
-def run_once(conn, store: VectorStore | None = None, *, postgres: bool = False, repair_drift: bool = True,
+def run_once(conn, store: VectorStore | None = None, *, repair_drift: bool = True,
              publisher=None) -> dict[str, Any]:
     store = store or get_vector_store()
-    report = check_drift(conn, store, postgres=postgres)
+    report = check_drift(conn, store)
     if not report.consistent and repair_drift:
-        report = repair(conn, store, report, postgres=postgres, publisher=publisher)
+        report = repair(conn, store, report, publisher=publisher)
     summary = report.as_dict()
     level = logging.INFO if report.consistent or repair_drift else logging.WARNING
     logger.log(level, "vector reconciliation %s", json.dumps(summary, ensure_ascii=False))
@@ -183,7 +181,7 @@ def run_once(conn, store: VectorStore | None = None, *, postgres: bool = False, 
 
 
 def main() -> None:
-    from services.api.database import connect, initialize, is_postgres
+    from services.api.database import connect, initialize
 
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
     initialize()
@@ -194,7 +192,7 @@ def main() -> None:
     while True:
         conn = connect()
         try:
-            run_once(conn, postgres=is_postgres(), repair_drift=repair_enabled)
+            run_once(conn, repair_drift=repair_enabled)
         except Exception:
             logger.exception("vector reconciliation failed")
         finally:

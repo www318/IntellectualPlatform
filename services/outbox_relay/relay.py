@@ -72,15 +72,6 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def _now_text() -> str:
-    """SQLite stores timestamps as ``YYYY-MM-DD HH:MM:SS``; compare like for like."""
-    return _now().strftime("%Y-%m-%d %H:%M:%S")
-
-
-def _after(seconds: int) -> str:
-    return datetime.fromtimestamp(time.time() + seconds, UTC).strftime("%Y-%m-%d %H:%M:%S")
-
-
 def _iso(value: Any) -> str:
     if isinstance(value, datetime):
         return value.isoformat()
@@ -182,99 +173,23 @@ def _record_from_row(row, table: str) -> OutboxRecord:
     )
 
 
-def claim_events(conn, table: str, batch_size: int, lease_seconds: int, *, postgres: bool) -> list[OutboxRecord]:
-    """Lease up to ``batch_size`` due rows for this relay instance."""
-    if postgres:
-        function = "ipx_outbox_claim" if table == OUTBOX_TABLE else "ipx_feishu_outbox_claim"
-        rows = conn.execute(f"SELECT * FROM {function}(?,?)", (batch_size, lease_seconds)).fetchall()
-        return [_record_from_row(row, table) for row in rows]
-
-    now = _now_text()
-    if table == OUTBOX_TABLE:
-        select_columns = "id,tenant_id,aggregate_type,aggregate_id,event_type,payload,occurred_at AS occurred_at,publish_attempts"
-        timestamp_column = "occurred_at"
-    else:
-        select_columns = "id,tenant_id,topic,inbox_event_id,payload,created_at AS occurred_at,publish_attempts"
-        timestamp_column = "created_at"
-    rows = conn.execute(
-        f"SELECT {select_columns} FROM {table} "
-        "WHERE published_at IS NULL AND dead_lettered_at IS NULL "
-        "AND (next_attempt_at IS NULL OR next_attempt_at <= ?) "
-        f"ORDER BY {timestamp_column} LIMIT ?",
-        (now, batch_size),
-    ).fetchall()
-    records: list[OutboxRecord] = []
-    lease_until = _after(lease_seconds)
-    for row in rows:
-        event_id = str(row["id"])
-        updated = conn.execute(
-            f"UPDATE {table} SET next_attempt_at=? WHERE id=? AND published_at IS NULL "
-            "AND (next_attempt_at IS NULL OR next_attempt_at <= ?)",
-            (lease_until, event_id, now),
-        ).rowcount
-        if not updated:
-            continue
-        if table == OUTBOX_TABLE:
-            records.append(
-                OutboxRecord(
-                    id=event_id,
-                    tenant_id=str(row["tenant_id"]),
-                    aggregate_type=str(row["aggregate_type"] or ""),
-                    aggregate_id=str(row["aggregate_id"] or ""),
-                    event_type=str(row["event_type"] or ""),
-                    payload=_as_mapping(row["payload"]),
-                    occurred_at=str(row["occurred_at"] or ""),
-                    attempts=int(row["publish_attempts"] or 0),
-                    table=table,
-                )
-            )
-        else:
-            topic = str(row["topic"] or "ipx.agent.run")
-            records.append(
-                OutboxRecord(
-                    id=event_id,
-                    tenant_id=str(row["tenant_id"]),
-                    topic=topic,
-                    event_type=topic,
-                    payload=_as_mapping(row["payload"]),
-                    occurred_at=str(row["occurred_at"] or ""),
-                    attempts=int(row["publish_attempts"] or 0),
-                    table=table,
-                )
-            )
-    conn.commit()
-    return records
+def claim_events(conn, table: str, batch_size: int, lease_seconds: int) -> list[OutboxRecord]:
+    """Lease up to ``batch_size`` due rows; the claim functions are owner-run."""
+    function = "ipx_outbox_claim" if table == OUTBOX_TABLE else "ipx_feishu_outbox_claim"
+    rows = conn.execute(f"SELECT * FROM {function}(?,?)", (batch_size, lease_seconds)).fetchall()
+    return [_record_from_row(row, table) for row in rows]
 
 
-def mark_published(conn, table: str, event_id: str, *, postgres: bool) -> None:
-    if postgres:
-        function = "ipx_outbox_mark_published" if table == OUTBOX_TABLE else "ipx_feishu_outbox_mark_published"
-        conn.execute(f"SELECT {function}(?)", (event_id,))
-    else:
-        conn.execute(
-            f"UPDATE {table} SET published_at=CURRENT_TIMESTAMP,last_error='',next_attempt_at=NULL WHERE id=?",
-            (event_id,),
-        )
+def mark_published(conn, table: str, event_id: str) -> None:
+    function = "ipx_outbox_mark_published" if table == OUTBOX_TABLE else "ipx_feishu_outbox_mark_published"
+    conn.execute(f"SELECT {function}(?)", (event_id,))
     conn.commit()
 
 
-def mark_failed(conn, table: str, event_id: str, error: str, retry_after_seconds: int | None, *, postgres: bool) -> None:
+def mark_failed(conn, table: str, event_id: str, error: str, retry_after_seconds: int | None) -> None:
     """Record a failed publish; ``None`` retry delay dead-letters the row."""
-    if postgres:
-        function = "ipx_outbox_mark_failed" if table == OUTBOX_TABLE else "ipx_feishu_outbox_mark_failed"
-        conn.execute(f"SELECT {function}(?,?,?)", (event_id, error[:1000], retry_after_seconds))
-    else:
-        if retry_after_seconds is None:
-            conn.execute(
-                f"UPDATE {table} SET publish_attempts=publish_attempts+1,last_error=?,"
-                "next_attempt_at=NULL,dead_lettered_at=CURRENT_TIMESTAMP WHERE id=?",
-                (error[:1000], event_id),
-            )
-        else:
-            conn.execute(
-                f"UPDATE {table} SET publish_attempts=publish_attempts+1,last_error=?,next_attempt_at=? WHERE id=?",
-                (error[:1000], _after(retry_after_seconds), event_id),
-            )
+    function = "ipx_outbox_mark_failed" if table == OUTBOX_TABLE else "ipx_feishu_outbox_mark_failed"
+    conn.execute(f"SELECT {function}(?,?,?)", (event_id, error[:1000], retry_after_seconds))
     conn.commit()
 
 
@@ -290,13 +205,12 @@ def relay_once(
     batch_size: int = 20,
     lease_seconds: int = 60,
     max_attempts: int = 10,
-    postgres: bool = False,
     tables: tuple[str, ...] = (OUTBOX_TABLE, FEISHU_OUTBOX_TABLE),
 ) -> dict[str, int]:
     """Claim, publish and acknowledge one round. Returns counters for logging."""
     delivered = failed = dead_lettered = 0
     for table in tables:
-        for record in claim_events(conn, table, batch_size, lease_seconds, postgres=postgres):
+        for record in claim_events(conn, table, batch_size, lease_seconds):
             queue = resolve_queue(record.event_type, record.topic)
             body = json.dumps(build_envelope(record), ensure_ascii=False, default=str).encode("utf-8")
             try:
@@ -307,7 +221,6 @@ def relay_once(
                 mark_failed(
                     conn, table, record.id, str(error),
                     None if exhausted else backoff_seconds(attempts),
-                    postgres=postgres,
                 )
                 failed += 1
                 if exhausted:
@@ -322,7 +235,7 @@ def relay_once(
                         record.id, record.event_type, attempts, error,
                     )
                 continue
-            mark_published(conn, table, record.id, postgres=postgres)
+            mark_published(conn, table, record.id)
             delivered += 1
             logger.info("outbox event published id=%s type=%s queue=%s", record.id, record.event_type, queue)
     return {"delivered": delivered, "failed": failed, "dead_lettered": dead_lettered}
@@ -384,7 +297,7 @@ def enabled() -> bool:
 
 
 def main() -> None:
-    from services.api.database import connect, initialize, is_postgres
+    from services.api.database import connect, initialize
 
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
     initialize()
@@ -404,7 +317,6 @@ def main() -> None:
                 batch_size=batch_size,
                 lease_seconds=lease_seconds,
                 max_attempts=max_attempts,
-                postgres=is_postgres(),
             )
             if any(counters.values()):
                 logger.info("outbox relay round %s", counters)

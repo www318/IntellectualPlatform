@@ -34,7 +34,6 @@ from services.agent_runtime.remote_mcp import (
     validate_endpoint_url,
 )
 from services.api.tool_sync import synchronize_server_tools
-from services.api.database import is_postgres
 
 #: Number of consecutive probe failures before the circuit opens.
 CIRCUIT_FAILURE_THRESHOLD = 3
@@ -50,9 +49,8 @@ health_tracker = HealthTracker(
 
 
 def _db_health_time(value: float):
-    if is_postgres():
-        return datetime.fromtimestamp(value, UTC) if value else None
-    return value
+    """Epoch seconds (heartbeat state) as the timestamptz the column stores."""
+    return datetime.fromtimestamp(value, UTC) if value else None
 
 
 class GatewayError(RuntimeError):
@@ -142,7 +140,7 @@ def probe_endpoint(db, tenant_id: str, endpoint_id: str, secret: str) -> dict[st
         db.commit()
         return {**state.as_dict(), "endpoint_id": endpoint_id, "healthy": False}
 
-    circuit_reset = None if is_postgres() else 0
+    circuit_reset = None
     db.execute(
         "UPDATE mcp_servers SET endpoint_health_status=?,endpoint_last_checked_at=?,endpoint_last_error='',"
         "endpoint_consecutive_failures=0,endpoint_circuit_open_until=?,endpoint_discovered_tools=?,"
@@ -321,7 +319,7 @@ def list_endpoint_health(db, tenant_id: str) -> list[dict[str, Any]]:
         "AS tool_count FROM mcp_servers WHERE tenant_id=? ORDER BY created_at DESC",
         (tenant_id,),
     ).fetchall()
-    now = datetime.now(UTC) if is_postgres() else time.time()
+    now = datetime.now(UTC)
     inventory = []
     for row in rows:
         item = dict(row)

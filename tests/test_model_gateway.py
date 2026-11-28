@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import uuid
+
 from services.model_gateway.answer import _replacement_policy_answer, generate_answer
+
+TENANT = str(uuid.uuid4())
 
 
 def _db(tmp_path, monkeypatch):
     from services.api import database
 
-    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "model.db"))
     database.initialize()
     db = database.connect()
-    db.execute("INSERT INTO tenants(id,name,slug) VALUES('t1','T','t')")
+    db.execute("INSERT INTO tenants(id,name,slug) VALUES(?, 'T', ?)", (TENANT, TENANT))
     db.commit()
     return db
 
@@ -37,7 +40,7 @@ class FailingClient:
 def test_llm_answer_records_usage(tmp_path, monkeypatch):
     db = _db(tmp_path, monkeypatch)
     monkeypatch.setenv("IPX_ANSWER_MODE", "auto")
-    result = generate_answer(db, "t1", "年假几天", _hits(), client=FakeClient())
+    result = generate_answer(db, TENANT, "年假几天", _hits(), client=FakeClient())
     assert result["mode"] == "llm"
     assert result["answer"].startswith("年假为二十天")
     assert result["citations"][0]["citation_index"] == 1
@@ -48,7 +51,7 @@ def test_llm_answer_records_usage(tmp_path, monkeypatch):
 def test_extractive_mode_bypasses_client(tmp_path, monkeypatch):
     db = _db(tmp_path, monkeypatch)
     monkeypatch.setenv("IPX_ANSWER_MODE", "extractive")
-    result = generate_answer(db, "t1", "年假几天", _hits(), client=FakeClient())
+    result = generate_answer(db, TENANT, "年假几天", _hits(), client=FakeClient())
     assert result["mode"] == "extractive"
     assert "根据知识库检索到的内容" in result["answer"]
 
@@ -56,7 +59,7 @@ def test_extractive_mode_bypasses_client(tmp_path, monkeypatch):
 def test_client_failure_falls_back_to_extractive(tmp_path, monkeypatch):
     db = _db(tmp_path, monkeypatch)
     monkeypatch.setenv("IPX_ANSWER_MODE", "auto")
-    result = generate_answer(db, "t1", "年假几天", _hits(), client=FailingClient())
+    result = generate_answer(db, TENANT, "年假几天", _hits(), client=FailingClient())
     assert result["mode"] == "extractive"
     row = db.execute("SELECT status FROM model_usage").fetchone()
     assert row["status"] == "error"
@@ -64,7 +67,7 @@ def test_client_failure_falls_back_to_extractive(tmp_path, monkeypatch):
 
 def test_empty_hits_never_call_model(tmp_path, monkeypatch):
     db = _db(tmp_path, monkeypatch)
-    result = generate_answer(db, "t1", "q", [], client=FailingClient())
+    result = generate_answer(db, TENANT, "q", [], client=FailingClient())
     assert result["mode"] == "extractive" and "没有找到" in result["answer"]
 
 
@@ -78,13 +81,13 @@ def test_replacement_policy_uses_adjacent_table_rows_and_page():
 
     class DB:
         def execute(self, sql, params):
-            assert params == ("d1", "t1")
+            assert params == ("d1", TENANT)
             return self
 
         def fetchone(self):
             return {"content": content, "filename": "policy.pdf"}
 
-    result = _replacement_policy_answer(DB(), "t1", "艾瑞泽8征服版的置换政策是什么", [{"document_id": "d1"}])
+    result = _replacement_policy_answer(DB(), TENANT, "艾瑞泽8征服版的置换政策是什么", [{"document_id": "d1"}])
     assert "智、睿：本品置换 15000 元/台；非本品置换 10000 元/台" in result
     assert "劲、御：本品置换 20000 元/台；非本品置换 14000 元/台" in result
     assert "第 12 页" in result
@@ -104,6 +107,6 @@ def test_replacement_policy_handles_pdf_merged_rows():
         def fetchone(self):
             return {"content": content, "filename": "policy.pdf"}
 
-    result = _replacement_policy_answer(DB(), "t1", "艾瑞泽8征服版的置换政策是什么", [{"document_id": "d1"}])
+    result = _replacement_policy_answer(DB(), TENANT, "艾瑞泽8征服版的置换政策是什么", [{"document_id": "d1"}])
     assert "智、睿：本品置换 15000 元/台；非本品置换 10000 元/台" in result
     assert "劲、御：本品置换 20000 元/台；非本品置换 14000 元/台" in result

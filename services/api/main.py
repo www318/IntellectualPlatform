@@ -146,14 +146,14 @@ def readiness():
     Unlike ``/api/health`` this touches the database, so a load balancer can
     keep traffic away from a replica that cannot serve queries.
     """
-    from services.api.database import backend_name, connect
+    from services.api.database import connect
 
     try:
         with connect() as db:
             db.execute("SELECT 1").fetchone()
     except Exception as error:  # schema missing or database unreachable
         return JSONResponse(status_code=503, content={"status": "not-ready", "error": str(error)[:200]})
-    return {"status": "ready", "backend": backend_name()}
+    return {"status": "ready"}
 
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")

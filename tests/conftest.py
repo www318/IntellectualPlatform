@@ -1,10 +1,15 @@
-"""Shared test helpers.
+"""Shared test helpers and the PostgreSQL test database.
 
 The identity service is the only component that signs access tokens, so tests
 mint one directly instead of calling a production issuer: ``issue_token`` mirrors
 the claim set Java emits, and ``register_account`` provisions the tenant rows
 that Java would normally create. Both live here so a claim-shape change is made
 once for the whole suite.
+
+The suite runs against a real PostgreSQL database because that is the only
+backend the services support. ``_test_database`` creates and migrates it once
+per session; ``_clean_tables`` truncates it before every test, which replaces
+the per-test SQLite files the suite used to create.
 """
 from __future__ import annotations
 
@@ -12,8 +17,31 @@ import base64
 import hashlib
 import hmac
 import json
+import os
+import re
+import subprocess
 import time
 import uuid
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+MIGRATIONS = ROOT / "deployments/postgres/migrations"
+
+#: Override in CI: ``IPX_TEST_DATABASE_URL=postgresql://user:pass@host:5432/ipx_test``.
+TEST_DATABASE_URL = os.getenv(
+    "IPX_TEST_DATABASE_URL",
+    "postgresql://ipx:change-this-local-password@127.0.0.1:55432/ipx_test",
+)
+
+#: The services read this at connect time; point them at the test database before
+#: any test module imports ``services.api.database``.
+os.environ["IPX_DATABASE_URL"] = TEST_DATABASE_URL
+os.environ.setdefault("IPX_JWT_SECRET", "test-jwt-secret-with-at-least-32-bytes-long")
+
+#: Same database reached as the non-superuser role, which is where RLS applies.
+RUNTIME_DATABASE_URL = re.sub(r"//[^@/]*@", "//ipx_app:test-only-password@", TEST_DATABASE_URL)
 
 
 def issue_token(user_id: str, tenant_id: str, roles: list[str] | None = None,
@@ -76,3 +104,96 @@ def _secret() -> str:
 def _encode(value: dict | bytes) -> str:
     raw = value if isinstance(value, bytes) else json.dumps(value, separators=(",", ":")).encode()
     return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def _psql(url: str, *arguments: str, database: str = "") -> None:
+    target = f"{url.rsplit('/', 1)[0]}/{database}" if database else url
+    completed = subprocess.run(
+        ["psql", "-q", "-v", "ON_ERROR_STOP=1", target, *arguments],
+        capture_output=True, text=True,
+    )
+    if completed.returncode != 0:
+        raise RuntimeError(f"psql failed for {target}: {completed.stderr.strip()[:500]}")
+
+
+def _ensure_database() -> None:
+    import psycopg
+
+    database = TEST_DATABASE_URL.rsplit("/", 1)[-1]
+    admin_url = TEST_DATABASE_URL.rsplit("/", 1)[0] + "/postgres"
+    with psycopg.connect(admin_url, autocommit=True) as connection:
+        # A fresh database per session keeps migration checksums irrelevant and
+        # guarantees the schema matches the checked-in migrations exactly.
+        connection.execute(f'DROP DATABASE IF EXISTS "{database}" WITH (FORCE)')
+        connection.execute(f'CREATE DATABASE "{database}"')
+        # Migrations grant to the runtime role, which the compose init script
+        # normally creates; tests may run against a bare cluster.
+        connection.execute(
+            "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='ipx_app') "
+            "THEN CREATE ROLE ipx_app LOGIN; END IF; END $$"
+        )
+        # RLS only applies to the non-superuser runtime role, so its password is
+        # known to the tests that exercise isolation.
+        connection.execute("ALTER ROLE ipx_app WITH LOGIN PASSWORD 'test-only-password'")
+
+
+FLYWAY_HISTORY = (
+    "CREATE TABLE flyway_schema_history (installed_rank int PRIMARY KEY, version varchar(50), "
+    "description varchar(200), type varchar(20), script varchar(1000), checksum int, "
+    "installed_by varchar(100), installed_on timestamptz DEFAULT now(), execution_time int, "
+    "success boolean)"
+)
+
+
+def _apply_migrations() -> None:
+    """Apply V001..V024 in order, recording them the way Flyway would."""
+    # Flyway owns this table; V020 grants SELECT on it, so it must exist first.
+    _psql(TEST_DATABASE_URL, "-c", FLYWAY_HISTORY)
+    for path in sorted(MIGRATIONS.glob("V*.sql")):
+        _psql(TEST_DATABASE_URL, "-f", str(path))
+        version = int(path.name[1:4])
+        _psql(
+            TEST_DATABASE_URL, "-c",
+            "INSERT INTO flyway_schema_history(installed_rank,version,description,type,script,success) "
+            f"VALUES({version},'{version}','test','SQL','{path.name}',true)",
+        )
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _test_database():
+    """Create, migrate and version the PostgreSQL database used by the suite."""
+    try:
+        import psycopg  # noqa: F401
+    except ImportError as error:  # pragma: no cover - environment problem
+        pytest.skip(f"PostgreSQL driver missing: {error}")
+    _ensure_database()
+    _apply_migrations()
+
+
+@pytest.fixture(autouse=True)
+def _clean_tables(_test_database):
+    """Truncate every table so each test starts from an empty schema."""
+    import psycopg
+
+    with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as connection:
+        tables = [
+            row[0] for row in connection.execute(
+                "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename<>'flyway_schema_history'"
+            ).fetchall()
+        ]
+        if tables:
+            quoted = ", ".join(f'"{table}"' for table in tables)
+            connection.execute(f"TRUNCATE {quoted} RESTART IDENTITY CASCADE")
+    yield
+
+
+@pytest.fixture
+def db_rows():
+    """A connection without a tenant setting, for arranging test data."""
+    from services.api import database
+
+    db = database.connect()
+    try:
+        yield db
+    finally:
+        db.close()

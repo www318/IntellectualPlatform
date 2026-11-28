@@ -55,9 +55,9 @@ def durable_executor(db, tenant_id: str, run_id: str, delegate: StepExecutor) ->
         key = idempotency_key(tenant_id, run_id, call_id)
         args_hash = digest(arguments)
         inserted = db.execute(
-            "INSERT OR IGNORE INTO agent_tool_executions"
+            "INSERT INTO agent_tool_executions"
             "(id,tenant_id,run_id,idempotency_key,tool_call_id,tool_name,arguments_sha256,status) "
-            "VALUES(?,?,?,?,?,?,?,'STARTED')",
+            "VALUES(?,?,?,?,?,?,?,'STARTED') ON CONFLICT DO NOTHING",
             (str(uuid.uuid4()), tenant_id, run_id, key, call_id, step.tool, args_hash),
         ).rowcount
         db.commit()  # The claim must survive a crash before any external call.

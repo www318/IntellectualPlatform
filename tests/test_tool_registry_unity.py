@@ -20,8 +20,6 @@ from services.api.routers.agent import load_bound_tools
 
 @pytest.fixture()
 def db(tmp_path, monkeypatch):
-    monkeypatch.setattr(database, "DATABASE_URL", "")
-    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "registry.db"))
     database.initialize()
     connection = database.connect()
     tenant_id, user_id = str(uuid.uuid4()), str(uuid.uuid4())
@@ -100,4 +98,6 @@ def test_the_python_registry_read_endpoint_sees_the_same_rows(db):
         "SELECT name,version,transport,risk_level FROM tool_definitions WHERE tenant_id=?",
         (tenant_id,),
     ).fetchall()
-    assert [tuple(row) for row in rows] == [("crm_lookup", "1.0.0", "mcp", "HIGH")]
+    assert [(row["name"], row["version"], row["transport"], row["risk_level"]) for row in rows] == [
+        ("crm_lookup", "1.0.0", "mcp", "HIGH")
+    ]

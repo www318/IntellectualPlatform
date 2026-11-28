@@ -22,13 +22,12 @@ from services.agent_runtime.orchestrator import (
     execute_plan,
 )
 from services.api import database
+from services.api.routers.common import db_datetime
 from services.feishu_connector.approval_cards import _result_text
 
 
 @pytest.fixture()
 def db(tmp_path, monkeypatch):
-    monkeypatch.setattr(database, "DATABASE_URL", "")
-    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "handoff.db"))
     database.initialize()
     connection = database.connect()
     tenant_id = str(uuid.uuid4())
@@ -77,7 +76,7 @@ def test_barrier_records_a_pending_approval(db):
     assert approval["status"] == "pending"
     assert approval["requested_by"] == owner_id
     assert approval["approver_user_id"] == peer_id, "the peer administrator must be the approver"
-    assert datetime.fromisoformat(approval["expires_at"]) > datetime.now(UTC)
+    assert db_datetime(approval["expires_at"]) > datetime.now(UTC)
     assert len(approval["arguments_sha256"]) == 64
 
     execution_row = connection.execute(

@@ -83,21 +83,23 @@ def test_official_mcp_sdk_handshake_tool_discovery_and_tenant_bound_search(tmp_p
     from conftest import issue_token
     from services.mcp_server.main import app as mcp_app
 
-    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "sdk-mcp.db"))
     monkeypatch.setenv("IPX_INTERNAL_HMAC_SECRET", "sdk-test-secret")
     monkeypatch.setenv("IPX_MCP_ALLOWED_HOSTS", "localhost:8104")
     monkeypatch.setenv("IPX_MCP_ALLOWED_ORIGINS", "https://trusted.example")
     database.initialize()
     db = database.connect()
-    db.execute("INSERT INTO tenants(id,name,slug) VALUES('tenant-sdk','SDK Tenant','sdk')")
-    db.execute("INSERT INTO tenants(id,name,slug) VALUES('tenant-other','Other Tenant','other')")
-    db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES('user-sdk','tenant-sdk','sdk@example.test','SDK User','hash')")
-    db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES('user-other','tenant-other','other@example.test','Other User','hash')")
-    db.execute("INSERT INTO knowledge_bases(id,tenant_id,name) VALUES('kb-sdk','tenant-sdk','SDK Knowledge')")
-    db.execute("INSERT INTO knowledge_bases(id,tenant_id,name) VALUES('kb-other','tenant-other','Other Knowledge')")
-    db.execute("INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,status) VALUES('doc-sdk','tenant-sdk','kb-sdk','policy.txt','text/plain','Annual leave policy allows twenty days per year.',49,'indexed')")
-    agent_id = database.seed_agent_platform(db, "tenant-sdk", "user-sdk")
-    other_agent_id = database.seed_agent_platform(db, "tenant-other", "user-other")
+    tenant_sdk, tenant_other = str(uuid.uuid4()), str(uuid.uuid4())
+    user_sdk, user_other = str(uuid.uuid4()), str(uuid.uuid4())
+    kb_sdk, kb_other, doc_sdk = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+    db.execute("INSERT INTO tenants(id,name,slug) VALUES(?, 'SDK Tenant', ?)", (tenant_sdk, tenant_sdk))
+    db.execute("INSERT INTO tenants(id,name,slug) VALUES(?, 'Other Tenant', ?)", (tenant_other, tenant_other))
+    db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES(?,?,'sdk@example.test','SDK User','hash')", (user_sdk, tenant_sdk))
+    db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES(?,?,'other@example.test','Other User','hash')", (user_other, tenant_other))
+    db.execute("INSERT INTO knowledge_bases(id,tenant_id,name,created_by) VALUES(?,?,'SDK Knowledge',?)", (kb_sdk, tenant_sdk, user_sdk))
+    db.execute("INSERT INTO knowledge_bases(id,tenant_id,name,created_by) VALUES(?,?,'Other Knowledge',?)", (kb_other, tenant_other, user_other))
+    db.execute("INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,status,created_by) VALUES(?,?,?,'policy.txt','text/plain','Annual leave policy allows twenty days per year.',49,'indexed',?)", (doc_sdk, tenant_sdk, kb_sdk, user_sdk))
+    agent_id = database.seed_agent_platform(db, tenant_sdk, user_sdk)
+    other_agent_id = database.seed_agent_platform(db, tenant_other, user_other)
     db.commit()
     db.close()
 
@@ -108,8 +110,8 @@ def test_official_mcp_sdk_handshake_tool_discovery_and_tenant_bound_search(tmp_p
         session_id: str | None = None,
         protocol: str | None = None,
         origin: str | None = None,
-        tenant_id: str = "tenant-sdk",
-        user_id: str = "user-sdk",
+        tenant_id: str = tenant_sdk,
+        user_id: str = user_sdk,
         agent: str | None = None,
     ):
         from services.mcp_server.auth import McpContext, sign_headers
@@ -153,12 +155,12 @@ def test_official_mcp_sdk_handshake_tool_discovery_and_tenant_bound_search(tmp_p
         listed = client.post("/mcp", content=list_body, headers=signed_headers(list_body, session_id=session_id, protocol=protocol))
         assert "knowledge_search" in read_jsonrpc(listed)["result"]["content"][0]["text"]
 
-        call_body = json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "knowledge_search", "arguments": {"agent_id": agent_id, "knowledge_base_id": "kb-sdk", "query": "How many annual leave days?", "limit": 3}}}, separators=(",", ":")).encode()
+        call_body = json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "knowledge_search", "arguments": {"agent_id": agent_id, "knowledge_base_id": kb_sdk, "query": "How many annual leave days?", "limit": 3}}}, separators=(",", ":")).encode()
         called = client.post("/mcp", content=call_body, headers=signed_headers(call_body, session_id=session_id, protocol=protocol))
         assert called.status_code == 200
         assert "twenty days" in read_jsonrpc(called)["result"]["content"][0]["text"]
         db = database.connect()
-        db.execute("UPDATE tool_definitions SET risk_level='HIGH' WHERE tenant_id='tenant-sdk' AND name='knowledge_search'")
+        db.execute("UPDATE tool_definitions SET risk_level='HIGH' WHERE tenant_id=? AND name='knowledge_search'", (tenant_sdk,))
         db.commit()
         db.close()
         denied = client.post("/mcp", content=call_body, headers=signed_headers(call_body, session_id=session_id, protocol=protocol))
@@ -166,17 +168,17 @@ def test_official_mcp_sdk_handshake_tool_discovery_and_tenant_bound_search(tmp_p
 
         # --- tenant swap after signing must be rejected outright ---
         swap_body = json.dumps({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "list_agent_tools", "arguments": {"agent_id": other_agent_id}}}, separators=(",", ":")).encode()
-        honest = signed_headers(swap_body, tenant_id="tenant-sdk", user_id="user-sdk", agent=agent_id)
+        honest = signed_headers(swap_body, tenant_id=tenant_sdk, user_id=user_sdk, agent=agent_id)
         # Same signature bytes, tenant header rewritten to another tenant.
         swapped = dict(honest)
-        swapped["x-ipx-tenant-id"] = "tenant-other"
+        swapped["x-ipx-tenant-id"] = tenant_other
         assert swapped["x-ipx-signature"] == honest["x-ipx-signature"]
         rejected = client.post("/mcp", content=swap_body, headers=swapped)
         assert rejected.status_code == 401
         assert "signature" in rejected.text.lower()
 
         # A request that omits the signature version is rejected too.
-        legacy = signed_headers(swap_body, tenant_id="tenant-sdk", user_id="user-sdk", agent=agent_id)
+        legacy = signed_headers(swap_body, tenant_id=tenant_sdk, user_id=user_sdk, agent=agent_id)
         legacy.pop("x-ipx-signature-version")
         assert client.post("/mcp", content=swap_body, headers=legacy).status_code == 401
 
@@ -186,7 +188,7 @@ def test_official_mcp_sdk_handshake_tool_discovery_and_tenant_bound_search(tmp_p
         allowed = client.post(
             "/mcp",
             content=other_body,
-            headers=signed_headers(other_body, tenant_id="tenant-other", user_id="user-other", agent=other_agent_id),
+            headers=signed_headers(other_body, tenant_id=tenant_other, user_id=user_other, agent=other_agent_id),
         )
         assert allowed.status_code == 200
         assert "knowledge_search" in read_jsonrpc(allowed)["result"]["content"][0]["text"]
@@ -194,21 +196,23 @@ def test_official_mcp_sdk_handshake_tool_discovery_and_tenant_bound_search(tmp_p
 
 def test_agent_runs_are_persisted_with_steps_and_conversation_memory(tmp_path, monkeypatch):
     import asyncio
+    import uuid
+
     from services.api import database
     from services.api.main import QueryRequest, execute_agent_run
 
-    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "agent.db"))
     database.initialize()
     db = database.connect()
-    db.execute("INSERT INTO tenants(id,name,slug) VALUES('t1','Tenant','tenant')")
-    db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES('u1','t1','user@example.test','User','hash')")
-    db.execute("INSERT INTO knowledge_bases(id,tenant_id,name) VALUES('kb1','t1','Knowledge')")
-    database.seed_agent_platform(db, "t1", "u1")
-    db.execute("INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,status) VALUES('d1','t1','kb1','guide.txt','text/plain','Deploy with a signed release and verify the health endpoint.',60,'indexed')")
-    auth = {"tenant": "t1", "sub": "u1"}
+    tenant, user, kb, doc = (str(uuid.uuid4()) for _ in range(4))
+    db.execute("INSERT INTO tenants(id,name,slug) VALUES(?, 'Tenant', ?)", (tenant, tenant))
+    db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES(?,?,'user@example.test','User','hash')", (user, tenant))
+    db.execute("INSERT INTO knowledge_bases(id,tenant_id,name,created_by) VALUES(?,?,'Knowledge',?)", (kb, tenant, user))
+    database.seed_agent_platform(db, tenant, user)
+    db.execute("INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,status,created_by) VALUES(?,?,?,'guide.txt','text/plain','Deploy with a signed release and verify the health endpoint.',60,'indexed',?)", (doc, tenant, kb, user))
+    auth = {"tenant": tenant, "sub": user}
 
-    first = asyncio.run(execute_agent_run("kb1", QueryRequest(question="How do we deploy?"), auth, db))
-    second = asyncio.run(execute_agent_run("kb1", QueryRequest(question="What should we verify?", conversation_id=first["conversation_id"]), auth, db))
+    first = asyncio.run(execute_agent_run(kb, QueryRequest(question="How do we deploy?"), auth, db))
+    second = asyncio.run(execute_agent_run(kb, QueryRequest(question="What should we verify?", conversation_id=first["conversation_id"]), auth, db))
 
     assert first["status"] == RunState.COMPLETED
     assert first["run_id"] != second["run_id"]
@@ -225,7 +229,6 @@ def test_mcp_streamable_http_json_tools_and_origin_guard(tmp_path, monkeypatch):
     from services.api.main import app
     from conftest import register_account
 
-    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "mcp.db"))
     headers = {"Accept": "application/json, text/event-stream", "Origin": "http://localhost:8000"}
     with TestClient(app) as client:
         account = register_account(tenant_name="MCP Test", name="MCP User", email="mcp@example.test")
@@ -257,7 +260,6 @@ def test_agent_tool_binding_and_two_person_approval_audit(tmp_path, monkeypatch)
     from services.api.main import app
     from conftest import issue_token, register_account
 
-    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "tool-platform.db"))
     headers = {"Accept": "application/json, text/event-stream", "Origin": "http://localhost:8000"}
     with TestClient(app) as client:
         account = register_account(tenant_name="Tool Platform", name="Requester", email="requester@example.test")
@@ -266,17 +268,16 @@ def test_agent_tool_binding_and_two_person_approval_audit(tmp_path, monkeypatch)
         requester_headers = {**headers, "Authorization": f"Bearer {account['access_token']}"}
         default_agent = client.get("/api/agents", headers=requester_headers).json()[0]
         db = database.connect()
-        remote_tool_id = str(uuid.uuid4())
-        db.execute("INSERT INTO mcp_servers(id,tenant_id,name,endpoint_url) VALUES('srv1',?,'calendar','https://calendar.example/mcp')", (tenant_id,))
+        remote_tool_id, server_id = str(uuid.uuid4()), str(uuid.uuid4())
+        db.execute("INSERT INTO mcp_servers(id,tenant_id,name,endpoint_url) VALUES(?,?,'calendar','https://calendar.example/mcp')", (server_id, tenant_id))
         schema = {"type": "object", "properties": {"event_id": {"type": "string"}}, "required": ["event_id"], "additionalProperties": False}
-        db.execute("INSERT INTO tool_definitions(id,tenant_id,name,version,description,input_schema_json,transport,server_id,remote_name) VALUES(?,?,'calendar__delete_event','1.0.0','Delete a calendar event',?,'mcp','srv1','delete_event')", (remote_tool_id, tenant_id, json.dumps(schema)))
-        db.execute("INSERT INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,requires_approval) VALUES(?,?,?,?,0)", (str(uuid.uuid4()), tenant_id, default_agent["id"], remote_tool_id))
+        db.execute("INSERT INTO tool_definitions(id,tenant_id,name,version,description,input_schema_json,transport,server_id,remote_name) VALUES(?,?,'calendar__delete_event','1.0.0','Delete a calendar event',?,'mcp',?,'delete_event')", (remote_tool_id, tenant_id, json.dumps(schema), server_id))
+        db.execute("INSERT INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,requires_approval) VALUES(?,?,?,?,FALSE)", (str(uuid.uuid4()), tenant_id, default_agent["id"], remote_tool_id))
         approver_id = str(uuid.uuid4())
         approver_role = str(uuid.uuid4())
         db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES(?,?,?,'Approver','hash')", (approver_id, tenant_id, "approver@example.test"))
-        db.execute("SELECT id FROM roles WHERE tenant_id=? AND name='admin'", (tenant_id,))
         admin_role = db.execute("SELECT id FROM roles WHERE tenant_id=? AND name='admin'", (tenant_id,)).fetchone()["id"]
-        db.execute("INSERT INTO user_roles(user_id,role_id) VALUES(?,?)", (approver_id, admin_role))
+        db.execute("INSERT INTO user_roles(tenant_id,user_id,role_id) VALUES(?,?,?)", (tenant_id, approver_id, admin_role))
         db.commit()
         db.close()
 

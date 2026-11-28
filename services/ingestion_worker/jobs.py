@@ -17,8 +17,8 @@ def claim_job(tenant_id: str, document_id: str, version: int, idempotency_key: s
     try:
         now = int(time.time())
         inserted = db.execute(
-            "INSERT OR IGNORE INTO ingestion_jobs(id,tenant_id,document_id,version,status,idempotency_key,lease_until) "
-            "VALUES(?,?,?,?,'queued',?,?)",
+            "INSERT INTO ingestion_jobs(id,tenant_id,document_id,version,status,idempotency_key,lease_until) "
+            "VALUES(?,?,?,?,'queued',?,?) ON CONFLICT (tenant_id, idempotency_key) DO NOTHING",
             (str(uuid.uuid4()), tenant_id, document_id, version, idempotency_key, now + lease_seconds),
         ).rowcount
         db.commit()

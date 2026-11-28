@@ -12,25 +12,39 @@ def test_citation_sources_include_verified_pdf_pages():
 
 import uuid
 
+TENANT = str(uuid.uuid4())
+USER = str(uuid.uuid4())
+KB_PRIVATE = str(uuid.uuid4())
+KB_GROUP = str(uuid.uuid4())
+
+
+def _seed_tenant() -> None:
+    """Reply deliveries record which tenant owns the message."""
+    from services.api import database
+
+    db = database.connect()
+    db.execute("INSERT INTO tenants(id,name,slug) VALUES(?, 'Tenant', ?) ON CONFLICT DO NOTHING", (TENANT, TENANT))
+    db.commit()
+    db.close()
+
 
 def test_feishu_private_and_group_chat_scope_are_allowlisted(tmp_path, monkeypatch):
     from services.api import database
     from services.feishu_connector.worker import _resolve_scope
 
-    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "feishu.db"))
     database.initialize()
     db = database.connect()
-    db.execute("INSERT INTO tenants(id,name,slug) VALUES('t1','Tenant','tenant')")
-    db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES('u1','t1','user@example.test','User','hash')")
-    db.execute("INSERT INTO knowledge_bases(id,tenant_id,name) VALUES('kb1','t1','Private')")
-    db.execute("INSERT INTO knowledge_bases(id,tenant_id,name) VALUES('kb2','t1','Group')")
-    db.execute("INSERT INTO feishu_user_mappings(id,tenant_id,user_id,open_id,default_knowledge_base_id) VALUES(?,?,?,?,?)", (str(uuid.uuid4()), "t1", "u1", "ou_user", "kb1"))
-    db.execute("INSERT INTO feishu_chat_bindings(id,tenant_id,chat_id,knowledge_base_id) VALUES(?,?,?,?)", (str(uuid.uuid4()), "t1", "oc_allowed", "kb2"))
+    db.execute("INSERT INTO tenants(id,name,slug) VALUES(?, 'Tenant', ?)", (TENANT, TENANT))
+    db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES(?,?,'user@example.test','User','hash')", (USER, TENANT))
+    db.execute("INSERT INTO knowledge_bases(id,tenant_id,name,created_by) VALUES(?,?,'Private',?)", (KB_PRIVATE, TENANT, USER))
+    db.execute("INSERT INTO knowledge_bases(id,tenant_id,name,created_by) VALUES(?,?,'Group',?)", (KB_GROUP, TENANT, USER))
+    db.execute("INSERT INTO feishu_user_mappings(id,tenant_id,user_id,open_id,default_knowledge_base_id) VALUES(?,?,?,?,?)", (str(uuid.uuid4()), TENANT, USER, "ou_user", KB_PRIVATE))
+    db.execute("INSERT INTO feishu_chat_bindings(id,tenant_id,chat_id,knowledge_base_id) VALUES(?,?,?,?)", (str(uuid.uuid4()), TENANT, "oc_allowed", KB_GROUP))
     db.commit()
     db.close()
 
-    assert _resolve_scope("ou_user", "oc_private", "p2p") == {"tenant_id": "t1", "user_id": "u1", "knowledge_base_id": "kb1"}
-    assert _resolve_scope("ou_user", "oc_allowed", "group") == {"tenant_id": "t1", "user_id": "u1", "knowledge_base_id": "kb2"}
+    assert _resolve_scope("ou_user", "oc_private", "p2p") == {"tenant_id": TENANT, "user_id": USER, "knowledge_base_id": KB_PRIVATE}
+    assert _resolve_scope("ou_user", "oc_allowed", "group") == {"tenant_id": TENANT, "user_id": USER, "knowledge_base_id": KB_GROUP}
     assert _resolve_scope("ou_user", "oc_other", "group") is None
     assert _resolve_scope("ou_unmapped", "oc_allowed", "group") is None
 
@@ -39,7 +53,6 @@ def test_feishu_event_claim_is_idempotent_and_reclaimable(tmp_path, monkeypatch)
     from services.api import database
     from services.feishu_connector.worker import claim_event, complete_event
 
-    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "events.db"))
     database.initialize()
     assert claim_event("evt-1") == "claimed"
     assert claim_event("evt-1") == "busy"
@@ -94,12 +107,12 @@ def test_send_reply_retries_uncertain_delivery_with_same_uuid(tmp_path, monkeypa
     from services.api import database
     from services.feishu_connector import worker
 
-    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "delivery.db"))
     database.initialize()
+    _seed_tenant()
     monkeypatch.setattr(worker, "_tenant_access_token", lambda client: "token")
 
     with pytest.raises(RuntimeError):
-        worker._send_reply(_FakeClient(fail=True), "om_1", "message:om_1", "hi")
+        worker._send_reply(_FakeClient(fail=True), "om_1", "message:om_1", "hi", TENANT)
 
     db = database.connect()
     row = db.execute("SELECT status,attempts,request_uuid FROM feishu_message_deliveries WHERE event_id='message:om_1'").fetchone()
@@ -108,8 +121,8 @@ def test_send_reply_retries_uncertain_delivery_with_same_uuid(tmp_path, monkeypa
     uuid = row["request_uuid"]
 
     client = _FakeClient()
-    worker._send_reply(client, "om_1", "message:om_1", "hi")
-    worker._send_reply(client, "om_1", "message:om_1", "hi")
+    worker._send_reply(client, "om_1", "message:om_1", "hi", TENANT)
+    worker._send_reply(client, "om_1", "message:om_1", "hi", TENANT)
 
     assert len(client.requests) == 1
     assert client.requests[0]["uuid"] == uuid
@@ -124,15 +137,15 @@ def test_send_reply_stops_after_max_attempts(tmp_path, monkeypatch):
     from services.api import database
     from services.feishu_connector import worker
 
-    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "delivery-cap.db"))
     database.initialize()
     monkeypatch.setattr(worker, "_tenant_access_token", lambda client: "token")
     monkeypatch.setattr(worker, "MAX_DELIVERY_ATTEMPTS", 1)
 
+    _seed_tenant()
     with pytest.raises(RuntimeError):
-        worker._send_reply(_FakeClient(fail=True), "om_2", "message:om_2", "hi")
+        worker._send_reply(_FakeClient(fail=True), "om_2", "message:om_2", "hi", TENANT)
     with pytest.raises(worker.FeishuDeliveryPermanentError):
-        worker._send_reply(_FakeClient(), "om_2", "message:om_2", "hi")
+        worker._send_reply(_FakeClient(), "om_2", "message:om_2", "hi", TENANT)
 
 
 def test_process_message_replies_without_citations(tmp_path, monkeypatch):
@@ -142,9 +155,8 @@ def test_process_message_replies_without_citations(tmp_path, monkeypatch):
     # The worker looks up the chat conversation before calling the API, so the
     # test must own its database: without this it reads whatever SQLite file the
     # process happened to inherit.
-    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "multiturn.db"))
     database.initialize()
-    monkeypatch.setattr(worker, "_resolve_scope", lambda *args: {"tenant_id": "t1", "user_id": "u1", "knowledge_base_id": "kb1"})
+    monkeypatch.setattr(worker, "_resolve_scope", lambda *args: {"tenant_id": TENANT, "user_id": USER, "knowledge_base_id": KB_PRIVATE})
     monkeypatch.setattr(worker, "_user_token", lambda *args: "token")
     monkeypatch.setattr(worker.httpx, "Client", lambda **kwargs: _FakeClient())
     sent = []
@@ -182,21 +194,31 @@ def test_card_action_rejects_another_feishu_user(tmp_path, monkeypatch):
     from services.api import database
     from services.feishu_connector.worker import process_card_action
 
-    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "approval.db"))
     database.initialize()
     db = database.connect()
-    db.execute("INSERT INTO tenants(id,name,slug) VALUES('tenant','Tenant','tenant')")
-    for user_id in ("requester", "approver", "intruder"):
-        db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES(?,'tenant',?,?, 'hash')", (user_id, f"{user_id}@example.test", user_id))
-    agent_id = database.seed_agent_platform(db, "tenant", "requester")
-    tool_id = db.execute("SELECT id FROM tool_definitions WHERE tenant_id='tenant'").fetchone()["id"]
-    db.execute("INSERT INTO tool_executions(id,tenant_id,agent_id,tool_id,requested_by,tool_name,status,arguments_json) VALUES('execution','tenant',?,?,'requester','knowledge_search','waiting_approval','{}')", (agent_id, tool_id))
-    db.execute("INSERT INTO tool_approvals(id,tenant_id,execution_id,requested_by,approver_user_id,expires_at) VALUES('approval','tenant','execution','requester','approver','2099-01-01T00:00:00+00:00')")
-    for user_id in ("approver", "intruder"):
-        db.execute("INSERT INTO feishu_user_mappings(id,tenant_id,user_id,open_id) VALUES(?,'tenant',?,?)", (user_id, user_id, f"ou_{user_id}"))
-    db.execute("INSERT INTO feishu_approval_cards(approval_id,tenant_id,approver_open_id,message_id) VALUES('approval','tenant','ou_approver','om_card')")
+    tenant = str(uuid.uuid4())
+    requester, approver, intruder = (str(uuid.uuid4()) for _ in range(3))
+    execution, approval = str(uuid.uuid4()), str(uuid.uuid4())
+    db.execute("INSERT INTO tenants(id,name,slug) VALUES(?, 'Tenant', ?)", (tenant, tenant))
+    for user_id in (requester, approver, intruder):
+        db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES(?,?,?,?, 'hash')", (user_id, tenant, f"{user_id}@example.test", user_id))
+    agent_id = database.seed_agent_platform(db, tenant, requester)
+    tool_id = db.execute("SELECT id FROM tool_definitions WHERE tenant_id=?", (tenant,)).fetchone()["id"]
+    db.execute(
+        "INSERT INTO tool_executions(id,tenant_id,agent_id,tool_id,requested_by,tool_name,status,arguments_json) "
+        "VALUES(?,?,?,?,?,'knowledge_search','waiting_approval','{}')",
+        (execution, tenant, agent_id, tool_id, requester),
+    )
+    db.execute(
+        "INSERT INTO tool_approvals(id,tenant_id,execution_id,requested_by,approver_user_id,expires_at) "
+        "VALUES(?,?,?,?,?,'2099-01-01T00:00:00+00:00')",
+        (approval, tenant, execution, requester, approver),
+    )
+    for user_id in (approver, intruder):
+        db.execute("INSERT INTO feishu_user_mappings(id,tenant_id,user_id,open_id) VALUES(?,?,?,?)", (str(uuid.uuid4()), tenant, user_id, f"ou_{user_id}"))
+    db.execute("INSERT INTO feishu_approval_cards(approval_id,tenant_id,approver_open_id,message_id) VALUES(?,?,'ou_approver','om_card')", (approval, tenant))
     db.commit()
     db.close()
-    event = {"header": {"event_type": "card.action.trigger"}, "event": {"operator": {"open_id": "ou_intruder"}, "action": {"value": {"approval_id": "approval", "decision": "APPROVED"}}}}
+    event = {"header": {"event_type": "card.action.trigger"}, "event": {"operator": {"open_id": "ou_intruder"}, "action": {"value": {"approval_id": approval, "decision": "APPROVED"}}}}
     with pytest.raises(PermissionError):
         process_card_action(event)

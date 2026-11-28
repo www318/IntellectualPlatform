@@ -2,6 +2,12 @@ from __future__ import annotations
 
 import sys
 import types
+import uuid
+
+TENANT = str(uuid.uuid4())
+USER = str(uuid.uuid4())
+KB = str(uuid.uuid4())
+DOC = str(uuid.uuid4())
 
 
 class _Method:
@@ -89,21 +95,21 @@ def test_handle_event_is_idempotent(tmp_path, monkeypatch):
     from services.api.vector_store import MemoryVectorStore
     from services.ingestion_worker import pipeline, worker
 
-    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "worker.db"))
     database.initialize()
     db = database.connect()
-    db.execute("INSERT INTO tenants(id,name,slug) VALUES('t1','T','t')")
-    db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES('u1','t1','u@e','U','h')")
-    db.execute("INSERT INTO knowledge_bases(id,tenant_id,name) VALUES('kb1','t1','KB')")
+    db.execute("INSERT INTO tenants(id,name,slug) VALUES(?, 'T', ?)", (TENANT, TENANT))
+    db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES(?,?,'u@e','U','h')", (USER, TENANT))
+    db.execute("INSERT INTO knowledge_bases(id,tenant_id,name,created_by) VALUES(?,?,'KB',?)", (KB, TENANT, USER))
     db.execute(
         "INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,version,status,checksum,object_key,created_by) "
-        "VALUES('d1','t1','kb1','a.md','text/markdown','年假二十天',5,1,'queued','','k','u1')"
+        "VALUES(?,?,?,'a.md','text/markdown','年假二十天',5,1,'queued','','k',?)",
+        (DOC, TENANT, KB, USER),
     )
     db.commit()
     store, embedder = MemoryVectorStore(), HashEmbedder(16)
     monkeypatch.setattr(pipeline, "get_embedder", lambda: embedder)
     monkeypatch.setattr(pipeline, "get_vector_store", lambda: store)
-    event = {"type": "ipx.document.uploaded.v1", "tenant_id": "t1", "data": {"document_id": "d1", "version": 1}}
+    event = {"type": "ipx.document.uploaded.v1", "tenant_id": TENANT, "data": {"document_id": DOC, "version": 1}}
     assert worker.handle_event(event) == "indexed"
     assert worker.handle_event(event) == "done"
-    assert db.execute("SELECT status FROM documents WHERE id='d1'").fetchone()["status"] == "indexed"
+    assert db.execute("SELECT status FROM documents WHERE id=?", (DOC,)).fetchone()["status"] == "indexed"

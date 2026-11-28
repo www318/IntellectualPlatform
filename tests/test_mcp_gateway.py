@@ -10,6 +10,7 @@ import socket
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,9 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE_SERVER = ROOT / "examples" / "mcp" / "python" / "server.py"
 SECRET = "gateway-test-secret"
+TENANT = str(uuid.uuid4())
+USER = str(uuid.uuid4())
+KB = str(uuid.uuid4())
 
 
 def _free_port() -> int:
@@ -55,7 +59,6 @@ def gateway(tmp_path, monkeypatch):
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     assert _wait_for_health(port, process), "reference MCP server did not start"
 
-    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "gateway.db"))
     monkeypatch.setenv("IPX_INTERNAL_HMAC_SECRET", SECRET)
     monkeypatch.setenv("IPX_TOOLS_ALLOWED_HOSTS", "")
     # Each test starts from a clean circuit-breaker state.
@@ -65,10 +68,10 @@ def gateway(tmp_path, monkeypatch):
     )
     database.initialize()
     db = database.connect()
-    db.execute("INSERT INTO tenants(id,name,slug) VALUES('tenant-gw','Gateway Tenant','gw')")
-    db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES('user-gw','tenant-gw','gw@example.test','GW','hash')")
-    db.execute("INSERT INTO knowledge_bases(id,tenant_id,name) VALUES('kb-gw','tenant-gw','GW Knowledge')")
-    agent_id = database.seed_agent_platform(db, "tenant-gw", "user-gw")
+    db.execute("INSERT INTO tenants(id,name,slug) VALUES(?, 'Gateway Tenant', ?)", (TENANT, TENANT))
+    db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES(?,?,'gw@example.test','GW','hash')", (USER, TENANT))
+    db.execute("INSERT INTO knowledge_bases(id,tenant_id,name,created_by) VALUES(?,?,'GW Knowledge',?)", (KB, TENANT, USER))
+    agent_id = database.seed_agent_platform(db, TENANT, USER)
     db.commit()
 
     yield {"db": db, "agent_id": agent_id, "port": port, "process": process}
@@ -87,39 +90,39 @@ def test_gateway_registers_probes_syncs_binds_and_dispatches(gateway):
     db = gateway["db"]
     endpoint_url = f"http://127.0.0.1:{gateway['port']}/mcp"
 
-    registered = mcp_gateway.register_endpoint(db, "tenant-gw", "crm-mcp", endpoint_url)
+    registered = mcp_gateway.register_endpoint(db, TENANT, "crm-mcp", endpoint_url)
     assert registered["endpoint_url"] == endpoint_url
 
     # Health probe reaches the server and records the discovered tools.
-    probe = mcp_gateway.probe_endpoint(db, "tenant-gw", registered["id"], SECRET)
+    probe = mcp_gateway.probe_endpoint(db, TENANT, registered["id"], SECRET)
     assert probe["healthy"] is True
     assert probe["status"] == "HEALTHY"
     assert "crm_customer_lookup" in [tool["name"] for tool in probe["discovered_tools"]]
 
     # Tool discovery registers a tenant tool definition.
-    synced = mcp_gateway.sync_endpoint_tools(db, "tenant-gw", registered["id"], SECRET)
+    synced = mcp_gateway.sync_endpoint_tools(db, TENANT, registered["id"], SECRET)
     assert "crm_customer_lookup" in synced["tools"]
     assert synced["created"] == len(synced["tools"])
 
-    tool = db.execute("SELECT * FROM tool_definitions WHERE tenant_id='tenant-gw' AND remote_name='crm_customer_lookup'").fetchone()
+    tool = db.execute("SELECT * FROM tool_definitions WHERE tenant_id=? AND remote_name='crm_customer_lookup'", (TENANT,)).fetchone()
     assert tool["transport"] == "mcp"
     assert tool["version"] == "1.0.0"
 
     # The inventory exposes health, failure count and circuit state.
-    inventory = mcp_gateway.list_endpoint_health(db, "tenant-gw")
+    inventory = mcp_gateway.list_endpoint_health(db, TENANT)
     assert len(inventory) == 1
     assert inventory[0]["endpoint_health_status"] == "HEALTHY"
     assert inventory[0]["circuit_open"] is False
     assert inventory[0]["tool_count"] == len(synced["tools"])
 
     # Binding is tenant scoped.
-    mcp_gateway.bind_tool_to_agent(db, "tenant-gw", gateway["agent_id"], tool["id"])
-    bindings = db.execute("SELECT * FROM agent_tool_bindings WHERE tenant_id='tenant-gw' AND tool_id=?", (tool["id"],)).fetchall()
+    mcp_gateway.bind_tool_to_agent(db, TENANT, gateway["agent_id"], tool["id"])
+    bindings = db.execute("SELECT * FROM agent_tool_bindings WHERE tenant_id=? AND tool_id=?", (TENANT, tool["id"])).fetchall()
     assert len(bindings) == 1 and bindings[0]["enabled"] == 1
 
     # Dispatch validates the arguments, calls the server and audits the version.
-    identity = {"tenant_id": "tenant-gw", "user_id": "user-gw", "agent_id": gateway["agent_id"]}
-    outcome = mcp_gateway.call_remote_tool(db, "tenant-gw", tool["id"], {"customer_id": "C-10086"}, identity, SECRET)
+    identity = {"tenant_id": TENANT, "user_id": USER, "agent_id": gateway["agent_id"]}
+    outcome = mcp_gateway.call_remote_tool(db, TENANT, tool["id"], {"customer_id": "C-10086"}, identity, SECRET)
     assert outcome["tool_version"] == "1.0.0"
     assert outcome["result"]["structuredContent"]["name"] == "张三"
 
@@ -134,16 +137,16 @@ def test_gateway_rejects_invalid_arguments_before_calling_out(gateway):
 
     db = gateway["db"]
     endpoint_url = f"http://127.0.0.1:{gateway['port']}/mcp"
-    registered = mcp_gateway.register_endpoint(db, "tenant-gw", "crm-mcp", endpoint_url)
-    mcp_gateway.sync_endpoint_tools(db, "tenant-gw", registered["id"], SECRET)
-    tool = db.execute("SELECT * FROM tool_definitions WHERE tenant_id='tenant-gw' AND remote_name='crm_customer_lookup'").fetchone()
+    registered = mcp_gateway.register_endpoint(db, TENANT, "crm-mcp", endpoint_url)
+    mcp_gateway.sync_endpoint_tools(db, TENANT, registered["id"], SECRET)
+    tool = db.execute("SELECT * FROM tool_definitions WHERE tenant_id=? AND remote_name='crm_customer_lookup'", (TENANT,)).fetchone()
 
-    identity = {"tenant_id": "tenant-gw", "user_id": "user-gw", "agent_id": gateway["agent_id"]}
+    identity = {"tenant_id": TENANT, "user_id": USER, "agent_id": gateway["agent_id"]}
     with pytest.raises(mcp_gateway.GatewayError) as failure:
-        mcp_gateway.call_remote_tool(db, "tenant-gw", tool["id"], {}, identity, SECRET)
+        mcp_gateway.call_remote_tool(db, TENANT, tool["id"], {}, identity, SECRET)
     assert failure.value.status_code == 422
     # No execution row is created because the call never leaves the platform.
-    assert db.execute("SELECT COUNT(*) FROM tool_executions WHERE tenant_id='tenant-gw'").fetchone()[0] == 0
+    assert db.execute("SELECT COUNT(*) FROM tool_executions WHERE tenant_id=?", (TENANT,)).fetchone()[0] == 0
 
 
 def test_gateway_opens_the_circuit_after_repeated_failures(gateway):
@@ -151,23 +154,23 @@ def test_gateway_opens_the_circuit_after_repeated_failures(gateway):
 
     db = gateway["db"]
     endpoint_url = f"http://127.0.0.1:{gateway['port']}/mcp"
-    registered = mcp_gateway.register_endpoint(db, "tenant-gw", "crm-mcp", endpoint_url)
+    registered = mcp_gateway.register_endpoint(db, TENANT, "crm-mcp", endpoint_url)
 
     # Kill the server so every probe fails.
     gateway["process"].terminate()
     gateway["process"].wait(timeout=10)
 
     for _ in range(mcp_gateway.CIRCUIT_FAILURE_THRESHOLD):
-        probe = mcp_gateway.probe_endpoint(db, "tenant-gw", registered["id"], SECRET)
+        probe = mcp_gateway.probe_endpoint(db, TENANT, registered["id"], SECRET)
     assert probe["status"] == "CIRCUIT_OPEN"
     assert probe["consecutive_failures"] >= mcp_gateway.CIRCUIT_FAILURE_THRESHOLD
 
-    inventory = mcp_gateway.list_endpoint_health(db, "tenant-gw")
+    inventory = mcp_gateway.list_endpoint_health(db, TENANT)
     assert inventory[0]["circuit_open"] is True
     assert inventory[0]["endpoint_consecutive_failures"] >= mcp_gateway.CIRCUIT_FAILURE_THRESHOLD
 
     # The gateway refuses to call while the circuit is open.
-    mcp_gateway.sync_endpoint_tools(db, "tenant-gw", registered["id"], SECRET) if False else None
+    mcp_gateway.sync_endpoint_tools(db, TENANT, registered["id"], SECRET) if False else None
     assert mcp_gateway.health_tracker.is_circuit_open(endpoint_url) is True
 
 
@@ -177,16 +180,16 @@ def test_endpoint_registration_rejects_disallowed_hosts_and_missing_secrets(gate
     db = gateway["db"]
     monkeypatch.setenv("IPX_TOOLS_ALLOWED_HOSTS", "crm-mcp.example.com")
     with pytest.raises(mcp_gateway.GatewayError):
-        mcp_gateway.register_endpoint(db, "tenant-gw", "blocked", "http://127.0.0.1:9/mcp")
+        mcp_gateway.register_endpoint(db, TENANT, "blocked", "http://127.0.0.1:9/mcp")
 
     monkeypatch.setenv("IPX_TOOLS_ALLOWED_HOSTS", "")
     with pytest.raises(mcp_gateway.GatewayError):
-        mcp_gateway.register_endpoint(db, "tenant-gw", "no-secret", "http://127.0.0.1:9/mcp", "IPX_TOOL_SECRET_MISSING")
+        mcp_gateway.register_endpoint(db, TENANT, "no-secret", "http://127.0.0.1:9/mcp", "IPX_TOOL_SECRET_MISSING")
 
     # The same reference is accepted when the environment variable exists.
     monkeypatch.setenv("IPX_TOOL_SECRET_PRESENT", "token-value")
     accepted = mcp_gateway.register_endpoint(
-        db, "tenant-gw", "with-secret", "http://127.0.0.1:9/mcp", "IPX_TOOL_SECRET_PRESENT"
+        db, TENANT, "with-secret", "http://127.0.0.1:9/mcp", "IPX_TOOL_SECRET_PRESENT"
     )
     assert accepted["name"] == "with-secret"
     # The credential itself is never written to the registry.

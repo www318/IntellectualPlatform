@@ -15,7 +15,7 @@ from services.agent_runtime.execution import make_executor, result_to_answer, re
 from services.agent_runtime.mcp_client import call_ipx_tool, call_tool as call_remote_tool, validate_server_url
 from services.agent_runtime.orchestrator import Plan, PlanStep, execute_plan, summarize
 from services.agent_runtime.planner import build_plan
-from services.api.database import get_db, is_postgres
+from services.api.database import get_db
 from services.api.routers.common import audit, db_datetime, knowledge_answer, owned_kb, require_admin
 from services.api.routers.models import (
     AgentCreateRequest,
@@ -300,8 +300,6 @@ def model_usage_report(days: int = 7, auth=Depends(current_user), db=Depends(get
     """
     require_admin(db, auth)
     days = max(1, min(days, 90))
-    since = db_datetime(datetime.now(UTC) - timedelta(days=days))
-    since_value = since if is_postgres() else since.strftime("%Y-%m-%d %H:%M:%S")
     rows = db.execute(
         "SELECT purpose,model,COUNT(*) AS calls,COALESCE(SUM(prompt_tokens),0) AS prompt_tokens,"
         "COALESCE(SUM(completion_tokens),0) AS completion_tokens,"

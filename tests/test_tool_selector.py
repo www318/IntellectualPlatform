@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 
 from services.agent_runtime.tool_selector import (
     build_arguments,
@@ -130,7 +131,7 @@ def test_agent_run_dispatches_a_bound_remote_tool_through_the_gateway(tmp_path, 
 
     from services.api import database
     from services.api.main import app as api_app
-    from conftest import issue_token
+    from conftest import register_account
 
     root = Path(__file__).resolve().parents[1]
     example = root / "examples" / "mcp" / "python"
@@ -155,19 +156,23 @@ def test_agent_run_dispatches_a_bound_remote_tool_through_the_gateway(tmp_path, 
                 time.sleep(0.2)
         assert ready, "reference MCP server did not start"
 
-        monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "selector.db"))
         monkeypatch.setenv("IPX_INTERNAL_HMAC_SECRET", secret)
         monkeypatch.setenv("IPX_TOOLS_ALLOWED_HOSTS", "")
         database.initialize()
+        # register_account creates the tenant's administrator the way the
+        # identity service does; endpoint management requires that role.
+        account = register_account(tenant_name="Sel", name="Sel", email="sel@example.test")
+        tenant, user = account["user"]["tenant_id"], account["user"]["id"]
+        kb = str(uuid.uuid4())
         db = database.connect()
-        db.execute("INSERT INTO tenants(id,name,slug) VALUES('t-sel','Sel','sel')")
-        db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES('u-sel','t-sel','sel@example.test','Sel','hash')")
-        db.execute("INSERT INTO knowledge_bases(id,tenant_id,name) VALUES('kb-sel','t-sel','Sel KB')")
-        agent_id = database.seed_agent_platform(db, "t-sel", "u-sel")
+        db.execute("INSERT INTO knowledge_bases(id,tenant_id,name,created_by) VALUES(?,?,'Sel KB',?)", (kb, tenant, user))
+        agent_id = db.execute(
+            "SELECT id FROM agent_definitions WHERE tenant_id=? AND name='Knowledge Assistant'", (tenant,)
+        ).fetchone()["id"]
         db.commit()
         db.close()
 
-        token = issue_token("u-sel", "t-sel")
+        token = account["access_token"]
         headers = {"Authorization": f"Bearer {token}"}
         with TestClient(api_app) as client:
             registered = client.post(
@@ -201,7 +206,7 @@ def test_agent_run_dispatches_a_bound_remote_tool_through_the_gateway(tmp_path, 
             run = client.post(
                 "/api/agent/runs",
                 headers=headers,
-                json={"knowledge_base_id": "kb-sel", "question": "查询客户 C-10086 的资料", "agent_id": agent_id},
+                json={"knowledge_base_id": kb, "question": "查询客户 C-10086 的资料", "agent_id": agent_id},
             )
             assert run.status_code == 201, run.text
             payload = run.json()
@@ -218,16 +223,16 @@ def test_agent_run_dispatches_a_bound_remote_tool_through_the_gateway(tmp_path, 
             # knowledge_search must not be a hard requirement.
             db = database.connect()
             db.execute(
-                "UPDATE agent_tool_bindings SET enabled=0 WHERE agent_id=? AND tenant_id=? AND tool_id IN "
+                "UPDATE agent_tool_bindings SET enabled=FALSE WHERE agent_id=? AND tenant_id=? AND tool_id IN "
                 "(SELECT id FROM tool_definitions WHERE name='knowledge_search')",
-                (agent_id, "tenant-sel"),
+                (agent_id, tenant),
             )
             db.commit()
             db.close()
             crm_only = client.post(
                 "/api/agent/runs",
                 headers=headers,
-                json={"knowledge_base_id": "kb-sel", "question": "查询客户 C-10087 的资料", "agent_id": agent_id},
+                json={"knowledge_base_id": kb, "question": "查询客户 C-10087 的资料", "agent_id": agent_id},
             )
             assert crm_only.status_code == 201, crm_only.text
             assert crm_only.json()["plan"]["steps"][0]["tool"] == "crm-mcp__crm_customer_lookup"

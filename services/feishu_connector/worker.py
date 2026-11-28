@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx
-from services.api.database import connect, is_postgres, set_tenant_context
+from services.api.database import connect, set_tenant_context
 from services.api import identity
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -42,7 +42,7 @@ class FeishuDeliveryPermanentError(FeishuDeliveryError):
 def claim_event(event_id: str, lease_seconds: int = 180) -> str:
     db = connect()
     try:
-        inserted = db.execute("INSERT OR IGNORE INTO feishu_processed_events(event_id,status,lease_until) VALUES(?,'processing',?)", (event_id, int(time.time()) + lease_seconds)).rowcount
+        inserted = db.execute("INSERT INTO feishu_processed_events(event_id,status,lease_until) VALUES(?,'processing',?) ON CONFLICT DO NOTHING", (event_id, int(time.time()) + lease_seconds)).rowcount
         row = db.execute("SELECT status,lease_until FROM feishu_processed_events WHERE event_id=?", (event_id,)).fetchone()
         if row["status"] in {"processed", TERMINAL_EVENT_STATUS}:
             return "done"
@@ -112,8 +112,8 @@ def poll_feishu_messages() -> None:
         return
     db = connect()
     try:
-        query = "SELECT * FROM ipx_feishu_poll_chats()" if is_postgres() else "SELECT DISTINCT chat_id FROM feishu_chat_bindings WHERE enabled=TRUE"
-        chats = [str(row["chat_id"]) for row in db.execute(query).fetchall()]
+        # Cross-tenant chat discovery stays inside one owner-run function.
+        chats = [str(row["chat_id"]) for row in db.execute("SELECT * FROM ipx_feishu_poll_chats()").fetchall()]
     finally:
         db.close()
     if not chats:
@@ -334,31 +334,16 @@ def _citation_sources(citations: list[dict[str, Any]]) -> list[str]:
 def _resolve_scope(open_id: str, chat_id: str, chat_type: str) -> dict[str, str] | None:
     db = connect()
     try:
-        if is_postgres():
-            row = db.execute(
-                "SELECT * FROM ipx_feishu_resolve_scope(?,?,?)",
-                (open_id, chat_id, chat_type in {"group", "topic_group"}),
-            ).fetchone()
-            if not row:
-                return None
-            return {"tenant_id": str(row["tenant_id"]), "user_id": str(row["user_id"]),
-                    "knowledge_base_id": str(row["knowledge_base_id"])}
-        mapping = db.execute("SELECT tenant_id,user_id,default_knowledge_base_id FROM feishu_user_mappings WHERE open_id=? AND enabled=TRUE", (open_id,)).fetchone()
-        if not mapping:
+        # One owner-run function resolves open_id + chat to a tenant, because the
+        # mapping cannot be read before the tenant is known (RLS).
+        row = db.execute(
+            "SELECT * FROM ipx_feishu_resolve_scope(?,?,?)",
+            (open_id, chat_id, chat_type in {"group", "topic_group"}),
+        ).fetchone()
+        if not row:
             return None
-        if chat_type in {"group", "topic_group"}:
-            binding = db.execute("SELECT tenant_id,knowledge_base_id FROM feishu_chat_bindings WHERE chat_id=? AND enabled=TRUE", (chat_id,)).fetchone()
-            if not binding or binding["tenant_id"] != mapping["tenant_id"]:
-                return None
-            kb_id = binding["knowledge_base_id"]
-        else:
-            kb_id = mapping["default_knowledge_base_id"]
-            if not kb_id:
-                return None
-        kb = db.execute("SELECT id FROM knowledge_bases WHERE id=? AND tenant_id=?", (kb_id, mapping["tenant_id"])).fetchone()
-        if not kb:
-            return None
-        return {"tenant_id": mapping["tenant_id"], "user_id": mapping["user_id"], "knowledge_base_id": kb_id}
+        return {"tenant_id": str(row["tenant_id"]), "user_id": str(row["user_id"]),
+                "knowledge_base_id": str(row["knowledge_base_id"])}
     finally:
         db.close()
 
@@ -384,8 +369,8 @@ def _send_reply(client: httpx.Client, message_id: str, event_id: str, text: str,
     db = connect(tenant_id)
     try:
         db.execute(
-            "INSERT OR IGNORE INTO feishu_message_deliveries(event_id,tenant_id,message_id,request_uuid,status) "
-            "VALUES(?,?,?,?,'STARTED')", (event_id, tenant_id, message_id, request_id),
+            "INSERT INTO feishu_message_deliveries(event_id,tenant_id,message_id,request_uuid,status) "
+            "VALUES(?,?,?,?,'STARTED') ON CONFLICT DO NOTHING", (event_id, tenant_id, message_id, request_id),
         )
         db.commit()
         row = db.execute(
@@ -436,8 +421,8 @@ def _record_approval_origin(approval_id: str, tenant_id: str, chat_id: str, mess
     db = connect(tenant_id)
     try:
         db.execute(
-            "INSERT OR IGNORE INTO feishu_approval_origins"
-            "(approval_id,tenant_id,chat_id,message_id,requester_open_id) VALUES(?,?,?,?,?)",
+            "INSERT INTO feishu_approval_origins"
+            "(approval_id,tenant_id,chat_id,message_id,requester_open_id) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING",
             (approval_id, tenant_id, chat_id, message_id, open_id),
         )
         db.commit()
@@ -530,22 +515,10 @@ def process_card_action(event: dict[str, Any]) -> None:
         raise ValueError("Invalid Feishu approval action")
     db = connect()
     try:
-        if is_postgres():
-            row = db.execute("SELECT * FROM ipx_feishu_approval_identity(?,?)", (open_id, approval_id)).fetchone()
-            if not row:
-                raise PermissionError("Feishu card operator is not the assigned approver")
-            tenant_id, user_id = str(row["tenant_id"]), str(row["user_id"])
-        else:
-            row = db.execute(
-                "SELECT a.tenant_id,a.approver_user_id,m.user_id FROM tool_approvals a "
-                "JOIN feishu_user_mappings m ON m.tenant_id=a.tenant_id AND m.open_id=? AND m.enabled=TRUE "
-                "JOIN feishu_approval_cards c ON c.approval_id=a.id AND c.approver_open_id=? "
-                "WHERE a.id=? AND a.status='pending'",
-                (open_id, open_id, approval_id),
-            ).fetchone()
-            if not row or row["user_id"] != row["approver_user_id"]:
-                raise PermissionError("Feishu card operator is not the assigned approver")
-            tenant_id, user_id = str(row["tenant_id"]), str(row["user_id"])
+        row = db.execute("SELECT * FROM ipx_feishu_approval_identity(?,?)", (open_id, approval_id)).fetchone()
+        if not row:
+            raise PermissionError("Feishu card operator is not the assigned approver")
+        tenant_id, user_id = str(row["tenant_id"]), str(row["user_id"])
         token = _user_token(tenant_id, user_id)
     finally:
         db.close()
