@@ -5,6 +5,7 @@ import json
 import hashlib
 import sqlite3
 import uuid
+import re
 from pathlib import Path
 from typing import Iterator
 from services.agent_runtime.approval_gate import snapshot_digest
@@ -12,7 +13,69 @@ from services.agent_runtime.approval_gate import snapshot_digest
 DATABASE_URL = os.getenv("IPX_DATABASE_URL", "sqlite:///./data/ipx.db")
 
 
+def _postgres_enabled() -> bool:
+    return DATABASE_URL.startswith(("postgresql://", "postgres://"))
+
+
+class _HybridRow(dict):
+    """Mapping row that preserves SQLite's legacy integer column lookup."""
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            key = tuple(self.keys())[key]
+        return super().__getitem__(key)
+
+
+def _postgres_row(cursor):
+    from psycopg.rows import dict_row
+    mapping_factory = dict_row(cursor)
+    return lambda values: _HybridRow(mapping_factory(values)) if values is not None else None
+
+
+def _translate_sql(sql: str) -> str:
+    """Translate the small SQLite syntax subset used by the API to PostgreSQL."""
+    ignore = bool(re.match(r"^\s*INSERT\s+OR\s+IGNORE\s+INTO\s+", sql, flags=re.I))
+    sql = re.sub(r"^\s*INSERT\s+OR\s+IGNORE\s+INTO\s+", "INSERT INTO ", sql, flags=re.I)
+    # Replace qmark parameters outside quoted string literals.
+    output, quote, i = [], None, 0
+    while i < len(sql):
+        char = sql[i]
+        if quote:
+            output.append(char)
+            if char == quote:
+                if i + 1 < len(sql) and sql[i + 1] == quote:
+                    output.append(sql[i + 1]); i += 1
+                else:
+                    quote = None
+        elif char in ("'", '"'):
+            quote = char; output.append(char)
+        elif char == "?":
+            output.append("%s")
+        else:
+            output.append(char)
+        i += 1
+    translated = "".join(output).strip()
+    if ignore:
+        translated = translated.rstrip(";") + " ON CONFLICT DO NOTHING"
+    return translated
+
+
+class _PostgresConnection:
+    """Thin DB-API compatibility layer for existing qmark-based service SQL."""
+
+    def __init__(self, connection):
+        self._connection = connection
+
+    def execute(self, sql, parameters=()):
+        return self._connection.execute(_translate_sql(sql), parameters)
+
+    def __getattr__(self, name):
+        return getattr(self._connection, name)
+
+
 def _database_path() -> str:
+    if _postgres_enabled():
+        return ""
     if not DATABASE_URL.startswith("sqlite:///"):
         raise RuntimeError("The MVP currently supports SQLite. PostgreSQL adapter is planned next.")
     path = DATABASE_URL.removeprefix("sqlite:///")
@@ -28,7 +91,15 @@ def _database_path() -> str:
 DB_PATH = _database_path()
 
 
-def connect() -> sqlite3.Connection:
+def connect(tenant_id: str | None = None):
+    if _postgres_enabled():
+        import psycopg
+        connection = psycopg.connect(DATABASE_URL, row_factory=_postgres_row)
+        # Every service connection is short-lived. A session-scoped setting keeps
+        # tenant RLS active across the route's explicit transaction commits.
+        if tenant_id:
+            connection.execute("SELECT set_config('app.tenant_id', %s, false)", (tenant_id,))
+        return _PostgresConnection(connection)
     connection = sqlite3.connect(DB_PATH, check_same_thread=False)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")

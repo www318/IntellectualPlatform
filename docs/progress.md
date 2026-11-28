@@ -2,6 +2,12 @@
 
 更新日期：2026-11-28
 
+## 数据库统一（进行中）
+
+- 已加入 psycopg 3 依赖和 SQLite SQL 调用兼容层的 PostgreSQL 分支，保留 SQLite 测试路径；增加占位符转换和行访问单测。
+- 尚未切换运行服务。当前 Flyway schema 与 Python schema 有结构差异，且租户 RLS context、Java/Python 统一登录、7 张缺失表、SQLite 特有语句和现有 SQLite 数据迁移未完成。此时改变 Compose DSN 会造成服务无法启动或安全策略失效。
+- 迁移验收清单见 [数据库统一迁移状态](database-unification.md)。
+
 ## 2026-11-28 Web Workflow Studio 接入
 
 - 管理员 Web 界面现可通过 Bearer API 创建工作流、发布不可变版本、启动 Temporal 执行、查看运行历史及节点输入输出状态。编辑器采用 JSON 定义与本地 JSON 检查；尚非拖拽式可视化节点编辑器。
