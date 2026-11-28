@@ -41,6 +41,14 @@ from services.api.routers.models import QueryRequest, WorkflowDefinitionRequest 
 async def lifespan(_: FastAPI):
     validate_startup()
     initialize()
+    try:
+        from services.api.external_sources import ensure_all_tenants
+
+        ensure_all_tenants()
+    except Exception:  # 外部知识源不可用不应阻断 API 启动
+        import logging
+
+        logging.getLogger("ipx.api").exception("external source bootstrap failed")
     yield
 
 
@@ -129,11 +137,17 @@ def prometheus_metrics():
 
         with connect() as db:
             row = db.execute(
-                "SELECT COUNT(*) AS pending FROM outbox_events "
-                "WHERE published_at IS NULL AND dead_lettered_at IS NULL"
+                "SELECT "
+                "(SELECT COUNT(*) FROM outbox_events WHERE published_at IS NULL AND dead_lettered_at IS NULL) AS pending, "
+                "(SELECT COUNT(*) FROM outbox_events WHERE dead_lettered_at IS NOT NULL) AS dead_lettered, "
+                "(SELECT COUNT(*) FROM feishu_outbox_events WHERE dead_lettered_at IS NOT NULL) AS feishu_dead_lettered"
             ).fetchone()
         lines.append("# TYPE ipx_outbox_pending gauge")
         lines.append(f"ipx_outbox_pending {int(row['pending'])}")
+        lines.append("# TYPE ipx_outbox_dead_lettered gauge")
+        lines.append(f"ipx_outbox_dead_lettered {int(row['dead_lettered'])}")
+        lines.append("# TYPE ipx_feishu_outbox_dead_lettered gauge")
+        lines.append(f"ipx_feishu_outbox_dead_lettered {int(row['feishu_dead_lettered'])}")
     except Exception:  # metrics must never fail the scrape
         pass
     return PlainTextResponse("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4; charset=utf-8")
@@ -157,9 +171,16 @@ def readiness():
 
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
+PAGES_DIR = os.path.join(os.path.dirname(__file__), "pages")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 @app.get("/")
 def index():
     return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+
+
+@app.get("/data-sources")
+def data_sources_page():
+    """Connector Hub 管理页；与主 SPA 分开，避免被前端构建覆盖。"""
+    return FileResponse(os.path.join(PAGES_DIR, "data-sources.html"))

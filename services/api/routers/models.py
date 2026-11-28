@@ -6,6 +6,7 @@ They live in one module because several routers accept the same body type
 from __future__ import annotations
 
 import re
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -75,6 +76,35 @@ class McpServerCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=100)
     endpoint_url: str = Field(min_length=10, max_length=2048)
     auth_env: str = Field(default="", pattern=r"^(|IPX_MCP_TOKEN_[A-Z0-9_]+)$")
+
+
+class DataSourceCreateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    kind: str = Field(min_length=2, max_length=40)
+    config: dict = Field(default_factory=dict)
+    knowledge_base_id: str
+    sync_mode: Literal["full", "incremental"] = "incremental"
+    schedule: str = Field(default="manual", max_length=64)
+
+
+class DataSourceUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    config: dict | None = None
+    sync_mode: Literal["full", "incremental"] | None = None
+    schedule: str | None = Field(default=None, max_length=64)
+    status: Literal["active", "paused"] | None = None
+
+
+class OAuthConnectionCreateRequest(BaseModel):
+    provider: Literal["github", "google", "feishu"]
+    name: str = Field(min_length=1, max_length=120)
+    client_id_env: str = Field(pattern=r"^[A-Z][A-Z0-9_]{2,80}$")
+    client_secret_env: str = Field(pattern=r"^[A-Z][A-Z0-9_]{2,80}$")
+    scopes: str = Field(default="", max_length=1000)
+
+
+class DocumentAclRequest(BaseModel):
+    entries: list[dict] = Field(default_factory=list, max_length=200)
 
 
 class SyncMcpServerRequest(BaseModel):

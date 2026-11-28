@@ -223,7 +223,7 @@ async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionReque
             result = await call_remote_tool(approval["endpoint_url"], approval["remote_name"], arguments, approval["auth_env"], approval["protocol_version"])
         elif approval["tool_name"] == "knowledge_search":
             owned_kb(db, auth["tenant"], arguments["knowledge_base_id"])
-            result = knowledge_answer(db, auth["tenant"], arguments["knowledge_base_id"], arguments["query"], int(arguments.get("limit", 5)))
+            result = knowledge_answer(db, auth["tenant"], arguments["knowledge_base_id"], arguments["query"], int(arguments.get("limit", 5)), auth["sub"])
         else:
             raise RuntimeError("Tool transport is not available")
     except Exception as error:
@@ -427,7 +427,7 @@ async def execute_agent_run(kb_id: str, body: QueryRequest, auth, db, existing_r
                 "query": tool_arguments.get("question") or body.question, "limit": body.limit,
             })
             return {"answer": payload["answer"], "citations": payload["citations"]}
-        return knowledge_answer(db, auth["tenant"], kb_id, tool_arguments.get("question") or body.question, body.limit)
+        return knowledge_answer(db, auth["tenant"], kb_id, tool_arguments.get("question") or body.question, body.limit, auth["sub"])
 
     executor = durable_executor(
         db, auth["tenant"], run_id,

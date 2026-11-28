@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ipx.example/schemas/connector.document.changed.v1.json",
+  "title": "ConnectorDocumentChanged",
+  "type": "object",
+  "required": ["id", "type", "occurred_at", "tenant_id", "trace_id", "data"],
+  "properties": {
+    "id": { "type": "string", "format": "uuid" },
+    "type": { "const": "ipx.connector.document.changed.v1" },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "tenant_id": { "type": "string", "format": "uuid" },
+    "trace_id": { "type": "string", "minLength": 1 },
+    "traceparent": { "type": "string" },
+    "data": {
+      "type": "object",
+      "required": ["data_source_id", "external_id", "change_type", "document_id", "checksum"],
+      "properties": {
+        "data_source_id": { "type": "string", "format": "uuid" },
+        "external_id": { "type": "string", "minLength": 1 },
+        "change_type": { "enum": ["added", "modified", "deleted"] },
+        "document_id": { "type": "string" },
+        "checksum": { "type": "string" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

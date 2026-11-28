@@ -206,6 +206,9 @@ def knowledge_search(agent_id: str, knowledge_base_id: str, query: str, limit: i
         db.execute("INSERT INTO tool_executions(id,tenant_id,agent_id,tool_id,requested_by,tool_name,status,arguments_json) VALUES(?,?,?,?,?,'knowledge_search','running',?)", (execution_id, principal["tenant"], agent_id, tool["id"] if tool else None, principal["sub"], json.dumps(arguments)))
         db.commit()
         citations = retrieve(db, principal["tenant"], knowledge_base_id, query, limit)
+        from services.api.document_acl import filter_visible_hits
+
+        citations = filter_visible_hits(db, principal["tenant"], principal.get("sub"), citations)
         result = {"query": query, **generate_answer(db, principal["tenant"], query, citations)}
         elapsed = int((time.monotonic() - started) * 1000)
         db.execute("UPDATE tool_executions SET status='completed',result_json=?,duration_ms=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (json.dumps(result, ensure_ascii=False, default=str), elapsed, execution_id))

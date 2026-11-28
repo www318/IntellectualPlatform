@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>IPX · Data Sources</title>
+  <style>
+    :root { --line:#d8dee9; --ink:#1f2937; --muted:#64748b; --brand:#2563eb; --bg:#f8fafc; }
+    * { box-sizing:border-box; }
+    body { margin:0; font:14px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif; color:var(--ink); background:var(--bg); }
+    header { padding:18px 26px; background:#fff; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; }
+    header h1 { font-size:18px; margin:0; } header span { color:var(--muted); font-size:12px; }
+    main { max-width:1180px; margin:0 auto; padding:22px; display:grid; gap:16px; }
+    section { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px; }
+    h2 { font-size:15px; margin:0 0 10px; }
+    label { display:block; font-size:12px; color:var(--muted); margin:8px 0 4px; }
+    input,select,textarea,button { font:inherit; }
+    input,select,textarea { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+    textarea { min-height:80px; font-family:ui-monospace,Menlo,monospace; font-size:12px; }
+    button { padding:7px 11px; border:1px solid var(--line); border-radius:6px; background:#fff; cursor:pointer; margin:2px; }
+    button.primary { background:var(--brand); border-color:var(--brand); color:#fff; }
+    button.danger { color:#b91c1c; border-color:#fecaca; }
+    .row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+    .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    .muted { color:var(--muted); } .message { min-height:20px; font-size:12px; }
+    .message.error { color:#b91c1c; } .message.ok { color:#047857; }
+    table { width:100%; border-collapse:collapse; margin-top:10px; }
+    th,td { text-align:left; padding:8px; border-bottom:1px solid var(--line); font-size:13px; vertical-align:top; }
+    th { color:var(--muted); font-size:12px; }
+    pre { background:#0f172a; color:#e2e8f0; padding:12px; border-radius:8px; overflow:auto; font-size:12px; max-height:300px; }
+    .pill { display:inline-block; padding:1px 8px; border-radius:999px; background:#eef2ff; color:#3730a3; font-size:12px; }
+    .pill.error { background:#fef2f2; color:#b91c1c; } .pill.paused { background:#fefce8; color:#a16207; }
+    code { font-family:ui-monospace,Menlo,monospace; font-size:12px; }
+    @media(max-width:760px){ .row{grid-template-columns:1fr;} main{padding:14px;} }
+  </style>
+</head>
+<body>
+<header><h1>IPX Data Sources</h1><span>连接器管理 · 增量同步 · OAuth · 运行记录</span></header>
+<main>
+  <section>
+    <h2>管理员令牌</h2>
+    <div class="toolbar">
+      <input id="token" type="password" placeholder="Bearer access token" style="flex:1;min-width:260px" />
+      <button class="primary" id="save-token">保存</button>
+      <button id="refresh">刷新列表</button>
+    </div>
+    <p class="muted">令牌只保存在本页 localStorage。所有接口都要求租户管理员。</p>
+    <div id="message" class="message"></div>
+  </section>
+
+  <section>
+    <h2>新建数据源</h2>
+    <div class="row">
+      <div><label for="name">名称</label><input id="name" placeholder="Company Wiki" /></div>
+      <div><label for="kind">连接器</label>
+        <select id="kind">
+          <option value="filesystem">filesystem（本地/NAS）</option>
+          <option value="s3">s3（S3/RustFS/MinIO）</option>
+          <option value="github">github（仓库文件）</option>
+          <option value="feishu_wiki">feishu_wiki（飞书知识库）</option>
+          <option value="webdav">webdav（WebDAV）</option>
+          <option value="postgres">postgres（查询）</option>
+        </select>
+      </div>
+      <div><label for="kb">目标知识库 ID</label><input id="kb" placeholder="knowledge base uuid" /></div>
+      <div><label for="schedule">计划</label><input id="schedule" value="manual" /></div>
+    </div>
+    <label for="config">连接器配置（JSON）</label>
+    <textarea id="config">{"root": "/data/company-wiki", "default_groups": ["engineering"]}</textarea>
+    <div class="toolbar" style="margin-top:8px">
+      <button class="primary" id="create">创建</button>
+      <span class="muted">凭证请写环境变量名（token_env / access_key_env 等），不要写明文。</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>数据源</h2>
+    <table><thead><tr><th>名称</th><th>类型</th><th>状态</th><th>资源数</th><th>最近同步</th><th>操作</th></tr></thead>
+      <tbody id="sources"><tr><td colspan="6" class="muted">尚未加载</td></tr></tbody></table>
+  </section>
+
+  <section>
+    <h2>OAuth 连接</h2>
+    <p class="muted">GitHub / Google / 飞书授权码流程；token 加密存储，客户端凭证只填环境变量名。</p>
+    <div class="row">
+      <div><label for="oauth-provider">Provider</label><select id="oauth-provider">
+        <option value="github">github</option><option value="google">google</option><option value="feishu">feishu</option>
+      </select></div>
+      <div><label for="oauth-name">名称</label><input id="oauth-name" placeholder="GitHub" /></div>
+      <div><label for="oauth-client-id-env">Client ID 环境变量</label><input id="oauth-client-id-env" placeholder="GITHUB_CLIENT_ID" /></div>
+      <div><label for="oauth-client-secret-env">Client Secret 环境变量</label><input id="oauth-client-secret-env" placeholder="GITHUB_CLIENT_SECRET" /></div>
+    </div>
+    <div class="toolbar" style="margin-top:8px">
+      <button class="primary" id="oauth-create">创建 OAuth 连接</button>
+      <button id="oauth-refresh-list">刷新</button>
+      <span class="muted">回调：<code id="oauth-callback"></code></span>
+    </div>
+    <table><thead><tr><th>名称</th><th>Provider</th><th>状态</th><th>过期</th><th>操作</th></tr></thead>
+      <tbody id="oauth-connections"><tr><td colspan="5" class="muted">尚未加载</td></tr></tbody></table>
+  </section>
+
+  <section>
+    <h2>详情</h2>
+    <pre id="detail" class="muted">选择“运行”或“对象”查看。</pre>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const tokenKey = "ipx_data_sources_token";
+  let sources = [];
+  $("token").value = localStorage.getItem(tokenKey) || "";
+  $("oauth-callback").textContent = location.origin + "/api/oauth/callback";
+
+  const setMessage = (text, kind = "") => { $("message").textContent = text; $("message").className = "message " + kind; };
+  const headers = () => ({ "Content-Type": "application/json", Authorization: "Bearer " + ($("token").value || "").trim() });
+
+  async function api(path, options = {}) {
+    const response = await fetch(path, { ...options, headers: headers() });
+    if (response.status === 204) return null;
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.detail || ("HTTP " + response.status));
+    return body;
+  }
+  const cell = (text, cls = "") => { const td = document.createElement("td"); if (cls) td.className = cls; td.textContent = text; return td; };
+  const pill = (status) => { const span = document.createElement("span"); span.className = "pill" + (status === "error" ? " error" : status === "paused" ? " paused" : ""); span.textContent = status; return span; };
+
+  async function load() {
+    if (!$("token").value.trim()) { setMessage("请先保存管理员令牌", "error"); return; }
+    setMessage("加载中…");
+    try {
+      sources = await api("/api/data-sources");
+      renderSources();
+      loadOAuth();
+      setMessage("已加载 " + sources.length + " 个数据源", "ok");
+    } catch (error) { setMessage("加载失败：" + error.message, "error"); }
+  }
+
+  function renderSources() {
+    const body = $("sources"); body.replaceChildren();
+    if (!sources.length) { const row = document.createElement("tr"); const td = cell("还没有数据源", "muted"); td.colSpan = 6; row.appendChild(td); body.appendChild(row); return; }
+    for (const source of sources) {
+      const row = document.createElement("tr");
+      row.appendChild(cell(source.name)); row.appendChild(cell(source.kind));
+      const status = document.createElement("td"); status.appendChild(pill(source.status)); row.appendChild(status);
+      row.appendChild(cell(String(source.resource_count)));
+      row.appendChild(cell(source.last_sync_at ? new Date(source.last_sync_at).toLocaleString() : "—"));
+      const actions = document.createElement("td");
+      const sync = document.createElement("button"); sync.textContent = "同步"; sync.onclick = () => runSync(source);
+      const asyncSync = document.createElement("button"); asyncSync.textContent = "异步"; asyncSync.onclick = () => runAsync(source, asyncSync);
+      const toggle = document.createElement("button"); toggle.textContent = source.status === "paused" ? "恢复" : "暂停"; toggle.onclick = () => toggleSource(source, toggle);
+      const runs = document.createElement("button"); runs.textContent = "运行"; runs.onclick = () => showDetail(`/api/data-sources/${source.id}/runs`);
+      const records = document.createElement("button"); records.textContent = "对象"; records.onclick = () => showDetail(`/api/data-sources/${source.id}/records?limit=100`);
+      const remove = document.createElement("button"); remove.textContent = "删除"; remove.className = "danger"; remove.onclick = () => removeSource(source);
+      actions.append(sync, asyncSync, toggle, runs, records, remove); row.appendChild(actions); body.appendChild(row);
+    }
+  }
+
+  async function runSync(source) {
+    setMessage("同步 " + source.name + " …");
+    try { const result = await api(`/api/data-sources/${source.id}/sync`, { method: "POST" }); setMessage("同步完成：" + JSON.stringify(result.report), "ok"); load(); }
+    catch (error) { setMessage("同步失败：" + error.message, "error"); }
+  }
+  async function runAsync(source, button) {
+    button.disabled = true;
+    try { const result = await api(`/api/data-sources/${source.id}/sync-async`, { method: "POST" }); setMessage("已提交 Temporal：" + result.workflow_id, "ok"); }
+    catch (error) { setMessage("异步同步失败：" + error.message, "error"); } finally { button.disabled = false; }
+  }
+  async function toggleSource(source, button) {
+    button.disabled = true;
+    try { await api(`/api/data-sources/${source.id}`, { method: "PATCH", body: JSON.stringify({ status: source.status === "paused" ? "active" : "paused" }) }); load(); }
+    catch (error) { setMessage("状态更新失败：" + error.message, "error"); } finally { button.disabled = false; }
+  }
+  async function showDetail(path) {
+    $("detail").textContent = "加载中…";
+    try { $("detail").textContent = JSON.stringify(await api(path), null, 2); }
+    catch (error) { $("detail").textContent = "加载失败：" + error.message; }
+  }
+  async function removeSource(source) {
+    if (!confirm("删除数据源 “" + source.name + "”？已进入知识库的文档不会被删除。")) return;
+    try { await api(`/api/data-sources/${source.id}`, { method: "DELETE" }); setMessage("已删除", "ok"); load(); }
+    catch (error) { setMessage("删除失败：" + error.message, "error"); }
+  }
+  async function create() {
+    let config;
+    try { config = JSON.parse($("config").value || "{}"); } catch (error) { setMessage("配置不是合法 JSON", "error"); return; }
+    const body = { name: $("name").value.trim(), kind: $("kind").value, config, knowledge_base_id: $("kb").value.trim(), schedule: $("schedule").value.trim() || "manual", sync_mode: "incremental" };
+    try { await api("/api/data-sources", { method: "POST", body: JSON.stringify(body) }); setMessage("创建成功", "ok"); $("name").value = ""; load(); }
+    catch (error) { setMessage("创建失败：" + error.message, "error"); }
+  }
+
+  async function loadOAuth() {
+    if (!$("token").value.trim()) return;
+    try { renderOAuth(await api("/api/oauth/connections")); }
+    catch (error) { $("oauth-connections").replaceChildren(); const row = document.createElement("tr"); const td = cell("OAuth 加载失败：" + error.message, "muted"); td.colSpan = 5; row.appendChild(td); $("oauth-connections").appendChild(row); }
+  }
+  function renderOAuth(connections) {
+    const body = $("oauth-connections"); body.replaceChildren();
+    if (!connections.length) { const row = document.createElement("tr"); const td = cell("还没有 OAuth 连接", "muted"); td.colSpan = 5; row.appendChild(td); body.appendChild(row); return; }
+    for (const connection of connections) {
+      const row = document.createElement("tr");
+      row.appendChild(cell(connection.name)); row.appendChild(cell(connection.provider));
+      const status = document.createElement("td"); status.appendChild(pill(connection.status)); row.appendChild(status);
+      row.appendChild(cell(connection.expires_at ? new Date(connection.expires_at).toLocaleString() : "—"));
+      const actions = document.createElement("td");
+      const authorize = document.createElement("button"); authorize.textContent = "授权"; authorize.onclick = () => authorizeOAuth(connection);
+      const refresh = document.createElement("button"); refresh.textContent = "刷新"; refresh.onclick = () => refreshOAuth(connection);
+      const remove = document.createElement("button"); remove.textContent = "删除"; remove.className = "danger"; remove.onclick = () => deleteOAuth(connection);
+      actions.append(authorize, refresh, remove); row.appendChild(actions); body.appendChild(row);
+    }
+  }
+  async function createOAuth() {
+    const body = { provider: $("oauth-provider").value, name: $("oauth-name").value.trim(), client_id_env: $("oauth-client-id-env").value.trim(), client_secret_env: $("oauth-client-secret-env").value.trim() };
+    try { await api("/api/oauth/connections", { method: "POST", body: JSON.stringify(body) }); setMessage("OAuth 连接已创建", "ok"); $("oauth-name").value = ""; loadOAuth(); }
+    catch (error) { setMessage("创建 OAuth 失败：" + error.message, "error"); }
+  }
+  async function authorizeOAuth(connection) {
+    const redirect = prompt("授权回调地址", location.origin + "/api/oauth/callback");
+    if (!redirect) return;
+    try { const result = await api(`/api/oauth/connections/${connection.id}/authorize-url?redirect_uri=${encodeURIComponent(redirect)}`); window.open(result.authorize_url, "_blank", "noopener"); setMessage("已打开授权页面", "ok"); }
+    catch (error) { setMessage("获取授权 URL 失败：" + error.message, "error"); }
+  }
+  async function refreshOAuth(connection) {
+    try { await api(`/api/oauth/connections/${connection.id}/refresh`, { method: "POST" }); setMessage("token 已刷新", "ok"); loadOAuth(); }
+    catch (error) { setMessage("刷新失败：" + error.message, "error"); }
+  }
+  async function deleteOAuth(connection) {
+    if (!confirm("删除 OAuth 连接 “" + connection.name + "”？")) return;
+    try { await api(`/api/oauth/connections/${connection.id}`, { method: "DELETE" }); setMessage("OAuth 连接已删除", "ok"); loadOAuth(); }
+    catch (error) { setMessage("删除失败：" + error.message, "error"); }
+  }
+
+  $("save-token").onclick = () => { localStorage.setItem(tokenKey, $("token").value.trim()); setMessage("令牌已保存", "ok"); load(); };
+  $("refresh").onclick = load; $("create").onclick = create;
+  $("oauth-create").onclick = createOAuth; $("oauth-refresh-list").onclick = loadOAuth;
+  if ($("token").value) load();
+})();
+</script>
+</body>
+</html>

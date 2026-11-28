@@ -10,10 +10,12 @@ from fastapi.responses import JSONResponse
 
 from services.api import object_storage
 from services.api.database import get_db
+from services.api.document_acl import document_acl_entries, replace_document_acl
 from services.api.ingestion import extract_payload, extract_text
 from services.api.routers.common import audit, dispatch_ingestion, knowledge_answer, owned_kb
-from services.api.routers.models import KnowledgeBaseRequest, PresignUploadRequest, QueryRequest
+from services.api.routers.models import DocumentAclRequest, KnowledgeBaseRequest, PresignUploadRequest, QueryRequest
 from services.api.security import current_user
+from packages.connector_hub.models import AclEntry
 
 router = APIRouter()
 
@@ -224,8 +226,34 @@ def delete_document(doc_id: str, auth=Depends(current_user), db=Depends(get_db))
     db.commit()
 
 
+@router.get("/api/documents/{doc_id}/acl")
+def get_document_acl(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    row = db.execute("SELECT id FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"])).fetchone()
+    if not row:
+        raise HTTPException(404, "Document not found")
+    return [entry.to_dict() for entry in document_acl_entries(db, auth["tenant"], doc_id)]
+
+
+@router.put("/api/documents/{doc_id}/acl")
+def set_document_acl(doc_id: str, body: DocumentAclRequest, auth=Depends(current_user), db=Depends(get_db)):
+    from services.api.routers.common import require_admin
+
+    require_admin(db, auth)
+    row = db.execute("SELECT id FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"])).fetchone()
+    if not row:
+        raise HTTPException(404, "Document not found")
+    try:
+        entries = [AclEntry.from_dict(item) for item in body.entries]
+    except (TypeError, ValueError) as error:
+        raise HTTPException(422, str(error)) from error
+    replace_document_acl(db, auth["tenant"], doc_id, entries)
+    audit(db, auth, "document.acl.update", "document", doc_id, {"entries": len(entries)})
+    db.commit()
+    return [entry.to_dict() for entry in entries]
+
+
 @router.post("/api/knowledge-bases/{kb_id}/query")
 def query_knowledge_base(kb_id: str, body: QueryRequest, auth=Depends(current_user), db=Depends(get_db)):
     owned_kb(db, auth["tenant"], kb_id)
-    result = knowledge_answer(db, auth["tenant"], kb_id, body.question, body.limit)
+    result = knowledge_answer(db, auth["tenant"], kb_id, body.question, body.limit, auth["sub"])
     return {"question": body.question, "answer": result["answer"], "citations": result["citations"], "mode": result["mode"]}

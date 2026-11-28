@@ -252,7 +252,7 @@ async def mcp_endpoint(request: Request, auth=Depends(current_user), db=Depends(
                         owned_kb(db, auth["tenant"], kb_id)
                         query = arguments["query"]
                         limit = int(arguments.get("limit", 5))
-                        answer_result = knowledge_answer(db, auth["tenant"], kb_id, query, limit)
+                        answer_result = knowledge_answer(db, auth["tenant"], kb_id, query, limit, auth["sub"])
                         payload = {"question": query, "answer": answer_result["answer"], "citations": answer_result["citations"]}
                     elif tool_row["transport"] == "mcp":
                         validate_server_url(tool_row["endpoint_url"])

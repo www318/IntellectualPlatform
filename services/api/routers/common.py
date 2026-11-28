@@ -57,13 +57,16 @@ def owned_kb(db, tenant_id: str, kb_id: str):
     return dict(row)
 
 
-def knowledge_answer(db, tenant_id: str, kb_id: str, question: str, limit: int) -> dict:
+def knowledge_answer(db, tenant_id: str, kb_id: str, question: str, limit: int, user_id: str | None = None) -> dict:
     """Retrieve then answer, traced as one operation with its retrieval shape."""
+    from services.api.document_acl import filter_visible_hits
+
     with span("ipx.knowledge.answer", {
         "ipx.tenant_id": tenant_id, "ipx.knowledge_base_id": kb_id, "ipx.limit": limit,
     }) as current:
         try:
             hits = hybrid_retrieve(db, tenant_id, kb_id, question, limit)
+            hits = filter_visible_hits(db, tenant_id, user_id, hits)
             if current is not None:
                 current.set_attribute("ipx.hit_count", len(hits))
                 current.set_attribute("ipx.top_score", float(hits[0].get("score", 0)) if hits else 0.0)

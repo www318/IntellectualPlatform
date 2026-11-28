@@ -128,14 +128,16 @@ def make_executor(
     return execute
 
 
-def builtin_knowledge_search(db, tenant_id: str, kb_id: str, limit: int):
+def builtin_knowledge_search(db, tenant_id: str, kb_id: str, limit: int, user_id: str | None = None):
     """The builtin knowledge search, used when no MCP server is configured."""
+    from services.api.document_acl import filter_visible_hits
     from services.api.hybrid_retrieval import retrieve
     from services.model_gateway.answer import generate_answer
 
     def handler(tool_name: str, arguments: dict[str, Any]) -> Any:
         question = arguments.get("question") or arguments.get("query") or ""
         hits = retrieve(db, tenant_id, kb_id, question, limit)
+        hits = filter_visible_hits(db, tenant_id, user_id, hits)
         return generate_answer(db, tenant_id, question, hits)
 
     return handler
