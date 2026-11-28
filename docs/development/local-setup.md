@@ -78,7 +78,7 @@ Agent 配置了 `IPX_MCP_SERVER_URL=http://mcp-server:8104/mcp` 后使用内部 
 飞书接入步骤：
 
 1. 在 `.env` 配置 `FEISHU_VERIFICATION_TOKEN`、`FEISHU_ENCRYPT_KEY`、`FEISHU_APP_ID`、`FEISHU_APP_SECRET`；本地不需要把真实密钥提交到 Git。
-2. 启动 `docker compose --profile core up -d`。Go webhook 为 `http://localhost:8085/webhooks/feishu/events`；飞书要求可从公网访问的 HTTPS 回调地址，开发时需自行提供 HTTPS tunnel 或反向代理。
+2. 从仓库根目录启动 `docker compose --env-file .env --profile core -f deployments/compose/compose.yaml up -d`。必须显式传入根目录 `.env`，因为 Compose 文件位于 `deployments/compose`。Go webhook 为 `http://localhost:8085/webhooks/feishu/events`；飞书要求可从公网访问的 HTTPS 回调地址，开发时需自行提供 HTTPS tunnel 或反向代理。
 3. 飞书应用订阅 `im.message.receive_v1` 事件，并启用机器人收发消息权限。服务只接受文本消息，收到事件先签名校验/解密，再写 RabbitMQ 持久队列。
 4. 使用管理员访问令牌调用 `POST /api/feishu/user-mappings`，将飞书 `open_id` 映射到 IPX 用户与默认知识库。群聊另需 `POST /api/feishu/chat-bindings` 将 `chat_id` 显式绑定到同租户知识库；未映射用户或未绑定群聊不会触发 Agent。
 5. 查看 `docker compose logs -f feishu-connector feishu-worker`。处理失败会延迟重试，超过 `FEISHU_MAX_RETRIES` 后进入 `ipx.feishu.dlq`。

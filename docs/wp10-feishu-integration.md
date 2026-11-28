@@ -15,6 +15,6 @@ Java 绑定表目前由 Identity 服务管理；现有 Python Agent API/worker �
 
 ## 启动与验证
 
-根目录 `.env.example` 包含飞书应用 ID、Secret、Verification Token、Encrypt Key，以及内部 HMAC 密钥。执行 `docker compose --profile core up -d --build`；Go webhook 监听 `:8085/webhooks/feishu/events`，需要 HTTPS 反向代理作为飞书公网回调。Java Identity 默认监听 `:8081`。接入前先创建租户用户、知识库，并配置当前 Python API 的 Feishu 用户映射及群聊绑定。
+根目录 `.env.example` 包含飞书应用 ID、Secret、Verification Token、Encrypt Key，以及内部 HMAC 密钥。从仓库根目录执行 `docker compose --env-file .env --profile core -f deployments/compose/compose.yaml up -d --build`，确保根目录 `.env` 被 Compose 读取；Go webhook 监听 `:8085/webhooks/feishu/events`，需要 HTTPS 反向代理作为飞书公网回调。Java Identity 默认监听 `:8081`。接入前先创建租户用户、知识库，并配置当前 Python API 的 Feishu 用户映射及群聊绑定。
 
 本机 Maven 编译、Go 测试、Python 测试和 Compose 配置解析可独立执行；真实飞书、RabbitMQ、PostgreSQL 联调取决于 Docker daemon 和应用凭据。
