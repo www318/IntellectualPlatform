@@ -28,6 +28,35 @@ def test_conditions_must_follow_dependencies_and_values_render():
     assert render_value({"total": "${sum.value}"}, {"sum": {"value": 9}}) == {"total": 9}
 
 
+def test_workflow_management_api_is_tenant_scoped_and_admin_can_inspect_runs(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from services.api.main import app
+    from services.api.security import issue_token
+
+    db = _db(tmp_path, monkeypatch)
+    db.execute("INSERT INTO tenants(id,name,slug) VALUES('other','Other','other')")
+    db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES('other-user','other','other@example.test','Other','hash')")
+    db.execute("INSERT INTO roles(id,tenant_id,name) VALUES('admin-role','t','admin')")
+    db.execute("INSERT INTO user_roles(user_id,role_id) VALUES('u','admin-role')")
+    db.commit()
+    db.close()
+    admin_headers = {"Authorization": f"Bearer {issue_token('u', 't')}"}
+    other_headers = {"Authorization": f"Bearer {issue_token('other-user', 'other')}"}
+    with TestClient(app) as client:
+        listed = client.get("/api/v1/workflows", headers=admin_headers)
+        assert listed.status_code == 200 and [item["id"] for item in listed.json()] == ["wf"]
+        history = client.get("/api/v1/workflows/wf/runs", headers=admin_headers)
+        assert history.status_code == 200 and history.json()[0]["id"] == "r"
+        details = client.get("/api/v1/workflows/runs/r", headers=admin_headers)
+        assert details.status_code == 200
+        other_list = client.get("/api/v1/workflows", headers=other_headers)
+        assert other_list.status_code in {200, 403}
+        if other_list.status_code == 200:
+            assert other_list.json() == []
+        assert client.get("/api/v1/workflows/wf/runs", headers=other_headers).status_code == 404
+        assert client.get("/api/v1/workflows/runs/r", headers=other_headers).status_code == 404
+
+
 def _db(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "workflow.db"))
     database.initialize()

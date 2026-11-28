@@ -2,6 +2,13 @@
 
 更新日期：2026-11-28
 
+## 2026-11-28 Web Workflow Studio 接入
+
+- 管理员 Web 界面现可通过 Bearer API 创建工作流、发布不可变版本、启动 Temporal 执行、查看运行历史及节点输入输出状态。编辑器采用 JSON 定义与本地 JSON 检查；尚非拖拽式可视化节点编辑器。
+- 新增租户隔离的工作流列表和运行历史 API。运行创建者可查看自己的运行，租户管理员可查看同租户运行。
+- 验证：工作流相关测试 5/5、JavaScript 语法、Python 编译检查、契约验证通过。全量 pytest 遇到 sandbox 禁止 localhost socket bind：41 passed、84 skipped、4 个 socket 测试 setup errors、1 个依赖本地端口的测试失败；本轮 Docker daemon 同样不可访问，无法进行浏览器/容器视觉验收。
+- 未解决的架构缺口：Python API 和 Temporal Workflow Worker 仍使用 SQLite；Java Identity/Flyway 使用 PostgreSQL。此次没有实现统一 PostgreSQL/RLS repository，也不代表生产验收完成。
+
 ## WP11.11 DAG Workflow Engine
 
 - 已实现租户工作流创建、不可变版本发布、启动和运行查询 API；编译器验证节点、依赖、循环、重试/超时及条件来源。当前只注册安全内置数据节点，不运行任意用户代码或 MCP 工具。

@@ -210,7 +210,21 @@ def health():
     return {"status": "ok", "service": "ipx-api", "version": app.version}
 
 
+@app.get("/api/v1/workflows")
+@app.get("/v1/workflows")
+def list_workflows(auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    rows = db.execute(
+        "SELECT d.id,d.name,d.description,d.active_version,d.created_at,d.updated_at,"
+        "(SELECT COUNT(*) FROM workflow_runs r WHERE r.workflow_id=d.id AND r.tenant_id=d.tenant_id) AS run_count "
+        "FROM workflow_definitions d WHERE d.tenant_id=? ORDER BY d.updated_at DESC,d.created_at DESC",
+        (auth["tenant"],),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
 @app.post("/v1/workflows", status_code=201)
+@app.post("/api/v1/workflows", status_code=201)
 def create_workflow(body: WorkflowDefinitionRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     try:
@@ -224,6 +238,7 @@ def create_workflow(body: WorkflowDefinitionRequest, auth=Depends(current_user),
 
 
 @app.post("/v1/workflows/{workflow_id}/versions", status_code=201)
+@app.post("/api/v1/workflows/{workflow_id}/versions", status_code=201)
 def publish_workflow(workflow_id: str, body: dict, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     workflow = db.execute("SELECT * FROM workflow_definitions WHERE id=? AND tenant_id=?", (workflow_id, auth["tenant"])).fetchone()
@@ -244,6 +259,7 @@ def publish_workflow(workflow_id: str, body: dict, auth=Depends(current_user), d
 
 
 @app.post("/v1/workflows/{workflow_id}/runs", status_code=202)
+@app.post("/api/v1/workflows/{workflow_id}/runs", status_code=202)
 async def start_workflow(workflow_id: str, body: dict | None = None, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     row = db.execute("SELECT v.* FROM workflow_definitions d JOIN workflow_definition_versions v ON v.workflow_id=d.id AND v.tenant_id=d.tenant_id AND v.version=d.active_version WHERE d.id=? AND d.tenant_id=?", (workflow_id, auth["tenant"])).fetchone()
@@ -268,12 +284,31 @@ async def start_workflow(workflow_id: str, body: dict | None = None, auth=Depend
 
 
 @app.get("/v1/workflows/runs/{run_id}")
+@app.get("/api/v1/workflows/runs/{run_id}")
 def get_workflow_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
-    row = db.execute("SELECT * FROM workflow_runs WHERE id=? AND tenant_id=? AND started_by=?", (run_id, auth["tenant"], auth["sub"])).fetchone()
+    row = db.execute("SELECT * FROM workflow_runs WHERE id=? AND tenant_id=?", (run_id, auth["tenant"])).fetchone()
     if not row:
         raise HTTPException(404, "Workflow run not found")
+    if row["started_by"] != auth["sub"]:
+        require_admin(db, auth)
     nodes = db.execute("SELECT node_id,node_type,status,input_json,output_json,error,attempt_count,started_at,completed_at FROM workflow_node_runs WHERE workflow_run_id=? ORDER BY started_at,node_id", (run_id,)).fetchall()
     return {**dict(row), "input": json.loads(row["input_json"]), "result": json.loads(row["result_json"]), "nodes": [{**dict(node), "input": json.loads(node["input_json"]), "output": json.loads(node["output_json"])} for node in nodes]}
+
+
+@app.get("/api/v1/workflows/{workflow_id}/runs")
+def list_workflow_runs(workflow_id: str, limit: int = 20, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    if not 1 <= limit <= 100:
+        raise HTTPException(422, "limit must be between 1 and 100")
+    workflow = db.execute("SELECT 1 FROM workflow_definitions WHERE id=? AND tenant_id=?", (workflow_id, auth["tenant"])).fetchone()
+    if not workflow:
+        raise HTTPException(404, "Workflow not found")
+    rows = db.execute(
+        "SELECT id,version,status,started_by,started_at,completed_at,error FROM workflow_runs "
+        "WHERE workflow_id=? AND tenant_id=? ORDER BY started_at DESC LIMIT ?",
+        (workflow_id, auth["tenant"], limit),
+    ).fetchall()
+    return [dict(row) for row in rows]
 
 
 @app.post("/api/auth/register", status_code=201)

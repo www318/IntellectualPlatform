@@ -40,6 +40,21 @@
           <section class="panel"><div class="panel-head"><div><h3>组织</h3><p>管理当前租户的组织单位</p></div></div><form id="org-form" class="inline-form"><input name="name" required minlength="2" maxlength="160" placeholder="组织名称"><button class="button primary">添加组织</button></form><div id="org-list" class="document-list"></div></section>
           <section class="panel"><div class="panel-head"><div><h3>操作审计</h3><p>最近的账户与内容操作</p></div></div><div id="audit-list" class="document-list"></div></section>
         </div>
+        <section class="panel workflow-panel">
+          <div class="panel-head"><div><h3>工作流 Studio</h3><p>定义、发布并运行受支持的 DAG 节点；每个已发布版本不可变。</p></div><button id="refresh-workflows" class="button subtle">刷新</button></div>
+          <div class="workflow-layout">
+            <div>
+              <form id="workflow-create-form" class="workflow-form">
+                <label>工作流名称<input name="name" required minlength="2" maxlength="160" placeholder="例如：销售数据汇总"></label>
+                <label>描述<input name="description" maxlength="1000" placeholder="流程用途"></label>
+                <label>定义 JSON<textarea id="workflow-definition" rows="15" spellcheck="false" required></textarea></label>
+                <div class="workflow-actions"><button class="button primary">创建并发布版本</button><button id="validate-workflow" class="button subtle" type="button">本地校验</button></div>
+              </form>
+              <p class="workflow-hint">目前支持 DATA_SET、DATA_COPY、DATA_MERGE、DATA_SUM 节点，以及 depends_on、条件、重试和 mark_compensated 声明。</p>
+            </div>
+            <div><h4>已发布工作流</h4><div id="workflow-list" class="document-list"></div><h4 class="runs-heading">运行详情</h4><div id="workflow-run-detail" class="run-detail">选择一个工作流以查看运行历史。</div></div>
+          </div>
+        </section>
       </section>
     </section>
   </main>

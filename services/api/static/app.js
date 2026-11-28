@@ -28,7 +28,7 @@ async function refreshProfile() {
 }
 $('admin-nav').addEventListener('click', async () => {
   $('workspace').hidden = true; $('admin-workspace').hidden = false; $('new-kb').hidden = true;
-  try { await Promise.all([loadOrganizations(), loadAudit()]); } catch (error) { toast(error.message); }
+  try { await Promise.all([loadOrganizations(), loadAudit(), loadWorkflows()]); } catch (error) { toast(error.message); }
 });
 document.querySelector('.nav.active').addEventListener('click', () => { $('admin-workspace').hidden = true; $('workspace').hidden = false; $('new-kb').hidden = false; });
 async function loadOrganizations() {
@@ -38,6 +38,60 @@ async function loadOrganizations() {
 async function loadAudit() {
   const logs = await api('/audit-logs?limit=30');
   $('audit-list').innerHTML = logs.length ? logs.map(item => `<div class="doc-row"><div class="file-icon">${escapeHtml(item.action)}</div><div class="doc-info"><strong>${escapeHtml(item.resource_type)} · ${escapeHtml(item.resource_id.slice(0,8))}</strong><small>${escapeHtml(item.created_at)}</small></div></div>`).join('') : '<div class="doc-empty">暂无审计记录</div>';
+}
+const sampleWorkflow = {nodes:[
+  {id:'crm',type:'DATA_SET',data:{value:10}},
+  {id:'erp',type:'DATA_SET',data:{value:7}},
+  {id:'sum',type:'DATA_SUM',depends_on:['crm','erp']},
+  {id:'approved',type:'DATA_SET',depends_on:['sum'],condition:{source:'sum',operator:'equals',value:17},data:{value:'条件满足'}}
+]};
+$('workflow-definition').value = JSON.stringify(sampleWorkflow, null, 2);
+async function loadWorkflows() {
+  const items = await api('/v1/workflows');
+  $('workflow-list').innerHTML = items.length ? items.map(item => `<div class="workflow-row"><div class="doc-info"><strong>${escapeHtml(item.name)}</strong><small>版本 ${item.active_version} · ${item.run_count} 次运行</small></div><button class="button primary workflow-run" data-id="${escapeHtml(item.id)}" ${item.active_version < 1 ? 'disabled' : ''}>运行</button><button class="button subtle workflow-history" data-id="${escapeHtml(item.id)}">历史</button></div>`).join('') : '<div class="doc-empty">尚无已创建的工作流</div>';
+  document.querySelectorAll('.workflow-run').forEach(button => button.addEventListener('click', () => runWorkflow(button.dataset.id, button)));
+  document.querySelectorAll('.workflow-history').forEach(button => button.addEventListener('click', () => loadWorkflowRuns(button.dataset.id)));
+}
+function readWorkflowDefinition() {
+  const definition = JSON.parse($('workflow-definition').value);
+  if (!definition || !Array.isArray(definition.nodes) || !definition.nodes.length) throw new Error('定义必须包含非空 nodes 数组');
+  return definition;
+}
+$('validate-workflow').addEventListener('click', () => {
+  try { readWorkflowDefinition(); toast('JSON 格式有效；保存时服务器还会校验 DAG 依赖与节点配置'); }
+  catch (error) { toast(`定义无效：${error.message}`); }
+});
+$('refresh-workflows').addEventListener('click', () => loadWorkflows().catch(error => toast(error.message)));
+$('workflow-create-form').addEventListener('submit', async event => {
+  event.preventDefault(); const form = event.currentTarget; const submit = event.submitter; submit.disabled = true;
+  try {
+    const definition = readWorkflowDefinition(); const metadata = Object.fromEntries(new FormData(form));
+    const created = await api('/v1/workflows', {method:'POST', body:JSON.stringify({...metadata, definition})});
+    const published = await api(`/v1/workflows/${created.id}/versions`, {method:'POST', body:JSON.stringify(definition)});
+    await loadWorkflows(); toast(`工作流已发布为 v${published.version}`);
+  } catch (error) { toast(error.message); }
+  finally { submit.disabled = false; }
+});
+async function runWorkflow(id, button) {
+  button.disabled = true;
+  try {
+    const run = await api(`/v1/workflows/${id}/runs`, {method:'POST', body:JSON.stringify({})});
+    $('workflow-run-detail').textContent = `运行已排队：${run.run_id}`;
+    await loadWorkflowRuns(id, run.run_id); toast('工作流已提交到 Temporal');
+  } catch (error) { toast(error.message); }
+  finally { button.disabled = false; }
+}
+async function loadWorkflowRuns(id, followRunId = null) {
+  try {
+    const runs = await api(`/v1/workflows/${id}/runs?limit=20`);
+    if (!runs.length) { $('workflow-run-detail').textContent = '暂无运行记录'; return; }
+    const target = followRunId || runs[0].id;
+    const detail = await api(`/v1/workflows/runs/${target}`);
+    const nodeRows = (detail.nodes || []).map(node => `<div class="run-node"><span>${escapeHtml(node.node_id)}</span><span class="run-status ${escapeHtml((node.status || '').toLowerCase())}">${escapeHtml(node.status)}</span><code>${escapeHtml(JSON.stringify(node.output ?? node.error ?? ''))}</code></div>`).join('');
+    $('workflow-run-detail').innerHTML = `<div class="run-summary"><strong>${escapeHtml(detail.status)}</strong><small>${escapeHtml(detail.id)}</small></div>${detail.error ? `<p class="run-error">${escapeHtml(detail.error)}</p>` : ''}<div class="run-nodes">${nodeRows || '<div class="doc-empty">节点尚未开始</div>'}</div><details><summary>输出 JSON</summary><pre>${escapeHtml(JSON.stringify(detail.result, null, 2))}</pre></details><div class="run-history">${runs.map(run => `<button class="run-link" data-id="${escapeHtml(run.id)}">${escapeHtml(run.status)} · ${escapeHtml(run.started_at || run.created_at || '')}</button>`).join('')}</div>`;
+    document.querySelectorAll('.run-link').forEach(button => button.addEventListener('click', () => loadWorkflowRuns(id, button.dataset.id)));
+    if (followRunId && ['QUEUED','RUNNING'].includes(detail.status)) setTimeout(() => loadWorkflowRuns(id, followRunId), 1500);
+  } catch (error) { $('workflow-run-detail').textContent = error.message; }
 }
 $('org-form').addEventListener('submit', async event => {
   event.preventDefault(); const form=event.currentTarget; const data=Object.fromEntries(new FormData(form));
