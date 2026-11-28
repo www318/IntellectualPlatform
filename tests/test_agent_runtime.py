@@ -38,12 +38,39 @@ def test_registry_requires_approval_for_side_effect_tools():
 
 
 def test_internal_mcp_hmac_signs_identity_and_exact_body():
-    from services.mcp_server.auth import canonical_signature, verify_signature
+    from services.mcp_server.auth import McpContext, canonical_signature, verify_signature
 
-    signature = canonical_signature("secret", "1800000000", "nonce-1", "POST", "/mcp", b'{"jsonrpc":"2.0"}')
-    assert verify_signature("secret", "1800000000", "nonce-1", "POST", "/mcp", b'{"jsonrpc":"2.0"}', signature)
-    assert not verify_signature("secret", "1800000000", "nonce-1", "POST", "/mcp", b'{"jsonrpc":"2.0","id":1}', signature)
-    assert not verify_signature("wrong", "1800000000", "nonce-1", "POST", "/mcp", b'{"jsonrpc":"2.0"}', signature)
+    context = McpContext("tenant-a", "user-a", "agent-a", "", "1800000000", "nonce-1")
+    signature = canonical_signature("secret", context, "POST", "/mcp", b'{"jsonrpc":"2.0"}')
+    assert verify_signature("secret", context, "POST", "/mcp", b'{"jsonrpc":"2.0"}', signature)
+    assert not verify_signature("secret", context, "POST", "/mcp", b'{"jsonrpc":"2.0","id":1}', signature)
+    assert not verify_signature("wrong", context, "POST", "/mcp", b'{"jsonrpc":"2.0"}', signature)
+
+
+def test_internal_mcp_signature_binds_tenant_user_agent_and_approval():
+    """A holder of the shared secret must not be able to re-point a request at another identity."""
+    from services.mcp_server.auth import McpContext, canonical_signature, verify_signature
+
+    body = b'{"jsonrpc":"2.0","id":"1","method":"tools/call"}'
+    base = McpContext("tenant-a", "user-a", "agent-a", "approval-a", "1800000000", "nonce-1")
+    signature = canonical_signature("secret", base, "POST", "/mcp", body)
+
+    # Every identity field is covered by the signature, so swapping one breaks it.
+    for field, swapped in (
+        ("tenant_id", "tenant-b"),
+        ("user_id", "user-b"),
+        ("agent_id", "agent-b"),
+        ("approval_id", "approval-b"),
+    ):
+        tampered = McpContext(
+            tenant_id=base.tenant_id, user_id=base.user_id, agent_id=base.agent_id,
+            approval_id=base.approval_id, timestamp=base.timestamp, nonce=base.nonce,
+        )
+        object.__setattr__(tampered, field, swapped)
+        assert not verify_signature("secret", tampered, "POST", "/mcp", body, signature), field
+        assert canonical_signature("secret", base, "POST", "/mcp", body) != canonical_signature(
+            "secret", tampered, "POST", "/mcp", body
+        ), field
 
 
 def test_official_mcp_sdk_handshake_tool_discovery_and_tenant_bound_search(tmp_path, monkeypatch):
@@ -54,7 +81,6 @@ def test_official_mcp_sdk_handshake_tool_discovery_and_tenant_bound_search(tmp_p
     from fastapi.testclient import TestClient
     from services.api import database
     from services.api.security import issue_token
-    from services.mcp_server.auth import canonical_signature
     from services.mcp_server.main import app as mcp_app
 
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "sdk-mcp.db"))
@@ -64,19 +90,35 @@ def test_official_mcp_sdk_handshake_tool_discovery_and_tenant_bound_search(tmp_p
     database.initialize()
     db = database.connect()
     db.execute("INSERT INTO tenants(id,name,slug) VALUES('tenant-sdk','SDK Tenant','sdk')")
+    db.execute("INSERT INTO tenants(id,name,slug) VALUES('tenant-other','Other Tenant','other')")
     db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES('user-sdk','tenant-sdk','sdk@example.test','SDK User','hash')")
+    db.execute("INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES('user-other','tenant-other','other@example.test','Other User','hash')")
     db.execute("INSERT INTO knowledge_bases(id,tenant_id,name) VALUES('kb-sdk','tenant-sdk','SDK Knowledge')")
+    db.execute("INSERT INTO knowledge_bases(id,tenant_id,name) VALUES('kb-other','tenant-other','Other Knowledge')")
     db.execute("INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,status) VALUES('doc-sdk','tenant-sdk','kb-sdk','policy.txt','text/plain','Annual leave policy allows twenty days per year.',49,'indexed')")
     agent_id = database.seed_agent_platform(db, "tenant-sdk", "user-sdk")
+    other_agent_id = database.seed_agent_platform(db, "tenant-other", "user-other")
     db.commit()
     db.close()
 
-    def signed_headers(body: bytes, method: str = "POST", path: str = "/mcp", session_id: str | None = None, protocol: str | None = None, origin: str | None = None):
+    def signed_headers(
+        body: bytes,
+        method: str = "POST",
+        path: str = "/mcp",
+        session_id: str | None = None,
+        protocol: str | None = None,
+        origin: str | None = None,
+        tenant_id: str = "tenant-sdk",
+        user_id: str = "user-sdk",
+        agent: str | None = None,
+    ):
+        from services.mcp_server.auth import McpContext, sign_headers
+
         timestamp, nonce = str(int(time.time())), str(uuid.uuid4())
+        context = McpContext(tenant_id, user_id, agent if agent is not None else agent_id, "", timestamp, nonce)
         headers = {
             "Host": "localhost:8104", "Accept": "application/json, text/event-stream", "Content-Type": "application/json",
-            "X-IPX-Tenant-ID": "tenant-sdk", "X-IPX-User-ID": "user-sdk", "X-IPX-Timestamp": timestamp,
-            "X-IPX-Nonce": nonce, "X-IPX-Signature": canonical_signature("sdk-test-secret", timestamp, nonce, method, path, body),
+            **sign_headers("sdk-test-secret", context, method, path, body),
         }
         if session_id:
             headers["MCP-Session-Id"] = session_id
@@ -122,8 +164,36 @@ def test_official_mcp_sdk_handshake_tool_discovery_and_tenant_bound_search(tmp_p
         denied = client.post("/mcp", content=call_body, headers=signed_headers(call_body, session_id=session_id, protocol=protocol))
         assert read_jsonrpc(denied)["result"]["isError"] is True
 
+        # --- tenant swap after signing must be rejected outright ---
+        swap_body = json.dumps({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "list_agent_tools", "arguments": {"agent_id": other_agent_id}}}, separators=(",", ":")).encode()
+        honest = signed_headers(swap_body, tenant_id="tenant-sdk", user_id="user-sdk", agent=agent_id)
+        # Same signature bytes, tenant header rewritten to another tenant.
+        swapped = dict(honest)
+        swapped["x-ipx-tenant-id"] = "tenant-other"
+        assert swapped["x-ipx-signature"] == honest["x-ipx-signature"]
+        rejected = client.post("/mcp", content=swap_body, headers=swapped)
+        assert rejected.status_code == 401
+        assert "signature" in rejected.text.lower()
+
+        # A request that omits the signature version is rejected too.
+        legacy = signed_headers(swap_body, tenant_id="tenant-sdk", user_id="user-sdk", agent=agent_id)
+        legacy.pop("x-ipx-signature-version")
+        assert client.post("/mcp", content=swap_body, headers=legacy).status_code == 401
+
+        # A correctly signed request for the other tenant is accepted, proving
+        # the rejection above comes from the binding and not from a broken path.
+        other_body = json.dumps({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "list_agent_tools", "arguments": {"agent_id": other_agent_id}}}, separators=(",", ":")).encode()
+        allowed = client.post(
+            "/mcp",
+            content=other_body,
+            headers=signed_headers(other_body, tenant_id="tenant-other", user_id="user-other", agent=other_agent_id),
+        )
+        assert allowed.status_code == 200
+        assert "knowledge_search" in read_jsonrpc(allowed)["result"]["content"][0]["text"]
+
 
 def test_agent_runs_are_persisted_with_steps_and_conversation_memory(tmp_path, monkeypatch):
+    import asyncio
     from services.api import database
     from services.api.main import QueryRequest, execute_agent_run
 
@@ -137,8 +207,8 @@ def test_agent_runs_are_persisted_with_steps_and_conversation_memory(tmp_path, m
     db.execute("INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,status) VALUES('d1','t1','kb1','guide.txt','text/plain','Deploy with a signed release and verify the health endpoint.',60,'indexed')")
     auth = {"tenant": "t1", "sub": "u1"}
 
-    first = execute_agent_run("kb1", QueryRequest(question="How do we deploy?"), auth, db)
-    second = execute_agent_run("kb1", QueryRequest(question="What should we verify?", conversation_id=first["conversation_id"]), auth, db)
+    first = asyncio.run(execute_agent_run("kb1", QueryRequest(question="How do we deploy?"), auth, db))
+    second = asyncio.run(execute_agent_run("kb1", QueryRequest(question="What should we verify?", conversation_id=first["conversation_id"]), auth, db))
 
     assert first["status"] == RunState.COMPLETED
     assert first["run_id"] != second["run_id"]

@@ -24,7 +24,21 @@ from services.api.security import current_user, hash_password, issue_token, veri
 from services.agent_runtime.core import RunState, ToolRegistry, run_knowledge_agent
 from services.agent_runtime.mcp_client import call_ipx_tool
 from services.agent_runtime.mcp_client import call_tool as call_remote_tool, discover_tools, validate_server_url
+from services.agent_runtime.mcp_gateway import (
+    GatewayError,
+    bind_tool_to_agent,
+    list_endpoint_health,
+    probe_endpoint,
+    register_endpoint,
+    sync_endpoint_tools,
+)
 from services.agent_runtime.approval_gate import needs_approval, snapshot_digest
+from services.agent_runtime.mcp_gateway import call_remote_tool as call_endpoint_tool
+from services.agent_runtime.execution import make_executor, result_to_answer, result_to_citations
+from services.agent_runtime.orchestrator import execute_plan, summarize
+from services.agent_runtime.planner import build_plan
+from services.agent_runtime.durable import durable_executor, load_checkpoint, save_checkpoint
+from services.agent_runtime.orchestrator import Plan, PlanStep
 
 
 @asynccontextmanager
@@ -109,6 +123,15 @@ class McpServerCreateRequest(BaseModel):
 
 class SyncMcpServerRequest(BaseModel):
     pass
+
+
+class McpEndpointCreateRequest(BaseModel):
+    """Registration payload for a remote MCP endpoint (WP11.4)."""
+
+    name: str = Field(min_length=2, max_length=100)
+    endpointUrl: str = Field(min_length=10, max_length=2048)
+    authSecretRef: str = Field(default="", pattern=r"^(|IPX_TOOL_SECRET_[A-Z0-9_]+|IPX_MCP_TOKEN_[A-Z0-9_]+)$")
+    protocolVersion: str = Field(default="", max_length=32)
 
 
 class ToolApprovalDecisionRequest(BaseModel):
@@ -558,8 +581,129 @@ async def sync_mcp_server(server_id: str, auth=Depends(current_user), db=Depends
 def list_tool_executions(limit: int = 100, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     limit = min(max(limit, 1), 500)
-    rows = db.execute("SELECT id,agent_id,run_id,requested_by,tool_name,status,arguments_json,result_json,error,duration_ms,created_at,completed_at FROM tool_executions WHERE tenant_id=? ORDER BY created_at DESC LIMIT ?", (auth["tenant"], limit)).fetchall()
+    rows = db.execute("SELECT id,agent_id,run_id,requested_by,tool_name,tool_version,endpoint_url,status,arguments_json,result_json,error,duration_ms,created_at,completed_at FROM tool_executions WHERE tenant_id=? ORDER BY created_at DESC LIMIT ?", (auth["tenant"], limit)).fetchall()
     return [{**dict(row), "arguments": json.loads(row["arguments_json"]), "result": json.loads(row["result_json"])} for row in rows]
+
+
+# ------------------------------------------------------------------
+# MCP Gateway (WP11.4 / WP11.6)
+# ------------------------------------------------------------------
+
+
+def _internal_secret() -> str:
+    secret = os.getenv("IPX_INTERNAL_HMAC_SECRET", "")
+    if not secret:
+        raise HTTPException(503, "IPX_INTERNAL_HMAC_SECRET is not configured")
+    return secret
+
+
+@app.get("/api/mcp/endpoints")
+def list_mcp_endpoints(auth=Depends(current_user), db=Depends(get_db)):
+    """Endpoint inventory with health status, failure count and circuit state."""
+    require_admin(db, auth)
+    return list_endpoint_health(db, auth["tenant"])
+
+
+@app.post("/api/mcp/endpoints", status_code=201)
+def register_mcp_endpoint(body: McpEndpointCreateRequest, auth=Depends(current_user), db=Depends(get_db)):
+    """Register a remote MCP endpoint; the credential is referenced, never stored."""
+    require_admin(db, auth)
+    name = re.sub(r"[^a-z0-9_-]+", "-", body.name.lower()).strip("-_")
+    if not name:
+        raise HTTPException(422, "Endpoint name must contain letters or digits")
+    try:
+        registered = register_endpoint(
+            db, auth["tenant"], name, body.endpointUrl, body.authSecretRef, body.protocolVersion
+        )
+    except GatewayError as error:
+        raise HTTPException(error.status_code, str(error)) from error
+    audit(db, auth, "mcp.endpoint.register", "mcp_endpoint", registered["id"],
+          {"name": name, "endpoint_url": body.endpointUrl, "auth_secret_ref": body.authSecretRef})
+    db.commit()
+    return registered
+
+
+@app.post("/api/mcp/endpoints/{endpoint_id}/probe")
+def probe_mcp_endpoint(endpoint_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    """Run one health probe and persist the endpoint health and circuit state."""
+    require_admin(db, auth)
+    result = probe_endpoint(db, auth["tenant"], endpoint_id, _internal_secret())
+    audit(db, auth, "mcp.endpoint.probe", "mcp_endpoint", endpoint_id,
+          {"status": result["status"], "consecutive_failures": result["consecutive_failures"]})
+    db.commit()
+    return result
+
+
+@app.post("/api/mcp/endpoints/{endpoint_id}/sync")
+def sync_mcp_endpoint(endpoint_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    """Discover the remote tools and register them as tenant tool definitions."""
+    require_admin(db, auth)
+    try:
+        result = sync_endpoint_tools(db, auth["tenant"], endpoint_id, _internal_secret())
+    except GatewayError as error:
+        raise HTTPException(error.status_code, str(error)) from error
+    audit(db, auth, "mcp.endpoint.sync", "mcp_endpoint", endpoint_id, {"tool_count": len(result["tools"])})
+    db.commit()
+    return result
+
+
+@app.put("/api/agents/{agent_id}/tools/{tool_id}")
+def bind_agent_tool(agent_id: str, tool_id: str, body: AgentToolBindingRequest,
+                    auth=Depends(current_user), db=Depends(get_db)):
+    """Bind or unbind a tool for an Agent."""
+    require_admin(db, auth)
+    try:
+        result = bind_tool_to_agent(db, auth["tenant"], agent_id, tool_id, body.enabled, body.requires_approval)
+    except GatewayError as error:
+        raise HTTPException(error.status_code, str(error)) from error
+    audit(db, auth, "agent.tool.bind", "agent_tool_binding", tool_id, result)
+    db.commit()
+    return result
+
+
+@app.get("/api/tools")
+def list_tenant_tools(auth=Depends(current_user), db=Depends(get_db)):
+    """Every tool registered for this tenant, whether bound to an Agent or not."""
+    rows = db.execute(
+        "SELECT t.id,t.name,t.version,t.description,t.input_schema_json,t.risk_level,t.transport,t.remote_name,"
+        "t.server_id,t.enabled,s.endpoint_url,(SELECT COUNT(*) FROM agent_tool_bindings b WHERE b.tool_id=t.id AND b.enabled=1) "
+        "AS binding_count FROM tool_definitions t LEFT JOIN mcp_servers s ON s.id=t.server_id "
+        "WHERE t.tenant_id=? ORDER BY t.name,t.version",
+        (auth["tenant"],),
+    ).fetchall()
+    return [
+        {
+            "tool_id": row["id"], "name": row["name"], "version": row["version"],
+            "description": row["description"], "input_schema": json.loads(row["input_schema_json"]),
+            "risk_level": row["risk_level"], "transport": row["transport"],
+            "remote_name": row["remote_name"], "endpoint_url": row["endpoint_url"],
+            "enabled": bool(row["enabled"]), "binding_count": row["binding_count"],
+        }
+        for row in rows
+    ]
+
+
+@app.get("/api/agents/{agent_id}/tools")
+def list_agent_tools(agent_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    """The tools bound to an Agent, with the schema the Agent may call."""
+    rows = db.execute(
+        "SELECT t.id,t.name,t.version,t.description,t.input_schema_json,t.risk_level,t.remote_name,t.transport,"
+        "b.enabled,b.requires_approval,s.endpoint_url FROM agent_tool_bindings b "
+        "JOIN tool_definitions t ON t.id=b.tool_id AND t.tenant_id=b.tenant_id "
+        "LEFT JOIN mcp_servers s ON s.id=t.server_id "
+        "WHERE b.agent_id=? AND b.tenant_id=? ORDER BY t.name",
+        (agent_id, auth["tenant"]),
+    ).fetchall()
+    return [
+        {
+            "tool_id": row["id"], "name": row["name"], "version": row["version"],
+            "description": row["description"], "input_schema": json.loads(row["input_schema_json"]),
+            "risk_level": row["risk_level"], "transport": row["transport"],
+            "remote_name": row["remote_name"], "endpoint_url": row["endpoint_url"],
+            "enabled": bool(row["enabled"]), "requires_approval": bool(row["requires_approval"]),
+        }
+        for row in rows
+    ]
 
 
 @app.get("/api/tool-approvals")
@@ -717,8 +861,44 @@ def delete_feishu_chat_binding(chat_id: str, auth=Depends(current_user), db=Depe
     db.commit()
 
 
-def execute_agent_run(kb_id: str, body: QueryRequest, auth, db):
+def load_bound_tools(db, tenant_id: str, agent_id: str) -> list[dict]:
+    """The tools bound to an Agent, in the shape the selector expects."""
+    rows = db.execute(
+        "SELECT t.id,t.name,t.version,t.description,t.input_schema_json,t.risk_level,t.transport,t.remote_name,"
+        "t.server_id,b.requires_approval,s.endpoint_url FROM agent_tool_bindings b "
+        "JOIN tool_definitions t ON t.id=b.tool_id AND t.tenant_id=b.tenant_id "
+        "LEFT JOIN mcp_servers s ON s.id=t.server_id "
+        "WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=1 AND t.enabled=1 ORDER BY t.name",
+        (agent_id, tenant_id),
+    ).fetchall()
+    return [
+        {
+            "id": row["id"], "name": row["name"], "version": row["version"],
+            "description": row["description"], "input_schema": json.loads(row["input_schema_json"]),
+            "risk_level": row["risk_level"], "transport": row["transport"],
+            "remote_name": row["remote_name"], "server_id": row["server_id"],
+            "endpoint_url": row["endpoint_url"], "requires_approval": bool(row["requires_approval"]),
+            "enabled": True,
+        }
+        for row in rows
+    ]
+
+
+async def execute_agent_run(kb_id: str, body: QueryRequest, auth, db, existing_run_id: str | None = None, queue_only: bool = False):
     owned_kb(db, auth["tenant"], kb_id)
+    existing = None
+    if existing_run_id:
+        existing = db.execute(
+            "SELECT * FROM agent_runs WHERE id=? AND tenant_id=? AND user_id=? AND knowledge_base_id=?",
+            (existing_run_id, auth["tenant"], auth["sub"], kb_id),
+        ).fetchone()
+        if not existing:
+            raise HTTPException(404, "Agent run not found")
+        if existing["status"] == RunState.COMPLETED.value:
+            return {"run_id": existing_run_id, "status": existing["status"], "answer": existing["answer"], "reused": True}
+        if existing["status"] == "waiting_approval":
+            raise HTTPException(409, "Run is awaiting an approval decision")
+        body = QueryRequest(question=existing["question"], conversation_id=existing["conversation_id"], agent_id=existing["agent_id"])
     if body.agent_id:
         agent_row = db.execute("SELECT id FROM agent_definitions WHERE id=? AND tenant_id=? AND status='active'", (body.agent_id, auth["tenant"])).fetchone()
     else:
@@ -726,9 +906,9 @@ def execute_agent_run(kb_id: str, body: QueryRequest, auth, db):
     if not agent_row:
         raise HTTPException(404, "Agent not found")
     agent_id = agent_row["id"]
-    binding = db.execute("SELECT t.id FROM agent_tool_bindings b JOIN tool_definitions t ON t.id=b.tool_id WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=1 AND t.name='knowledge_search' AND t.enabled=1", (agent_id, auth["tenant"])).fetchone()
-    if not binding:
-        raise HTTPException(403, "Agent does not have the knowledge_search tool bound")
+    bound_tools = load_bound_tools(db, auth["tenant"], agent_id)
+    if not bound_tools:
+        raise HTTPException(403, "Agent does not have any enabled tool bound")
     conversation_id = body.conversation_id or str(uuid.uuid4())
     if body.conversation_id:
         conversation = db.execute(
@@ -742,88 +922,150 @@ def execute_agent_run(kb_id: str, body: QueryRequest, auth, db):
             "INSERT INTO agent_conversations(id,tenant_id,user_id,knowledge_base_id,title) VALUES(?,?,?,?,?)",
             (conversation_id, auth["tenant"], auth["sub"], kb_id, body.question[:120]),
         )
-    run_id = str(uuid.uuid4())
-    db.execute(
-        "INSERT INTO agent_runs(id,tenant_id,user_id,agent_id,knowledge_base_id,conversation_id,question,status) VALUES(?,?,?,?,?,?,?,'running')",
-        (run_id, auth["tenant"], auth["sub"], agent_id, kb_id, conversation_id, body.question),
-    )
-    db.execute(
-        "INSERT INTO agent_messages(id,conversation_id,run_id,role,content,sequence_no) "
-        "VALUES(?,?,?,'user',?,COALESCE((SELECT MAX(sequence_no)+1 FROM agent_messages WHERE conversation_id=?),1))",
-        (str(uuid.uuid4()), conversation_id, run_id, body.question, conversation_id),
-    )
+    run_id = existing_run_id or str(uuid.uuid4())
+    if not existing:
+        db.execute(
+            "INSERT INTO agent_runs(id,tenant_id,user_id,agent_id,knowledge_base_id,conversation_id,question,status) VALUES(?,?,?,?,?,?,?,?)",
+            (run_id, auth["tenant"], auth["sub"], agent_id, kb_id, conversation_id, body.question, "queued" if queue_only else "running"),
+        )
+        db.execute(
+            "INSERT INTO agent_messages(id,conversation_id,run_id,role,content,sequence_no) "
+            "VALUES(?,?,?,'user',?,COALESCE((SELECT MAX(sequence_no)+1 FROM agent_messages WHERE conversation_id=?),1))",
+            (str(uuid.uuid4()), conversation_id, run_id, body.question, conversation_id),
+        )
+    else:
+        db.execute("UPDATE agent_runs SET status='running',error='',updated_at=CURRENT_TIMESTAMP WHERE id=?", (run_id,))
     db.execute("UPDATE agent_conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?", (conversation_id,))
     db.commit()
+    if queue_only:
+        return {"run_id": run_id, "conversation_id": conversation_id, "status": "queued"}
     docs = [dict(row) for row in db.execute(
         "SELECT id,filename,content FROM documents WHERE knowledge_base_id=? AND tenant_id=? AND status='indexed'",
         (kb_id, auth["tenant"]),
     ).fetchall()]
-    arguments = {"question": body.question}
-    step_id = str(uuid.uuid4())
-    db.execute(
-        "INSERT INTO agent_run_steps(id,run_id,step_index,tool_name,status,arguments_json) VALUES(?,?,1,'knowledge_search','running',?)",
-        (step_id, run_id, json.dumps(arguments, ensure_ascii=False)),
-    )
-    execution_id = str(uuid.uuid4())
-    db.execute("INSERT INTO tool_executions(id,tenant_id,agent_id,run_id,tool_id,requested_by,tool_name,status,arguments_json) VALUES(?,?,?,?,?,?,'knowledge_search','running',?)", (execution_id, auth["tenant"], agent_id, run_id, binding["id"], auth["sub"], json.dumps(arguments, ensure_ascii=False)))
-    db.commit()
-    registry = ToolRegistry()
-    registry.register(
-        "knowledge_search", "Search authorized documents in the selected knowledge base",
-        lambda question: {
-            "answer": answer(question, (hits := search(question, docs, body.limit))),
-            "citations": hits,
-        },
-        {"type": "object", "properties": {"question": {"type": "string", "minLength": 2}}, "required": ["question"], "additionalProperties": False},
-    )
-    try:
-        mcp_endpoint = os.getenv("IPX_MCP_SERVER_URL", "").strip()
+    checkpoint = load_checkpoint(db, auth["tenant"], run_id, "planner:0")
+    if checkpoint:
+        body = QueryRequest(question=body.question, conversation_id=conversation_id, agent_id=agent_id, limit=int(checkpoint.get("limit", 5)))
+        plan = Plan(steps=[PlanStep(**item) for item in checkpoint["steps"]], question=checkpoint["question"])
+    else:
+        plan = build_plan(body.question, bound_tools)
+        save_checkpoint(db, auth["tenant"], run_id, "planner:0", "PLANNER", {
+            "question": body.question, "limit": body.limit, "steps": [step.__dict__ for step in plan.steps],
+        })
+    if not plan.steps:
+        raise HTTPException(403, "No enabled tool is available for this Agent")
+    secret = os.getenv("IPX_INTERNAL_HMAC_SECRET", "")
+    identity = {"tenant_id": auth["tenant"], "user_id": auth["sub"], "agent_id": agent_id}
+    mcp_endpoint = os.getenv("IPX_MCP_SERVER_URL", "").strip()
+
+    def builtin_handler(tool_name: str, tool_arguments: dict):
+        """The builtin knowledge search, optionally through the platform MCP server."""
+        if tool_name != "knowledge_search":
+            raise RuntimeError(f"Tool {tool_name} has no builtin implementation")
         if mcp_endpoint:
-            secret = os.getenv("IPX_INTERNAL_HMAC_SECRET", "")
             if not secret:
                 raise RuntimeError("IPX_INTERNAL_HMAC_SECRET is required when MCP is enabled")
-            payload = call_ipx_tool(mcp_endpoint, auth["tenant"], auth["sub"], secret, "knowledge_search", {
-                "agent_id": agent_id, "knowledge_base_id": kb_id, "query": body.question, "limit": body.limit,
+            payload = call_ipx_tool(mcp_endpoint, auth["tenant"], auth["sub"], agent_id, secret, "knowledge_search", {
+                "agent_id": agent_id, "knowledge_base_id": kb_id,
+                "query": tool_arguments.get("question") or body.question, "limit": body.limit,
             })
-            result = {"answer": payload["answer"], "citations": payload["citations"],
-                      "plan": [{"step": 1, "action": "knowledge_search via MCP", "status": "completed"}],
-                      "tool_calls": [{"name": "knowledge_search", "arguments": arguments}]}
-        else:
-            result = run_knowledge_agent(body.question, registry)
-        db.execute(
-            "UPDATE agent_run_steps SET status='completed',result_json=?,completed_at=CURRENT_TIMESTAMP WHERE id=?",
-            (json.dumps({"citations": result["citations"]}, ensure_ascii=False, default=str), step_id),
-        )
-        db.execute("UPDATE tool_executions SET status='completed',result_json=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (json.dumps({"answer": result["answer"], "citations": result["citations"]}, ensure_ascii=False, default=str), execution_id))
-        db.execute(
-            "INSERT INTO agent_messages(id,conversation_id,run_id,role,content,citations_json,sequence_no) "
-            "VALUES(?,?,?,'assistant',?,?,COALESCE((SELECT MAX(sequence_no)+1 FROM agent_messages WHERE conversation_id=?),1))",
-            (str(uuid.uuid4()), conversation_id, run_id, result["answer"], json.dumps(result["citations"], ensure_ascii=False, default=str), conversation_id),
-        )
-        db.execute("UPDATE agent_runs SET status=?,answer=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (RunState.COMPLETED.value, result["answer"], run_id))
-        audit(db, auth, "agent.run.completed", "agent_run", run_id, {"knowledge_base_id": kb_id, "conversation_id": conversation_id})
-        db.commit()
-        return {"run_id": run_id, "conversation_id": conversation_id, "status": RunState.COMPLETED.value,
-                "question": body.question, **result, "mode": "tool-runtime"}
+            return {"answer": payload["answer"], "citations": payload["citations"]}
+        hits = search(body.question, docs, body.limit)
+        return {"answer": answer(body.question, hits), "citations": hits}
+
+    executor = durable_executor(db, auth["tenant"], run_id, make_executor(db, auth["tenant"], identity, secret, run_id, builtin_handler))
+    try:
+        outcomes = await execute_plan(plan, executor)
     except Exception as error:
-        db.execute(
-            "UPDATE agent_run_steps SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP WHERE id=?",
-            (str(error)[:1000], step_id),
-        )
-        db.execute("UPDATE tool_executions SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (str(error)[:1000], execution_id))
         db.execute("UPDATE agent_runs SET status=?,error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (RunState.FAILED.value, str(error)[:1000], run_id))
         db.commit()
         raise HTTPException(500, "Agent run failed") from error
 
+    # Persist the plan and its outcomes.
+    for index, (step, outcome) in enumerate(zip(plan.steps, outcomes), start=1):
+        db.execute(
+            "INSERT INTO agent_run_steps(id,run_id,step_index,tool_name,status,arguments_json,result_json,error,created_at,completed_at) "
+            "VALUES(?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) "
+            "ON CONFLICT(run_id,step_index) DO UPDATE SET status=excluded.status,result_json=excluded.result_json,error=excluded.error,completed_at=CURRENT_TIMESTAMP",
+            (str(uuid.uuid4()), run_id, index, step.tool, outcome.status,
+             json.dumps({k: v for k, v in step.arguments.items() if not k.startswith("__")}, ensure_ascii=False, default=str),
+             json.dumps(outcome.result, ensure_ascii=False, default=str) if outcome.result is not None else "{}",
+             outcome.error),
+        )
+
+    completed = [outcome for outcome in outcomes if outcome.status == "completed"]
+    waiting = [outcome for outcome in outcomes if outcome.status == "waiting_approval"]
+    failed = [outcome for outcome in outcomes if outcome.status == "failed"]
+    final_result = completed[-1].result if completed else None
+    answer_text = result_to_answer(final_result) if final_result is not None else ""
+    citations = result_to_citations(final_result) if final_result is not None else []
+
+    if failed and not completed:
+        db.execute("UPDATE agent_runs SET status=?,error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (RunState.FAILED.value, failed[0].error, run_id))
+        db.commit()
+        raise HTTPException(502, f"Tool execution failed: {failed[0].error}") from None
+
+    status = RunState.COMPLETED.value
+    if waiting:
+        # The run pauses on the approval gate instead of failing.
+        status = "waiting_approval"
+    db.execute("DELETE FROM agent_messages WHERE run_id=? AND role='assistant'", (run_id,))
+    db.execute(
+        "INSERT INTO agent_messages(id,conversation_id,run_id,role,content,citations_json,sequence_no) "
+        "VALUES(?,?,?,'assistant',?,?,COALESCE((SELECT MAX(sequence_no)+1 FROM agent_messages WHERE conversation_id=?),1))",
+        (str(uuid.uuid4()), conversation_id, run_id, answer_text or summarize(outcomes),
+         json.dumps(citations, ensure_ascii=False, default=str), conversation_id),
+    )
+    db.execute("UPDATE agent_runs SET status=?,answer=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (status, answer_text, run_id))
+    audit(db, auth, "agent.run.completed", "agent_run", run_id,
+          {"knowledge_base_id": kb_id, "conversation_id": conversation_id, "steps": len(plan.steps)})
+    db.commit()
+    return {
+        "run_id": run_id, "conversation_id": conversation_id, "status": status,
+        "question": body.question, "answer": answer_text, "citations": citations,
+        "plan": plan.to_dict(),
+        "steps": [outcome.to_dict() for outcome in outcomes],
+        "summary": summarize(outcomes),
+        "mode": "orchestrated",
+    }
+
 
 @app.post("/api/knowledge-bases/{kb_id}/agent")
-def run_agent(kb_id: str, body: QueryRequest, auth=Depends(current_user), db=Depends(get_db)):
-    return execute_agent_run(kb_id, body, auth, db)
+async def run_agent(kb_id: str, body: QueryRequest, auth=Depends(current_user), db=Depends(get_db)):
+    return await execute_agent_run(kb_id, body, auth, db)
 
 
 @app.post("/api/agent/runs", status_code=201)
-def create_agent_run(body: AgentRunRequest, auth=Depends(current_user), db=Depends(get_db)):
-    return execute_agent_run(body.knowledge_base_id, QueryRequest(question=body.question, limit=body.limit, conversation_id=body.conversation_id), auth, db)
+async def create_agent_run(body: AgentRunRequest, auth=Depends(current_user), db=Depends(get_db)):
+    query = QueryRequest(question=body.question, limit=body.limit, conversation_id=body.conversation_id, agent_id=body.agent_id)
+    temporal_address = os.getenv("IPX_TEMPORAL_ADDRESS", "").strip()
+    if not temporal_address:
+        return await execute_agent_run(body.knowledge_base_id, query, auth, db)
+    queued = await execute_agent_run(body.knowledge_base_id, query, auth, db, queue_only=True)
+    try:
+        from temporalio.client import Client
+        from services.approval_workflow.agent_workflow import AgentRunWorkflow
+        client = await Client.connect(temporal_address)
+        await client.start_workflow(
+            AgentRunWorkflow.run,
+            args=[queued["run_id"], auth["tenant"], auth["sub"], body.knowledge_base_id],
+            id=f"ipx-agent-{queued['run_id']}", task_queue=os.getenv("IPX_AGENT_TASK_QUEUE", "ipx-agent-runs"),
+        )
+    except Exception as error:
+        db.execute("UPDATE agent_runs SET status='dispatch_failed',error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (str(error)[:1000], queued["run_id"]))
+        db.commit()
+        raise HTTPException(503, "Agent workflow dispatch failed; run can be resumed by ID") from error
+    return queued
+
+
+@app.post("/api/agent/runs/{run_id}/resume")
+async def resume_agent_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    row = db.execute("SELECT knowledge_base_id,question,agent_id,status FROM agent_runs WHERE id=? AND tenant_id=? AND user_id=?", (run_id, auth["tenant"], auth["sub"])).fetchone()
+    if not row:
+        raise HTTPException(404, "Agent run not found")
+    if row["status"] == "waiting_approval":
+        raise HTTPException(409, "Run is awaiting an approval decision")
+    return await execute_agent_run(row["knowledge_base_id"], QueryRequest(question=row["question"], agent_id=row["agent_id"]), auth, db, run_id)
 
 
 @app.get("/api/agent/runs/{run_id}")

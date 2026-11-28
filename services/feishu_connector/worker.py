@@ -108,17 +108,40 @@ def _tenant_access_token(client: httpx.Client) -> str:
 
 
 def _send_reply(client: httpx.Client, message_id: str, event_id: str, text: str) -> None:
-    token = _tenant_access_token(client)
     request_id = hashlib.sha256(event_id.encode()).hexdigest()[:40]
-    content = json.dumps({"text": text[:12000]}, ensure_ascii=False)
-    response = client.post(
-        f"{FEISHU_BASE}/open-apis/im/v1/messages/{message_id}/reply",
-        headers={"Authorization": f"Bearer {token}"},
-        json={"msg_type": "text", "content": content, "uuid": request_id},
-    )
-    response.raise_for_status()
-    if response.json().get("code") != 0:
-        raise RuntimeError("Feishu send-message API returned an error")
+    db = connect()
+    try:
+        inserted = db.execute(
+            "INSERT OR IGNORE INTO feishu_message_deliveries(event_id,message_id,request_uuid,status) "
+            "VALUES(?,?,?,'STARTED')", (event_id, message_id, request_id),
+        ).rowcount
+        db.commit()
+        if not inserted:
+            row = db.execute("SELECT status,message_id FROM feishu_message_deliveries WHERE event_id=?", (event_id,)).fetchone()
+            if row["message_id"] != message_id:
+                raise RuntimeError("Feishu event ID was reused for a different message")
+            if row["status"] == "SENT":
+                return
+            raise RuntimeError("Feishu delivery has an uncertain outcome; manual reconciliation required")
+        try:
+            token = _tenant_access_token(client)
+            content = json.dumps({"text": text[:12000]}, ensure_ascii=False)
+            response = client.post(
+                f"{FEISHU_BASE}/open-apis/im/v1/messages/{message_id}/reply",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"msg_type": "text", "content": content, "uuid": request_id},
+            )
+            response.raise_for_status()
+            if response.json().get("code") != 0:
+                raise RuntimeError("Feishu send-message API returned an error")
+        except Exception as error:
+            db.execute("UPDATE feishu_message_deliveries SET status='UNCERTAIN',error=?,updated_at=CURRENT_TIMESTAMP WHERE event_id=?", (str(error)[:1000], event_id))
+            db.commit()
+            raise
+        db.execute("UPDATE feishu_message_deliveries SET status='SENT',updated_at=CURRENT_TIMESTAMP WHERE event_id=?", (event_id,))
+        db.commit()
+    finally:
+        db.close()
 
 
 def process_message(event: dict[str, Any]) -> None:

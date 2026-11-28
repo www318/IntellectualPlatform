@@ -4,7 +4,7 @@ WORKDIR /app
 COPY requirements.txt pyproject.toml ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY services ./services
-RUN useradd --create-home --uid 10002 mcp && chown -R mcp:mcp /app
+RUN useradd --create-home --uid 10001 mcp && chown -R mcp:mcp /app
 USER mcp
 EXPOSE 8104
 CMD ["uvicorn", "services.mcp_server.main:app", "--host", "0.0.0.0", "--port", "8104"]

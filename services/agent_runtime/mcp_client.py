@@ -65,9 +65,22 @@ async def _post(client: httpx.AsyncClient, endpoint_url: str, payload: dict[str,
     return body.get("result", {}), response.headers.get("MCP-Session-Id")
 
 
-def call_ipx_tool(endpoint_url: str, tenant_id: str, user_id: str, secret: str, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    """Call the private IPX MCP endpoint with signed tenant/user identity."""
-    from services.mcp_server.auth import canonical_signature
+def call_ipx_tool(
+    endpoint_url: str,
+    tenant_id: str,
+    user_id: str,
+    agent_id: str,
+    secret: str,
+    tool_name: str,
+    arguments: dict[str, Any],
+    approval_id: str = "",
+) -> dict[str, Any]:
+    """Call the private IPX MCP endpoint with a signed identity chain.
+
+    The signature covers tenant, user, agent and approval, so the server can
+    trust the identity it scopes by instead of trusting unsigned headers.
+    """
+    from services.mcp_server.auth import McpContext, sign_headers
 
     parsed = urlparse(endpoint_url)
     path = parsed.path or "/mcp"
@@ -78,18 +91,24 @@ def call_ipx_tool(endpoint_url: str, tenant_id: str, user_id: str, secret: str, 
         session_id = None
         protocol = None
 
+        def signed_headers(raw: bytes, negotiated: str | None = None) -> dict[str, str]:
+            timestamp, nonce = str(int(time.time())), str(uuid.uuid4())
+            context = McpContext(tenant_id, user_id, agent_id, approval_id, timestamp, nonce)
+            headers = {
+                "Accept": "application/json, text/event-stream",
+                "Content-Type": "application/json",
+                **sign_headers(secret, context, "POST", path, raw),
+            }
+            if negotiated:
+                headers["MCP-Protocol-Version"] = negotiated
+            if session_id:
+                headers["MCP-Session-Id"] = session_id
+            return headers
+
         def post(payload: dict[str, Any]):
             nonlocal session_id
             raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-            timestamp, nonce = str(int(time.time())), str(uuid.uuid4())
-            headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json",
-                       "X-IPX-Tenant-ID": tenant_id, "X-IPX-User-ID": user_id,
-                       "X-IPX-Timestamp": timestamp, "X-IPX-Nonce": nonce,
-                       "X-IPX-Signature": canonical_signature(secret, timestamp, nonce, "POST", path, raw)}
-            if protocol:
-                headers["MCP-Protocol-Version"] = protocol
-            if session_id:
-                headers["MCP-Session-Id"] = session_id
+            headers = signed_headers(raw, protocol)
             response = client.post(endpoint_url, content=raw, headers=headers)
             session_id = response.headers.get("MCP-Session-Id", session_id)
             response.raise_for_status()
@@ -109,13 +128,7 @@ def call_ipx_tool(endpoint_url: str, tenant_id: str, user_id: str, secret: str, 
                                        "clientInfo": {"name": "ipx-agent-runtime", "version": "0.1.0"}}})
         protocol = initialized.get("protocolVersion", PROTOCOL_VERSION)
         raw = json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}, separators=(",", ":")).encode()
-        timestamp, nonce = str(int(time.time())), str(uuid.uuid4())
-        notification_headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json",
-                                "MCP-Protocol-Version": protocol, "X-IPX-Tenant-ID": tenant_id, "X-IPX-User-ID": user_id,
-                                "X-IPX-Timestamp": timestamp, "X-IPX-Nonce": nonce,
-                                "X-IPX-Signature": canonical_signature(secret, timestamp, nonce, "POST", path, raw)}
-        if session_id:
-            notification_headers["MCP-Session-Id"] = session_id
+        notification_headers = signed_headers(raw, protocol)
         ack = client.post(endpoint_url, content=raw, headers=notification_headers)
         ack.raise_for_status()
         response = post({"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "tools/call",

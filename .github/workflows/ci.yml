@@ -28,6 +28,33 @@ jobs:
         with: { go-version: '1.23', cache: true }
       - run: go test ./...
         working-directory: services/gateway
+  feishu-connector:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.23', cache: true }
+      - run: go test ./...
+        working-directory: services/feishu-connector
+  mcp-examples:
+    name: Cross-language MCP conformance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip }
+      - uses: actions/setup-node@v4
+        with: { node-version: '24' }
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.23' }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17', cache: maven }
+      - name: Install json-c
+        run: sudo apt-get update && sudo apt-get install -y libjson-c-dev pkg-config
+      - run: pip install -r requirements-dev.txt
+      - run: make build-mcp-examples
+      - run: python scripts/test_mcp_consistency.py
   native:
     runs-on: ubuntu-latest
     steps:

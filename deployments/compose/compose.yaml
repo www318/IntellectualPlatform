@@ -19,6 +19,7 @@ services:
       IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
       IPX_TEMPORAL_ADDRESS: temporal:7233
       IPX_TEMPORAL_TASK_QUEUE: ipx-approvals
+      IPX_AGENT_TASK_QUEUE: ipx-agent-runs
       IPX_MCP_ALLOWED_HOSTS: ${IPX_MCP_ALLOWED_HOSTS:-}
       IPX_MCP_ALLOWED_ORIGINS: ${IPX_MCP_ALLOWED_ORIGINS:-http://localhost:8000}
       IPX_MCP_TOKEN_DEMO: ${IPX_MCP_TOKEN_DEMO:-}
@@ -39,7 +40,8 @@ services:
       dockerfile: deployments/docker/identity-java.Dockerfile
     environment:
       DATABASE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-ipx}
-      DATABASE_USER: ${POSTGRES_USER:-ipx}
+      # Non-superuser on purpose: the tenant isolation guarantee is RLS.
+      DATABASE_USER: ${IPX_DB_APP_USER:-ipx_app}
       DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-change-this-local-password}
       IPX_JWT_SECRET: ${IPX_JWT_SECRET:-replace-this-local-secret-with-32-bytes-minimum}
     ports: ["8081:8081"]
@@ -71,8 +73,13 @@ services:
       POSTGRES_DB: ipx
       POSTGRES_USER: ipx
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-this-local-password}
+      # The application connects as a non-superuser role so that RLS is
+      # actually enforced; a superuser bypasses row level security.
+      IPX_DB_APP_USER: ${IPX_DB_APP_USER:-ipx_app}
     ports: ["${IPX_POSTGRES_PORT:-55432}:5432"]
-    volumes: ["postgres-data:/var/lib/postgresql/data"]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ../postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ipx -d ipx"]
       interval: 5s
@@ -269,6 +276,130 @@ services:
     depends_on:
       temporal: { condition: service_started }
     profiles: [workflow]
+  agent-worker:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/api.Dockerfile
+    command: ["python", "-m", "services.approval_workflow.agent_worker"]
+    restart: unless-stopped
+    environment:
+      IPX_TEMPORAL_ADDRESS: temporal:7233
+      IPX_AGENT_TASK_QUEUE: ipx-agent-runs
+      IPX_DATABASE_URL: sqlite:////app/data/ipx.db
+      IPX_MCP_SERVER_URL: http://mcp-server:8104/mcp
+      IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
+      IPX_MCP_ALLOWED_HOSTS: ${IPX_MCP_ALLOWED_HOSTS:-mcp-server,localhost}
+      IPX_MCP_TOKEN_DEMO: ${IPX_MCP_TOKEN_DEMO:-}
+    volumes: ["ipx-data:/app/data"]
+    depends_on:
+      temporal: { condition: service_started }
+      mcp-server: { condition: service_healthy }
+    profiles: [workflow]
+  # ------------------------------------------------------------------
+  # IPX Multi-Language MCP HTTP services (WP11.7)
+  #
+  # Seven independent MCP servers, one per language. They share no runtime
+  # and no database: only the MCP tool contract. They are reachable from the
+  # Compose network only — the ports are not published to the host, because
+  # the IPX MCP Gateway is the single entry point.
+  #
+  #   docker compose --profile core --profile mcp-examples up -d --build
+  #
+  # The bearer token is shared by the seven services and by the Gateway.
+  # ------------------------------------------------------------------
+  python-mcp:
+    build: { context: ../../examples/mcp/python }
+    environment:
+      IPX_MCP_AUTH_MODE: bearer
+      IPX_MCP_EXAMPLE_TOKEN: ${IPX_MCP_EXAMPLE_TOKEN:-}
+      IPX_MCP_PORT: "8201"
+    expose: ["8201"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8201/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    profiles: [mcp-examples]
+  typescript-mcp:
+    build: { context: ../../examples/mcp/typescript }
+    environment:
+      IPX_MCP_AUTH_MODE: bearer
+      IPX_MCP_EXAMPLE_TOKEN: ${IPX_MCP_EXAMPLE_TOKEN:-}
+      IPX_MCP_PORT: "8201"
+    expose: ["8201"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8201/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    profiles: [mcp-examples]
+  go-mcp:
+    build: { context: ../../examples/mcp/go }
+    environment:
+      IPX_MCP_AUTH_MODE: bearer
+      IPX_MCP_EXAMPLE_TOKEN: ${IPX_MCP_EXAMPLE_TOKEN:-}
+      IPX_MCP_PORT: "8201"
+    expose: ["8201"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8201/health > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    profiles: [mcp-examples]
+  rust-mcp:
+    build: { context: ../../examples/mcp/rust }
+    environment:
+      IPX_MCP_AUTH_MODE: bearer
+      IPX_MCP_EXAMPLE_TOKEN: ${IPX_MCP_EXAMPLE_TOKEN:-}
+      IPX_MCP_PORT: "8201"
+    expose: ["8201"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8201/health > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    profiles: [mcp-examples]
+  java-mcp:
+    build: { context: ../../examples/mcp/java }
+    environment:
+      IPX_MCP_AUTH_MODE: bearer
+      IPX_MCP_EXAMPLE_TOKEN: ${IPX_MCP_EXAMPLE_TOKEN:-}
+      IPX_MCP_PORT: "8201"
+    expose: ["8201"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8201/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    profiles: [mcp-examples]
+  c-mcp:
+    build: { context: ../../examples/mcp/c }
+    environment:
+      IPX_MCP_AUTH_MODE: bearer
+      IPX_MCP_EXAMPLE_TOKEN: ${IPX_MCP_EXAMPLE_TOKEN:-}
+      IPX_MCP_PORT: "8201"
+    expose: ["8201"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8201/health > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    profiles: [mcp-examples]
+  cpp-mcp:
+    build: { context: ../../examples/mcp/cpp }
+    environment:
+      IPX_MCP_AUTH_MODE: bearer
+      IPX_MCP_EXAMPLE_TOKEN: ${IPX_MCP_EXAMPLE_TOKEN:-}
+      IPX_MCP_PORT: "8201"
+    expose: ["8201"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8201/health > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    profiles: [mcp-examples]
+
 volumes:
   ipx-data:
   postgres-data:

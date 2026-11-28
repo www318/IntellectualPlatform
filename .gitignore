@@ -11,3 +11,7 @@ build/
 cmake-build-*/
 data/
 coverage/
+# Compiled MCP reference servers (WP11.5): rebuilt by `make build-mcp-examples`
+examples/mcp/c/server
+examples/mcp/cpp/server
+examples/mcp/go/server

@@ -112,6 +112,12 @@ def initialize() -> None:
                 id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
                 name TEXT NOT NULL, endpoint_url TEXT NOT NULL, auth_env TEXT NOT NULL DEFAULT '',
                 protocol_version TEXT NOT NULL DEFAULT '2025-11-25', status TEXT NOT NULL DEFAULT 'active',
+                endpoint_health_status TEXT NOT NULL DEFAULT 'UNKNOWN',
+                endpoint_last_checked_at REAL NOT NULL DEFAULT 0,
+                endpoint_last_error TEXT NOT NULL DEFAULT '',
+                endpoint_consecutive_failures INTEGER NOT NULL DEFAULT 0,
+                endpoint_circuit_open_until REAL NOT NULL DEFAULT 0,
+                endpoint_discovered_tools TEXT NOT NULL DEFAULT '[]',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(tenant_id,name)
             );
             CREATE TABLE IF NOT EXISTS tool_definitions (
@@ -145,6 +151,8 @@ def initialize() -> None:
                 tool_id TEXT REFERENCES tool_definitions(id) ON DELETE SET NULL,
                 requested_by TEXT REFERENCES users(id) ON DELETE SET NULL,
                 tool_name TEXT NOT NULL, status TEXT NOT NULL,
+                tool_version TEXT NOT NULL DEFAULT '',
+                endpoint_url TEXT NOT NULL DEFAULT '',
                 arguments_json TEXT NOT NULL, result_json TEXT NOT NULL DEFAULT '{}',
                 error TEXT NOT NULL DEFAULT '', duration_ms INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, completed_at TEXT
@@ -183,6 +191,13 @@ def initialize() -> None:
                 tenant_id TEXT NOT NULL REFERENCES tenants(id), approver_open_id TEXT NOT NULL,
                 message_id TEXT NOT NULL, delivered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
+            CREATE TABLE IF NOT EXISTS feishu_message_deliveries (
+                event_id TEXT PRIMARY KEY, message_id TEXT NOT NULL,
+                request_uuid TEXT NOT NULL UNIQUE,
+                status TEXT NOT NULL CHECK(status IN ('STARTED','SENT','UNCERTAIN')),
+                error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
             CREATE TABLE IF NOT EXISTS agent_conversations (
                 id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
                 user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -208,6 +223,26 @@ def initialize() -> None:
                 error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 completed_at TEXT, UNIQUE(run_id, step_index)
             );
+            CREATE TABLE IF NOT EXISTS agent_run_checkpoints (
+                tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+                checkpoint_key TEXT NOT NULL, checkpoint_type TEXT NOT NULL,
+                state_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY(tenant_id,run_id,checkpoint_key)
+            );
+            CREATE TABLE IF NOT EXISTS agent_tool_executions (
+                id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+                idempotency_key TEXT NOT NULL, tool_call_id TEXT NOT NULL,
+                tool_name TEXT NOT NULL, arguments_sha256 TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('STARTED','SUCCEEDED','UNCERTAIN')),
+                attempt_count INTEGER NOT NULL DEFAULT 1,
+                result_json TEXT NOT NULL DEFAULT '{}', error TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(tenant_id,idempotency_key), UNIQUE(tenant_id,run_id,tool_call_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_agent_tool_executions_run ON agent_tool_executions(tenant_id,run_id);
             CREATE TABLE IF NOT EXISTS agent_messages (
                 id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES agent_conversations(id) ON DELETE CASCADE,
                 run_id TEXT REFERENCES agent_runs(id) ON DELETE SET NULL,
@@ -253,6 +288,26 @@ def initialize() -> None:
         if "risk_level" not in tool_columns:
             db.execute("ALTER TABLE tool_definitions ADD COLUMN risk_level TEXT NOT NULL DEFAULT 'LOW'")
             db.execute("UPDATE tool_definitions SET risk_level='HIGH' WHERE transport='mcp'")
+        # WP11.6: endpoint health and circuit breaker state for remote MCP servers.
+        server_columns = {row[1] for row in db.execute("PRAGMA table_info(mcp_servers)")}
+        for name, declaration in (
+            ("endpoint_health_status", "TEXT NOT NULL DEFAULT 'UNKNOWN'"),
+            ("endpoint_last_checked_at", "REAL NOT NULL DEFAULT 0"),
+            ("endpoint_last_error", "TEXT NOT NULL DEFAULT ''"),
+            ("endpoint_consecutive_failures", "INTEGER NOT NULL DEFAULT 0"),
+            ("endpoint_circuit_open_until", "REAL NOT NULL DEFAULT 0"),
+            ("endpoint_discovered_tools", "TEXT NOT NULL DEFAULT '[]'"),
+        ):
+            if name not in server_columns:
+                db.execute(f"ALTER TABLE mcp_servers ADD COLUMN {name} {declaration}")
+        # WP11.4: the audit must record which tool version actually ran.
+        execution_columns = {row[1] for row in db.execute("PRAGMA table_info(tool_executions)")}
+        for name, declaration in (
+            ("tool_version", "TEXT NOT NULL DEFAULT ''"),
+            ("endpoint_url", "TEXT NOT NULL DEFAULT ''"),
+        ):
+            if name not in execution_columns:
+                db.execute(f"ALTER TABLE tool_executions ADD COLUMN {name} {declaration}")
         for approval in db.execute("SELECT a.id,e.tenant_id,e.requested_by,e.agent_id,e.tool_id,e.tool_name,e.arguments_json FROM tool_approvals a JOIN tool_executions e ON e.id=a.execution_id WHERE a.arguments_sha256='' AND a.status='pending'").fetchall():
             digest = snapshot_digest(approval["tenant_id"], approval["requested_by"], approval["agent_id"], approval["tool_id"], approval["tool_name"], json.loads(approval["arguments_json"]))
             db.execute("UPDATE tool_approvals SET arguments_sha256=? WHERE id=?", (digest, approval["id"]))

@@ -4,7 +4,101 @@
 
 本页后半部分保留各阶段当时的验收记录；最新实测结果见下节，早期的“Docker 不可用”记录已被本次容器验证取代。
 
-## 最新集成验证（2026-11-28）
+## WP11.10 最新状态
+
+Temporal `ipx-agent-runs` 队列、独立 Agent Worker、单轮 Planner 检查点、工具调用幂等记录和飞书回复去重已接入当前 Python 执行路径。Flyway V015 已在本地 PostgreSQL 17 实际迁移；Python 业务执行仍写 SQLite。Worker 停机期间提交的任务在重启后完成，完整 Python 测试 126/126 通过；七语言 MCP 一致性测试各 14/14 通过。远端写操作的业务幂等、执行中崩溃的人工核对、PostgreSQL 业务路径统一、DAG/Saga 尚未完成。详见 [WP11.10 实测记录](wp11-10-agent-recovery.md)。
+
+## 最新集成验证（2026-11-28 · WP11.4 / WP11.5 / WP11.6）
+
+本轮把 IPX 从「固定三个内置工具的 Agent 平台」推进为「可扩展的跨语言企业工具生态」。
+
+### 1. 安全加固：内部 MCP 签名绑定身份链（已修复）
+
+- **修复前的缺陷**：内部 MCP 的 HMAC 规范串只覆盖 `timestamp|nonce|method|path|body`，
+  租户与用户身份以**未签名**请求头传输，而服务端直接信任它们写入认证主体并做租户作用域。
+  后果是持有共享密钥的一方可以声明任意租户，`knowledge_search` 的租户隔离失效。
+  已用仓库真实代码复现（改写 `X-IPX-Tenant-ID` 后签名原样通过）。
+- **修复**：签名规范串升级为 `ipx-mcp-context-v1`，覆盖
+  `tenant_id / user_id / agent_id / approval_id / timestamp / nonce / method / path / body`。
+  服务端只接受新版本，并新增 `_assert_signed_agent`——工具参数里的 `agent_id`
+  必须等于签名里的 Agent，堵住「参数冒充 Agent」的旁路。
+- **回归证据**：正常调用通过；签名后篡改租户头 → `-32001`；缺签名版本头 → `-32001`；
+  缺少版本头 → `-32001`。详见 [WP11.6 实施记录](wp11-6-remote-mcp-access.md)。
+
+### 2. 七语言 MCP 参考工程（全部 9/9 通过）
+
+`examples/mcp/` 下新增 Python / TypeScript / Go / Rust / Java / C / C++ 七个参考工程，
+共同实现 [IPX MCP Tool Protocol v1](../examples/mcp/spec/mcp-tool-protocol-v1.md)：
+JSON-RPC 2.0 over Streamable HTTP + `ipx-mcp-context-v1` 签名 + 同一个 `crm_customer_lookup` 工具。
+协议规范含统一错误码（`-32001` ~ `-32005` 为 IPX 扩展）。
+
+```text
+python       PASS 9/9      go            PASS 9/9      c   PASS 9/9
+typescript   PASS 9/9      rust          PASS 9/9      cpp PASS 9/9
+java         PASS 9/9
+```
+
+一致性测试 `scripts/test_mcp_consistency.py`（`make test-mcp-examples`）对每种语言
+跑同一组 9 项断言，其中两项是安全断言：签名后篡改租户头、缺少签名版本头，均必须返回 `-32001`。
+详见 [WP11.5 实施记录](wp11-5-multilanguage-mcp-sdk.md)。
+
+### 3. 企业工具注册中心与 MCP Gateway
+
+- **Flyway V013**：新增 `mcp_servers` / `tool_definitions` / `agent_tool_bindings` /
+  `tool_executions` / `tool_approvals`，全部开启 RLS 租户隔离。
+- **Flyway V014**：为 `mcp_servers` 增加健康状态、熔断截止时间、协议版本、发现工具等字段。
+- **Java Tool Registry API**：`POST /api/v1/tools` 动态注册工具（Schema 校验、Endpoint 白名单校验、
+  版本管理）、`PUT /api/v1/agents/{agentId}/tools/{toolId}` 绑定、`GET /api/v1/mcp-endpoints` 端点健康查询。
+- **Python MCP Gateway**：注册 → 探活（`initialize` + `tools/list`）→ 同步工具 →
+  熔断管理（连续失败 3 次熔断 60 秒）→ 参数按 Schema 校验 → 代理调用 → 审计记录**实际工具版本**。
+- **动态工具选择**：按 Agent 绑定动态生成 Function Calling Schema，
+  提供可注入的 planner 接口与确定性选择器（词法打分），远程工具调用已接入 Agent 运行链路。
+- 详见 [WP11.4 实施记录](wp11-4-tool-registry.md)。
+
+### 4. 实跑发现并修复：RLS 之前根本没生效
+
+V013/V014 已在**真实 PostgreSQL 16** 上执行验证（本地实例，不依赖 Docker）。
+实跑暴露了两个只有真跑才会出现的问题：
+
+- **应用连的是超级用户，RLS 被整体绕过。** 官方 postgres 镜像把 `POSTGRES_USER`
+  创建为超级用户，而超级用户绕过行级安全。而本项目把 RLS 当作租户隔离的**唯一**保证。
+  实测：超级用户下租户 A 与 B 各自都能看到全部工具；改用普通角色后隔离才生效，
+  跨租户 INSERT 被正确拒绝。已新增 `deployments/postgres/init/01-create-app-role.sh`
+  创建 `NOSUPERUSER` 的 `ipx_app` 角色，Identity 服务改用该角色连接。
+- **读方法缺少事务边界，RLS 会过滤掉全部行。** `TenantContext.set()` 用的是
+  事务局部的 `set_config(..., true)`，设置与查询不在同一事务时策略取不到租户值。
+  此前被超级用户完全掩盖。已为 `ToolRegistryService` 的读方法补
+  `@Transactional(readOnly=true)`。
+
+详见 [WP11.4 实施记录](wp11-4-tool-registry.md)。
+
+### 5. 本轮实测
+
+| 检查 | 结果 |
+|---|---|
+| `pytest -q` | **30/30 通过**（含 Gateway 端到端：真实启动参考 MCP Server） |
+| `make test-mcp-examples` | **7/7 语言通过**，每种 9 项断言 |
+| `mvn -o test`（identity-java） | **8/8 通过**（3 既有 + 5 新增 `EndpointValidatorTest`） |
+| `python3 scripts/validate_contracts.py` | 通过 |
+| **PostgreSQL 16 实跑 V001–V005、V013、V014** | **全部成功**，RLS 与复合外键验证通过 |
+| RLS 跨租户隔离（普通角色） | 读隔离正确，跨租户写入被拒 |
+| `cargo build --release`（Rust 参考工程） | 通过 |
+| `go build`（Go 参考工程） | 通过 |
+| `cc` / `c++ -std=c++20`（C / C++ 参考工程） | 通过 |
+| `docker compose config --quiet` | 通过 |
+
+**本轮未验证**：Docker daemon 仍不可达，因此 Compose 全栈未实启，
+`01-create-app-role.sh` 只在本地 PostgreSQL 验证过；端点探活为按需触发，
+尚未接入 60 秒周期调度；OpenTelemetry 分布式追踪未接入；熔断状态在多副本部署下
+需 Redis 或数据库锁统一。
+
+### 6. 仍然存在的最大集成缺口
+
+Java/PostgreSQL 身份与工具注册中心，与 Python/SQLite 业务运行时仍是两条数据路径。
+本轮新增的 MCP Gateway、工具版本与健康状态同时存在于两侧，
+**生产部署前必须合并**，否则两侧注册的工具集合会不一致。
+
+## 历史集成验证（2026-11-28 早于 WP11.4）
 
 - 本地 Compose `core` + `workflow` 已启动；Flyway 在真实 PostgreSQL 中迁移成功，Java Identity、Python API、Temporal、审批 Worker、MCP Server、RabbitMQ、RustFS、Go Feishu Connector 均达到启动状态。
 - Java Identity 修复 refresh session 写入 `Instant` 时 PostgreSQL JDBC 无法推断类型的错误，改用 `Timestamp`；Maven 测试通过。HTTP 双租户实测完成注册、登录、知识库创建，租户 A 越权登记租户 B 文档返回 404。复测脚本：`scripts/smoke_identity_postgres.py`。

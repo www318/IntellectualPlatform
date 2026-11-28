@@ -10,6 +10,7 @@ from contextvars import ContextVar
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
@@ -18,7 +19,13 @@ from starlette.routing import Mount, Route
 
 from services.api.database import connect
 from services.api.retrieval import answer, search
-from services.mcp_server.auth import verify_signature
+from services.mcp_server.auth import (
+    HEADER_VERSION,
+    SIGNATURE_VERSION,
+    SUPPORTED_SIGNATURE_VERSIONS,
+    context_from_headers,
+    verify_signature,
+)
 from services.agent_runtime.approval_gate import needs_approval
 
 Principal = dict[str, str]
@@ -89,27 +96,31 @@ class HmacAuthMiddleware:
                 await self._reject(send, 413, "MCP request exceeds 2 MiB")
                 return
         body = b"".join(body_parts)
-        timestamp = headers.get("x-ipx-timestamp", "")
-        nonce = headers.get("x-ipx-nonce", "")
-        tenant_id = headers.get("x-ipx-tenant-id", "")
-        user_id = headers.get("x-ipx-user-id", "")
+        version = headers.get(HEADER_VERSION, "")
         signature = headers.get("x-ipx-signature", "")
         secret = os.getenv("IPX_INTERNAL_HMAC_SECRET", "")
+        context = context_from_headers(headers)
         try:
-            timestamp_int = int(timestamp)
+            timestamp_int = int(context.timestamp)
         except ValueError:
             timestamp_int = 0
-        if not secret or not tenant_id or not user_id or not nonce or abs(int(time.time()) - timestamp_int) > 300:
+        if version not in SUPPORTED_SIGNATURE_VERSIONS:
+            await self._reject(send, 401, f"Unsupported signature version, expected {SIGNATURE_VERSION}")
+            return
+        if not secret or context.missing_required_fields() or abs(int(time.time()) - timestamp_int) > 300:
             await self._reject(send, 401, "Invalid internal identity")
             return
         path = scope.get("path", "/")
-        if not verify_signature(secret, timestamp, nonce, scope["method"], path, body, signature):
+        if not verify_signature(secret, context, scope["method"], path, body, signature):
             await self._reject(send, 401, "Invalid internal signature")
             return
-        if not _claim_nonce(nonce):
+        if not _claim_nonce(context.nonce):
             await self._reject(send, 401, "Request nonce has already been used")
             return
-        principal_token = current_principal.set({"tenant": tenant_id, "sub": user_id})
+        principal_token = current_principal.set(
+            {"tenant": context.tenant_id, "sub": context.user_id, "agent_id": context.agent_id,
+             "approval_id": context.approval_id}
+        )
         delivered = False
 
         async def replay_receive():
@@ -131,7 +142,13 @@ class HmacAuthMiddleware:
         await send({"type": "http.response.body", "body": payload})
 
 
-mcp = FastMCP("ipx-tool-platform", stateless_http=True)
+mcp = FastMCP(
+    "ipx-tool-platform", stateless_http=True,
+    transport_security=TransportSecuritySettings(
+        allowed_hosts=[value.strip() for value in os.getenv("IPX_MCP_ALLOWED_HOSTS", "mcp-server:8104,localhost:8104").split(",") if value.strip()],
+        allowed_origins=[value.strip() for value in os.getenv("IPX_MCP_ALLOWED_ORIGINS", "").split(",") if value.strip()],
+    ),
+)
 
 
 def _principal() -> Principal:
@@ -139,6 +156,16 @@ def _principal() -> Principal:
     if principal is None:
         raise PermissionError("An authenticated IPX principal is required")
     return principal
+
+
+def _assert_signed_agent(principal: Principal, agent_id: str) -> str:
+    """Reject an Agent argument that differs from the signed Agent identity."""
+    signed = principal.get("agent_id", "")
+    if not signed:
+        raise PermissionError("The request context carries no signed Agent identity")
+    if agent_id != signed:
+        raise PermissionError("The requested Agent does not match the signed call context")
+    return signed
 
 
 def _binding(db, agent_id: str, tenant_id: str, tool_name: str):
@@ -163,6 +190,7 @@ def knowledge_search(agent_id: str, knowledge_base_id: str, query: str, limit: i
     principal = _principal()
     if not 1 <= limit <= 20 or len(query.strip()) < 2:
         raise ValueError("query must contain at least two characters and limit must be 1..20")
+    agent_id = _assert_signed_agent(principal, agent_id)
     db = connect()
     execution_id = str(uuid.uuid4())
     started = time.monotonic()
@@ -194,6 +222,7 @@ def knowledge_search(agent_id: str, knowledge_base_id: str, query: str, limit: i
 def list_agent_tools(agent_id: str) -> list[dict[str, Any]]:
     """List the tools explicitly bound to an Agent for the authenticated tenant."""
     principal = _principal()
+    agent_id = _assert_signed_agent(principal, agent_id)
     db = connect()
     try:
         agent = db.execute("SELECT id FROM agent_definitions WHERE id=? AND tenant_id=? AND status='active'", (agent_id, principal["tenant"])).fetchone()

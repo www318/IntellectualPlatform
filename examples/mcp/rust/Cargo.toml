@@ -1,0 +1,17 @@
+[package]
+name = "ipx-mcp-reference-rust"
+version = "1.0.0"
+edition = "2021"
+description = "IPX MCP Tool Protocol v1 reference server (Rust)"
+
+[[bin]]
+name = "ipx-mcp-reference-rust"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+sha2 = "0.10"
+hmac = "0.12"
+
+[profile.release]
+opt-level = 3
