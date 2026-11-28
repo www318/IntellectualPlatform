@@ -5,3 +5,5 @@ edition = "2021"
 
 [lib]
 path = "src/lib.rs"
+# rlib for `cargo test`; cdylib for the ctypes bridge in services/api/native.py.
+crate-type = ["rlib", "cdylib"]
