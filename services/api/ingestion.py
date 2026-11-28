@@ -6,6 +6,8 @@ from fastapi import HTTPException, UploadFile
 
 from services.api.file_security import UploadRejected, inspect_upload
 
+from services.api.parsers import ParseError, parse_document
+
 ALLOWED_TYPES = {"text/plain", "text/markdown", "application/pdf"}
 
 
@@ -49,17 +51,8 @@ def extract_payload(filename: str, media_type: str, payload: bytes, max_bytes: i
         inspect_upload(payload, media_type, filename)
     except UploadRejected as error:
         raise HTTPException(422, str(error)) from error
-    if media_type == "application/pdf" or suffix == "pdf":
-        try:
-            text = "\n\n".join(extract_pdf_pages(payload))
-        except Exception as exc:
-            raise HTTPException(422, f"Could not parse PDF: {exc}") from exc
-    else:
-        try:
-            text = payload.decode("utf-8-sig")
-        except UnicodeDecodeError as exc:
-            raise HTTPException(422, "Text documents must use UTF-8 encoding") from exc
-    text = text.strip()
-    if not text:
-        raise HTTPException(422, "No searchable text was found in this document")
-    return text, len(payload)
+    try:
+        parsed = parse_document(filename, media_type, payload)
+    except ParseError as error:
+        raise HTTPException(422, str(error)) from error
+    return parsed.text, len(payload)

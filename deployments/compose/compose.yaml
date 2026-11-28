@@ -50,6 +50,26 @@ services:
       IPX_CHAT_MAX_RETRIES: ${IPX_CHAT_MAX_RETRIES:-2}
       IPX_ANSWER_MODE: ${IPX_ANSWER_MODE:-auto}
       IPX_PLANNER_MODE: ${IPX_PLANNER_MODE:-auto}
+      # WP13: LiteLLM 网关（profile models）；不配置时仍走 IPX_CHAT_* 直连。
+      IPX_LLM_PROVIDER: ${IPX_LLM_PROVIDER:-}
+      IPX_LITELLM_BASE_URL: ${IPX_LITELLM_BASE_URL:-http://litellm:4000/v1}
+      IPX_LITELLM_API_KEY: ${IPX_LITELLM_API_KEY:-}
+      IPX_LITELLM_MODEL: ${IPX_LITELLM_MODEL:-}
+      IPX_LLM_FALLBACK_MODELS: ${IPX_LLM_FALLBACK_MODELS:-}
+      # WP13: 外部文档解析（profile parsing）；为空时使用原生解析。
+      IPX_PARSER_MODE: ${IPX_PARSER_MODE:-auto}
+      IPX_PARSER_MINERU_URL: ${IPX_PARSER_MINERU_URL:-}
+      IPX_PARSER_DOCLING_URL: ${IPX_PARSER_DOCLING_URL:-}
+      IPX_PARSER_TIMEOUT: ${IPX_PARSER_TIMEOUT:-60}
+      IPX_PARSER_FALLBACK: ${IPX_PARSER_FALLBACK:-true}
+      # WP13: 可选事件总线与外部知识源。
+      IPX_KAFKA_BROKERS: ${IPX_KAFKA_BROKERS:-}
+      IPX_GRAPH_ENABLED: ${IPX_GRAPH_ENABLED:-false}
+      IPX_GRAPH_RETRIEVAL_ENABLED: ${IPX_GRAPH_RETRIEVAL_ENABLED:-false}
+      IPX_RAGFLOW_ENABLED: ${IPX_RAGFLOW_ENABLED:-false}
+      IPX_RAGFLOW_MCP_URL: ${IPX_RAGFLOW_MCP_URL:-}
+      IPX_RAGFLOW_AUTH_ENV: ${IPX_RAGFLOW_AUTH_ENV:-}
+      IPX_RAGFLOW_TOOL: ${IPX_RAGFLOW_TOOL:-retrieval}
       # Shared circuit-breaker state: without Redis each replica opens its own.
       IPX_REDIS_URL: ${IPX_REDIS_URL:-redis://redis:6379/0}
       IPX_CIRCUIT_TTL_SECONDS: ${IPX_CIRCUIT_TTL_SECONDS:-300}
@@ -250,6 +270,11 @@ services:
       IPX_CHAT_TIMEOUT: ${IPX_CHAT_TIMEOUT:-60}
       IPX_CHAT_MAX_RETRIES: ${IPX_CHAT_MAX_RETRIES:-2}
       IPX_ANSWER_MODE: ${IPX_ANSWER_MODE:-auto}
+      IPX_LLM_PROVIDER: ${IPX_LLM_PROVIDER:-}
+      IPX_LITELLM_BASE_URL: ${IPX_LITELLM_BASE_URL:-http://litellm:4000/v1}
+      IPX_LITELLM_API_KEY: ${IPX_LITELLM_API_KEY:-}
+      IPX_LITELLM_MODEL: ${IPX_LITELLM_MODEL:-}
+      IPX_LLM_FALLBACK_MODELS: ${IPX_LLM_FALLBACK_MODELS:-}
     volumes: ["ipx-data:/app/data"]
     expose: ["8104"]
     depends_on:
@@ -275,6 +300,74 @@ services:
       timeout: 5s
       retries: 10
     profiles: [core]
+  # ------------------------------------------------------------------
+  # WP13 可选事件总线（profile events）。单节点 KRaft，无 ZooKeeper。
+  # 不配置 IPX_KAFKA_BROKERS 时所有服务继续使用 RabbitMQ。
+  # ------------------------------------------------------------------
+  kafka:
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    ports: ["${IPX_KAFKA_PORT:-9092}:9092"]
+    volumes: ["kafka-data:/var/lib/kafka/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server 127.0.0.1:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    profiles: [events]
+  kafka-init:
+    image: apache/kafka:3.9.0
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for i in $(seq 1 30); do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list >/dev/null 2>&1 && break
+          sleep 2
+        done
+        for topic in ipx.document.events ipx.document.retry ipx.document.dlq; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 \
+            --create --if-not-exists --topic "$$topic" --partitions 3 --replication-factor 1
+        done
+    depends_on:
+      kafka: { condition: service_healthy }
+    profiles: [events]
+  # 可选 CDC：Debezium Connect，profile cdc。默认不注册任何 connector，
+  # 避免把 IPX 业务库的全部表暴露出去；连接器配置见 docs/architecture/connector-hub.md。
+  debezium:
+    image: quay.io/debezium/connect:3.0
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: ipx-debezium
+      CONFIG_STORAGE_TOPIC: ipx_debezium_configs
+      OFFSET_STORAGE_TOPIC: ipx_debezium_offsets
+      STATUS_STORAGE_TOPIC: ipx_debezium_status
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      KEY_CONVERTER_SCHEMAS_ENABLE: "false"
+      VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
+    ports: ["${IPX_DEBEZIUM_PORT:-8083}:8083"]
+    depends_on:
+      kafka: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8083/connectors >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    profiles: [cdc]
   feishu-connector:
     build:
       context: ../..
@@ -347,6 +440,19 @@ services:
       IPX_INGEST_RETRY_QUEUE: ${IPX_INGEST_RETRY_QUEUE:-ipx.document.retry}
       IPX_INGEST_DLQ: ${IPX_INGEST_DLQ:-ipx.document.dlq}
       IPX_INGEST_MAX_RETRIES: ${IPX_INGEST_MAX_RETRIES:-5}
+      # WP13: 配置 Kafka broker 后不再消费 RabbitMQ，主题与消费者组可覆盖。
+      IPX_KAFKA_BROKERS: ${IPX_KAFKA_BROKERS:-}
+      IPX_INGEST_TOPIC: ${IPX_INGEST_TOPIC:-ipx.document.events}
+      IPX_INGEST_RETRY_TOPIC: ${IPX_INGEST_RETRY_TOPIC:-ipx.document.retry}
+      IPX_INGEST_DLQ_TOPIC: ${IPX_INGEST_DLQ_TOPIC:-ipx.document.dlq}
+      IPX_INGEST_GROUP: ${IPX_INGEST_GROUP:-ipx-ingestion}
+      IPX_PARSER_MODE: ${IPX_PARSER_MODE:-auto}
+      IPX_PARSER_MINERU_URL: ${IPX_PARSER_MINERU_URL:-}
+      IPX_PARSER_DOCLING_URL: ${IPX_PARSER_DOCLING_URL:-}
+      IPX_PARSER_TIMEOUT: ${IPX_PARSER_TIMEOUT:-60}
+      IPX_PARSER_FALLBACK: ${IPX_PARSER_FALLBACK:-true}
+      IPX_GRAPH_ENABLED: ${IPX_GRAPH_ENABLED:-false}
+      IPX_GRAPH_MAX_ENTITIES: ${IPX_GRAPH_MAX_ENTITIES:-64}
       IPX_S3_INTERNAL_ENDPOINT: http://rustfs:9000
       IPX_S3_BUCKET: ${IPX_S3_BUCKET:-ipx-documents}
       IPX_S3_REGION: ${IPX_S3_REGION:-us-east-1}
@@ -378,6 +484,11 @@ services:
       IPX_OUTBOX_DEFAULT_QUEUE: ${IPX_OUTBOX_DEFAULT_QUEUE:-ipx.outbox.unrouted}
       IPX_OUTBOX_ROUTES: ${IPX_OUTBOX_ROUTES:-}
       IPX_INGEST_QUEUE: ${IPX_INGEST_QUEUE:-ipx.document.events}
+      # WP13: rabbit（默认）| kafka | webhook（n8n）。
+      IPX_OUTBOX_TRANSPORT: ${IPX_OUTBOX_TRANSPORT:-rabbit}
+      IPX_KAFKA_BROKERS: ${IPX_KAFKA_BROKERS:-}
+      IPX_N8N_WEBHOOK_URL: ${IPX_N8N_WEBHOOK_URL:-}
+      IPX_N8N_WEBHOOK_TIMEOUT: ${IPX_N8N_WEBHOOK_TIMEOUT:-5}
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-ipx}:${RABBITMQ_PASSWORD:-change-this-rabbitmq-password}@rabbitmq:5672/
     volumes: ["ipx-data:/app/data"]
     depends_on:
@@ -408,6 +519,47 @@ services:
       rabbitmq: { condition: service_healthy }
     restart: unless-stopped
     profiles: [core]
+  # ------------------------------------------------------------------
+  # WP13 可选集成。镜像较大，默认不启动；按需 `--profile <name>`。
+  # ------------------------------------------------------------------
+  mineru:
+    image: opendatalab/mineru:latest
+    environment:
+      MINERU_DEVICE_MODE: ${MINERU_DEVICE_MODE:-cpu}
+    expose: ["8000"]
+    volumes: ["mineru-models:/root/.cache"]
+    profiles: [parsing]
+  docling:
+    image: ghcr.io/docling-project/docling-serve:latest
+    environment:
+      DOCLING_SERVE_ENABLE_UI: "false"
+    expose: ["5001"]
+    profiles: [parsing]
+  litellm:
+    image: ghcr.io/berriai/litellm:main-latest
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    volumes: ["../litellm/config.yaml:/app/config.yaml:ro"]
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-local-change-me}
+      IPX_LITELLM_PRIMARY: ${IPX_LITELLM_PRIMARY:-deepseek/deepseek-chat}
+      IPX_LITELLM_PRIMARY_KEY: ${DEEPSEEK_API_KEY:-}
+      IPX_LITELLM_FALLBACK: ${IPX_LITELLM_FALLBACK:-openai/gpt-4o-mini}
+      IPX_LITELLM_FALLBACK_KEY: ${OPENAI_API_KEY:-}
+    ports: ["${IPX_LITELLM_PORT:-4000}:4000"]
+    profiles: [models]
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    environment:
+      N8N_HOST: ${N8N_HOST:-localhost}
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: http
+      N8N_SECURE_COOKIE: "false"
+      GENERIC_TIMEZONE: ${TZ:-Asia/Shanghai}
+    ports: ["${IPX_N8N_PORT:-5678}:5678"]
+    volumes: ["n8n-data:/home/node/.n8n"]
+    profiles: [automation]
   prometheus:
     image: prom/prometheus:v2.54.1
     command:
@@ -508,6 +660,49 @@ services:
     volumes: ["ipx-data:/app/data"]
     depends_on:
       temporal: { condition: service_started }
+    profiles: [workflow]
+  # WP13 Connector Hub：Temporal 任务队列 ipx-connector-sync。
+  connector-worker:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/api.Dockerfile
+    command: ["python", "-m", "services.connector_hub.worker"]
+    restart: unless-stopped
+    environment:
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_TEMPORAL_ADDRESS: temporal:7233
+      IPX_TEMPORAL_TASK_QUEUE: ipx-connector-sync
+      IPX_CONNECTOR_INGEST: ${IPX_CONNECTOR_INGEST:-inline}
+      IPX_CONNECTOR_MAX_BYTES: ${IPX_CONNECTOR_MAX_BYTES:-20971520}
+      IPX_EMBEDDING_PROVIDER: ${IPX_EMBEDDING_PROVIDER:-hash}
+      IPX_EMBEDDING_DIM: ${IPX_EMBEDDING_DIM:-256}
+      IPX_EMBEDDING_BASE_URL: ${IPX_EMBEDDING_BASE_URL:-}
+      IPX_EMBEDDING_API_KEY: ${IPX_EMBEDDING_API_KEY:-}
+      IPX_EMBEDDING_MODEL: ${IPX_EMBEDDING_MODEL:-}
+      IPX_VECTOR_BACKEND: ${IPX_VECTOR_BACKEND:-qdrant}
+      IPX_QDRANT_URL: http://qdrant:6333
+      IPX_QDRANT_COLLECTION: ${IPX_QDRANT_COLLECTION:-ipx_chunks}
+      IPX_LEXICAL_BACKEND: ${IPX_LEXICAL_BACKEND:-none}
+      IPX_ELASTICSEARCH_URL: ${IPX_ELASTICSEARCH_URL:-http://elasticsearch:9200}
+      IPX_ELASTICSEARCH_INDEX: ${IPX_ELASTICSEARCH_INDEX:-ipx_chunks}
+      IPX_S3_INTERNAL_ENDPOINT: http://rustfs:9000
+      IPX_S3_BUCKET: ${IPX_S3_BUCKET:-ipx-documents}
+      IPX_S3_REGION: ${IPX_S3_REGION:-us-east-1}
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-ipx-local}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-local-development-only-change-me}
+      FEISHU_APP_ID: ${FEISHU_APP_ID:-}
+      FEISHU_APP_SECRET: ${FEISHU_APP_SECRET:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      IPX_PARSER_MODE: ${IPX_PARSER_MODE:-auto}
+      IPX_PARSER_MINERU_URL: ${IPX_PARSER_MINERU_URL:-}
+      IPX_PARSER_DOCLING_URL: ${IPX_PARSER_DOCLING_URL:-}
+      IPX_GRAPH_ENABLED: ${IPX_GRAPH_ENABLED:-false}
+      IPX_KAFKA_BROKERS: ${IPX_KAFKA_BROKERS:-}
+    volumes: ["ipx-data:/app/data"]
+    depends_on:
+      temporal: { condition: service_started }
+      qdrant: { condition: service_healthy }
+      rustfs-probe: { condition: service_healthy }
     profiles: [workflow]
   # ------------------------------------------------------------------
   # IPX Multi-Language MCP HTTP services (WP11.7)
@@ -625,3 +820,6 @@ volumes:
   rabbitmq-data:
   prometheus-data:
   temporal-postgres-data:
+  kafka-data:
+  n8n-data:
+  mineru-models:

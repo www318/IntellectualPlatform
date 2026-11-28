@@ -65,3 +65,38 @@ groups:
         annotations:
           summary: "Clients are being rate limited"
           description: "{{ $value | humanize }} req/s were rejected with 429."
+
+      # 6) Dead-lettered events need a human: the event is not delivered and
+      #    the source transaction already committed.
+      - alert: IpxOutboxDeadLetter
+        expr: sum(ipx_outbox_dead_lettered) + sum(ipx_feishu_outbox_dead_lettered) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Outbox has dead-lettered events"
+          description: "{{ $value }} events exceeded the retry budget; inspect last_error."
+
+      # 7) Connector sync failing repeatedly: ACL/data may be stale.
+      - alert: IpxConnectorSyncFailures
+        expr: increase(ipx_connector_sync_total{status=~"failed|exception"}[15m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Connector sync is failing"
+          description: "A data source has failed syncs in the last 15 minutes; check runs and last_error."
+
+      # 8) Connector sync slow: a large source or a stuck remote API.
+      - alert: IpxConnectorSyncSlow
+        expr: |
+          histogram_quantile(
+            0.9,
+            sum by (le) (rate(ipx_connector_sync_seconds_bucket[15m]))
+          ) > 300
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Connector sync p90 above 5 minutes"
+          description: "Sync is taking {{ $value | humanizeDuration }}; consider Temporal async or narrowing the source."

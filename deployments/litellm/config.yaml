@@ -1,0 +1,21 @@
+# LiteLLM 代理配置（Compose profile: models）
+#
+# 平台侧只认 OpenAI 兼容协议，因此这里把不同厂商统一成 ipx-primary /
+# ipx-fallback 两个别名。模型名与密钥全部来自环境变量，配置文件里没有凭证。
+model_list:
+  - model_name: ipx-primary
+    litellm_params:
+      model: os.environ/IPX_LITELLM_PRIMARY
+      api_key: os.environ/IPX_LITELLM_PRIMARY_KEY
+  - model_name: ipx-fallback
+    litellm_params:
+      model: os.environ/IPX_LITELLM_FALLBACK
+      api_key: os.environ/IPX_LITELLM_FALLBACK_KEY
+
+litellm_settings:
+  # 不同厂商参数不完全一致；丢弃不支持的字段，避免请求被 400 拒绝。
+  drop_params: true
+  num_retries: 1
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

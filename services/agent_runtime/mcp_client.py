@@ -9,6 +9,8 @@ from urllib.parse import urlparse
 
 import httpx
 
+from services.observability import record_exception, span
+
 PROTOCOL_VERSION = "2025-11-25"
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 
@@ -169,16 +171,28 @@ async def discover_tools(endpoint_url: str, auth_env: str = "") -> tuple[str, li
 
 
 async def call_tool(endpoint_url: str, tool_name: str, arguments: dict[str, Any], auth_env: str = "", protocol: str = PROTOCOL_VERSION) -> dict[str, Any]:
-    timeout = httpx.Timeout(20.0, connect=4.0)
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=False) as client:
-        initialized, session = await _post(client, endpoint_url, {
-            "jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "initialize",
-            "params": {"protocolVersion": protocol, "capabilities": {}, "clientInfo": {"name": "ipx-tool-platform", "version": "0.1.0"}},
-        }, _headers(auth_env))
-        negotiated = initialized.get("protocolVersion", protocol)
-        await client.post(endpoint_url, json={"jsonrpc": "2.0", "method": "notifications/initialized"}, headers=_headers(auth_env, negotiated, session))
-        payload = {"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "tools/call", "params": {"name": tool_name, "arguments": arguments}}
-        result, _ = await _post(client, endpoint_url, payload, _headers(auth_env, negotiated, session))
-    if result.get("isError"):
-        raise RuntimeError("Remote MCP tool returned an execution error")
-    return result
+    with span("ipx.mcp.tool_call", {
+        "ipx.mcp.tool": tool_name,
+        "ipx.mcp.protocol": protocol,
+        # 只记录主机名：完整 URL 可能带路径参数，不适合作为 trace 属性。
+        "ipx.mcp.endpoint_host": urlparse(endpoint_url).hostname or "",
+    }) as current:
+        try:
+            timeout = httpx.Timeout(20.0, connect=4.0)
+            async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=False) as client:
+                initialized, session = await _post(client, endpoint_url, {
+                    "jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "initialize",
+                    "params": {"protocolVersion": protocol, "capabilities": {}, "clientInfo": {"name": "ipx-tool-platform", "version": "0.1.0"}},
+                }, _headers(auth_env))
+                negotiated = initialized.get("protocolVersion", protocol)
+                await client.post(endpoint_url, json={"jsonrpc": "2.0", "method": "notifications/initialized"}, headers=_headers(auth_env, negotiated, session))
+                payload = {"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "tools/call", "params": {"name": tool_name, "arguments": arguments}}
+                result, _ = await _post(client, endpoint_url, payload, _headers(auth_env, negotiated, session))
+            if result.get("isError"):
+                raise RuntimeError("Remote MCP tool returned an execution error")
+            if current is not None:
+                current.set_attribute("ipx.mcp.protocol", negotiated)
+            return result
+        except Exception as error:
+            record_exception(current, error)
+            raise

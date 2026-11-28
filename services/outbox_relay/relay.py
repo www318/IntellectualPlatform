@@ -34,6 +34,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+from services.observability import trace_headers
+
 logger = logging.getLogger("ipx.outbox.relay")
 
 OUTBOX_TABLE = "outbox_events"
@@ -126,7 +128,7 @@ def resolve_queue(event_type: str, topic: str = "") -> str:
 
 def build_envelope(record: OutboxRecord) -> dict[str, Any]:
     """The wire format consumers already expect (same shape as ``ingestion_events``)."""
-    return {
+    envelope = {
         "id": record.id,
         "type": record.event_type,
         "occurred_at": _iso(record.occurred_at),
@@ -134,6 +136,11 @@ def build_envelope(record: OutboxRecord) -> dict[str, Any]:
         "trace_id": record.trace_id,
         "data": record.payload,
     }
+    # 未启用 tracing 时 trace_headers() 返回空字典，线上格式保持不变。
+    traceparent = trace_headers().get("traceparent")
+    if traceparent:
+        envelope["traceparent"] = traceparent
+    return envelope
 
 
 def _row_value(row, key: str, index: int | None = None):
@@ -296,17 +303,58 @@ def enabled() -> bool:
     return os.getenv("IPX_OUTBOX_RELAY_ENABLED", "true").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def build_publisher() -> Publisher:
+    """按 ``IPX_OUTBOX_TRANSPORT`` 选择投递方式。
+
+    ``rabbit``（默认）保持既有部署不变；``kafka`` 交给文档处理流水线；
+    ``webhook`` 推给 n8n 等自动化平台。未知取值记录警告后回退 Rabbit，
+    避免一个拼写错误让事件全部静默丢失。
+    """
+    transport = os.getenv("IPX_OUTBOX_TRANSPORT", "rabbit").strip().lower() or "rabbit"
+    if transport == "kafka":
+        from services.eventbus.kafka import KafkaPublisher
+
+        brokers = os.getenv("IPX_KAFKA_BROKERS", "").strip()
+        if not brokers:
+            raise RuntimeError("IPX_OUTBOX_TRANSPORT=kafka requires IPX_KAFKA_BROKERS")
+        logger.info("outbox relay publishing to Kafka brokers=%s", brokers)
+        return KafkaPublisher(brokers, client_id="ipx-outbox-relay")
+    if transport == "webhook":
+        from services.eventbus.webhook import WebhookPublisher
+
+        url = os.getenv("IPX_N8N_WEBHOOK_URL", "").strip()
+        if not url:
+            raise RuntimeError("IPX_OUTBOX_TRANSPORT=webhook requires IPX_N8N_WEBHOOK_URL")
+        logger.info("outbox relay publishing to webhook=%s", url)
+        return WebhookPublisher(url, timeout=float(os.getenv("IPX_N8N_WEBHOOK_TIMEOUT", "5")))
+    if transport == "split":
+        from services.eventbus.composite import CompositePublisher
+        from services.eventbus.kafka import KafkaPublisher
+
+        brokers = os.getenv("IPX_KAFKA_BROKERS", "").strip()
+        if not brokers:
+            raise RuntimeError("IPX_OUTBOX_TRANSPORT=split requires IPX_KAFKA_BROKERS")
+        rabbit = RabbitPublisher(os.getenv("RABBITMQ_URL", "amqp://ipx:ipx-local-change-me@rabbitmq:5672/"))
+        logger.info("outbox relay split: document/connector → Kafka, other events → RabbitMQ")
+        return CompositePublisher(rabbit, KafkaPublisher(brokers, client_id="ipx-outbox-relay"))
+    if transport != "rabbit":
+        logger.warning("unknown IPX_OUTBOX_TRANSPORT=%s; falling back to RabbitMQ", transport)
+    url = os.getenv("RABBITMQ_URL", "amqp://ipx:ipx-local-change-me@rabbitmq:5672/")
+    return RabbitPublisher(url)
+
+
 def main() -> None:
     from services.api.database import connect, initialize
+    from services.observability import setup_tracing
 
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+    setup_tracing()
     initialize()
     interval = float(os.getenv("IPX_OUTBOX_POLL_INTERVAL_SECONDS", "2"))
     batch_size = int(os.getenv("IPX_OUTBOX_BATCH_SIZE", "20"))
     lease_seconds = int(os.getenv("IPX_OUTBOX_LEASE_SECONDS", "60"))
     max_attempts = int(os.getenv("IPX_OUTBOX_MAX_ATTEMPTS", "10"))
-    url = os.getenv("RABBITMQ_URL", "amqp://ipx:ipx-local-change-me@rabbitmq:5672/")
-    publisher = RabbitPublisher(url)
+    publisher = build_publisher()
     logger.info("outbox relay started interval=%.1fs batch=%d", interval, batch_size)
     while True:
         connection = connect()

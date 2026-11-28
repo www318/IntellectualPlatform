@@ -84,12 +84,16 @@ def setup_tracing(app=None) -> bool:
 
 
 @contextmanager
-def span(name: str, attributes: dict[str, Any] | None = None) -> Iterator[Any]:
-    """Start a span, or yield ``None`` when tracing is off."""
+def span(name: str, attributes: dict[str, Any] | None = None, parent: Any = None) -> Iterator[Any]:
+    """Start a span, or yield ``None`` when tracing is off.
+
+    ``parent`` 是 ``extract_context()`` 返回的远端上下文；消息消费方用它把
+    生产者的 trace 续接起来，而不是另起一条孤立链路。
+    """
     if not _ENABLED or _TRACER is None:
         yield None
         return
-    with _TRACER.start_as_current_span(name) as current:
+    with _TRACER.start_as_current_span(name, context=parent) as current:
         for key, value in (attributes or {}).items():
             if value is None:
                 continue
@@ -98,6 +102,32 @@ def span(name: str, attributes: dict[str, Any] | None = None) -> Iterator[Any]:
             except Exception:  # a bad attribute must not break the request
                 pass
         yield current
+
+
+def trace_headers() -> dict[str, str]:
+    """把当前 trace 上下文注入 HTTP/消息头；未启用时返回空字典。"""
+    if not _ENABLED:
+        return {}
+    try:
+        from opentelemetry.propagate import inject
+
+        carrier: dict[str, str] = {}
+        inject(carrier)
+        return carrier
+    except Exception:
+        return {}
+
+
+def extract_context(traceparent: str) -> Any:
+    """从 ``traceparent`` 恢复父上下文；未启用或字段为空时返回 ``None``。"""
+    if not _ENABLED or not traceparent:
+        return None
+    try:
+        from opentelemetry.propagate import extract
+
+        return extract({"traceparent": traceparent})
+    except Exception:
+        return None
 
 
 def record_exception(current: Any, error: BaseException) -> None:

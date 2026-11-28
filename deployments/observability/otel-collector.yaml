@@ -27,3 +27,10 @@ service:
       receivers: [otlp]
       processors: [batch, attributes/scrub]
       exporters: [debug]
+    # 指标与 trace 共用 OTLP 接收端；应用侧目前仍由 Prometheus 抓取
+    # /metrics，这条管道用于接收 SDK 主动上报的指标，避免日后新增 exporter
+    # 时再改动 collector 结构。
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [debug]

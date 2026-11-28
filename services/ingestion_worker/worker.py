@@ -8,6 +8,7 @@ import time
 from services.api.database import connect, initialize
 from services.ingestion_worker.jobs import claim_job, fail_job, finish_job
 from services.ingestion_worker.pipeline import index_document
+from services.observability import extract_context, span
 
 logger = logging.getLogger("ipx.ingestion.worker")
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -76,7 +77,11 @@ def _event_callback(channel, method, properties, body):
         _retry_message(channel, method, properties, body, MAX_RETRIES, f"invalid event JSON: {error}")
         return
     try:
-        handle_event(event)
+        with span("ipx.ingestion.event", {
+            "ipx.event_type": event.get("type", ""),
+            "ipx.document_id": (event.get("data") or {}).get("document_id", ""),
+        }, parent=extract_context(event.get("traceparent", ""))):
+            handle_event(event)
         channel.basic_ack(method.delivery_tag)
     except PermanentIngestionError as error:
         _retry_message(channel, method, properties, body, MAX_RETRIES, str(error))
@@ -85,10 +90,78 @@ def _event_callback(channel, method, properties, body):
         _retry_message(channel, method, properties, body, retries, str(error))
 
 
-def main() -> None:
-    import pika
+def _run_kafka() -> None:
+    """Kafka 消费循环。
 
+    幂等仍由 ``claim_job(document_id:version)`` 保证；位点在处理完成后手动提交，
+    因此崩溃会重放最后一条事件，而不会跳过它。延迟用 sleep 近似，Kafka 本身
+    没有 RabbitMQ 的 TTL + 死信交换机组合。
+    """
+    from services.eventbus.kafka import KafkaConsumer, KafkaPublisher
+
+    brokers = os.getenv("IPX_KAFKA_BROKERS", "").strip()
+    topic = os.getenv("IPX_INGEST_TOPIC", EVENT_QUEUE)
+    retry_topic = os.getenv("IPX_INGEST_RETRY_TOPIC", RETRY_QUEUE)
+    dlq_topic = os.getenv("IPX_INGEST_DLQ_TOPIC", DLQ_QUEUE)
+    group_id = os.getenv("IPX_INGEST_GROUP", "ipx-ingestion")
+    consumer = KafkaConsumer(brokers, [topic, retry_topic], group_id)
+    publisher = KafkaPublisher(brokers, client_id="ipx-ingestion-worker")
+    logger.info("ingestion worker consuming Kafka topics=%s,%s group=%s", topic, retry_topic, group_id)
+    try:
+        while True:
+            try:
+                for message in consumer.poll(timeout_ms=5000):
+                    _handle_kafka_message(message, publisher, retry_topic, dlq_topic)
+                    consumer.commit()
+            except Exception:
+                logger.exception("ingestion worker Kafka poll failed; retrying")
+                time.sleep(3)
+    finally:
+        consumer.close()
+        publisher.close()
+
+
+def _handle_kafka_message(message, publisher, retry_topic: str, dlq_topic: str) -> None:
+    try:
+        event = json.loads(message.value)
+    except Exception as error:
+        _kafka_requeue(publisher, message, MAX_RETRIES, f"invalid event JSON: {error}", retry_topic, dlq_topic)
+        return
+    try:
+        with span("ipx.ingestion.event", {
+            "ipx.event_type": event.get("type", ""),
+            "ipx.document_id": (event.get("data") or {}).get("document_id", ""),
+        }, parent=extract_context(event.get("traceparent", ""))):
+            handle_event(event)
+    except PermanentIngestionError as error:
+        _kafka_requeue(publisher, message, MAX_RETRIES, str(error), retry_topic, dlq_topic)
+    except Exception as error:
+        logger.exception("ingestion failed retry=%d", message.attempt)
+        _kafka_requeue(publisher, message, message.attempt, str(error), retry_topic, dlq_topic)
+
+
+def _kafka_requeue(publisher, message, retries: int, error: str, retry_topic: str, dlq_topic: str) -> None:
+    if retries >= MAX_RETRIES:
+        publisher.publish(dlq_topic, message.value, message.key or "unknown", headers={"x-ipx-failure": error[:200]})
+        logger.error("ingestion event moved to Kafka DLQ key=%s error=%s", message.key, error)
+        return
+    # 指数退避，避免失败事件在重试主题上形成热循环。
+    time.sleep(min(2 ** (retries + 1), 30))
+    publisher.publish(
+        retry_topic, message.value, message.key or "unknown",
+        headers={"x-ipx-retries": str(retries + 1)},
+    )
+
+
+def main() -> None:
+    from services.observability import setup_tracing
+
+    setup_tracing()
     initialize()
+    if os.getenv("IPX_KAFKA_BROKERS", "").strip():
+        _run_kafka()
+        return
+    import pika
     url = os.getenv("RABBITMQ_URL", "amqp://ipx:ipx-local-change-me@rabbitmq:5672/")
     while True:
         try:
