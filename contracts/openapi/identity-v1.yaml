@@ -1,75 +1,540 @@
 openapi: 3.1.0
-info: { title: IPX Identity API, version: 1.0.0 }
-servers: [{ url: /api/v1 }]
+info:
+  title: IPX Identity API
+  version: 1.0.0
+  description: |
+    Java enterprise identity surface: tenant authentication, organization
+    hierarchy, knowledge metadata, the tool registry and Feishu bindings.
+
+    The operation list, path parameters and request-body requirements are
+    checked against the Spring controllers by `scripts/validate_contracts.py`;
+    a route that exists in Java but not here (or the reverse) fails CI.
+servers:
+  - url: http://localhost:8081
+    description: Local identity service
+security:
+  - bearerAuth: []
+tags:
+  - name: auth
+  - name: organization
+  - name: knowledge
+  - name: tools
+  - name: feishu
 paths:
-  /auth/register:
+  /api/v1/auth/register:
     post:
-      operationId: registerTenantOwner
-      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RegisterRequest' } } } }
-      responses: {'201': { description: Tenant owner created }, '409': { description: Conflict }}
-  /auth/login:
-    post:
-      operationId: login
-      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LoginRequest' } } } }
-      responses: {'200': { description: Authenticated }, '401': { description: Invalid credentials }}
-  /auth/me:
-    get:
-      security: [{ bearerAuth: [] }]
-      responses: {'200': { description: Current principal }}
-  /organizations:
-    get:
-      security: [{ bearerAuth: [] }]
-      responses: {'200': { description: Organizations visible to the tenant }}
-    post:
-      security: [{ bearerAuth: [] }]
+      tags: [auth]
+      summary: Register a tenant and its first administrator
+      security: []
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [name], properties: { name: { type: string, minLength: 2, maxLength: 200 } } }
-      responses: {'201': { description: Organization created }, '403': { description: identity:write required }}
-  /organizations/{orgId}/departments/tree:
-    get:
-      security: [{ bearerAuth: [] }]
-      parameters: [{ in: path, name: orgId, required: true, schema: { type: string, format: uuid } }]
-      responses: {'200': { description: Recursive tree scoped to tenant and organization }}
-  /knowledge-bases:
-    get:
-      security: [{ bearerAuth: [] }]
-      responses: {'200': { description: Knowledge bases granted to the caller }}
+            schema: {$ref: '#/components/schemas/RegisterRequest'}
+      responses:
+        '201':
+          description: Tenant created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TokenResponse'}
+  /api/v1/auth/login:
     post:
-      security: [{ bearerAuth: [] }]
+      tags: [auth]
+      summary: Exchange credentials for an access and refresh token
+      security: []
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [name], properties: { name: { type: string }, description: { type: string } } }
-      responses: {'201': { description: Knowledge base created }}
-  /knowledge-bases/{kbId}/members:
+            schema: {$ref: '#/components/schemas/LoginRequest'}
+      responses:
+        '200':
+          description: Authenticated
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TokenResponse'}
+  /api/v1/auth/refresh:
+    post:
+      tags: [auth]
+      summary: Rotate a refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RefreshRequest'}
+      responses:
+        '200':
+          description: Rotated token pair
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TokenResponse'}
+  /api/v1/auth/logout:
+    post:
+      tags: [auth]
+      summary: Revoke the caller session family
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RefreshRequest'}
+      responses:
+        '204': {description: Session revoked}
+  /api/v1/auth/me:
+    get:
+      tags: [auth]
+      summary: Current principal with roles and permissions
+      responses:
+        '200':
+          description: The authenticated user
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UserView'}
+  /api/v1/organizations:
+    get:
+      tags: [organization]
+      summary: List organizations of the tenant
+      responses:
+        '200':
+          description: Organizations
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/OrgView'}
+    post:
+      tags: [organization]
+      summary: Create an organization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrganizationRequest'}
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrgView'}
+  /api/v1/organizations/{orgId}/departments:
+    post:
+      tags: [organization]
+      summary: Create a department under an organization
+      parameters:
+        - {$ref: '#/components/parameters/OrgId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DepartmentRequest'}
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DepartmentView'}
+  /api/v1/organizations/{orgId}/departments/tree:
+    get:
+      tags: [organization]
+      summary: Department tree via recursive CTE
+      parameters:
+        - {$ref: '#/components/parameters/OrgId'}
+      responses:
+        '200':
+          description: Departments with depth
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/DepartmentView'}
+  /api/v1/organizations/departments/{departmentId}/members:
     put:
-      security: [{ bearerAuth: [] }]
-      parameters: [{ in: path, name: kbId, required: true, schema: { type: string, format: uuid } }]
-      responses: {'204': { description: Member access upserted }, '404': { description: No access to knowledge base }}
-  /knowledge-bases/{kbId}/documents:
+      tags: [organization]
+      summary: Add or update a department member
+      parameters:
+        - {$ref: '#/components/parameters/DepartmentId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrganizationMemberRequest'}
+      responses:
+        '204': {description: Membership stored}
+  /api/v1/organizations/departments/{departmentId}/members/{userId}:
+    delete:
+      tags: [organization]
+      summary: Remove a department member
+      parameters:
+        - {$ref: '#/components/parameters/DepartmentId'}
+        - name: userId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '204': {description: Membership removed}
+  /api/v1/knowledge-bases:
+    get:
+      tags: [knowledge]
+      summary: Knowledge bases the caller may read
+      responses:
+        '200':
+          description: Knowledge bases
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/BaseView'}
     post:
-      security: [{ bearerAuth: [] }]
-      parameters: [{ in: path, name: kbId, required: true, schema: { type: string, format: uuid } }]
-      responses: {'202': { description: Metadata registered and ingestion event queued }}
+      tags: [knowledge]
+      summary: Create a knowledge base
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BaseRequest'}
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BaseView'}
+  /api/v1/knowledge-bases/{kbId}/members:
+    put:
+      tags: [knowledge]
+      summary: Grant a member access to a knowledge base
+      parameters:
+        - {$ref: '#/components/parameters/KbId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/KnowledgeMemberRequest'}
+      responses:
+        '204': {description: ACL stored}
+  /api/v1/knowledge-bases/{kbId}/documents:
+    post:
+      tags: [knowledge]
+      summary: Register document metadata and queue ingestion
+      parameters:
+        - {$ref: '#/components/parameters/KbId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DocumentRequest'}
+      responses:
+        '202':
+          description: Metadata accepted for ingestion
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/tools:
+    get:
+      tags: [tools]
+      summary: Every tool registered for the tenant
+      responses:
+        '200':
+          description: Tools
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/ToolView'}
+    post:
+      tags: [tools]
+      summary: Register a tool version
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ToolRequest'}
+      responses:
+        '201':
+          description: Registered
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ToolView'}
+  /api/v1/agents/{agentId}/tools/{toolId}:
+    put:
+      tags: [tools]
+      summary: Bind or unbind a tool for an agent
+      parameters:
+        - name: agentId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: toolId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BindingRequest'}
+      responses:
+        '204': {description: Binding stored}
+  /api/v1/mcp-endpoints:
+    get:
+      tags: [tools]
+      summary: MCP endpoints with health and circuit state
+      responses:
+        '200':
+          description: Endpoints
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/EndpointView'}
+  /api/v1/feishu/bindings:
+    get:
+      tags: [feishu]
+      summary: Feishu identity bindings of the tenant
+      responses:
+        '200':
+          description: Bindings
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/BindingView'}
+    post:
+      tags: [feishu]
+      summary: Bind a Feishu identity to a tenant user and agent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateRequest'}
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BindingView'}
+  /api/v1/feishu/bindings/{bindingId}:
+    delete:
+      tags: [feishu]
+      summary: Disable a Feishu binding
+      parameters:
+        - name: bindingId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '204': {description: Binding disabled}
 components:
-  securitySchemes: { bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT } }
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    OrgId:
+      name: orgId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    DepartmentId:
+      name: departmentId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    KbId:
+      name: kbId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
   schemas:
     RegisterRequest:
       type: object
-      required: [tenant_name, name, email, password]
+      additionalProperties: false
       properties:
-        tenant_name: { type: string, minLength: 2 }
-        name: { type: string, minLength: 1 }
-        email: { type: string, format: email }
-        password: { type: string, minLength: 12, writeOnly: true }
+        tenantName: {type: string, minLength: 2, maxLength: 200}
+        tenantSlug: {type: string, minLength: 2, maxLength: 120}
+        name: {type: string, maxLength: 160}
+        email: {type: string, format: email, maxLength: 254}
+        password: {type: string, minLength: 12, maxLength: 200}
+      required: [tenantName, tenantSlug, name, email, password]
     LoginRequest:
       type: object
-      required: [tenant_slug, email, password]
+      additionalProperties: false
       properties:
-        tenant_slug: { type: string }
-        email: { type: string, format: email }
-        password: { type: string, writeOnly: true }
+        tenantSlug: {type: string}
+        email: {type: string, format: email}
+        password: {type: string}
+      required: [tenantSlug, email, password]
+    RefreshRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        refreshToken: {type: string}
+      required: [refreshToken]
+    TokenResponse:
+      type: object
+      properties:
+        accessToken: {type: string}
+        refreshToken: {type: string}
+        tokenType: {type: string}
+        expiresIn: {type: integer, format: int64}
+        user: {$ref: '#/components/schemas/UserView'}
+      required: [accessToken, refreshToken, tokenType, expiresIn, user]
+    UserView:
+      type: object
+      properties:
+        id: {type: string}
+        tenantId: {type: string}
+        email: {type: string}
+        name: {type: string}
+        roles:
+          type: array
+          items: {type: string}
+        permissions:
+          type: array
+          items: {type: string}
+      required: [id, tenantId, email, name, roles, permissions]
+    OrganizationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {type: string, minLength: 2, maxLength: 200}
+      required: [name]
+    OrgView:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+      required: [id, name]
+    DepartmentRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {type: string, minLength: 2, maxLength: 200}
+        parentDepartmentId: {type: [string, 'null'], format: uuid}
+      required: [name]
+    DepartmentView:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        organizationId: {type: string, format: uuid}
+        parentDepartmentId: {type: [string, 'null'], format: uuid}
+        name: {type: string}
+        depth: {type: integer}
+      required: [id, organizationId, parentDepartmentId, name, depth]
+    OrganizationMemberRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        email: {type: string}
+        role: {type: string}
+      required: [email, role]
+    KnowledgeMemberRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        email: {type: string, format: email}
+        accessLevel: {type: string, enum: [viewer, editor, admin]}
+      required: [email, accessLevel]
+    BaseRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {type: string, minLength: 2, maxLength: 200}
+        description: {type: string, maxLength: 2000}
+      required: [name]
+    BaseView:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        description: {type: string}
+        createdAt: {type: string}
+      required: [id, name, description, createdAt]
+    DocumentRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        filename: {type: string, maxLength: 512}
+        mediaType: {type: string}
+        objectKey: {type: string}
+        sha256: {type: string, pattern: '^[a-fA-F0-9]{64}$'}
+        byteSize: {type: integer, format: int64, minimum: 0}
+      required: [filename, mediaType, objectKey, sha256, byteSize]
+    ToolRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        toolName: {type: string, maxLength: 200}
+        version: {type: string, pattern: '^\d+\.\d+\.\d+$'}
+        description: {type: string, maxLength: 1000}
+        inputSchema: {type: object, additionalProperties: true}
+        executionMode: {type: string, enum: [REMOTE, BUILTIN]}
+        riskLevel: {type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL]}
+        mcpServerUrl: {type: string, maxLength: 2048}
+        remoteToolName: {type: string, maxLength: 200}
+        authSecretRef: {type: string, maxLength: 160}
+        mcpServerName: {type: string, maxLength: 128}
+        timeoutMs: {type: integer, minimum: 1000, maximum: 120000}
+      required: [toolName, version, inputSchema, executionMode, riskLevel]
+    BindingRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled: {type: [boolean, 'null']}
+        requiresApproval: {type: [boolean, 'null']}
+    ToolView:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        tenantId: {type: string, format: uuid}
+        name: {type: string}
+        version: {type: string}
+        description: {type: string}
+        inputSchema: {type: object, additionalProperties: true}
+        transport: {type: string}
+        serverId: {type: [string, 'null'], format: uuid}
+        remoteName: {type: [string, 'null']}
+        executionMode: {type: string}
+        riskLevel: {type: string}
+        enabled: {type: boolean}
+        timeoutMs: {type: integer}
+        createdAt: {type: string, format: date-time}
+      required: [id, tenantId, name, version, description, inputSchema, transport, serverId, remoteName, executionMode, riskLevel, enabled, timeoutMs, createdAt]
+    EndpointView:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        endpointUrl: {type: string}
+        credentialConfigured: {type: boolean}
+        protocolVersion: {type: string}
+        healthStatus: {type: string}
+        lastCheckedAt: {type: [string, 'null'], format: date-time}
+        lastError: {type: string}
+        consecutiveFailures: {type: integer}
+        circuitOpenUntil: {type: [string, 'null'], format: date-time}
+        discoveredTools:
+          type: array
+          items: {type: string}
+      required: [id, name, endpointUrl, credentialConfigured, protocolVersion, healthStatus, lastCheckedAt, lastError, consecutiveFailures, circuitOpenUntil, discoveredTools]
+    CreateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        appId: {type: string}
+        openId: {type: string}
+        userId: {type: string, format: uuid}
+        agentId: {type: string, format: uuid}
+      required: [appId, openId, userId, agentId]
+    BindingView:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        appId: {type: string}
+        openId: {type: string}
+        userId: {type: string, format: uuid}
+        agentId: {type: string, format: uuid}
+        enabled: {type: boolean}
+      required: [id, appId, openId, userId, agentId, enabled]

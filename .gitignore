@@ -1,5 +1,9 @@
 .DS_Store
-.env
+# Local credentials: every .env* variant stays out of git except the sample.
+.env*
+!.env.example
+.idea/
+*.iml
 .venv/
 __pycache__/
 *.py[cod]
@@ -11,7 +15,20 @@ build/
 cmake-build-*/
 data/
 coverage/
+# Native build output (engines/ + scripts/build_native.sh)
+*.o
+*.d
+*.rmeta
+*.rlib
+*.class
+*.so
+*.dylib
 # Compiled MCP reference servers (WP11.5): rebuilt by `make build-mcp-examples`
 examples/mcp/c/server
 examples/mcp/cpp/server
 examples/mcp/go/server
+
+# local operations artifacts
+secrets/
+backups/
+deployments/nginx/certs/

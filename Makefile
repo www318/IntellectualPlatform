@@ -1,4 +1,5 @@
 .PHONY: run infra-up infra-down doctor contracts check proto c ctest cpp cpptest rust java \
+        native native-test edge-reload scale-api backup restore secrets certs prod-up prod-down k8s-validate \
         build-mcp-examples test-mcp-examples mcp-examples-python mcp-examples-typescript \
         mcp-examples-go mcp-examples-rust mcp-examples-java mcp-examples-c mcp-examples-cpp
 
@@ -10,6 +11,40 @@ infra-up:
 
 infra-down:
 	docker compose -f deployments/compose/compose.yaml down
+
+# The API has no host port; nginx is the public entrance and balances replicas.
+# After `make scale-api N=3` reload nginx so it re-resolves the service name.
+edge-reload:
+	docker compose -f deployments/compose/compose.yaml exec -T edge nginx -s reload
+
+scale-api:
+	docker compose -f deployments/compose/compose.yaml --profile core up -d --scale api=$(N) api
+	docker compose -f deployments/compose/compose.yaml exec -T edge nginx -s reload
+
+# --- operations ----------------------------------------------------------
+backup:
+	IPX_PG_CONTAINER=$${IPX_PG_CONTAINER:-ipx-postgres-1} ./scripts/backup_postgres.sh
+
+restore:
+	IPX_PG_CONTAINER=$${IPX_PG_CONTAINER:-ipx-postgres-1} ./scripts/restore_postgres.sh $(FILE)
+
+secrets:
+	./scripts/bootstrap_secrets.sh
+
+certs:
+	./scripts/gen_dev_certs.sh
+
+prod-up:
+	docker compose --env-file .env -f deployments/compose/compose.yaml -f deployments/compose/compose.prod.yaml \
+		--profile core --profile observability up -d --remove-orphans
+
+prod-down:
+	docker compose --env-file .env -f deployments/compose/compose.yaml -f deployments/compose/compose.prod.yaml \
+		--profile core --profile observability down
+
+k8s-validate:
+	docker run --rm -v "$$PWD/deployments/k8s:/manifests:ro" ghcr.io/yannh/kubeconform:latest \
+		-strict -summary /manifests
 
 doctor:
 	./scripts/doctor.sh
@@ -38,6 +73,13 @@ cpptest: cpp
 
 rust:
 	cd engines/rust-executor && cargo test
+
+# Build the shared libraries consumed by services/api/native.py (ctypes).
+native:
+	./scripts/build_native.sh
+
+native-test: native
+	python3 -m pytest tests/test_native_engines.py -q
 
 java:
 	./scripts/sync_migrations.sh
