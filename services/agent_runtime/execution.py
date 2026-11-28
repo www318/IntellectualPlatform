@@ -11,12 +11,54 @@ It is the only place that knows how a tool is actually reached:
 from __future__ import annotations
 
 import json
+import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from services.agent_runtime.approval_gate import needs_approval
+from services.agent_runtime.approval_gate import needs_approval, snapshot_digest
 from services.agent_runtime.orchestrator import PlanStep, StepExecutor, TransientToolError
 from services.agent_runtime.remote_mcp import RemoteMcpError
 from services.agent_runtime.durable import idempotency_key
+
+#: How long a paused run may wait for a decision before the approval expires.
+APPROVAL_TTL = timedelta(minutes=10)
+
+
+def open_tool_approval(db, tenant_id: str, identity: dict[str, str], row, arguments: dict, run_id: str | None = None) -> str | None:
+    """Record the approval a paused step is waiting for.
+
+    Returns the approval id, or ``None`` when the tenant has no second
+    administrator: a run may not approve itself, so without a peer the step
+    simply stays blocked.
+    """
+    approver = db.execute(
+        "SELECT u.id FROM users u "
+        "JOIN user_roles ur ON ur.user_id=u.id AND ur.tenant_id=u.tenant_id "
+        "JOIN roles r ON r.id=ur.role_id AND r.tenant_id=u.tenant_id "
+        "WHERE u.tenant_id=? AND r.name='admin' AND u.id<>? "
+        "ORDER BY u.created_at, u.id LIMIT 1",
+        (tenant_id, identity.get("user_id", "")),
+    ).fetchone()
+    if not approver:
+        return None
+    execution_id, approval_id = str(uuid.uuid4()), str(uuid.uuid4())
+    requested_by = identity.get("user_id", "")
+    agent_id = identity.get("agent_id", "")
+    expires_at = (datetime.now(UTC) + APPROVAL_TTL).isoformat()
+    db.execute(
+        "INSERT INTO tool_executions(id,tenant_id,agent_id,tool_id,requested_by,run_id,tool_name,status,arguments_json) "
+        "VALUES(?,?,?,?,?,?,?,'waiting_approval',?)",
+        (execution_id, tenant_id, agent_id, row["id"], requested_by, run_id, row["name"],
+         json.dumps(arguments, ensure_ascii=False, default=str)),
+    )
+    db.execute(
+        "INSERT INTO tool_approvals(id,tenant_id,execution_id,requested_by,approver_user_id,expires_at,arguments_sha256) "
+        "VALUES(?,?,?,?,?,?,?)",
+        (approval_id, tenant_id, execution_id, requested_by, approver["id"], expires_at,
+         snapshot_digest(tenant_id, requested_by, agent_id, row["id"], row["name"], arguments)),
+    )
+    db.commit()
+    return approval_id
 
 
 def _tool_row(db, tenant_id: str, name: str):
@@ -61,10 +103,13 @@ def make_executor(
         ).fetchone()
         requires_approval = bool(binding["requires_approval"]) if binding else False
         if needs_approval(row["risk_level"], requires_approval):
-            # The approval gate is not bypassable: the run pauses and the
-            # approval workflow takes over.
+            # The approval gate is not bypassable: the run pauses, and the
+            # pending approval is recorded so a human can act on it.
+            approval_id = open_tool_approval(db, tenant_id, identity, row, arguments, run_id)
             raise TransientToolError(
-                f"tool {step.tool} requires an approved execution grant", "approval_required"
+                f"tool {step.tool} requires an approved execution grant",
+                "approval_required",
+                approval_id=approval_id,
             )
 
         if row["transport"] == "mcp" and row["server_id"]:
@@ -85,19 +130,13 @@ def make_executor(
 
 def builtin_knowledge_search(db, tenant_id: str, kb_id: str, limit: int):
     """The builtin knowledge search, used when no MCP server is configured."""
-    from services.api.retrieval import answer, search
+    from services.api.hybrid_retrieval import retrieve
+    from services.model_gateway.answer import generate_answer
 
     def handler(tool_name: str, arguments: dict[str, Any]) -> Any:
         question = arguments.get("question") or arguments.get("query") or ""
-        documents = [
-            dict(row)
-            for row in db.execute(
-                "SELECT id,filename,content FROM documents WHERE knowledge_base_id=? AND tenant_id=? AND status='indexed'",
-                (kb_id, tenant_id),
-            ).fetchall()
-        ]
-        hits = search(question, documents, limit)
-        return {"answer": answer(question, hits), "citations": hits}
+        hits = retrieve(db, tenant_id, kb_id, question, limit)
+        return generate_answer(db, tenant_id, question, hits)
 
     return handler
 

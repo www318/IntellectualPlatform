@@ -13,6 +13,7 @@ Responsibilities kept here on purpose:
 from __future__ import annotations
 
 import json
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -66,7 +67,9 @@ def validate_arguments(schema: dict[str, Any], arguments: dict[str, Any]) -> Non
     """Minimal JSON Schema validation for object schemas.
 
     Covers the subset the protocol requires: required properties, unknown
-    property rejection and primitive type checks.
+    property rejection, primitive type checks and the common value constraints
+    (``enum``, ``pattern``, ``minLength``/``maxLength``, ``minimum``/``maximum``,
+    ``minItems``/``maxItems``).
     """
     if not isinstance(arguments, dict):
         raise ValueError("arguments must be an object")
@@ -83,28 +86,76 @@ def validate_arguments(schema: dict[str, Any], arguments: dict[str, Any]) -> Non
         spec = properties.get(name)
         if not spec:
             continue
-        expected = spec.get("type")
-        if expected == "string" and not isinstance(value, str):
-            raise ValueError(f"argument {name} must be a string")
-        if expected == "integer" and not isinstance(value, int):
-            raise ValueError(f"argument {name} must be an integer")
-        if expected == "number" and not isinstance(value, (int, float)):
-            raise ValueError(f"argument {name} must be a number")
-        if expected == "boolean" and not isinstance(value, bool):
-            raise ValueError(f"argument {name} must be a boolean")
-        if expected == "array" and not isinstance(value, list):
-            raise ValueError(f"argument {name} must be an array")
-        if expected == "object" and not isinstance(value, dict):
-            raise ValueError(f"argument {name} must be an object")
+        _validate_value(name, spec, value)
+
+
+def _validate_value(name: str, spec: dict[str, Any], value: Any) -> None:
+    """Validate one argument against its property schema, recursively."""
+    if not isinstance(spec, dict):
+        return
+    expected = spec.get("type")
+    if expected == "string" and not isinstance(value, str):
+        raise ValueError(f"argument {name} must be a string")
+    if expected == "integer" and (isinstance(value, bool) or not isinstance(value, int)):
+        raise ValueError(f"argument {name} must be an integer")
+    if expected == "number" and (isinstance(value, bool) or not isinstance(value, (int, float))):
+        raise ValueError(f"argument {name} must be a number")
+    if expected == "boolean" and not isinstance(value, bool):
+        raise ValueError(f"argument {name} must be a boolean")
+    if expected == "array" and not isinstance(value, list):
+        raise ValueError(f"argument {name} must be an array")
+    if expected == "object" and not isinstance(value, dict):
+        raise ValueError(f"argument {name} must be an object")
+
+    allowed = spec.get("enum")
+    if isinstance(allowed, list) and allowed and value not in allowed:
+        rendered = ", ".join(str(item) for item in allowed)
+        raise ValueError(f"argument {name} must be one of: {rendered}")
+
+    if isinstance(value, str):
+        min_length = spec.get("minLength")
+        if isinstance(min_length, int) and len(value) < min_length:
+            raise ValueError(f"argument {name} must contain at least {min_length} characters")
+        max_length = spec.get("maxLength")
+        if isinstance(max_length, int) and len(value) > max_length:
+            raise ValueError(f"argument {name} must contain at most {max_length} characters")
+        pattern = spec.get("pattern")
+        if isinstance(pattern, str) and pattern:
+            try:
+                import re
+
+                matches = re.search(pattern, value) is not None
+            except re.error:
+                matches = True
+            if not matches:
+                raise ValueError(f"argument {name} must match pattern {pattern}")
+
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
         minimum = spec.get("minimum")
-        if isinstance(minimum, (int, float)) and isinstance(value, (int, float)) and value < minimum:
+        if isinstance(minimum, (int, float)) and value < minimum:
             raise ValueError(f"argument {name} must be >= {minimum}")
         maximum = spec.get("maximum")
-        if isinstance(maximum, (int, float)) and isinstance(value, (int, float)) and value > maximum:
+        if isinstance(maximum, (int, float)) and value > maximum:
             raise ValueError(f"argument {name} must be <= {maximum}")
-        min_length = spec.get("minLength")
-        if isinstance(min_length, int) and isinstance(value, str) and len(value) < min_length:
-            raise ValueError(f"argument {name} must contain at least {min_length} characters")
+
+    if isinstance(value, list):
+        min_items = spec.get("minItems")
+        if isinstance(min_items, int) and len(value) < min_items:
+            raise ValueError(f"argument {name} must contain at least {min_items} items")
+        max_items = spec.get("maxItems")
+        if isinstance(max_items, int) and len(value) > max_items:
+            raise ValueError(f"argument {name} must contain at most {max_items} items")
+        item_spec = spec.get("items")
+        if isinstance(item_spec, dict):
+            for index, item in enumerate(value):
+                _validate_value(f"{name}[{index}]", item_spec, item)
+
+    if isinstance(value, dict):
+        nested_properties = spec.get("properties") or {}
+        if isinstance(nested_properties, dict):
+            for nested_name, nested_spec in nested_properties.items():
+                if nested_name in value:
+                    _validate_value(f"{name}.{nested_name}", nested_spec, value[nested_name])
 
 
 @dataclass
@@ -144,12 +195,14 @@ class RemoteMcpClient:
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         auth_token: str = "",
         auth_header: str = "Authorization",
+        auth_scheme: str = "Bearer",
     ):
         self.endpoint_url = validate_endpoint_url(endpoint_url, allowed_hosts)
         self.secret = secret
         self.timeout = timeout
         self.auth_token = auth_token
         self.auth_header = auth_header
+        self.auth_scheme = auth_scheme
         self._session_id = ""
         self._protocol = PROTOCOL_VERSIONS[0]
 
@@ -170,7 +223,12 @@ class RemoteMcpClient:
         if self._session_id:
             headers["MCP-Session-Id"] = self._session_id
         if self.auth_token:
-            headers[self.auth_header] = self.auth_token
+            credential = self.auth_token.strip()
+            if self.auth_scheme and not credential.lower().startswith(self.auth_scheme.lower() + " "):
+                # An enterprise MCP server expects the HTTP auth scheme, not a
+                # bare token: ``Authorization: Bearer <token>``.
+                credential = f"{self.auth_scheme} {credential}"
+            headers[self.auth_header] = credential
         if identity.get("idempotency_key"):
             headers["Idempotency-Key"] = identity["idempotency_key"]
         return headers
@@ -232,7 +290,12 @@ class RemoteMcpClient:
                 validate_arguments(schema, arguments)
             except ValueError as error:
                 raise RemoteMcpError(str(error), -32602) from None
-        result = self.request("tools/call", {"name": tool_name, "arguments": arguments}, identity)
+        from services.observability import span
+
+        with span("ipx.mcp.tools_call", {"ipx.tool": tool_name, "ipx.endpoint": self.endpoint_url}) as current:
+            result = self.request("tools/call", {"name": tool_name, "arguments": arguments}, identity)
+            if current is not None:
+                current.set_attribute("ipx.result_is_error", bool(result.get("isError")))
         if result.get("isError"):
             raise RemoteMcpError("remote MCP tool reported an execution error", ERR_TOOL_NOT_FOUND)
         return result

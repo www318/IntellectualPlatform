@@ -15,13 +15,17 @@ from temporalio import activity
 from services.api.database import connect
 from services.api.retrieval import answer, search
 from services.agent_runtime.approval_gate import snapshot_digest
+from services.agent_runtime.execution import result_to_answer
 from services.agent_runtime.mcp_client import call_tool, validate_server_url
 
 
 def _audit(db, tenant_id: str, actor_id: str | None, action: str, execution_id: str, details: dict) -> None:
     db.execute(
         "INSERT INTO audit_logs(id,tenant_id,user_id,action,resource_type,resource_id,details) VALUES(?,?,?,?,?,?,?)",
-        (str(uuid.uuid4()), tenant_id, actor_id, action, "tool_execution", execution_id, json.dumps(details, ensure_ascii=False)),
+        # Ids are uuid.UUID on PostgreSQL, so the audit payload must tolerate
+        # non-JSON scalars instead of aborting the approval activity.
+        (str(uuid.uuid4()), tenant_id, actor_id, action, "tool_execution", str(execution_id),
+         json.dumps(details, ensure_ascii=False, default=str)),
     )
 
 
@@ -30,7 +34,7 @@ async def finish_approval(request: dict, decision: str, approver_user_id: str) -
     db = connect(request["tenant_id"])
     try:
         row = db.execute(
-            "SELECT a.*,e.agent_id,e.tool_id,e.tool_name,e.arguments_json,e.tenant_id AS execution_tenant,"
+            "SELECT a.*,e.agent_id,e.tool_id,e.tool_name,e.arguments_json,e.run_id,e.tenant_id AS execution_tenant,"
             "t.transport,t.remote_name,s.endpoint_url,s.auth_env,s.protocol_version "
             "FROM tool_approvals a JOIN tool_executions e ON e.id=a.execution_id "
             "JOIN tool_definitions t ON t.id=e.tool_id LEFT JOIN mcp_servers s ON s.id=t.server_id "
@@ -44,7 +48,8 @@ async def finish_approval(request: dict, decision: str, approver_user_id: str) -
         if digest != row["arguments_sha256"] or digest != request["arguments_sha256"]:
             raise RuntimeError("Approval snapshot changed")
         if decision in {"APPROVED", "REJECTED"}:
-            if approver_user_id != row["approver_user_id"] or approver_user_id == row["requested_by"]:
+            # PostgreSQL returns uuid.UUID from these columns; the signal carries text.
+            if str(approver_user_id) != str(row["approver_user_id"]) or str(approver_user_id) == str(row["requested_by"]):
                 raise RuntimeError("Decision was not made by the assigned approver")
         expires_at = row["expires_at"]
         if isinstance(expires_at, str):
@@ -54,12 +59,16 @@ async def finish_approval(request: dict, decision: str, approver_user_id: str) -
         if decision == "EXPIRED" or expires_at <= datetime.now(UTC):
             db.execute("UPDATE tool_approvals SET status='expired',resolved_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'", (row["id"],))
             db.execute("UPDATE tool_executions SET status='expired',completed_at=CURRENT_TIMESTAMP WHERE id=?", (row["execution_id"],))
+            db.execute("UPDATE agent_runs SET status='failed',error=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='waiting_approval'",
+                       ("Approval expired before a decision", row["run_id"], row["tenant_id"]))
             _audit(db, row["tenant_id"], None, "tool.approval.expired", row["execution_id"], {"approval_id": row["id"]})
             db.commit()
             return "EXPIRED"
         if decision == "REJECTED":
             db.execute("UPDATE tool_approvals SET status='rejected',resolved_by=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'", (approver_user_id, row["id"]))
             db.execute("UPDATE tool_executions SET status='rejected',completed_at=CURRENT_TIMESTAMP WHERE id=?", (row["execution_id"],))
+            db.execute("UPDATE agent_runs SET status='failed',error=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='waiting_approval'",
+                       ("Tool call was rejected by the approver", row["run_id"], row["tenant_id"]))
             _audit(db, row["tenant_id"], approver_user_id, "tool.approval.rejected", row["execution_id"], {"approval_id": row["id"]})
             db.commit()
             return "REJECTED"
@@ -93,11 +102,21 @@ async def finish_approval(request: dict, decision: str, approver_user_id: str) -
             else:
                 raise RuntimeError("Tool transport is unavailable")
             db.execute("UPDATE tool_executions SET status='completed',result_json=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (json.dumps(result, ensure_ascii=False, default=str), row["execution_id"]))
+            # The MCP result is an envelope; the run answer is its readable text,
+            # never the raw JSON.
+            answer_text = result_to_answer(result)
+            # The run was parked by the agent runtime; the approved execution is
+            # its continuation, so this is where it becomes completed.
+            db.execute("UPDATE agent_runs SET status='completed',answer=?,updated_at=CURRENT_TIMESTAMP "
+                       "WHERE id=? AND tenant_id=? AND status='waiting_approval'",
+                       (str(answer_text)[:4000], row["run_id"], row["tenant_id"]))
             _audit(db, row["tenant_id"], approver_user_id, "tool.execution.completed", row["execution_id"], {"approval_id": row["id"]})
             db.commit()
             return "COMPLETED"
         except Exception as error:
             db.execute("UPDATE tool_executions SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (str(error)[:1000], row["execution_id"]))
+            db.execute("UPDATE agent_runs SET status='failed',error=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='waiting_approval'",
+                       (str(error)[:1000], row["run_id"], row["tenant_id"]))
             _audit(db, row["tenant_id"], approver_user_id, "tool.execution.failed", row["execution_id"], {"approval_id": row["id"]})
             db.commit()
             raise

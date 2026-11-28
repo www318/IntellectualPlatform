@@ -24,8 +24,10 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
-#: ``{{step_id.field}}`` or ``{{step_id.nested.field}}``
-PLACEHOLDER = re.compile(r"\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}")
+#: ``{{step_id.field}}`` or ``{{step_id.nested.field}}``. A planner that emits
+#: the single braced form is accepted too: the reference is unambiguous, and
+#: rejecting it would send the literal text to the remote tool.
+PLACEHOLDER = re.compile(r"\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}|\{\s*([A-Za-z0-9_.-]+)\s*\}")
 
 STATUS_COMPLETED = "completed"
 STATUS_FAILED = "failed"
@@ -99,6 +101,9 @@ class StepOutcome:
     error: str = ""
     duration_ms: int = 0
     attempts: int = 0
+    #: Set when the step stopped on the approval gate, so callers can hand the
+    #: approval back to the user instead of only reporting a pause.
+    approval_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -109,15 +114,17 @@ class StepOutcome:
             "error": self.error,
             "duration_ms": self.duration_ms,
             "attempts": self.attempts,
+            "approval_id": self.approval_id,
         }
 
 
 class TransientToolError(RuntimeError):
     """A failure that is worth retrying."""
 
-    def __init__(self, message: str, reason: str = "transient"):
+    def __init__(self, message: str, reason: str = "transient", approval_id: str | None = None):
         super().__init__(message)
         self.reason = reason
+        self.approval_id = approval_id
 
 
 #: The executor receives the resolved arguments and returns the tool result.
@@ -150,14 +157,31 @@ def topological_levels(plan: Plan) -> list[list[PlanStep]]:
 
 
 def _lookup_field(payload: Any, path: str) -> Any:
-    """Read ``a.b.c`` out of a nested mapping."""
+    """Read ``a.b.c`` out of a nested mapping.
+
+    A tool result arrives wrapped in the MCP envelope
+    (``{"content": [...], "structuredContent": {...}}``), so a field the remote
+    tool actually returned lives one level down. Both shapes are accepted here,
+    otherwise the dependency hand over would silently find nothing.
+    """
     current = payload
     for part in path.split("."):
-        if isinstance(current, dict) and part in current:
-            current = current[part]
-        else:
+        if not isinstance(current, dict):
             return None
+        if part in current:
+            current = current[part]
+            continue
+        structured = current.get("structuredContent")
+        if isinstance(structured, dict) and part in structured:
+            current = structured[part]
+            continue
+        return None
     return current
+
+
+def is_placeholder(value: Any) -> bool:
+    """Whether a value is a ``{{step.field}}`` reference, not data."""
+    return isinstance(value, str) and PLACEHOLDER.fullmatch(value.strip()) is not None
 
 
 def substitute_placeholders(value: Any, results: dict[str, Any]) -> Any:
@@ -165,7 +189,7 @@ def substitute_placeholders(value: Any, results: dict[str, Any]) -> Any:
     if isinstance(value, str):
         match = PLACEHOLDER.fullmatch(value.strip())
         if match:
-            reference = match.group(1)
+            reference = match.group(1) or match.group(2)
             step_id, _, field_path = reference.partition(".")
             payload = results.get(step_id)
             if payload is None:
@@ -183,12 +207,14 @@ def substitute_placeholders(value: Any, results: dict[str, Any]) -> Any:
 def resolve_arguments(step: PlanStep, results: dict[str, Any]) -> dict[str, Any]:
     """Build the final arguments of a step.
 
-    Placeholders are substituted first. Afterwards every required argument the
-    plan does not provide is taken from the output of the steps this step
-    depends on, matched by field name. That is the dependency hand over: the
-    first step produces ``level`` and the second step consumes it.
+    Placeholders are substituted first. A reference that could not be resolved
+    is dropped rather than sent as literal text. Afterwards every required
+    argument the plan does not provide is taken from the output of the steps
+    this step depends on, matched by field name. That is the dependency hand
+    over: the first step produces ``level`` and the second step consumes it.
     """
     resolved = substitute_placeholders({k: v for k, v in step.arguments.items() if not k.startswith("__")}, results)
+    resolved = {name: value for name, value in resolved.items() if not is_placeholder(value)}
     required = step.required_arguments()
     if not required:
         return resolved
@@ -240,6 +266,7 @@ async def _run_step(step: PlanStep, arguments: dict[str, Any], executor: StepExe
     message = str(last_error) if last_error else "unknown failure"
     reason = getattr(last_error, "reason", "")
     status = STATUS_WAITING_APPROVAL if reason in {"approval_required", "circuit_open"} else STATUS_FAILED
+    approval_id = getattr(last_error, "approval_id", None)
     return StepOutcome(
         step_id=step.step_id,
         tool=step.tool,
@@ -247,6 +274,7 @@ async def _run_step(step: PlanStep, arguments: dict[str, Any], executor: StepExe
         error=message[:500],
         duration_ms=int((time.monotonic() - started) * 1000),
         attempts=attempts,
+        approval_id=approval_id,
     )
 
 

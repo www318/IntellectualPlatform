@@ -1,0 +1,189 @@
+"""LLM planner for Agent runs.
+
+``services/agent_runtime/planner.py`` already accepts an injected planner and
+falls back to a deterministic one. This module supplies the real thing: a
+prompt that receives the function-calling schema of the tools bound to the
+Agent and returns an explicit plan, including ``{{step.field}}`` argument
+references between steps.
+
+Two properties matter more than "being smart":
+
+* **the plan is data, not code** — every step is re-validated against the
+  registered tool schema before execution, so a hallucinated tool or argument
+  is dropped instead of executed;
+* **it always degrades** — a malformed answer, a timeout or an unconfigured
+  model returns ``None`` and the deterministic planner takes over.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import time
+from typing import Any, Callable
+
+from services.model_gateway.client import ChatClient, get_chat_client
+from services.model_gateway.usage import record_usage
+
+logger = logging.getLogger("ipx.model_gateway.planner")
+
+SYSTEM_PROMPT = (
+    "你是企业智能体的任务规划器。根据用户问题和可用工具，输出一个 JSON 计划。\n"
+    "规则：\n"
+    "1. 只使用给定工具清单里的工具名，不要发明工具。\n"
+    "2. 每个步骤的参数必须符合该工具的 JSON Schema；无法从问题中直接得到、"
+    "但可由前面步骤结果提供的参数，写成 {{step1.data.field}} 这样的引用。\n"
+    "3. 有依赖的步骤放进 depends_on。\n"
+    "4. 步骤数不超过 {max_steps}，能在一步完成就不要拆成多步。\n"
+    "5. 只输出 JSON，不要解释，不要 Markdown 代码块。\n"
+    '输出格式：{{"steps":[{{"step_id":"step1","tool":"工具名","arguments":{{}},"depends_on":[],"description":"意图"}}]}}'
+)
+
+
+def planner_mode() -> str:
+    return os.getenv("IPX_PLANNER_MODE", "auto").strip().lower() or "auto"
+
+
+def _strip_json(text: str) -> Any:
+    """Models wrap JSON in prose or fences; recover the first object."""
+    text = text.strip()
+    fence = re.search(r"```(?:json)?\s*(.+?)```", text, re.S)
+    if fence:
+        text = fence.group(1).strip()
+    if text.startswith("{"):
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            pass
+    start = text.find("{")
+    end = text.rfind("}")
+    if start >= 0 and end > start:
+        try:
+            return json.loads(text[start:end + 1])
+        except json.JSONDecodeError:
+            return None
+    return None
+
+
+def _tool_names(schemas: list[dict[str, Any]]) -> set[str]:
+    names = set()
+    for schema in schemas:
+        function = schema.get("function") if isinstance(schema, dict) else None
+        name = (function or {}).get("name") or (schema or {}).get("name")
+        if name:
+            names.add(str(name))
+    return names
+
+
+def normalize_steps(payload: Any, schemas: list[dict[str, Any]], max_steps: int) -> list[dict[str, Any]]:
+    """Keep only steps that reference a registered tool."""
+    if isinstance(payload, dict):
+        raw_steps = payload.get("steps") or payload.get("plan") or []
+    elif isinstance(payload, list):
+        raw_steps = payload
+    else:
+        raw_steps = []
+    if not isinstance(raw_steps, list):
+        return []
+    known = _tool_names(schemas)
+    steps: list[dict[str, Any]] = []
+    for item in raw_steps:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("tool") or item.get("name") or "")
+        if name not in known:
+            continue
+        arguments = item.get("arguments")
+        if not isinstance(arguments, dict):
+            arguments = {}
+        depends_on = item.get("depends_on") or item.get("dependsOn") or []
+        steps.append(
+            {
+                "step_id": str(item.get("step_id") or item.get("stepId") or f"step{len(steps) + 1}"),
+                "tool": name,
+                "arguments": arguments,
+                "depends_on": [str(dependency) for dependency in depends_on if isinstance(dependency, (str, int))],
+                "description": str(item.get("description") or "")[:500],
+            }
+        )
+        if len(steps) >= max_steps:
+            break
+    return steps
+
+
+def make_llm_planner(
+    db,
+    tenant_id: str,
+    *,
+    client: ChatClient | None = None,
+    max_steps: int = 6,
+) -> Callable[[str, list[dict[str, Any]]], list[dict[str, Any]]]:
+    """Build the planner callback injected into ``build_plan``.
+
+    The returned callable never raises: a failure yields ``[]`` so the caller
+    falls back to the deterministic planner.
+    """
+
+    def planner(question: str, schemas: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        chat = client or get_chat_client()
+        if chat is None:
+            return []
+        catalog = []
+        for schema in schemas:
+            function = (schema or {}).get("function") or {}
+            catalog.append(
+                {
+                    "name": function.get("name"),
+                    "description": function.get("description", ""),
+                    "parameters": function.get("parameters") or {},
+                }
+            )
+        messages = [
+            {"role": "system", "content": SYSTEM_PROMPT.format(max_steps=max_steps)},
+            {
+                "role": "user",
+                "content": "可用工具：\n" + json.dumps(catalog, ensure_ascii=False)
+                + "\n\n用户问题：\n" + question,
+            },
+        ]
+        started = time.monotonic()
+        try:
+            from services.observability import span
+
+            with span("ipx.llm.planner", {"ipx.tenant_id": tenant_id, "ipx.model": getattr(chat, "model", "")}) as current:
+                result = chat.complete(messages, temperature=0.0, max_tokens=700)
+                if current is not None:
+                    current.set_attribute("ipx.prompt_tokens", result.prompt_tokens)
+                    current.set_attribute("ipx.completion_tokens", result.completion_tokens)
+        except Exception as error:
+            record_usage(
+                db, tenant_id, "planner", model=getattr(chat, "model", ""),
+                latency_ms=int((time.monotonic() - started) * 1000), status="error",
+            )
+            logger.warning("LLM planner failed; using deterministic plan: %s", error)
+            return []
+        steps = normalize_steps(_strip_json(result.text), schemas, max_steps)
+        record_usage(
+            db, tenant_id, "planner", model=result.model,
+            prompt_tokens=result.prompt_tokens, completion_tokens=result.completion_tokens,
+            latency_ms=result.latency_ms, status="ok" if steps else "fallback",
+        )
+        if not steps:
+            logger.info("LLM planner returned no usable step; using deterministic plan")
+        return steps
+
+    return planner
+
+
+def planner_for(db, tenant_id: str, tools: list[dict[str, Any]], max_steps: int = 6):
+    """Planner to hand to ``build_plan``, or ``None`` for deterministic mode."""
+    mode = planner_mode()
+    if mode == "deterministic":
+        return None
+    if mode == "llm" and get_chat_client() is None:
+        logger.warning("IPX_PLANNER_MODE=llm but no chat model is configured; using deterministic plan")
+        return None
+    if get_chat_client() is None:
+        return None
+    return make_llm_planner(db, tenant_id, max_steps=max_steps)

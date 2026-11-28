@@ -14,6 +14,11 @@ Two planners are supported:
   cannot be derived from the question alone must consume the output of an
   earlier step.
 
+Whatever the planner proposes is re-validated against the registered tool
+schema before it becomes a ``Plan``: an argument the schema rejects is dropped,
+and a plan that still could not run is replaced by the deterministic one. That
+is what keeps a hallucinated argument from reaching a remote tool.
+
 The deterministic planner is not a toy: it is what makes the orchestration
 verifiable without a model, and its decisions are explainable.
 """
@@ -21,7 +26,8 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from services.agent_runtime.orchestrator import Plan, PlanStep
+from services.agent_runtime.orchestrator import Plan, PlanStep, is_placeholder
+from services.agent_runtime.remote_mcp import validate_arguments
 from services.agent_runtime.tool_selector import (
     build_arguments,
     build_function_schema,
@@ -44,6 +50,86 @@ def _required_of(tool: dict[str, Any]) -> list[str]:
     return list(_schema_of(tool).get("required") or [])
 
 
+def sanitize_arguments(tool: dict[str, Any], arguments: dict[str, Any]) -> dict[str, Any]:
+    """Drop the arguments the schema rejects, one value at a time.
+
+    Each value is checked on its own, so an illegal ``level`` no longer throws
+    away the ``customer_id`` that came with it. ``{{step.field}}`` references
+    are kept untouched: they are resolved when the step runs.
+    """
+    schema = _schema_of(tool)
+    properties = schema.get("properties") or {}
+    declared_only = schema.get("additionalProperties") is False
+    clean: dict[str, Any] = {}
+    for name, value in arguments.items():
+        if name.startswith("__"):
+            continue
+        spec = properties.get(name)
+        if not isinstance(spec, dict):
+            if not declared_only:
+                clean[name] = value
+            continue
+        if is_placeholder(value):
+            clean[name] = value
+            continue
+        try:
+            validate_arguments({"type": "object", "properties": {name: spec}, "required": [name]}, {name: value})
+        except ValueError:
+            continue
+        clean[name] = value
+    return clean
+
+
+def _can_execute(tool: dict[str, Any], arguments: dict[str, Any], depends_on: list[str]) -> bool:
+    """Whether a step can still be executed after sanitising.
+
+    A missing required argument is only acceptable when the step declares a
+    dependency: the orchestrator fills it from that step's output. An
+    unresolved ``{{step.field}}`` reference is only a value when the step
+    really depends on that step.
+    """
+    for name in _required_of(tool):
+        if name not in arguments:
+            return bool(depends_on)
+        if is_placeholder(arguments[name]) and not depends_on:
+            return False
+    return True
+
+
+def _build_steps(
+    raw: list[dict[str, Any]],
+    by_name: dict[str, Any],
+    strict: bool,
+) -> list[PlanStep]:
+    steps: list[PlanStep] = []
+    for index, item in enumerate(raw[:MAX_PLAN_STEPS]):
+        name = item.get("tool") or item.get("name")
+        tool = by_name.get(name)
+        if tool is None:
+            continue
+        arguments = sanitize_arguments(tool, dict(item.get("arguments") or {}))
+        depends_on = [str(dependency) for dependency in item.get("depends_on") or []]
+        if strict and not _can_execute(tool, arguments, depends_on):
+            # One unusable step makes the whole plan unusable: the caller falls
+            # back to the deterministic plan instead of running a broken step.
+            return []
+        # The schema travels with the step so the orchestrator knows which
+        # arguments are required and can fill them from an earlier step.
+        arguments["__schema__"] = _schema_of(tool)
+        steps.append(
+            PlanStep(
+                step_id=item.get("step_id") or f"step{index + 1}",
+                tool=name,
+                arguments=arguments,
+                depends_on=depends_on,
+                description=item.get("description") or tool.get("description", ""),
+                timeout_seconds=float(item.get("timeout_seconds") or 30.0),
+                max_attempts=int(item.get("max_attempts") or 3),
+            )
+        )
+    return steps
+
+
 def deterministic_plan(question: str, tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Select the tools and derive their dependencies without a model."""
     usable = [tool for tool in tools if tool.get("enabled", True)]
@@ -61,16 +147,26 @@ def deterministic_plan(question: str, tools: list[dict[str, Any]]) -> list[dict[
         matched = [scored[0]]
 
     selected = [item[2] for item in matched[:MAX_PLAN_STEPS]]
+    # A tool whose required arguments the question can supply runs first: the
+    # tools that need a value only another tool can produce consume that output.
+    # When the question selects none of them, the best callable tool is added as
+    # the producer of the missing value, otherwise the plan could not run.
+    derivable = [item[2] for item in scored if can_derive_arguments(item[2], question)]
+    if derivable and not any(tool in derivable for tool in selected):
+        producer = derivable[0]
+        if producer not in selected:
+            selected = [producer] + selected[: max(0, MAX_PLAN_STEPS - 1)]
+    ordered = sorted(selected, key=lambda tool: 0 if can_derive_arguments(tool, question) else 1)
 
     steps: list[dict[str, Any]] = []
     previous_step_id = ""
-    for index, tool in enumerate(selected):
+    for index, tool in enumerate(ordered):
         step_id = f"step{index + 1}"
         arguments = build_arguments(tool, question)
         depends_on: list[str] = []
         # A tool that cannot be satisfied from the question alone must consume
         # the output of an earlier step.
-        if index > 0 and not can_derive_arguments(tool, question):
+        if previous_step_id and not can_derive_arguments(tool, question):
             depends_on = [previous_step_id]
         steps.append(
             {
@@ -90,7 +186,7 @@ def build_plan(question: str, tools: list[dict[str, Any]], planner: Planner | No
 
     @param question the user question
     @param tools the tools bound to the Agent
-    @param planner optional LLM planner; its steps win when it returns usable ones
+    @param planner optional LLM planner; its steps win when they are executable
     """
     raw: list[dict[str, Any]] = []
     if planner is not None:
@@ -98,29 +194,9 @@ def build_plan(question: str, tools: list[dict[str, Any]], planner: Planner | No
             raw = planner(question, build_function_schema(tools)) or []
         except Exception:
             raw = []
-    if not raw:
-        raw = deterministic_plan(question, tools)
 
     by_name = {tool.get("name"): tool for tool in tools}
-    steps: list[PlanStep] = []
-    for index, item in enumerate(raw[:MAX_PLAN_STEPS]):
-        name = item.get("tool") or item.get("name")
-        tool = by_name.get(name)
-        if tool is None:
-            continue
-        arguments = dict(item.get("arguments") or {})
-        # The schema travels with the step so the orchestrator knows which
-        # arguments are required and can fill them from an earlier step.
-        arguments["__schema__"] = _schema_of(tool)
-        steps.append(
-            PlanStep(
-                step_id=item.get("step_id") or f"step{index + 1}",
-                tool=name,
-                arguments=arguments,
-                depends_on=list(item.get("depends_on") or []),
-                description=item.get("description") or tool.get("description", ""),
-                timeout_seconds=float(item.get("timeout_seconds") or 30.0),
-                max_attempts=int(item.get("max_attempts") or 3),
-            )
-        )
+    steps = _build_steps(raw, by_name, strict=True) if raw else []
+    if not steps:
+        steps = _build_steps(deterministic_plan(question, tools), by_name, strict=False)
     return Plan(steps=steps, question=question)

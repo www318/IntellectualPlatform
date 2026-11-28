@@ -24,6 +24,7 @@ from typing import Any
 
 import httpx
 
+from services.agent_runtime.circuit_breaker import get_circuit_store
 from services.agent_runtime.remote_mcp import (
     CircuitOpenError,
     HealthTracker,
@@ -128,8 +129,10 @@ def probe_endpoint(db, tenant_id: str, endpoint_id: str, secret: str) -> dict[st
         init = client.initialize({"tenant_id": tenant_id, "user_id": "health-probe", "agent_id": "health-probe"})
         tools = client.list_tools({"tenant_id": tenant_id, "user_id": "health-probe", "agent_id": "health-probe"})
         state = health_tracker.record_success(endpoint_url, init.get("protocolVersion", ""), tools)
+        get_circuit_store().record(state)
     except (RemoteMcpError, httpx.HTTPError, ValueError, GatewayError) as error:
         state = health_tracker.record_failure(endpoint_url, str(error))
+        get_circuit_store().record(state)
         db.execute(
             "UPDATE mcp_servers SET endpoint_health_status=?,endpoint_last_checked_at=?,endpoint_last_error=?,"
             "endpoint_consecutive_failures=?,endpoint_circuit_open_until=? WHERE id=? AND tenant_id=?",
@@ -209,6 +212,12 @@ def call_remote_tool(
     endpoint_url = tool["endpoint_url"]
     if health_tracker.is_circuit_open(endpoint_url):
         raise GatewayError(f"The MCP endpoint {endpoint_url} is in an open circuit", 503)
+    # Another replica may have opened the circuit for this endpoint.
+    shared_open_for = get_circuit_store().is_open(endpoint_url)
+    if shared_open_for:
+        raise GatewayError(
+            f"The MCP endpoint {endpoint_url} is in an open circuit for {int(shared_open_for)}s more", 503
+        )
 
     execution_id = str(uuid.uuid4())
     db.execute(
@@ -231,20 +240,20 @@ def call_remote_tool(
         )
         result = client.call_tool(tool["remote_name"], arguments, identity, schema)
     except CircuitOpenError as error:
-        health_tracker.record_failure(endpoint_url, str(error))
+        get_circuit_store().record(health_tracker.record_failure(endpoint_url, str(error)))
         db.execute("UPDATE tool_executions SET status='failed',error=?,duration_ms=? WHERE id=?",
                    (str(error)[:1000], int((time.monotonic() - started) * 1000), execution_id))
         db.commit()
         raise GatewayError(str(error), 503) from error
     except (RemoteMcpError, httpx.HTTPError, ValueError) as error:
-        health_tracker.record_failure(endpoint_url, str(error))
+        get_circuit_store().record(health_tracker.record_failure(endpoint_url, str(error)))
         db.execute("UPDATE tool_executions SET status='failed',error=?,duration_ms=? WHERE id=?",
                    (str(error)[:1000], int((time.monotonic() - started) * 1000), execution_id))
         db.commit()
         raise GatewayError(str(error), 502) from error
 
     elapsed = int((time.monotonic() - started) * 1000)
-    health_tracker.record_success(endpoint_url)
+    get_circuit_store().record(health_tracker.record_success(endpoint_url))
     db.execute(
         "UPDATE tool_executions SET status='completed',result_json=?,duration_ms=?,completed_at=CURRENT_TIMESTAMP WHERE id=?",
         (json.dumps(result, ensure_ascii=False, default=str), elapsed, execution_id),

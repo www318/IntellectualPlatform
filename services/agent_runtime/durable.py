@@ -74,6 +74,25 @@ def durable_executor(db, tenant_id: str, run_id: str, delegate: StepExecutor) ->
             raise TransientToolError("Prior tool call has an uncertain outcome; manual reconciliation required", "uncertain")
         try:
             result = await delegate(step, arguments)
+        except TransientToolError as error:
+            if error.reason == "approval_required":
+                # The policy gate stopped the call before anything left the
+                # process, so the outcome is known: no side effect happened.
+                # Release the claim instead of marking it UNCERTAIN, otherwise
+                # an approved retry would be refused forever.
+                db.execute(
+                    "DELETE FROM agent_tool_executions WHERE tenant_id=? AND idempotency_key=? AND status='STARTED'",
+                    (tenant_id, key),
+                )
+                db.commit()
+                raise
+            db.execute(
+                "UPDATE agent_tool_executions SET status='UNCERTAIN',error=?,updated_at=CURRENT_TIMESTAMP "
+                "WHERE tenant_id=? AND idempotency_key=? AND status='STARTED'",
+                (str(error)[:1000], tenant_id, key),
+            )
+            db.commit()
+            raise TransientToolError("Tool outcome is uncertain; manual reconciliation required", "uncertain") from error
         except BaseException as error:
             db.execute(
                 "UPDATE agent_tool_executions SET status='UNCERTAIN',error=?,updated_at=CURRENT_TIMESTAMP "

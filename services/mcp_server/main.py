@@ -18,7 +18,8 @@ from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 
 from services.api.database import connect, is_integrity_error
-from services.api.retrieval import answer, search
+from services.api.hybrid_retrieval import retrieve
+from services.model_gateway.answer import generate_answer
 from services.mcp_server.auth import (
     HEADER_VERSION,
     SIGNATURE_VERSION,
@@ -27,6 +28,7 @@ from services.mcp_server.auth import (
     verify_signature,
 )
 from services.agent_runtime.approval_gate import needs_approval
+from services.api.secrets import secret
 
 Principal = dict[str, str]
 current_principal: ContextVar[Principal | None] = ContextVar("ipx_mcp_principal", default=None)
@@ -99,7 +101,7 @@ class HmacAuthMiddleware:
         body = b"".join(body_parts)
         version = headers.get(HEADER_VERSION, "")
         signature = headers.get("x-ipx-signature", "")
-        secret = os.getenv("IPX_INTERNAL_HMAC_SECRET", "")
+        hmac_secret = secret("IPX_INTERNAL_HMAC_SECRET")
         context = context_from_headers(headers)
         try:
             timestamp_int = int(context.timestamp)
@@ -108,11 +110,11 @@ class HmacAuthMiddleware:
         if version not in SUPPORTED_SIGNATURE_VERSIONS:
             await self._reject(send, 401, f"Unsupported signature version, expected {SIGNATURE_VERSION}")
             return
-        if not secret or context.missing_required_fields() or abs(int(time.time()) - timestamp_int) > 300:
+        if not hmac_secret or context.missing_required_fields() or abs(int(time.time()) - timestamp_int) > 300:
             await self._reject(send, 401, "Invalid internal identity")
             return
         path = scope.get("path", "/")
-        if not verify_signature(secret, context, scope["method"], path, body, signature):
+        if not verify_signature(hmac_secret, context, scope["method"], path, body, signature):
             await self._reject(send, 401, "Invalid internal signature")
             return
         if not _claim_nonce(context.nonce):
@@ -204,9 +206,8 @@ def knowledge_search(agent_id: str, knowledge_base_id: str, query: str, limit: i
         tool = db.execute("SELECT id FROM tool_definitions WHERE tenant_id=? AND name='knowledge_search' AND version='1.0.0'", (principal["tenant"],)).fetchone()
         db.execute("INSERT INTO tool_executions(id,tenant_id,agent_id,tool_id,requested_by,tool_name,status,arguments_json) VALUES(?,?,?,?,?,'knowledge_search','running',?)", (execution_id, principal["tenant"], agent_id, tool["id"] if tool else None, principal["sub"], json.dumps(arguments)))
         db.commit()
-        documents = [dict(row) for row in db.execute("SELECT id,filename,content FROM documents WHERE tenant_id=? AND knowledge_base_id=? AND status='indexed'", (principal["tenant"], knowledge_base_id)).fetchall()]
-        citations = search(query, documents, limit)
-        result = {"query": query, "answer": answer(query, citations), "citations": citations}
+        citations = retrieve(db, principal["tenant"], knowledge_base_id, query, limit)
+        result = {"query": query, **generate_answer(db, principal["tenant"], query, citations)}
         elapsed = int((time.monotonic() - started) * 1000)
         db.execute("UPDATE tool_executions SET status='completed',result_json=?,duration_ms=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (json.dumps(result, ensure_ascii=False, default=str), elapsed, execution_id))
         db.commit()
