@@ -39,11 +39,30 @@ def list_entities(
     db=Depends(get_db),
 ):
     rows = db.execute(
-        "SELECT id,name,entity_type FROM entities WHERE tenant_id=? AND name ILIKE ? "
-        "ORDER BY name LIMIT ?",
-        (auth["tenant"], f"%{q}%", limit),
+        "SELECT e.id,e.name,e.entity_type FROM entities e WHERE e.tenant_id=? "
+        "AND (e.name ILIKE ? OR EXISTS (SELECT 1 FROM entity_aliases a "
+        "WHERE a.tenant_id=e.tenant_id AND a.entity_id=e.id AND a.alias ILIKE ?)) "
+        "ORDER BY e.name LIMIT ?",
+        (auth["tenant"], f"%{q}%", f"%{q}%", limit),
     ).fetchall()
-    return [{"id": str(row["id"]), "name": row["name"], "type": row["entity_type"]} for row in rows]
+    ids = [str(row["id"]) for row in rows]
+    aliases: dict[str, list[str]] = {}
+    if ids:
+        placeholders = ",".join("?" for _ in ids)
+        for alias_row in db.execute(
+            f"SELECT entity_id,alias FROM entity_aliases WHERE tenant_id=? AND entity_id IN ({placeholders}) ORDER BY alias",
+            (auth["tenant"], *ids),
+        ).fetchall():
+            aliases.setdefault(str(alias_row["entity_id"]), []).append(alias_row["alias"])
+    return [
+        {
+            "id": str(row["id"]),
+            "name": row["name"],
+            "type": row["entity_type"],
+            "aliases": aliases.get(str(row["id"]), []),
+        }
+        for row in rows
+    ]
 
 
 @router.post("/api/context/entities/{entity_id}/aliases", status_code=201)
