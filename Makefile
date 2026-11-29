@@ -1,9 +1,9 @@
 .PHONY: run infra-up infra-down doctor contracts check proto c ctest cpp cpptest rust java \
         native native-test edge-reload scale-api backup restore secrets certs prod-up prod-down k8s-validate \
-        web web-dev \
+        web web-dev check-acl-approval \
         build-mcp-examples test-mcp-examples mcp-examples-python mcp-examples-typescript \
         mcp-examples-go mcp-examples-rust mcp-examples-java mcp-examples-c mcp-examples-cpp \
-        capacity-smoke context-eval
+        capacity-smoke context-eval unit
 
 run:
 	uvicorn services.api.main:app --reload --host 0.0.0.0 --port 8000
@@ -25,6 +25,13 @@ capacity-smoke:
 context-eval:
 	python3 scripts/evaluate_context_facts.py
 
+# 纯内存单元测试：共享内核（事件、策略、IR、双时态、状态机、连接器、技能、可观测）。
+# 不依赖 PostgreSQL / Kafka / Qdrant，可在任意机器上秒级跑完。
+# 不能在 tests/unit 下用 conftest 覆盖数据库 fixture：同名 session fixture
+# 会被初始化两次，第二次 DROP 掉整个测试库，导致其余测试随机失败。
+unit:
+	IPX_UNIT_ONLY=1 python3 -m pytest tests/unit -q
+
 # --- web workspace (React + TypeScript, built into services/api/static) ---
 web:
 	cd web && npm install --no-audit --no-fund && npm run build
@@ -33,6 +40,11 @@ web:
 #   IPX_API_ORIGIN is documented in web/vite.config.ts
 web-dev:
 	cd web && npm run dev
+
+# Manual acceptance for document ACL + four-eyes tool approval (needs Compose).
+check-acl-approval:
+	docker compose -f deployments/compose/compose.yaml --env-file .env --profile core --profile workflow \
+	  exec -T -e PYTHONPATH=/app -w /app api python /app/scripts/check_acl_and_approval.py
 
 # Compose 的项目目录是 deployments/compose，不会自动读取仓库根的 .env；
 # 不显式传入时，真实模型/嵌入配置会被静默忽略并退回摘录模式。

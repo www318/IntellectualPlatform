@@ -23,6 +23,9 @@ services:
       IPX_TEMPORAL_ADDRESS: temporal:7233
       IPX_TEMPORAL_TASK_QUEUE: ipx-approvals
       IPX_AGENT_TASK_QUEUE: ipx-agent-runs
+      # 协作执行引擎：database（HTTP 直写）或 temporal（工作流持有状态）。
+      IPX_COLLABORATION_ENGINE: ${IPX_COLLABORATION_ENGINE:-database}
+      IPX_COLLABORATION_TASK_QUEUE: ${IPX_COLLABORATION_TASK_QUEUE:-ipx-collaboration}
       IPX_MCP_ALLOWED_HOSTS: ${IPX_MCP_ALLOWED_HOSTS:-}
       IPX_MCP_ALLOWED_ORIGINS: ${IPX_MCP_ALLOWED_ORIGINS:-http://localhost:8000}
       IPX_MCP_TOKEN_DEMO: ${IPX_MCP_TOKEN_DEMO:-}
@@ -32,6 +35,10 @@ services:
       # 受 edge 120s 读超时限制。需要单进程内联索引时显式设为 inline。
       IPX_CONNECTOR_INGEST: ${IPX_CONNECTOR_INGEST:-dispatch}
       IPX_DOCUMENT_IR: ${IPX_DOCUMENT_IR:-off}
+      # 技能存放在 skill_definitions 表，按租户管理；此处仅为运行时总开关。
+      IPX_SKILLS_ENABLED: ${IPX_SKILLS_ENABLED:-false}
+      # 成功的 Agent 运行可生成待审核候选技能；默认关闭。
+      IPX_LEARNING_ENABLED: ${IPX_LEARNING_ENABLED:-false}
       # IPX Context：摄取后抽取时序事实；检索时把当前事实交给模型。
       IPX_CONTEXT_FACTS: ${IPX_CONTEXT_FACTS:-false}
       IPX_CONTEXT_FACTS_RETRIEVAL: ${IPX_CONTEXT_FACTS_RETRIEVAL:-false}
@@ -57,6 +64,11 @@ services:
       IPX_CHAT_MAX_RETRIES: ${IPX_CHAT_MAX_RETRIES:-2}
       IPX_ANSWER_MODE: ${IPX_ANSWER_MODE:-auto}
       IPX_PLANNER_MODE: ${IPX_PLANNER_MODE:-auto}
+      # Autonomy v3：委派深度、子运行超时与工具执行预算（受限沙箱）。
+      IPX_MAX_DELEGATION_DEPTH: ${IPX_MAX_DELEGATION_DEPTH:-1}
+      IPX_DELEGATION_TIMEOUT_SECONDS: ${IPX_DELEGATION_TIMEOUT_SECONDS:-120}
+      IPX_RUN_MAX_TOOL_CALLS: ${IPX_RUN_MAX_TOOL_CALLS:-12}
+      IPX_TOOL_MAX_RESULT_BYTES: ${IPX_TOOL_MAX_RESULT_BYTES:-262144}
       # WP13: LiteLLM 网关（profile models）；不配置时仍走 IPX_CHAT_* 直连。
       IPX_LLM_PROVIDER: ${IPX_LLM_PROVIDER:-}
       # 留空表示不用 LiteLLM。默认填 litellm:4000 会让客户端误判为启用了网关，
@@ -259,6 +271,8 @@ services:
       IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
       IPX_MCP_ALLOWED_HOSTS: mcp-server:8104,localhost:8104
       IPX_DOCUMENT_IR: ${IPX_DOCUMENT_IR:-off}
+      # 与 API 共用 skill_definitions 表，按租户读取。
+      IPX_SKILLS_ENABLED: ${IPX_SKILLS_ENABLED:-false}
       # IPX Context：摄取后抽取时序事实；检索时把当前事实交给模型。
       IPX_CONTEXT_FACTS: ${IPX_CONTEXT_FACTS:-false}
       IPX_CONTEXT_FACTS_RETRIEVAL: ${IPX_CONTEXT_FACTS_RETRIEVAL:-false}
@@ -427,6 +441,8 @@ services:
       FEISHU_MAX_RETRIES: ${FEISHU_MAX_RETRIES:-5}
       FEISHU_MAX_DELIVERY_ATTEMPTS: ${FEISHU_MAX_DELIVERY_ATTEMPTS:-10}
       FEISHU_POLL_ENABLED: ${FEISHU_POLL_ENABLED:-true}
+      # 收到提问后贴在用户消息上的表情回执，取值见飞书 Emoji copy 文档。
+      FEISHU_ACK_EMOJI: ${FEISHU_ACK_EMOJI:-THINKING}
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-ipx}:${RABBITMQ_PASSWORD:-change-this-rabbitmq-password}@rabbitmq:5672/
     volumes: ["ipx-data:/app/data"]
     depends_on:
@@ -662,11 +678,32 @@ services:
       IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
       IPX_MCP_ALLOWED_HOSTS: ${IPX_MCP_ALLOWED_HOSTS:-mcp-server,localhost}
       IPX_MCP_TOKEN_DEMO: ${IPX_MCP_TOKEN_DEMO:-}
+      # 工具执行预算对队列内运行同样生效。
+      IPX_RUN_MAX_TOOL_CALLS: ${IPX_RUN_MAX_TOOL_CALLS:-12}
+      IPX_TOOL_MAX_RESULT_BYTES: ${IPX_TOOL_MAX_RESULT_BYTES:-262144}
     volumes: ["ipx-data:/app/data"]
     depends_on:
       temporal: { condition: service_started }
       mcp-server: { condition: service_healthy }
     profiles: [workflow]
+  autonomy-worker:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/api.Dockerfile
+    command: ["python", "-m", "services.autonomy.worker"]
+    restart: unless-stopped
+    environment:
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_IDENTITY_URL: http://identity:8081
+      IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
+      IPX_AUTONOMY_ENABLED: ${IPX_AUTONOMY_ENABLED:-false}
+      IPX_AUTONOMY_API_URL: http://api:8000
+      IPX_AUTONOMY_TICK_SECONDS: ${IPX_AUTONOMY_TICK_SECONDS:-30}
+    depends_on:
+      api: { condition: service_healthy }
+      identity: { condition: service_healthy }
+    profiles: [autonomy]
+
   workflow-worker:
     build:
       context: ../..
@@ -676,6 +713,22 @@ services:
     environment:
       IPX_TEMPORAL_ADDRESS: temporal:7233
       IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+    volumes: ["ipx-data:/app/data"]
+    depends_on:
+      temporal: { condition: service_started }
+    profiles: [workflow]
+  # IPX Team：协作工作流队列 ipx-collaboration。Temporal 模式下工作流是
+  # collaboration_runs 的唯一写入者，审计与快照由同一个 Activity 落库。
+  collaboration-worker:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/api.Dockerfile
+    command: ["python", "-m", "services.team.worker"]
+    restart: unless-stopped
+    environment:
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_TEMPORAL_ADDRESS: temporal:7233
+      IPX_COLLABORATION_TASK_QUEUE: ${IPX_COLLABORATION_TASK_QUEUE:-ipx-collaboration}
     volumes: ["ipx-data:/app/data"]
     depends_on:
       temporal: { condition: service_started }
@@ -743,8 +796,11 @@ services:
     build: { context: ../../examples/mcp/python }
     environment:
       IPX_MCP_AUTH_MODE: bearer
-      IPX_MCP_EXAMPLE_TOKEN: ${IPX_MCP_EXAMPLE_TOKEN:-}
+      # Shared bearer token: the examples and the gateway must agree.
+      IPX_MCP_EXAMPLE_TOKEN: ${IPX_MCP_TOKEN_DEMO:-}
       IPX_MCP_PORT: "8201"
+      # The reference server defaults to loopback; a container must listen on all interfaces.
+      IPX_MCP_HOST: "0.0.0.0"
     expose: ["8201"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8201/health')"]
@@ -756,7 +812,8 @@ services:
     build: { context: ../../examples/mcp/typescript }
     environment:
       IPX_MCP_AUTH_MODE: bearer
-      IPX_MCP_EXAMPLE_TOKEN: ${IPX_MCP_EXAMPLE_TOKEN:-}
+      # Shared bearer token: the examples and the gateway must agree.
+      IPX_MCP_EXAMPLE_TOKEN: ${IPX_MCP_TOKEN_DEMO:-}
       IPX_MCP_PORT: "8201"
     expose: ["8201"]
     healthcheck:
@@ -769,7 +826,8 @@ services:
     build: { context: ../../examples/mcp/go }
     environment:
       IPX_MCP_AUTH_MODE: bearer
-      IPX_MCP_EXAMPLE_TOKEN: ${IPX_MCP_EXAMPLE_TOKEN:-}
+      # Shared bearer token: the examples and the gateway must agree.
+      IPX_MCP_EXAMPLE_TOKEN: ${IPX_MCP_TOKEN_DEMO:-}
       IPX_MCP_PORT: "8201"
     expose: ["8201"]
     healthcheck:
@@ -782,7 +840,8 @@ services:
     build: { context: ../../examples/mcp/rust }
     environment:
       IPX_MCP_AUTH_MODE: bearer
-      IPX_MCP_EXAMPLE_TOKEN: ${IPX_MCP_EXAMPLE_TOKEN:-}
+      # Shared bearer token: the examples and the gateway must agree.
+      IPX_MCP_EXAMPLE_TOKEN: ${IPX_MCP_TOKEN_DEMO:-}
       IPX_MCP_PORT: "8201"
     expose: ["8201"]
     healthcheck:
@@ -795,7 +854,8 @@ services:
     build: { context: ../../examples/mcp/java }
     environment:
       IPX_MCP_AUTH_MODE: bearer
-      IPX_MCP_EXAMPLE_TOKEN: ${IPX_MCP_EXAMPLE_TOKEN:-}
+      # Shared bearer token: the examples and the gateway must agree.
+      IPX_MCP_EXAMPLE_TOKEN: ${IPX_MCP_TOKEN_DEMO:-}
       IPX_MCP_PORT: "8201"
     expose: ["8201"]
     healthcheck:
@@ -809,7 +869,8 @@ services:
     build: { context: ../../examples/mcp/c }
     environment:
       IPX_MCP_AUTH_MODE: bearer
-      IPX_MCP_EXAMPLE_TOKEN: ${IPX_MCP_EXAMPLE_TOKEN:-}
+      # Shared bearer token: the examples and the gateway must agree.
+      IPX_MCP_EXAMPLE_TOKEN: ${IPX_MCP_TOKEN_DEMO:-}
       IPX_MCP_PORT: "8201"
     expose: ["8201"]
     healthcheck:
@@ -822,7 +883,8 @@ services:
     build: { context: ../../examples/mcp/cpp }
     environment:
       IPX_MCP_AUTH_MODE: bearer
-      IPX_MCP_EXAMPLE_TOKEN: ${IPX_MCP_EXAMPLE_TOKEN:-}
+      # Shared bearer token: the examples and the gateway must agree.
+      IPX_MCP_EXAMPLE_TOKEN: ${IPX_MCP_TOKEN_DEMO:-}
       IPX_MCP_PORT: "8201"
     expose: ["8201"]
     healthcheck:

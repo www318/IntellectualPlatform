@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ipx.local/contracts/json-schema/event-envelope.v1.json",
+  "title": "IPX Event Envelope",
+  "description": "统一事件信封（docs/project.md §14.2）。consumers use tenant_id+event_type+aggregate_id+aggregate_version as the idempotency key.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "event_type",
+    "tenant_id",
+    "source",
+    "aggregate_id",
+    "aggregate_version",
+    "occurred_at",
+    "payload"
+  ],
+  "properties": {
+    "event_id": { "type": "string", "minLength": 1 },
+    "event_type": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*\\.[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+      "examples": ["document.version.created"]
+    },
+    "tenant_id": { "type": "string", "minLength": 1 },
+    "source": { "type": "string", "minLength": 1 },
+    "aggregate_id": { "type": "string", "minLength": 1 },
+    "aggregate_version": { "type": "integer", "minimum": 1 },
+    "correlation_id": { "type": "string" },
+    "causation_id": { "type": "string" },
+    "schema_version": { "type": "integer", "minimum": 1, "default": 1 },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "payload": {
+      "type": "object",
+      "description": "Artifacts stay in RustFS/object storage; the payload only carries ids and references."
+    }
+  }
+}

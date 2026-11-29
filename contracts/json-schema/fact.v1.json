@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ipx.local/contracts/json-schema/fact.v1.json",
+  "title": "IPX Bi-temporal Fact",
+  "description": "双时态事实（docs/project.md §5.3）：valid_* 是现实时间，recorded_* 是系统认知时间。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["fact_id", "tenant_id", "subject", "predicate", "object", "valid_from", "recorded_from", "status"],
+  "properties": {
+    "fact_id": { "type": "string", "minLength": 1 },
+    "tenant_id": { "type": "string", "minLength": 1 },
+    "subject": { "type": "string", "minLength": 1 },
+    "predicate": { "type": "string", "minLength": 1 },
+    "object": { "type": "string", "minLength": 1 },
+    "valid_from": { "type": "string", "format": "date-time" },
+    "valid_to": { "type": ["string", "null"], "format": "date-time" },
+    "recorded_from": { "type": "string", "format": "date-time" },
+    "recorded_to": { "type": ["string", "null"], "format": "date-time" },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "evidence_ids": { "type": "array", "items": { "type": "string" } },
+    "source_version": { "type": "string" },
+    "status": { "type": "string", "enum": ["ACTIVE", "SUPERSEDED", "RETRACTED", "DISPUTED"] }
+  }
+}

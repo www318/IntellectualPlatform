@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ipx.io/contracts/json-schema/mcp-server-manifest.v1.json",
+  "title": "IPX MCPServer Manifest v1",
+  "description": "Declarative description of one external MCP server. v1 deliberately covers only what the gateway can enforce: a single Streamable HTTP endpoint, one credential reference and a deny-by-default tool policy. stdio transports, container runtimes and inline secrets are not representable.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "properties": {
+    "apiVersion": {"const": "ipx.io/v1"},
+    "kind": {"const": "MCPServer"},
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+        "publisher": {"type": "string"}
+      }
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["endpoint", "transport"],
+      "properties": {
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "repository": {"type": "string"},
+            "version": {"type": "string"},
+            "registry": {"type": "string"}
+          }
+        },
+        "endpoint": {"type": "string", "format": "uri", "pattern": "^https?://"},
+        "transport": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": {"enum": ["streamable_http", "http"]}
+          }
+        },
+        "credentials": {
+          "type": "array",
+          "maxItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["secretRef"],
+            "properties": {
+              "name": {"type": "string"},
+              "secretRef": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"}
+            }
+          }
+        },
+        "policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "tenantIsolation": {"const": true},
+            "readOnly": {"type": "boolean"},
+            "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 3600}
+          }
+        },
+        "tools": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "defaultPolicy": {"const": "deny"},
+            "allow": {"type": "array", "items": {"type": "string", "minLength": 1}},
+            "approvalRequired": {"type": "array", "items": {"type": "string", "minLength": 1}}
+          }
+        },
+        "observability": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "tracing": {"type": "boolean"},
+            "audit": {"type": "boolean"}
+          }
+        }
+      }
+    }
+  }
+}

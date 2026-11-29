@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ipx.local/contracts/json-schema/document-ir.v1.json",
+  "title": "IPX Document IR",
+  "description": "Parser Router 的统一输出（docs/project.md §4.2）。每个块保留页码与 Bounding Box，答案才能给出可核验引用。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["document_id", "tenant_id", "source_uri", "version", "blocks"],
+  "properties": {
+    "document_id": { "type": "string", "minLength": 1 },
+    "tenant_id": { "type": "string", "minLength": 1 },
+    "source_uri": { "type": "string", "minLength": 1 },
+    "version": { "type": "integer", "minimum": 1 },
+    "mime_type": { "type": "string" },
+    "title": { "type": "string" },
+    "language": { "type": "string" },
+    "acl_subjects": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+    "acl_public": { "type": "boolean", "default": false },
+    "pages": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/page" }
+    },
+    "blocks": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/block" }
+    },
+    "metadata": { "type": "object" }
+  },
+  "$defs": {
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number"],
+      "properties": {
+        "number": { "type": "integer", "minimum": 1 },
+        "width": { "type": "number", "minimum": 0 },
+        "height": { "type": "number", "minimum": 0 }
+      }
+    },
+    "bbox": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": { "type": "number", "minimum": 0, "maximum": 1 },
+      "description": "[x0, y0, x1, y1]，归一化坐标"
+    },
+    "block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "type": {
+          "type": "string",
+          "enum": ["heading", "paragraph", "list", "table", "image", "formula", "code", "footnote"]
+        },
+        "text": { "type": "string" },
+        "page": { "type": ["integer", "null"], "minimum": 1 },
+        "bbox": { "oneOf": [{ "$ref": "#/$defs/bbox" }, { "type": "null" }] },
+        "level": { "type": "integer", "minimum": 0 },
+        "attributes": { "type": "object" }
+      }
+    }
+  }
+}

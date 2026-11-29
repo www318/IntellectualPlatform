@@ -6,6 +6,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY services ./services
 COPY packages ./packages
 COPY scripts ./scripts
+# 仅作为 scripts/import_skills.py 的一次性导入源；运行时只读 skill_definitions。
+COPY skills ./skills
 RUN useradd --create-home --uid 10001 ipx && mkdir -p /app/data && chown -R ipx:ipx /app
 USER ipx
 EXPOSE 8000

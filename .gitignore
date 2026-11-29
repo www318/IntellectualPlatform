@@ -33,3 +33,6 @@ examples/mcp/go/server
 secrets/
 backups/
 deployments/nginx/certs/
+# Local assistant/IDE state and demo source documents
+.trae/
+docs/pdf/

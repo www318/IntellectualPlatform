@@ -143,7 +143,7 @@ def check(name: str, condition: bool, detail: str = "") -> tuple[str, bool, str]
 
 def run_assertions(spec: LanguageSpec) -> list[tuple[str, bool, str]]:
     results: list[tuple[str, bool, str]] = []
-    client = RemoteMcpClient(spec.endpoint, SECRET, timeout=15.0)
+    client = RemoteMcpClient(spec.endpoint, SECRET, timeout=15.0, allowed_hosts=["127.0.0.1", "localhost"])
 
     # 1. initialize handshake
     try:
@@ -223,7 +223,8 @@ def run_bearer_assertions(spec: LanguageSpec) -> list[tuple[str, bool, str]]:
     """Assertions for the enterprise facing bearer authentication mode."""
     results: list[tuple[str, bool, str]] = []
     client = RemoteMcpClient(
-        spec.endpoint, "unused-in-bearer-mode", timeout=15.0, auth_token=f"Bearer {BEARER_TOKEN}"
+        spec.endpoint, "unused-in-bearer-mode", timeout=15.0, auth_token=f"Bearer {BEARER_TOKEN}",
+        allowed_hosts=["127.0.0.1", "localhost"],
     )
 
     # 1. A valid bearer token is accepted.

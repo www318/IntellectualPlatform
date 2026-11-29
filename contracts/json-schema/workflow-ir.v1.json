@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ipx.local/contracts/json-schema/workflow-ir.v1.json",
+  "title": "IPX Workflow IR",
+  "description": "Workflow Studio 编译产物（docs/project.md §9.1）；审批节点必须绑定操作、参数、审批人和有效期。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["workflow_id", "version", "nodes", "edges"],
+  "properties": {
+    "workflow_id": { "type": "string", "minLength": 1 },
+    "version": { "type": "integer", "minimum": 1 },
+    "metadata": { "type": "object" },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": { "$ref": "#/$defs/node" }
+    },
+    "edges": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/edge" }
+    }
+  },
+  "$defs": {
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": {
+          "type": "string",
+          "enum": ["agent", "mcp_tool", "human_approval", "http", "query", "condition", "transform", "subworkflow"]
+        },
+        "name": { "type": "string" },
+        "depends_on": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "config": { "type": "object" },
+        "timeout_seconds": { "type": "number", "exclusiveMinimum": 0, "maximum": 3600 },
+        "max_attempts": { "type": "integer", "minimum": 1, "maximum": 8 }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "human_approval" } }, "required": ["type"] },
+          "then": {
+            "properties": {
+              "config": {
+                "type": "object",
+                "required": ["operation", "approvers", "ttl_seconds", "params"],
+                "properties": {
+                  "operation": { "type": "string", "minLength": 1 },
+                  "approvers": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+                  "ttl_seconds": { "type": "number", "exclusiveMinimum": 0 },
+                  "params": { "type": "object" }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "target"],
+      "properties": {
+        "source": { "type": "string", "minLength": 1 },
+        "target": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

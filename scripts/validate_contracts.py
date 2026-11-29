@@ -304,7 +304,10 @@ def main() -> int:
         print(f"Missing validator dependency: {exc}. Install requirements-dev.txt", file=sys.stderr)
         return 2
 
-    schema_files = sorted((ROOT / "contracts/events").glob("*.schema.json"))
+    schema_files = sorted(
+        list((ROOT / "contracts/events").glob("*.schema.json"))
+        + list((ROOT / "contracts/json-schema").glob("*.json"))
+    )
     for path in schema_files:
         try:
             schema = json.loads(path.read_text())
@@ -332,6 +335,18 @@ def main() -> int:
         except Exception as exc:
             errors.append(f"{path.relative_to(ROOT)}: {exc}")
 
+    asyncapi_files = sorted((ROOT / "contracts/asyncapi").glob("*.yaml"))
+    for path in asyncapi_files:
+        try:
+            document = yaml.safe_load(path.read_text())
+            if not isinstance(document, dict) or not str(document.get("asyncapi", "")).startswith(("2.", "3.")):
+                raise ValueError("expected an AsyncAPI 2.x/3.x document")
+            if not isinstance(document.get("channels"), dict) or not document["channels"]:
+                raise ValueError("channels must contain at least one channel")
+            print(f"VALID AsyncAPI      {path.relative_to(ROOT)} ({len(document['channels'])} channels)")
+        except Exception as exc:
+            errors.append(f"{path.relative_to(ROOT)}: {exc}")
+
     proto_files = sorted((ROOT / "proto").rglob("*.proto"))
     for path in proto_files:
         source = path.read_text()
@@ -348,8 +363,8 @@ def main() -> int:
             print(f"- {error}", file=sys.stderr)
         return 1
     print(
-        f"\nValidated {len(schema_files)} event schemas, {len(api_files)} OpenAPI files, "
-        f"{len(proto_files)} protobuf files."
+        f"\nValidated {len(schema_files)} JSON schemas, {len(api_files)} OpenAPI files, "
+        f"{len(asyncapi_files)} AsyncAPI files, {len(proto_files)} protobuf files."
     )
     return 0
 

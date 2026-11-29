@@ -1,0 +1,78 @@
+asyncapi: 3.0.0
+info:
+  title: IPX Domain Events
+  version: 1.0.0
+  description: |
+    IPX 领域事件的 Topic 划分与消息信封（docs/project.md §14.2）。
+    所有 Topic 使用同一个 EventEnvelope；消费端以
+    tenant_id + event_type + aggregate_id + aggregate_version 作为幂等键。
+defaultContentType: application/json
+channels:
+  connectorEvents:
+    address: ipx.connector.events
+    messages:
+      documentChanged:
+        $ref: '#/components/messages/EventEnvelope'
+  documentEvents:
+    address: ipx.document.events
+    messages:
+      documentProcessed:
+        $ref: '#/components/messages/EventEnvelope'
+  knowledgeEvents:
+    address: ipx.knowledge.events
+    messages:
+      indexActivated:
+        $ref: '#/components/messages/EventEnvelope'
+  contextEvents:
+    address: ipx.context.events
+    messages:
+      factRecorded:
+        $ref: '#/components/messages/EventEnvelope'
+  agentEvents:
+    address: ipx.agent.events
+    messages:
+      runStateChanged:
+        $ref: '#/components/messages/EventEnvelope'
+  toolEvents:
+    address: ipx.tool.events
+    messages:
+      toolExecuted:
+        $ref: '#/components/messages/EventEnvelope'
+  workflowEvents:
+    address: ipx.workflow.events
+    messages:
+      approvalRequested:
+        $ref: '#/components/messages/EventEnvelope'
+  skillEvents:
+    address: ipx.skill.events
+    messages:
+      skillCandidateCreated:
+        $ref: '#/components/messages/EventEnvelope'
+  auditEvents:
+    address: ipx.audit.events
+    messages:
+      auditRecorded:
+        $ref: '#/components/messages/EventEnvelope'
+  deadLetter:
+    address: ipx.dead-letter.events
+    description: 超过重试上限的事件进入死信，必须人工排查，不能静默丢弃。
+    messages:
+      deadLettered:
+        $ref: '#/components/messages/EventEnvelope'
+operations:
+  publishDomainEvent:
+    action: send
+    channel:
+      $ref: '#/channels/connectorEvents'
+  consumeDocumentEvents:
+    action: receive
+    channel:
+      $ref: '#/channels/documentEvents'
+components:
+  messages:
+    EventEnvelope:
+      name: EventEnvelope
+      title: IPX Event Envelope
+      contentType: application/json
+      payload:
+        $ref: '../json-schema/event-envelope.v1.json'

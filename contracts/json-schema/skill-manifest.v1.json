@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ipx.local/contracts/json-schema/skill-manifest.v1.json",
+  "title": "IPX Skill Manifest",
+  "description": "SKILL.md front matter 的契约（docs/project.md §10.1）。技能不得内嵌凭据，发布时权限不得超出基线。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "version"],
+  "properties": {
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,63}$" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "description": { "type": "string" },
+    "entrypoint": { "type": "string", "pattern": "^(?!/)(?!.*\\.\\.).+$" },
+    "scope": { "type": "string", "enum": ["personal", "department", "enterprise"] },
+    "owner": { "type": "string" },
+    "tools": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+    "permissions": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*:[a-z][a-z0-9_*]*$" },
+      "uniqueItems": true
+    },
+    "inputs": { "type": "array", "items": { "type": "string" } },
+    "outputs": { "type": "array", "items": { "type": "string" } },
+    "risk_level": { "type": "integer", "minimum": 0, "maximum": 3 }
+  }
+}
