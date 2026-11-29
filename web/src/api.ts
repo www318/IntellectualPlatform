@@ -1,6 +1,7 @@
 import type {
   AgentDelegation,
   AgentDelegationResult,
+  AgentDirectoryEntry,
   AgentRunDetail,
   AgentRunResult,
   AgentRunSummary,
@@ -287,6 +288,9 @@ export const api = {
   },
   agents() {
     return request<AgentSummary[]>("/agents");
+  },
+  agentDirectory() {
+    return request<AgentDirectoryEntry[]>("/agents/directory");
   },
   createAgent(input: { name: string; description?: string; max_steps?: number }) {
     return request<{ id: string; name: string; status: string }>("/agents", { method: "POST", body: input });

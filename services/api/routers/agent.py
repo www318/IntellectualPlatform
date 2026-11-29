@@ -70,6 +70,38 @@ def list_agents(auth=Depends(current_user), db=Depends(get_db)):
     return [dict(row) for row in rows]
 
 
+@router.get("/api/agents/directory")
+def agent_directory(auth=Depends(current_user), db=Depends(get_db)):
+    """Employee-facing directory: what each Agent can do and when it last ran.
+
+    Kept separate from /api/agents so the admin tool-binding view stays a
+    configuration concern while this one answers "谁的活该派给谁".
+    """
+    rows = db.execute(
+        "SELECT a.id,a.name,a.description,a.status,a.max_steps,a.created_at,"
+        "(SELECT COUNT(*) FROM agent_tool_bindings b WHERE b.agent_id=a.id AND b.enabled) AS tool_count,"
+        "(SELECT COUNT(*) FROM skill_definitions s WHERE s.tenant_id=a.tenant_id AND s.agent_id=a.id "
+        " AND s.status='published') AS skill_count,"
+        "(SELECT COUNT(*) FROM agent_schedules sc WHERE sc.tenant_id=a.tenant_id AND sc.agent_id=a.id) AS schedule_count,"
+        "(SELECT COUNT(*) FROM agent_runs r WHERE r.tenant_id=a.tenant_id AND r.agent_id=a.id) AS run_count,"
+        "(SELECT r.status FROM agent_runs r WHERE r.tenant_id=a.tenant_id AND r.agent_id=a.id "
+        " ORDER BY r.created_at DESC LIMIT 1) AS last_run_status,"
+        "(SELECT r.created_at FROM agent_runs r WHERE r.tenant_id=a.tenant_id AND r.agent_id=a.id "
+        " ORDER BY r.created_at DESC LIMIT 1) AS last_run_at "
+        "FROM agent_definitions a WHERE a.tenant_id=? AND a.status='active' ORDER BY a.created_at",
+        (auth["tenant"],),
+    ).fetchall()
+    tools: dict[str, list[str]] = {}
+    for row in db.execute(
+        "SELECT b.agent_id,t.name FROM agent_tool_bindings b "
+        "JOIN tool_definitions t ON t.id=b.tool_id AND t.tenant_id=b.tenant_id "
+        "WHERE b.tenant_id=? AND b.enabled ORDER BY t.name",
+        (auth["tenant"],),
+    ).fetchall():
+        tools.setdefault(str(row["agent_id"]), []).append(row["name"])
+    return [{**dict(row), "tools": tools.get(str(row["id"]), [])} for row in rows]
+
+
 @router.post("/api/agents", status_code=201)
 def create_agent(body: AgentCreateRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)

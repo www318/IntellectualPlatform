@@ -16,6 +16,7 @@ import type { Notify } from "./Toast";
 interface Props {
   knowledgeBases: KnowledgeBase[];
   notify: Notify;
+  initialAgentId?: string;
 }
 
 interface ThreadMessage {
@@ -41,9 +42,9 @@ function stepDetail(step: ExecutedStep): string {
   return text.length > 220 ? `${text.slice(0, 220)}…` : text;
 }
 
-export function Workbench({ knowledgeBases, notify }: Props) {
+export function Workbench({ knowledgeBases, notify, initialAgentId = "" }: Props) {
   const [kbId, setKbId] = useState(knowledgeBases[0]?.id ?? "");
-  const [agentId, setAgentId] = useState("");
+  const [agentId, setAgentId] = useState(initialAgentId);
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const [question, setQuestion] = useState("");
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
@@ -56,6 +57,14 @@ export function Workbench({ knowledgeBases, notify }: Props) {
   useEffect(() => {
     if (!kbId && knowledgeBases.length > 0) setKbId(knowledgeBases[0].id);
   }, [kbId, knowledgeBases]);
+
+  // 从「数字员工」页派任务进来：切换执行者并开一段新对话。
+  useEffect(() => {
+    if (!initialAgentId) return;
+    setAgentId(initialAgentId);
+    setMessages([]);
+    setConversationId(null);
+  }, [initialAgentId]);
 
   const loadRuns = useCallback(async () => {
     try {

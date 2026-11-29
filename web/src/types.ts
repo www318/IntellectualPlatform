@@ -280,6 +280,17 @@ export interface AgentSummary {
   created_at: string;
 }
 
+/** 数字员工目录项（``GET /api/agents/directory``）。 */
+export interface AgentDirectoryEntry extends AgentSummary {
+  tool_count: number;
+  skill_count: number;
+  schedule_count: number;
+  run_count: number;
+  last_run_status: string | null;
+  last_run_at: string | null;
+  tools: string[];
+}
+
 export interface AgentToolBinding {
   tool_id: string;
   name: string;

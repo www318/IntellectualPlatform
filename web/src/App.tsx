@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, onUnauthorized, session } from "./api";
 import { AdminWorkspace } from "./components/AdminWorkspace";
 import { AuthPanel } from "./components/AuthPanel";
+import { Employees } from "./components/Employees";
 import { Icon } from "./components/Icon";
 import { ProfileDialog } from "./components/ProfileDialog";
 import { Toast, useToast } from "./components/Toast";
@@ -10,11 +11,12 @@ import { Workbench } from "./components/Workbench";
 import { Workspace } from "./components/Workspace";
 import type { KnowledgeBase, User } from "./types";
 
-type View = "workbench" | "workspace" | "index" | "admin";
+type View = "workbench" | "workspace" | "employees" | "index" | "admin";
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [view, setView] = useState<View>("workbench");
+  const [focusAgentId, setFocusAgentId] = useState("");
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
   const [booting, setBooting] = useState(Boolean(session.token()));
   const [profileOpen, setProfileOpen] = useState(false);
@@ -93,6 +95,10 @@ export default function App() {
               <Icon name="grid" size={16} />
               知识库
             </button>
+            <button className={`nav${view === "employees" ? " active" : ""}`} onClick={() => setView("employees")}>
+              <Icon name="user" size={16} />
+              数字员工
+            </button>
             {isAdmin && (
               <button className={`nav${showIndex ? " active" : ""}`} onClick={() => setView("index")}>
                 <Icon name="database" size={16} />
@@ -136,13 +142,15 @@ export default function App() {
       <section className="main" id="main-content" tabIndex={-1}>
         <header>
           <div>
-            <h1>{showIndex ? "索引管理" : showAdmin ? "企业管理" : view === "workbench" ? "智能工作台" : "知识工作区"}</h1>
+            <h1>{showIndex ? "索引管理" : showAdmin ? "企业管理" : view === "workbench" ? "智能工作台" : view === "employees" ? "数字员工" : "知识工作区"}</h1>
             <p>
               {showIndex ? "连接数据源，增量同步内容并查看索引任务。" : showAdmin
                 ? "组织、审计与工作流编排，全部操作留痕。"
                 : view === "workbench"
                   ? "描述任务，IPX 组织 Agent 与工具完成，并给出可溯源的答案。"
-                  : "汇集团队知识，通过混合检索与引用溯源获得可靠答案。"}
+                  : view === "employees"
+                    ? "每个数字员工有独立的工具、技能与执行边界，任务可追溯到每一步调用。"
+                    : "汇集团队知识，通过混合检索与引用溯源获得可靠答案。"}
             </p>
           </div>
           <div className="header-actions" />
@@ -169,7 +177,18 @@ export default function App() {
         )}
 
         {!booting && user && view === "workbench" && (
-          <Workbench knowledgeBases={knowledgeBases} notify={notify} />
+          <Workbench knowledgeBases={knowledgeBases} notify={notify} initialAgentId={focusAgentId} />
+        )}
+
+        {!booting && user && view === "employees" && (
+          <Employees
+            isAdmin={isAdmin}
+            notify={notify}
+            onUseAgent={(agentId) => {
+              setFocusAgentId(agentId);
+              setView("workbench");
+            }}
+          />
         )}
 
         {!booting && user && view === "workspace" && (
