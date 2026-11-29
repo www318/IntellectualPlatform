@@ -1,6 +1,7 @@
-"""IPX Context：时序事实与实体查询。"""
+"""IPX Context：时序事实、实体与企业规范的查询与维护。"""
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, date, datetime, time
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -8,10 +9,32 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from services.api import context_facts
 from services.api.database import get_db
 from services.api.routers.common import audit, require_admin
-from services.api.routers.models import EntityAliasRequest, EntityMergeRequest
+from services.api.routers.models import (
+    ContextConventionRequest,
+    ContextConventionUpdateRequest,
+    EntityAliasRequest,
+    EntityMergeRequest,
+)
 from services.api.security import current_user
 
 router = APIRouter()
+
+
+@router.get("/api/context/bundle")
+def get_context_bundle(
+    question: str = Query(default="", max_length=2000),
+    agent_id: str | None = Query(default=None, max_length=64),
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """任务开始时的上下文快照：规范、经验、偏好、事实与技能。
+
+    每一类都标注来源，并说明因预算被省略的条数，便于排查「模型为什么没看到
+    某条规范」，而不是只能从生成的答案反推。
+    """
+    from services.context_engine.bundle import build_context
+
+    return build_context(db, auth["tenant"], question, auth.get("sub"), agent_id).to_dict()
 
 
 @router.get("/api/context/facts")
@@ -105,3 +128,114 @@ def merge_entity(
     })
     db.commit()
     return {"entity_id": entity_id, "source_entity_id": body.source_entity_id, **result}
+
+
+def _assert_scope_target(db, tenant_id: str, body: ContextConventionRequest) -> None:
+    if body.scope == "department":
+        row = db.execute(
+            "SELECT id FROM departments WHERE tenant_id=? AND id=?", (tenant_id, str(body.department_id)),
+        ).fetchone()
+        if not row:
+            raise HTTPException(422, "Department not found")
+    if body.scope == "agent":
+        row = db.execute(
+            "SELECT id FROM agent_definitions WHERE tenant_id=? AND id=?", (tenant_id, str(body.agent_id)),
+        ).fetchone()
+        if not row:
+            raise HTTPException(422, "Agent not found")
+
+
+@router.get("/api/context/conventions")
+def list_conventions(
+    include_archived: bool = False,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """当前用户可见的规范与经验：租户级人人可见，部门级/Agent 级按归属收敛。"""
+    from services.context_engine.bundle import list_conventions as visible_conventions
+
+    return visible_conventions(
+        db, auth["tenant"], auth.get("sub"), None, include_archived=include_archived,
+    )
+
+
+@router.post("/api/context/conventions", status_code=201)
+def create_convention(
+    body: ContextConventionRequest,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """新增一条企业规范或历史经验；写入后会常驻注入后续的规划与回答。"""
+    require_admin(db, auth)
+    _assert_scope_target(db, auth["tenant"], body)
+    duplicate = db.execute(
+        "SELECT id FROM context_conventions WHERE tenant_id=? AND kind=? AND title=?",
+        (auth["tenant"], body.kind, body.title),
+    ).fetchone()
+    if duplicate:
+        raise HTTPException(409, "A convention with this title already exists")
+    convention_id = str(uuid.uuid4())
+    db.execute(
+        "INSERT INTO context_conventions(id,tenant_id,kind,scope,department_id,agent_id,title,content,"
+        "priority,created_by) VALUES(?,?,?,?,?,?,?,?,?,?)",
+        (
+            convention_id, auth["tenant"], body.kind, body.scope,
+            str(body.department_id) if body.department_id else None,
+            str(body.agent_id) if body.agent_id else None,
+            body.title, body.content, body.priority, auth.get("sub"),
+        ),
+    )
+    audit(db, auth, "context.convention.create", "context_convention", convention_id, {
+        "kind": body.kind, "scope": body.scope, "title": body.title,
+    })
+    db.commit()
+    return {
+        "id": convention_id, "kind": body.kind, "scope": body.scope, "title": body.title,
+        "content": body.content, "priority": body.priority, "status": "active",
+    }
+
+
+@router.patch("/api/context/conventions/{convention_id}")
+def update_convention(
+    convention_id: str,
+    body: ContextConventionUpdateRequest,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    require_admin(db, auth)
+    row = db.execute(
+        "SELECT id,title FROM context_conventions WHERE tenant_id=? AND id=?",
+        (auth["tenant"], convention_id),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Convention not found")
+    changes = {key: value for key, value in body.model_dump().items() if value is not None}
+    if not changes:
+        raise HTTPException(422, "No field to update")
+    assignments = ",".join(f"{column}=?" for column in changes)
+    db.execute(
+        f"UPDATE context_conventions SET {assignments},updated_at=CURRENT_TIMESTAMP "
+        "WHERE tenant_id=? AND id=?",
+        (*changes.values(), auth["tenant"], convention_id),
+    )
+    audit(db, auth, "context.convention.update", "context_convention", convention_id, changes)
+    db.commit()
+    return {"id": convention_id, **changes}
+
+
+@router.delete("/api/context/conventions/{convention_id}")
+def delete_convention(
+    convention_id: str,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    require_admin(db, auth)
+    deleted = db.execute(
+        "DELETE FROM context_conventions WHERE tenant_id=? AND id=?", (auth["tenant"], convention_id),
+    ).rowcount
+    if not deleted:
+        raise HTTPException(404, "Convention not found")
+    audit(db, auth, "context.convention.delete", "context_convention", convention_id, {})
+    db.commit()
+    return {"id": convention_id, "deleted": True}
+

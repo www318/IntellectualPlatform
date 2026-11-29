@@ -74,7 +74,6 @@ def knowledge_answer(
     limit: int,
     user_id: str | None = None,
     agent_id: str | None = None,
-    memory: str = "",
 ) -> dict:
     """Retrieve then answer, traced as one operation with its retrieval shape."""
     from services.api.document_acl import filter_visible_hits
@@ -88,16 +87,18 @@ def knowledge_answer(
             if current is not None:
                 current.set_attribute("ipx.hit_count", len(hits))
                 current.set_attribute("ipx.top_score", float(hits[0].get("score", 0)) if hits else 0.0)
-            from services.api import context_facts
-            from services.agent_runtime.skills import skill_instructions
+            # 规范、偏好、事实与技能由 Context Engine 统一组装并标注来源，
+            # 调用点不再各自拼接提示词。
+            from services.context_engine.bundle import build_context
 
-            facts = context_facts.answer_facts(db, tenant_id, user_id, question)
-            instructions = skill_instructions(db, tenant_id, question, user_id, agent_id)
-            if memory:
-                instructions = f"{instructions}\n\n{memory}" if instructions else memory
-            result = generate_answer(db, tenant_id, question, hits, facts=facts, instructions=instructions)
+            bundle = build_context(db, tenant_id, question, user_id, agent_id)
+            result = generate_answer(
+                db, tenant_id, question, hits,
+                facts=bundle.facts_lines, instructions=bundle.instructions,
+            )
             if current is not None:
                 current.set_attribute("ipx.answer_mode", result.get("mode", ""))
+                current.set_attribute("ipx.context_items", len(bundle.items))
             return result
         except Exception as error:
             record_exception(current, error)

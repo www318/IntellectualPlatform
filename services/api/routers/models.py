@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class RegisterRequest(BaseModel):
@@ -262,6 +262,51 @@ class EntityAliasRequest(BaseModel):
 
 class EntityMergeRequest(BaseModel):
     source_entity_id: str = Field(min_length=8, max_length=64)
+
+
+class ContextConventionRequest(BaseModel):
+    """企业规范 / 历史经验：常驻注入 Agent 上下文，与具体问题无关。"""
+
+    kind: Literal["convention", "experience"] = "convention"
+    scope: Literal["tenant", "department", "agent"] = "tenant"
+    title: str = Field(min_length=2, max_length=200)
+    content: str = Field(min_length=2, max_length=4000)
+    priority: int = Field(default=50, ge=0, le=100)
+    department_id: UUID | None = None
+    agent_id: UUID | None = None
+
+    @field_validator("title", "content")
+    @classmethod
+    def strip_text(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("value is required")
+        return value
+
+    @model_validator(mode="after")
+    def require_target(self):
+        if self.scope == "department" and self.department_id is None:
+            raise ValueError("department scope requires department_id")
+        if self.scope == "agent" and self.agent_id is None:
+            raise ValueError("agent scope requires agent_id")
+        return self
+
+
+class ContextConventionUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=2, max_length=200)
+    content: str | None = Field(default=None, min_length=2, max_length=4000)
+    priority: int | None = Field(default=None, ge=0, le=100)
+    status: Literal["active", "archived"] | None = None
+
+    @field_validator("title", "content")
+    @classmethod
+    def strip_optional_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("value is required")
+        return value
 
 
 class AgentCreateRequest(BaseModel):

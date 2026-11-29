@@ -210,19 +210,13 @@ def knowledge_search(agent_id: str, knowledge_base_id: str, query: str, limit: i
         from services.api.document_acl import filter_visible_hits
 
         citations = filter_visible_hits(db, principal["tenant"], principal.get("sub"), citations)
-        from services.api.context_facts import answer_facts
+        from services.context_engine.bundle import build_context
 
-        facts = answer_facts(db, principal["tenant"], principal.get("sub"), query)
-        from services.agent_runtime.memory import memory_context
-        from services.agent_runtime.skills import skill_instructions
-
-        instructions = skill_instructions(db, principal["tenant"], query, principal.get("sub"), agent_id)
-        memory = memory_context(db, principal["tenant"], principal.get("sub"), agent_id)
-        if memory:
-            instructions = f"{instructions}\n\n{memory}" if instructions else memory
+        bundle = build_context(db, principal["tenant"], query, principal.get("sub"), agent_id)
         result = {
             "query": query,
-            **generate_answer(db, principal["tenant"], query, citations, facts=facts, instructions=instructions),
+            **generate_answer(db, principal["tenant"], query, citations,
+                              facts=bundle.facts_lines, instructions=bundle.instructions),
         }
         elapsed = int((time.monotonic() - started) * 1000)
         db.execute("UPDATE tool_executions SET status='completed',result_json=?,duration_ms=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (json.dumps(result, ensure_ascii=False, default=str), elapsed, execution_id))

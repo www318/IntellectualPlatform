@@ -372,12 +372,9 @@ async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionReque
             )["result"]
         elif approval["tool_name"] == "knowledge_search":
             owned_kb(db, auth["tenant"], arguments["knowledge_base_id"])
-            from services.agent_runtime.memory import memory_context
-
-            memory = memory_context(db, auth["tenant"], auth["sub"], str(approval["agent_id"]))
             result = knowledge_answer(
                 db, auth["tenant"], arguments["knowledge_base_id"], arguments["query"],
-                int(arguments.get("limit", 5)), auth["sub"], str(approval["agent_id"]), memory,
+                int(arguments.get("limit", 5)), auth["sub"], str(approval["agent_id"]),
             )
         else:
             raise RuntimeError("Tool transport is not available")
@@ -630,13 +627,14 @@ async def execute_agent_run(
         db.execute("UPDATE agent_runs SET status='running',error='',updated_at=CURRENT_TIMESTAMP WHERE id=?", (run_id,))
     db.execute("UPDATE agent_conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?", (conversation_id,))
     db.commit()
-    from services.agent_runtime.memory import memory_context, remember_from_question
-    from services.agent_runtime.skills import skill_instructions
+    from services.agent_runtime.memory import remember_from_question
+    from services.context_engine.bundle import build_context
 
     remember_from_question(db, auth["tenant"], auth["sub"], agent_id, conversation_id, run_id, body.question)
-    memory = memory_context(db, auth["tenant"], auth["sub"], agent_id)
-    skills_text = skill_instructions(db, auth["tenant"], body.question, auth["sub"], agent_id)
-    planner_context = "\n\n".join(part for part in (memory, skills_text) if part)
+    # 规划阶段就要看到规范、偏好与事实：否则规划器会规划出违反企业规范的步骤，
+    # 而用户只能从最终答案里发现「模型不知道我们的约定」。
+    bundle = build_context(db, auth["tenant"], body.question, auth["sub"], agent_id)
+    planner_context = bundle.prompt_text()
     if queue_only:
         return {"run_id": run_id, "conversation_id": conversation_id, "status": "queued"}
     checkpoint = load_checkpoint(db, auth["tenant"], run_id, "planner:0")
@@ -736,7 +734,7 @@ async def execute_agent_run(
             return {"answer": payload["answer"], "citations": payload["citations"]}
         return knowledge_answer(
             db, auth["tenant"], kb_id, tool_arguments.get("question") or body.question,
-            body.limit, auth["sub"], agent_id, memory,
+            body.limit, auth["sub"], agent_id,
         )
 
     executor = durable_executor(
