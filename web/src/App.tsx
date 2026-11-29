@@ -6,12 +6,13 @@ import { AuthPanel } from "./components/AuthPanel";
 import { Employees } from "./components/Employees";
 import { Icon } from "./components/Icon";
 import { ProfileDialog } from "./components/ProfileDialog";
+import { Teams } from "./components/Teams";
 import { Toast, useToast } from "./components/Toast";
 import { Workbench } from "./components/Workbench";
 import { Workspace } from "./components/Workspace";
 import type { KnowledgeBase, User } from "./types";
 
-type View = "workbench" | "workspace" | "employees" | "index" | "admin";
+type View = "workbench" | "workspace" | "employees" | "teams" | "index" | "admin";
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -99,6 +100,10 @@ export default function App() {
               <Icon name="user" size={16} />
               数字员工
             </button>
+            <button className={`nav${view === "teams" ? " active" : ""}`} onClick={() => setView("teams")}>
+              <Icon name="team" size={16} />
+              Agent 团队
+            </button>
             {isAdmin && (
               <button className={`nav${showIndex ? " active" : ""}`} onClick={() => setView("index")}>
                 <Icon name="database" size={16} />
@@ -142,7 +147,7 @@ export default function App() {
       <section className="main" id="main-content" tabIndex={-1}>
         <header>
           <div>
-            <h1>{showIndex ? "索引管理" : showAdmin ? "企业管理" : view === "workbench" ? "智能工作台" : view === "employees" ? "数字员工" : "知识工作区"}</h1>
+            <h1>{showIndex ? "索引管理" : showAdmin ? "企业管理" : view === "workbench" ? "智能工作台" : view === "employees" ? "数字员工" : view === "teams" ? "Agent 团队" : "知识工作区"}</h1>
             <p>
               {showIndex ? "连接数据源，增量同步内容并查看索引任务。" : showAdmin
                 ? "组织、审计与工作流编排，全部操作留痕。"
@@ -150,7 +155,9 @@ export default function App() {
                   ? "描述任务，IPX 组织 Agent 与工具完成，并给出可溯源的答案。"
                   : view === "employees"
                     ? "每个数字员工有独立的工具、技能与执行边界，任务可追溯到每一步调用。"
-                    : "汇集团队知识，通过混合检索与引用溯源获得可靠答案。"}
+                    : view === "teams"
+                      ? "把总体目标交给一个 Agent 团队：Supervisor 拆解、成员并行执行、结果汇总。"
+                      : "汇集团队知识，通过混合检索与引用溯源获得可靠答案。"}
             </p>
           </div>
           <div className="header-actions" />
@@ -189,6 +196,10 @@ export default function App() {
               setView("workbench");
             }}
           />
+        )}
+
+        {!booting && user && view === "teams" && (
+          <Teams knowledgeBases={knowledgeBases} isAdmin={isAdmin} notify={notify} />
         )}
 
         {!booting && user && view === "workspace" && (

@@ -5,6 +5,7 @@ import type {
   AgentRunDetail,
   AgentRunResult,
   AgentRunSummary,
+  AgentTeam,
   AuditLog,
   AgentSchedule,
   AgentSummary,
@@ -30,6 +31,8 @@ import type {
   SkillPreview,
   SkillVersion,
   SyncReport,
+  TeamRun,
+  TeamRunSummary,
   ToolApproval,
   ToolDefinition,
   ToolExecution,
@@ -433,6 +436,31 @@ export const api = {
   },
   agentDelegations(limit = 50) {
     return request<AgentDelegation[]>(`/agent/delegations?limit=${limit}`);
+  },
+  teams() {
+    return request<AgentTeam[]>("/teams");
+  },
+  createTeam(input: {
+    name: string;
+    description?: string;
+    supervisor_agent_id?: string | null;
+    member_ids: string[];
+    max_tasks?: number;
+    max_parallel?: number;
+  }) {
+    return request<AgentTeam>("/teams", { method: "POST", body: input });
+  },
+  deleteTeam(id: string) {
+    return request<null>(`/teams/${id}`, { method: "DELETE" });
+  },
+  runTeam(teamId: string, input: { knowledge_base_id: string; objective: string; max_tasks?: number }) {
+    return request<TeamRun>(`/teams/${teamId}/runs`, { method: "POST", body: input });
+  },
+  teamRuns(limit = 10) {
+    return request<TeamRunSummary[]>(`/team-runs?limit=${limit}`);
+  },
+  teamRun(id: string) {
+    return request<TeamRun>(`/team-runs/${id}`);
   },
   delegateToAgent(
     parentAgentId: string,

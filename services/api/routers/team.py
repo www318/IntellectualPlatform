@@ -1,0 +1,162 @@
+"""多 Agent 团队：配置、发起一次团队运行、查看任务时间线。
+
+HTTP 只做校验与视图组装；分解、受限子运行、预算与聚合都在
+``services/agent_runtime/team.py``，路由不复制运行逻辑。
+"""
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from services.agent_runtime import team as team_runtime
+from services.api.database import get_db
+from services.api.routers.common import audit, owned_kb, require_admin
+from services.api.routers.models import TeamCreateRequest, TeamRunRequest
+from services.api.security import current_user
+
+router = APIRouter()
+
+TEAM_COLUMNS = (
+    "t.id,t.name,t.description,t.supervisor_agent_id,t.max_parallel,t.max_tasks,t.created_at"
+)
+
+
+def _members(db, tenant_id: str, team_id: str) -> list[dict]:
+    rows = db.execute(
+        "SELECT m.agent_id AS id,m.agent_id,a.name,a.description FROM agent_team_members m "
+        "JOIN agent_definitions a ON a.id=m.agent_id AND a.tenant_id=m.tenant_id "
+        "WHERE m.team_id=? AND m.tenant_id=? AND m.enabled ORDER BY m.ordinal,m.created_at",
+        (team_id, tenant_id),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def _view(db, tenant_id: str, row) -> dict:
+    team = dict(row)
+    team["members"] = [
+        {"agent_id": member["agent_id"], "name": member["name"], "description": member["description"]}
+        for member in _members(db, tenant_id, str(team["id"]))
+    ]
+    return team
+
+
+def _load_team(db, tenant_id: str, team_id: str):
+    row = db.execute(f"SELECT {TEAM_COLUMNS} FROM agent_teams t WHERE t.id=? AND t.tenant_id=?",
+                     (team_id, tenant_id)).fetchone()
+    if not row:
+        raise HTTPException(404, "团队不存在")
+    return row
+
+
+@router.get("/api/teams")
+def list_teams(auth=Depends(current_user), db=Depends(get_db)):
+    rows = db.execute(
+        f"SELECT {TEAM_COLUMNS},(SELECT COUNT(*) FROM agent_team_runs r WHERE r.team_id=t.id "
+        "AND r.tenant_id=t.tenant_id) AS run_count FROM agent_teams t "
+        "WHERE t.tenant_id=? ORDER BY t.created_at",
+        (auth["tenant"],),
+    ).fetchall()
+    return [_view(db, auth["tenant"], row) for row in rows]
+
+
+@router.post("/api/teams", status_code=201)
+def create_team(body: TeamCreateRequest, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    member_ids = list(dict.fromkeys(body.member_ids))
+    if body.supervisor_agent_id and body.supervisor_agent_id not in member_ids:
+        member_ids.insert(0, body.supervisor_agent_id)
+    if not member_ids:
+        raise HTTPException(422, "团队至少需要一个成员 Agent")
+    placeholders = ",".join("?" for _ in member_ids)
+    owned = db.execute(
+        f"SELECT id FROM agent_definitions WHERE tenant_id=? AND status='active' AND id IN ({placeholders})",
+        (auth["tenant"], *member_ids),
+    ).fetchall()
+    if len(owned) != len(member_ids):
+        raise HTTPException(422, "存在不属于当前租户或已停用的 Agent")
+    supervisor = body.supervisor_agent_id or member_ids[0]
+    team_id = str(uuid.uuid4())
+    try:
+        db.execute(
+            "INSERT INTO agent_teams(id,tenant_id,name,description,supervisor_agent_id,max_parallel,max_tasks,created_by) "
+            "VALUES(?,?,?,?,?,?,?,?)",
+            (team_id, auth["tenant"], body.name, body.description, supervisor,
+             body.max_parallel, body.max_tasks, auth["sub"]),
+        )
+        for ordinal, agent_id in enumerate(member_ids):
+            db.execute(
+                "INSERT INTO agent_team_members(id,tenant_id,team_id,agent_id,role,ordinal) "
+                "VALUES(?,?,?,?,?,?)",
+                (str(uuid.uuid4()), auth["tenant"], team_id, agent_id,
+                 "supervisor" if agent_id == supervisor else "member", ordinal),
+            )
+        audit(db, auth, "team.create", "agent_team", team_id,
+              {"members": len(member_ids), "max_tasks": body.max_tasks})
+        db.commit()
+    except HTTPException:
+        raise
+    except Exception as error:
+        db.rollback()
+        raise HTTPException(409, "团队名称已存在") from error
+    return _view(db, auth["tenant"], _load_team(db, auth["tenant"], team_id))
+
+
+@router.delete("/api/teams/{team_id}", status_code=204)
+def delete_team(team_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    _load_team(db, auth["tenant"], team_id)
+    db.execute("DELETE FROM agent_teams WHERE id=? AND tenant_id=?", (team_id, auth["tenant"]))
+    audit(db, auth, "team.delete", "agent_team", team_id, {})
+    db.commit()
+    return None
+
+
+@router.post("/api/teams/{team_id}/runs", status_code=201)
+async def run_team(team_id: str, body: TeamRunRequest,
+                   auth=Depends(current_user), db=Depends(get_db)):
+    row = _load_team(db, auth["tenant"], team_id)
+    owned_kb(db, auth["tenant"], body.knowledge_base_id)
+    members = _members(db, auth["tenant"], team_id)
+    if not members:
+        raise HTTPException(409, "团队没有可用成员")
+    team = dict(row)
+    try:
+        result = await team_runtime.execute_team_run(
+            db,
+            tenant_id=auth["tenant"],
+            user_id=auth["sub"],
+            team=team,
+            knowledge_base_id=body.knowledge_base_id,
+            objective=body.objective,
+            members=members,
+            max_tasks=body.max_tasks,
+            max_parallel=body.max_parallel,
+        )
+    except team_runtime.TeamPlanError as error:
+        raise HTTPException(422, str(error)) from error
+    audit(db, auth, "team.run", "agent_team_run", str(result["id"]),
+          {"team_id": team_id, "tasks": len(result["tasks"])})
+    db.commit()
+    return result
+
+
+@router.get("/api/team-runs")
+def list_team_runs(limit: int = Query(default=20, ge=1, le=100),
+                   auth=Depends(current_user), db=Depends(get_db)):
+    rows = db.execute(
+        "SELECT r.id,r.team_id,t.name AS team_name,r.objective,r.status,r.created_at,r.completed_at,"
+        "(SELECT COUNT(*) FROM agent_team_tasks x WHERE x.team_run_id=r.id) AS task_count "
+        "FROM agent_team_runs r JOIN agent_teams t ON t.id=r.team_id AND t.tenant_id=r.tenant_id "
+        "WHERE r.tenant_id=? ORDER BY r.created_at DESC LIMIT ?",
+        (auth["tenant"], limit),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+@router.get("/api/team-runs/{run_id}")
+def get_team_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    try:
+        return team_runtime.load_team_run(db, auth["tenant"], run_id)
+    except KeyError as error:
+        raise HTTPException(404, "团队运行不存在") from error

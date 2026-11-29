@@ -587,3 +587,62 @@ export interface WorkflowRunSummary {
   started_at?: string | null;
   created_at?: string | null;
 }
+
+/** 多 Agent 团队（``GET /api/teams``）。 */
+export interface TeamMember {
+  agent_id: string;
+  name: string;
+  description: string;
+}
+
+export interface AgentTeam {
+  id: string;
+  name: string;
+  description: string;
+  supervisor_agent_id: string | null;
+  max_parallel: number;
+  max_tasks: number;
+  created_at: string;
+  run_count?: number;
+  members: TeamMember[];
+}
+
+export interface TeamTask {
+  id: string;
+  task_key: string;
+  title: string;
+  instruction: string;
+  agent_id: string | null;
+  depends_on: string[];
+  status: string;
+  child_run_id: string | null;
+  result_summary: string;
+  error: string;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+export interface TeamRun {
+  id: string;
+  team_id: string;
+  knowledge_base_id: string;
+  objective: string;
+  status: string;
+  supervisor_run_id: string | null;
+  final_answer: string;
+  error: string;
+  started_at: string;
+  completed_at: string | null;
+  tasks: TeamTask[];
+}
+
+export interface TeamRunSummary {
+  id: string;
+  team_id: string;
+  team_name: string;
+  objective: string;
+  status: string;
+  created_at: string;
+  completed_at: string | null;
+  task_count: number;
+}

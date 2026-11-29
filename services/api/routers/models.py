@@ -103,6 +103,32 @@ class AgentDelegateRequest(BaseModel):
     parent_run_id: str | None = None
 
 
+class TeamCreateRequest(BaseModel):
+    """多 Agent 团队的配置：谁当 Supervisor、包含哪些成员、预算上限。"""
+
+    name: str = Field(min_length=2, max_length=120)
+    description: str = Field(default="", max_length=500)
+    supervisor_agent_id: str | None = None
+    member_ids: list[str] = Field(default_factory=list, max_length=12)
+    max_parallel: int = Field(default=3, ge=1, le=4)
+    max_tasks: int = Field(default=6, ge=1, le=12)
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("团队名称不能为空")
+        return value
+
+
+class TeamRunRequest(BaseModel):
+    knowledge_base_id: str
+    objective: str = Field(min_length=2, max_length=2000)
+    max_tasks: int | None = Field(default=None, ge=1, le=12)
+    max_parallel: int | None = Field(default=None, ge=1, le=4)
+
+
 SkillScope = Literal["personal", "agent", "department", "enterprise", "public"]
 SkillStatus = Literal["draft", "published", "archived"]
 
