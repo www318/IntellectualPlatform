@@ -70,16 +70,22 @@ filesystem Connector → 摄取 → Qdrant/ES → 纯检索 → 端到端问答�
   `HOLDS_POSITION` 以主体为函数依赖；旧事实只写 `valid_to` / `tx_to`。
 - API：`GET /api/context/facts?entity=&predicate=&as_of=`、
   `GET /api/context/entities`；事实可见 = 全部证据文档对当前用户可见。
-- 检索注入：`IPX_CONTEXT_FACTS_RETRIEVAL=true` 时把问题实体的当前事实作为
-  “已知事实”加入 LLM 上下文；`IPX_CONTEXT_FACTS` 控制抽取，默认关闭，
-  本地 `.env` 已开启。
+- V031 `entity_aliases`：别名解析到同一实体；`POST /api/context/entities/{id}/aliases`
+  登记别名，`POST /api/context/entities/{id}/merge` 合并实体（事实改指向、别名迁移、
+  同一对象只保留最新负责人）。
+- 检索注入：`IPX_CONTEXT_FACTS_RETRIEVAL=true` 时把问题实体的当前事实与被取代的
+  历史事实一起交给模型（“此前：…，已被取代”），避免模型把新旧文档当成冲突；
+  API 问答、MCP `knowledge_search`、Agent 内置检索共用同一入口。
+- `IPX_CONTEXT_FACTS` 控制抽取，默认关闭，本地 `.env` 已开启。
 - 实跑：张三（2025-01）→ 李四（2026-03）两份文档，当前只返回李四，
-  `as_of=2025-06-01` 返回张三；问答引用现行事实；收紧新文档 ACL 后事实立即不可见。
+  `as_of=2025-06-01` 返回张三；问答给出“李四负责、此前张三已被取代”的时间线；
+  别名“IPX”能命中“IPX 项目”；收紧新文档 ACL 后事实立即不可见。
 
-验证：`pytest` **373 passed, 2 skipped**；`scripts/smoke_context_facts.py` 通过。
+验证：`pytest` **376 passed, 2 skipped**；`scripts/smoke_context_facts.py` 与
+Agent Temporal 冒烟通过。修复了 MCP 镜像缺 `COPY packages` 的部署缺陷。
 
-边界：只有规则抽取、实体类型统一为 `term`；无别名/实体消歧、无 LLM 抽取；
-被取代事实不进入提示词，模型可能同时看到旧文档片段并提示冲突；
+边界：只有规则抽取与手工别名，没有自动同义词挖掘/实体消歧、无 LLM 抽取；
+合并后只对 `RESPONSIBLE_FOR` 做冲突收敛，职位类事实需人工核对；
 重索引只清理仅由该文档支撑的旧事实。
 
 ## 架构收口（2026-11-29）

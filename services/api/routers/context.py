@@ -3,10 +3,12 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, time
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from services.api import context_facts
 from services.api.database import get_db
+from services.api.routers.common import audit, require_admin
+from services.api.routers.models import EntityAliasRequest, EntityMergeRequest
 from services.api.security import current_user
 
 router = APIRouter()
@@ -42,3 +44,45 @@ def list_entities(
         (auth["tenant"], f"%{q}%", limit),
     ).fetchall()
     return [{"id": str(row["id"]), "name": row["name"], "type": row["entity_type"]} for row in rows]
+
+
+@router.post("/api/context/entities/{entity_id}/aliases", status_code=201)
+def add_entity_alias(
+    entity_id: str,
+    body: EntityAliasRequest,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """把另一个写法登记为实体的别名，后续抽取会解析到同一节点。"""
+    require_admin(db, auth)
+    try:
+        context_facts.add_alias(db, auth["tenant"], entity_id, body.alias)
+    except LookupError as error:
+        raise HTTPException(404, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+    audit(db, auth, "context.entity.alias", "entity", entity_id, {"alias": body.alias})
+    db.commit()
+    return {"entity_id": entity_id, "alias": body.alias}
+
+
+@router.post("/api/context/entities/{entity_id}/merge")
+def merge_entity(
+    entity_id: str,
+    body: EntityMergeRequest,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """把 source 实体合并进路径中的目标实体，事实与别名一起迁移。"""
+    require_admin(db, auth)
+    try:
+        result = context_facts.merge_entities(db, auth["tenant"], entity_id, body.source_entity_id)
+    except LookupError as error:
+        raise HTTPException(404, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    audit(db, auth, "context.entity.merge", "entity", entity_id, {
+        "source_entity_id": body.source_entity_id, **result,
+    })
+    db.commit()
+    return {"entity_id": entity_id, "source_entity_id": body.source_entity_id, **result}

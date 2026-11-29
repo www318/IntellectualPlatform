@@ -121,6 +121,17 @@ def run(base_url: str, keep: bool) -> None:
         if "李四" not in str(answer.get("answer", "")):
             raise RuntimeError(f"answer did not use the current fact: {answer.get('answer')!r}")
 
+        # 别名：把 "IPX" 登记为 "IPX 项目" 的别名，问题里的简称也要命中同一实体。
+        entities = _request(client, "GET", "/api/context/entities", headers=headers, params={"q": "IPX 项目"})
+        target = next(item["id"] for item in entities if item["name"] == "IPX 项目")
+        _request(client, "POST", f"/api/context/entities/{target}/aliases", headers=headers, json={"alias": "IPX"})
+        alias_answer = _request(client, "POST", f"/api/knowledge-bases/{kb_id}/query", headers=headers, json={
+            "question": "谁负责 IPX？", "limit": 5,
+        })
+        print(f"alias answer preview={str(alias_answer.get('answer', ''))[:160]}")
+        if "李四" not in str(alias_answer.get("answer", "")):
+            raise RuntimeError(f"alias question did not resolve to the canonical fact: {alias_answer.get('answer')!r}")
+
         # ACL 负例：把新文档只授权给一个无关用户，事实必须立即从所有者视图消失。
         documents = _request(client, "GET", f"/api/knowledge-bases/{kb_id}/documents", headers=headers)
         new_doc = next(item["id"] for item in documents if item["filename"] == "new.md")

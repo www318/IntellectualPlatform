@@ -135,10 +135,13 @@ def builtin_knowledge_search(db, tenant_id: str, kb_id: str, limit: int, user_id
     from services.model_gateway.answer import generate_answer
 
     def handler(tool_name: str, arguments: dict[str, Any]) -> Any:
+        from services.api import context_facts
+
         question = arguments.get("question") or arguments.get("query") or ""
         hits = retrieve(db, tenant_id, kb_id, question, limit)
         hits = filter_visible_hits(db, tenant_id, user_id, hits)
-        return generate_answer(db, tenant_id, question, hits)
+        facts = context_facts.answer_facts(db, tenant_id, user_id, question)
+        return generate_answer(db, tenant_id, question, hits, facts=facts)
 
     return handler
 

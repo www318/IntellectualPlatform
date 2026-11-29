@@ -140,3 +140,74 @@ def test_context_facts_api_exposes_temporal_query(tenant):
     assert len(body) == 1 and body[0]["subject"] == "张三"
     assert body[0]["evidence"][0]["filename"] == "a.md"
     assert entities.status_code == 200 and any(item["name"] == "IPX 项目" for item in entities.json())
+
+
+def test_alias_resolves_to_the_canonical_entity(tenant):
+    from services.api.context_facts import add_alias
+
+    account, db, kb_id = tenant
+    tenant_id, user_id = account["user"]["tenant_id"], account["user"]["id"]
+    first = "张三负责 IPX 项目，自 2025 年 1 月起。"
+    document_id = _document(db, tenant_id, kb_id, user_id, first, "a.md")
+    extract_and_store(db, tenant_id, document_id, first)
+    target = db.execute("SELECT id FROM entities WHERE name='IPX 项目'").fetchone()["id"]
+    add_alias(db, tenant_id, str(target), "IPX")
+
+    second = "王五负责 IPX，自 2026 年 1 月起。"
+    alias_document = _document(db, tenant_id, kb_id, user_id, second, "b.md")
+    extract_and_store(db, tenant_id, alias_document, second)
+
+    assert db.execute("SELECT count(*) AS c FROM entities WHERE name='IPX'").fetchone()["c"] == 0
+    facts = list_facts(db, tenant_id, user_id, entity="IPX 项目")
+    assert [fact["subject"] for fact in facts] == ["王五"]
+
+
+def test_merge_moves_facts_records_alias_and_keeps_history(tenant):
+    from services.api.context_facts import merge_entities
+
+    account, db, kb_id = tenant
+    tenant_id, user_id = account["user"]["tenant_id"], account["user"]["id"]
+    old = "张三负责 IPX 项目，自 2025 年 1 月起。"
+    new = "李四负责 IPX 平台，自 2026 年 1 月起。"
+    for content, filename in ((old, "a.md"), (new, "b.md")):
+        document_id = _document(db, tenant_id, kb_id, user_id, content, filename)
+        extract_and_store(db, tenant_id, document_id, content)
+
+    target = str(db.execute("SELECT id FROM entities WHERE name='IPX 项目'").fetchone()["id"])
+    source = str(db.execute("SELECT id FROM entities WHERE name='IPX 平台'").fetchone()["id"])
+    result = merge_entities(db, tenant_id, target, source)
+
+    assert result["facts_repointed"] == 1
+    assert db.execute("SELECT count(*) AS c FROM entities WHERE id=?", (source,)).fetchone()["c"] == 0
+    alias = db.execute("SELECT entity_id FROM entity_aliases WHERE alias='IPX 平台'").fetchone()
+    assert str(alias["entity_id"]) == target
+
+    current = list_facts(db, tenant_id, user_id, entity="IPX 项目")
+    assert [fact["subject"] for fact in current] == ["李四"]
+    lines = facts_for_question(db, tenant_id, user_id, "谁负责 IPX 项目？")
+    assert any(line.startswith("李四") for line in lines)
+    assert any("此前" in line and "张三" in line for line in lines)
+
+
+def test_alias_api_requires_admin_and_links_the_entity(tenant):
+    from fastapi.testclient import TestClient
+
+    from conftest import issue_token
+    from services.api.main import app
+
+    account, db, kb_id = tenant
+    tenant_id, user_id = account["user"]["tenant_id"], account["user"]["id"]
+    content = "张三负责 IPX 项目，自 2025 年 1 月起。"
+    document_id = _document(db, tenant_id, kb_id, user_id, content, "a.md")
+    extract_and_store(db, tenant_id, document_id, content)
+    target = str(db.execute("SELECT id FROM entities WHERE name='IPX 项目'").fetchone()["id"])
+    token = issue_token(user_id, tenant_id)
+
+    with TestClient(app) as client:
+        response = client.post(
+            f"/api/context/entities/{target}/aliases",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"alias": "IPX"},
+        )
+    assert response.status_code == 201
+    assert str(db.execute("SELECT entity_id FROM entity_aliases WHERE alias='IPX'").fetchone()["entity_id"]) == target

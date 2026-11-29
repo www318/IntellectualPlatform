@@ -67,6 +67,22 @@ class AgentRunRequest(BaseModel):
     conversation_id: str | None = Field(default=None, max_length=64)
 
 
+class EntityAliasRequest(BaseModel):
+    alias: str = Field(min_length=1, max_length=200)
+
+    @field_validator("alias")
+    @classmethod
+    def strip_alias(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("alias is required")
+        return value
+
+
+class EntityMergeRequest(BaseModel):
+    source_entity_id: str = Field(min_length=8, max_length=64)
+
+
 class AgentCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     description: str = Field(default="", max_length=1000)
