@@ -5,10 +5,13 @@ def test_citation_sources_include_verified_pdf_pages():
     from services.feishu_connector.worker import _citation_sources
 
     assert _citation_sources([
-        {"filename": "policy.pdf", "page_start": 12, "page_end": 12},
-        {"filename": "policy.pdf", "page_start": 11, "page_end": 11},
-        {"filename": "notes.md", "page_start": None},
-    ]) == ["policy.pdf（第12、11页）", "notes.md"]
+        {"document_id": "doc-1", "filename": "policy.pdf", "page_start": 12, "page_end": 12},
+        {"document_id": "doc-1", "filename": "policy.pdf", "page_start": 11, "page_end": 11},
+        {"document_id": "doc-2", "filename": "notes.md", "page_start": None},
+    ]) == [
+        {"document_id": "doc-1", "name": "policy.pdf", "pages": ["12", "11"], "index": 1},
+        {"document_id": "doc-2", "name": "notes.md", "pages": [], "index": 2},
+    ]
 
 import uuid
 
@@ -162,7 +165,9 @@ def test_process_message_replies_without_citations(tmp_path, monkeypatch):
     sent = []
     monkeypatch.setattr(
         worker, "_send_reply",
-        lambda client, message_id, event_id, text, tenant_id=None: sent.append((message_id, event_id, text)),
+        lambda client, message_id, event_id, text, tenant_id=None, card=None: sent.append(
+            (message_id, event_id, text)
+        ),
     )
 
     worker.process_message({

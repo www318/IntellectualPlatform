@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -11,6 +12,7 @@ from typing import Any
 import httpx
 from services.api.database import connect, set_tenant_context
 from services.api import identity
+from services.feishu_connector.cards import build_answer_card, clean_filename
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger("ipx.feishu.worker")
@@ -316,21 +318,6 @@ def _handle_attachment(client: httpx.Client, attachment: dict[str, str], message
     _send_reply(client, message_id, event_id, reply, tenant_id)
 
 
-def _citation_sources(citations: list[dict[str, Any]]) -> list[str]:
-    by_file: dict[str, list[str]] = {}
-    for item in citations:
-        filename = str(item.get("filename") or "")
-        if not filename:
-            continue
-        pages = by_file.setdefault(filename, [])
-        start, end = item.get("page_start"), item.get("page_end")
-        if start:
-            label = str(start) if not end or start == end else f"{start}—{end}"
-            if label not in pages:
-                pages.append(label)
-    return [f"{name}（第{'、'.join(pages[:5])}页）" if pages else name for name, pages in list(by_file.items())[:5]]
-
-
 def _resolve_scope(open_id: str, chat_id: str, chat_type: str) -> dict[str, str] | None:
     db = connect()
     try:
@@ -364,7 +351,129 @@ def _tenant_access_token(client: httpx.Client) -> str:
     return str(TOKEN_CACHE["token"])
 
 
-def _send_reply(client: httpx.Client, message_id: str, event_id: str, text: str, tenant_id: str | None = None) -> None:
+#: Receipt emoji; valid names are listed in the Feishu "Emoji copy" reference.
+ACK_EMOJI = "THINKING"
+#: Another identical reaction request is still in flight; harmless, not an error.
+REACTION_IN_FLIGHT = 231015
+
+
+def _add_reaction(client: httpx.Client, message_id: str) -> str | None:
+    """Best-effort receipt so the user sees the bot picked the question up.
+
+    A missing reaction scope must never break the answer itself, so failures
+    are logged and swallowed. Returns the reaction id so it can be withdrawn
+    once the answer has been delivered.
+    """
+    try:
+        token = _tenant_access_token(client)
+        body = client.post(
+            f"{FEISHU_BASE}/open-apis/im/v1/messages/{message_id}/reactions",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"reaction_type": {"emoji_type": ACK_EMOJI}},
+        ).json()
+        code = body.get("code")
+        if code == REACTION_IN_FLIGHT:
+            return None
+        if code != 0:
+            logger.warning("Feishu reaction rejected message_id=%s code=%s msg=%s",
+                           message_id, code, body.get("msg"))
+            return None
+        return str((body.get("data") or {}).get("reaction_id") or "") or None
+    except Exception as error:  # noqa: BLE001 - receipt is optional
+        logger.warning("Feishu reaction failed message_id=%s: %s", message_id, error)
+        return None
+
+
+def _remove_reaction(client: httpx.Client, message_id: str, reaction_id: str | None) -> None:
+    """Withdraw the receipt after the answer is out; cleanup failures are quiet."""
+    if not reaction_id:
+        return
+    try:
+        token = _tenant_access_token(client)
+        body = client.delete(
+            f"{FEISHU_BASE}/open-apis/im/v1/messages/{message_id}/reactions/{reaction_id}",
+            headers={"Authorization": f"Bearer {token}"},
+        ).json()
+        if body.get("code") != 0:
+            logger.info("Feishu reaction cleanup skipped message_id=%s code=%s",
+                        message_id, body.get("code"))
+    except Exception as error:  # noqa: BLE001 - cleanup is best effort
+        logger.info("Feishu reaction cleanup failed message_id=%s: %s", message_id, error)
+
+
+def _citation_sources(citations: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One entry per cited document: order, filename and cited pages."""
+    order: list[str] = []
+    files: dict[str, dict[str, Any]] = {}
+    for item in citations or []:
+        document_id = str(item.get("document_id") or "")
+        if not document_id:
+            continue
+        if document_id not in files:
+            order.append(document_id)
+            files[document_id] = {
+                "document_id": document_id,
+                "name": clean_filename(str(item.get("filename") or document_id)),
+                "pages": [],
+            }
+        start, end = item.get("page_start"), item.get("page_end")
+        if start:
+            label = str(start) if not end or start == end else f"{start}-{end}"
+            if label not in files[document_id]["pages"]:
+                files[document_id]["pages"].append(label)
+    sources: list[dict[str, Any]] = []
+    for index, document_id in enumerate(order[:5], start=1):
+        entry = files[document_id]
+        entry["index"] = index
+        sources.append(entry)
+    return sources
+
+
+def _open_source_file(payload: dict[str, Any], open_id: str, value: dict[str, Any]) -> None:
+    """Send one cited document into the chat, only after the user clicks it."""
+    chat_id = str((payload.get("context") or {}).get("open_chat_id") or "")
+    document_id = str(value.get("document_id") or "")
+    name = str(value.get("name") or "document.pdf")
+    if not open_id or not chat_id or not document_id:
+        raise ValueError("Invalid Feishu source action")
+    scope = _resolve_scope(open_id, chat_id, True)
+    if not scope:
+        raise PermissionError("Feishu card operator has no user/chat mapping")
+    token = _user_token(scope["tenant_id"], scope["user_id"])
+    with httpx.Client(timeout=httpx.Timeout(60.0, connect=3.0), follow_redirects=False) as client:
+        download = client.get(
+            f"{API_BASE}/api/documents/{document_id}/content",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        if download.status_code != 200 or not download.content:
+            logger.info("Feishu source skipped document_id=%s status=%s", document_id, download.status_code)
+            return
+        body = download.content
+        if len(body) > 30 * 1024 * 1024:
+            logger.info("Feishu source skipped oversized document_id=%s", document_id)
+            return
+        tenant_token = _tenant_access_token(client)
+        uploaded = client.post(
+            f"{FEISHU_BASE}/open-apis/im/v1/files",
+            headers={"Authorization": f"Bearer {tenant_token}"},
+            files={"file": (name, body, "application/pdf")},
+            data={"file_type": "pdf", "file_name": name},
+        ).json()
+        file_key = str((uploaded.get("data") or {}).get("file_key") or "")
+        if uploaded.get("code") != 0 or not file_key:
+            logger.warning("Feishu source upload rejected code=%s msg=%s",
+                           uploaded.get("code"), uploaded.get("msg"))
+            return
+        client.post(
+            f"{FEISHU_BASE}/open-apis/im/v1/messages?receive_id_type=chat_id",
+            headers={"Authorization": f"Bearer {tenant_token}"},
+            json={"receive_id": chat_id, "msg_type": "file",
+                  "content": json.dumps({"file_key": file_key}, ensure_ascii=False)},
+        )
+
+
+def _send_reply(client: httpx.Client, message_id: str, event_id: str, text: str,
+                tenant_id: str | None = None, card: dict[str, Any] | None = None) -> None:
     request_id = hashlib.sha256(event_id.encode()).hexdigest()[:40]
     db = connect(tenant_id)
     try:
@@ -397,11 +506,16 @@ def _send_reply(client: httpx.Client, message_id: str, event_id: str, text: str,
         db.commit()
         try:
             token = _tenant_access_token(client)
-            content = json.dumps({"text": text[:12000]}, ensure_ascii=False)
+            if card is not None:
+                msg_type = "interactive"
+                content = json.dumps(card, ensure_ascii=False)
+            else:
+                msg_type = "text"
+                content = json.dumps({"text": text[:12000]}, ensure_ascii=False)
             response = client.post(
                 f"{FEISHU_BASE}/open-apis/im/v1/messages/{message_id}/reply",
                 headers={"Authorization": f"Bearer {token}"},
-                json={"msg_type": "text", "content": content, "uuid": request_id},
+                json={"msg_type": msg_type, "content": content, "uuid": request_id},
             )
             response.raise_for_status()
             if response.json().get("code") != 0:
@@ -459,6 +573,7 @@ def process_message(event: dict[str, Any]) -> None:
             _handle_attachment(client, attachment, message_id, event_id, scope, token)
             return
 
+        reaction_id = _add_reaction(client, message_id)
         db = connect(scope["tenant_id"])
         try:
             conversation_id = _conversation_for(db, scope["tenant_id"], chat_id, open_id)
@@ -493,13 +608,14 @@ def process_message(event: dict[str, Any]) -> None:
                 "这个问题需要执行高风险工具，已提交审批。审批通过后我会在这里回复结果。",
                 scope["tenant_id"],
             )
+            _remove_reaction(client, message_id, reaction_id)
             return
         reply = result.get("answer", "暂时无法生成回答。")
         citations = result.get("citations", [])
         sources = _citation_sources(citations)
-        if sources and "来源：" not in reply:
-            reply += "\n\n来源：" + "、".join(sources[:5])
-        _send_reply(client, message_id, event_id, reply, scope["tenant_id"])
+        card = build_answer_card(reply, sources, question)
+        _send_reply(client, message_id, event_id, reply, scope["tenant_id"], card=card)
+        _remove_reaction(client, message_id, reaction_id)
 
 
 def process_card_action(event: dict[str, Any]) -> None:
@@ -509,6 +625,9 @@ def process_card_action(event: dict[str, Any]) -> None:
     operator = payload.get("operator") or {}
     open_id = str(operator.get("open_id") or (operator.get("operator_id") or {}).get("open_id") or "")
     value = (payload.get("action") or {}).get("value") or {}
+    if value.get("action") == "open_source":
+        _open_source_file(payload, open_id, value)
+        return
     approval_id = str(value.get("approval_id") or "")
     decision = str(value.get("decision") or "").upper()
     if not open_id or not approval_id or decision not in {"APPROVED", "REJECTED"}:
