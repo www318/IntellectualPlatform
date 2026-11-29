@@ -22,7 +22,7 @@ from fastapi import Request
 
 #: Minimum Flyway version this code understands. ``initialize`` refuses to run
 #: against an older schema instead of failing later on a missing column.
-REQUIRED_SCHEMA_VERSION = 44
+REQUIRED_SCHEMA_VERSION = 45
 
 
 def database_url() -> str:
