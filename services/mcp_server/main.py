@@ -236,6 +236,55 @@ def knowledge_search(agent_id: str, knowledge_base_id: str, query: str, limit: i
 
 
 @mcp.tool()
+async def web_search(agent_id: str, query: str, limit: int = 5) -> dict[str, Any]:
+    """Search the public web. Only available when IPX_WEB_SEARCH_ENABLED is on."""
+    principal = _principal()
+    if len(query.strip()) < 2 or not 1 <= limit <= 10:
+        raise ValueError("query must contain at least two characters and limit must be 1..10")
+    agent_id = _assert_signed_agent(principal, agent_id)
+    db = connect(principal["tenant"])
+    try:
+        _binding(db, agent_id, principal["tenant"], "web_search")
+    finally:
+        db.close()
+    from services.web_search.tools import web_search as search_web
+
+    return await search_web(query, limit)
+
+
+@mcp.tool()
+async def web_fetch(agent_id: str, url: str) -> dict[str, Any]:
+    """Fetch a public web page and extract its main text."""
+    principal = _principal()
+    agent_id = _assert_signed_agent(principal, agent_id)
+    db = connect(principal["tenant"])
+    try:
+        _binding(db, agent_id, principal["tenant"], "web_fetch")
+    finally:
+        db.close()
+    from services.web_search.tools import web_fetch as fetch_web
+
+    return await fetch_web(url)
+
+
+@mcp.tool()
+async def web_research(agent_id: str, question: str) -> dict[str, Any]:
+    """Multi-step web research with verified citations."""
+    principal = _principal()
+    if len(question.strip()) < 4:
+        raise ValueError("question must contain at least four characters")
+    agent_id = _assert_signed_agent(principal, agent_id)
+    db = connect(principal["tenant"])
+    try:
+        _binding(db, agent_id, principal["tenant"], "web_research")
+    finally:
+        db.close()
+    from services.web_search.tools import web_research as research_web
+
+    return await research_web(question)
+
+
+@mcp.tool()
 def list_agent_tools(agent_id: str) -> list[dict[str, Any]]:
     """List the tools explicitly bound to an Agent for the authenticated tenant."""
     principal = _principal()

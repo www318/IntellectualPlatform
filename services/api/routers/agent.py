@@ -33,6 +33,8 @@ from services.api.secrets import secret
 
 router = APIRouter()
 
+WEB_TOOL_NAMES = {"web_search", "web_fetch", "web_research"}
+
 
 @router.get("/api/agent/tools")
 def list_builtin_agent_tools(auth=Depends(current_user)):
@@ -51,6 +53,25 @@ def list_builtin_agent_tools(auth=Depends(current_user)):
             "from_version": {"type": "integer", "minimum": 1},
             "to_version": {"type": "integer", "minimum": 1},
         }, "additionalProperties": False},
+    )
+    registry.register(
+        "web_search", "Search the public web and return ranked results",
+        lambda **_: None,
+        {"type": "object", "properties": {"query": {"type": "string", "minLength": 2},
+                                         "limit": {"type": "integer", "minimum": 1, "maximum": 10}},
+         "required": ["query"], "additionalProperties": False},
+    )
+    registry.register(
+        "web_fetch", "Fetch a public web page and extract its main text",
+        lambda **_: None,
+        {"type": "object", "properties": {"url": {"type": "string", "minLength": 8, "maxLength": 2048}},
+         "required": ["url"], "additionalProperties": False},
+    )
+    registry.register(
+        "web_research", "Research a question on the public web with verified citations",
+        lambda **_: None,
+        {"type": "object", "properties": {"question": {"type": "string", "minLength": 4, "maxLength": 2000}},
+         "required": ["question"], "additionalProperties": False},
     )
     return {"tools": registry.describe()}
 
@@ -532,6 +553,12 @@ async def execute_agent_run(
         load_bound_tools(db, auth["tenant"], agent_id),
         policy["allowed_tools"], policy["max_risk_level"], policy["exclude_approval_required"],
     )
+    # 互联网工具常驻注册，但未启用时不让规划器看见：否则模型会规划出必然
+    # 失败的一步，用户只看到「工具报错」而不是「功能未开启」。
+    from services.web_search.config import web_search_enabled
+
+    if not web_search_enabled():
+        bound_tools = [tool for tool in bound_tools if tool.get("name") not in WEB_TOOL_NAMES]
     if not bound_tools:
         raise HTTPException(403, "No tool is allowed by this run policy")
     conversation_id = body.conversation_id or str(uuid.uuid4())
@@ -610,7 +637,11 @@ async def execute_agent_run(
     mcp_endpoint = os.getenv("IPX_MCP_SERVER_URL", "").strip()
 
     def builtin_handler(tool_name: str, tool_arguments: dict):
-        """内置工具：知识检索与文档版本对比。"""
+        """内置工具：知识检索、文档版本对比与互联网检索。"""
+        if tool_name in WEB_TOOL_NAMES:
+            from services.web_search.tools import run_tool
+
+            return run_tool(tool_name, tool_arguments)
         if tool_name == "compare_versions":
             return _compare_versions_tool(db, auth, kb_id, tool_arguments)
         if tool_name != "knowledge_search":

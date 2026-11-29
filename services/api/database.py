@@ -22,7 +22,7 @@ from fastapi import Request
 
 #: Minimum Flyway version this code understands. ``initialize`` refuses to run
 #: against an older schema instead of failing later on a missing column.
-REQUIRED_SCHEMA_VERSION = 42
+REQUIRED_SCHEMA_VERSION = 43
 
 
 def database_url() -> str:
@@ -198,6 +198,37 @@ def seed_agent_platform(db, tenant_id: str, user_id: str) -> str:
         "INSERT INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,enabled) VALUES(?,?,?,?,TRUE) ON CONFLICT DO NOTHING",
         (str(uuid.uuid4()), tenant_id, agent_id, compare_id),
     )
+    # Web Intelligence：定义常驻，是否可用由运行时开关决定；与 V043 保持一致。
+    web_tools = (
+        ("web_search", "Search the public web and return ranked results (title, url, snippet). 互联网搜索：返回网页列表与摘要",
+         {"type": "object", "properties": {"query": {"type": "string", "minLength": 2},
+                                           "limit": {"type": "integer", "minimum": 1, "maximum": 10}},
+          "required": ["query"], "additionalProperties": False}),
+        ("web_fetch", "Fetch a public web page and extract its main text. 网页读取：抓取正文（SSRF 防护、大小与超时限制）",
+         {"type": "object", "properties": {"url": {"type": "string", "minLength": 8, "maxLength": 2048}},
+          "required": ["url"], "additionalProperties": False}),
+        ("web_research", "Research a question on the public web: rewrite queries, fetch pages, answer with verified citations. 深度检索：多轮搜索 + 证据引用",
+         {"type": "object", "properties": {"question": {"type": "string", "minLength": 4, "maxLength": 2000}},
+          "required": ["question"], "additionalProperties": False}),
+    )
+    for name, description, schema in web_tools:
+        row = db.execute(
+            "SELECT id FROM tool_definitions WHERE tenant_id=? AND name=? AND version='1.0.0'",
+            (tenant_id, name),
+        ).fetchone()
+        if row is None:
+            tool_id = str(uuid.uuid4())
+            db.execute(
+                "INSERT INTO tool_definitions(id,tenant_id,name,version,description,input_schema_json,transport,risk_level) "
+                "VALUES(?,?,?,'1.0.0',?,?,'builtin','MEDIUM') ON CONFLICT (tenant_id,name,version) DO NOTHING",
+                (tool_id, tenant_id, name, description, json.dumps(schema)),
+            )
+        else:
+            tool_id = row["id"]
+        db.execute(
+            "INSERT INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,enabled) VALUES(?,?,?,?,TRUE) ON CONFLICT DO NOTHING",
+            (str(uuid.uuid4()), tenant_id, agent_id, tool_id),
+        )
     return agent_id
 
 

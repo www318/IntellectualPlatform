@@ -57,6 +57,21 @@ services:
       IPX_RRF_K: ${IPX_RRF_K:-60}
       IPX_RERANK_ENABLED: ${IPX_RERANK_ENABLED:-false}
       IPX_RERANK_URL: ${IPX_RERANK_URL:-}
+      # Web Intelligence：默认关闭；配置 SEARXNG_URL 或任一搜索 API Key 后开启。
+      IPX_WEB_SEARCH_ENABLED: ${IPX_WEB_SEARCH_ENABLED:-false}
+      SEARXNG_URL: ${SEARXNG_URL:-}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      BRAVE_SEARCH_API_KEY: ${BRAVE_SEARCH_API_KEY:-}
+      EXA_API_KEY: ${EXA_API_KEY:-}
+      IPX_WEB_SEARCH_MAX_ROUNDS: ${IPX_WEB_SEARCH_MAX_ROUNDS:-2}
+      IPX_WEB_SEARCH_MAX_QUERIES: ${IPX_WEB_SEARCH_MAX_QUERIES:-3}
+      IPX_WEB_SEARCH_MAX_RESULTS: ${IPX_WEB_SEARCH_MAX_RESULTS:-8}
+      IPX_WEB_SEARCH_MAX_PAGES: ${IPX_WEB_SEARCH_MAX_PAGES:-4}
+      IPX_WEB_SEARCH_MAX_PAGE_BYTES: ${IPX_WEB_SEARCH_MAX_PAGE_BYTES:-2000000}
+      IPX_WEB_SEARCH_TIMEOUT_SECONDS: ${IPX_WEB_SEARCH_TIMEOUT_SECONDS:-25}
+      IPX_WEB_SEARCH_FETCH_TIMEOUT: ${IPX_WEB_SEARCH_FETCH_TIMEOUT:-15}
+      # 仅本地实验可放行内网地址；生产必须保持 false。
+      IPX_WEB_SEARCH_ALLOW_PRIVATE_HOSTS: ${IPX_WEB_SEARCH_ALLOW_PRIVATE_HOSTS:-false}
       IPX_CHAT_BASE_URL: ${IPX_CHAT_BASE_URL:-}
       IPX_CHAT_API_KEY: ${IPX_CHAT_API_KEY:-}
       IPX_CHAT_MODEL: ${IPX_CHAT_MODEL:-}
@@ -262,6 +277,18 @@ services:
       retries: 12
       start_period: 20s
     profiles: [core]
+  # 可选的元搜索引擎。只监听回环地址，且仅在 search profile 下启动；
+  # IPX 不依赖它运行，配置 SEARXNG_URL 后才会被 Search Gateway 使用。
+  searxng:
+    image: searxng/searxng:latest
+    environment:
+      SEARXNG_BASE_URL: http://localhost:8088/
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-local-searxng-secret-change-me}
+    ports: ["127.0.0.1:8088:8080"]
+    volumes: ["../searxng:/etc/searxng:ro"]
+    profiles: [search]
+    restart: unless-stopped
+
   mcp-server:
     build:
       context: ../..
@@ -289,8 +316,20 @@ services:
       IPX_ELASTICSEARCH_URL: ${IPX_ELASTICSEARCH_URL:-http://elasticsearch:9200}
       IPX_ELASTICSEARCH_INDEX: ${IPX_ELASTICSEARCH_INDEX:-ipx_chunks}
       IPX_RRF_K: ${IPX_RRF_K:-60}
-      # The MCP server answers knowledge_search itself, so it needs the model
-      # gateway too; otherwise Agent runs degrade to extractive answers.
+      # Web Intelligence：MCP 侧的 web_search / web_fetch / web_research。
+      IPX_WEB_SEARCH_ENABLED: ${IPX_WEB_SEARCH_ENABLED:-false}
+      SEARXNG_URL: ${SEARXNG_URL:-}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      BRAVE_SEARCH_API_KEY: ${BRAVE_SEARCH_API_KEY:-}
+      EXA_API_KEY: ${EXA_API_KEY:-}
+      IPX_WEB_SEARCH_MAX_ROUNDS: ${IPX_WEB_SEARCH_MAX_ROUNDS:-2}
+      IPX_WEB_SEARCH_MAX_QUERIES: ${IPX_WEB_SEARCH_MAX_QUERIES:-3}
+      IPX_WEB_SEARCH_MAX_RESULTS: ${IPX_WEB_SEARCH_MAX_RESULTS:-8}
+      IPX_WEB_SEARCH_MAX_PAGES: ${IPX_WEB_SEARCH_MAX_PAGES:-4}
+      IPX_WEB_SEARCH_MAX_PAGE_BYTES: ${IPX_WEB_SEARCH_MAX_PAGE_BYTES:-2000000}
+      IPX_WEB_SEARCH_TIMEOUT_SECONDS: ${IPX_WEB_SEARCH_TIMEOUT_SECONDS:-25}
+      IPX_WEB_SEARCH_FETCH_TIMEOUT: ${IPX_WEB_SEARCH_FETCH_TIMEOUT:-15}
+      IPX_WEB_SEARCH_ALLOW_PRIVATE_HOSTS: ${IPX_WEB_SEARCH_ALLOW_PRIVATE_HOSTS:-false}
       IPX_CHAT_BASE_URL: ${IPX_CHAT_BASE_URL:-}
       IPX_CHAT_API_KEY: ${IPX_CHAT_API_KEY:-}
       IPX_CHAT_MODEL: ${IPX_CHAT_MODEL:-}

@@ -1,0 +1,21 @@
+use_default_settings: true
+
+general:
+  instance_name: "IPX Search"
+
+search:
+  safe_search: 1
+  # Search Gateway 依赖 JSON 结果；不开启这一项，SearXNG 只会返回 HTML。
+  formats:
+    - html
+    - json
+
+server:
+  # 仅供受控环境使用：容器只监听 127.0.0.1，且只在 search profile 下启动。
+  # 生产部署需要额外限流与访问控制。
+  limiter: false
+  secret_key: "REPLACE_WITH_RANDOM_SECRET"
+  image_proxy: false
+
+ui:
+  static_use_hash: true
