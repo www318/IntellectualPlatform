@@ -22,7 +22,7 @@ export function useToast(): { message: string; notify: Notify } {
 
 export function Toast({ message }: { message: string }) {
   return (
-    <div id="toast" role="status" className={`toast${message ? " show" : ""}`}>
+    <div id="toast" role="status" aria-live="polite" className={`toast${message ? " show" : ""}`}>
       {message}
     </div>
   );

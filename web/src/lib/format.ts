@@ -20,3 +20,15 @@ export function pageLabel(start?: number | null, end?: number | null): string {
 export function shortId(value: string): string {
   return value.length > 8 ? value.slice(0, 8) : value;
 }
+
+export function formatDateTime(value?: string | null): string {
+  if (!value) return "从未";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
+
+export function formatDate(value?: string | null): string {
+  if (!value) return "-";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
+}
