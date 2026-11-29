@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "description": "IPX Context 规则抽取的 golden 集：核心用例必须命中，否定/泛化不得产出事实，接替类指代作为已知缺口记录。",
+  "cases": [
+    {
+      "name": "basic-responsibility",
+      "scenario": "基本负责关系 + 中文日期",
+      "required": true,
+      "text": "张三负责 IPX 项目，自 2025 年 1 月起。",
+      "expected": [
+        {"subject": "张三", "predicate": "RESPONSIBLE_FOR", "object": "IPX 项目", "valid_from": "2025-01-01", "valid_to": null}
+      ],
+      "forbidden": []
+    },
+    {
+      "name": "position-range",
+      "scenario": "职位 + 起止时间",
+      "required": true,
+      "text": "李四担任数据平台总监，自 2024 年 6 月至 2026 年 6 月。",
+      "expected": [
+        {"subject": "李四", "predicate": "HOLDS_POSITION", "object": "数据平台总监", "valid_from": "2024-06-01", "valid_to": "2026-06-01"}
+      ],
+      "forbidden": []
+    },
+    {
+      "name": "handover-new-owner",
+      "scenario": "换人后的新负责人",
+      "required": true,
+      "text": "2026 年 3 月，李四负责 IPX 项目。",
+      "expected": [
+        {"subject": "李四", "predicate": "RESPONSIBLE_FOR", "object": "IPX 项目", "valid_from": "2026-03-01", "valid_to": null}
+      ],
+      "forbidden": []
+    },
+    {
+      "name": "delegation-boundary",
+      "scenario": "主责 + 协助，不应把协助者当负责人",
+      "required": true,
+      "text": "张三负责 IPX 项目，自 2025 年 1 月起，李四协助。",
+      "expected": [
+        {"subject": "张三", "predicate": "RESPONSIBLE_FOR", "object": "IPX 项目", "valid_from": "2025-01-01", "valid_to": null}
+      ],
+      "forbidden": [{"subject_contains": "李四"}]
+    },
+    {
+      "name": "negation",
+      "scenario": "否定句不得产出事实",
+      "required": true,
+      "text": "王五不再负责 IPX 项目，自 2026 年 1 月起。",
+      "expected": [],
+      "forbidden": [{"subject_contains": "王五"}]
+    },
+    {
+      "name": "generic-subject",
+      "scenario": "制度性泛化表述不得产出实体事实",
+      "required": true,
+      "text": "本制度适用于公司各部门，员工负责培训与考核。",
+      "expected": [],
+      "forbidden": [{"subject_contains": "员工"}]
+    },
+    {
+      "name": "iso-date",
+      "scenario": "ISO 日期",
+      "required": true,
+      "text": "赵六负责安全合规，自 2025-03-01 起。",
+      "expected": [
+        {"subject": "赵六", "predicate": "RESPONSIBLE_FOR", "object": "安全合规", "valid_from": "2025-03-01", "valid_to": null}
+      ],
+      "forbidden": []
+    },
+    {
+      "name": "policy-validity-not-modeled",
+      "scenario": "政策有效期目前不是支持的谓词，记录为未建模而非误抽取",
+      "required": false,
+      "text": "本政策自 2025 年 1 月 1 日起执行，至 2025 年 12 月 31 日止。",
+      "expected": [],
+      "forbidden": [{"subject_contains": "本政策"}]
+    },
+    {
+      "name": "handover-coreference",
+      "scenario": "“接替…负责” 需要指代/事件理解，规则版不命中",
+      "required": false,
+      "text": "2026 年 3 月，李四接替张三，负责 IPX 项目。",
+      "expected": [
+        {"subject": "李四", "predicate": "RESPONSIBLE_FOR", "object": "IPX 项目", "valid_from": "2026-03-01", "valid_to": null}
+      ],
+      "forbidden": [{"subject_contains": "接替"}]
+    },
+    {
+      "name": "joined-then-responsible",
+      "scenario": "跨小句的职责描述需要共指，规则版不命中",
+      "required": false,
+      "text": "张三于 2025 年加入公司，负责 IPX 项目。",
+      "expected": [
+        {"subject": "张三", "predicate": "RESPONSIBLE_FOR", "object": "IPX 项目", "valid_from": "2025-01-01", "valid_to": null}
+      ],
+      "forbidden": []
+    }
+  ]
+}

@@ -15,13 +15,15 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-_ENTITY = r"[\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z0-9·\-]{1,15}"
+_ENTITY = r"[\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z0-9·\-]{1,15}?"
 #: 客体允许单空格（例如 “IPX 项目”），但遇到标点或 “的” 就截断。
 _OBJECT = r"[^\s，。；,;、的][^，。；,;、的]{0,29}"
 
-RESPONSIBLE = re.compile(rf"(?P<subject>{_ENTITY})\s*(?:负责|主管|分管)\s*(?P<object>{_OBJECT})")
+RESPONSIBLE = re.compile(
+    rf"(?P<subject>{_ENTITY})\s*(?P<predicate>负责|主管|分管)\s*(?P<object>{_OBJECT})"
+)
 POSITION = re.compile(
-    rf"(?P<subject>{_ENTITY})\s*(?:担任|出任|任)\s*"
+    rf"(?P<subject>{_ENTITY})\s*(?P<predicate>担任|出任|任)\s*"
     r"(?P<object>[^\s，。；,;、的][^，。；,;、的]{0,24}(?:经理|总监|主管|负责人|部长|总裁|CEO|CTO|CFO))"
 )
 SENTENCE = re.compile(r"[^。；;\n]+[。；;]?")
@@ -34,6 +36,11 @@ PREDICATES: dict[str, re.Pattern[str]] = {
 }
 
 PREDICATE_LABELS = {"RESPONSIBLE_FOR": "负责", "HOLDS_POSITION": "担任"}
+
+#: 制度性泛化主体，不是企业实体，抽成事实只会制造噪声。
+GENERIC_SUBJECTS = {"员工", "公司", "部门", "各部门", "本单位", "用户", "客户", "本制度", "本政策"}
+#: 谓词前的否定词（“王五不再负责”）。
+_NEGATION = re.compile(r"(不再|停止|尚未|未|不)$")
 
 
 @dataclass(frozen=True)
@@ -92,6 +99,11 @@ def extract_facts(text: str, *, default_from: datetime | None = None) -> list[Fa
                 subject = match.group("subject").strip()
                 obj = match.group("object").strip()
                 if not subject or not obj or subject == obj:
+                    continue
+                if subject in GENERIC_SUBJECTS:
+                    continue
+                # 否定句（“不再负责/未担任”）不是事实；看谓词前的前缀。
+                if _NEGATION.search(sentence[:match.start("predicate")]):
                     continue
                 key = (subject, predicate, obj, valid_from.date().isoformat())
                 if key in seen:

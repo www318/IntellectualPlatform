@@ -3,7 +3,7 @@
         web web-dev \
         build-mcp-examples test-mcp-examples mcp-examples-python mcp-examples-typescript \
         mcp-examples-go mcp-examples-rust mcp-examples-java mcp-examples-c mcp-examples-cpp \
-        capacity-smoke
+        capacity-smoke context-eval
 
 run:
 	uvicorn services.api.main:app --reload --host 0.0.0.0 --port 8000
@@ -20,6 +20,10 @@ CONCURRENCY ?= 5
 capacity-smoke:
 	docker compose $(COMPOSE_ENV) -f deployments/compose/compose.yaml exec -T api \
 		python - --documents $(DOCUMENTS) --queries $(QUERIES) --concurrency $(CONCURRENCY) < scripts/capacity_smoke.py
+
+# 规则抽取 golden 集：精确率/召回率与必需用例（不连数据库）。
+context-eval:
+	python3 scripts/evaluate_context_facts.py
 
 # --- web workspace (React + TypeScript, built into services/api/static) ---
 web:
