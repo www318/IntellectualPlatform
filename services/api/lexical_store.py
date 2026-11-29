@@ -10,7 +10,7 @@ logger = logging.getLogger("ipx.lexical")
 class LexicalStore:
     def ensure(self) -> None: ...
 
-    def upsert_document(self, tenant_id: str, knowledge_base_id: str, document_id: str, version: int, filename: str, chunks: list[tuple[int, int, str]]) -> None: ...
+    def upsert_document(self, tenant_id: str, knowledge_base_id: str, document_id: str, version: int, filename: str, chunks: list[tuple[int, int, int, str]]) -> None: ...
 
     def delete_document(self, tenant_id: str, document_id: str) -> None: ...
 
@@ -78,19 +78,25 @@ class ElasticLexicalStore:
                     raise
         self._ready = True
 
-    def upsert_document(self, tenant_id: str, knowledge_base_id: str, document_id: str, version: int, filename: str, chunks: list[tuple[int, int, str]]) -> None:
+    def upsert_document(self, tenant_id: str, knowledge_base_id: str, document_id: str, version: int, filename: str, chunks: list[tuple[int, int, int, str]]) -> None:
+        """``chunks`` are ``(chunk_index, start, end, text)``.
+
+        The index must be the stored chunk index, not the list position: IR
+        parent chunks occupy an index without being indexed, so children do
+        not start at 0 and dense/lexical hits would not line up.
+        """
         if not chunks:
             return
         self.ensure()
         client = self._connect()
         key = f"{document_id}:{version}"
         operations: list[dict] = []
-        for index, (start, end, text) in enumerate(chunks):
-            operations.append({"index": {"_index": self.index, "_id": f"{key}:{index}"}})
+        for chunk_index, start, end, text in chunks:
+            operations.append({"index": {"_index": self.index, "_id": f"{key}:{chunk_index}"}})
             operations.append({
                 "tenant_id": tenant_id, "knowledge_base_id": knowledge_base_id,
                 "document_id": document_id, "document_key": key, "version": version,
-                "chunk_index": index, "filename": filename, "text": text,
+                "chunk_index": chunk_index, "filename": filename, "text": text,
                 "start_offset": start, "end_offset": end,
             })
         client.bulk(operations=operations, refresh="wait_for")

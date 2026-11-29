@@ -83,7 +83,30 @@ def _load(client: httpx.Client, headers: dict, kb_id: str, requests: int, concur
     }
 
 
-def run(base_url: str, keep: bool, load: int, concurrency: int) -> None:
+def _qdrant_container() -> str:
+    completed = subprocess.run(
+        ["docker", "ps", "--filter", "name=qdrant", "--format", "{{.Names}}"],
+        capture_output=True, text=True, check=False,
+    )
+    names = [name.strip() for name in completed.stdout.splitlines() if name.strip()]
+    if not names:
+        raise RuntimeError("no running qdrant container; cannot run fault injection")
+    return names[0]
+
+
+def _wait_qdrant(url: str, timeout: float = 30.0) -> None:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            if httpx.get(url, timeout=2.0).status_code < 500:
+                return
+        except Exception:
+            pass
+        time.sleep(1.0)
+    raise RuntimeError(f"qdrant did not become healthy: {url}")
+
+
+def run(base_url: str, keep: bool, load: int, concurrency: int, fault_qdrant: bool) -> None:
     container = _api_container()
     suffix = uuid.uuid4().hex[:8]
     email = f"e2e-{suffix}@example.test"
@@ -134,6 +157,7 @@ def run(base_url: str, keep: bool, load: int, concurrency: int) -> None:
         })
         citations = answer.get("citations") or []
         print(f"answer mode={answer.get('mode')} citations={len(citations)}")
+        print(f"citation_documents={[str(item.get('document_id')) for item in citations]}")
         print(f"answer preview={str(answer.get('answer', ''))[:160]}")
         if not citations:
             raise RuntimeError("query returned no citations; ingestion or retrieval failed")
@@ -150,6 +174,23 @@ def run(base_url: str, keep: bool, load: int, concurrency: int) -> None:
             print(f"load={json.dumps(metrics)}")
             if metrics["errors"]:
                 raise RuntimeError(f"load produced {metrics['errors']} errors")
+
+        if fault_qdrant:
+            qdrant = _qdrant_container()
+            print(f"fault injection: stopping {qdrant}")
+            subprocess.run(["docker", "stop", qdrant], check=True, capture_output=True)
+            try:
+                fallback = _request(client, "POST", f"/api/knowledge-bases/{kb_id}/query", headers=headers, json={
+                    "question": QUESTION, "limit": 5,
+                })
+                fallback_citations = fallback.get("citations") or []
+                print(f"qdrant down: mode={fallback.get('mode')} citations={len(fallback_citations)}")
+                if not fallback_citations:
+                    raise RuntimeError("Qdrant outage did not degrade to lexical/local retrieval")
+            finally:
+                subprocess.run(["docker", "start", qdrant], check=False, capture_output=True)
+                _wait_qdrant("http://127.0.0.1:6333/healthz")
+                print(f"fault injection: {qdrant} restored")
 
         if not keep:
             for item in citations:
@@ -176,9 +217,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--keep", action="store_true", help="保留测试数据")
     parser.add_argument("--load", type=int, default=0, help="同步完成后额外发起 N 次查询")
     parser.add_argument("--concurrency", type=int, default=4, help="负载并发数")
+    parser.add_argument("--fault-qdrant", action="store_true", help="停止 Qdrant 验证检索降级，然后恢复")
     args = parser.parse_args(argv)
     try:
-        run(args.base_url.rstrip("/"), args.keep, args.load, args.concurrency)
+        run(args.base_url.rstrip("/"), args.keep, args.load, args.concurrency, args.fault_qdrant)
     except Exception as error:
         print(f"E2E SMOKE FAILED: {error}", file=sys.stderr)
         return 1

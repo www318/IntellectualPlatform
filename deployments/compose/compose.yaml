@@ -28,6 +28,7 @@ services:
       IPX_MCP_TOKEN_DEMO: ${IPX_MCP_TOKEN_DEMO:-}
       # Async by default: uploads must not block on parsing and embedding.
       IPX_INGESTION_MODE: ${IPX_INGESTION_MODE:-async}
+      IPX_DOCUMENT_IR: ${IPX_DOCUMENT_IR:-off}
       IPX_RETRIEVAL_MODE: ${IPX_RETRIEVAL_MODE:-hybrid}
       IPX_EMBEDDING_PROVIDER: ${IPX_EMBEDDING_PROVIDER:-hash}
       IPX_EMBEDDING_DIM: ${IPX_EMBEDDING_DIM:-256}
@@ -52,7 +53,9 @@ services:
       IPX_PLANNER_MODE: ${IPX_PLANNER_MODE:-auto}
       # WP13: LiteLLM 网关（profile models）；不配置时仍走 IPX_CHAT_* 直连。
       IPX_LLM_PROVIDER: ${IPX_LLM_PROVIDER:-}
-      IPX_LITELLM_BASE_URL: ${IPX_LITELLM_BASE_URL:-http://litellm:4000/v1}
+      # 留空表示不用 LiteLLM。默认填 litellm:4000 会让客户端误判为启用了网关，
+      # 未启动 models profile 时聊天全部失败并静默退回摘录模式。
+      IPX_LITELLM_BASE_URL: ${IPX_LITELLM_BASE_URL:-}
       IPX_LITELLM_API_KEY: ${IPX_LITELLM_API_KEY:-}
       IPX_LITELLM_MODEL: ${IPX_LITELLM_MODEL:-}
       IPX_LLM_FALLBACK_MODELS: ${IPX_LLM_FALLBACK_MODELS:-}
@@ -249,6 +252,7 @@ services:
       IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
       IPX_MCP_ALLOWED_HOSTS: mcp-server:8104,localhost:8104
+      IPX_DOCUMENT_IR: ${IPX_DOCUMENT_IR:-off}
       IPX_RETRIEVAL_MODE: ${IPX_RETRIEVAL_MODE:-hybrid}
       IPX_EMBEDDING_PROVIDER: ${IPX_EMBEDDING_PROVIDER:-hash}
       IPX_EMBEDDING_DIM: ${IPX_EMBEDDING_DIM:-256}
@@ -271,7 +275,9 @@ services:
       IPX_CHAT_MAX_RETRIES: ${IPX_CHAT_MAX_RETRIES:-2}
       IPX_ANSWER_MODE: ${IPX_ANSWER_MODE:-auto}
       IPX_LLM_PROVIDER: ${IPX_LLM_PROVIDER:-}
-      IPX_LITELLM_BASE_URL: ${IPX_LITELLM_BASE_URL:-http://litellm:4000/v1}
+      # 留空表示不用 LiteLLM。默认填 litellm:4000 会让客户端误判为启用了网关，
+      # 未启动 models profile 时聊天全部失败并静默退回摘录模式。
+      IPX_LITELLM_BASE_URL: ${IPX_LITELLM_BASE_URL:-}
       IPX_LITELLM_API_KEY: ${IPX_LITELLM_API_KEY:-}
       IPX_LITELLM_MODEL: ${IPX_LITELLM_MODEL:-}
       IPX_LLM_FALLBACK_MODELS: ${IPX_LLM_FALLBACK_MODELS:-}
@@ -425,6 +431,7 @@ services:
     command: ["python", "-m", "services.ingestion_worker.worker"]
     environment:
       IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_DOCUMENT_IR: ${IPX_DOCUMENT_IR:-off}
       IPX_EMBEDDING_PROVIDER: ${IPX_EMBEDDING_PROVIDER:-hash}
       IPX_EMBEDDING_DIM: ${IPX_EMBEDDING_DIM:-256}
       IPX_EMBEDDING_BASE_URL: ${IPX_EMBEDDING_BASE_URL:-}
@@ -673,6 +680,7 @@ services:
       IPX_TEMPORAL_ADDRESS: temporal:7233
       IPX_TEMPORAL_TASK_QUEUE: ipx-connector-sync
       IPX_CONNECTOR_INGEST: ${IPX_CONNECTOR_INGEST:-inline}
+      IPX_DOCUMENT_IR: ${IPX_DOCUMENT_IR:-off}
       IPX_CONNECTOR_MAX_BYTES: ${IPX_CONNECTOR_MAX_BYTES:-20971520}
       IPX_EMBEDDING_PROVIDER: ${IPX_EMBEDDING_PROVIDER:-hash}
       IPX_EMBEDDING_DIM: ${IPX_EMBEDDING_DIM:-256}

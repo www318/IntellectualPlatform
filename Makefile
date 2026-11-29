@@ -20,20 +20,24 @@ web:
 web-dev:
 	cd web && npm run dev
 
+# Compose 的项目目录是 deployments/compose，不会自动读取仓库根的 .env；
+# 不显式传入时，真实模型/嵌入配置会被静默忽略并退回摘录模式。
+COMPOSE_ENV := $(if $(wildcard .env),--env-file .env,)
+
 infra-up:
-	docker compose --profile core -f deployments/compose/compose.yaml up -d
+	docker compose $(COMPOSE_ENV) --profile core -f deployments/compose/compose.yaml up -d
 
 infra-down:
-	docker compose -f deployments/compose/compose.yaml down
+	docker compose $(COMPOSE_ENV) -f deployments/compose/compose.yaml down
 
 # The API has no host port; nginx is the public entrance and balances replicas.
 # After `make scale-api N=3` reload nginx so it re-resolves the service name.
 edge-reload:
-	docker compose -f deployments/compose/compose.yaml exec -T edge nginx -s reload
+	docker compose $(COMPOSE_ENV) -f deployments/compose/compose.yaml exec -T edge nginx -s reload
 
 scale-api:
-	docker compose -f deployments/compose/compose.yaml --profile core up -d --scale api=$(N) api
-	docker compose -f deployments/compose/compose.yaml exec -T edge nginx -s reload
+	docker compose $(COMPOSE_ENV) -f deployments/compose/compose.yaml --profile core up -d --scale api=$(N) api
+	docker compose $(COMPOSE_ENV) -f deployments/compose/compose.yaml exec -T edge nginx -s reload
 
 # --- operations ----------------------------------------------------------
 backup:

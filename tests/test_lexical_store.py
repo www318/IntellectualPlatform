@@ -37,12 +37,14 @@ def test_elastic_store_creates_index_and_upserts_chunks():
 
     client = _FakeClient()
     store = ElasticLexicalStore("http://es", "ipx_chunks", client=client)
-    store.upsert_document("t1", "kb1", "d1", 2, "a.md", [(0, 8, "第一段"), (9, 17, "第二段")])
+    store.upsert_document("t1", "kb1", "d1", 2, "a.md", [(1, 0, 8, "第一段"), (2, 9, 17, "第二段")])
     assert client.indices.created is None  # injected client is treated as ready
     operations = client.bulk_calls[0]
-    assert operations[0]["index"]["_id"] == "d1:2:0"
+    # IR 子块前面有未索引的父块，索引必须沿用 chunk_index 而不是列表位置。
+    assert operations[0]["index"]["_id"] == "d1:2:1"
     assert operations[1]["document_key"] == "d1:2"
     assert operations[1]["tenant_id"] == "t1"
+    assert operations[3]["chunk_index"] == 2
     assert len(operations) == 4
 
 

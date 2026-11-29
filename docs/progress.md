@@ -28,8 +28,13 @@
 `git diff --check` 通过。
 
 真实 Compose 冒烟：`scripts/e2e_smoke.py` 打通
-`edge → API → filesystem Connector → 摄取 → Qdrant → 查询/引用/ACL`；
-30 次查询、5 并发、0 错误，p50≈1.78s、p95≈1.90s（摘录模式，未配置模型）。
+`edge → API → filesystem Connector → 摄取 → Qdrant → 查询/引用/ACL`。
+最新一轮在 `IPX_DOCUMENT_IR=native`、bge-m3（1024 维）、Elasticsearch 词法、
+DeepSeek 真实回答下通过：同步 1 篇 3.4s，`answer.mode=llm` 且引用 1 条；
+10 次查询 / 3 并发 / 0 错误，p50≈0.89s、p95≈1.58s；`--fault-qdrant` 停
+Qdrant 后仍由 Elasticsearch 词法返回引用，恢复后健康。过程中修掉两个缺陷：
+ES 词法按列表位置而非 `chunk_index` 建索引（IR 子块从 1 开始时命中被丢弃）、
+Compose 给 `IPX_LITELLM_BASE_URL` 设默认值导致聊天误走不存在的 LiteLLM。
 详见 [E2E 冒烟](engineering/e2e-smoke.md)。
 
 ## Connector Hub Phase 1（2026-11-29）

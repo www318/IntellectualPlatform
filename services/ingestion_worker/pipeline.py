@@ -68,7 +68,7 @@ def _index_with_ir(db, tenant_id: str, document: dict, content: str, embedder, s
         lexical.upsert_document(
             tenant_id, str(document["knowledge_base_id"]), document_id,
             int(document["version"]), filename,
-            [(chunk.start, chunk.end, chunk.text) for chunk in chunks if chunk.kind != "parent"],
+            [(chunk.chunk_index, chunk.start, chunk.end, chunk.text) for chunk in chunks if chunk.kind != "parent"],
         )
     except Exception as error:
         logger.warning("lexical index update failed document=%s: %s", document_id, error)
@@ -149,7 +149,8 @@ def index_document(
             lexical.delete_document(tenant_id, document_id)
             lexical.upsert_document(
                 tenant_id, str(document["knowledge_base_id"]), document_id,
-                int(document["version"]), str(document["filename"]), chunks,
+                int(document["version"]), str(document["filename"]),
+                [(index, start, end, text) for index, (start, end, text) in enumerate(chunks)],
             )
         except Exception as error:
             logger.warning("lexical index update failed document=%s: %s", document_id, error)

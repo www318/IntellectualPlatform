@@ -27,13 +27,19 @@ curl -fsS http://127.0.0.1:18000/api/health
 curl -fsS http://127.0.0.1:6333/healthz
 ```
 
-API 镜像需要包含当前代码（`packages/` 与 `services/`）。
+Compose 的项目目录是 `deployments/compose`，不会自动读取仓库根的 `.env`。
+真实模型/嵌入配置要用 `--env-file .env` 传入（`make infra-up` 已处理），
+否则 `IPX_CHAT_*` 为空，回答会停留在摘录模式。
+
+API 镜像需要包含当前代码（`packages/` 与 `services/`），改代码后
+`up -d --build` 重建。
 
 ## 运行
 
 ```bash
 python3 scripts/e2e_smoke.py
 python3 scripts/e2e_smoke.py --load 30 --concurrency 5
+python3 scripts/e2e_smoke.py --fault-qdrant --load 10 --concurrency 3
 make e2e-smoke
 ```
 
@@ -46,35 +52,46 @@ make e2e-smoke
 5. 触发同步，断言 `added=1`；
 6. 查询并断言引用里有 `handbook.md`、ACL 记录存在；
 7. 可选发起 N 次查询，打印 p50/p95/max；
-8. 默认清理文档与数据源。
+8. `--fault-qdrant` 时停止 Qdrant，再查一次并断言仍有引用，随后恢复并等健康；
+9. 默认清理文档与数据源。
+
+`--fault-qdrant` 直接操作本机 Docker，只能在开发机上跑，不适合 CI。
 
 ## 最近一次结果
 
+环境：`IPX_DOCUMENT_IR=native`、`bge-m3`（1024 维，Ollama）、
+Elasticsearch 词法、Qdrant 向量、DeepSeek 真实回答。
+
 ```text
-sync: discovered=1 added=1 failed=0 duration≈0.45s
-answer mode: extractive
-citations: 1 (handbook.md)
+sync: discovered=1 added=1 failed=0 duration_ms=3362
+answer mode=llm citations=1 (handbook.md)
 records: 1 acl=[user: <admin>]
-load: 30 requests / 5 concurrent / 0 errors
-p50≈1.78s  p95≈1.90s  max≈1.91s
+load: 10 requests / 3 concurrent / 0 errors
+p50≈0.89s  p95≈1.58s  max≈1.58s
+qdrant down: mode=llm citations=1     # 降级到 Elasticsearch 词法
+qdrant restored: healthy
 cleanup: done
+E2E SMOKE PASSED
 ```
+
+同一条链路在 hash embedding（256 维、无 ES）下同步约 0.4s，说明耗时差异来自
+embedding 提供方，而不是 IR 解析本身。
 
 ## 解释与限制
 
-- 当前 Compose 的 API 未配置 `IPX_CHAT_*`，因此回答是摘录模式；这不影响
-  检索/引用链路验证。配置模型后可复跑观察 LLM 模式。
-- 使用 hash embedding 与 Qdrant；Elasticsearch 默认未启用，词法为本地 BM25。
-- 默认 `IPX_DOCUMENT_IR=off`，本冒烟验证的是旧分块路径；IR 路径由
-  `tests/test_ingestion_pipeline.py` 覆盖。下一步可在 Compose 设置
-  `IPX_DOCUMENT_IR=native` 后复跑，观察摄取耗时与引用页码。
+- 回答模式取决于配置：`IPX_CHAT_*` 或 `IPX_LLM_PROVIDER=litellm` 任一可用时
+  为 `llm`，模型报错或返回空文本时自动回退 `extractive`。注意
+  `IPX_LITELLM_BASE_URL` 不能有默认值，否则客户端会误判为启用了 LiteLLM 网关。
+- IR 路径已验证：`documents.ir_json` 非空，`document_chunks.chunk_kind` 为
+  `parent` + `text`，父块不进索引，检索命中子块后回填 `parent_text`。
+- 词法索引必须写真实 `chunk_index`：IR 子块前面有未索引的父块，若按列表位置
+  写入，Elasticsearch 命中会因 key 对不上被丢弃，Qdrant 停机时降级为空。
 - ACL 只验证了正例（管理员可读）；负例（其他用户不可读）由
   `tests/test_document_acl.py` 覆盖。
 - 这是冒烟+小负载，不是容量测试；正式压测应独立环境、独立数据集。
 
 ## 下一步
 
-1. 配置真实 `IPX_CHAT_*`，确认 `answer.mode=llm`。
-2. 把 `IPX_DOCUMENT_IR` 设为 `native` 复跑，对比摄取耗时与引用。
-3. 加入故障注入：停 Qdrant、停 RabbitMQ、重启 ingestion-worker，验证降级与恢复。
-4. 把同一脚本扩展到 1k 文档与并发 20，形成容量基线。
+1. 停 RabbitMQ、重启 ingestion-worker，验证消息重投与死信。
+2. 把同一脚本扩展到 1k 文档与并发 20，形成容量基线。
+3. 用 golden 文档集对比 `IPX_DOCUMENT_IR=off|native` 的检索质量，再决定默认值。
