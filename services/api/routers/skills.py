@@ -1,0 +1,476 @@
+"""Skill Engine: scoped skills with append-only versions and preview."""
+from __future__ import annotations
+
+import re
+import uuid
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, Depends, HTTPException
+
+from services.agent_runtime import skills as skill_service
+from services.api.database import get_db, is_integrity_error
+from services.api.routers.common import audit, require_admin
+from services.api.routers.models import (
+    SkillCreateRequest,
+    SkillImportRequest,
+    SkillPreviewRequest,
+    SkillRollbackRequest,
+    SkillUpdateRequest,
+)
+from services.api.security import current_user
+
+router = APIRouter()
+
+_LIST_COLUMNS = (
+    "d.id,d.name,d.description,d.enabled,d.version,d.scope,d.owner_user_id,d.agent_id,"
+    "d.department_id,d.status,d.source,d.reviewed_at,d.created_at,d.updated_at"
+)
+
+_SCOPE_TARGET = (
+    "u.email AS owner_email,a.name AS agent_name,dept.name AS department_name "
+    "FROM skill_definitions d "
+    "LEFT JOIN users u ON u.id=d.owner_user_id AND u.tenant_id=d.tenant_id "
+    "LEFT JOIN agent_definitions a ON a.id=d.agent_id AND a.tenant_id=d.tenant_id "
+    "LEFT JOIN departments dept ON dept.id=d.department_id AND dept.tenant_id=d.tenant_id "
+)
+
+
+def _load(db, tenant_id: str, skill_id: str):
+    row = db.execute(
+        f"SELECT d.*,{_SCOPE_TARGET}WHERE d.id=? AND d.tenant_id=?",
+        (skill_id, tenant_id),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Skill not found")
+    return row
+
+
+def _view(row, with_content: bool = False) -> dict:
+    view = {
+        "id": str(row["id"]),
+        "name": row["name"],
+        "description": row["description"],
+        "enabled": bool(row["enabled"]),
+        "version": int(row["version"]),
+        "scope": row["scope"],
+        "status": row["status"],
+        "source": row["source"],
+        "owner_user_id": str(row["owner_user_id"]) if row["owner_user_id"] else None,
+        "agent_id": str(row["agent_id"]) if row["agent_id"] else None,
+        "department_id": str(row["department_id"]) if row["department_id"] else None,
+        "owner_email": row["owner_email"],
+        "agent_name": row["agent_name"],
+        "department_name": row["department_name"],
+        "reviewed_at": row["reviewed_at"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+    if with_content:
+        view["content"] = row["content"]
+    return view
+
+
+def _resolve_targets(
+    db,
+    tenant_id: str,
+    actor_id: str,
+    scope: str,
+    owner_user_id: str | None,
+    agent_id: str | None,
+    department_id: str | None,
+) -> tuple[str | None, str | None, str | None]:
+    owner_user_id = (owner_user_id or "").strip() or None
+    agent_id = (agent_id or "").strip() or None
+    department_id = (department_id or "").strip() or None
+    if scope == "personal":
+        owner_user_id = owner_user_id or actor_id
+        row = db.execute(
+            "SELECT 1 FROM users WHERE id=? AND tenant_id=?", (owner_user_id, tenant_id)
+        ).fetchone()
+        if not row:
+            raise HTTPException(422, "owner_user_id is not a user of this tenant")
+        return owner_user_id, None, None
+    if scope == "agent":
+        row = db.execute(
+            "SELECT 1 FROM agent_definitions WHERE id=? AND tenant_id=?",
+            (agent_id, tenant_id),
+        ).fetchone()
+        if not agent_id or not row:
+            raise HTTPException(422, "agent_id is not an Agent of this tenant")
+        return None, agent_id, None
+    if scope == "department":
+        row = db.execute(
+            "SELECT 1 FROM departments WHERE id=? AND tenant_id=?",
+            (department_id, tenant_id),
+        ).fetchone()
+        if not department_id or not row:
+            raise HTTPException(422, "department_id is not a department of this tenant")
+        return None, None, department_id
+    if scope in {"enterprise", "public"}:
+        return None, None, None
+    raise HTTPException(422, "unsupported skill scope")
+
+
+def _snapshot(db, tenant_id: str, row, change_note: str, actor_id: str) -> None:
+    db.execute(
+        "INSERT INTO skill_versions(id,tenant_id,skill_id,version,name,description,content,enabled,"
+        "scope,owner_user_id,agent_id,department_id,status,source,change_note,created_by) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            str(uuid.uuid4()), tenant_id, str(row["id"]), int(row["version"]), row["name"],
+            row["description"], row["content"], bool(row["enabled"]), row["scope"],
+            row["owner_user_id"], row["agent_id"], row["department_id"], row["status"],
+            row["source"], (change_note or "")[:500], actor_id,
+        ),
+    )
+
+
+def _same(current, description: str, content: str, enabled: bool, scope: str,
+          owner_user_id, agent_id, department_id, status: str) -> bool:
+    return (
+        current["description"] == description
+        and current["content"] == content
+        and bool(current["enabled"]) == enabled
+        and current["scope"] == scope
+        and str(current["owner_user_id"] or "") == str(owner_user_id or "")
+        and str(current["agent_id"] or "") == str(agent_id or "")
+        and str(current["department_id"] or "") == str(department_id or "")
+        and current["status"] == status
+    )
+
+
+def create_learned_skill(
+    db,
+    tenant_id: str,
+    actor_id: str,
+    *,
+    name: str,
+    description: str,
+    content: str,
+    agent_id: str | None,
+    scope: str = "agent",
+) -> dict:
+    """Publish one reviewed learning candidate as a normal skill row."""
+    base = re.sub(r"[^a-zA-Z0-9._-]+", "-", name.strip().lower()).strip("-_") or "learned-skill"
+    base = base[:110]
+    if scope == "agent" and not agent_id:
+        scope = "enterprise"
+    if scope not in {"agent", "enterprise"}:
+        raise HTTPException(422, "learned skills can only be agent or enterprise scoped")
+    existing = db.execute(
+        "SELECT 1 FROM skill_definitions WHERE tenant_id=? AND name=?", (tenant_id, base)
+    ).fetchone()
+    name = base if not existing else f"{base}-{uuid.uuid4().hex[:6]}"
+    skill_id = str(uuid.uuid4())
+    db.execute(
+        "INSERT INTO skill_definitions(id,tenant_id,name,description,content,enabled,scope,"
+        "agent_id,status,source,created_by) VALUES(?,?,?,?,?,TRUE,?,?,'published','learned',?)",
+        (skill_id, tenant_id, name, description[:500], content, scope, agent_id, actor_id),
+    )
+    row = _load(db, tenant_id, skill_id)
+    _snapshot(db, tenant_id, row, "published from learning candidate", actor_id)
+    return _view(row, with_content=True)
+
+
+@router.get("/api/skills")
+def list_skills(auth=Depends(current_user), db=Depends(get_db)):
+    """当前租户的全部技能配置；``master_enabled`` 是运行时总开关。"""
+    require_admin(db, auth)
+    rows = db.execute(
+        f"SELECT {_LIST_COLUMNS},u.email AS owner_email,a.name AS agent_name,"
+        "dept.name AS department_name FROM skill_definitions d "
+        "LEFT JOIN users u ON u.id=d.owner_user_id AND u.tenant_id=d.tenant_id "
+        "LEFT JOIN agent_definitions a ON a.id=d.agent_id AND a.tenant_id=d.tenant_id "
+        "LEFT JOIN departments dept ON dept.id=d.department_id AND dept.tenant_id=d.tenant_id "
+        "WHERE d.tenant_id=? ORDER BY d.name",
+        (auth["tenant"],),
+    ).fetchall()
+    return {
+        "scope": "tenant",
+        "master_enabled": skill_service.enabled(),
+        "skills": [_view(row) for row in rows],
+    }
+
+
+@router.post("/api/skills", status_code=201)
+def create_skill(body: SkillCreateRequest, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    owner, agent, department = _resolve_targets(
+        db, auth["tenant"], auth["sub"], body.scope, body.owner_user_id, body.agent_id, body.department_id,
+    )
+    skill_id = str(uuid.uuid4())
+    reviewed_at = datetime.now(UTC) if body.scope == "public" and body.status == "published" else None
+    try:
+        db.execute(
+            "INSERT INTO skill_definitions(id,tenant_id,name,description,content,enabled,scope,"
+            "owner_user_id,agent_id,department_id,status,source,reviewed_at,reviewed_by,created_by) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                skill_id, auth["tenant"], body.name, body.description, body.content, body.enabled,
+                body.scope, owner, agent, department, body.status, "manual",
+                reviewed_at, auth["sub"] if reviewed_at else None, auth["sub"],
+            ),
+        )
+        row = _load(db, auth["tenant"], skill_id)
+        _snapshot(db, auth["tenant"], row, body.change_note or "initial version", auth["sub"])
+        audit(db, auth, "skill.create", "skill", skill_id, {
+            "scope": body.scope, "status": body.status, "version": 1,
+        })
+        db.commit()
+    except Exception as error:
+        db.rollback()
+        if is_integrity_error(error):
+            raise HTTPException(409, "Skill name already exists in this tenant") from error
+        raise
+    return _view(row, with_content=True)
+
+
+@router.get("/api/skills/export")
+def export_skills(auth=Depends(current_user), db=Depends(get_db)):
+    """Portable JSON export of the current head of every skill."""
+    require_admin(db, auth)
+    rows = db.execute(
+        "SELECT name,description,content,enabled,scope,status,owner_user_id,agent_id,"
+        "department_id,version FROM skill_definitions WHERE tenant_id=? ORDER BY name",
+        (auth["tenant"],),
+    ).fetchall()
+    return {
+        "exported_at": datetime.now(UTC).isoformat(),
+        "skills": [
+            {
+                **{key: row[key] for key in (
+                    "name", "description", "content", "enabled", "scope", "status",
+                    "owner_user_id", "agent_id", "department_id", "version",
+                )},
+                "owner_user_id": str(row["owner_user_id"]) if row["owner_user_id"] else None,
+                "agent_id": str(row["agent_id"]) if row["agent_id"] else None,
+                "department_id": str(row["department_id"]) if row["department_id"] else None,
+            }
+            for row in rows
+        ],
+    }
+
+
+@router.get("/api/skills/{skill_id}")
+def get_skill(skill_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    return _view(_load(db, auth["tenant"], skill_id), with_content=True)
+
+
+@router.get("/api/skills/{skill_id}/versions")
+def list_skill_versions(skill_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    _load(db, auth["tenant"], skill_id)
+    rows = db.execute(
+        "SELECT id,version,name,description,content,enabled,scope,owner_user_id,agent_id,"
+        "department_id,status,source,change_note,created_by,created_at "
+        "FROM skill_versions WHERE tenant_id=? AND skill_id=? ORDER BY version DESC",
+        (auth["tenant"], skill_id),
+    ).fetchall()
+    return [
+        {
+            **dict(row),
+            "id": str(row["id"]),
+            "owner_user_id": str(row["owner_user_id"]) if row["owner_user_id"] else None,
+            "agent_id": str(row["agent_id"]) if row["agent_id"] else None,
+            "department_id": str(row["department_id"]) if row["department_id"] else None,
+            "created_by": str(row["created_by"]) if row["created_by"] else None,
+        }
+        for row in rows
+    ]
+
+
+@router.patch("/api/skills/{skill_id}")
+def update_skill(skill_id: str, body: SkillUpdateRequest, auth=Depends(current_user), db=Depends(get_db)):
+    """局部更新；任何字段变化都会生成新的不可变版本。"""
+    require_admin(db, auth)
+    current = _load(db, auth["tenant"], skill_id)
+    fields = body.model_dump(exclude_unset=True)
+    name = fields.get("name") or current["name"]
+    description = current["description"] if fields.get("description") is None else fields["description"]
+    content = fields.get("content") or current["content"]
+    enabled = bool(current["enabled"]) if fields.get("enabled") is None else bool(fields["enabled"])
+    scope = fields.get("scope") or current["scope"]
+    status = fields.get("status") or current["status"]
+    owner, agent, department = _resolve_targets(
+        db, auth["tenant"], auth["sub"], scope,
+        fields.get("owner_user_id", current["owner_user_id"]),
+        fields.get("agent_id", current["agent_id"]),
+        fields.get("department_id", current["department_id"]),
+    )
+    if _same(current, description, content, enabled, scope, owner, agent, department, status):
+        return _view(current, with_content=True)
+    reviewed_at = current["reviewed_at"]
+    reviewed_by = current["reviewed_by"]
+    if scope == "public" and status == "published":
+        if not reviewed_at:
+            reviewed_at = datetime.now(UTC)
+            reviewed_by = auth["sub"]
+    elif scope != "public":
+        reviewed_at = None
+        reviewed_by = None
+    version = int(current["version"]) + 1
+    try:
+        db.execute(
+            "UPDATE skill_definitions SET name=?,description=?,content=?,enabled=?,scope=?,"
+            "owner_user_id=?,agent_id=?,department_id=?,status=?,reviewed_at=?,reviewed_by=?,"
+            "version=?,updated_at=now() WHERE id=? AND tenant_id=?",
+            (
+                name, description, content, enabled, scope, owner, agent, department, status,
+                reviewed_at, reviewed_by, version, skill_id, auth["tenant"],
+            ),
+        )
+        row = _load(db, auth["tenant"], skill_id)
+        _snapshot(db, auth["tenant"], row, body.change_note or f"update to v{version}", auth["sub"])
+        audit(db, auth, "skill.update", "skill", skill_id, {
+            "version": version, "fields": sorted(fields),
+        })
+        db.commit()
+    except Exception as error:
+        db.rollback()
+        if is_integrity_error(error):
+            raise HTTPException(409, "Skill name already exists in this tenant") from error
+        raise
+    return _view(row, with_content=True)
+
+
+@router.post("/api/skills/{skill_id}/rollback")
+def rollback_skill(
+    skill_id: str,
+    body: SkillRollbackRequest,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """Restore a snapshot as a new head version; history is never overwritten."""
+    require_admin(db, auth)
+    current = _load(db, auth["tenant"], skill_id)
+    target = db.execute(
+        "SELECT * FROM skill_versions WHERE tenant_id=? AND skill_id=? AND version=?",
+        (auth["tenant"], skill_id, body.version),
+    ).fetchone()
+    if not target:
+        raise HTTPException(404, "Skill version not found")
+    scope = target["scope"]
+    owner, agent, department = _resolve_targets(
+        db, auth["tenant"], auth["sub"], scope,
+        target["owner_user_id"], target["agent_id"], target["department_id"],
+    )
+    version = int(current["version"]) + 1
+    reviewed_at = datetime.now(UTC) if scope == "public" and target["status"] == "published" else None
+    try:
+        db.execute(
+            "UPDATE skill_definitions SET name=?,description=?,content=?,enabled=?,scope=?,"
+            "owner_user_id=?,agent_id=?,department_id=?,status=?,source=?,"
+            "reviewed_at=?,reviewed_by=?,version=?,updated_at=now() WHERE id=? AND tenant_id=?",
+            (
+                target["name"], target["description"], target["content"], bool(target["enabled"]),
+                scope, owner, agent, department, target["status"], target["source"],
+                reviewed_at, auth["sub"] if reviewed_at else None, version, skill_id, auth["tenant"],
+            ),
+        )
+        row = _load(db, auth["tenant"], skill_id)
+        _snapshot(db, auth["tenant"], row, body.change_note or f"rollback to v{body.version}", auth["sub"])
+        audit(db, auth, "skill.rollback", "skill", skill_id, {
+            "from_version": int(current["version"]), "to_version": body.version, "new_version": version,
+        })
+        db.commit()
+    except Exception as error:
+        db.rollback()
+        if is_integrity_error(error):
+            raise HTTPException(409, "Skill name already exists in this tenant") from error
+        raise
+    return _view(row, with_content=True)
+
+
+@router.post("/api/skills/import")
+def import_skills(body: SkillImportRequest, auth=Depends(current_user), db=Depends(get_db)):
+    """Idempotent import: identical head skills are skipped, changes create versions."""
+    require_admin(db, auth)
+    created = updated = skipped = 0
+    names: set[str] = set()
+    try:
+        for item in body.skills:
+            if item.name in names:
+                raise HTTPException(422, f"duplicate skill name in import: {item.name}")
+            names.add(item.name)
+            owner, agent, department = _resolve_targets(
+                db, auth["tenant"], auth["sub"], item.scope,
+                item.owner_user_id, item.agent_id, item.department_id,
+            )
+            existing = db.execute(
+                "SELECT * FROM skill_definitions WHERE tenant_id=? AND name=?",
+                (auth["tenant"], item.name),
+            ).fetchone()
+            if existing is None:
+                skill_id = str(uuid.uuid4())
+                db.execute(
+                    "INSERT INTO skill_definitions(id,tenant_id,name,description,content,enabled,scope,"
+                    "owner_user_id,agent_id,department_id,status,source,created_by) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,'imported',?)",
+                    (
+                        skill_id, auth["tenant"], item.name, item.description, item.content,
+                        item.enabled, item.scope, owner, agent, department, item.status, auth["sub"],
+                    ),
+                )
+                row = _load(db, auth["tenant"], skill_id)
+                _snapshot(db, auth["tenant"], row, item.change_note or "imported", auth["sub"])
+                created += 1
+                continue
+            if _same(
+                existing, item.description, item.content, item.enabled, item.scope,
+                owner, agent, department, item.status,
+            ):
+                skipped += 1
+                continue
+            version = int(existing["version"]) + 1
+            db.execute(
+                "UPDATE skill_definitions SET description=?,content=?,enabled=?,scope=?,"
+                "owner_user_id=?,agent_id=?,department_id=?,status=?,version=?,updated_at=now() "
+                "WHERE id=? AND tenant_id=?",
+                (
+                    item.description, item.content, item.enabled, item.scope, owner, agent,
+                    department, item.status, version, existing["id"], auth["tenant"],
+                ),
+            )
+            row = _load(db, auth["tenant"], str(existing["id"]))
+            _snapshot(db, auth["tenant"], row, item.change_note or "imported update", auth["sub"])
+            updated += 1
+        audit(db, auth, "skill.import", "skill", "import", {
+            "created": created, "updated": updated, "skipped": skipped,
+        })
+        db.commit()
+    except Exception as error:
+        db.rollback()
+        if isinstance(error, HTTPException):
+            raise
+        if is_integrity_error(error):
+            raise HTTPException(409, "Skill import conflicts with an existing skill") from error
+        raise
+    return {"created": created, "updated": updated, "skipped": skipped}
+
+
+@router.post("/api/skills/preview")
+def preview_skills(body: SkillPreviewRequest, auth=Depends(current_user), db=Depends(get_db)):
+    """Show which visible skills would be injected for a question."""
+    require_admin(db, auth)
+    skills = skill_service.load_skills(db, auth["tenant"], auth["sub"], body.agent_id)
+    ranked = skill_service.rank_skills(skills, body.question, body.limit)
+    return {
+        "master_enabled": skill_service.enabled(),
+        "matches": [
+            {
+                "id": skill.id, "name": skill.name, "description": skill.description,
+                "scope": skill.scope, "version": skill.version, "score": score,
+            }
+            for score, skill in ranked
+        ],
+    }
+
+
+@router.delete("/api/skills/{skill_id}", status_code=204)
+def delete_skill(skill_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    require_admin(db, auth)
+    _load(db, auth["tenant"], skill_id)
+    db.execute("DELETE FROM skill_definitions WHERE id=? AND tenant_id=?", (skill_id, auth["tenant"]))
+    audit(db, auth, "skill.delete", "skill", skill_id, {})
+    db.commit()
