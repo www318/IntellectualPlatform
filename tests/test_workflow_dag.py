@@ -140,3 +140,15 @@ def test_temporal_dag_failure_marks_failed_and_compensates(tmp_path, monkeypatch
     assert states == {"good": "COMPENSATED", "bad": "FAILED"}
     assert run == "FAILED"
     db.close()
+
+
+def test_agent_query_nodes_require_a_knowledge_base_and_question():
+    with pytest.raises(ValueError, match="knowledge_base_id"):
+        compile_definition({"nodes": [{"id": "q", "type": "AGENT_QUERY", "data": {"question": "制度？"}}]})
+    with pytest.raises(ValueError, match="data.question"):
+        compile_definition({"nodes": [{"id": "q", "type": "AGENT_QUERY", "data": {"knowledge_base_id": "kb"}}]})
+    compiled = compile_definition({"nodes": [
+        {"id": "lookup", "type": "AGENT_QUERY", "data": {"knowledge_base_id": "kb", "question": "制度？"}},
+        {"id": "next", "type": "DATA_COPY", "depends_on": ["lookup"]},
+    ]})
+    assert compiled["levels"] == [["lookup"], ["next"]]

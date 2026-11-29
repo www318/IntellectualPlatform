@@ -25,6 +25,20 @@ def _execute(node_type: str, data: dict, inputs: list, workflow_input: dict):
     raise ValueError("Activity is not registered")
 
 
+def _agent_query(db, payload: dict):
+    """知识问答节点：沿用 API 的检索 + 生成 + ACL 过滤，不另写一套。"""
+    data = payload["node"].get("data") or {}
+    user_id = str(payload.get("user_id") or "")
+    if not user_id:
+        raise ValueError("AGENT_QUERY requires the run initiator")
+    from services.api.routers.common import knowledge_answer
+
+    return knowledge_answer(
+        db, payload["tenant_id"], str(data["knowledge_base_id"]),
+        str(data["question"]), int(data.get("limit") or 5), user_id,
+    )
+
+
 @activity.defn
 async def execute_dag_node(payload: dict) -> Any:
     from services.api.database import connect
@@ -44,8 +58,12 @@ async def execute_dag_node(payload: dict) -> Any:
         db.commit()
         started = True
         await asyncio.sleep(0)
-        result = _execute(payload["node"]["type"], payload["node"].get("data", {}), payload["inputs"], payload.get("workflow_input", {}))
-        db.execute("UPDATE workflow_node_runs SET status='SUCCEEDED',output_json=?,completed_at=CURRENT_TIMESTAMP WHERE workflow_run_id=? AND node_id=?", (json.dumps(result, ensure_ascii=False), payload["run_id"], payload["node_id"]))
+        result = (
+            _agent_query(db, payload)
+            if payload["node"]["type"] == "AGENT_QUERY"
+            else _execute(payload["node"]["type"], payload["node"].get("data", {}), payload["inputs"], payload.get("workflow_input", {}))
+        )
+        db.execute("UPDATE workflow_node_runs SET status='SUCCEEDED',output_json=?,completed_at=CURRENT_TIMESTAMP WHERE workflow_run_id=? AND node_id=?", (json.dumps(result, ensure_ascii=False, default=str), payload["run_id"], payload["node_id"]))
         db.commit()
         return result
     except Exception as error:

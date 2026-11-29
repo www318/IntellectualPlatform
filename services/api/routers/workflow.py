@@ -81,7 +81,8 @@ async def start_workflow(workflow_id: str, body: dict | None = None, auth=Depend
         from services.workflow_engine.dag_activities import DagWorkflow
         client = await Client.connect(os.getenv("IPX_TEMPORAL_ADDRESS", "temporal:7233"))
         definition = json.loads(row["definition_json"])
-        payload = {"run_id": run_id, "tenant_id": auth["tenant"], "definition": definition, "input": body or {}}
+        payload = {"run_id": run_id, "tenant_id": auth["tenant"], "user_id": auth["sub"],
+                   "definition": definition, "input": body or {}}
         await client.start_workflow(DagWorkflow.run, payload, id=temporal_id, task_queue="ipx-dag-workflows")
     except Exception as error:
         db.execute("UPDATE workflow_runs SET status='DISPATCH_FAILED',error=? WHERE id=?", (str(error)[:1000], run_id))

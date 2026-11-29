@@ -33,6 +33,7 @@ import type {
 } from "../types";
 import { Icon } from "./Icon";
 import type { Notify } from "./Toast";
+import { WorkflowCanvas } from "./WorkflowCanvas";
 
 const SAMPLE_WORKFLOW = {
   nodes: [
@@ -2891,16 +2892,17 @@ export function AdminWorkspace({ notify, userId, mode = "admin" }: Props) {
                 <input name="description" maxLength={1000} placeholder="流程用途" />
               </label>
               <label>
-                定义 JSON
-                <textarea
-                  id="workflow-definition"
-                  rows={15}
-                  spellCheck={false}
-                  required
+                流程画布
+                <WorkflowCanvas
                   value={definition}
-                  onChange={(event) => setDefinition(event.target.value)}
+                  onChange={setDefinition}
+                  knowledgeBases={knowledgeBases}
                 />
               </label>
+              <details className="wf-json">
+                <summary>查看当前定义 JSON</summary>
+                <pre>{definition}</pre>
+              </details>
               <div className="workflow-actions">
                 <button className="button primary" type="submit">
                   创建并发布版本
@@ -2921,7 +2923,7 @@ export function AdminWorkspace({ notify, userId, mode = "admin" }: Props) {
                 </button>
               </div>
             </form>
-            <p className="workflow-hint">目前支持 DATA_SET、DATA_COPY、DATA_MERGE、DATA_SUM 节点，以及 depends_on、条件、重试和 mark_compensated 声明。</p>
+            <p className="workflow-hint">拖动画布节点调整位置，选中节点后可改类型、依赖、条件与预算。支持 设置值、传递输入、合并列表、求和、知识问答 五类节点；新闻答节点会沿用检索与 ACL 过滤。</p>
           </div>
 
           <div>

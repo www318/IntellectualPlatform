@@ -3,7 +3,8 @@ from __future__ import annotations
 from collections import defaultdict, deque
 from typing import Any
 
-SUPPORTED = {"DATA_SET", "DATA_COPY", "DATA_MERGE", "DATA_SUM"}
+SUPPORTED = {"DATA_SET", "DATA_COPY", "DATA_MERGE", "DATA_SUM", "AGENT_QUERY"}
+DATA_NODES = {"DATA_SET", "DATA_COPY", "DATA_MERGE", "DATA_SUM"}
 CONDITIONS = {"equals", "not_equals", "truthy"}
 
 
@@ -32,6 +33,12 @@ def compile_definition(definition: dict[str, Any]) -> dict[str, Any]:
                 raise ValueError("condition requires a source node")
         if node.get("compensate") and node["type"] not in {"DATA_SET", "DATA_COPY", "DATA_MERGE", "DATA_SUM"}:
             raise ValueError("compensation is only valid for registered data activities")
+        if node["type"] == "AGENT_QUERY":
+            data = node.get("data") or {}
+            if not str(data.get("knowledge_base_id") or "").strip():
+                raise ValueError(f"node {node['id']} requires data.knowledge_base_id")
+            if not str(data.get("question") or "").strip():
+                raise ValueError(f"node {node['id']} requires data.question")
         by_id[node["id"]] = node
     incoming = {key: set(node.get("depends_on", [])) for key, node in by_id.items()}
     for node_id, dependencies in incoming.items():
