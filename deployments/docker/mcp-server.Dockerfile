@@ -6,7 +6,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY services ./services
 # Context ACL/抽取复用 packages（connector_hub、context_engine），镜像必须带上。
 COPY packages ./packages
-RUN useradd --create-home --uid 10001 mcp && chown -R mcp:mcp /app
+# 与 api 共用 workspace-data 卷，目录属主必须与运行时用户一致。
+RUN useradd --create-home --uid 10001 mcp \
+    && mkdir -p /var/lib/ipx/workspaces \
+    && chown -R mcp:mcp /app /var/lib/ipx
 USER mcp
 EXPOSE 8104
 CMD ["uvicorn", "services.mcp_server.main:app", "--host", "0.0.0.0", "--port", "8104"]

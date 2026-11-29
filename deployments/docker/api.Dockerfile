@@ -8,7 +8,11 @@ COPY packages ./packages
 COPY scripts ./scripts
 # 仅作为 scripts/import_skills.py 的一次性导入源；运行时只读 skill_definitions。
 COPY skills ./skills
-RUN useradd --create-home --uid 10001 ipx && mkdir -p /app/data && chown -R ipx:ipx /app
+# Agent 工作区目录必须存在且属于运行时用户：命名卷首次挂载时会继承镜像里
+# 该路径的宿主机属主，否则非 root 进程无法在卷上建目录。
+RUN useradd --create-home --uid 10001 ipx \
+    && mkdir -p /app/data /var/lib/ipx/workspaces \
+    && chown -R ipx:ipx /app /var/lib/ipx
 USER ipx
 EXPOSE 8000
 CMD ["uvicorn", "services.api.main:app", "--host", "0.0.0.0", "--port", "8000"]

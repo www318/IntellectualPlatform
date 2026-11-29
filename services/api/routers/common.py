@@ -32,13 +32,17 @@ def db_datetime(value):
     return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed
 
 
-def require_admin(db, auth):
-    row = db.execute(
+def is_admin(db, auth) -> bool:
+    """Whether the caller holds the tenant administrator role."""
+    return db.execute(
         "SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id "
         "WHERE ur.user_id=? AND r.tenant_id=? AND r.name='admin'",
         (auth["sub"], auth["tenant"]),
-    ).fetchone()
-    if not row:
+    ).fetchone() is not None
+
+
+def require_admin(db, auth):
+    if not is_admin(db, auth):
         raise HTTPException(403, "Tenant administrator role required")
 
 

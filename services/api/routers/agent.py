@@ -1,6 +1,7 @@
 """Agent definitions, tool bindings, tool executions and Agent runs."""
 from __future__ import annotations
 
+import base64
 import json
 import os
 import uuid
@@ -34,6 +35,7 @@ from services.api.secrets import secret
 router = APIRouter()
 
 WEB_TOOL_NAMES = {"web_search", "web_fetch", "web_research"}
+WORKSPACE_TOOL_NAMES = {"workspace_write", "workspace_read", "workspace_list", "publish_artifact"}
 
 
 @router.get("/api/agent/tools")
@@ -72,6 +74,38 @@ def list_builtin_agent_tools(auth=Depends(current_user)):
         lambda **_: None,
         {"type": "object", "properties": {"question": {"type": "string", "minLength": 4, "maxLength": 2000}},
          "required": ["question"], "additionalProperties": False},
+    )
+    registry.register(
+        "workspace_write", "Write or append a file inside the Agent workspace",
+        lambda **_: None,
+        {"type": "object", "properties": {"path": {"type": "string", "minLength": 1, "maxLength": 240},
+                                          "content": {"type": "string"},
+                                          "encoding": {"type": "string", "enum": ["utf8", "base64"]},
+                                          "append": {"type": "boolean"}},
+         "required": ["path", "content"], "additionalProperties": False},
+    )
+    registry.register(
+        "workspace_read", "Read a file from the Agent workspace",
+        lambda **_: None,
+        {"type": "object", "properties": {"path": {"type": "string", "minLength": 1, "maxLength": 240},
+                                          "max_bytes": {"type": "integer", "minimum": 1, "maximum": 1048576}},
+         "required": ["path"], "additionalProperties": False},
+    )
+    registry.register(
+        "workspace_list", "List files in the Agent workspace",
+        lambda **_: None,
+        {"type": "object", "properties": {"path": {"type": "string", "maxLength": 240}},
+         "additionalProperties": False},
+    )
+    registry.register(
+        "publish_artifact", "Publish a deliverable as a versioned artifact with a download link",
+        lambda **_: None,
+        {"type": "object", "properties": {"name": {"type": "string", "minLength": 2, "maxLength": 200},
+                                          "filename": {"type": "string", "maxLength": 255},
+                                          "media_type": {"type": "string", "maxLength": 160},
+                                          "path": {"type": "string", "maxLength": 240},
+                                          "content": {"type": "string"}},
+         "required": ["name"], "additionalProperties": False},
     )
     return {"tools": registry.describe()}
 
@@ -636,12 +670,58 @@ async def execute_agent_run(
     identity = {"tenant_id": auth["tenant"], "user_id": auth["sub"], "agent_id": agent_id}
     mcp_endpoint = os.getenv("IPX_MCP_SERVER_URL", "").strip()
 
+    def _workspace_tool(tool_name: str, tool_arguments: dict) -> dict:
+        """工作区与交付物：本地目录 + 对象存储，不经过 MCP。"""
+        from services.artifacts import magic as artifact_magic
+        from services.artifacts import store as artifact_store
+        from services.workspace import store as workspace_store
+
+        workspace = workspace_store.ensure_workspace(db, auth["tenant"], auth["sub"], agent_id, run_id=run_id)
+        if tool_name == "workspace_write":
+            content = tool_arguments.get("content")
+            if not isinstance(content, str):
+                raise RuntimeError("workspace_write requires string content")
+            payload = (base64.b64decode(content, validate=True)
+                       if (tool_arguments.get("encoding") or "utf8") == "base64"
+                       else content.encode("utf-8"))
+            return workspace_store.write_file(db, workspace, str(tool_arguments.get("path") or ""), payload,
+                                              append=bool(tool_arguments.get("append")))
+        if tool_name == "workspace_read":
+            return workspace_store.read_file(db, workspace, str(tool_arguments.get("path") or ""),
+                                             max_bytes=tool_arguments.get("max_bytes"))
+        if tool_name == "workspace_list":
+            return workspace_store.list_files(db, workspace, str(tool_arguments.get("path") or ""))
+        # publish_artifact：内容可以来自工作区文件，也可以是模型直接给出的正文。
+        title = str(tool_arguments.get("name") or "").strip()
+        relative = str(tool_arguments.get("path") or "").strip()
+        inline = tool_arguments.get("content")
+        if relative:
+            stored = workspace_store.read_file(db, workspace, relative, max_bytes=artifact_store.max_bytes())
+            if stored["truncated"]:
+                raise RuntimeError("workspace file exceeds the artifact size limit")
+            payload = (base64.b64decode(stored["content"]) if stored["encoding"] == "base64"
+                       else stored["content"].encode("utf-8"))
+            filename = os.path.basename(relative) or f"{title or 'artifact'}.txt"
+            media_type = artifact_magic.media_type_for_filename(filename, tool_arguments.get("media_type") or "")
+        elif isinstance(inline, str):
+            payload = inline.encode("utf-8")
+            filename = str(tool_arguments.get("filename") or f"{title or 'artifact'}.md")
+            media_type = artifact_magic.media_type_for_filename(filename, tool_arguments.get("media_type") or "")
+        else:
+            raise RuntimeError("publish_artifact requires either path or content")
+        return artifact_store.publish(
+            db, auth["tenant"], auth["sub"], name=title, filename=filename, media_type=media_type,
+            payload=payload, agent_id=agent_id, workspace_id=str(workspace["id"]), run_id=run_id,
+        )
+
     def builtin_handler(tool_name: str, tool_arguments: dict):
-        """内置工具：知识检索、文档版本对比与互联网检索。"""
+        """内置工具：知识检索、文档版本对比、互联网检索与工作区/交付物。"""
         if tool_name in WEB_TOOL_NAMES:
             from services.web_search.tools import run_tool
 
             return run_tool(tool_name, tool_arguments)
+        if tool_name in WORKSPACE_TOOL_NAMES:
+            return _workspace_tool(tool_name, tool_arguments)
         if tool_name == "compare_versions":
             return _compare_versions_tool(db, auth, kb_id, tool_arguments)
         if tool_name != "knowledge_search":

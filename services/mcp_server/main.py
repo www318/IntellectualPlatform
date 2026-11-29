@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import os
 import time
@@ -282,6 +283,94 @@ async def web_research(agent_id: str, question: str) -> dict[str, Any]:
     from services.web_search.tools import web_research as research_web
 
     return await research_web(question)
+
+
+@mcp.tool()
+def workspace_write(agent_id: str, path: str, content: str, encoding: str = "utf8", append: bool = False) -> dict[str, Any]:
+    """Write or append a file inside the Agent workspace (relative paths only)."""
+    principal = _principal()
+    agent_id = _assert_signed_agent(principal, agent_id)
+    if encoding not in {"utf8", "base64"}:
+        raise ValueError("encoding must be utf8 or base64")
+    payload = base64.b64decode(content, validate=True) if encoding == "base64" else content.encode("utf-8")
+    db = connect(principal["tenant"])
+    try:
+        _binding(db, agent_id, principal["tenant"], "workspace_write")
+        from services.workspace import store as workspace_store
+
+        workspace = workspace_store.ensure_workspace(db, principal["tenant"], principal.get("sub"), agent_id)
+        return workspace_store.write_file(db, workspace, path, payload, append=append)
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def workspace_read(agent_id: str, path: str, max_bytes: int = 65536) -> dict[str, Any]:
+    """Read a file from the Agent workspace."""
+    principal = _principal()
+    agent_id = _assert_signed_agent(principal, agent_id)
+    db = connect(principal["tenant"])
+    try:
+        _binding(db, agent_id, principal["tenant"], "workspace_read")
+        from services.workspace import store as workspace_store
+
+        workspace = workspace_store.ensure_workspace(db, principal["tenant"], principal.get("sub"), agent_id)
+        return workspace_store.read_file(db, workspace, path, max_bytes=max_bytes)
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def workspace_list(agent_id: str, path: str = "") -> dict[str, Any]:
+    """List files in the Agent workspace, with current usage."""
+    principal = _principal()
+    agent_id = _assert_signed_agent(principal, agent_id)
+    db = connect(principal["tenant"])
+    try:
+        _binding(db, agent_id, principal["tenant"], "workspace_list")
+        from services.workspace import store as workspace_store
+
+        workspace = workspace_store.ensure_workspace(db, principal["tenant"], principal.get("sub"), agent_id)
+        return workspace_store.list_files(db, workspace, path)
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def publish_artifact(agent_id: str, name: str, filename: str = "", media_type: str = "",
+                     path: str = "", content: str = "") -> dict[str, Any]:
+    """Publish a deliverable from a workspace file or inline content."""
+    principal = _principal()
+    agent_id = _assert_signed_agent(principal, agent_id)
+    if len(name.strip()) < 1:
+        raise ValueError("name is required")
+    db = connect(principal["tenant"])
+    try:
+        _binding(db, agent_id, principal["tenant"], "publish_artifact")
+        from services.artifacts import magic as artifact_magic
+        from services.artifacts import store as artifact_store
+        from services.workspace import store as workspace_store
+
+        workspace = workspace_store.ensure_workspace(db, principal["tenant"], principal.get("sub"), agent_id)
+        if path:
+            stored = workspace_store.read_file(db, workspace, path, max_bytes=artifact_store.max_bytes())
+            if stored["truncated"]:
+                raise ValueError("workspace file exceeds the artifact size limit")
+            payload = (base64.b64decode(stored["content"]) if stored["encoding"] == "base64"
+                       else stored["content"].encode("utf-8"))
+            stored_name = os.path.basename(path) or f"{name}.txt"
+        elif content:
+            payload = content.encode("utf-8")
+            stored_name = filename or f"{name}.md"
+        else:
+            raise ValueError("publish_artifact requires either path or content")
+        return artifact_store.publish(
+            db, principal["tenant"], principal.get("sub"), name=name, filename=stored_name,
+            media_type=artifact_magic.media_type_for_filename(stored_name, media_type), payload=payload,
+            agent_id=agent_id, workspace_id=str(workspace["id"]),
+        )
+    finally:
+        db.close()
 
 
 @mcp.tool()

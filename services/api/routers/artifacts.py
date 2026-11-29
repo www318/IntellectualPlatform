@@ -1,0 +1,106 @@
+"""交付物：列表、详情、发布、新版本与预签名下载。
+
+发布走 multipart，内容在服务端做类型校验后写入对象存储；下载只返回预签名
+URL 并记录审计事件，API 进程不代理文件流。
+"""
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+
+from services.api.database import get_db
+from services.api.routers.common import audit, is_admin
+from services.api.security import current_user
+from services.artifacts import magic
+from services.artifacts import store
+
+router = APIRouter()
+
+
+def _fail(error: Exception) -> HTTPException:
+    if isinstance(error, store.ArtifactNotFound):
+        return HTTPException(404, str(error))
+    if isinstance(error, store.ArtifactForbidden):
+        return HTTPException(403, str(error))
+    if isinstance(error, store.ArtifactStorageError):
+        return HTTPException(503, str(error))
+    if isinstance(error, magic.ArtifactRejected):
+        return HTTPException(415, str(error))
+    return HTTPException(400, str(error))
+
+
+async def _payload(file: UploadFile) -> bytes:
+    """读取上传内容，超过上限立即拒绝，避免把超大文件读进内存。"""
+    limit = store.max_bytes()
+    payload = await file.read(limit + 1)
+    if len(payload) > limit:
+        raise HTTPException(413, f"artifact exceeds the {limit} byte limit")
+    return payload
+
+
+@router.get("/api/artifacts")
+def list_artifacts(artifact_key: str = Query(default="", max_length=160),
+                   limit: int = Query(default=100, ge=1, le=500),
+                   auth=Depends(current_user), db=Depends(get_db)):
+    return store.list_artifacts(db, auth["tenant"], auth["sub"], can_read_all=is_admin(db, auth),
+                                artifact_key=artifact_key, limit=limit)
+
+
+@router.get("/api/artifacts/{artifact_id}")
+def artifact_detail(artifact_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    try:
+        return store.detail(db, auth["tenant"], auth["sub"], artifact_id, can_read_all=is_admin(db, auth))
+    except store.ArtifactError as error:
+        raise _fail(error) from error
+
+
+@router.get("/api/artifacts/{artifact_id}/download")
+def download_artifact(artifact_id: str, inline: bool = Query(default=False),
+                      auth=Depends(current_user), db=Depends(get_db)):
+    try:
+        result = store.download(db, auth["tenant"], auth["sub"], artifact_id,
+                                inline=inline, can_read_all=is_admin(db, auth))
+    except store.ArtifactError as error:
+        raise _fail(error) from error
+    audit(db, auth, "artifact.download", "artifact", artifact_id, {"version": result["version"]})
+    db.commit()
+    return result
+
+
+@router.post("/api/artifacts", status_code=201)
+async def publish_artifact(file: UploadFile = File(...), name: str = Form(default=""),
+                           artifact_key: str = Form(default=""), media_type: str = Form(default=""),
+                           auth=Depends(current_user), db=Depends(get_db)):
+    payload = await _payload(file)
+    filename = file.filename or "artifact"
+    declared = media_type or magic.media_type_for_filename(filename, file.content_type or "")
+    try:
+        result = store.publish(db, auth["tenant"], auth["sub"], name=name, filename=filename,
+                               media_type=declared, payload=payload, artifact_key=artifact_key)
+    except store.ArtifactError as error:
+        raise _fail(error) from error
+    except magic.ArtifactRejected as error:
+        raise _fail(error) from error
+    audit(db, auth, "artifact.publish", "artifact", result["id"],
+          {"name": result["name"], "version": result["version"], "sha256": result["sha256"]})
+    db.commit()
+    return result
+
+
+@router.post("/api/artifacts/{artifact_id}/versions", status_code=201)
+async def publish_artifact_version(artifact_id: str, file: UploadFile = File(...),
+                                   name: str = Form(default=""), media_type: str = Form(default=""),
+                                   auth=Depends(current_user), db=Depends(get_db)):
+    payload = await _payload(file)
+    filename = file.filename or "artifact"
+    declared = media_type or magic.media_type_for_filename(filename, file.content_type or "")
+    try:
+        result = store.add_version(db, auth["tenant"], auth["sub"], artifact_id, payload=payload,
+                                   filename=filename, media_type=declared, name=name,
+                                   can_read_all=is_admin(db, auth))
+    except store.ArtifactError as error:
+        raise _fail(error) from error
+    except magic.ArtifactRejected as error:
+        raise _fail(error) from error
+    audit(db, auth, "artifact.version", "artifact", result["id"], {"version": result["version"]})
+    db.commit()
+    return result

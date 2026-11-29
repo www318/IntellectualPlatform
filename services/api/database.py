@@ -22,7 +22,7 @@ from fastapi import Request
 
 #: Minimum Flyway version this code understands. ``initialize`` refuses to run
 #: against an older schema instead of failing later on a missing column.
-REQUIRED_SCHEMA_VERSION = 43
+REQUIRED_SCHEMA_VERSION = 44
 
 
 def database_url() -> str:
@@ -229,6 +229,41 @@ def seed_agent_platform(db, tenant_id: str, user_id: str) -> str:
             "INSERT INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,enabled) VALUES(?,?,?,?,TRUE) ON CONFLICT DO NOTHING",
             (str(uuid.uuid4()), tenant_id, agent_id, tool_id),
         )
+    # Workspace 与 Artifact：定义常驻，但不默认绑定——写入文件与发布交付物是
+    # "动作"，由管理员按数字员工的职责授权，避免普通问答被规划成写操作。
+    workspace_tools = (
+        ("workspace_write", "Write or append a file inside the Agent workspace. 工作区写入：中间结果、草稿与产物文件",
+         {"type": "object", "properties": {"path": {"type": "string", "minLength": 1, "maxLength": 240},
+                                           "content": {"type": "string"},
+                                           "encoding": {"type": "string", "enum": ["utf8", "base64"]},
+                                           "append": {"type": "boolean"}},
+          "required": ["path", "content"], "additionalProperties": False}),
+        ("workspace_read", "Read a file from the Agent workspace. 工作区读取：按相对路径取回内容",
+         {"type": "object", "properties": {"path": {"type": "string", "minLength": 1, "maxLength": 240},
+                                           "max_bytes": {"type": "integer", "minimum": 1, "maximum": 1048576}},
+          "required": ["path"], "additionalProperties": False}),
+        ("workspace_list", "List files in the Agent workspace. 工作区目录：查看已有文件与用量",
+         {"type": "object", "properties": {"path": {"type": "string", "maxLength": 240}},
+          "additionalProperties": False}),
+        ("publish_artifact", "Publish a deliverable (report, spreadsheet, deck) as a versioned artifact with a download link. 交付物发布：生成带版本与校验和的成果",
+         {"type": "object", "properties": {"name": {"type": "string", "minLength": 2, "maxLength": 200},
+                                           "filename": {"type": "string", "maxLength": 255},
+                                           "media_type": {"type": "string", "maxLength": 160},
+                                           "path": {"type": "string", "maxLength": 240},
+                                           "content": {"type": "string"}},
+          "required": ["name"], "additionalProperties": False}),
+    )
+    for name, description, schema in workspace_tools:
+        row = db.execute(
+            "SELECT id FROM tool_definitions WHERE tenant_id=? AND name=? AND version='1.0.0'",
+            (tenant_id, name),
+        ).fetchone()
+        if row is None:
+            db.execute(
+                "INSERT INTO tool_definitions(id,tenant_id,name,version,description,input_schema_json,transport,risk_level) "
+                "VALUES(?,?,?,'1.0.0',?,?,'builtin','LOW') ON CONFLICT (tenant_id,name,version) DO NOTHING",
+                (str(uuid.uuid4()), tenant_id, name, description, json.dumps(schema)),
+            )
     return agent_id
 
 

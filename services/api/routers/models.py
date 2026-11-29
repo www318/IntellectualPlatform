@@ -356,3 +356,15 @@ class WorkflowDefinitionRequest(BaseModel):
     name: str = Field(min_length=2, max_length=160)
     description: str = Field(default="", max_length=1000)
     definition: dict
+
+
+class WorkspaceCreateRequest(BaseModel):
+    name: str = Field(default="workspace", max_length=120)
+    agent_id: str | None = None
+
+
+class WorkspaceWriteRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=240)
+    content: str = ""
+    encoding: Literal["utf8", "base64"] = "utf8"
+    append: bool = False

@@ -72,6 +72,13 @@ services:
       IPX_WEB_SEARCH_FETCH_TIMEOUT: ${IPX_WEB_SEARCH_FETCH_TIMEOUT:-15}
       # 仅本地实验可放行内网地址；生产必须保持 false。
       IPX_WEB_SEARCH_ALLOW_PRIVATE_HOSTS: ${IPX_WEB_SEARCH_ALLOW_PRIVATE_HOSTS:-false}
+      # Agent 工作区：本地目录隔离；api / mcp-server / agent-worker 共用同一卷。
+      IPX_WORKSPACE_ROOT: /var/lib/ipx/workspaces
+      IPX_WORKSPACE_MAX_FILES: ${IPX_WORKSPACE_MAX_FILES:-200}
+      IPX_WORKSPACE_MAX_BYTES: ${IPX_WORKSPACE_MAX_BYTES:-67108864}
+      IPX_WORKSPACE_MAX_FILE_BYTES: ${IPX_WORKSPACE_MAX_FILE_BYTES:-8388608}
+      IPX_WORKSPACE_TTL_HOURS: ${IPX_WORKSPACE_TTL_HOURS:-168}
+      IPX_ARTIFACT_MAX_BYTES: ${IPX_ARTIFACT_MAX_BYTES:-20971520}
       IPX_CHAT_BASE_URL: ${IPX_CHAT_BASE_URL:-}
       IPX_CHAT_API_KEY: ${IPX_CHAT_API_KEY:-}
       IPX_CHAT_MODEL: ${IPX_CHAT_MODEL:-}
@@ -124,7 +131,7 @@ services:
     # No host port: the edge proxy is the only public entrance, which is what
     # allows `docker compose up --scale api=N`. Bound host ports would collide.
     expose: ["8000"]
-    volumes: ["ipx-data:/app/data"]
+    volumes: ["ipx-data:/app/data", "workspace-data:/var/lib/ipx/workspaces"]
     depends_on:
       db-migrate: { condition: service_completed_successfully }
       rustfs-probe: { condition: service_healthy }
@@ -330,6 +337,13 @@ services:
       IPX_WEB_SEARCH_TIMEOUT_SECONDS: ${IPX_WEB_SEARCH_TIMEOUT_SECONDS:-25}
       IPX_WEB_SEARCH_FETCH_TIMEOUT: ${IPX_WEB_SEARCH_FETCH_TIMEOUT:-15}
       IPX_WEB_SEARCH_ALLOW_PRIVATE_HOSTS: ${IPX_WEB_SEARCH_ALLOW_PRIVATE_HOSTS:-false}
+      # Agent 工作区：与 api / agent-worker 共用目录，MCP 侧工具才看得到同一批文件。
+      IPX_WORKSPACE_ROOT: /var/lib/ipx/workspaces
+      IPX_WORKSPACE_MAX_FILES: ${IPX_WORKSPACE_MAX_FILES:-200}
+      IPX_WORKSPACE_MAX_BYTES: ${IPX_WORKSPACE_MAX_BYTES:-67108864}
+      IPX_WORKSPACE_MAX_FILE_BYTES: ${IPX_WORKSPACE_MAX_FILE_BYTES:-8388608}
+      IPX_WORKSPACE_TTL_HOURS: ${IPX_WORKSPACE_TTL_HOURS:-168}
+      IPX_ARTIFACT_MAX_BYTES: ${IPX_ARTIFACT_MAX_BYTES:-20971520}
       IPX_CHAT_BASE_URL: ${IPX_CHAT_BASE_URL:-}
       IPX_CHAT_API_KEY: ${IPX_CHAT_API_KEY:-}
       IPX_CHAT_MODEL: ${IPX_CHAT_MODEL:-}
@@ -343,8 +357,10 @@ services:
       IPX_LITELLM_API_KEY: ${IPX_LITELLM_API_KEY:-}
       IPX_LITELLM_MODEL: ${IPX_LITELLM_MODEL:-}
       IPX_LLM_FALLBACK_MODELS: ${IPX_LLM_FALLBACK_MODELS:-}
-    volumes: ["ipx-data:/app/data"]
     expose: ["8104"]
+    volumes:
+      - "ipx-data:/app/data"
+      - "workspace-data:/var/lib/ipx/workspaces"
     depends_on:
       db-migrate: { condition: service_completed_successfully }
       qdrant: { condition: service_healthy }
@@ -720,7 +736,14 @@ services:
       # 工具执行预算对队列内运行同样生效。
       IPX_RUN_MAX_TOOL_CALLS: ${IPX_RUN_MAX_TOOL_CALLS:-12}
       IPX_TOOL_MAX_RESULT_BYTES: ${IPX_TOOL_MAX_RESULT_BYTES:-262144}
-    volumes: ["ipx-data:/app/data"]
+      # 队列内运行同样会调用 workspace_* / publish_artifact。
+      IPX_WORKSPACE_ROOT: /var/lib/ipx/workspaces
+      IPX_WORKSPACE_MAX_FILES: ${IPX_WORKSPACE_MAX_FILES:-200}
+      IPX_WORKSPACE_MAX_BYTES: ${IPX_WORKSPACE_MAX_BYTES:-67108864}
+      IPX_WORKSPACE_MAX_FILE_BYTES: ${IPX_WORKSPACE_MAX_FILE_BYTES:-8388608}
+      IPX_WORKSPACE_TTL_HOURS: ${IPX_WORKSPACE_TTL_HOURS:-168}
+      IPX_ARTIFACT_MAX_BYTES: ${IPX_ARTIFACT_MAX_BYTES:-20971520}
+    volumes: ["ipx-data:/app/data", "workspace-data:/var/lib/ipx/workspaces"]
     depends_on:
       temporal: { condition: service_started }
       mcp-server: { condition: service_healthy }
@@ -935,6 +958,7 @@ services:
 
 volumes:
   ipx-data:
+  workspace-data:
   postgres-data:
   redis-data:
   qdrant-data:
