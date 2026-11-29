@@ -1,7 +1,9 @@
 import type {
   AgentDelegation,
   AgentDelegationResult,
+  AgentRunDetail,
   AgentRunResult,
+  AgentRunSummary,
   AuditLog,
   AgentSchedule,
   AgentSummary,
@@ -10,6 +12,7 @@ import type {
   ContextEntity,
   ContextFact,
   ConversationMessage,
+  ConversationSummary,
   Department,
   DataSource,
   DataSourceRun,
@@ -17,6 +20,7 @@ import type {
   DocumentAclEntry,
   KnowledgeBase,
   McpEndpoint,
+  MemoryItem,
   ModelUsageReport,
   OAuthConnection,
   Organization,
@@ -193,14 +197,31 @@ export const api = {
   reindexDocument(documentId: string) {
     return request<{ id: string; status: string }>(`/documents/${documentId}/reindex`, { method: "POST" });
   },
-  askAgent(kbId: string, input: { question: string; conversation_id?: string | null }) {
+  askAgent(kbId: string, input: { question: string; conversation_id?: string | null; agent_id?: string | null }) {
     return request<AgentRunResult>(`/knowledge-bases/${kbId}/agent`, { method: "POST", body: input });
   },
   conversation(conversationId: string) {
     return request<{ messages: ConversationMessage[] }>(`/agent/conversations/${conversationId}`);
   },
+  conversations(limit = 20) {
+    return request<ConversationSummary[]>(`/agent/conversations?limit=${limit}`);
+  },
+  agentRuns(limit = 20) {
+    return request<AgentRunSummary[]>(`/agent/runs?limit=${limit}`);
+  },
   run(runId: string) {
-    return request<{ id: string; status: string; answer?: string; error?: string | null }>(`/agent/runs/${runId}`);
+    return request<AgentRunDetail>(`/agent/runs/${runId}`);
+  },
+  memories(agentId?: string, limit = 50) {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (agentId) params.set("agent_id", agentId);
+    return request<MemoryItem[]>(`/memories/me?${params.toString()}`);
+  },
+  createMemory(content: string, kind = "preference") {
+    return request<MemoryItem>("/memories", { method: "POST", body: { content, kind } });
+  },
+  deleteMemory(id: string) {
+    return request<null>(`/memories/${id}`, { method: "DELETE" });
   },
   dataSources() {
     return request<DataSource[]>("/data-sources");

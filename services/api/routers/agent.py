@@ -6,7 +6,7 @@ import os
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from services.agent_runtime.approval_gate import snapshot_digest
 from services.agent_runtime.core import RunState, ToolRegistry
@@ -745,6 +745,44 @@ def get_agent_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
         raise HTTPException(404, "Agent run not found")
     steps = db.execute("SELECT step_index,tool_name,status,arguments_json,result_json,error,created_at,completed_at FROM agent_run_steps WHERE run_id=? ORDER BY step_index", (run_id,)).fetchall()
     return {**dict(run), "steps": [{**dict(step), "arguments": json.loads(step["arguments_json"]), "result": json.loads(step["result_json"])} for step in steps]}
+
+
+@router.get("/api/agent/runs")
+def list_agent_runs(limit: int = Query(default=20, ge=1, le=100),
+                    auth=Depends(current_user), db=Depends(get_db)):
+    """The signed-in user's recent runs, newest first.
+
+    The workbench shows this as 最近任务；admin views use /api/tool-executions
+    and the audit log instead, so this endpoint never widens to the tenant.
+    """
+    rows = db.execute(
+        "SELECT r.id,r.question,r.status,r.created_at,r.updated_at,r.conversation_id,r.agent_id,"
+        "r.knowledge_base_id,a.name AS agent_name,k.name AS knowledge_base_name,"
+        "(SELECT COUNT(*) FROM agent_run_steps s WHERE s.run_id=r.id) AS step_count "
+        "FROM agent_runs r "
+        "LEFT JOIN agent_definitions a ON a.id=r.agent_id AND a.tenant_id=r.tenant_id "
+        "LEFT JOIN knowledge_bases k ON k.id=r.knowledge_base_id AND k.tenant_id=r.tenant_id "
+        "WHERE r.tenant_id=? AND r.user_id=? ORDER BY r.created_at DESC LIMIT ?",
+        (auth["tenant"], auth["sub"], limit),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+@router.get("/api/agent/conversations")
+def list_agent_conversations(limit: int = Query(default=20, ge=1, le=100),
+                             auth=Depends(current_user), db=Depends(get_db)):
+    """Conversation list for the workbench sidebar, with a last-message preview."""
+    rows = db.execute(
+        "SELECT c.id,c.title,c.knowledge_base_id,k.name AS knowledge_base_name,c.created_at,c.updated_at,"
+        "(SELECT m.content FROM agent_messages m WHERE m.conversation_id=c.id ORDER BY m.sequence_no DESC LIMIT 1) "
+        "AS last_message,(SELECT m.role FROM agent_messages m WHERE m.conversation_id=c.id ORDER BY m.sequence_no DESC LIMIT 1) "
+        "AS last_role,(SELECT COUNT(*) FROM agent_messages m WHERE m.conversation_id=c.id) AS message_count "
+        "FROM agent_conversations c "
+        "LEFT JOIN knowledge_bases k ON k.id=c.knowledge_base_id AND k.tenant_id=c.tenant_id "
+        "WHERE c.tenant_id=? AND c.user_id=? ORDER BY c.updated_at DESC LIMIT ?",
+        (auth["tenant"], auth["sub"], limit),
+    ).fetchall()
+    return [dict(row) for row in rows]
 
 
 @router.get("/api/agent/conversations/{conversation_id}")

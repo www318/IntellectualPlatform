@@ -1,0 +1,85 @@
+"""Workbench list endpoints: personal scope, newest first, bounded page size."""
+from __future__ import annotations
+
+import uuid
+
+from services.api import database
+
+
+def _headers(account: dict) -> dict:
+    return {"Authorization": f"Bearer {account['access_token']}"}
+
+
+def test_conversations_and_runs_are_scoped_to_the_caller():
+    from fastapi.testclient import TestClient
+
+    from conftest import issue_token, register_account
+    from services.api.main import app
+
+    account = register_account("Workbench Tenant")
+    tenant_id = account["user"]["tenant_id"]
+    user_id = account["user"]["id"]
+    peer_id = str(uuid.uuid4())
+    db = database.connect(tenant_id)
+    try:
+        db.execute(
+            "INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES(?,?,'peer-wb@example.test','Peer','h')",
+            (peer_id, tenant_id),
+        )
+        kb_id = str(uuid.uuid4())
+        db.execute(
+            "INSERT INTO knowledge_bases(id,tenant_id,name,description,created_by) VALUES(?,?,'WB 知识库','',?)",
+            (kb_id, tenant_id, user_id),
+        )
+        conversation_id = str(uuid.uuid4())
+        db.execute(
+            "INSERT INTO agent_conversations(id,tenant_id,user_id,knowledge_base_id,title) VALUES(?,?,?,?,?)",
+            (conversation_id, tenant_id, user_id, kb_id, "采购流程"),
+        )
+        for sequence, (role, content) in enumerate([("user", "采购流程是什么"), ("assistant", "先部门负责人审核")], start=1):
+            db.execute(
+                "INSERT INTO agent_messages(id,tenant_id,conversation_id,run_id,role,content,citations_json,sequence_no) "
+                "VALUES(?,?,?,NULL,?,?,'[]',?)",
+                (str(uuid.uuid4()), tenant_id, conversation_id, role, content, sequence),
+            )
+        for index, (owner, question) in enumerate([(user_id, "第一个任务"), (user_id, "第二个任务"), (peer_id, "别人的任务")]):
+            db.execute(
+                "INSERT INTO agent_runs(id,tenant_id,user_id,agent_id,knowledge_base_id,conversation_id,question,status,created_at) "
+                "VALUES(?,?,?,?,?,?,?, 'completed', now() - make_interval(mins => ?))",
+                (str(uuid.uuid4()), tenant_id, owner, None, kb_id, conversation_id if owner == user_id else None,
+                 question, 10 - index),
+            )
+            db.execute(
+                "INSERT INTO agent_run_steps(id,tenant_id,run_id,step_index,tool_name,status,arguments_json,result_json) "
+                "SELECT ?, ?, id, 1, 'knowledge_search', 'completed', '{}', '{}' FROM agent_runs "
+                "WHERE tenant_id=? AND user_id=? AND question=?",
+                (str(uuid.uuid4()), tenant_id, tenant_id, owner, question),
+            )
+        db.commit()
+    finally:
+        db.close()
+
+    peer_headers = {"Authorization": f"Bearer {issue_token(peer_id, tenant_id)}"}
+    with TestClient(app) as client:
+        conversations = client.get("/api/agent/conversations", headers=_headers(account))
+        assert conversations.status_code == 200
+        items = conversations.json()
+        assert [item["title"] for item in items] == ["采购流程"]
+        assert items[0]["last_message"] == "先部门负责人审核"
+        assert items[0]["message_count"] == 2
+        assert items[0]["knowledge_base_name"] == "WB 知识库"
+        # The peer shares the tenant but not the conversation.
+        assert client.get("/api/agent/conversations", headers=peer_headers).json() == []
+
+        runs = client.get("/api/agent/runs", headers=_headers(account))
+        assert runs.status_code == 200
+        questions = [item["question"] for item in runs.json()]
+        assert questions == ["第二个任务", "第一个任务"]
+        assert runs.json()[0]["step_count"] == 1
+
+        limited = client.get("/api/agent/runs?limit=1", headers=_headers(account)).json()
+        assert [item["question"] for item in limited] == ["第二个任务"]
+        assert client.get("/api/agent/runs?limit=0", headers=_headers(account)).status_code == 422
+
+        peer_runs = client.get("/api/agent/runs", headers=peer_headers).json()
+        assert [item["question"] for item in peer_runs] == ["别人的任务"]

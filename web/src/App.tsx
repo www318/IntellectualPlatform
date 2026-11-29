@@ -6,14 +6,15 @@ import { AuthPanel } from "./components/AuthPanel";
 import { Icon } from "./components/Icon";
 import { ProfileDialog } from "./components/ProfileDialog";
 import { Toast, useToast } from "./components/Toast";
+import { Workbench } from "./components/Workbench";
 import { Workspace } from "./components/Workspace";
 import type { KnowledgeBase, User } from "./types";
 
-type View = "workspace" | "index" | "admin";
+type View = "workbench" | "workspace" | "index" | "admin";
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
-  const [view, setView] = useState<View>("workspace");
+  const [view, setView] = useState<View>("workbench");
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
   const [booting, setBooting] = useState(Boolean(session.token()));
   const [profileOpen, setProfileOpen] = useState(false);
@@ -23,7 +24,7 @@ export default function App() {
     session.clear();
     setUser(null);
     setKnowledgeBases([]);
-    setView("workspace");
+    setView("workbench");
     setProfileOpen(false);
   }, []);
 
@@ -34,7 +35,7 @@ export default function App() {
   const enter = useCallback(
     async (authenticated: User) => {
       setUser(authenticated);
-      setView("workspace");
+      setView("workbench");
       await loadKnowledgeBases();
     },
     [loadKnowledgeBases],
@@ -66,7 +67,6 @@ export default function App() {
   const isAdmin = (user?.roles ?? []).includes("admin");
   const showAdmin = view === "admin" && isAdmin;
   const showIndex = view === "index" && isAdmin;
-
   return (
     <main className="shell">
       <a className="skip-link" href="#main-content">跳转到主要内容</a>
@@ -82,6 +82,10 @@ export default function App() {
         {user && (
           <>
         <div className="side-label">工作区</div>
+            <button className={`nav${view === "workbench" ? " active" : ""}`} onClick={() => setView("workbench")}>
+              <Icon name="spark" size={16} />
+              工作台
+            </button>
             <button
               className={`nav${view === "workspace" ? " active" : ""}`}
               onClick={() => setView("workspace")}
@@ -132,11 +136,13 @@ export default function App() {
       <section className="main" id="main-content" tabIndex={-1}>
         <header>
           <div>
-            <h1>{showIndex ? "索引管理" : showAdmin ? "企业管理" : "知识工作区"}</h1>
+            <h1>{showIndex ? "索引管理" : showAdmin ? "企业管理" : view === "workbench" ? "智能工作台" : "知识工作区"}</h1>
             <p>
               {showIndex ? "连接数据源，增量同步内容并查看索引任务。" : showAdmin
                 ? "组织、审计与工作流编排，全部操作留痕。"
-                : "汇集团队知识，通过混合检索与引用溯源获得可靠答案。"}
+                : view === "workbench"
+                  ? "描述任务，IPX 组织 Agent 与工具完成，并给出可溯源的答案。"
+                  : "汇集团队知识，通过混合检索与引用溯源获得可靠答案。"}
             </p>
           </div>
           <div className="header-actions" />
@@ -160,6 +166,10 @@ export default function App() {
               )
             }
           />
+        )}
+
+        {!booting && user && view === "workbench" && (
+          <Workbench knowledgeBases={knowledgeBases} notify={notify} />
         )}
 
         {!booting && user && view === "workspace" && (

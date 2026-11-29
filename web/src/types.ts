@@ -111,6 +111,70 @@ export interface AgentRunResult {
   approval_id?: string | null;
 }
 
+/** 最近任务列表项（``GET /api/agent/runs``）。 */
+export interface AgentRunSummary {
+  id: string;
+  question: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  conversation_id: string | null;
+  agent_id: string | null;
+  agent_name: string | null;
+  knowledge_base_id: string;
+  knowledge_base_name: string | null;
+  step_count: number;
+}
+
+/** 运行详情的步骤行（``GET /api/agent/runs/{id}``）。 */
+export interface AgentRunStep {
+  step_index: number;
+  tool_name: string;
+  status: string;
+  arguments: Record<string, unknown>;
+  result: unknown;
+  error: string | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface AgentRunDetail {
+  id: string;
+  question: string;
+  status: string;
+  answer?: string | null;
+  error?: string | null;
+  agent_id?: string | null;
+  knowledge_base_id?: string;
+  conversation_id?: string | null;
+  steps: AgentRunStep[];
+}
+
+/** 会话列表项（``GET /api/agent/conversations``）。 */
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  knowledge_base_id: string;
+  knowledge_base_name: string | null;
+  last_message: string | null;
+  last_role: "user" | "assistant" | null;
+  message_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MemoryItem {
+  id: string;
+  content: string;
+  kind: string;
+  source: string;
+  confidence: number | string;
+  status?: string;
+  expires_at: string | null;
+  created_at: string;
+  agent_id?: string | null;
+}
+
 export interface ConversationMessage {
   role: "user" | "assistant";
   content: string;
