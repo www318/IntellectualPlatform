@@ -1418,3 +1418,6 @@ header p { max-width: 52ch; }
 .wf-limits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .wf-error { color: var(--red); font-size: 12px; }
 .wf-json pre { max-height: 220px; overflow: auto; margin: 6px 0 0; font-size: 11px; }
+
+/* 工作流编辑区独占整行：画布需要横向空间，已发布列表放到下方。 */
+.workflow-layout.wf-wide { grid-template-columns: 1fr; gap: 18px; }

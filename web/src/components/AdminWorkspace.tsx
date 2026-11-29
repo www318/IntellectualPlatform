@@ -2880,7 +2880,7 @@ export function AdminWorkspace({ notify, userId, mode = "admin" }: Props) {
           </button>
         </div>
 
-        <div className="workflow-layout">
+        <div className="workflow-layout wf-wide">
           <div>
             <form id="workflow-create-form" className="workflow-form" onSubmit={createWorkflow}>
               <label>
