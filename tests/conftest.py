@@ -158,16 +158,18 @@ FLYWAY_HISTORY = (
 
 
 def _apply_migrations() -> None:
-    """Apply V001..V024 in order, recording them the way Flyway would."""
+    """Apply every migration in order, recording them the way Flyway would."""
     # Flyway owns this table; V020 grants SELECT on it, so it must exist first.
     _psql(TEST_DATABASE_URL, "-c", FLYWAY_HISTORY)
-    for path in sorted(MIGRATIONS.glob("V*.sql")):
+    for rank, path in enumerate(sorted(MIGRATIONS.glob("V*.sql")), start=1):
         _psql(TEST_DATABASE_URL, "-f", str(path))
         version = int(path.name[1:4])
+        # ``installed_rank`` is a running counter, not the script version: two
+        # scripts sharing a version prefix (V042) would otherwise collide.
         _psql(
             TEST_DATABASE_URL, "-c",
             "INSERT INTO flyway_schema_history(installed_rank,version,description,type,script,success) "
-            f"VALUES({version},'{version}','test','SQL','{path.name}',true)",
+            f"VALUES({rank},'{version}','test','SQL','{path.name}',true)",
         )
 
 
