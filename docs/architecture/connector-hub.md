@@ -274,8 +274,10 @@ load state
 2. 按 `data_source_records.document_id` 复用文档 id，修改时版本 +1；
 3. 写 `documents`（`status='queued'`）与映射记录（含 ACL）；
 4. `IPX_CONNECTOR_INGEST`：
-   - `inline`（默认）：立即调用 `index_document`；
-   - `off`：只入队，由既有摄取 Worker 或后续调度处理。
+   - `dispatch`（Compose 默认）：与文档行同一事务写 `outbox_events`，由 relay
+     投递 `document.uploaded`，ingestion-worker 异步索引；批量同步不再阻塞 HTTP；
+   - `inline`：立即调用 `index_document`，适合没有独立 Worker 的单进程开发；
+   - `off`：只入队不索引，供测试或外部调度使用。
 5. 删除：清理向量/词法索引，删除文档行，映射记录标记 `deleted_at`。
 
 `IPX_CONNECTOR_MAX_BYTES` 限制单文件大小，默认 20MB。

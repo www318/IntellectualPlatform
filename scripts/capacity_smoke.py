@@ -283,14 +283,25 @@ def run(documents: int, requests: int, concurrency: int, keep: bool) -> None:
         worker.start()
         db = connect(tenant_id)
         last_printed = 0
+        deadline = started + 7200
         try:
-            while worker.is_alive():
+            # 同步只负责发现变更并入队；索引由 ingestion-worker 异步完成。
+            while True:
                 time.sleep(5)
                 counts = _document_counts(db, kb_id)
                 step = max(1, documents // 10)
                 if counts["indexed"] - last_printed >= step or counts["failed"]:
                     print(f"progress indexed={counts['indexed']}/{documents} failed={counts['failed']}")
                     last_printed = counts["indexed"]
+                finished = (
+                    not worker.is_alive()
+                    and counts["total"] > 0
+                    and counts["indexed"] + counts["failed"] >= counts["total"]
+                )
+                if finished:
+                    break
+                if time.perf_counter() > deadline:
+                    raise RuntimeError(f"ingestion did not finish: {counts}")
             worker.join()
             ingest_seconds = time.perf_counter() - started
             counts = _document_counts(db, kb_id)

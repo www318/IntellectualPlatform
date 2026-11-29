@@ -28,6 +28,9 @@ services:
       IPX_MCP_TOKEN_DEMO: ${IPX_MCP_TOKEN_DEMO:-}
       # Async by default: uploads must not block on parsing and embedding.
       IPX_INGESTION_MODE: ${IPX_INGESTION_MODE:-async}
+      # Connector 同步只写 outbox，由 ingestion-worker 异步索引；大目录同步不再
+      # 受 edge 120s 读超时限制。需要单进程内联索引时显式设为 inline。
+      IPX_CONNECTOR_INGEST: ${IPX_CONNECTOR_INGEST:-dispatch}
       IPX_DOCUMENT_IR: ${IPX_DOCUMENT_IR:-off}
       IPX_RETRIEVAL_MODE: ${IPX_RETRIEVAL_MODE:-hybrid}
       IPX_EMBEDDING_PROVIDER: ${IPX_EMBEDDING_PROVIDER:-hash}
@@ -679,7 +682,7 @@ services:
       IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_TEMPORAL_ADDRESS: temporal:7233
       IPX_TEMPORAL_TASK_QUEUE: ipx-connector-sync
-      IPX_CONNECTOR_INGEST: ${IPX_CONNECTOR_INGEST:-inline}
+      IPX_CONNECTOR_INGEST: ${IPX_CONNECTOR_INGEST:-dispatch}
       IPX_DOCUMENT_IR: ${IPX_DOCUMENT_IR:-off}
       IPX_CONNECTOR_MAX_BYTES: ${IPX_CONNECTOR_MAX_BYTES:-20971520}
       IPX_EMBEDDING_PROVIDER: ${IPX_EMBEDDING_PROVIDER:-hash}

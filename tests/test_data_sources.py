@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 
 import pytest
@@ -36,6 +37,36 @@ class _FakeVectorStore:
 class _FakeLexicalStore:
     def delete_document(self, tenant_id, document_id):
         pass
+
+
+def test_filesystem_sync_dispatches_ingestion_instead_of_blocking(tmp_path, tenant, monkeypatch):
+    """dispatch 模式只写文档与 outbox，索引留给 ingestion-worker。"""
+    account, db, kb_id = tenant
+    monkeypatch.setenv("IPX_CONNECTOR_INGEST", "dispatch")
+    (tmp_path / "handbook.md").write_text("员工年假十五天", encoding="utf-8")
+    source = service.create_data_source(
+        db, account["user"]["tenant_id"], account["user"]["id"],
+        name="Local handbook", kind="filesystem",
+        config={"root": str(tmp_path), "default_users": [account["user"]["id"]]},
+        knowledge_base_id=kb_id,
+    )
+
+    result = service.run_sync(db, account["user"]["tenant_id"], source["id"])
+
+    assert result.status == "succeeded"
+    assert (result.report.discovered, result.report.added, result.report.failed) == (1, 1, 0)
+    document = db.execute("SELECT id,status FROM documents").fetchone()
+    assert document["status"] == "queued"
+    event = db.execute(
+        "SELECT event_type,aggregate_id,payload FROM outbox_events WHERE aggregate_id=?",
+        (str(document["id"]),),
+    ).fetchone()
+    assert event["event_type"] == "ipx.document.uploaded.v1"
+    payload = event["payload"]
+    if isinstance(payload, str):
+        payload = json.loads(payload)
+    assert payload["document_id"] == str(document["id"]) and payload["version"] == 1
+    assert db.execute("SELECT COUNT(*) AS c FROM document_chunks").fetchone()["c"] == 0
 
 
 def test_filesystem_sync_creates_documents_records_and_handles_deletion(tmp_path, tenant, monkeypatch):

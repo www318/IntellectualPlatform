@@ -65,6 +65,8 @@ class DatabaseSink:
         self.knowledge_base_id = str(data_source["knowledge_base_id"])
         self.created_by = str(data_source.get("created_by") or "")
         self.ingest = (ingest or ingestion_mode()).lower()
+        if self.ingest not in {"inline", "dispatch", "off"}:
+            raise ConnectorError(f"unsupported IPX_CONNECTOR_INGEST={self.ingest}")
         self.max_bytes = int(os.getenv("IPX_CONNECTOR_MAX_BYTES", str(20 * 1024 * 1024)))
         self.events = publisher or get_event_publisher()
 
@@ -98,6 +100,10 @@ class DatabaseSink:
                     version, change.checksum, self.created_by or None,
                 ),
             )
+        if self.ingest == "dispatch":
+            # 与文档行同一事务写入 outbox；同步请求只负责发现变更和落库，
+            # 解析/embedding 由 ingestion-worker 异步完成，避免大目录同步超时。
+            self._enqueue_uploaded(document_id, version, change)
         self.db.commit()
         repository.upsert_record(
             self.db, self.tenant_id, self.data_source_id,
@@ -109,14 +115,29 @@ class DatabaseSink:
             acl=[entry.to_dict() for entry in change.acl],
         )
         replace_document_acl(self.db, self.tenant_id, document_id, change.acl)
-        if self.ingest == "off":
-            logger.info("queued without indexing data_source=%s resource=%s", self.data_source_id, resource.external_id)
+        if self.ingest in {"dispatch", "off"}:
+            if self.ingest == "off":
+                logger.info("queued without indexing data_source=%s resource=%s", self.data_source_id, resource.external_id)
             self._publish(change, document_id)
             return
-        if self.ingest != "inline":
-            raise ConnectorError(f"unsupported IPX_CONNECTOR_INGEST={self.ingest}")
         index_document(self.db, self.tenant_id, document_id, version)
         self._publish(change, document_id)
+
+    def _enqueue_uploaded(self, document_id: str, version: int, change: Change) -> None:
+        """写入 document.uploaded outbox 事件，由 relay 投递给 ingestion-worker。"""
+        payload = {
+            "document_id": document_id,
+            "knowledge_base_id": self.knowledge_base_id,
+            "object_key": "",
+            "sha256": change.checksum or "",
+            "version": int(version),
+        }
+        self.db.execute(
+            "INSERT INTO outbox_events(id,tenant_id,aggregate_type,aggregate_id,event_type,payload) "
+            "VALUES(?,?,?,?,?,?)",
+            (str(uuid.uuid4()), self.tenant_id, "document", document_id,
+             "ipx.document.uploaded.v1", payload),
+        )
 
     def _publish(self, change: Change, document_id: str) -> None:
         self.events.publish(

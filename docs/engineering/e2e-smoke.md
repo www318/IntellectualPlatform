@@ -49,11 +49,12 @@ make e2e-smoke
 2. 创建知识库；
 3. 用 `docker cp` 把一个 Markdown 文件写入 API 容器的 `/app/data/e2e-*`；
 4. 创建 `filesystem` 数据源，ACL 只授予当前管理员；
-5. 触发同步，断言 `added=1`；
-6. 查询并断言引用里有 `handbook.md`、ACL 记录存在；
-7. 可选发起 N 次查询，打印 p50/p95/max；
-8. `--fault-qdrant` 时停止 Qdrant，再查一次并断言仍有引用，随后恢复并等健康；
-9. 默认清理文档与数据源。
+5. 触发同步，断言 `added=1`（`dispatch` 模式只写文档与 outbox，不阻塞在索引上）；
+6. 轮询文档状态直到 `indexed`，失败则直接报错；
+7. 查询并断言引用里有 `handbook.md`、ACL 记录存在；
+8. 可选发起 N 次查询，打印 p50/p95/max；
+9. `--fault-qdrant` 时停止 Qdrant，再查一次并断言仍有引用，随后恢复并等健康；
+10. 默认清理文档与数据源。
 
 `--fault-qdrant` 直接操作本机 Docker，只能在开发机上跑，不适合 CI。
 
@@ -63,19 +64,20 @@ make e2e-smoke
 Elasticsearch 词法、Qdrant 向量、DeepSeek 真实回答。
 
 ```text
-sync: discovered=1 added=1 failed=0 duration_ms=3362
+sync: discovered=1 added=1 failed=0 duration_ms=10
+index status=indexed chunks=1
 answer mode=llm citations=1 (handbook.md)
 records: 1 acl=[user: <admin>]
 load: 10 requests / 3 concurrent / 0 errors
-p50≈0.89s  p95≈1.58s  max≈1.58s
-qdrant down: mode=llm citations=1     # 降级到 Elasticsearch 词法
-qdrant restored: healthy
+p50≈1.24s  p95≈1.57s  max≈1.57s
 cleanup: done
 E2E SMOKE PASSED
 ```
 
-同一条链路在 hash embedding（256 维、无 ES）下同步约 0.4s，说明耗时差异来自
-embedding 提供方，而不是 IR 解析本身。
+同步只负责发现变更并写 outbox，索引由 ingestion-worker 异步完成；1 篇文档的
+同步耗时从内联模式的约 3 秒降到 10ms。200 篇实测同步 0.39s、全部索引 205s
+（约 0.97 篇/秒，瓶颈在逐篇 embedding）。`IPX_DOCUMENT_IR=native` 由 worker
+在异步索引时按 IR 路径处理，验证方式与默认路径相同。
 
 ## 解释与限制
 

@@ -58,6 +58,21 @@ def _request(client: httpx.Client, method: str, path: str, **kwargs) -> dict:
     return response.json() if response.content else {}
 
 
+def _wait_indexed(client: httpx.Client, headers: dict, kb_id: str, filename: str, timeout: float = 180.0) -> dict:
+    """同步只负责入队，索引由 ingestion-worker 异步完成，查询前必须等它落库。"""
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        documents = _request(client, "GET", f"/api/knowledge-bases/{kb_id}/documents", headers=headers)
+        last = next((item for item in documents if item.get("filename") == filename), None)
+        if last and last.get("status") == "indexed":
+            return last
+        if last and last.get("status") == "failed":
+            raise RuntimeError(f"{filename} indexing failed: {last.get('index_error')}")
+        time.sleep(1.0)
+    raise RuntimeError(f"{filename} did not finish indexing within {timeout}s: {last}")
+
+
 def _load(client: httpx.Client, headers: dict, kb_id: str, requests: int, concurrency: int) -> dict:
     """Small closed-loop load: enough to catch connection/pool regressions."""
     def one(_: int) -> tuple[int, float]:
@@ -151,6 +166,9 @@ def run(base_url: str, keep: bool, load: int, concurrency: int, fault_qdrant: bo
         print(f"sync status={sync.get('status')} report={json.dumps(report, ensure_ascii=False)}")
         if report.get("failed") or not report.get("added"):
             raise RuntimeError(f"sync did not add the document: {sync}")
+
+        indexed = _wait_indexed(client, headers, kb_id, "handbook.md")
+        print(f"index status={indexed['status']} chunks={indexed.get('chunk_count')}")
 
         answer = _request(client, "POST", f"/api/knowledge-bases/{kb_id}/query", headers=headers, json={
             "question": QUESTION, "limit": 5,

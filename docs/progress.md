@@ -37,13 +37,21 @@ filesystem Connector → 内联摄取 → Qdrant/ES → 纯检索 → 端到端�
 结论与风险：
 
 - 摄取瓶颈是逐篇串行 embedding（bge-m3 / Ollama），单进程约 1 篇/秒。
-- **同步接口是内联索引**：1k 篇的 `/sync` 是一个约 17 分钟的 HTTP 请求，
-  edge/nginx 的 120s 读超时会在百篇量级断开。批量接入应走 `?mode=async`
-  （Temporal 返回 202）；当前 async 路径仍在内联索引，只是不再受 HTTP 超时约束。
-  后续应把 Connector Sink 改为投递摄取事件，由 ingestion-worker 消费。
 - 查询延迟主要由 LLM 决定（p50 1.31s），检索本身 p50 146ms，混合检索不是瓶颈。
 - 容量脚本按租户精确统计并清理 Qdrant/ES 残留；长任务查询前会重新登录，
   避免 access token 过期被误判为接口故障。
+
+### 批量同步改为 outbox 派发（2026-11-29）
+
+容量测试暴露出同步接口是内联索引：1k 篇的 `/sync` 是一个约 17 分钟的 HTTP
+请求，edge 的 120s 读超时会在百篇量级断开。现已改为事务性 outbox 派发：
+
+- `IPX_CONNECTOR_INGEST=dispatch` 成为 Compose 默认；Sink 与文档行同一事务写入
+  `outbox_events`，relay 投递 `document.uploaded.v1`，ingestion-worker 异步索引；
+- 1 篇同步耗时从约 3s 降到 **10ms**；200 篇同步 **0.39s**、全部索引 205s
+  （0.97 篇/秒，0 失败），outbox 待投递与死信均为 0；
+- `inline` 保留给没有独立 Worker 的单进程开发，`off` 仍供测试使用；
+- E2E 冒烟改为同步后轮询文档状态直到 `indexed`，覆盖新的异步路径。
 
 ## 架构收口（2026-11-29）
 
