@@ -25,19 +25,26 @@ api 与各 Worker；排障时先确认容器镜像与代码同版本。
 ### 容量基线（1k 文档，真实 Compose）
 
 `scripts/capacity_smoke.py`（`make capacity-smoke`）在 API 容器内跑完整链路：
-filesystem Connector → 内联摄取 → Qdrant/ES → 纯检索 → 端到端问答。
+filesystem Connector → 摄取 → Qdrant/ES → 纯检索 → 端到端问答。
+
+第一轮（同步内联索引、ES 每篇 `refresh=wait_for`）只有 0.98 篇/秒，并暴露了
+同步超时与刷新开销两个问题。改为 outbox 派发 + ES 自动刷新后复测：
 
 | 指标 | 结果 |
 |---|---|
-| 摄取 | 1000 篇 / 1021s，**0.98 篇/秒**，0 失败；1000 chunks |
+| 同步 | 1000 篇 **3.96s**（只写文档与 outbox，不再等索引） |
+| 摄取 | 1000 篇 / **155s**，**6.44 篇/秒**，0 失败；1000 chunks |
 | 索引增量 | Qdrant +1000、Elasticsearch +1000（租户级精确计数） |
-| 纯检索（30 次 / 5 并发） | p50 146ms、p95 793ms、p99 794ms，0 空结果 |
-| 端到端问答（30 次 / 5 并发） | p50 1.31s、p95 1.80s、p99 2.14s，全部 200 |
+| 纯检索（30 次 / 5 并发） | p50 148ms、p95 693ms、p99 695ms，0 空结果 |
+| 端到端问答（30 次 / 5 并发） | p50 0.97s、p95 1.38s、p99 2.87s，全部 200 |
 
 结论与风险：
 
-- 摄取瓶颈是逐篇串行 embedding（bge-m3 / Ollama），单进程约 1 篇/秒。
-- 查询延迟主要由 LLM 决定（p50 1.31s），检索本身 p50 146ms，混合检索不是瓶颈。
+- 吞吐提升约 6.6 倍，主要来自去掉 ES 逐篇 `refresh=wait_for`（单次约 1.2s）；
+  改为 ES 默认 1 秒自动刷新后，检索可见性最多延迟 1 秒，对异步摄取可接受。
+- 剩余瓶颈是逐篇 embedding（bge-m3 / Ollama 约 100ms/篇，单进程串行）；
+  批量 embedding 仍可再提升，但不是当前主要矛盾。
+- 查询延迟主要由 LLM 决定（p50 0.97s），检索本身 p50 148ms，混合检索不是瓶颈。
 - 容量脚本按租户精确统计并清理 Qdrant/ES 残留；长任务查询前会重新登录，
   避免 access token 过期被误判为接口故障。
 
@@ -48,8 +55,8 @@ filesystem Connector → 内联摄取 → Qdrant/ES → 纯检索 → 端到端�
 
 - `IPX_CONNECTOR_INGEST=dispatch` 成为 Compose 默认；Sink 与文档行同一事务写入
   `outbox_events`，relay 投递 `document.uploaded.v1`，ingestion-worker 异步索引；
-- 1 篇同步耗时从约 3s 降到 **10ms**；200 篇同步 **0.39s**、全部索引 205s
-  （0.97 篇/秒，0 失败），outbox 待投递与死信均为 0；
+- 1 篇同步耗时从约 3s 降到 **10ms**；200 篇同步 **0.45s**、全部索引 35s
+  （5.7 篇/秒，0 失败），outbox 待投递与死信均为 0；
 - `inline` 保留给没有独立 Worker 的单进程开发，`off` 仍供测试使用；
 - E2E 冒烟改为同步后轮询文档状态直到 `indexed`，覆盖新的异步路径。
 

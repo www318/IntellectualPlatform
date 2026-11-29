@@ -99,7 +99,10 @@ class ElasticLexicalStore:
                 "chunk_index": chunk_index, "filename": filename, "text": text,
                 "start_offset": start, "end_offset": end,
             })
-        client.bulk(operations=operations, refresh="wait_for")
+        # 不要用 refresh=wait_for：每次强制刷新约 1.2 秒，而 ES 默认 1 秒
+        # 自动刷新一次，摄取吞吐会被单文档刷新拖垮。检索可见性最多延迟 1 秒，
+        # 对异步摄取是可接受的；需要强一致时由调用方显式 refresh。
+        client.bulk(operations=operations, refresh=False)
 
     def delete_document(self, tenant_id: str, document_id: str) -> None:
         self.ensure()

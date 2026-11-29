@@ -23,6 +23,7 @@ class _FakeClient:
 
     def bulk(self, operations, refresh=None):
         self.bulk_calls.append(operations)
+        self.last_bulk_refresh = refresh
 
     def delete_by_query(self, index, query, refresh=None, conflicts=None):
         self.delete_calls.append({"index": index, "query": query})
@@ -46,6 +47,8 @@ def test_elastic_store_creates_index_and_upserts_chunks():
     assert operations[1]["tenant_id"] == "t1"
     assert operations[3]["chunk_index"] == 2
     assert len(operations) == 4
+    # 每篇强制刷新会让摄取退化为约 1 秒/篇，必须走 ES 的自动刷新。
+    assert client.last_bulk_refresh is False
 
 
 def test_elastic_store_search_maps_hits():

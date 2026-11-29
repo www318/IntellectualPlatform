@@ -75,9 +75,10 @@ E2E SMOKE PASSED
 ```
 
 同步只负责发现变更并写 outbox，索引由 ingestion-worker 异步完成；1 篇文档的
-同步耗时从内联模式的约 3 秒降到 10ms。200 篇实测同步 0.39s、全部索引 205s
-（约 0.97 篇/秒，瓶颈在逐篇 embedding）。`IPX_DOCUMENT_IR=native` 由 worker
-在异步索引时按 IR 路径处理，验证方式与默认路径相同。
+同步耗时从内联模式的约 3 秒降到 10ms。200 篇实测同步 0.45s、全部索引 35s
+（约 5.7 篇/秒）；1000 篇同步 4s、全部索引 155s（6.44 篇/秒）。瓶颈是逐篇
+embedding，Elasticsearch 已改为自动刷新，不再逐篇等待。`IPX_DOCUMENT_IR=native`
+由 worker 在异步索引时按 IR 路径处理，验证方式与默认路径相同。
 
 ## 解释与限制
 
