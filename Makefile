@@ -2,7 +2,8 @@
         native native-test edge-reload scale-api backup restore secrets certs prod-up prod-down k8s-validate \
         web web-dev \
         build-mcp-examples test-mcp-examples mcp-examples-python mcp-examples-typescript \
-        mcp-examples-go mcp-examples-rust mcp-examples-java mcp-examples-c mcp-examples-cpp
+        mcp-examples-go mcp-examples-rust mcp-examples-java mcp-examples-c mcp-examples-cpp \
+        capacity-smoke
 
 run:
 	uvicorn services.api.main:app --reload --host 0.0.0.0 --port 8000
@@ -10,6 +11,15 @@ run:
 # End-to-end smoke against the running Compose edge (core profile + Qdrant).
 e2e-smoke:
 	python3 scripts/e2e_smoke.py --load 30 --concurrency 5
+
+# 1k 文档容量基线。必须在 API 容器内跑：同步会等到全部文档索引完成，
+# edge 的 120s 读超时不够；容器内还能直接取 Qdrant / ES 的租户级指标。
+DOCUMENTS ?= 1000
+QUERIES ?= 30
+CONCURRENCY ?= 5
+capacity-smoke:
+	docker compose $(COMPOSE_ENV) -f deployments/compose/compose.yaml exec -T api \
+		python - --documents $(DOCUMENTS) --queries $(QUERIES) --concurrency $(CONCURRENCY) < scripts/capacity_smoke.py
 
 # --- web workspace (React + TypeScript, built into services/api/static) ---
 web:

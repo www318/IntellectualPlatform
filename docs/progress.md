@@ -22,6 +22,29 @@ Temporal、DAG 三个 smoke 通过；真实 Compose E2E 10 次查询 / 3 并发 
 旧 SecurityConfig），会让内部换票和飞书链路 401。已按当前代码重建 identity、
 api 与各 Worker；排障时先确认容器镜像与代码同版本。
 
+### 容量基线（1k 文档，真实 Compose）
+
+`scripts/capacity_smoke.py`（`make capacity-smoke`）在 API 容器内跑完整链路：
+filesystem Connector → 内联摄取 → Qdrant/ES → 纯检索 → 端到端问答。
+
+| 指标 | 结果 |
+|---|---|
+| 摄取 | 1000 篇 / 1021s，**0.98 篇/秒**，0 失败；1000 chunks |
+| 索引增量 | Qdrant +1000、Elasticsearch +1000（租户级精确计数） |
+| 纯检索（30 次 / 5 并发） | p50 146ms、p95 793ms、p99 794ms，0 空结果 |
+| 端到端问答（30 次 / 5 并发） | p50 1.31s、p95 1.80s、p99 2.14s，全部 200 |
+
+结论与风险：
+
+- 摄取瓶颈是逐篇串行 embedding（bge-m3 / Ollama），单进程约 1 篇/秒。
+- **同步接口是内联索引**：1k 篇的 `/sync` 是一个约 17 分钟的 HTTP 请求，
+  edge/nginx 的 120s 读超时会在百篇量级断开。批量接入应走 `?mode=async`
+  （Temporal 返回 202）；当前 async 路径仍在内联索引，只是不再受 HTTP 超时约束。
+  后续应把 Connector Sink 改为投递摄取事件，由 ingestion-worker 消费。
+- 查询延迟主要由 LLM 决定（p50 1.31s），检索本身 p50 146ms，混合检索不是瓶颈。
+- 容量脚本按租户精确统计并清理 Qdrant/ES 残留；长任务查询前会重新登录，
+  避免 access token 过期被误判为接口故障。
+
 ## 架构收口（2026-11-29）
 
 按架构评审的 P0–P2 建议完成第一批：
