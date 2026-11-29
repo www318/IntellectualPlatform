@@ -1,12 +1,11 @@
 """Helpers shared by more than one router."""
 from __future__ import annotations
 
-import json
-import uuid
 from datetime import UTC, datetime
 
 from fastapi import HTTPException
 
+from services.api.audit_log import record_event
 from services.api.hybrid_retrieval import retrieve as hybrid_retrieve
 from services.api.ingestion_events import build_uploaded_event, ingestion_mode, publish_uploaded
 from services.ingestion_worker.pipeline import index_document
@@ -15,9 +14,14 @@ from services.observability import record_exception, span
 
 
 def audit(db, auth, action: str, resource_type: str, resource_id: str, details: dict | None = None):
-    db.execute(
-        "INSERT INTO audit_logs(id,tenant_id,user_id,action,resource_type,resource_id,details) VALUES(?,?,?,?,?,?,?)",
-        (str(uuid.uuid4()), auth["tenant"], auth["sub"], action, resource_type, resource_id, json.dumps(details or {}, ensure_ascii=False)),
+    record_event(
+        db,
+        tenant_id=auth["tenant"],
+        user_id=auth["sub"],
+        action=action,
+        resource_type=resource_type,
+        resource_id=resource_id,
+        details=details,
     )
 
 
@@ -40,7 +44,8 @@ def require_admin(db, auth):
 
 def user_row(db, user_id: str):
     row = db.execute(
-        "SELECT id, tenant_id, email, display_name FROM users WHERE id = ?", (user_id,)
+        "SELECT id, tenant_id, email, display_name, bio, avatar_key, avatar_media_type, profile_updated_at "
+        "FROM users WHERE id = ? AND status='active'", (user_id,)
     ).fetchone()
     if not row:
         raise HTTPException(401, "User no longer exists")
@@ -57,7 +62,16 @@ def owned_kb(db, tenant_id: str, kb_id: str):
     return dict(row)
 
 
-def knowledge_answer(db, tenant_id: str, kb_id: str, question: str, limit: int, user_id: str | None = None) -> dict:
+def knowledge_answer(
+    db,
+    tenant_id: str,
+    kb_id: str,
+    question: str,
+    limit: int,
+    user_id: str | None = None,
+    agent_id: str | None = None,
+    memory: str = "",
+) -> dict:
     """Retrieve then answer, traced as one operation with its retrieval shape."""
     from services.api.document_acl import filter_visible_hits
 
@@ -71,9 +85,13 @@ def knowledge_answer(db, tenant_id: str, kb_id: str, question: str, limit: int, 
                 current.set_attribute("ipx.hit_count", len(hits))
                 current.set_attribute("ipx.top_score", float(hits[0].get("score", 0)) if hits else 0.0)
             from services.api import context_facts
+            from services.agent_runtime.skills import skill_instructions
 
             facts = context_facts.answer_facts(db, tenant_id, user_id, question)
-            result = generate_answer(db, tenant_id, question, hits, facts=facts)
+            instructions = skill_instructions(db, tenant_id, question, user_id, agent_id)
+            if memory:
+                instructions = f"{instructions}\n\n{memory}" if instructions else memory
+            result = generate_answer(db, tenant_id, question, hits, facts=facts, instructions=instructions)
             if current is not None:
                 current.set_attribute("ipx.answer_mode", result.get("mode", ""))
             return result

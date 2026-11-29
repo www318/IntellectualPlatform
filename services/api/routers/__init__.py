@@ -6,7 +6,23 @@ keeping it stable makes the split a pure move.
 """
 from __future__ import annotations
 
-from services.api.routers import agent, auth, context, data_sources, feishu, knowledge, mcp, oauth, workflow
+from fastapi import APIRouter
+
+from services.api.routers import agent, auth, autonomy, collaboration, context, data_sources, delegation, evaluation, feishu, knowledge, learning, mcp, memory, oauth, skills, tool_contracts, workflow
+from services.team.engine import temporal_enabled
+
+
+def _collaboration_router() -> APIRouter:
+    """按引擎选择协作路由：两条路径同契约，只是状态持有者不同。
+
+    Temporal 版按需导入，默认的数据库模式不会把工作流客户端拉进 API 进程。
+    """
+    if temporal_enabled():
+        from services.api.routers import collaboration_temporal
+
+        return collaboration_temporal.router
+    return collaboration.router
+
 
 ROUTERS = (
     workflow.router,
@@ -18,6 +34,14 @@ ROUTERS = (
     data_sources.router,
     oauth.router,
     context.router,
+    skills.router,
+    memory.router,
+    learning.router,
+    autonomy.router,
+    delegation.router,
+    _collaboration_router(),
+    evaluation.router,
+    tool_contracts.router,
 )
 
 __all__ = ["ROUTERS"]

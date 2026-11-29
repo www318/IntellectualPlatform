@@ -32,6 +32,7 @@ def _public(row: dict) -> dict:
         "last_sync_at": row["last_sync_at"],
         "last_error": row["last_error"],
         "resource_count": len(state.get("resources") or {}),
+        "checkpoint_cursor": str(state.get("cursor") or ""),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }

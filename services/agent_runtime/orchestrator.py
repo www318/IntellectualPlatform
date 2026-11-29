@@ -35,7 +35,11 @@ STATUS_SKIPPED = "skipped"
 STATUS_WAITING_APPROVAL = "waiting_approval"
 
 #: Failures that must not be retried: a decision was made, not a hiccup.
-NON_RETRYABLE = {"approval_required", "circuit_open", "unauthorized", "forbidden", "uncertain"}
+NON_RETRYABLE = {
+    "approval_required", "circuit_open", "unauthorized", "forbidden", "uncertain",
+    # Sandbox limits are deterministic: retrying would only burn more budget.
+    "budget_exceeded", "result_too_large",
+}
 
 
 class OrchestrationError(RuntimeError):

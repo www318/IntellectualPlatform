@@ -22,7 +22,7 @@ from fastapi import Request
 
 #: Minimum Flyway version this code understands. ``initialize`` refuses to run
 #: against an older schema instead of failing later on a missing column.
-REQUIRED_SCHEMA_VERSION = 31
+REQUIRED_SCHEMA_VERSION = 41
 
 
 def database_url() -> str:
@@ -165,6 +165,38 @@ def seed_agent_platform(db, tenant_id: str, user_id: str) -> str:
     db.execute(
         "INSERT INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,enabled) VALUES(?,?,?,?,TRUE) ON CONFLICT DO NOTHING",
         (str(uuid.uuid4()), tenant_id, agent_id, tool_id),
+    )
+    # 文档版本对比：默认绑定，让「这份文档有什么变化」无需配置即可用。
+    # 与 V041 迁移里的定义保持一致。
+    compare = db.execute(
+        "SELECT id FROM tool_definitions WHERE tenant_id=? AND name='compare_versions' AND version='1.0.0'",
+        (tenant_id,),
+    ).fetchone()
+    if compare is None:
+        compare_id = str(uuid.uuid4())
+        compare_schema = {
+            "type": "object",
+            "properties": {
+                "document_id": {"type": "string"},
+                "filename": {"type": "string"},
+                "from_version": {"type": "integer", "minimum": 1},
+                "to_version": {"type": "integer", "minimum": 1},
+            },
+            "additionalProperties": False,
+        }
+        db.execute(
+            "INSERT INTO tool_definitions(id,tenant_id,name,version,description,input_schema_json,transport,risk_level) "
+            "VALUES(?,?,'compare_versions','1.0.0',"
+            "'Compare two versions of the same document and summarise what changed "
+            "(added, removed, modified sections). 版本对比：主要变化、修订差异',?,'builtin','LOW') "
+            "ON CONFLICT (tenant_id,name,version) DO NOTHING",
+            (compare_id, tenant_id, json.dumps(compare_schema)),
+        )
+    else:
+        compare_id = compare["id"]
+    db.execute(
+        "INSERT INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,enabled) VALUES(?,?,?,?,TRUE) ON CONFLICT DO NOTHING",
+        (str(uuid.uuid4()), tenant_id, agent_id, compare_id),
     )
     return agent_id
 

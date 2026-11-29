@@ -10,7 +10,9 @@ It is the only place that knows how a tool is actually reached:
 """
 from __future__ import annotations
 
+import inspect
 import json
+import os
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -22,6 +24,27 @@ from services.agent_runtime.durable import idempotency_key
 
 #: How long a paused run may wait for a decision before the approval expires.
 APPROVAL_TTL = timedelta(minutes=10)
+
+#: Execution sandbox defaults. A run is budgeted rather than unlimited, and a
+#: single tool result may not blow up the run row, the answer or the audit log.
+DEFAULT_MAX_TOOL_CALLS = 12
+DEFAULT_MAX_RESULT_BYTES = 262144
+
+
+def _env_int(name: str, default: int, minimum: int = 1) -> int:
+    try:
+        value = int(os.getenv(name, str(default)))
+    except (TypeError, ValueError):
+        return default
+    return max(minimum, value)
+
+
+def payload_size(result: Any) -> int:
+    """The serialized size of a tool result, used by the result budget."""
+    try:
+        return len(json.dumps(result, ensure_ascii=False, default=str).encode("utf-8"))
+    except (TypeError, ValueError):
+        return len(str(result).encode("utf-8"))
 
 
 def open_tool_approval(db, tenant_id: str, identity: dict[str, str], row, arguments: dict, run_id: str | None = None) -> str | None:
@@ -85,11 +108,21 @@ def make_executor(
     @param identity the signed identity of the caller
     @param secret the internal HMAC secret
     @param run_id the Agent run, used to correlate the execution rows
-    @param builtin_handler optional callable for builtin tools
+    @param builtin_handler optional callable for builtin tools (may be async)
     """
+    max_calls = _env_int("IPX_RUN_MAX_TOOL_CALLS", DEFAULT_MAX_TOOL_CALLS)
+    max_result_bytes = _env_int("IPX_TOOL_MAX_RESULT_BYTES", DEFAULT_MAX_RESULT_BYTES, minimum=1024)
+    calls = 0
 
     async def execute(step: PlanStep, arguments: dict[str, Any]) -> Any:
+        nonlocal calls
         from services.agent_runtime.mcp_gateway import call_remote_tool as call_endpoint_tool
+
+        calls += 1
+        if calls > max_calls:
+            raise TransientToolError(
+                f"tool call budget of {max_calls} is exhausted", "budget_exceeded",
+            )
 
         row = _tool_row(db, tenant_id, step.tool)
         if row is None:
@@ -118,12 +151,19 @@ def make_executor(
                 {**identity, "idempotency_key": idempotency_key(tenant_id, run_id, step.step_id)} if run_id else identity,
                 secret, run_id
             )
-            return outcome["result"]
+            result = outcome["result"]
+        elif builtin_handler is not None:
+            result = builtin_handler(step.tool, arguments)
+            if inspect.isawaitable(result):
+                result = await result
+        else:
+            raise TransientToolError(f"tool {step.tool} has no executable transport", "not_found")
 
-        if builtin_handler is not None:
-            return builtin_handler(step.tool, arguments)
-
-        raise TransientToolError(f"tool {step.tool} has no executable transport", "not_found")
+        if payload_size(result) > max_result_bytes:
+            raise TransientToolError(
+                f"tool result exceeds the {max_result_bytes} byte budget", "result_too_large",
+            )
+        return result
 
     return execute
 

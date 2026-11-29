@@ -108,7 +108,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=os.getenv("IPX_CORS_ORIGINS", "http://localhost:8000").split(","),
     allow_credentials=True,
-    allow_methods=["GET", "POST", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "MCP-Protocol-Version", "MCP-Session-Id"],
 )
 

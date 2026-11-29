@@ -113,6 +113,7 @@ def generate_answer(
     *,
     client: ChatClient | None = None,
     facts: list[str] | None = None,
+    instructions: str = "",
 ) -> dict[str, Any]:
     """Answer from retrieved chunks, falling back to the extractive template."""
     citations = []
@@ -128,8 +129,9 @@ def generate_answer(
         return fallback
 
     started = time.monotonic()
+    system = SYSTEM_PROMPT if not instructions else f"{SYSTEM_PROMPT}\n\n{instructions}"
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": system},
         {"role": "user", "content": f"资料：\n{_context(hits, facts=facts)}\n\n问题：{question}"},
     ]
     with span("ipx.llm.answer", {

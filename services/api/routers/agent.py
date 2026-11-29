@@ -12,10 +12,13 @@ from services.agent_runtime.approval_gate import snapshot_digest
 from services.agent_runtime.core import RunState, ToolRegistry
 from services.agent_runtime.durable import durable_executor, load_checkpoint, save_checkpoint
 from services.agent_runtime.execution import make_executor, result_to_answer, result_to_citations
-from services.agent_runtime.mcp_client import call_ipx_tool, call_tool as call_remote_tool, validate_server_url
+from services.agent_runtime.mcp_client import call_ipx_tool
+from services.agent_runtime.mcp_gateway import dispatch_remote_tool
 from services.agent_runtime.orchestrator import Plan, PlanStep, execute_plan, summarize
 from services.agent_runtime.planner import build_plan
+from services.api import document_versions
 from services.api.database import get_db
+from services.api.document_acl import visible_document_ids
 from services.api.routers.common import audit, db_datetime, knowledge_answer, owned_kb, require_admin
 from services.api.routers.models import (
     AgentCreateRequest,
@@ -37,6 +40,17 @@ def list_builtin_agent_tools(auth=Depends(current_user)):
     registry.register(
         "knowledge_search", "Search authorized documents in the selected knowledge base", lambda **_: None,
         {"type": "object", "properties": {"question": {"type": "string", "minLength": 2}}, "required": ["question"], "additionalProperties": False},
+    )
+    registry.register(
+        "compare_versions",
+        "Compare two versions of the same document and summarise what changed",
+        lambda **_: None,
+        {"type": "object", "properties": {
+            "document_id": {"type": "string"},
+            "filename": {"type": "string"},
+            "from_version": {"type": "integer", "minimum": 1},
+            "to_version": {"type": "integer", "minimum": 1},
+        }, "additionalProperties": False},
     )
     return {"tools": registry.describe()}
 
@@ -143,21 +157,55 @@ def list_agent_tools(agent_id: str, auth=Depends(current_user), db=Depends(get_d
 def list_tool_executions(limit: int = 100, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     limit = min(max(limit, 1), 500)
-    rows = db.execute("SELECT id,agent_id,run_id,requested_by,tool_name,tool_version,endpoint_url,status,arguments_json,result_json,error,duration_ms,created_at,completed_at FROM tool_executions WHERE tenant_id=? ORDER BY created_at DESC LIMIT ?", (auth["tenant"], limit)).fetchall()
+    rows = db.execute(
+        "SELECT e.id,e.agent_id,e.run_id,e.requested_by,e.tool_name,e.tool_version,e.endpoint_url,e.status,"
+        "e.arguments_json,e.result_json,e.error,e.duration_ms,e.created_at,e.completed_at,"
+        "t.transport,t.risk_level "
+        "FROM tool_executions e LEFT JOIN tool_definitions t ON t.id=e.tool_id "
+        "WHERE e.tenant_id=? ORDER BY e.created_at DESC LIMIT ?",
+        (auth["tenant"], limit),
+    ).fetchall()
     return [{**dict(row), "arguments": json.loads(row["arguments_json"]), "result": json.loads(row["result_json"])} for row in rows]
 
 
 @router.get("/api/tool-approvals")
 def list_tool_approvals(auth=Depends(current_user), db=Depends(get_db)):
+    """Approval inbox with requester/approver, execution and Feishu delivery state."""
     require_admin(db, auth)
-    rows = db.execute("SELECT a.id,a.execution_id,a.requested_by,a.resolved_by,a.status,a.reason,a.expires_at,a.created_at,a.resolved_at,e.tool_name,e.arguments_json FROM tool_approvals a JOIN tool_executions e ON e.id=a.execution_id WHERE a.tenant_id=? ORDER BY a.created_at DESC LIMIT 500", (auth["tenant"],)).fetchall()
-    return [{**dict(row), "arguments": json.loads(row["arguments_json"])} for row in rows]
+    rows = db.execute(
+        "SELECT a.id,a.execution_id,a.requested_by,a.resolved_by,a.approver_user_id,a.status,a.reason,"
+        "a.expires_at,a.created_at,a.resolved_at,e.tool_name,e.arguments_json,e.status AS execution_status,"
+        "e.result_json AS execution_result_json,e.error AS execution_error,e.completed_at AS execution_completed_at,"
+        "t.risk_level,ru.email AS requested_email,au.email AS resolved_email,pu.email AS approver_email,"
+        "CASE WHEN o.approval_id IS NULL THEN FALSE ELSE TRUE END AS feishu_origin,"
+        "o.notified_at AS feishu_notified_at "
+        "FROM tool_approvals a "
+        "JOIN tool_executions e ON e.id=a.execution_id "
+        "LEFT JOIN tool_definitions t ON t.id=e.tool_id "
+        "LEFT JOIN users ru ON ru.id=a.requested_by "
+        "LEFT JOIN users au ON au.id=a.resolved_by "
+        "LEFT JOIN users pu ON pu.id=a.approver_user_id "
+        "LEFT JOIN feishu_approval_origins o ON o.approval_id=a.id AND o.tenant_id=a.tenant_id "
+        "WHERE a.tenant_id=? ORDER BY a.created_at DESC LIMIT 500",
+        (auth["tenant"],),
+    ).fetchall()
+    result = []
+    for row in rows:
+        item = {
+            **dict(row),
+            "arguments": json.loads(row["arguments_json"]),
+            "execution_result": json.loads(row["execution_result_json"] or "{}"),
+            "feishu_origin": bool(row["feishu_origin"]),
+        }
+        item.pop("execution_result_json", None)
+        result.append(item)
+    return result
 
 
 @router.post("/api/tool-approvals/{approval_id}/decision")
 async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
-    approval = db.execute("SELECT a.*,e.id AS execution_id,e.agent_id,e.tool_id,e.tool_name,e.arguments_json,e.tenant_id AS execution_tenant,t.transport,t.remote_name,s.endpoint_url,s.auth_env,s.protocol_version FROM tool_approvals a JOIN tool_executions e ON e.id=a.execution_id LEFT JOIN tool_definitions t ON t.id=e.tool_id LEFT JOIN mcp_servers s ON s.id=t.server_id WHERE a.id=? AND a.tenant_id=?", (approval_id, auth["tenant"])).fetchone()
+    approval = db.execute("SELECT a.*,e.id AS execution_id,e.agent_id,e.tool_id,e.tool_name,e.arguments_json,e.tenant_id AS execution_tenant,t.transport,t.remote_name,t.version,t.input_schema_json,t.name AS tool_definition_name,s.endpoint_url,s.auth_env,s.protocol_version FROM tool_approvals a JOIN tool_executions e ON e.id=a.execution_id LEFT JOIN tool_definitions t ON t.id=e.tool_id LEFT JOIN mcp_servers s ON s.id=t.server_id WHERE a.id=? AND a.tenant_id=?", (approval_id, auth["tenant"])).fetchone()
     if not approval:
         raise HTTPException(404, "Approval request not found")
     if approval["status"] != "pending":
@@ -219,11 +267,31 @@ async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionReque
     try:
         arguments = json.loads(approval["arguments_json"])
         if approval["transport"] == "mcp":
-            validate_server_url(approval["endpoint_url"])
-            result = await call_remote_tool(approval["endpoint_url"], approval["remote_name"], arguments, approval["auth_env"], approval["protocol_version"])
+            # The approval path must use the same gateway as the runtime path:
+            # otherwise an approved call would skip schema validation, the
+            # circuit breaker and the audited tool version.
+            result = dispatch_remote_tool(
+                db, auth["tenant"],
+                {
+                    "id": approval["tool_id"], "name": approval["tool_definition_name"],
+                    "version": approval["version"], "remote_name": approval["remote_name"],
+                    "input_schema_json": approval["input_schema_json"],
+                    "endpoint_url": approval["endpoint_url"], "auth_env": approval["auth_env"],
+                },
+                arguments,
+                {"tenant_id": auth["tenant"], "user_id": auth["sub"],
+                 "agent_id": str(approval["agent_id"]), "approval_id": approval_id},
+                secret("IPX_INTERNAL_HMAC_SECRET"), approval["execution_id"],
+            )["result"]
         elif approval["tool_name"] == "knowledge_search":
             owned_kb(db, auth["tenant"], arguments["knowledge_base_id"])
-            result = knowledge_answer(db, auth["tenant"], arguments["knowledge_base_id"], arguments["query"], int(arguments.get("limit", 5)), auth["sub"])
+            from services.agent_runtime.memory import memory_context
+
+            memory = memory_context(db, auth["tenant"], auth["sub"], str(approval["agent_id"]))
+            result = knowledge_answer(
+                db, auth["tenant"], arguments["knowledge_base_id"], arguments["query"],
+                int(arguments.get("limit", 5)), auth["sub"], str(approval["agent_id"]), memory,
+            )
         else:
             raise RuntimeError("Tool transport is not available")
     except Exception as error:
@@ -232,7 +300,7 @@ async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionReque
         db.commit()
         raise HTTPException(502, "Approved tool execution failed") from error
     encoded = json.dumps(result, ensure_ascii=False, default=str)
-    db.execute("UPDATE tool_executions SET status='completed',result_json=?,duration_ms=0,completed_at=CURRENT_TIMESTAMP WHERE id=?", (encoded, approval["execution_id"]))
+    db.execute("UPDATE tool_executions SET status='completed',result_json=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (encoded, approval["execution_id"]))
     audit(db, auth, "tool.approval.approved", "tool_execution", approval["execution_id"], {"approval_id": approval_id})
     db.commit()
     return {"approval_id": approval_id, "status": "approved", "result": result}
@@ -335,7 +403,55 @@ def agent_max_steps(db, agent_id: str) -> int:
         return 6
 
 
-async def execute_agent_run(kb_id: str, body: QueryRequest, auth, db, existing_run_id: str | None = None, queue_only: bool = False):
+def _compare_versions_tool(db, auth, kb_id: str, arguments: dict) -> dict:
+    """compare_versions 的实现：先定位用户有权看到的文档，再比对版本。
+
+    Agent 通常拿不到文档 ID，所以支持按文件名定位；两者都没有时，如果知识库
+    里只有一份文件存在多个版本，就默认用它。
+    """
+    try:
+        target = document_versions.resolve_target(
+            db, auth["tenant"], kb_id,
+            document_id=str(arguments.get("document_id") or "").strip(),
+            filename=str(arguments.get("filename") or "").strip(),
+        )
+    except document_versions.VersionNotFound as error:
+        raise ValueError(str(error)) from error
+
+    resolved_id = str(target["id"])
+    if resolved_id not in visible_document_ids(db, auth["tenant"], auth["sub"], [resolved_id]):
+        raise ValueError("document is not visible to this user")
+
+    def _version(name: str) -> int | None:
+        raw = arguments.get(name)
+        if raw in (None, ""):
+            return None
+        try:
+            return int(raw)
+        except (TypeError, ValueError):
+            raise ValueError(f"{name} must be an integer") from None
+
+    try:
+        return document_versions.tool_payload(
+            db, auth["tenant"], resolved_id,
+            _version("from_version"), _version("to_version"),
+        )
+    except document_versions.VersionNotFound as error:
+        raise ValueError(str(error)) from error
+
+
+async def execute_agent_run(
+    kb_id: str,
+    body: QueryRequest,
+    auth,
+    db,
+    existing_run_id: str | None = None,
+    queue_only: bool = False,
+    tool_policy: dict | None = None,
+    parent_run_id: str | None = None,
+    delegation_depth: int = 0,
+    sandbox_profile: str = "standard",
+):
     owned_kb(db, auth["tenant"], kb_id)
     existing = None
     if existing_run_id:
@@ -357,9 +473,35 @@ async def execute_agent_run(kb_id: str, body: QueryRequest, auth, db, existing_r
     if not agent_row:
         raise HTTPException(404, "Agent not found")
     agent_id = str(agent_row["id"])
-    bound_tools = load_bound_tools(db, auth["tenant"], agent_id)
+    from services.agent_runtime.tool_policy import apply_sandbox, filter_tools, normalize_policy
+
+    # A delegated child is always restricted, and a stored run keeps the
+    # profile it was created with. The policy is clamped again here so a
+    # resumed run cannot shed its sandbox.
+    profile = (existing["sandbox_profile"] if existing else sandbox_profile) or "standard"
+    profile = str(profile).strip().lower()
+    if profile not in {"standard", "restricted"}:
+        raise HTTPException(422, "Unknown sandbox profile")
+    depth = int(existing["delegation_depth"]) if existing else int(delegation_depth or 0)
+    if not 0 <= depth <= 4:
+        raise HTTPException(422, "Delegation depth is out of range")
+
+    policy = normalize_policy(
+        (tool_policy or {}).get("allowed_tools")
+        if tool_policy is not None
+        else (existing["allowed_tools"] if existing else []),
+        (tool_policy or {}).get("max_risk_level")
+        if tool_policy is not None
+        else (existing["max_risk_level"] if existing else "CRITICAL"),
+        bool((tool_policy or {}).get("exclude_approval_required")) if tool_policy is not None else False,
+    )
+    policy = apply_sandbox(policy, profile)
+    bound_tools = filter_tools(
+        load_bound_tools(db, auth["tenant"], agent_id),
+        policy["allowed_tools"], policy["max_risk_level"], policy["exclude_approval_required"],
+    )
     if not bound_tools:
-        raise HTTPException(403, "Agent does not have any enabled tool bound")
+        raise HTTPException(403, "No tool is allowed by this run policy")
     conversation_id = body.conversation_id or str(uuid.uuid4())
     if body.conversation_id:
         conversation = db.execute(
@@ -376,8 +518,15 @@ async def execute_agent_run(kb_id: str, body: QueryRequest, auth, db, existing_r
     run_id = existing_run_id or str(uuid.uuid4())
     if not existing:
         db.execute(
-            "INSERT INTO agent_runs(id,tenant_id,user_id,agent_id,knowledge_base_id,conversation_id,question,status) VALUES(?,?,?,?,?,?,?,?)",
-            (run_id, auth["tenant"], auth["sub"], agent_id, kb_id, conversation_id, body.question, "queued" if queue_only else "running"),
+            "INSERT INTO agent_runs(id,tenant_id,user_id,agent_id,knowledge_base_id,conversation_id,"
+            "question,status,allowed_tools,max_risk_level,parent_run_id,delegation_depth,sandbox_profile) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                run_id, auth["tenant"], auth["sub"], agent_id, kb_id, conversation_id,
+                body.question, "queued" if queue_only else "running",
+                policy["allowed_tools"], policy["max_risk_level"],
+                parent_run_id, depth, profile,
+            ),
         )
         db.execute(
             "INSERT INTO agent_messages(id,tenant_id,conversation_id,run_id,role,content,sequence_no) "
@@ -388,6 +537,13 @@ async def execute_agent_run(kb_id: str, body: QueryRequest, auth, db, existing_r
         db.execute("UPDATE agent_runs SET status='running',error='',updated_at=CURRENT_TIMESTAMP WHERE id=?", (run_id,))
     db.execute("UPDATE agent_conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?", (conversation_id,))
     db.commit()
+    from services.agent_runtime.memory import memory_context, remember_from_question
+    from services.agent_runtime.skills import skill_instructions
+
+    remember_from_question(db, auth["tenant"], auth["sub"], agent_id, conversation_id, run_id, body.question)
+    memory = memory_context(db, auth["tenant"], auth["sub"], agent_id)
+    skills_text = skill_instructions(db, auth["tenant"], body.question, auth["sub"], agent_id)
+    planner_context = "\n\n".join(part for part in (memory, skills_text) if part)
     if queue_only:
         return {"run_id": run_id, "conversation_id": conversation_id, "status": "queued"}
     checkpoint = load_checkpoint(db, auth["tenant"], run_id, "planner:0")
@@ -395,11 +551,15 @@ async def execute_agent_run(kb_id: str, body: QueryRequest, auth, db, existing_r
         body = QueryRequest(question=body.question, conversation_id=conversation_id, agent_id=agent_id, limit=int(checkpoint.get("limit", 5)))
         plan = Plan(steps=[PlanStep(**item) for item in checkpoint["steps"]], question=checkpoint["question"])
     else:
-        plan = build_plan(
-            body.question,
-            bound_tools,
-            planner_for(db, auth["tenant"], bound_tools, max_steps=agent_max_steps(db, agent_id)),
-        )
+        planner = planner_for(db, auth["tenant"], bound_tools, max_steps=agent_max_steps(db, agent_id))
+        if planner_context and planner is not None:
+            base_planner = planner
+
+            def planner_with_context(question: str, schemas: list[dict]) -> list[dict]:
+                return base_planner(f"{question}\n\n{planner_context}", schemas)
+
+            planner = planner_with_context
+        plan = build_plan(body.question, bound_tools, planner)
         save_checkpoint(db, auth["tenant"], run_id, "planner:0", "PLANNER", {
             "question": body.question, "limit": body.limit, "steps": [step.__dict__ for step in plan.steps],
         })
@@ -418,7 +578,9 @@ async def execute_agent_run(kb_id: str, body: QueryRequest, auth, db, existing_r
     mcp_endpoint = os.getenv("IPX_MCP_SERVER_URL", "").strip()
 
     def builtin_handler(tool_name: str, tool_arguments: dict):
-        """The builtin knowledge search, optionally through the platform MCP server."""
+        """内置工具：知识检索与文档版本对比。"""
+        if tool_name == "compare_versions":
+            return _compare_versions_tool(db, auth, kb_id, tool_arguments)
         if tool_name != "knowledge_search":
             raise RuntimeError(f"Tool {tool_name} has no builtin implementation")
         if mcp_endpoint:
@@ -429,7 +591,10 @@ async def execute_agent_run(kb_id: str, body: QueryRequest, auth, db, existing_r
                 "query": tool_arguments.get("question") or body.question, "limit": body.limit,
             })
             return {"answer": payload["answer"], "citations": payload["citations"]}
-        return knowledge_answer(db, auth["tenant"], kb_id, tool_arguments.get("question") or body.question, body.limit, auth["sub"])
+        return knowledge_answer(
+            db, auth["tenant"], kb_id, tool_arguments.get("question") or body.question,
+            body.limit, auth["sub"], agent_id, memory,
+        )
 
     executor = durable_executor(
         db, auth["tenant"], run_id,
@@ -497,6 +662,16 @@ async def execute_agent_run(kb_id: str, body: QueryRequest, auth, db, existing_r
     audit(db, auth, "agent.run.completed", "agent_run", run_id,
           {"knowledge_base_id": kb_id, "conversation_id": conversation_id, "steps": len(plan.steps)})
     db.commit()
+    if status == RunState.COMPLETED.value:
+        try:
+            from services.agent_runtime import learning
+
+            if learning.enabled():
+                learning.create_candidate_from_run(db, auth["tenant"], run_id, auth["sub"])
+        except Exception:  # learning must never fail a completed run
+            import logging
+
+            logging.getLogger("ipx.agent").warning("learning candidate creation failed", exc_info=True)
     if approval_id:
         await dispatch_approval(db, auth["tenant"], approval_id, run_id)
 
@@ -521,10 +696,13 @@ async def run_agent(kb_id: str, body: QueryRequest, auth=Depends(current_user), 
 @router.post("/api/agent/runs", status_code=201)
 async def create_agent_run(body: AgentRunRequest, auth=Depends(current_user), db=Depends(get_db)):
     query = QueryRequest(question=body.question, limit=body.limit, conversation_id=body.conversation_id, agent_id=body.agent_id)
+    policy = {"allowed_tools": body.allowed_tools, "max_risk_level": body.max_risk_level}
     temporal_address = os.getenv("IPX_TEMPORAL_ADDRESS", "").strip()
     if not temporal_address:
-        return await execute_agent_run(body.knowledge_base_id, query, auth, db)
-    queued = await execute_agent_run(body.knowledge_base_id, query, auth, db, queue_only=True)
+        return await execute_agent_run(body.knowledge_base_id, query, auth, db, tool_policy=policy)
+    queued = await execute_agent_run(
+        body.knowledge_base_id, query, auth, db, queue_only=True, tool_policy=policy,
+    )
     try:
         from temporalio.client import Client
         from services.approval_workflow.agent_workflow import AgentRunWorkflow
@@ -543,12 +721,21 @@ async def create_agent_run(body: AgentRunRequest, auth=Depends(current_user), db
 
 @router.post("/api/agent/runs/{run_id}/resume")
 async def resume_agent_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
-    row = db.execute("SELECT knowledge_base_id,question,agent_id,status FROM agent_runs WHERE id=? AND tenant_id=? AND user_id=?", (run_id, auth["tenant"], auth["sub"])).fetchone()
+    row = db.execute(
+        "SELECT knowledge_base_id,question,agent_id,status,allowed_tools,max_risk_level "
+        "FROM agent_runs WHERE id=? AND tenant_id=? AND user_id=?",
+        (run_id, auth["tenant"], auth["sub"]),
+    ).fetchone()
     if not row:
         raise HTTPException(404, "Agent run not found")
     if row["status"] == "waiting_approval":
         raise HTTPException(409, "Run is awaiting an approval decision")
-    return await execute_agent_run(row["knowledge_base_id"], QueryRequest(question=row["question"], agent_id=row["agent_id"]), auth, db, run_id)
+    return await execute_agent_run(
+        row["knowledge_base_id"],
+        QueryRequest(question=row["question"], agent_id=row["agent_id"]),
+        auth, db, run_id,
+        tool_policy={"allowed_tools": row["allowed_tools"] or [], "max_risk_level": row["max_risk_level"]},
+    )
 
 
 @router.get("/api/agent/runs/{run_id}")

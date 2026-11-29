@@ -5,12 +5,14 @@ import hashlib
 import os
 import uuid
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from fastapi.responses import JSONResponse
+from urllib.parse import quote
 
-from services.api import object_storage
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import JSONResponse, Response
+
+from services.api import document_versions, object_storage
 from services.api.database import get_db
-from services.api.document_acl import document_acl_entries, replace_document_acl
+from services.api.document_acl import document_acl_entries, replace_document_acl, visible_document_ids
 from services.api.ingestion import extract_payload, extract_text
 from services.api.routers.common import audit, dispatch_ingestion, knowledge_answer, owned_kb
 from services.api.routers.models import DocumentAclRequest, KnowledgeBaseRequest, PresignUploadRequest, QueryRequest
@@ -20,6 +22,21 @@ from packages.connector_hub.models import AclEntry
 router = APIRouter()
 
 
+def _can_manage_documents(db, auth) -> bool:
+    return db.execute(
+        "SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id AND r.tenant_id=ur.tenant_id "
+        "WHERE ur.tenant_id=? AND ur.user_id=? AND r.name='admin' LIMIT 1",
+        (auth["tenant"], auth["sub"]),
+    ).fetchone() is not None
+
+
+def _require_document_read(db, auth, doc_id: str) -> None:
+    if _can_manage_documents(db, auth):
+        return
+    if doc_id not in visible_document_ids(db, auth["tenant"], auth["sub"], [doc_id]):
+        raise HTTPException(404, "Document not found")
+
+
 @router.get("/api/knowledge-bases")
 def list_knowledge_bases(auth=Depends(current_user), db=Depends(get_db)):
     rows = db.execute(
@@ -27,7 +44,19 @@ def list_knowledge_bases(auth=Depends(current_user), db=Depends(get_db)):
         "LEFT JOIN documents d ON d.knowledge_base_id=k.id AND d.tenant_id=k.tenant_id "
         "WHERE k.tenant_id=? GROUP BY k.id ORDER BY k.created_at DESC", (auth["tenant"],)
     ).fetchall()
-    return [dict(row) for row in rows]
+    result = [dict(row) for row in rows]
+    if _can_manage_documents(db, auth) or not result:
+        return result
+    documents = db.execute("SELECT id,knowledge_base_id FROM documents WHERE tenant_id=?", (auth["tenant"],)).fetchall()
+    visible = visible_document_ids(db, auth["tenant"], auth["sub"], [str(row["id"]) for row in documents])
+    counts: dict[str, int] = {}
+    for document in documents:
+        if str(document["id"]) in visible:
+            key = str(document["knowledge_base_id"])
+            counts[key] = counts.get(key, 0) + 1
+    for kb in result:
+        kb["document_count"] = counts.get(str(kb["id"]), 0)
+    return result
 
 
 @router.post("/api/knowledge-bases", status_code=201)
@@ -62,7 +91,10 @@ def list_documents(kb_id: str, auth=Depends(current_user), db=Depends(get_db)):
         "WHERE knowledge_base_id=? AND tenant_id=? ORDER BY created_at DESC",
         (kb_id, auth["tenant"]),
     ).fetchall()
-    return [dict(row) for row in rows]
+    if _can_manage_documents(db, auth):
+        return [dict(row) for row in rows]
+    visible = visible_document_ids(db, auth["tenant"], auth["sub"], [str(row["id"]) for row in rows])
+    return [dict(row) for row in rows if str(row["id"]) in visible]
 
 
 @router.post("/api/knowledge-bases/{kb_id}/uploads/presign", status_code=201)
@@ -131,17 +163,94 @@ def complete_document_upload(doc_id: str, auth=Depends(current_user), db=Depends
     return JSONResponse(status_code=202 if status == "queued" else 200, content=payload_body)
 
 
+@router.get("/api/documents/{doc_id}/content")
+def document_content(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    """Raw object bytes for trusted callers; the Feishu worker re-uploads it."""
+    row = db.execute(
+        "SELECT filename,media_type,object_key,status FROM documents WHERE id=? AND tenant_id=?",
+        (doc_id, auth["tenant"]),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Document not found")
+    _require_document_read(db, auth, doc_id)
+    if not row["object_key"] or row["status"] != "indexed":
+        raise HTTPException(409, "Document object is not available")
+    try:
+        payload = object_storage.read_object(row["object_key"])
+    except Exception as error:
+        raise HTTPException(503, "Object storage is unavailable") from error
+    return Response(
+        content=payload,
+        media_type=row["media_type"] or "application/octet-stream",
+        headers={"Content-Disposition": f"inline; filename*=UTF-8''{quote(row['filename'])}"},
+    )
+
+
+@router.get("/api/documents/{doc_id}/versions")
+def list_document_versions(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    """同一份文件的全部历史版本；同名文件重新上传即产生新版本。"""
+    _require_document_read(db, auth, doc_id)
+    try:
+        return document_versions.list_versions(db, auth["tenant"], doc_id)
+    except document_versions.VersionNotFound as error:
+        raise HTTPException(404, str(error)) from error
+
+
+@router.get("/api/documents/{doc_id}/versions/{from_version}/diff/{to_version}")
+def diff_document_versions(doc_id: str, from_version: int, to_version: int,
+                           auth=Depends(current_user), db=Depends(get_db)):
+    """比较两个版本的正文：新增/删除/修改，带页码与片段索引。"""
+    _require_document_read(db, auth, doc_id)
+    try:
+        return document_versions.compare_versions(
+            db, auth["tenant"], doc_id, from_version, to_version)
+    except document_versions.VersionNotFound as error:
+        raise HTTPException(404, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+
+
 @router.get("/api/documents/{doc_id}/download-url")
 def document_download_url(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
     row = db.execute("SELECT filename,object_key,status FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"])).fetchone()
     if not row:
         raise HTTPException(404, "Document not found")
+    _require_document_read(db, auth, doc_id)
     if not row["object_key"] or row["status"] != "indexed":
         raise HTTPException(409, "Document object is not available")
     try:
         return {"download_url": object_storage.presign_get(row["object_key"], row["filename"]), "expires_in": 900}
     except Exception as error:
         raise HTTPException(503, "Object storage is unavailable") from error
+
+
+@router.get("/api/documents/{doc_id}/source-link")
+def document_source_link(doc_id: str, chunk_index: int, version: int, auth=Depends(current_user), db=Depends(get_db)):
+    """Resolve a cited chunk against the current document and current ACL at click time."""
+    row = db.execute(
+        "SELECT filename,object_key,media_type,status,version FROM documents WHERE id=? AND tenant_id=?",
+        (doc_id, auth["tenant"]),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Document not found")
+    _require_document_read(db, auth, doc_id)
+    if row["status"] != "indexed" or int(row["version"]) != version or not row["object_key"]:
+        raise HTTPException(409, "Citation no longer points to the current document version")
+    chunk = db.execute(
+        "SELECT chunk_index,page_start,page_end FROM document_chunks "
+        "WHERE tenant_id=? AND document_id=? AND version=? AND chunk_index=?",
+        (auth["tenant"], doc_id, version, chunk_index),
+    ).fetchone()
+    if not chunk:
+        raise HTTPException(404, "Citation chunk not found")
+    try:
+        url = object_storage.presign_get(row["object_key"], row["filename"], inline=True)
+    except Exception as error:
+        raise HTTPException(503, "Object storage is unavailable") from error
+    page = int(chunk["page_start"]) if chunk["page_start"] else None
+    if page and (row["media_type"] == "application/pdf" or str(row["filename"]).lower().endswith(".pdf")):
+        url += f"#page={page}"
+    return {"source_url": url, "page": page, "chunk_index": chunk_index, "expires_in": 900}
 
 
 @router.get("/api/documents/{doc_id}")
@@ -153,6 +262,7 @@ def get_document(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
     ).fetchone()
     if not row:
         raise HTTPException(404, "Document not found")
+    _require_document_read(db, auth, doc_id)
     return dict(row)
 
 
@@ -161,6 +271,7 @@ def reindex_document(doc_id: str, auth=Depends(current_user), db=Depends(get_db)
     row = db.execute("SELECT * FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"])).fetchone()
     if not row:
         raise HTTPException(404, "Document not found")
+    _require_document_read(db, auth, doc_id)
     if not row["content"] and not row["object_key"]:
         raise HTTPException(409, "Document has no stored content to index")
     status = dispatch_ingestion(db, auth["tenant"], row)
@@ -205,6 +316,7 @@ def delete_document(doc_id: str, auth=Depends(current_user), db=Depends(get_db))
     row = db.execute("SELECT object_key FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"])).fetchone()
     if not row:
         raise HTTPException(404, "Document not found")
+    _require_document_read(db, auth, doc_id)
     try:
         object_storage.delete_object(row["object_key"])
     except Exception as error:
@@ -228,6 +340,9 @@ def delete_document(doc_id: str, auth=Depends(current_user), db=Depends(get_db))
 
 @router.get("/api/documents/{doc_id}/acl")
 def get_document_acl(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    from services.api.routers.common import require_admin
+
+    require_admin(db, auth)
     row = db.execute("SELECT id FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"])).fetchone()
     if not row:
         raise HTTPException(404, "Document not found")
@@ -255,5 +370,5 @@ def set_document_acl(doc_id: str, body: DocumentAclRequest, auth=Depends(current
 @router.post("/api/knowledge-bases/{kb_id}/query")
 def query_knowledge_base(kb_id: str, body: QueryRequest, auth=Depends(current_user), db=Depends(get_db)):
     owned_kb(db, auth["tenant"], kb_id)
-    result = knowledge_answer(db, auth["tenant"], kb_id, body.question, body.limit, auth["sub"])
+    result = knowledge_answer(db, auth["tenant"], kb_id, body.question, body.limit, auth["sub"], body.agent_id)
     return {"question": body.question, "answer": result["answer"], "citations": result["citations"], "mode": result["mode"]}

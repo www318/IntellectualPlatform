@@ -130,6 +130,32 @@ def _build_steps(
     return steps
 
 
+def _accepts_question(tool: dict[str, Any]) -> bool:
+    """Whether a tool answers a bare question (it declares a question/query input).
+
+    Used only for the "nothing matched" fallback: a tool whose inputs are
+    identifiers or numbers cannot be driven by an arbitrary question, so it must
+    not become the default just because its name sorts first.
+    """
+    schema = _schema_of(tool)
+    properties = schema.get("properties") or {}
+    required = schema.get("required") or []
+    if not all((properties.get(name) or {}).get("type") == "string" for name in required):
+        return False
+    return any(name in {"question", "query"} for name in properties)
+
+
+def _match_threshold(tool: dict[str, Any]) -> int:
+    """How many shared tokens a tool needs to be selected by wording alone.
+
+    CJK is tokenised per character, so a single shared character ("差" in
+    "差旅报销" and "修订差异") is not evidence. A tool that declares required
+    inputs is normally asked for by name; one that takes nothing must match on at
+    least two tokens, otherwise it would hijack unrelated questions.
+    """
+    return 1 if _required_of(tool) else 2
+
+
 def deterministic_plan(question: str, tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Select the tools and derive their dependencies without a model."""
     usable = [tool for tool in tools if tool.get("enabled", True)]
@@ -140,18 +166,24 @@ def deterministic_plan(question: str, tools: list[dict[str, Any]]) -> list[dict[
         ((score_tool(question, tool), index, tool) for index, tool in enumerate(usable)),
         key=lambda item: (-item[0], item[1]),
     )
-    matched = [item for item in scored if item[0] > 0]
+    matched = [item for item in scored if item[0] >= _match_threshold(item[2])]
     if not matched:
-        # Nothing matched lexically: run the first tool, it is the only one the
-        # Agent can be expected to handle.
-        matched = [scored[0]]
+        # Nothing matched lexically: prefer a tool that can actually answer a
+        # question. Falling back to the first row would hand every unclassified
+        # question to whichever tool happens to sort first.
+        preferred = [item for item in scored if _accepts_question(item[2])]
+        matched = (preferred or [item for item in scored if can_derive_arguments(item[2], question)]
+                   or scored)[:1]
 
     selected = [item[2] for item in matched[:MAX_PLAN_STEPS]]
     # A tool whose required arguments the question can supply runs first: the
     # tools that need a value only another tool can produce consume that output.
-    # When the question selects none of them, the best callable tool is added as
-    # the producer of the missing value, otherwise the plan could not run.
-    derivable = [item[2] for item in scored if can_derive_arguments(item[2], question)]
+    # A tool that declares no required argument needs no producer, so it must not
+    # be hoisted here: otherwise a zero-argument tool could hijack every plan.
+    derivable = [
+        item[2] for item in scored
+        if _required_of(item[2]) and can_derive_arguments(item[2], question)
+    ]
     if derivable and not any(tool in derivable for tool in selected):
         producer = derivable[0]
         if producer not in selected:

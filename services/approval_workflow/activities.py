@@ -16,7 +16,8 @@ from services.api.database import connect
 from services.api.retrieval import answer, search
 from services.agent_runtime.approval_gate import snapshot_digest
 from services.agent_runtime.execution import result_to_answer
-from services.agent_runtime.mcp_client import call_tool, validate_server_url
+from services.agent_runtime.mcp_gateway import dispatch_remote_tool
+from services.api.secrets import secret
 
 
 def _audit(db, tenant_id: str, actor_id: str | None, action: str, execution_id: str, details: dict) -> None:
@@ -35,7 +36,8 @@ async def finish_approval(request: dict, decision: str, approver_user_id: str) -
     try:
         row = db.execute(
             "SELECT a.*,e.agent_id,e.tool_id,e.tool_name,e.arguments_json,e.run_id,e.tenant_id AS execution_tenant,"
-            "t.transport,t.remote_name,s.endpoint_url,s.auth_env,s.protocol_version "
+            "t.transport,t.remote_name,t.version,t.input_schema_json,t.name AS tool_definition_name,"
+            "s.endpoint_url,s.auth_env,s.protocol_version "
             "FROM tool_approvals a JOIN tool_executions e ON e.id=a.execution_id "
             "JOIN tool_definitions t ON t.id=e.tool_id LEFT JOIN mcp_servers s ON s.id=t.server_id "
             "WHERE a.id=? AND a.tenant_id=? AND a.execution_id=?",
@@ -90,8 +92,21 @@ async def finish_approval(request: dict, decision: str, approver_user_id: str) -
         db.commit()
         try:
             if row["transport"] == "mcp":
-                validate_server_url(row["endpoint_url"])
-                result = await call_tool(row["endpoint_url"], row["remote_name"], args, row["auth_env"], row["protocol_version"])
+                # Approved calls go through the gateway too: schema validation,
+                # the circuit breaker and the audited tool version must all run.
+                result = dispatch_remote_tool(
+                    db, row["tenant_id"],
+                    {
+                        "id": row["tool_id"], "name": row["tool_definition_name"],
+                        "version": row["version"], "remote_name": row["remote_name"],
+                        "input_schema_json": row["input_schema_json"],
+                        "endpoint_url": row["endpoint_url"], "auth_env": row["auth_env"],
+                    },
+                    args,
+                    {"tenant_id": row["tenant_id"], "user_id": str(row["requested_by"]),
+                     "agent_id": str(row["agent_id"]), "approval_id": row["id"]},
+                    secret("IPX_INTERNAL_HMAC_SECRET"), row["execution_id"],
+                )["result"]
             elif row["tool_name"] == "knowledge_search":
                 kb = db.execute("SELECT id FROM knowledge_bases WHERE id=? AND tenant_id=?", (args["knowledge_base_id"], row["tenant_id"])).fetchone()
                 if not kb:
