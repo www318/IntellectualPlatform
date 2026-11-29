@@ -73,10 +73,10 @@ def delete_object(key: str) -> None:
         internal_client().delete_object(Bucket=bucket_name(), Key=key)
 
 
-def presign_get(key: str, filename: str, expires: int = 900) -> str:
+def presign_get(key: str, filename: str, expires: int = 900, *, inline: bool = False) -> str:
     from urllib.parse import quote
 
-    disposition = f"attachment; filename*=UTF-8''{quote(filename)}"
+    disposition = f"{'inline' if inline else 'attachment'}; filename*=UTF-8''{quote(filename)}"
     return public_client().generate_presigned_url(
         "get_object", Params={"Bucket": bucket_name(), "Key": key, "ResponseContentDisposition": disposition}, ExpiresIn=expires
     )

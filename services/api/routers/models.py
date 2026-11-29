@@ -6,6 +6,7 @@ They live in one module because several routers accept the same body type
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -27,6 +28,10 @@ class RegisterRequest(BaseModel):
         return value
 
 
+class RefreshRequest(BaseModel):
+    refresh_token: str = Field(min_length=10, max_length=512)
+
+
 class LoginRequest(BaseModel):
     email: str = Field(min_length=5, max_length=254)
     password: str
@@ -38,6 +43,21 @@ class LoginRequest(BaseModel):
         value = value.strip()
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value):
             raise ValueError("Enter a valid email address")
+        return value
+
+
+class ProfileUpdateRequest(BaseModel):
+    display_name: str | None = Field(default=None, min_length=1, max_length=160)
+    bio: str | None = Field(default=None, max_length=500)
+
+    @field_validator("display_name")
+    @classmethod
+    def normalize_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("Display name cannot be blank")
         return value
 
 
@@ -65,6 +85,141 @@ class AgentRunRequest(BaseModel):
     question: str = Field(min_length=2, max_length=2000)
     limit: int = Field(default=5, ge=1, le=20)
     conversation_id: str | None = Field(default=None, max_length=64)
+    allowed_tools: list[str] = Field(default_factory=list, max_length=50)
+    max_risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"] = "CRITICAL"
+
+
+class AgentDelegateRequest(BaseModel):
+    """An explicit Agent-to-Agent delegation.
+
+    The target Agent performs the work in a restricted child run; the parent
+    run is the orchestration record that ties the delegation to its caller.
+    """
+
+    target_agent_id: str
+    knowledge_base_id: str
+    question: str = Field(min_length=2, max_length=2000)
+    limit: int = Field(default=5, ge=1, le=20)
+    parent_run_id: str | None = None
+
+
+SkillScope = Literal["personal", "agent", "department", "enterprise", "public"]
+SkillStatus = Literal["draft", "published", "archived"]
+
+
+class SkillCreateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=120, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._-]{1,119}$")
+    description: str = Field(default="", max_length=500)
+    content: str = Field(min_length=1, max_length=20000)
+    enabled: bool = True
+    scope: SkillScope = "enterprise"
+    status: SkillStatus = "published"
+    owner_user_id: str | None = None
+    agent_id: str | None = None
+    department_id: str | None = None
+    change_note: str = Field(default="", max_length=500)
+
+    @field_validator("name", "content")
+    @classmethod
+    def strip_required(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("must not be blank")
+        return value
+
+
+class SkillUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._-]{1,119}$")
+    description: str | None = Field(default=None, max_length=500)
+    content: str | None = Field(default=None, min_length=1, max_length=20000)
+    enabled: bool | None = None
+    scope: SkillScope | None = None
+    status: SkillStatus | None = None
+    owner_user_id: str | None = None
+    agent_id: str | None = None
+    department_id: str | None = None
+    change_note: str = Field(default="", max_length=500)
+
+    @field_validator("name", "content")
+    @classmethod
+    def strip_optional(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("must not be blank")
+        return value
+
+
+class SkillRollbackRequest(BaseModel):
+    version: int = Field(ge=1)
+    change_note: str = Field(default="", max_length=500)
+
+
+class SkillPreviewRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    agent_id: str | None = None
+    limit: int = Field(default=5, ge=1, le=20)
+
+
+class SkillImportRequest(BaseModel):
+    skills: list[SkillCreateRequest] = Field(min_length=1, max_length=200)
+
+
+class AgentScheduleCreateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    agent_id: str
+    knowledge_base_id: str
+    question: str = Field(min_length=2, max_length=2000)
+    interval_seconds: int = Field(default=3600, ge=60, le=86400)
+    enabled: bool = True
+    allowed_tools: list[str] = Field(default_factory=list, max_length=50)
+    max_risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"] = "MEDIUM"
+
+    @field_validator("name", "question")
+    @classmethod
+    def strip_schedule_text(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("must not be blank")
+        return value
+
+
+class AgentScheduleUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    agent_id: str | None = None
+    knowledge_base_id: str | None = None
+    question: str | None = Field(default=None, min_length=2, max_length=2000)
+    interval_seconds: int | None = Field(default=None, ge=60, le=86400)
+    enabled: bool | None = None
+    allowed_tools: list[str] | None = Field(default=None, max_length=50)
+    max_risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"] | None = None
+
+
+class LearningCandidateRequest(BaseModel):
+    run_id: str = Field(min_length=8, max_length=64)
+
+
+class LearningDecisionRequest(BaseModel):
+    decision: Literal["approved", "rejected"]
+    reason: str = Field(default="", max_length=500)
+    scope: Literal["agent", "enterprise"] | None = None
+
+
+class MemoryCreateRequest(BaseModel):
+    content: str = Field(min_length=2, max_length=2000)
+    kind: Literal["preference", "instruction", "fact"] = "preference"
+    agent_id: str | None = None
+    expires_at: datetime | None = None
+    confidence: float = Field(default=0.8, ge=0, le=1)
+
+    @field_validator("content")
+    @classmethod
+    def strip_content(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("memory content is required")
+        return value
 
 
 class EntityAliasRequest(BaseModel):

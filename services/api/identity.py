@@ -60,6 +60,11 @@ def login(tenant_slug_value: str, email: str, password: str) -> dict:
     }))
 
 
+def refresh(refresh_token: str) -> dict:
+    """Rotate a refresh token; the identity service revokes the consumed one."""
+    return _session(_call("POST", "/api/v1/auth/refresh", {"refreshToken": refresh_token}))
+
+
 def service_token(tenant_id: str, user_id: str, timeout: float = 5.0) -> tuple[str, int]:
     """Access token for a worker acting as ``user_id``, plus its lifetime."""
     key = secret("IPX_INTERNAL_HMAC_SECRET")

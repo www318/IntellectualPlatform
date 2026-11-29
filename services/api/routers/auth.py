@@ -7,19 +7,22 @@ The routes keep the browser's snake_case contract.
 from __future__ import annotations
 
 import logging
+import io
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from PIL import Image, ImageOps, UnidentifiedImageError
 
-from services.api import identity
+from services.api import identity, object_storage
 from services.api.database import get_db, seed_agent_platform, set_tenant_context
 from services.api.routers.common import audit, require_admin, user_row
-from services.api.routers.models import LoginRequest, OrganizationRequest, RegisterRequest
+from services.api.routers.models import LoginRequest, OrganizationRequest, ProfileUpdateRequest, RefreshRequest, RegisterRequest
 from services.api.security import current_user
 
 logger = logging.getLogger("ipx.api.auth")
 
 router = APIRouter()
+MAX_AVATAR_BYTES = 2 * 1024 * 1024
 
 
 def _forward(call):
@@ -53,14 +56,112 @@ def login(body: LoginRequest):
     return _forward(lambda: identity.login(body.tenant_slug, body.email, body.password))
 
 
-@router.get("/api/auth/me")
-def me(auth=Depends(current_user), db=Depends(get_db)):
+@router.post("/api/auth/refresh")
+def refresh(body: RefreshRequest):
+    return _forward(lambda: identity.refresh(body.refresh_token))
+
+
+def _profile(db, auth):
     user = user_row(db, auth["sub"])
+    avatar_key = user.pop("avatar_key")
+    user.pop("avatar_media_type")
+    user["avatar_url"] = object_storage.presign_get(avatar_key, "avatar", expires=3600, inline=True) if avatar_key else None
     user["roles"] = [row[0] for row in db.execute(
         "SELECT r.name FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=? AND r.tenant_id=?",
         (auth["sub"], auth["tenant"]),
     ).fetchall()]
     return user
+
+
+@router.get("/api/auth/me")
+def me(auth=Depends(current_user), db=Depends(get_db)):
+    return _profile(db, auth)
+
+
+@router.patch("/api/auth/me")
+def update_profile(body: ProfileUpdateRequest, auth=Depends(current_user), db=Depends(get_db)):
+    if not body.model_fields_set:
+        raise HTTPException(422, "No profile fields were provided")
+    user_row(db, auth["sub"])
+    db.execute(
+        "UPDATE users SET display_name=COALESCE(?,display_name),bio=COALESCE(?,bio),profile_updated_at=now() "
+        "WHERE tenant_id=? AND id=? AND status='active'",
+        (body.display_name, body.bio, auth["tenant"], auth["sub"]),
+    )
+    audit(db, auth, "profile.update", "user", auth["sub"])
+    db.commit()
+    return _profile(db, auth)
+
+
+def _prepare_avatar(data: bytes, declared_type: str | None) -> bytes:
+    formats = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}
+    try:
+        with Image.open(io.BytesIO(data)) as source:
+            if formats.get(source.format or "") != declared_type or source.width * source.height > 16_000_000:
+                raise ValueError("Unsupported avatar format or dimensions")
+            image = ImageOps.exif_transpose(source)
+            image.thumbnail((512, 512))
+            image = image.convert("RGBA" if "A" in image.getbands() else "RGB")
+            output = io.BytesIO()
+            image.save(output, format="WEBP", quality=85, method=4)
+            return output.getvalue()
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as error:
+        raise HTTPException(415, "Avatar must be a valid PNG, JPEG or WebP image") from error
+
+
+@router.post("/api/auth/me/avatar")
+async def upload_avatar(file: UploadFile = File(...), auth=Depends(current_user), db=Depends(get_db)):
+    user = user_row(db, auth["sub"])
+    data = await file.read(MAX_AVATAR_BYTES + 1)
+    await file.close()
+    if len(data) > MAX_AVATAR_BYTES:
+        raise HTTPException(413, "Avatar exceeds the 2 MB limit")
+    prepared = _prepare_avatar(data, file.content_type)
+    media_type = "image/webp"
+    key = f"{auth['tenant']}/avatars/{auth['sub']}/{uuid.uuid4().hex}.webp"
+    try:
+        object_storage.ensure_bucket()
+        object_storage.internal_client().put_object(
+            Bucket=object_storage.bucket_name(), Key=key, Body=prepared, ContentType=media_type,
+        )
+    except Exception as error:
+        raise HTTPException(503, "Avatar storage is unavailable") from error
+    try:
+        db.execute(
+            "UPDATE users SET avatar_key=?,avatar_media_type=?,profile_updated_at=now() "
+            "WHERE tenant_id=? AND id=? AND status='active'",
+            (key, media_type, auth["tenant"], auth["sub"]),
+        )
+        audit(db, auth, "profile.avatar.update", "user", auth["sub"])
+        db.commit()
+    except Exception:
+        db.rollback()
+        object_storage.delete_object(key)
+        raise
+    if user["avatar_key"]:
+        try:
+            object_storage.delete_object(user["avatar_key"])
+        except Exception:
+            logger.warning("could not remove old avatar for user %s", auth["sub"])
+    return _profile(db, auth)
+
+
+@router.delete("/api/auth/me/avatar")
+def delete_avatar(auth=Depends(current_user), db=Depends(get_db)):
+    user = user_row(db, auth["sub"])
+    if not user["avatar_key"]:
+        return _profile(db, auth)
+    db.execute(
+        "UPDATE users SET avatar_key=NULL,avatar_media_type=NULL,profile_updated_at=now() "
+        "WHERE tenant_id=? AND id=?", (auth["tenant"], auth["sub"]),
+    )
+    audit(db, auth, "profile.avatar.delete", "user", auth["sub"])
+    db.commit()
+    try:
+        object_storage.delete_object(user["avatar_key"])
+    except Exception:
+        logger.warning("could not remove avatar object for user %s", auth["sub"])
+    return _profile(db, auth)
 
 
 @router.get("/api/organizations")
@@ -70,6 +171,30 @@ def list_organizations(auth=Depends(current_user), db=Depends(get_db)):
         "LEFT JOIN departments d ON d.organization_id=o.id WHERE o.tenant_id=? "
         "GROUP BY o.id ORDER BY o.created_at", (auth["tenant"],)
     ).fetchall()]
+
+
+@router.get("/api/departments")
+def list_departments(auth=Depends(current_user), db=Depends(get_db)):
+    """Departments available as skill visibility targets."""
+    rows = db.execute(
+        "SELECT id,name,organization_id FROM departments WHERE tenant_id=? ORDER BY name",
+        (auth["tenant"],),
+    ).fetchall()
+    return [
+        {"id": str(row["id"]), "name": row["name"], "organization_id": str(row["organization_id"])}
+        for row in rows
+    ]
+
+
+@router.get("/api/users")
+def list_tenant_users(auth=Depends(current_user), db=Depends(get_db)):
+    """Admin-only identity choices for document visibility controls."""
+    require_admin(db, auth)
+    rows = db.execute(
+        "SELECT id,email,display_name FROM users WHERE tenant_id=? AND status='active' ORDER BY display_name,email",
+        (auth["tenant"],),
+    ).fetchall()
+    return [dict(row) for row in rows]
 
 
 @router.post("/api/organizations", status_code=201)
