@@ -132,3 +132,53 @@ def test_knowledge_answer_filters_before_generating(monkeypatch):
     )
     result = common.knowledge_answer(db, TENANT, KB, "问题", 5, USER)
     assert [citation["text"] for citation in result["citations"]] == ["user"]
+
+
+def test_document_catalog_and_direct_read_obey_acl():
+    from fastapi import HTTPException
+    from services.api.routers import knowledge
+
+    db = _setup()
+    auth = {"tenant": TENANT, "sub": OTHER}
+    documents = knowledge.list_documents(KB, auth, db)
+    names = {document["filename"] for document in documents}
+    assert "public.md" in names and "manual.md" in names
+    assert "user.md" not in names and "role.md" not in names
+    assert knowledge.list_knowledge_bases(auth, db)[0]["document_count"] == len(documents)
+    try:
+        knowledge.get_document(DOCS["user"], auth, db)
+    except HTTPException as error:
+        assert error.status_code == 404
+    else:
+        assert False, "restricted document metadata was exposed"
+
+
+def test_source_link_checks_acl_current_version_and_page(monkeypatch):
+    from fastapi import HTTPException
+    from packages.connector_hub.models import AclEntry
+    from services.api.document_acl import replace_document_acl
+    from services.api.routers import knowledge
+
+    db = _setup()
+    document_id = DOCS["manual"]
+    replace_document_acl(db, TENANT, document_id, [AclEntry("group", "engineering")])
+    db.execute("UPDATE documents SET filename='source.pdf',media_type='application/pdf',object_key='source.pdf' WHERE id=?", (document_id,))
+    db.execute(
+        "INSERT INTO document_chunks(tenant_id,knowledge_base_id,document_id,version,chunk_index,text,page_start,page_end) "
+        "VALUES(?,?,?,1,3,'quoted evidence',12,12)",
+        (TENANT, KB, document_id),
+    )
+    db.commit()
+    monkeypatch.setattr(knowledge.object_storage, "presign_get", lambda *args, **kwargs: "https://example.test/source.pdf?sig=one")
+    allowed = knowledge.document_source_link(document_id, 3, 1, {"tenant": TENANT, "sub": USER}, db)
+    assert allowed["source_url"].endswith("#page=12")
+    for auth, version, expected in [
+        ({"tenant": TENANT, "sub": OTHER}, 1, 404),
+        ({"tenant": TENANT, "sub": USER}, 2, 409),
+    ]:
+        try:
+            knowledge.document_source_link(document_id, 3, version, auth, db)
+        except HTTPException as error:
+            assert error.status_code == expected
+        else:
+            assert False, "invalid source link was issued"

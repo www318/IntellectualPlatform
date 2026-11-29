@@ -1,65 +1,49 @@
-"""Guard against import shadowing across the API routers.
+"""Guard that every remote MCP call goes through the gateway.
 
-Two different callables used to be imported under the name ``call_remote_tool``:
-the async remote MCP client and the synchronous gateway dispatcher. The later
-import silently shadowed the earlier one, so the approval execution path would
-have called the wrong function with the wrong signature.
-
-Since the routes moved out of one module into ``services/api/routers``, the guard
-now walks every module that calls either name instead of only ``main.py``.
+The approval endpoints and the ``/api/mcp`` JSON-RPC endpoint used to import the
+raw client and call it directly, which skipped argument schema validation, the
+circuit breaker and the audited tool version. These tests pin the single
+dispatch entry point so that regression cannot come back quietly.
 """
 from __future__ import annotations
 
+import ast
 import inspect
 import pathlib
 
-from services.agent_runtime import mcp_gateway, mcp_client
+from services.agent_runtime import mcp_gateway
 from services.api.routers import agent as agent_routes
 from services.api.routers import mcp as mcp_routes
 
-ROUTER_DIR = pathlib.Path(__file__).resolve().parents[1] / "services/api/routers"
-CALL_SOURCES = sorted(ROUTER_DIR.glob("*.py")) + [
-    pathlib.Path(__file__).resolve().parents[1] / "services/agent_runtime/execution.py"
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+CALL_SOURCES = sorted((ROOT / "services/api/routers").glob("*.py")) + [
+    ROOT / "services/agent_runtime/execution.py",
+    ROOT / "services/approval_workflow/activities.py",
 ]
 
 
-def test_remote_tool_names_are_not_shadowed():
-    """The approval path and the gateway path must call different functions."""
-    assert agent_routes.call_remote_tool is mcp_client.call_tool
-    assert mcp_routes.call_remote_tool is mcp_client.call_tool
-    assert mcp_gateway.call_remote_tool is not mcp_client.call_tool
+def test_routers_dispatch_through_the_gateway():
+    assert agent_routes.dispatch_remote_tool is mcp_gateway.dispatch_remote_tool
+    assert mcp_routes.dispatch_remote_tool is mcp_gateway.dispatch_remote_tool
+    assert not hasattr(agent_routes, "call_remote_tool")
+    assert not hasattr(mcp_routes, "call_remote_tool")
 
 
-def test_the_two_callers_keep_their_own_signatures():
-    """Guard the exact call shapes used by the two execution paths."""
-    remote = inspect.signature(mcp_client.call_tool)
-    assert list(remote.parameters) == ["endpoint_url", "tool_name", "arguments", "auth_env", "protocol"]
-    assert inspect.iscoroutinefunction(mcp_client.call_tool)
-
-    gateway = inspect.signature(mcp_gateway.call_remote_tool)
-    assert list(gateway.parameters) == ["db", "tenant_id", "tool_id", "arguments", "identity", "secret", "run_id"]
-    assert not inspect.iscoroutinefunction(mcp_gateway.call_remote_tool)
+def test_dispatch_signature_is_stable():
+    signature = inspect.signature(mcp_gateway.dispatch_remote_tool)
+    assert list(signature.parameters) == [
+        "db", "tenant_id", "tool_row", "arguments", "identity", "secret", "execution_id",
+    ]
+    assert not inspect.iscoroutinefunction(mcp_gateway.dispatch_remote_tool)
 
 
-def test_every_call_site_matches_its_function_signature():
-    """Every call of either name must pass the arguments that name expects."""
-    import ast
-
-    expected = {
-        "call_remote_tool": ["endpoint_url", "tool_name", "arguments", "auth_env", "protocol"],
-        "call_endpoint_tool": ["db", "tenant_id", "tool_id", "arguments", "identity", "secret", "run_id"],
-    }
-    checked = 0
+def test_no_router_or_activity_calls_the_raw_client():
+    """Only ``remote_mcp`` may talk to a remote server; everything else dispatches."""
     for source in CALL_SOURCES:
-        for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
-            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
-                continue
-            name = node.func.id
-            if name not in expected:
-                continue
-            checked += 1
-            assert len(node.args) == len(expected[name]), (
-                f"{source.name}: {name} called with {len(node.args)} arguments, "
-                f"expected {len(expected[name])}"
-            )
-    assert checked >= 3, "the guard must find every call site"
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module == "services.agent_runtime.mcp_client":
+                imported = {alias.name for alias in node.names}
+                assert "call_tool" not in imported, f"{source.name} imports the raw MCP client"
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                assert node.func.id != "call_tool", f"{source.name} calls the raw MCP client"

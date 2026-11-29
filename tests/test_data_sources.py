@@ -271,6 +271,7 @@ def test_data_source_api_end_to_end(tmp_path, monkeypatch):
         assert created.status_code == 201, created.text
         source_id = created.json()["id"]
         assert created.json()["resource_count"] == 0
+        assert created.json()["checkpoint_cursor"] == ""
 
         synced = client.post(f"/api/data-sources/{source_id}/sync", headers=headers)
         assert synced.status_code == 200, synced.text

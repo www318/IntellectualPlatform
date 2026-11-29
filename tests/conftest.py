@@ -174,17 +174,27 @@ def _apply_migrations() -> None:
 @pytest.fixture(scope="session", autouse=True)
 def _test_database():
     """Create, migrate and version the PostgreSQL database used by the suite."""
+    if os.getenv("IPX_UNIT_ONLY") == "1":
+        # ``make unit`` 只跑纯内存的共享内核测试。用环境变量而不是在这里
+        # 按路径判断，是因为在子目录 conftest 里重定义同名 session fixture
+        # 会让这个 fixture 被初始化两次——第二次 DROP 掉正在使用的数据库。
+        yield None
+        return
     try:
         import psycopg  # noqa: F401
     except ImportError as error:  # pragma: no cover - environment problem
         pytest.skip(f"PostgreSQL driver missing: {error}")
     _ensure_database()
     _apply_migrations()
+    yield None
 
 
 @pytest.fixture(autouse=True)
 def _clean_tables(_test_database):
     """Truncate every table so each test starts from an empty schema."""
+    if os.getenv("IPX_UNIT_ONLY") == "1":
+        yield None
+        return
     import psycopg
 
     with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as connection:
