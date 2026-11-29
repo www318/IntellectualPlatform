@@ -153,7 +153,9 @@ def test_official_mcp_sdk_handshake_tool_discovery_and_tenant_bound_search(tmp_p
 
         list_body = json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "list_agent_tools", "arguments": {"agent_id": agent_id}}}, separators=(",", ":")).encode()
         listed = client.post("/mcp", content=list_body, headers=signed_headers(list_body, session_id=session_id, protocol=protocol))
-        assert "knowledge_search" in read_jsonrpc(listed)["result"]["content"][0]["text"]
+        # One content item per bound tool; the order follows the tool name.
+        listed_text = "".join(item["text"] for item in read_jsonrpc(listed)["result"]["content"])
+        assert "knowledge_search" in listed_text
 
         call_body = json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "knowledge_search", "arguments": {"agent_id": agent_id, "knowledge_base_id": kb_sdk, "query": "How many annual leave days?", "limit": 3}}}, separators=(",", ":")).encode()
         called = client.post("/mcp", content=call_body, headers=signed_headers(call_body, session_id=session_id, protocol=protocol))
@@ -191,7 +193,8 @@ def test_official_mcp_sdk_handshake_tool_discovery_and_tenant_bound_search(tmp_p
             headers=signed_headers(other_body, tenant_id=tenant_other, user_id=user_other, agent=other_agent_id),
         )
         assert allowed.status_code == 200
-        assert "knowledge_search" in read_jsonrpc(allowed)["result"]["content"][0]["text"]
+        allowed_text = "".join(item["text"] for item in read_jsonrpc(allowed)["result"]["content"])
+        assert "knowledge_search" in allowed_text
 
 
 def test_agent_runs_are_persisted_with_steps_and_conversation_memory(tmp_path, monkeypatch):
@@ -239,7 +242,8 @@ def test_mcp_streamable_http_json_tools_and_origin_guard(tmp_path, monkeypatch):
         assert init.status_code == 200
         assert init.json()["result"]["serverInfo"]["name"] == "ipx-agent-runtime"
         listed = client.post("/api/mcp", headers=bearer, json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-        assert listed.json()["result"]["tools"][0]["name"] == "knowledge_search"
+        # tools/list order is not part of the protocol; look the tool up by name.
+        assert "knowledge_search" in [tool["name"] for tool in listed.json()["result"]["tools"]]
         found = client.post("/api/mcp", headers=bearer, json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "knowledge_search", "arguments": {"knowledge_base_id": kb_id, "query": "Find deployment instructions"}}})
         assert found.json()["result"]["isError"] is False
         denied = client.post("/api/mcp", headers={**bearer, "Origin": "https://untrusted.example"}, json={"jsonrpc": "2.0", "id": 4, "method": "tools/list"})

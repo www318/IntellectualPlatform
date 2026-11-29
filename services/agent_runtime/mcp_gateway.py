@@ -67,6 +67,20 @@ def allowed_hosts() -> list[str]:
     return [item.strip() for item in raw.split(",") if item.strip()]
 
 
+def _require_allowed_hosts() -> list[str]:
+    """Fail closed when no allowlist is configured.
+
+    Registration used to accept any host when the environment variable was
+    empty, which made the "endpoint must be allowlisted" rule optional.
+    """
+    hosts = allowed_hosts()
+    if not hosts:
+        raise GatewayError(
+            "MCP endpoint host allowlist is not configured; set IPX_TOOLS_ALLOWED_HOSTS", 503
+        )
+    return hosts
+
+
 def resolve_secret(auth_env: str) -> str:
     """Resolve a credential reference; secrets are never stored in the database."""
     if not auth_env:
@@ -89,7 +103,9 @@ def register_endpoint(
 ) -> dict[str, Any]:
     """Register a remote MCP endpoint after validating it."""
     try:
-        validate_endpoint_url(endpoint_url, allowed_hosts())
+        validate_endpoint_url(endpoint_url, _require_allowed_hosts())
+    except GatewayError:
+        raise
     except ValueError as error:
         raise GatewayError(str(error)) from error
     resolve_secret(auth_env)
@@ -114,13 +130,14 @@ def endpoint_row(db, tenant_id: str, endpoint_id: str):
 
 def probe_endpoint(db, tenant_id: str, endpoint_id: str, secret: str) -> dict[str, Any]:
     """Run a health probe and persist the outcome, including circuit state."""
+    hosts = _require_allowed_hosts()
     server = endpoint_row(db, tenant_id, endpoint_id)
     endpoint_url = server["endpoint_url"]
     try:
         client = RemoteMcpClient(
             endpoint_url,
             secret,
-            allowed_hosts=allowed_hosts(),
+            allowed_hosts=hosts,
             timeout=15.0,
             auth_token=resolve_secret(server["auth_env"]),
         )
@@ -154,12 +171,13 @@ def probe_endpoint(db, tenant_id: str, endpoint_id: str, secret: str) -> dict[st
 
 def sync_endpoint_tools(db, tenant_id: str, endpoint_id: str, secret: str) -> dict[str, Any]:
     """Discover the remote tools and register them as tenant tool definitions."""
+    hosts = _require_allowed_hosts()
     server = endpoint_row(db, tenant_id, endpoint_id)
     try:
         client = RemoteMcpClient(
             server["endpoint_url"],
             secret,
-            allowed_hosts=allowed_hosts(),
+            allowed_hosts=hosts,
             timeout=15.0,
             auth_token=resolve_secret(server["auth_env"]),
         )
@@ -177,6 +195,110 @@ def sync_endpoint_tools(db, tenant_id: str, endpoint_id: str, secret: str) -> di
     )
     db.commit()
     return {"protocol_version": init.get("protocolVersion", ""), "tools": [item["name"] for item in tools], **summary}
+
+
+def _validate_for_dispatch(tool_row, arguments: dict[str, Any], hosts: list[str]) -> tuple[str, dict[str, Any]]:
+    """Validate the arguments and the circuit state before anything leaves IPX."""
+    try:
+        validate_endpoint_url(tool_row["endpoint_url"], hosts)
+    except ValueError as error:
+        raise GatewayError(str(error), 400) from error
+    schema = json.loads(tool_row["input_schema_json"])
+    try:
+        validate_arguments(schema, arguments)
+    except ValueError as error:
+        raise GatewayError(str(error), 422) from error
+    endpoint_url = tool_row["endpoint_url"]
+    if health_tracker.is_circuit_open(endpoint_url):
+        raise GatewayError(f"The MCP endpoint {endpoint_url} is in an open circuit", 503)
+    # Another replica may have opened the circuit for this endpoint.
+    shared_open_for = get_circuit_store().is_open(endpoint_url)
+    if shared_open_for:
+        raise GatewayError(
+            f"The MCP endpoint {endpoint_url} is in an open circuit for {int(shared_open_for)}s more", 503
+        )
+    return endpoint_url, schema
+
+
+def _call_and_audit(
+    db,
+    tool_row,
+    arguments: dict[str, Any],
+    identity: dict[str, str],
+    secret: str,
+    execution_id: str,
+    endpoint_url: str,
+    schema: dict[str, Any],
+    hosts: list[str],
+) -> dict[str, Any]:
+    """Perform one remote call and write the outcome into the execution row.
+
+    The row is owned by the caller: it may have been created when the call
+    needed an approval, so this function only fills it in.
+    """
+    started = time.monotonic()
+    try:
+        client = RemoteMcpClient(
+            endpoint_url,
+            secret,
+            allowed_hosts=hosts,
+            timeout=20.0,
+            auth_token=resolve_secret(tool_row["auth_env"]),
+        )
+        result = client.call_tool(tool_row["remote_name"], arguments, identity, schema)
+    except CircuitOpenError as error:
+        get_circuit_store().record(health_tracker.record_failure(endpoint_url, str(error)))
+        db.execute(
+            "UPDATE tool_executions SET status='failed',error=?,duration_ms=?,tool_version=?,endpoint_url=?,"
+            "completed_at=CURRENT_TIMESTAMP WHERE id=?",
+            (str(error)[:1000], int((time.monotonic() - started) * 1000), tool_row["version"], endpoint_url,
+             execution_id),
+        )
+        db.commit()
+        raise GatewayError(str(error), 503) from error
+    except (RemoteMcpError, httpx.HTTPError, ValueError) as error:
+        get_circuit_store().record(health_tracker.record_failure(endpoint_url, str(error)))
+        db.execute(
+            "UPDATE tool_executions SET status='failed',error=?,duration_ms=?,tool_version=?,endpoint_url=?,"
+            "completed_at=CURRENT_TIMESTAMP WHERE id=?",
+            (str(error)[:1000], int((time.monotonic() - started) * 1000), tool_row["version"], endpoint_url,
+             execution_id),
+        )
+        db.commit()
+        raise GatewayError(str(error), 502) from error
+
+    elapsed = int((time.monotonic() - started) * 1000)
+    get_circuit_store().record(health_tracker.record_success(endpoint_url))
+    db.execute(
+        "UPDATE tool_executions SET status='completed',result_json=?,duration_ms=?,tool_version=?,endpoint_url=?,"
+        "completed_at=CURRENT_TIMESTAMP WHERE id=?",
+        (json.dumps(result, ensure_ascii=False, default=str), elapsed, tool_row["version"], endpoint_url,
+         execution_id),
+    )
+    db.commit()
+    return {"execution_id": execution_id, "tool": tool_row["name"], "tool_version": tool_row["version"], "result": result}
+
+
+def dispatch_remote_tool(
+    db,
+    tenant_id: str,
+    tool_row,
+    arguments: dict[str, Any],
+    identity: dict[str, str],
+    secret: str,
+    execution_id: str,
+) -> dict[str, Any]:
+    """Dispatch a remote call into an execution row that already exists.
+
+    Approval decisions reach this path: the row was created when the call was
+    queued, so validation, the circuit breaker and the audit must all still run
+    here instead of calling the remote server directly.
+    """
+    hosts = _require_allowed_hosts()
+    endpoint_url, schema = _validate_for_dispatch(tool_row, arguments, hosts)
+    return _call_and_audit(
+        db, tool_row, arguments, identity, secret, execution_id, endpoint_url, schema, hosts
+    )
 
 
 def call_remote_tool(
@@ -201,21 +323,10 @@ def call_remote_tool(
     if not tool:
         raise GatewayError("Tool is not available to this tenant", 404)
 
-    schema = json.loads(tool["input_schema_json"])
-    try:
-        validate_arguments(schema, arguments)
-    except ValueError as error:
-        raise GatewayError(str(error), 422) from error
-
-    endpoint_url = tool["endpoint_url"]
-    if health_tracker.is_circuit_open(endpoint_url):
-        raise GatewayError(f"The MCP endpoint {endpoint_url} is in an open circuit", 503)
-    # Another replica may have opened the circuit for this endpoint.
-    shared_open_for = get_circuit_store().is_open(endpoint_url)
-    if shared_open_for:
-        raise GatewayError(
-            f"The MCP endpoint {endpoint_url} is in an open circuit for {int(shared_open_for)}s more", 503
-        )
+    # Validate before creating an execution row: a rejected call must not look
+    # like it ran.
+    hosts = _require_allowed_hosts()
+    endpoint_url, schema = _validate_for_dispatch(tool, arguments, hosts)
 
     execution_id = str(uuid.uuid4())
     db.execute(
@@ -226,38 +337,9 @@ def call_remote_tool(
          json.dumps(arguments, ensure_ascii=False)),
     )
     db.commit()
-
-    started = time.monotonic()
-    try:
-        client = RemoteMcpClient(
-            endpoint_url,
-            secret,
-            allowed_hosts=allowed_hosts(),
-            timeout=20.0,
-            auth_token=resolve_secret(tool["auth_env"]),
-        )
-        result = client.call_tool(tool["remote_name"], arguments, identity, schema)
-    except CircuitOpenError as error:
-        get_circuit_store().record(health_tracker.record_failure(endpoint_url, str(error)))
-        db.execute("UPDATE tool_executions SET status='failed',error=?,duration_ms=? WHERE id=?",
-                   (str(error)[:1000], int((time.monotonic() - started) * 1000), execution_id))
-        db.commit()
-        raise GatewayError(str(error), 503) from error
-    except (RemoteMcpError, httpx.HTTPError, ValueError) as error:
-        get_circuit_store().record(health_tracker.record_failure(endpoint_url, str(error)))
-        db.execute("UPDATE tool_executions SET status='failed',error=?,duration_ms=? WHERE id=?",
-                   (str(error)[:1000], int((time.monotonic() - started) * 1000), execution_id))
-        db.commit()
-        raise GatewayError(str(error), 502) from error
-
-    elapsed = int((time.monotonic() - started) * 1000)
-    get_circuit_store().record(health_tracker.record_success(endpoint_url))
-    db.execute(
-        "UPDATE tool_executions SET status='completed',result_json=?,duration_ms=?,completed_at=CURRENT_TIMESTAMP WHERE id=?",
-        (json.dumps(result, ensure_ascii=False, default=str), elapsed, execution_id),
+    return _call_and_audit(
+        db, tool, arguments, identity, secret, execution_id, endpoint_url, schema, hosts
     )
-    db.commit()
-    return {"execution_id": execution_id, "tool": tool["name"], "tool_version": tool["version"], "result": result}
 
 
 def bind_tool_to_agent(db, tenant_id: str, agent_id: str, tool_id: str, enabled: bool = True,

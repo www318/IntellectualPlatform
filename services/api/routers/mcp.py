@@ -13,14 +13,16 @@ from fastapi.responses import JSONResponse, Response
 
 from services.agent_runtime.approval_gate import needs_approval, snapshot_digest
 from services.agent_runtime.core import ToolRegistry
-from services.agent_runtime.mcp_client import call_tool as call_remote_tool, discover_tools, validate_server_url
+from services.agent_runtime.mcp_client import discover_tools, validate_server_url
 from services.agent_runtime.mcp_gateway import (
     GatewayError,
+    dispatch_remote_tool,
     list_endpoint_health,
     probe_endpoint,
     register_endpoint,
     sync_endpoint_tools,
 )
+from services.api.mcp_manifest import ManifestError, apply_manifest_policy, validate_manifest
 from services.api.database import get_db
 from services.api.routers.common import audit, knowledge_answer, owned_kb, require_admin
 from services.api.routers.models import McpEndpointCreateRequest, McpServerCreateRequest
@@ -146,6 +148,66 @@ def sync_mcp_endpoint(endpoint_id: str, auth=Depends(current_user), db=Depends(g
     return result
 
 
+@router.post("/api/mcp/manifests")
+def install_mcp_manifest(body: dict, auth=Depends(current_user), db=Depends(get_db)):
+    """Install or re-apply a declarative ``MCPServer`` manifest.
+
+    Validation, registration, probing and discovery all reuse the existing
+    gateway, so installing never writes a parallel configuration model. A
+    repeated manifest is idempotent; a manifest that changes the endpoint under
+    an existing name is a conflict rather than a silent takeover.
+    """
+    require_admin(db, auth)
+    try:
+        manifest = validate_manifest(body)
+    except ManifestError as error:
+        raise HTTPException(error.status_code, str(error)) from error
+
+    existing = db.execute(
+        "SELECT id,endpoint_url FROM mcp_servers WHERE tenant_id=? AND name=?",
+        (auth["tenant"], manifest["name"]),
+    ).fetchone()
+    created = existing is None
+    if existing:
+        if existing["endpoint_url"] != manifest["endpoint_url"]:
+            raise HTTPException(409, "A different endpoint is already registered under this name")
+        server_id = existing["id"]
+    else:
+        try:
+            server_id = register_endpoint(
+                db, auth["tenant"], manifest["name"], manifest["endpoint_url"], manifest["auth_env"]
+            )["id"]
+        except GatewayError as error:
+            raise HTTPException(error.status_code, str(error)) from error
+
+    try:
+        probe = probe_endpoint(db, auth["tenant"], server_id, _internal_secret())
+        if not probe["healthy"]:
+            raise GatewayError(
+                f"MCP endpoint probe failed: {probe.get('last_error') or 'unreachable'}", 502
+            )
+        synced = sync_endpoint_tools(db, auth["tenant"], server_id, _internal_secret())
+    except GatewayError as error:
+        if created:
+            db.execute("DELETE FROM mcp_servers WHERE id=? AND tenant_id=?", (server_id, auth["tenant"]))
+            db.commit()
+        raise HTTPException(error.status_code, str(error)) from error
+
+    policy = apply_manifest_policy(db, auth["tenant"], server_id, manifest)
+    audit(db, auth, "mcp.manifest.install", "mcp_server", server_id,
+          {"name": manifest["name"], "tools": len(synced["tools"]), **policy})
+    db.commit()
+    return {
+        "server_id": server_id,
+        "name": manifest["name"],
+        "endpoint_url": manifest["endpoint_url"],
+        "protocol_version": probe.get("protocol_version", ""),
+        "created": created,
+        "tools": synced["tools"],
+        "policy": policy,
+    }
+
+
 @router.post("/api/mcp")
 async def mcp_endpoint(request: Request, auth=Depends(current_user), db=Depends(get_db)):
     origin = request.headers.get("origin")
@@ -211,7 +273,13 @@ async def mcp_endpoint(request: Request, auth=Depends(current_user), db=Depends(
                 return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": str(error)}})
             execution_id = str(uuid.uuid4())
             approval_required = needs_approval(tool_row["risk_level"], bool(tool_row["requires_approval"]))
-            db.execute("INSERT INTO tool_executions(id,tenant_id,agent_id,tool_id,requested_by,tool_name,status,arguments_json) VALUES(?,?,?,?,?,?,?,?)", (execution_id, auth["tenant"], agent["id"], tool_row["id"], auth["sub"], tool_name, "waiting_approval" if approval_required else "running", json.dumps(arguments, ensure_ascii=False)))
+            db.execute(
+                "INSERT INTO tool_executions(id,tenant_id,agent_id,tool_id,requested_by,tool_name,status,arguments_json,endpoint_url) "
+                "VALUES(?,?,?,?,?,?,?,?,?)",
+                (execution_id, auth["tenant"], agent["id"], tool_row["id"], auth["sub"], tool_name,
+                 "waiting_approval" if approval_required else "running", json.dumps(arguments, ensure_ascii=False),
+                 tool_row["endpoint_url"] or ""),
+            )
             if approval_required:
                 approver_user_id = params.get("approver_user_id")
                 approver = db.execute(
@@ -252,11 +320,16 @@ async def mcp_endpoint(request: Request, auth=Depends(current_user), db=Depends(
                         owned_kb(db, auth["tenant"], kb_id)
                         query = arguments["query"]
                         limit = int(arguments.get("limit", 5))
-                        answer_result = knowledge_answer(db, auth["tenant"], kb_id, query, limit, auth["sub"])
+                        answer_result = knowledge_answer(
+                            db, auth["tenant"], kb_id, query, limit, auth["sub"], agent["id"],
+                        )
                         payload = {"question": query, "answer": answer_result["answer"], "citations": answer_result["citations"]}
                     elif tool_row["transport"] == "mcp":
-                        validate_server_url(tool_row["endpoint_url"])
-                        payload = await call_remote_tool(tool_row["endpoint_url"], tool_row["remote_name"], arguments, tool_row["auth_env"], tool_row["protocol_version"])
+                        payload = dispatch_remote_tool(
+                            db, auth["tenant"], tool_row, arguments,
+                            {"tenant_id": auth["tenant"], "user_id": auth["sub"], "agent_id": agent["id"]},
+                            _internal_secret(), execution_id,
+                        )["result"]
                     else:
                         raise RuntimeError("Tool transport is unavailable")
                     duration_ms = int((time.monotonic() - started) * 1000)

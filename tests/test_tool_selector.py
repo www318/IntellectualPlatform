@@ -157,7 +157,7 @@ def test_agent_run_dispatches_a_bound_remote_tool_through_the_gateway(tmp_path, 
         assert ready, "reference MCP server did not start"
 
         monkeypatch.setenv("IPX_INTERNAL_HMAC_SECRET", secret)
-        monkeypatch.setenv("IPX_TOOLS_ALLOWED_HOSTS", "")
+        monkeypatch.setenv("IPX_TOOLS_ALLOWED_HOSTS", "127.0.0.1")
         database.initialize()
         # register_account creates the tenant's administrator the way the
         # identity service does; endpoint management requires that role.

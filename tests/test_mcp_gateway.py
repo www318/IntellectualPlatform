@@ -60,7 +60,7 @@ def gateway(tmp_path, monkeypatch):
     assert _wait_for_health(port, process), "reference MCP server did not start"
 
     monkeypatch.setenv("IPX_INTERNAL_HMAC_SECRET", SECRET)
-    monkeypatch.setenv("IPX_TOOLS_ALLOWED_HOSTS", "")
+    monkeypatch.setenv("IPX_TOOLS_ALLOWED_HOSTS", "127.0.0.1")
     # Each test starts from a clean circuit-breaker state.
     mcp_gateway.health_tracker = mcp_gateway.HealthTracker(
         failure_threshold=mcp_gateway.CIRCUIT_FAILURE_THRESHOLD,
@@ -174,15 +174,23 @@ def test_gateway_opens_the_circuit_after_repeated_failures(gateway):
     assert mcp_gateway.health_tracker.is_circuit_open(endpoint_url) is True
 
 
-def test_endpoint_registration_rejects_disallowed_hosts_and_missing_secrets(gateway, monkeypatch):
+def test_endpoint_registration_fails_closed_and_rejects_missing_secrets(gateway, monkeypatch):
     from services.agent_runtime import mcp_gateway
 
     db = gateway["db"]
+    # A configured allowlist that does not contain the host is rejected.
     monkeypatch.setenv("IPX_TOOLS_ALLOWED_HOSTS", "crm-mcp.example.com")
     with pytest.raises(mcp_gateway.GatewayError):
         mcp_gateway.register_endpoint(db, TENANT, "blocked", "http://127.0.0.1:9/mcp")
 
+    # An empty allowlist is a configuration error, never "allow every host".
     monkeypatch.setenv("IPX_TOOLS_ALLOWED_HOSTS", "")
+    with pytest.raises(mcp_gateway.GatewayError) as fail_closed:
+        mcp_gateway.register_endpoint(db, TENANT, "no-allowlist", "http://127.0.0.1:9/mcp")
+    assert fail_closed.value.status_code == 503
+
+    # The credential reference must resolve to an existing environment variable.
+    monkeypatch.setenv("IPX_TOOLS_ALLOWED_HOSTS", "127.0.0.1")
     with pytest.raises(mcp_gateway.GatewayError):
         mcp_gateway.register_endpoint(db, TENANT, "no-secret", "http://127.0.0.1:9/mcp", "IPX_TOOL_SECRET_MISSING")
 

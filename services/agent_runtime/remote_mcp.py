@@ -52,14 +52,20 @@ class CircuitOpenError(RemoteMcpError):
 
 
 def validate_endpoint_url(url: str, allowed_hosts: list[str] | None = None) -> str:
-    """Reject anything that is not an absolute HTTP(S) URL on an allowed host."""
+    """Reject anything that is not an absolute HTTP(S) URL on an allowed host.
+
+    An empty allowlist is a configuration error, never "allow every host":
+    ``IPX_TOOLS_ALLOWED_HOSTS`` being unset must fail closed, otherwise a tenant
+    could point the gateway at an arbitrary internal address.
+    """
     parsed = urlparse(url)
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         raise ValueError("MCP endpoint must be an absolute HTTP(S) URL")
-    if allowed_hosts:
-        allowed = {host.strip().lower() for host in allowed_hosts if host.strip()}
-        if allowed and parsed.hostname.lower() not in allowed:
-            raise ValueError(f"MCP endpoint host is not allowed: {parsed.hostname}")
+    allowed = {host.strip().lower() for host in (allowed_hosts or []) if host.strip()}
+    if not allowed:
+        raise ValueError("MCP endpoint host allowlist is not configured; set IPX_TOOLS_ALLOWED_HOSTS")
+    if parsed.hostname.lower() not in allowed:
+        raise ValueError(f"MCP endpoint host is not allowed: {parsed.hostname}")
     return url
 
 
