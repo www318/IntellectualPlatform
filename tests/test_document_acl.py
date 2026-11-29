@@ -126,7 +126,7 @@ def test_knowledge_answer_filters_before_generating(monkeypatch):
     monkeypatch.setattr(common, "hybrid_retrieve", lambda *args, **kwargs: hits)
     monkeypatch.setattr(
         common, "generate_answer",
-        lambda db_, tenant_, question_, filtered_hits: {
+        lambda db_, tenant_, question_, filtered_hits, **kwargs: {
             "answer": "ok", "citations": filtered_hits, "mode": "extractive",
         },
     )

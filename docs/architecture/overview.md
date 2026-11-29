@@ -7,7 +7,7 @@ IPX 的目标是企业知识与智能体平台。采用单仓库组织代码，�
 ## 当前运行链路
 
 ```text
-浏览器 / Gateway / Java Identity ── PostgreSQL（唯一业务数据源，RLS，Flyway V029）
+浏览器 / Gateway / Java Identity ── PostgreSQL（唯一业务数据源，RLS，Flyway V030）
                        │
                        ├── FastAPI API / MCP / Agent / Workflow / Feishu workers
                        ├── outbox-relay  ── RabbitMQ（事务性发件箱投递）
@@ -15,13 +15,13 @@ IPX 的目标是企业知识与智能体平台。采用单仓库组织代码，�
 
 所有 Python 服务、Worker 与测试都只使用 PostgreSQL：`IPX_DATABASE_URL` 是唯一
 数据源，未配置时服务直接启动失败，不再有 SQLite 兜底。Schema 由 Flyway 迁移
-（V001–V029）维护，运行时不做任何建表或 ALTER。
+（V001–V030）维护，运行时不做任何建表或 ALTER。
 
 ## 当前实现状态（2026-11-29）
 
 - 身份：Java Identity 唯一签发 JWT；Python 只验签与代理；服务间用
   `IPX_INTERNAL_HMAC_SECRET` 换短期票。
-- 数据：PostgreSQL + RLS + Flyway V029；迁移同时存在于
+- 数据：PostgreSQL + RLS + Flyway V030；迁移同时存在于
   `deployments/postgres/migrations` 与 Java `resources/db/migration`。
 - 摄取：`api → outbox/document.uploaded → ingestion-worker`，支持 PDF 页码、
   混合检索索引、可选外部解析（MinerU/Docling）与原生 Document Intelligence
@@ -33,6 +33,9 @@ IPX 的目标是企业知识与智能体平台。采用单仓库组织代码，�
   一跳扩展；数据源文档在进入 LLM 前做 ACL 过滤。
 - 模型：Model Gateway 统一出口，支持 OpenAI 兼容端点、LiteLLM 路由与主备
   Fallback，`model_usage` 按租户记账。
+- Context：V030 `facts`/`fact_evidence` 保存双时间事实与证据，规则抽取
+  负责人/职位与有效时间；`as_of` 查询历史事实，事实可见性继承证据文档 ACL
+  （`IPX_CONTEXT_FACTS` / `IPX_CONTEXT_FACTS_RETRIEVAL`）。
 - 工作流：Temporal 承载审批、Agent 恢复与 DAG 工作流；`workflow` profile
   独立启动。
 - 可选组件：Kafka、Debezium、MinerU/Docling、LiteLLM、n8n、Prometheus/OTel

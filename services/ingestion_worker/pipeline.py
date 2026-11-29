@@ -25,6 +25,19 @@ def _finish_index(db, tenant_id: str, document: dict, count: int) -> int:
         index_document_entities(db, tenant_id, document_id, content)
     except Exception as error:
         logger.warning("graph entity indexing failed document=%s: %s", document_id, error)
+    try:
+        from datetime import datetime
+
+        from services.api.context_facts import extract_and_store, extraction_enabled
+
+        if extraction_enabled():
+            created_at = document.get("created_at")
+            extract_and_store(
+                db, tenant_id, document_id, content,
+                default_from=created_at if isinstance(created_at, datetime) else None,
+            )
+    except Exception as error:
+        logger.warning("context fact extraction failed document=%s: %s", document_id, error)
     db.execute("UPDATE documents SET status='indexed',index_error='' WHERE id=? AND tenant_id=?", (document_id, tenant_id))
     db.commit()
     logger.info("indexed document %s version %s chunks=%d", document_id, document["version"], count)

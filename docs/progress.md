@@ -60,6 +60,28 @@ filesystem Connector → 摄取 → Qdrant/ES → 纯检索 → 端到端问答�
 - `inline` 保留给没有独立 Worker 的单进程开发，`off` 仍供测试使用；
 - E2E 冒烟改为同步后轮询文档状态直到 `indexed`，覆盖新的异步路径。
 
+### Context Engine 第一切片：时序事实（2026-11-29）
+
+- V030 `facts`（append-only，valid/tx 双时间）与 `fact_evidence`（文档、页码、
+  引文），RLS 与双份迁移同步。
+- `packages/context_engine` 规则抽取：`负责/主管/分管` → `RESPONSIBLE_FOR`，
+  `担任/出任/任` → `HOLDS_POSITION`；时间取同句日期，无日期回退文档时间。
+- 取代按谓词语义：`RESPONSIBLE_FOR` 以对象为函数依赖（换负责人也关闭旧事实），
+  `HOLDS_POSITION` 以主体为函数依赖；旧事实只写 `valid_to` / `tx_to`。
+- API：`GET /api/context/facts?entity=&predicate=&as_of=`、
+  `GET /api/context/entities`；事实可见 = 全部证据文档对当前用户可见。
+- 检索注入：`IPX_CONTEXT_FACTS_RETRIEVAL=true` 时把问题实体的当前事实作为
+  “已知事实”加入 LLM 上下文；`IPX_CONTEXT_FACTS` 控制抽取，默认关闭，
+  本地 `.env` 已开启。
+- 实跑：张三（2025-01）→ 李四（2026-03）两份文档，当前只返回李四，
+  `as_of=2025-06-01` 返回张三；问答引用现行事实；收紧新文档 ACL 后事实立即不可见。
+
+验证：`pytest` **373 passed, 2 skipped**；`scripts/smoke_context_facts.py` 通过。
+
+边界：只有规则抽取、实体类型统一为 `term`；无别名/实体消歧、无 LLM 抽取；
+被取代事实不进入提示词，模型可能同时看到旧文档片段并提示冲突；
+重索引只清理仅由该文档支撑的旧事实。
+
 ## 架构收口（2026-11-29）
 
 按架构评审的 P0–P2 建议完成第一批：

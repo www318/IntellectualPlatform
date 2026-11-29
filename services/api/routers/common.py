@@ -70,7 +70,13 @@ def knowledge_answer(db, tenant_id: str, kb_id: str, question: str, limit: int, 
             if current is not None:
                 current.set_attribute("ipx.hit_count", len(hits))
                 current.set_attribute("ipx.top_score", float(hits[0].get("score", 0)) if hits else 0.0)
-            result = generate_answer(db, tenant_id, question, hits)
+            facts: list[str] = []
+            if user_id:
+                from services.api import context_facts
+
+                if context_facts.retrieval_enabled():
+                    facts = context_facts.facts_for_question(db, tenant_id, user_id, question)
+            result = generate_answer(db, tenant_id, question, hits, facts=facts)
             if current is not None:
                 current.set_attribute("ipx.answer_mode", result.get("mode", ""))
             return result

@@ -20,8 +20,11 @@ SYSTEM_PROMPT = (
 )
 
 
-def _context(hits: list[dict], max_items: int = 5, max_chars: int = 1200) -> str:
-    lines = []
+def _context(hits: list[dict], max_items: int = 5, max_chars: int = 1200, facts: list[str] | None = None) -> str:
+    blocks: list[str] = []
+    if facts:
+        # IPX Context：当前有效的时序事实优先于原文片段，来源仍在证据里。
+        blocks.append("已知事实：\n" + "\n".join(f"- {fact}" for fact in facts))
     for index, hit in enumerate(hits[:max_items], start=1):
         filename = hit.get("filename", "document")
         version = hit.get("version")
@@ -31,8 +34,8 @@ def _context(hits: list[dict], max_items: int = 5, max_chars: int = 1200) -> str
             label += f" 第{hit['page_start']}页" if end_page == hit["page_start"] else f" 第{hit['page_start']}—{end_page}页"
         # Parent-Child：子块命中后把父章节交给模型，子块本身仍用于引用定位。
         content = hit.get("parent_text") or hit.get("text", "")
-        lines.append(f"[{index}] {label}\n{str(content)[:max_chars]}")
-    return "\n\n".join(lines)
+        blocks.append(f"[{index}] {label}\n{str(content)[:max_chars]}")
+    return "\n\n".join(blocks)
 
 
 def _replacement_policy_answer(db, tenant_id: str, question: str, hits: list[dict]) -> str | None:
@@ -109,6 +112,7 @@ def generate_answer(
     hits: list[dict],
     *,
     client: ChatClient | None = None,
+    facts: list[str] | None = None,
 ) -> dict[str, Any]:
     """Answer from retrieved chunks, falling back to the extractive template."""
     citations = []
@@ -126,7 +130,7 @@ def generate_answer(
     started = time.monotonic()
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": f"资料：\n{_context(hits)}\n\n问题：{question}"},
+        {"role": "user", "content": f"资料：\n{_context(hits, facts=facts)}\n\n问题：{question}"},
     ]
     with span("ipx.llm.answer", {
         "ipx.tenant_id": tenant_id,

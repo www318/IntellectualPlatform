@@ -6,7 +6,7 @@ keeping it stable makes the split a pure move.
 """
 from __future__ import annotations
 
-from services.api.routers import agent, auth, data_sources, feishu, knowledge, mcp, oauth, workflow
+from services.api.routers import agent, auth, context, data_sources, feishu, knowledge, mcp, oauth, workflow
 
 ROUTERS = (
     workflow.router,
@@ -17,6 +17,7 @@ ROUTERS = (
     feishu.router,
     data_sources.router,
     oauth.router,
+    context.router,
 )
 
 __all__ = ["ROUTERS"]

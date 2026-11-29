@@ -5,7 +5,7 @@
 PostgreSQL **is** the business database for Java Identity, the Python API, the MCP service,
 the Feishu workers and the Temporal activities, and it is the only backend the code knows.
 Flyway owns the schema; `services/api/database.py::initialize()` refuses to start unless
-`flyway_schema_history` reports V029 or newer (current local version: V029).
+`flyway_schema_history` reports V030 or newer (current local version: V030).
 `IPX_DATABASE_URL` is required — there is no SQLite fallback, and no runtime DDL.
 
 Evidence:
