@@ -118,3 +118,66 @@ def test_result_text_reports_the_decision():
     assert "600 元" in _result_text({"decision": "approved", "result_json": json.dumps({"answer": "上限 600 元"})})
     assert "执行完成" in _result_text({"decision": "approved", "result_json": None})
     assert "执行失败" in _result_text({"decision": "approved", "error": "boom"})
+
+
+class _Cursor(list):
+    def fetchall(self) -> list:
+        return list(self)
+
+
+class _FakeConnection:
+    """足够回答审批结果投递循环的最小连接。"""
+
+    def __init__(self, rows: list[dict]) -> None:
+        self.rows = rows
+        self.notified: list[tuple] = []
+        self.tenant_contexts: list[str] = []
+
+    def execute(self, sql: str, params=()):
+        if "ipx_feishu_pending_approval_results" in sql:
+            return _Cursor(self.rows)
+        if sql.startswith("UPDATE feishu_approval_origins"):
+            self.notified.append(params)
+        return _Cursor()
+
+    def set_tenant_context(self, tenant_id: str) -> None:
+        self.tenant_contexts.append(tenant_id)
+
+    def commit(self) -> None:
+        return None
+
+    def close(self) -> None:
+        return None
+
+
+def test_delivery_waits_until_the_approved_tool_has_a_result(monkeypatch):
+    from services.feishu_connector import approval_cards
+
+    connection = _FakeConnection([{
+        "approval_id": "a1", "tenant_id": "t1", "message_id": "m1",
+        "decision": "approved", "execution_status": "running",
+        "result_json": {}, "error": None,
+    }])
+    sent: list[tuple] = []
+    monkeypatch.setattr(approval_cards, "connect", lambda *a, **k: connection)
+    monkeypatch.setattr(approval_cards, "_send_reply", lambda *args: sent.append(args))
+
+    assert approval_cards.deliver_approval_results() == 0
+    assert sent == [] and connection.notified == [], "审批已通过但结果未落库时不能抢跑"
+
+
+def test_delivery_sends_the_tool_answer_once_it_exists(monkeypatch):
+    from services.feishu_connector import approval_cards
+
+    connection = _FakeConnection([{
+        "approval_id": "a1", "tenant_id": "t1", "message_id": "m1",
+        "decision": "approved", "execution_status": "completed",
+        "result_json": {"answer": "每晚上限 600 元"}, "error": None,
+    }])
+    sent: list[tuple] = []
+    monkeypatch.setattr(approval_cards, "connect", lambda *a, **k: connection)
+    monkeypatch.setattr(approval_cards, "_send_reply", lambda *args: sent.append(args))
+
+    assert approval_cards.deliver_approval_results() == 1
+    assert "600" in sent[0][3]
+    assert connection.notified == [("a1",)]

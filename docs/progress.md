@@ -2,6 +2,26 @@
 
 更新日期：2026-11-29
 
+## 全量回归与缺陷修复（2026-11-29）
+
+对运行中的 Compose 做了一次完整回归，并修掉四个真实缺陷：
+
+| 缺陷 | 影响 | 修复 |
+|---|---|---|
+| `QueryRequest` 只接受字符串 | Temporal 恢复/队列执行把 `agent_runs` 的 UUID 列直接传入，排队 Agent 运行必定失败 | 模型层统一把 UUID 转成字符串（`routers/models.py`） |
+| 飞书审批结果回复抢跑 | 审批表态后、工具结果落库前就回复并标记已通知；`result_json` 默认 `{}`，真实结果永久丢失 | V029 让结果函数暴露 `execution_status`，仅 `completed`/`failed` 才投递 |
+| 审批执行失败会卡死 | 工具报错后事务已中止，失败状态写不进去，执行永远停在 `running` | 异常分支先 `rollback()` 再写失败状态 |
+| planner 自造 `knowledge_base_id` | 模型可能给出 `"default"` 等占位值，审批通过后才在活动中失败 | 内置 `knowledge_search` 的知识库由接口强制覆盖，不再 `setdefault` |
+
+回归结果：`pytest` **367 passed, 2 skipped**；Go 两个模块、Maven 13 个用例、
+契约、Compose config、前端构建通过；七语言 MCP 14/14；Identity、Agent
+Temporal、DAG 三个 smoke 通过；真实 Compose E2E 10 次查询 / 3 并发 / 0 错误、
+`answer.mode=llm`；Feishu → Agent → 两人审批 → 回复链路 **21/21** 通过。
+
+另外发现一次环境漂移：identity 容器是旧镜像/旧环境（缺 `IPX_INTERNAL_HMAC_SECRET`、
+旧 SecurityConfig），会让内部换票和飞书链路 401。已按当前代码重建 identity、
+api 与各 Worker；排障时先确认容器镜像与代码同版本。
+
 ## 架构收口（2026-11-29）
 
 按架构评审的 P0–P2 建议完成第一批：

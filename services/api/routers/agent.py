@@ -407,10 +407,12 @@ async def execute_agent_run(kb_id: str, body: QueryRequest, auth, db, existing_r
         raise HTTPException(403, "No enabled tool is available for this Agent")
     # The knowledge base is implied by the endpoint, but an approval has to be
     # self-contained: once it pauses, the workflow executes the stored
-    # arguments without the request context.
+    # arguments without the request context. Always overwrite the argument:
+    # the planner may invent a placeholder such as "default", which would only
+    # fail later inside the approval activity and leave the run stuck.
     for step in plan.steps:
         if step.tool == "knowledge_search":
-            step.arguments.setdefault("knowledge_base_id", kb_id)
+            step.arguments["knowledge_base_id"] = kb_id
     hmac_secret = secret("IPX_INTERNAL_HMAC_SECRET")
     identity = {"tenant_id": auth["tenant"], "user_id": auth["sub"], "agent_id": agent_id}
     mcp_endpoint = os.getenv("IPX_MCP_SERVER_URL", "").strip()

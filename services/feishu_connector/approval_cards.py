@@ -78,6 +78,10 @@ def deliver_approval_results() -> int:
         with httpx.Client(timeout=httpx.Timeout(10.0, connect=3.0), follow_redirects=False) as client:
             for row in rows:
                 entry = dict(row)
+                # 审批表态先于工具执行落库：执行中的 result_json 是 '{}'，
+                # 若此刻回复并标记已通知，真正的工具结果会被永久丢掉。
+                if entry["decision"] == "approved" and entry.get("execution_status") not in {"completed", "failed"}:
+                    continue
                 _send_reply(
                     client, str(entry["message_id"]),
                     f"approval-result:{entry['approval_id']}",

@@ -114,6 +114,9 @@ async def finish_approval(request: dict, decision: str, approver_user_id: str) -
             db.commit()
             return "COMPLETED"
         except Exception as error:
+            # A failed query aborts the transaction; without rollback even the
+            # failure bookkeeping is lost and the execution stays "running".
+            db.rollback()
             db.execute("UPDATE tool_executions SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (str(error)[:1000], row["execution_id"]))
             db.execute("UPDATE agent_runs SET status='failed',error=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='waiting_approval'",
                        (str(error)[:1000], row["run_id"], row["tenant_id"]))

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -50,6 +51,12 @@ class QueryRequest(BaseModel):
     limit: int = Field(default=5, ge=1, le=20)
     conversation_id: str | None = Field(default=None, max_length=64)
     agent_id: str | None = None
+
+    @field_validator("conversation_id", "agent_id", mode="before")
+    @classmethod
+    def _stringify_identifier(cls, value):
+        # 恢复运行/队列执行会直接把 agent_runs 的 UUID 列喂进这个模型。
+        return str(value) if isinstance(value, UUID) else value
 
 
 class AgentRunRequest(BaseModel):
