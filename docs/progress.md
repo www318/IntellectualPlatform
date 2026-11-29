@@ -232,6 +232,74 @@ Java Identity 唯一签发，数据库仍只有 PostgreSQL。逐项说明见
 未在本机实际拉取镜像或联调（缺镜像/凭据）；知识图谱只做一跳共享实体扩展，
 不做实体消歧与多跳推理。
 
+## 文档版本对比（2026-11-29）
+
+「这份文档有什么变化」从「无法判断」变成真实能力。版本本来就存在（同名文件重新
+上传即新增一行 `documents`，旧版本的 chunk 按 `document_id` 保留），缺的只是读取与
+比较。
+
+- `services/api/document_diff.py`：以 chunk 为单元的差异内核（纯函数）。句级 diff
+  更细，但无法把一句变化映射回可点击的引用；chunk 自带页码与索引。比较前先剔除
+  页眉/水印：跨片段重复出现的短行按「两版合并后的出现次数」判定，保证两侧用同一
+  组噪声，不会因 chunk 数量不同而出现伪差异。
+- `services/api/document_versions.py`：版本链、按版本取 chunk、缺省版本（缺
+  `to_version` 取最新，缺 `from_version` 取前一版，即「最近一次改动」），以及
+  `resolve_target`——没有 `document_id` 时按文件名定位，再退化为「知识库内唯一有
+  多版本的文件」。
+- `GET /api/documents/{id}/versions` 与
+  `GET /api/documents/{id}/versions/{from}/diff/{to}`，走 `_require_document_read`
+  的 ACL，跨租户一律 404。
+- 内置工具 `compare_versions`（`transport=builtin`），随快照/审计同源返回
+  `answer`、`citations`、`changes`。V041 为存量租户补工具定义并绑定默认知识助手，
+  新租户由 `seed_agent_platform` 直接创建；两处 schema 与描述必须逐字一致。
+- 规划器修正：`deterministic_plan` 原来在「没有任何词法匹配」时选第一个工具，绑定
+  新工具后会按名称排序劫持所有普通问答。现在兜底优先选择声明了 `question/query`
+  入参的工具；并且**没有必填参数的工具需要至少两个词面 token 才算匹配**（中文按字
+  分词，"差旅报销"与"修订差异"共用一个"差"字不足以选中对比工具），这类工具也不再
+  被当作"可派生"而提到计划首位。
+
+本轮验证：
+
+| 检查 | 结果 |
+|---|---|
+| `pytest -q` | **536 passed, 2 skipped** |
+| `tests/test_document_versions.py` | 9 passed（差异内核、去水印、API、工具定位） |
+| 两份 V041 迁移 | 内容一致 |
+
+边界：只做 API 与 Agent 工具，文档详情页暂无版本对比入口；表格被拉平的问题需
+`IPX_DOCUMENT_IR=on` 重建索引后才会改善，本次未改动摄取链路。
+
+## IPX Team 协作 API：数据库 / Temporal 双引擎（2026-11-29）
+
+协作（`/api/collaborations`）现在有两种执行引擎，HTTP 契约完全相同，由
+`IPX_COLLABORATION_ENGINE` 选择（默认 `database`）：
+
+- 请求体、任务图校验、能力匹配与响应装配收敛到
+  `services/api/routers/collaboration_models.py` 一处，两条路由只共享、不复制；
+- Temporal 版（`collaboration_temporal.py`）在 HTTP 层只启动工作流、发信号、查状态，
+  从不写 `collaboration_runs`；列表读工作流 Activity 维护的读模型，多副本下没有第二写入者；
+- 信号尾部固定为 `command_id, actor`：前者用于回查「被接受还是被拒绝」，后者进审计；
+  业务拒绝仍是 400/404/409，非法任务图 422，尚未处理的命令返回 `accepted=true` 而不是报错；
+- 响应结构对齐：两种模式都返回 `version`、`ready_tasks`、`terminal`，推进类接口都在
+  `result` 里给出与领域对象一致的载荷；
+- 审计唯一写入路径 `services/api/audit_log.py`：数据库模式在请求事务里写，Temporal 模式
+  与快照在同一个 Activity 事务里写；事件 ID 由租户+资源+业务键确定性派生，
+  Activity 重试不会产生重复行；
+- Compose 新增 `collaboration-worker`（`services.team.worker`，队列 `ipx-collaboration`，
+  profile `workflow`），api 服务补齐引擎与队列两个环境变量。
+
+本轮验证：
+
+| 检查 | 结果 |
+|---|---|
+| `pytest -q` | **527 passed, 2 skipped** |
+| `pytest -q tests/test_collaboration_api.py tests/test_collaboration_temporal_api.py tests/test_collaboration_audit.py` | **20 passed** |
+| 默认模式下 `services.team.client` 是否被 API 导入 | 否（Temporal SDK 不进默认 HTTP 进程） |
+| `compose.yaml` 解析与 `collaboration-worker` 命令 | 通过 |
+
+边界：Temporal 路径用替身客户端验证了 HTTP 语义与审计，未连接真实 Temporal Server
+联调；`cancel` 仍只有工作流信号，没有对外端点。
+
 ## 当日核对（2026-11-29 · 本节为最新状态）
 
 ### 1. 身份：Java Identity 是唯一种子方
