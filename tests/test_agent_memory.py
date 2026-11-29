@@ -1,0 +1,141 @@
+"""Agent Memory v1: explicit storage, extraction, scope and expiry."""
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+
+from services.agent_runtime import memory as memory_service
+from services.api import database
+
+
+def _headers(account: dict) -> dict:
+    return {"Authorization": f"Bearer {account['access_token']}"}
+
+
+def test_memory_api_is_owner_scoped_and_soft_deleted():
+    from fastapi.testclient import TestClient
+
+    from conftest import issue_token, register_account
+    from services.api.main import app
+
+    account = register_account("Memory Tenant")
+    tenant_id = account["user"]["tenant_id"]
+    peer_id = str(uuid.uuid4())
+    db = database.connect(tenant_id)
+    try:
+        db.execute(
+            "INSERT INTO users(id,tenant_id,email,display_name,password_hash) VALUES(?,?,'peer-memory@example.test','Peer','h')",
+            (peer_id, tenant_id),
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/memories",
+            headers=_headers(account),
+            json={"content": "我偏好简洁回答", "kind": "preference"},
+        )
+        assert created.status_code == 201
+        memory_id = created.json()["id"]
+
+        duplicate = client.post(
+            "/api/memories",
+            headers=_headers(account),
+            json={"content": "我偏好简洁回答", "kind": "preference"},
+        )
+        assert duplicate.status_code == 409
+
+        mine = client.get("/api/memories/me", headers=_headers(account))
+        assert [item["content"] for item in mine.json()] == ["我偏好简洁回答"]
+
+        peer_headers = {"Authorization": f"Bearer {issue_token(peer_id, tenant_id)}"}
+        assert client.get("/api/memories/me", headers=peer_headers).json() == []
+        assert client.get("/api/memories", headers=peer_headers).status_code == 403
+
+        admin_list = client.get("/api/memories", headers=_headers(account))
+        assert admin_list.status_code == 200
+        assert admin_list.json()[0]["user_email"]
+
+        deleted = client.delete(f"/api/memories/{memory_id}", headers=_headers(account))
+        assert deleted.status_code == 204
+        assert client.get("/api/memories/me", headers=_headers(account)).json() == []
+        assert client.delete(f"/api/memories/{memory_id}", headers=peer_headers).status_code == 403
+
+
+def test_extracted_memories_are_deduplicated_and_injected():
+    from conftest import register_account
+
+    account = register_account("Memory Context Tenant")
+    tenant_id, user_id = account["user"]["tenant_id"], account["user"]["id"]
+    db = database.connect(tenant_id)
+    try:
+        written = memory_service.remember_from_question(
+            db, tenant_id, user_id, None, None, None,
+            "记住：回答必须引用原文。我的偏好是简洁。",
+        )
+        assert written == 2
+        again = memory_service.remember_from_question(
+            db, tenant_id, user_id, None, None, None,
+            "记住：回答必须引用原文。",
+        )
+        assert again == 0
+        context = memory_service.memory_context(db, tenant_id, user_id)
+        assert "回答必须引用原文" in context
+        assert "简洁" in context
+        assert "# 长期记忆" in context
+
+        overlap = memory_service.extract_candidates("记住：以后回答先给结论。")
+        assert [item["content"] for item in overlap] == ["以后回答先给结论"]
+
+        expired = memory_service.store_memory(
+            db, tenant_id, user_id, "这条已经过期",
+            agent_id=None, expires_at=datetime.now(UTC) - timedelta(seconds=1),
+        )
+        assert expired
+        assert "这条已经过期" not in memory_service.memory_context(db, tenant_id, user_id)
+    finally:
+        db.close()
+
+
+def test_memory_scope_is_user_and_agent_aware():
+    from fastapi.testclient import TestClient
+
+    from conftest import issue_token, register_account
+    from services.api.main import app
+
+    account = register_account("Memory Agent Tenant")
+    other = register_account("Memory Other Tenant")
+    tenant_id, user_id = account["user"]["tenant_id"], account["user"]["id"]
+    with TestClient(app) as client:
+        agent_id = client.get("/api/agents", headers=_headers(account)).json()[0]["id"]
+        assert client.post(
+            "/api/memories",
+            headers=_headers(account),
+            json={"content": "全局记忆：称呼我为老王", "kind": "preference"},
+        ).status_code == 201
+        assert client.post(
+            "/api/memories",
+            headers=_headers(account),
+            json={"content": "Agent 记忆：先查政策库", "kind": "instruction", "agent_id": agent_id},
+        ).status_code == 201
+        mine = client.get("/api/memories/me", headers=_headers(account)).json()
+        assert {item["content"] for item in mine} == {"全局记忆：称呼我为老王", "Agent 记忆：先查政策库"}
+
+    db = database.connect(tenant_id)
+    try:
+        global_only = memory_service.load_memories(db, tenant_id, user_id)
+        with_agent = memory_service.load_memories(db, tenant_id, user_id, agent_id)
+        assert [item["content"] for item in global_only] == ["全局记忆：称呼我为老王"]
+        assert {item["content"] for item in with_agent} == {
+            "全局记忆：称呼我为老王", "Agent 记忆：先查政策库",
+        }
+    finally:
+        db.close()
+
+    other_db = database.connect(other["user"]["tenant_id"])
+    try:
+        assert memory_service.load_memories(other_db, other["user"]["tenant_id"], user_id) == []
+    finally:
+        other_db.close()
