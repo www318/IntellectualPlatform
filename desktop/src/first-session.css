@@ -1,0 +1,475 @@
+/* 首次会话引导：沿用 herdr 浅色工作区，只补充步骤卡、模式选择与进度。 */
+
+.fs-page {
+  max-width: 1120px;
+}
+
+.fs-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 16px;
+  align-items: start;
+}
+
+.fs-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fs-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 2px 2px 6px;
+}
+
+.fs-progress-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--ipx-line);
+  overflow: hidden;
+}
+
+.fs-progress-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ipx-brand);
+  transition: width 0.25s ease;
+}
+
+.fs-progress-label {
+  color: var(--ipx-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.fs-step {
+  border: 1px solid var(--ipx-line);
+  border-radius: 12px;
+  background: var(--ipx-surface);
+  overflow: hidden;
+}
+
+.fs-step.done {
+  border-color: var(--ipx-brand-line);
+}
+
+.fs-step-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 18px 0;
+}
+
+.fs-step-no {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 999px;
+  border: 1px solid var(--ipx-line);
+  background: var(--ipx-surface-2);
+  color: var(--ipx-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.fs-step.done .fs-step-no {
+  border-color: transparent;
+  background: var(--ipx-brand);
+  color: var(--ipx-surface);
+}
+
+.fs-step-no svg {
+  width: 14px;
+  height: 14px;
+}
+
+.fs-step-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.fs-step-title h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ipx-ink);
+}
+
+.fs-step-title p {
+  margin: 0;
+  color: var(--ipx-muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.fs-step-body {
+  padding: 14px 18px 18px 56px;
+}
+
+.fs-dir-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.fs-input,
+.fs-textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 8px;
+  background: var(--ipx-surface);
+  color: var(--ipx-ink);
+  font: inherit;
+  font-size: 12px;
+}
+
+.fs-input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--ipx-mono);
+  font-size: 12px;
+}
+
+.fs-input:focus,
+.fs-textarea:focus {
+  outline: none;
+  border-color: var(--ipx-brand-line);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.08);
+}
+
+.fs-hint {
+  margin: 8px 0 0;
+  color: var(--ipx-muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.fs-warning {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--ipx-warn-soft, #fff7e6);
+  color: var(--ipx-warn, #b45309);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.fs-workspace {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 10px;
+  background: var(--ipx-surface-2);
+}
+
+.fs-workspace-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fs-workspace-main strong {
+  font-size: 13px;
+  color: var(--ipx-ink);
+}
+
+.fs-path {
+  color: var(--ipx-muted);
+  font-family: var(--ipx-mono);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fs-workspace-side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.fs-modes {
+  display: grid;
+  gap: 8px;
+}
+
+.fs-mode {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 12px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 10px;
+  background: var(--ipx-surface);
+  text-align: left;
+  cursor: pointer;
+  color: var(--ipx-ink);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.fs-mode:hover {
+  border-color: var(--ipx-brand-line);
+}
+
+.fs-mode.active {
+  border-color: var(--ipx-brand);
+  background: var(--ipx-brand-soft);
+}
+
+.fs-mode-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fs-mode-top strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fs-mode-desc {
+  color: var(--ipx-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.fs-goal {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fs-label {
+  color: var(--ipx-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.fs-textarea {
+  resize: vertical;
+  min-height: 88px;
+  line-height: 1.55;
+}
+
+.fs-goal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.fs-run,
+.fs-git {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 10px;
+  background: var(--ipx-surface-2);
+}
+
+.fs-run-main,
+.fs-git-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fs-run-main strong,
+.fs-git-main strong {
+  font-size: 13px;
+  color: var(--ipx-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fs-run-main .fs-hint,
+.fs-git-main .fs-hint {
+  margin: 0;
+}
+
+.fs-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.fs-card-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px dashed var(--ipx-line);
+  border-radius: 9px;
+  background: var(--ipx-surface);
+}
+
+.fs-card-tag {
+  color: var(--ipx-brand-active);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.fs-card-preview strong {
+  font-size: 12px;
+  color: var(--ipx-ink-3);
+  line-height: 1.4;
+}
+
+.fs-card-preview small {
+  color: var(--ipx-muted-2);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.fs-empty-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--ipx-muted);
+  font-size: 12px;
+}
+
+.fs-rail {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fs-rail-card .panel-head {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--ipx-line);
+}
+
+.fs-rail-body {
+  padding: 14px;
+}
+
+.fs-rail-body > strong {
+  display: block;
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--ipx-ink);
+}
+
+.fs-rail-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.fs-check-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fs-check-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ipx-muted);
+  font-size: 12px;
+}
+
+.fs-check-list li.done {
+  color: var(--ipx-ink-3);
+}
+
+.fs-check {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border: 1px solid var(--ipx-line);
+  border-radius: 999px;
+  color: var(--ipx-muted-2);
+  font-size: 11px;
+}
+
+.fs-check-list li.done .fs-check {
+  border-color: transparent;
+  background: var(--ipx-brand);
+  color: var(--ipx-surface);
+}
+
+.fs-check svg {
+  width: 11px;
+  height: 11px;
+}
+
+.fs-done-mark {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  margin-bottom: 10px;
+  border-radius: 999px;
+  background: var(--ipx-brand);
+  color: var(--ipx-surface);
+}
+
+.fs-done-mark svg {
+  width: 20px;
+  height: 20px;
+}
+
+.fs-rail-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ipx-line);
+  color: var(--ipx-muted);
+  font-size: 11px;
+}
+
+@media (max-width: 1080px) {
+  .fs-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fs-rail {
+    position: static;
+  }
+
+  .fs-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fs-step-body {
+    padding-left: 18px;
+  }
+}

@@ -1,0 +1,1245 @@
+export interface AuthResult {
+  access_token: string;
+  refresh_token?: string;
+  token_type?: string;
+  expires_in?: number;
+  tenant_slug?: string;
+  user?: { id: string; tenant_id: string; email: string; name?: string };
+}
+
+export interface User {
+  id: string;
+  tenant_id: string;
+  email: string;
+  display_name: string;
+  roles?: string[];
+}
+
+/** 桌面端签发的手机扫码登录配对码。 */
+export interface PairingCodeGrant {
+  code: string;
+  expires_at: string;
+  expires_in: number;
+}
+
+export interface KnowledgeBase {
+  id: string;
+  name: string;
+  description: string | null;
+  document_count: number;
+  created_at: string;
+}
+
+export interface AgentDirectoryEntry {
+  id: string;
+  name: string;
+  description: string;
+  status: string;
+  max_steps: number;
+  tool_count: number;
+  skill_count: number;
+  schedule_count: number;
+  run_count: number;
+  last_run_status: string | null;
+  last_run_at: string | null;
+  tools: string[];
+}
+
+export interface AgentTool {
+  tool_id: string;
+  name: string;
+  version: number;
+  description: string;
+  input_schema: Record<string, unknown>;
+  risk_level: string | null;
+  transport: string;
+  remote_name: string | null;
+  endpoint_url: string | null;
+  enabled: boolean;
+  requires_approval: boolean;
+}
+
+export interface AgentRunSummary {
+  id: string;
+  question: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  conversation_id: string | null;
+  agent_id: string | null;
+  agent_name: string | null;
+  knowledge_base_id: string;
+  knowledge_base_name: string | null;
+  step_count: number;
+  permission_mode?: PermissionMode;
+  model_profile_name?: string | null;
+  model?: string | null;
+  model_provider_name?: string | null;
+}
+
+export type PermissionMode = "default" | "auto" | "read_only";
+
+export type RunEventConnection =
+  | "idle"
+  | "connecting"
+  | "live"
+  | "reconnecting"
+  | "polling"
+  | "closed";
+
+export interface AgentRunStep {
+  step_index: number;
+  tool_name: string;
+  status: string;
+  arguments: Record<string, unknown>;
+  result: unknown;
+  error: string | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface AgentRunDetail {
+  id: string;
+  question: string;
+  status: string;
+  answer?: string | null;
+  error?: string | null;
+  agent_id?: string | null;
+  knowledge_base_id?: string;
+  conversation_id?: string | null;
+  permission_mode?: PermissionMode;
+  model_profile_name?: string | null;
+  model?: string | null;
+  model_provider_name?: string | null;
+  steps: AgentRunStep[];
+}
+
+export interface KnowledgeDocument {
+  id: string;
+  filename: string;
+  media_type: string | null;
+  byte_size: number;
+  version: number;
+  status: string;
+  checksum: string;
+  chunk_count: number | null;
+  index_error: string | null;
+  created_at: string;
+}
+
+export interface AgentMemoryRecord {
+  id: string;
+  agent_id: string | null;
+  kind: string;
+  content: string;
+  confidence: number;
+  source: string;
+  status: string;
+  expires_at: string | null;
+  created_at: string;
+}
+
+/** ``POST /api/knowledge-bases/{id}/query`` 的混合检索返回。 */
+export interface KnowledgeQueryResult {
+  question: string;
+  answer: string;
+  citations: Citation[];
+  mode: string;
+}
+
+export interface Citation {
+  document_id?: string;
+  version?: number;
+  filename: string;
+  text: string;
+  chunk_index?: number;
+  page_start?: number | null;
+  page_end?: number | null;
+  score?: number;
+}
+
+/** 桌面端工作区对话里展示的单条消息。 */
+export type ChatProcessKind = "tool" | "retrieval" | "mcp" | "agent" | "workspace" | "web";
+export type ChatProcessStatus = "pending" | "running" | "completed" | "failed" | "skipped" | "waiting";
+
+/** One observable step of an Agent run (plan entry, tool call, retrieval...). */
+export interface ChatProcessStep {
+  id: string;
+  tool: string;
+  label: string;
+  kind: ChatProcessKind;
+  status: ChatProcessStatus;
+  durationMs?: number;
+  detail?: string;
+}
+
+/** Token usage reported by the model gateway during a run. */
+export interface ChatUsage {
+  model?: string;
+  promptTokens?: number;
+  completionTokens?: number;
+}
+
+export interface ChatMessageView {
+  role: "user" | "assistant";
+  content: string;
+  citations?: Citation[];
+  runId?: string;
+  error?: boolean;
+  /** 该消息是 Agent 的追问，等待用户回答。 */
+  questionId?: string;
+  questionOptions?: string[];
+  pendingAnswer?: boolean;
+  /** 回答仍在流式执行：显示过程与思考态，隐藏复制等收尾操作。 */
+  streaming?: boolean;
+  process?: ChatProcessStep[];
+  usage?: ChatUsage;
+  agentLabel?: string;
+  modelLabel?: string;
+}
+
+/** ``POST /api/knowledge-bases/{id}/agent/stream`` 的 SSE 事件。 */
+export interface AgentStreamEvent {
+  type: string;
+  run_id?: string;
+  conversation_id?: string;
+  status?: string;
+  step_id?: string;
+  tool?: string;
+  steps?: { step_id: string; tool: string }[];
+  duration_ms?: number;
+  attempts?: number;
+  error?: string;
+  detail?: string;
+  question?: string;
+  question_id?: string;
+  options?: string[];
+  answer?: string;
+  citations?: Citation[];
+  approval_id?: string | null;
+  summary?: string;
+  model?: string;
+  prompt_tokens?: number;
+  completion_tokens?: number;
+}
+
+/** ``POST /api/knowledge-bases/{id}/agent`` 的同步返回。 */
+export interface AgentRunResult {
+  run_id: string;
+  conversation_id: string;
+  answer: string;
+  citations: Citation[];
+  summary?: string;
+  status?: string;
+  approval_id?: string | null;
+  question_id?: string | null;
+  /** 暂停追问的正文；仅在 waiting_input 状态下非空。 */
+  question?: string | null;
+  question_options?: string[];
+}
+
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  knowledge_base_id: string;
+  knowledge_base_name: string | null;
+  last_message: string | null;
+  last_role: "user" | "assistant" | null;
+  message_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConversationMessage {
+  role: "user" | "assistant";
+  content: string;
+  citations: Citation[];
+  created_at?: string;
+}
+
+/* ---------------- 租户管理：MCP / 工具 / 绑定 ---------------- */
+
+export interface AgentSummary {
+  id: string;
+  name: string;
+  description: string;
+  status: string;
+  max_steps: number;
+  created_at: string;
+}
+
+export interface ToolDefinition {
+  tool_id: string;
+  name: string;
+  version: string | number;
+  description: string;
+  input_schema?: Record<string, unknown>;
+  risk_level: string;
+  transport: string;
+  remote_name?: string | null;
+  endpoint_url?: string | null;
+  enabled: boolean;
+  binding_count: number;
+}
+
+export interface AgentToolBinding {
+  tool_id: string;
+  name: string;
+  version: string | number;
+  description: string;
+  risk_level: string;
+  transport: string;
+  remote_name?: string | null;
+  endpoint_url?: string | null;
+  enabled: boolean;
+  requires_approval: boolean;
+}
+
+export interface McpEndpoint {
+  id: string;
+  name: string;
+  endpoint_url: string;
+  auth_env?: string;
+  credential_configured: boolean;
+  protocol_version: string;
+  status: string;
+  endpoint_health_status: string;
+  endpoint_last_checked_at: string | null;
+  endpoint_last_error: string;
+  endpoint_consecutive_failures: number;
+  endpoint_circuit_open_until: string | null;
+  circuit_open: boolean;
+  discovered_tools: unknown[];
+  tool_count: number;
+}
+
+export interface McpProbeResult {
+  endpoint_id?: string;
+  healthy: boolean;
+  status: string;
+  last_checked_at?: string;
+  last_error?: string;
+  consecutive_failures?: number;
+  circuit_open_until?: string | null;
+  protocol_version?: string;
+  discovered_tools?: string[];
+}
+
+export interface McpSyncResult {
+  protocol_version?: string;
+  tools: string[];
+  created: number;
+  versioned: number;
+  disabled: number;
+}
+
+/* ---------------- 技能 ---------------- */
+
+export type SkillScope = "personal" | "agent" | "department" | "enterprise" | "public";
+export type SkillStatus = "draft" | "published" | "archived";
+
+export interface SkillDefinition {
+  id: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  version: number;
+  scope: SkillScope;
+  status: SkillStatus;
+  source: string;
+  owner_user_id?: string | null;
+  agent_id?: string | null;
+  department_id?: string | null;
+  owner_email?: string | null;
+  agent_name?: string | null;
+  department_name?: string | null;
+  reviewed_at?: string | null;
+  created_at: string;
+  updated_at: string;
+  content?: string;
+}
+
+export interface SkillListResponse {
+  scope: string;
+  master_enabled: boolean;
+  skills: SkillDefinition[];
+}
+
+export interface SkillVersion {
+  id: string;
+  version: number;
+  name: string;
+  description: string;
+  content: string;
+  enabled: boolean;
+  scope: SkillScope;
+  status: SkillStatus;
+  source: string;
+  change_note: string;
+  created_by?: string | null;
+  created_at: string;
+}
+
+export interface SkillPreviewMatch {
+  id: string;
+  name: string;
+  description: string;
+  scope: SkillScope;
+  version: number;
+  score: number;
+}
+
+export interface SkillPreview {
+  master_enabled: boolean;
+  matches: SkillPreviewMatch[];
+}
+
+export interface SkillSaveInput {
+  name: string;
+  description: string;
+  content: string;
+  enabled: boolean;
+  scope: SkillScope;
+  status: SkillStatus;
+  change_note: string;
+  agent_id?: string | null;
+  department_id?: string | null;
+}
+
+export interface Department {
+  id: string;
+  name: string;
+  organization_id: string;
+}
+
+export interface SkillCandidate {
+  id: string;
+  agent_id?: string | null;
+  agent_name?: string | null;
+  run_id: string;
+  conversation_id?: string | null;
+  name: string;
+  description: string;
+  content: string;
+  scope: SkillScope;
+  status: "pending" | "evaluated" | "published" | "rejected";
+  score: number;
+  evaluation: {
+    checks?: Record<string, boolean>;
+    tool_sequence?: string[];
+    step_count?: number;
+    passed?: boolean;
+    run_status?: string;
+    evaluated_at?: string;
+  };
+  review_reason: string;
+  published_skill_id?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SkillExport {
+  exported_at: string;
+  skills: Record<string, unknown>[];
+}
+
+/* ---------------- 工作流 ---------------- */
+
+export interface WorkflowSummary {
+  id: string;
+  name: string;
+  description?: string | null;
+  active_version: number;
+  created_at: string;
+  updated_at: string;
+  run_count: number;
+}
+
+export interface WorkflowRunSummary {
+  id: string;
+  version?: number;
+  status: string;
+  started_by?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
+  error?: string | null;
+  created_at?: string | null;
+}
+
+export interface WorkflowNodeRun {
+  node_id: string;
+  node_type?: string;
+  status: string;
+  input?: unknown;
+  output?: unknown;
+  error?: string | null;
+  attempt_count?: number;
+  started_at?: string | null;
+  completed_at?: string | null;
+}
+
+export interface WorkflowRun {
+  id: string;
+  workflow_id?: string;
+  status: string;
+  error?: string | null;
+  input?: unknown;
+  result?: unknown;
+  nodes: WorkflowNodeRun[];
+  started_at?: string | null;
+  completed_at?: string | null;
+  created_at?: string | null;
+}
+
+/* ---------------- 本地设备 ---------------- */
+
+export interface DeviceItem {
+  id: string;
+  name: string;
+  platform: string;
+  status: string;
+  workspace: string;
+  capabilities: string[];
+  online: boolean | null;
+  last_seen_at: string | null;
+  created_at: string | null;
+}
+
+export interface DeviceListResponse {
+  devices: DeviceItem[];
+  gateway: "ok" | "unreachable";
+}
+
+export interface DeviceRegistered extends DeviceItem {
+  token: string;
+}
+
+export interface DeviceTokenResult {
+  device_id: string;
+  token: string;
+}
+
+export interface DeviceRequestItem {
+  id: string;
+  tool_name: string;
+  status: string;
+  arguments: Record<string, unknown>;
+  result_bytes: number;
+  error: string | null;
+  run_id: string | null;
+  created_at: string;
+  completed_at: string | null;
+  duration_ms: number | null;
+}
+
+export interface DeviceRequestListResponse {
+  device_id: string;
+  requests: DeviceRequestItem[];
+}
+
+/* ---------------- 审批与监控 ---------------- */
+
+export interface ToolApproval {
+  id: string;
+  execution_id: string;
+  requested_by: string;
+  resolved_by?: string | null;
+  approver_user_id?: string | null;
+  status: string;
+  reason?: string | null;
+  expires_at: string;
+  created_at: string;
+  resolved_at?: string | null;
+  tool_name: string;
+  transport?: string | null;
+  arguments: Record<string, unknown>;
+  risk_level?: string | null;
+  requested_email?: string | null;
+  resolved_email?: string | null;
+  approver_email?: string | null;
+  execution_status?: string | null;
+  execution_result?: unknown;
+  execution_error?: string | null;
+  execution_completed_at?: string | null;
+  feishu_origin: boolean;
+  feishu_notified_at?: string | null;
+}
+
+export interface ToolExecution {
+  id: string;
+  agent_id?: string | null;
+  run_id?: string | null;
+  requested_by?: string | null;
+  tool_name: string;
+  tool_version?: string | null;
+  endpoint_url?: string | null;
+  transport?: string | null;
+  risk_level?: string | null;
+  status: string;
+  arguments: Record<string, unknown>;
+  result: unknown;
+  error?: string | null;
+  duration_ms?: number | null;
+  created_at: string;
+  completed_at?: string | null;
+}
+
+export interface ModelUsageItem {
+  purpose: string;
+  model: string;
+  calls: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  latency_ms: number;
+  ok_calls: number;
+}
+
+export interface ModelUsageReport {
+  days: number;
+  total_calls: number;
+  total_prompt_tokens: number;
+  total_completion_tokens: number;
+  items: ModelUsageItem[];
+}
+
+export interface DataSourceItem {
+  id: string;
+  name: string;
+  kind: string;
+  status: string;
+  last_sync_at: string | null;
+  last_error: string | null;
+  resource_count: number;
+}
+
+export interface RunEventItem {
+  event_id: string;
+  event_type: string;
+  tenant_id: string;
+  source: string;
+  aggregate_id: string;
+  aggregate_version: number;
+  occurred_at: string;
+  payload: Record<string, unknown>;
+}
+
+export interface RunEventPage {
+  run_id: string;
+  status: string;
+  events: RunEventItem[];
+  next_after: number | null;
+  terminal: boolean;
+}
+
+export interface ModelProvider {
+  id: string;
+  name: string;
+  kind: string;
+  base_url: string;
+  auth_ref: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ModelProfile {
+  id: string;
+  provider_id: string;
+  provider_name: string;
+  name: string;
+  model: string;
+  params: Record<string, unknown>;
+  context_window: number;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Harness {
+  id: string;
+  name: string;
+  kind: string;
+  version: string;
+  description: string;
+  default_model_profile_id: string | null;
+  default_model_profile_name: string | null;
+  enabled: boolean;
+  config_schema: Record<string, unknown>;
+  config: Record<string, unknown>;
+  capabilities: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HarnessInput {
+  name: string;
+  kind: string;
+  version: string;
+  description: string;
+  default_model_profile_id: string | null;
+  capabilities: string[];
+  config?: Record<string, unknown>;
+}
+
+export interface ModelProviderInput {
+  name: string;
+  kind: string;
+  base_url: string;
+  auth_ref: string;
+}
+
+export interface ModelProfileInput {
+  provider_id: string;
+  name: string;
+  model: string;
+  params: Record<string, unknown>;
+  context_window: number;
+}
+
+/* ---------------- 需要你 / Agent Team ---------------- */
+
+export type InboxKind = "approval" | "question" | "failure";
+
+export interface InboxItem {
+  id: string;
+  kind: InboxKind;
+  title: string;
+  subtitle: string;
+  status: string;
+  severity: "critical" | "high" | "medium" | "low";
+  run_id: string | null;
+  approval_id: string | null;
+  requested_by?: string | null;
+  created_at: string;
+}
+
+export interface InboxResponse {
+  generated_at: string;
+  counts: { approval: number; question: number; failure: number; total: number };
+  items: InboxItem[];
+}
+
+export interface TeamSummary {
+  id: string;
+  name: string;
+  description: string;
+  supervisor_agent_id: string | null;
+  max_parallel: number;
+  max_tasks: number;
+  created_at: string;
+  run_count: number;
+  members: { agent_id: string; name: string; description: string }[];
+}
+
+export interface TeamRunSummary {
+  id: string;
+  team_id: string;
+  team_name: string;
+  objective: string;
+  status: string;
+  created_at: string;
+  completed_at: string | null;
+  task_count: number;
+}
+
+export interface TeamTask {
+  id: string;
+  task_key: string;
+  title: string;
+  instruction: string;
+  agent_id: string | null;
+  agent_name: string | null;
+  status: string;
+  column: "pending" | "running" | "succeeded" | "failed";
+  depends_on: string[];
+  child_run_id: string | null;
+  result_summary: string | null;
+  error: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+export interface TeamBoard {
+  run: {
+    id: string;
+    team_id: string;
+    team_name: string;
+    objective: string;
+    status: string;
+    error: string;
+    created_at: string;
+    completed_at: string | null;
+  };
+  columns: Record<"pending" | "running" | "succeeded" | "failed", string[]>;
+  stats: { total: number; pending: number; running: number; succeeded: number; failed: number };
+  tasks: TeamTask[];
+}
+
+export interface AgentConfig {
+  id: string;
+  name: string;
+  description: string;
+  max_steps: number;
+  status: string;
+  harness_id: string | null;
+  harness_name: string | null;
+  model_profile_id: string | null;
+  model_profile_name: string | null;
+  system_prompt: string;
+  agent_version_id: string | null;
+  agent_version: number;
+  version_created_at: string | null;
+}
+
+/* ---------------- Web 对齐：项目 / 交付物 / 协作 ---------------- */
+
+export interface Project {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProjectMember {
+  id: string;
+  user_id: string;
+  role: "owner" | "member" | "viewer";
+  created_at: string;
+  email: string;
+  display_name: string | null;
+}
+
+export interface TaskItem {
+  id: string;
+  project_id: string;
+  parent_task_id: string | null;
+  title: string;
+  description: string;
+  status: string;
+  priority: string;
+  assigned_user_id: string | null;
+  due_at: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TaskDetail extends TaskItem {
+  dependencies: { id: string; depends_on_task_id: string; dependency_type: string }[];
+  assignments: { id: string; agent_id: string; agent_version_id: string | null; assignment_type: string }[];
+  runs: string[];
+}
+
+export interface Artifact {
+  id: string;
+  artifact_key: string;
+  name: string;
+  filename: string;
+  media_type: string;
+  size_bytes: number;
+  sha256: string;
+  version: number;
+  parent_id: string | null;
+  status: string;
+  workspace_id: string | null;
+  agent_id: string | null;
+  run_id: string | null;
+  created_by: string;
+  created_at: string;
+  metadata: Record<string, unknown>;
+}
+
+export interface ArtifactEvent {
+  event: string;
+  actor_user_id: string | null;
+  detail: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface ArtifactVersion {
+  id: string;
+  version: number;
+  filename: string;
+  size_bytes: number;
+  sha256: string;
+  media_type?: string;
+  created_at: string;
+}
+
+export interface ArtifactDetail extends Artifact {
+  events: ArtifactEvent[];
+  versions: ArtifactVersion[];
+}
+
+export interface ArtifactDownload {
+  artifact_id: string;
+  version: number;
+  filename: string;
+  media_type: string;
+  sha256: string;
+  download_url: string;
+}
+
+export interface CollaborationTaskSpec {
+  task_id: string;
+  title: string;
+  requires: string[];
+  depends_on: string[];
+  budget_tokens: number;
+}
+
+export interface CollaborationTask {
+  spec: CollaborationTaskSpec;
+  status: string;
+  assignee: string | null;
+  attempts: number;
+  result: unknown;
+  error: string | null;
+}
+
+export interface CollaborationMessage {
+  type: string;
+  task_id?: string;
+  agent_id?: string | null;
+  verdict?: string;
+  reviewer?: string;
+  feedback?: string;
+  revision?: number;
+  reason?: string;
+}
+
+export interface CollaborationRunSummary {
+  id: string;
+  objective: string;
+  status: string;
+  revision: number;
+  max_revisions: number;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CollaborationRun {
+  run_id: string;
+  tenant_id: string;
+  objective: string;
+  status: string;
+  revision: number;
+  max_revisions: number;
+  tasks: Record<string, CollaborationTask>;
+  messages: CollaborationMessage[];
+  shared: Record<string, string>;
+  version: number;
+  ready_tasks: string[];
+  terminal: boolean;
+  assignments?: Record<string, string>;
+}
+
+/* ---------------- Web 对齐：上下文与数据源 ---------------- */
+
+export interface ContextEvidence {
+  document_id: string;
+  filename: string;
+  quote: string;
+  page_start?: number | null;
+  page_end?: number | null;
+}
+
+export interface ContextFact {
+  id: string;
+  predicate: string;
+  valid_from: string;
+  valid_to?: string | null;
+  status: string;
+  confidence: number;
+  subject_entity_id: string;
+  object_entity_id?: string | null;
+  subject: string;
+  object?: string | null;
+  evidence: ContextEvidence[];
+}
+
+export interface ContextEntity {
+  id: string;
+  name: string;
+  type: string;
+  aliases: string[];
+}
+
+export interface ContextConvention {
+  id: string;
+  kind: "convention" | "experience";
+  scope: "tenant" | "department" | "agent";
+  title: string;
+  content: string;
+  priority: number;
+  status: string;
+  department_id?: string | null;
+  agent_id?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DataSource {
+  id: string;
+  name: string;
+  kind: string;
+  config: Record<string, unknown>;
+  knowledge_base_id: string;
+  sync_mode: "full" | "incremental";
+  schedule: string;
+  status: string;
+  last_sync_at: string | null;
+  last_error: string | null;
+  resource_count: number;
+  checkpoint_cursor?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DataSourceRun {
+  id: string;
+  status: string;
+  discovered: number;
+  added: number;
+  modified: number;
+  deleted: number;
+  skipped: number;
+  failed: number;
+  duration_ms: number;
+  error: string;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export interface DailyIntelligence {
+  date: string;
+  agents: { total: number; by_status: Record<string, number> };
+  workflows: { total: number; by_status: Record<string, number> };
+  tokens: { prompt: number; completion: number; cost_usd: number };
+  knowledge: { new_documents: number };
+  top_agents: { name: string; runs: number }[];
+  decisions: { action: string; resource_type: string; resource_id: string; created_at: string }[];
+}
+
+/* ---------------- Web 对齐：Agent 工作区与自动化 ---------------- */
+
+export interface AgentWorkspace {
+  id: string;
+  tenant_id: string;
+  agent_id: string | null;
+  owner_user_id: string;
+  name: string;
+  status: string;
+  file_count: number;
+  byte_count: number;
+  quota_files: number;
+  quota_bytes: number;
+  run_id: string | null;
+  expires_at: string;
+  last_activity_at: string;
+  created_at: string;
+}
+
+export interface WorkspaceEntry {
+  path: string;
+  type: "dir" | "file" | string;
+  bytes: number;
+  modified_at: string;
+}
+
+export interface WorkspaceListing {
+  path: string;
+  entries: WorkspaceEntry[];
+  files: number;
+  bytes: number;
+  quota_files: number;
+  quota_bytes: number;
+}
+
+export interface WorkspaceFileContent {
+  path: string;
+  encoding: string;
+  content: string;
+  truncated: boolean;
+  bytes: number;
+}
+
+export interface WorkspaceWriteResult {
+  path: string;
+  bytes: number;
+  files: number;
+  workspace_bytes: number;
+}
+
+export interface AgentSchedule {
+  id: string;
+  name: string;
+  agent_id: string;
+  agent_name?: string | null;
+  knowledge_base_id: string;
+  knowledge_base_name?: string | null;
+  question: string;
+  interval_seconds: number;
+  enabled: boolean;
+  allowed_tools: string[];
+  max_risk_level: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  next_run_at: string;
+  last_run_at?: string | null;
+  last_run_id?: string | null;
+  last_error: string;
+  user_email?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AgentDelegation {
+  id: string;
+  parent_run_id: string;
+  child_run_id: string;
+  parent_agent_id: string;
+  target_agent_id: string;
+  knowledge_base_id: string;
+  question: string;
+  status: "running" | "completed" | "failed" | "blocked";
+  answer: string;
+  error: string;
+  duration_ms: number | null;
+  created_by?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/* ---------------- Web 对齐：成本与评估 ---------------- */
+
+export interface CostEntry {
+  id: string;
+  execution_id: string;
+  agent_run_id: string | null;
+  usage_record_id: string | null;
+  price_id: string | null;
+  cost_type: string;
+  quantity: number;
+  unit_price: number;
+  amount: number;
+  currency: string;
+  calculation_status: string;
+  created_at: string;
+}
+
+export interface CostSummary {
+  key: string;
+  amount: number;
+  entries: number;
+}
+
+export interface Budget {
+  id: string;
+  project_id: string | null;
+  budget_type: string;
+  limit_amount: number;
+  currency: string;
+  period: string;
+  warning_threshold: number;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ModelPrice {
+  id: string;
+  provider: string;
+  model: string;
+  price_version: number;
+  currency: string;
+  input_price_per_million: number;
+  output_price_per_million: number;
+  cached_input_price_per_million: number;
+  cache_write_price_per_million: number;
+  effective_from: string | null;
+  effective_to: string | null;
+  created_at: string;
+}
+
+export interface EvaluationReport {
+  metrics: Record<string, number>;
+  sample_count: number;
+  failures: string[];
+  passed: boolean;
+}
+
+/* ---------------- Web 对齐：集成与治理 ---------------- */
+
+export interface OAuthConnection {
+  id: string;
+  provider: string;
+  name: string;
+  client_id_env: string;
+  client_secret_env: string;
+  scopes: string;
+  status: string;
+  expires_at?: string | null;
+  last_error: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FeishuChatBinding {
+  id: string;
+  chat_id: string;
+  knowledge_base_id: string;
+  knowledge_base_name: string;
+  enabled: boolean;
+  created_at: string;
+}
+
+export interface FeishuUserMapping {
+  id: string;
+  open_id: string;
+  user_id: string;
+  user_email?: string | null;
+  default_knowledge_base_id?: string | null;
+  created_at: string;
+}
+
+export interface Organization {
+  id: string;
+  name: string;
+  department_count: number;
+}
+
+export interface AuditLog {
+  id?: string;
+  action: string;
+  resource_type: string;
+  resource_id: string;
+  details?: unknown;
+  created_at: string;
+  user_id?: string | null;
+}
+
+export interface TemplateItem {
+  id: string;
+  name: string;
+  kind: string;
+  description: string;
+  definition: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PluginItem {
+  id: string;
+  key: string;
+  name: string;
+  kind: string;
+  version: string;
+  description: string;
+  enabled: boolean;
+  config: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
