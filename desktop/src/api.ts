@@ -1,3 +1,5 @@
+import { invoke, isTauri } from "@tauri-apps/api/core";
+
 import type {
   AgentConfig,
   AgentDelegation,
@@ -105,9 +107,13 @@ import type {
 export const API_ORIGIN = (import.meta.env.VITE_API_ORIGIN ?? "http://localhost:18000")
   .replace(/\/+$/, "");
 const BASE = `${API_ORIGIN}/api`;
+// 旧版本把令牌放在 localStorage；只在迁移和浏览器开发模式下继续使用这两个键。
 const TOKEN_KEY = "ipx.desktop.token";
 const REFRESH_KEY = "ipx.desktop.refresh";
 const SLUG_KEY = "ipx.desktop.tenant_slug";
+// 系统凭据存储里的账户名。租户标识会出现在登录页提示里，不算凭据，仍留在 localStorage。
+const SECURE_ACCESS = "session.access";
+const SECURE_REFRESH = "session.refresh";
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -116,24 +122,122 @@ export class ApiError extends Error {
   }
 }
 
+/** 内存中的令牌副本；系统凭据存储只在启动、写入与登出时访问。 */
+let cachedToken: string | null = null;
+let cachedRefresh: string | null = null;
+let secureStore = false;
+
+/**
+ * 凭据写入/删除串行执行。401 登出与随后重新登录可能相邻发生，如果二者并发，
+ * 删除可能晚于新令牌写入，把刚保存的登录态删掉。
+ */
+let credentialQueue: Promise<void> = Promise.resolve();
+
+function enqueueCredentialWork(work: () => Promise<void>): Promise<void> {
+  const next = credentialQueue.then(work, work);
+  credentialQueue = next.catch(() => undefined);
+  return next;
+}
+
+async function secureWrite(key: string, value: string): Promise<void> {
+  if (!secureStore) {
+    localStorage.setItem(key, value);
+    return;
+  }
+  await invoke("secure_store_set", { key, value });
+}
+
+async function secureRemove(key: string): Promise<void> {
+  if (!secureStore) {
+    localStorage.removeItem(key);
+    return;
+  }
+  await invoke("secure_store_delete", { key });
+}
+
 export const session = {
+  /**
+   * 启动时先载入令牌：桌面端从系统凭据存储读，浏览器开发模式从 localStorage 读。
+   *
+   * 旧安装只在 localStorage 里有令牌，这里做一次性迁移并删掉明文副本；
+   * 凭据存储不可用时（钥匙串锁定、未签名构建、Linux）回退到原有存储，
+   * 避免把用户直接锁在登录页。
+   */
+  async hydrate(): Promise<void> {
+    if (!isTauri()) {
+      cachedToken = localStorage.getItem(TOKEN_KEY);
+      cachedRefresh = localStorage.getItem(REFRESH_KEY);
+      return;
+    }
+    try {
+      const access = await invoke<string | null>("secure_store_get", { key: SECURE_ACCESS });
+      const refresh = await invoke<string | null>("secure_store_get", { key: SECURE_REFRESH });
+      secureStore = true;
+      if (!access && !refresh) {
+        const legacyAccess = localStorage.getItem(TOKEN_KEY);
+        const legacyRefresh = localStorage.getItem(REFRESH_KEY);
+        if (legacyAccess) {
+          await secureWrite(SECURE_ACCESS, legacyAccess);
+          cachedToken = legacyAccess;
+        }
+        if (legacyRefresh) {
+          await secureWrite(SECURE_REFRESH, legacyRefresh);
+          cachedRefresh = legacyRefresh;
+        }
+      } else {
+        cachedToken = access;
+        cachedRefresh = refresh;
+      }
+      // 迁移完成（或本来就没有明文副本）后不保留可被页面脚本读取的令牌。
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(REFRESH_KEY);
+    } catch (error) {
+      console.warn("系统凭据存储不可用，回退到浏览器存储", error);
+      secureStore = false;
+      cachedToken = localStorage.getItem(TOKEN_KEY);
+      cachedRefresh = localStorage.getItem(REFRESH_KEY);
+    }
+  },
   token(): string | null {
-    return localStorage.getItem(TOKEN_KEY);
+    return cachedToken;
   },
   refreshToken(): string | null {
-    return localStorage.getItem(REFRESH_KEY);
+    return cachedRefresh;
   },
   tenantSlug(): string {
     return localStorage.getItem(SLUG_KEY) ?? "";
   },
-  set(accessToken: string, tenantSlug?: string, refreshToken?: string): void {
-    localStorage.setItem(TOKEN_KEY, accessToken);
+  async set(accessToken: string, tenantSlug?: string, refreshToken?: string): Promise<void> {
+    cachedToken = accessToken;
     if (tenantSlug) localStorage.setItem(SLUG_KEY, tenantSlug);
-    if (refreshToken) localStorage.setItem(REFRESH_KEY, refreshToken);
+    if (refreshToken) cachedRefresh = refreshToken;
+    await enqueueCredentialWork(async () => {
+      try {
+        await secureWrite(SECURE_ACCESS, accessToken);
+        if (refreshToken) await secureWrite(SECURE_REFRESH, refreshToken);
+      } catch (error) {
+        // 写入失败时不能只把令牌留在内存：下次启动就没有登录态了。
+        console.warn("无法写入系统凭据存储，回退到浏览器存储", error);
+        secureStore = false;
+        localStorage.setItem(TOKEN_KEY, accessToken);
+        if (refreshToken) localStorage.setItem(REFRESH_KEY, refreshToken);
+      }
+    });
   },
-  clear(): void {
+  async clear(): Promise<void> {
+    cachedToken = null;
+    cachedRefresh = null;
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(REFRESH_KEY);
+    if (!secureStore) return;
+    await enqueueCredentialWork(async () => {
+      try {
+        await secureRemove(SECURE_ACCESS);
+        await secureRemove(SECURE_REFRESH);
+      } catch (error) {
+        console.warn("无法从系统凭据存储删除令牌", error);
+      }
+    });
   },
 };
 
@@ -161,7 +265,7 @@ async function renewSession(): Promise<boolean> {
       if (!response.ok) return false;
       const result = (await response.json()) as AuthResult;
       if (!result.access_token) return false;
-      session.set(result.access_token, undefined, result.refresh_token);
+      await session.set(result.access_token, undefined, result.refresh_token);
       return true;
     } catch {
       return false;

@@ -7774,7 +7774,7 @@ async function submitLogin(event: SubmitEvent): Promise<void> {
   button.textContent = "登录中…";
   try {
     const result = await api.login({ email, password, tenant_slug: tenantSlug });
-    session.set(result.access_token, tenantSlug, result.refresh_token);
+    await session.set(result.access_token, tenantSlug, result.refresh_token);
     await startApp();
   } catch (error) {
     showLoginError(errorMessage(error));
@@ -7815,7 +7815,7 @@ async function startApp(): Promise<void> {
     currentUser: () => state.user,
   });
   } catch (error) {
-    session.clear();
+    await session.clear();
     showLogin(errorMessage(error));
     return;
   }
@@ -8307,7 +8307,7 @@ document.addEventListener("pointerdown", (event) => {
 });
 
 /** 清理会话与各工作区状态并回到登录页。 */
-function performLogout(): void {
+async function performLogout(): Promise<void> {
   stopRunEvents();
   state.events.runId = null;
   state.events.items = [];
@@ -8323,7 +8323,8 @@ function performLogout(): void {
   resetAdminState();
   resetPages();
   disposeLayoutStore();
-  session.clear();
+  // 退出登录必须等凭据真正删除：否则下次启动会从系统存储把令牌读回来。
+  await session.clear();
   state.user = null;
   state.runs = [];
   state.agents = [];
@@ -8539,7 +8540,7 @@ document.addEventListener("click", (event) => {
     return;
   }
   if (target.closest("[data-profile-logout]")) {
-    performLogout();
+    void performLogout();
     return;
   }
 
@@ -8577,7 +8578,7 @@ document.addEventListener("click", (event) => {
     return;
   }
   if (target.closest("[data-logout]")) {
-    performLogout();
+    void performLogout();
     return;
   }
 
@@ -10230,7 +10231,7 @@ window.addEventListener("hashchange", () => {
 byId<HTMLFormElement>("login-form").addEventListener("submit", (event) => void submitLogin(event));
 
 onUnauthorized(() => {
-  session.clear();
+  void session.clear();
   stopWorkflowPolling();
   stopRunEvents();
   resetAdminState();
@@ -10243,5 +10244,9 @@ installSelectEnhancer();
 applyTheme();
 watchSystemTheme();
 applyInspector();
-if (session.token()) void startApp();
-else showLogin();
+void (async () => {
+  // 令牌在系统凭据存储里：先载入再决定是否直接进入应用。
+  await session.hydrate();
+  if (session.token()) void startApp();
+  else showLogin();
+})();

@@ -16,6 +16,7 @@ use ipx_local_runtime::{
 
 mod browser;
 mod im;
+mod secure_store;
 mod terminal;
 mod workspace;
 
@@ -213,6 +214,9 @@ pub fn run() {
             stop_runtime,
             run_local_tool,
             default_workspace,
+            secure_store::secure_store_set,
+            secure_store::secure_store_get,
+            secure_store::secure_store_delete,
             im::im_config,
             im::im_status,
             im::im_set_session,
