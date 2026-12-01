@@ -15,7 +15,7 @@ logger = logging.getLogger("ipx.model_gateway.usage")
 
 #: Purposes the platform currently bills for. Kept explicit so a typo cannot
 #: silently create a new, invisible category in reports.
-PURPOSES = ("answer", "planner", "rerank", "embedding", "tool", "memory")
+PURPOSES = ("answer", "planner", "rerank", "embedding", "tool", "memory", "code_review")
 
 
 def record_usage(

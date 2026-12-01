@@ -139,3 +139,57 @@ def test_memory_scope_is_user_and_agent_aware():
         assert memory_service.load_memories(other_db, other["user"]["tenant_id"], user_id) == []
     finally:
         other_db.close()
+
+
+def test_near_duplicate_memory_replaces_the_older_row():
+    from conftest import register_account
+
+    account = register_account("Memory Supersede Tenant")
+    tenant_id, user_id = account["user"]["tenant_id"], account["user"]["id"]
+    db = database.connect(tenant_id)
+    try:
+        older = memory_service.store_memory(
+            db, tenant_id, user_id, "每周五下午做版本回归", kind="project",
+        )
+        newer = memory_service.store_memory(
+            db, tenant_id, user_id, "每周五下午做版本回归与压测", kind="project",
+        )
+        db.commit()
+        assert older and newer and older != newer
+        statuses = {
+            str(row["id"]): str(row["status"])
+            for row in db.execute(
+                "SELECT id,status FROM agent_memories WHERE tenant_id=? AND user_id=?",
+                (tenant_id, user_id),
+            ).fetchall()
+        }
+        assert statuses[older] == "deleted"
+        assert statuses[newer] == "active"
+        assert [item["content"] for item in memory_service.load_memories(db, tenant_id, user_id)] == [
+            "每周五下午做版本回归与压测",
+        ]
+    finally:
+        db.close()
+
+
+def test_extracted_memory_never_replaces_an_explicit_one():
+    from conftest import register_account
+
+    account = register_account("Memory Explicit Tenant")
+    tenant_id, user_id = account["user"]["tenant_id"], account["user"]["id"]
+    db = database.connect(tenant_id)
+    try:
+        explicit = memory_service.store_memory(
+            db, tenant_id, user_id, "回答必须引用原文", kind="feedback",
+        )
+        extracted = memory_service.store_memory(
+            db, tenant_id, user_id, "回答必须引用原文并标注页码", kind="feedback",
+            source="extracted",
+        )
+        db.commit()
+        assert explicit and extracted
+        assert {item["content"] for item in memory_service.load_memories(db, tenant_id, user_id)} == {
+            "回答必须引用原文", "回答必须引用原文并标注页码",
+        }
+    finally:
+        db.close()

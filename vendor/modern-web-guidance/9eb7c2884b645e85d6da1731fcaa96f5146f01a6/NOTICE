@@ -1,0 +1,24 @@
+NOTICE
+======
+
+Upstream project:
+  GoogleChrome/modern-web-guidance
+  https://github.com/GoogleChrome/modern-web-guidance
+
+Upstream license:
+  Apache License, Version 2.0 (see LICENSE in this directory)
+
+Snapshot:
+  Commit 9eb7c2884b645e85d6da1731fcaa96f5146f01a6
+  Vendored paths: skills/modern-web-guidance/guides/ (214 guide files across
+  17 category directories) and skills/modern-web-guidance/SKILL.md.
+  All 214 guide files are imported; the count matches SOURCE.json.guide_count.
+
+Modifications by IPX:
+  None to upstream text. Guide Markdown and SKILL.md are byte-for-byte copies.
+  IPX added this NOTICE and SOURCE.json for provenance and license compliance.
+  IPX does not execute upstream code at build or run time; guides are imported
+  into PostgreSQL as read-only reference content and retrieved on demand.
+
+Attribution:
+  Modern Web Guidance, Google Chrome team and contributors, Apache-2.0.

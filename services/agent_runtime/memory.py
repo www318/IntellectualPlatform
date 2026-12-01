@@ -20,6 +20,11 @@ MAX_CONTEXT_MEMORIES = 20
 MAX_CONTENT_CHARS = 2000
 DEFAULT_TTL_DAYS = 90
 MAX_RECALL_MEMORIES = 6
+#: A new memory that overlaps this much with an older one of the same kind
+#: replaces it, so the prompt does not carry two phrasings of the same fact.
+SUPERSEDE_OVERLAP = 0.8
+#: Shorter texts are too ambiguous for token overlap to be trusted.
+SUPERSEDE_MIN_CHARS = 6
 logger = logging.getLogger("ipx.agent.memory")
 _BACKGROUND_TASKS: set[asyncio.Task] = set()
 
@@ -125,6 +130,19 @@ def rank_memories(memories: list[dict], query: str, limit: int = MAX_RECALL_MEMO
     return [by_id[memory_id] for memory_id in chosen if memory_id in by_id]
 
 
+def _term_overlap(left: str, right: str) -> float:
+    """Containment of the shorter text's tokens, for near-duplicate detection.
+
+    Containment (not Jaccard) is what "the newer phrasing covers the older one"
+    means: an extended instruction should replace the shorter version it grew
+    from. Unrelated memories sharing a couple of terms stay below the threshold.
+    """
+    left_terms, right_terms = _terms(left), _terms(right)
+    if not left_terms or not right_terms:
+        return 0.0
+    return len(left_terms & right_terms) / min(len(left_terms), len(right_terms))
+
+
 def store_memory(
     db,
     tenant_id: str,
@@ -139,18 +157,40 @@ def store_memory(
     source: str = "explicit",
     expires_at: datetime | None = None,
 ) -> str | None:
-    """Insert one memory unless an identical active row already exists."""
+    """Insert one memory unless an identical active row already exists.
+
+    A near-duplicate of the same kind replaces the older row instead of piling
+    up: both would otherwise be injected as separate facts. An extracted memory
+    never replaces an explicit one — a model summary must not overwrite what the
+    user actually said.
+    """
     content = (content or "").strip()[:MAX_CONTENT_CHARS]
     if len(content) < 2:
         raise ValueError("memory content is too short")
     digest = content_hash(content)
-    existing = db.execute(
-        "SELECT id FROM agent_memories WHERE tenant_id=? AND user_id=? AND content_hash=? "
-        "AND status='active' AND agent_id IS NOT DISTINCT FROM ?",
-        (tenant_id, user_id, digest, agent_id),
-    ).fetchone()
-    if existing:
-        return None
+    rivals = db.execute(
+        "SELECT id,content,content_hash,source FROM agent_memories "
+        "WHERE tenant_id=? AND user_id=? AND kind=? AND status='active' "
+        "AND agent_id IS NOT DISTINCT FROM ?",
+        (tenant_id, user_id, kind, agent_id),
+    ).fetchall()
+    for row in rivals:
+        if str(row["content_hash"] or "") == digest:
+            return None
+    if len(content) >= SUPERSEDE_MIN_CHARS:
+        for row in rivals:
+            previous = str(row["content"] or "")
+            if len(previous) < SUPERSEDE_MIN_CHARS:
+                continue
+            if source == "extracted" and str(row["source"] or "") == "explicit":
+                continue
+            if _term_overlap(content, previous) < SUPERSEDE_OVERLAP:
+                continue
+            db.execute(
+                "UPDATE agent_memories SET status='deleted', updated_at=CURRENT_TIMESTAMP "
+                "WHERE id=? AND status='active'",
+                (row["id"],),
+            )
     memory_id = str(uuid.uuid4())
     db.execute(
         "INSERT INTO agent_memories(id,tenant_id,user_id,agent_id,conversation_id,run_id,kind,"

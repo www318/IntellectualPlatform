@@ -362,6 +362,7 @@ async def execute_plan(
                     "type": "step_started",
                     "step_id": step.step_id,
                     "tool": step.tool,
+                    "agent_name": step.arguments.get("agent_name") if step.tool.startswith(("delegate", "spawn_agent")) else None,
                 })
             outcome = await _run_step(step, arguments, executor)
             if on_event is not None:
@@ -373,6 +374,7 @@ async def execute_plan(
                     "duration_ms": outcome.duration_ms,
                     "attempts": outcome.attempts,
                     "error": outcome.error,
+                    "agent_name": step.arguments.get("agent_name") if step.tool.startswith(("delegate", "spawn_agent")) else None,
                 })
             return outcome
 

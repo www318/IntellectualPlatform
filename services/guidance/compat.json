@@ -1,0 +1,42 @@
+[
+  {
+    "slug": "native-dialog-and-top-layer",
+    "environments": ["web"],
+    "note": "dialog 与 top layer 为浏览器基线；Tauri/WebView 需按实际 WebKit/WebView2 版本验证"
+  },
+  {
+    "slug": "popover-api-for-tooltips",
+    "environments": ["web"],
+    "note": "Popover API 在较新 WebKit/WebView2 才完整支持，桌面端需验证 popover 与 light dismiss"
+  },
+  {
+    "slug": "focus-and-keyboard-accessibility",
+    "environments": ["web"],
+    "note": "inert、:focus-visible 与原生控件语义在桌面 WebView 中同样适用，但仍需键盘实测"
+  },
+  {
+    "slug": "native-form-constraint-validation",
+    "environments": ["web"],
+    "note": ":user-invalid 等伪类的 WebView 支持不一致，桌面端需按实际版本验证"
+  },
+  {
+    "slug": "view-transitions-for-navigation",
+    "environments": ["web"],
+    "note": "View Transitions 依赖具体 WebKit/WebView2 版本，桌面端需内置 fallback"
+  },
+  {
+    "slug": "container-queries-for-components",
+    "environments": ["web"],
+    "note": "容器查询单位 cqw/cqi 在桌面 WebView 中需验证渲染结果"
+  },
+  {
+    "slug": "image-loading-and-priority",
+    "environments": ["web"],
+    "note": "fetchpriority 与 srcset 在桌面 WebView 中支持程度不同，需实测加载优先级"
+  },
+  {
+    "slug": "oklch-color-and-dark-mode",
+    "environments": ["web"],
+    "note": "OKLCH 与 light-dark() 需要较新 WebView，桌面端应保留颜色 fallback"
+  }
+]

@@ -5,6 +5,7 @@ import uuid
 
 from services.agent_runtime import skills as skill_service
 from services.api import database
+from services.text_terms import terms
 
 
 def _headers(account: dict) -> dict:
@@ -37,11 +38,14 @@ def test_skills_are_tenant_scoped_and_admin_only():
 
         listed = client.get("/api/skills", headers=_headers(first))
         assert listed.status_code == 200
-        assert [skill["name"] for skill in listed.json()["skills"]] == ["policy-answer"]
+        assert [skill["name"] for skill in listed.json()["skills"]] == [
+            "policy-answer",
+            "web-engineering-guidance",
+        ]
 
         other_list = client.get("/api/skills", headers=_headers(second))
         assert other_list.status_code == 200
-        assert other_list.json()["skills"] == []
+        assert [skill["name"] for skill in other_list.json()["skills"]] == ["web-engineering-guidance"]
         assert client.get(f"/api/skills/{skill_id}", headers=_headers(second)).status_code == 404
 
         tenant_id = first["user"]["tenant_id"]
@@ -130,3 +134,22 @@ def test_prompt_injection_uses_only_enabled_skills_of_the_tenant(monkeypatch):
         assert skill_service.skill_instructions(db, tenant_id, "贴息政策是多少？") == ""
     finally:
         db.close()
+
+
+def test_terms_split_cjk_into_bigrams():
+    assert {"确认", "认弹", "弹窗"} <= terms("确认弹窗")
+
+
+def test_terms_drop_single_character_stop_words():
+    assert terms("的了") == set()
+    assert "的" not in terms("确认弹窗的")
+    assert "了" not in terms("了")
+
+
+def test_terms_require_two_characters_for_latin_words():
+    assert terms("a") == set()
+    assert "ab" in terms("ab")
+
+
+def test_terms_empty_string_returns_empty_set():
+    assert terms("") == set()

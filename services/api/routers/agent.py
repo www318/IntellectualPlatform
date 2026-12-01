@@ -6,6 +6,7 @@ import difflib
 import json
 import os
 import uuid
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import Any, Awaitable, Callable
 
@@ -56,6 +57,7 @@ router = APIRouter()
 HARNESS_ENGINE = HarnessEngine()
 
 WEB_TOOL_NAMES = {"web_search", "web_fetch", "web_research"}
+WEB_GUIDANCE_TOOL_NAMES = {"web_guidance_search", "web_guidance_retrieve", "web_guidance_verify"}
 WORKSPACE_TOOL_NAMES = {"workspace_write", "workspace_read", "workspace_list", "publish_artifact"}
 
 
@@ -1050,6 +1052,54 @@ def stored_model_profile(row) -> str | None:
     return value or None
 
 
+async def verify_answer_guidance(final_text: str, *, bundle, emit) -> None:
+    """对回答中的 fenced code blocks 做一次静态检查。
+
+    只在本次 run 触发过指南检索时执行；任何异常都只写一个 ``guidance.error``
+    事件，不改变回答、状态或 HTTP 结果。
+    """
+    try:
+        trace = getattr(bundle, "trace", None) or {}
+        guidance = trace.get("guidance") or {}
+        if not isinstance(guidance, dict) or guidance.get("triggered") is not True:
+            return
+
+        from services.guidance import checks
+
+        blocks = checks.fenced_code_blocks(final_text or "")
+        if not blocks:
+            return
+        report = checks.verify(
+            blocks,
+            environment="web",
+            release_id=str(guidance.get("release_id") or trace.get("release_id") or ""),
+        )
+        if not report.findings:
+            return
+
+        findings = []
+        for finding in report.findings[:100]:
+            data = asdict(finding)
+            data["excerpt"] = str(data.get("excerpt") or "")[:200]
+            findings.append(data)
+        await emit({
+            "type": "guidance.verify",
+            "release_id": report.release_id,
+            "scanned": dict(report.scanned),
+            "summary": dict(report.summary),
+            "findings": findings,
+        })
+    except Exception as error:  # noqa: BLE001 - 检查失败不得影响 run
+        try:
+            await emit({
+                "type": "guidance.error",
+                "stage": "verify",
+                "error_type": type(error).__name__,
+            })
+        except Exception:  # noqa: BLE001 - 连事件都写不进去时只能放弃
+            pass
+
+
 async def execute_agent_run(
     kb_id: str | None,
     body: QueryRequest,
@@ -1174,12 +1224,15 @@ async def execute_agent_run(
         bool((tool_policy or {}).get("exclude_approval_required")) if tool_policy is not None else False,
     )
     policy = apply_sandbox(policy, profile)
+    # 子 run 的禁止清单必须独立保存：只读模式会用 normalize_policy 重建字典。
+    disallowed_tools = policy.get("disallowed_tools") or ()
     if mode == "read_only":
         # 只读模式只收紧权限：低风险上限 + 排除需审批工具，不触碰租户边界。
         policy = normalize_policy(policy["allowed_tools"], "LOW", True)
     bound_tools = filter_tools(
         load_bound_tools(db, auth["tenant"], agent_id),
         policy["allowed_tools"], policy["max_risk_level"], policy["exclude_approval_required"],
+        disallowed_tools,
     )
     # 互联网工具常驻注册，但未启用时不让规划器看见：否则模型会规划出必然
     # 失败的一步，用户只看到「工具报错」而不是「功能未开启」。
@@ -1298,10 +1351,27 @@ async def execute_agent_run(
     from services.agent_runtime.memory import remember_from_question
     from services.context_engine.bundle import build_context
 
-    remember_from_question(db, auth["tenant"], auth["sub"], agent_id, conversation_id, run_id, body.question)
+    # 本次 run 已落库的显式记忆数：收尾的 LLM 提取与它重复时会跳过。
+    explicit_memories = remember_from_question(
+        db, auth["tenant"], auth["sub"], agent_id, conversation_id, run_id, body.question,
+    )
     # 规划阶段就要看到规范、偏好与事实：否则规划器会规划出违反企业规范的步骤，
     # 而用户只能从最终答案里发现「模型不知道我们的约定」。
     bundle = build_context(db, auth["tenant"], body.question, auth["sub"], agent_id)
+    # 指南检索的可解释信息写入 run_events；事件只带元数据，不带指南正文。
+    guidance_trace = bundle.trace.get("guidance")
+    if guidance_trace:
+        guidance_fields = {
+            key: guidance_trace[key]
+            for key in (
+                "triggered", "score", "reasons", "technologies", "environment",
+                "release_id", "slugs", "scores", "chars", "truncated", "reason",
+            )
+            if key in guidance_trace
+        }
+        await emit({"type": "guidance.trigger", **guidance_fields})
+        if "slugs" in guidance_trace or guidance_trace.get("reason") in {"no_match", "no_release"}:
+            await emit({"type": "guidance.search", **guidance_fields})
     planner_context = bundle.prompt_text()
     if queue_only:
         await emit({"type": "done", "run_id": run_id, "conversation_id": conversation_id, "status": "queued"})
@@ -1405,6 +1475,7 @@ async def execute_agent_run(
             "steps": 0, "mode": "direct_answer",
         })
         db.commit()
+        await verify_answer_guidance(answer_text, bundle=bundle, emit=emit)
         if reply.prompt_tokens or reply.completion_tokens:
             from services.model_gateway.usage import record_usage
 
@@ -1414,17 +1485,18 @@ async def execute_agent_run(
                 latency_ms=reply.latency_ms, run_id=run_id,
                 details={"mode": "direct_answer"},
             )
-        try:
-            from services.agent_runtime.memory import schedule_run_extraction
+        if not explicit_memories:
+            try:
+                from services.agent_runtime.memory import schedule_run_extraction
 
-            schedule_run_extraction(
-                auth["tenant"], auth["sub"], agent_id, conversation_id, run_id,
-                model_profile_id=model_profile_id,
-            )
-        except Exception:
-            import logging
+                schedule_run_extraction(
+                    auth["tenant"], auth["sub"], agent_id, conversation_id, run_id,
+                    model_profile_id=model_profile_id,
+                )
+            except Exception:
+                import logging
 
-            logging.getLogger("ipx.agent").warning("could not schedule memory extraction", exc_info=True)
+                logging.getLogger("ipx.agent").warning("could not schedule memory extraction", exc_info=True)
         await emit({"type": "answer", "run_id": run_id, "answer": answer_text, "citations": []})
         await emit({
             "type": "done", "run_id": run_id, "conversation_id": conversation_id,
@@ -1441,7 +1513,14 @@ async def execute_agent_run(
     await emit({
         "type": "plan",
         "run_id": run_id,
-        "steps": [{"step_id": step.step_id, "tool": step.tool} for step in plan.steps],
+        "steps": [
+            {
+                "step_id": step.step_id,
+                "tool": step.tool,
+                **({"agent_name": step.arguments.get("agent_name")} if step.tool.startswith(("delegate", "spawn_agent")) and step.arguments.get("agent_name") else {}),
+            }
+            for step in plan.steps
+        ],
     })
     # The knowledge base is implied by the endpoint, but an approval has to be
     # self-contained: once it pauses, the workflow executes the stored
@@ -1497,8 +1576,19 @@ async def execute_agent_run(
             payload=payload, agent_id=agent_id, workspace_id=str(workspace["id"]), run_id=run_id,
         )
 
+    # 单次 run 的 guidance 工具状态：retrieve 次数由这里共享，上限 3 次。
+    guidance_tool_state: dict[str, int] = {"retrieve_count": 0}
+
     async def builtin_handler(tool_name: str, tool_arguments: dict):
-        """内置工具：知识检索、文档版本对比、互联网检索与工作区/交付物。"""
+        """内置工具：知识检索、文档版本对比、互联网检索、Web 规范与工作区/交付物。"""
+        if tool_name in WEB_GUIDANCE_TOOL_NAMES:
+            from services.guidance import tools as guidance_tools
+
+            return await guidance_tools.run_tool(
+                tool_name, tool_arguments,
+                db=db, tenant_id=auth["tenant"], run_id=run_id, emit=emit,
+                state=guidance_tool_state,
+            )
         if tool_name in WEB_TOOL_NAMES:
             from services.web_search.tools import run_tool
 
@@ -1758,17 +1848,21 @@ async def execute_agent_run(
           {"knowledge_base_id": kb_id, "conversation_id": conversation_id, "steps": len(plan.steps)})
     db.commit()
     if status == RunState.COMPLETED.value:
-        try:
-            from services.agent_runtime.memory import schedule_run_extraction
+        await verify_answer_guidance(
+            answer_text or summarize(outcomes), bundle=bundle, emit=emit
+        )
+        if not explicit_memories:
+            try:
+                from services.agent_runtime.memory import schedule_run_extraction
 
-            schedule_run_extraction(
-                auth["tenant"], auth["sub"], agent_id, conversation_id, run_id,
-                model_profile_id=model_profile_id,
-            )
-        except Exception:
-            import logging
+                schedule_run_extraction(
+                    auth["tenant"], auth["sub"], agent_id, conversation_id, run_id,
+                    model_profile_id=model_profile_id,
+                )
+            except Exception:
+                import logging
 
-            logging.getLogger("ipx.agent").warning("could not schedule memory extraction", exc_info=True)
+                logging.getLogger("ipx.agent").warning("could not schedule memory extraction", exc_info=True)
     if status not in {STATUS_WAITING_INPUT, "cancelled"}:
         await emit({
             "type": "answer",

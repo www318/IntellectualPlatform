@@ -220,6 +220,14 @@ class TemplateRequest(BaseModel):
     definition: dict = Field(default_factory=dict)
 
 
+class LayoutGalleryPublishRequest(BaseModel):
+    """发布一份整窗布局到租户画廊。document 的结构由路由层校验。"""
+
+    name: str = Field(min_length=1, max_length=80)
+    summary: str = Field(default="", max_length=240)
+    document: dict = Field(default_factory=dict)
+
+
 class PluginRequest(BaseModel):
     """注册一个租户级插件/扩展。
 
@@ -758,3 +766,41 @@ class BudgetUpdateRequest(BaseModel):
     warning_threshold: float | None = Field(default=None, gt=0, le=1)
     period: Literal["daily", "weekly", "monthly", "quarterly", "yearly"] | None = None
     status: Literal["active", "paused", "closed"] | None = None
+
+
+GuidanceEnvironment = Literal["web", "tauri-macos", "tauri-windows", "tauri-linux", "unknown"]
+
+
+class GuidanceSearchRequest(BaseModel):
+    """检索预览请求；与 ``web_guidance_search`` 工具的参数保持一致。"""
+
+    query: str = Field(min_length=2, max_length=500)
+    technologies: list[str] = Field(default_factory=list, max_length=10)
+    environment: GuidanceEnvironment = "web"
+    paths: list[str] = Field(default_factory=list, max_length=20)
+    limit: int = Field(default=5, ge=1, le=10)
+
+
+class GuidanceSettingsUpdate(BaseModel):
+    """租户级开关、固定 release 与预算；空 PATCH 视为无效请求。"""
+
+    enabled: bool | None = None
+    pinned_release_id: str | None = None
+    search_limit: int | None = Field(default=None, ge=1, le=10)
+    budget_chars: int | None = Field(default=None, ge=1000, le=12000)
+
+    @model_validator(mode="after")
+    def require_change(self):
+        if not self.model_fields_set:
+            raise ValueError("at least one setting must be provided")
+        return self
+
+
+class GuidanceScanFile(BaseModel):
+    path: str = Field(min_length=1, max_length=240)
+    content: str = Field(max_length=200_000)
+
+
+class GuidanceScanRequest(BaseModel):
+    files: list[GuidanceScanFile] = Field(min_length=1, max_length=10)
+    environment: GuidanceEnvironment = "web"

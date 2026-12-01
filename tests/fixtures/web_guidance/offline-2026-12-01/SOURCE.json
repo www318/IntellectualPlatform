@@ -1,0 +1,10 @@
+{
+  "repository": "https://github.com/GoogleChrome/modern-web-guidance",
+  "commit": "offline-2026-12-01",
+  "license": "Apache-2.0",
+  "fetched_at": "2026-12-01T00:00:00Z",
+  "tarball_sha256": "",
+  "guide_count": 8,
+  "corpus_type": "ipx-test-fixture",
+  "notes": "TEST FIXTURE, NOT UPSTREAM CONTENT. The eight files under guides/ are an IPX-authored corpus used only by tests/test_web_guidance_*.py to exercise the import, search, context-injection and safety-cleaning pipeline deterministically. The commit value 'offline-2026-12-01' is a local label, not an upstream git commit; these files must never be presented as upstream text or imported into a tenant release. The real upstream snapshot lives in vendor/modern-web-guidance/9eb7c2884b645e85d6da1731fcaa96f5146f01a6. LICENSE in this directory is the Apache-2.0 text and NOTICE records attribution."
+}

@@ -48,6 +48,16 @@ def _frame(event: dict[str, Any]) -> str:
 @router.post("/api/knowledge-bases/{kb_id}/agent/stream")
 async def stream_agent_run(kb_id: str, body: QueryRequest, auth=Depends(current_user)):
     """Run an Agent turn and stream its progress as Server-Sent Events."""
+    return _stream_run(kb_id, body, auth)
+
+
+@router.post("/api/agent/chat/stream")
+async def stream_agent_chat(body: QueryRequest, auth=Depends(current_user)):
+    """Stream a workspace chat turn that does not use a knowledge base."""
+    return _stream_run(None, body, auth)
+
+
+def _stream_run(kb_id: str | None, body: QueryRequest, auth):
     queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
 
     async def emit(event: dict[str, Any]) -> None:

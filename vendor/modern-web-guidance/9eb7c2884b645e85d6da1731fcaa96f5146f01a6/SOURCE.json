@@ -1,0 +1,12 @@
+{
+  "repository": "https://github.com/GoogleChrome/modern-web-guidance",
+  "commit": "9eb7c2884b645e85d6da1731fcaa96f5146f01a6",
+  "license": "Apache-2.0",
+  "fetched_at": "2026-12-01T00:00:00Z",
+  "tarball_sha256": "d43e1d1b0ea37a0ca7a9a50914457fbcba3a21c95aa1d80eb24d934c7a0e2c56",
+  "tarball_sha256_method": "sha256 over sorted '<relative path>:<sha256 of file>' lines for every file except SOURCE.json",
+  "guide_count": 214,
+  "corpus_type": "upstream",
+  "upstream_path_prefix": "skills/modern-web-guidance",
+  "notes": "Unmodified snapshot of the upstream guides/ tree and SKILL.md at the pinned commit. Files were copied verbatim; only this SOURCE.json and NOTICE were authored by IPX. Guides live under guides/<category>/ and are imported recursively. The full upstream repository also contains other skills (for example chrome-extensions), policies and plugin manifests; only the modern-web-guidance skill is vendored because that is the only corpus the importer reads."
+}

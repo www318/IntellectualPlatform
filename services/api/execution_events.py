@@ -35,6 +35,10 @@ PERSISTED = {
     "message", "tool_call_started", "tool_call_finished", "usage", "harness_started",
     # Team runs reuse the same event store instead of adding another table.
     "team_started", "team_task_started", "team_task_finished", "team_done",
+    # External guidance retrieval is part of the run's explanatory timeline;
+    # only metadata is stored, never guide bodies.
+    "guidance.trigger", "guidance.search", "guidance.retrieve", "guidance.verify",
+    "guidance.error",
 }
 
 #: Internal run/step status -> the status exposed by the execution event API.
@@ -140,7 +144,11 @@ def map_event(
         event_type = "execution.plan.created"
         steps = event.get("steps") or []
         attributes["steps"] = [
-            {"step_id": str(step.get("step_id") or ""), "tool": str(step.get("tool") or "")}
+            {
+                "step_id": str(step.get("step_id") or ""),
+                "tool": str(step.get("tool") or ""),
+                **({"agent_name": str(step.get("agent_name"))[:160]} if step.get("agent_name") else {}),
+            }
             for step in steps
             if isinstance(step, dict)
         ][:50]
@@ -244,6 +252,15 @@ def map_event(
         attributes["failed"] = max(0, int(event.get("failed") or 0))
         if event.get("summary"):
             attributes["summary"] = str(event["summary"])[:1000]
+    elif kind.startswith("guidance."):
+        # Guidance events carry retrieval metadata only; the caller guarantees
+        # no guide body is put on the event.
+        event_type = kind
+        for key, value in event.items():
+            if key == "type" or value is None:
+                continue
+            if isinstance(value, (str, int, float, bool, list, dict)):
+                attributes[key] = value
     else:
         return None
 

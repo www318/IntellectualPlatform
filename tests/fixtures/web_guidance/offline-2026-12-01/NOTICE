@@ -1,0 +1,22 @@
+NOTICE
+======
+
+Upstream project:
+  GoogleChrome/modern-web-guidance
+  https://github.com/GoogleChrome/modern-web-guidance
+
+Upstream license:
+  Apache License, Version 2.0 (see LICENSE in this directory)
+
+Nature of this directory:
+  This directory moved out of vendor/ and is now a test fixture. It is NOT a
+  copy of upstream source, guide text, or SKILL.md, and it does not record a
+  real upstream commit. The commit identifier "offline-2026-12-01" is a label.
+
+  The eight Markdown files under guides/ were written by IPX as a minimal,
+  verifiable corpus for offline pipeline validation. They are not upstream
+  content, so no upstream file has been modified: there is nothing upstream
+  here to modify. They are licensed under Apache-2.0 together with this fixture.
+
+  The real upstream snapshot lives in vendor/modern-web-guidance/<commit> and is
+  the only corpus that may be imported for tenant use.
