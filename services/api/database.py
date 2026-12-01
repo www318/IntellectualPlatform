@@ -22,7 +22,9 @@ from fastapi import Request
 
 #: Minimum Flyway version this code understands. ``initialize`` refuses to run
 #: against an older schema instead of failing later on a missing column.
-REQUIRED_SCHEMA_VERSION = 63
+#: ``tests/test_schema_version.py`` asserts it equals the newest migration, so a
+#: new migration fails the suite until this constant is raised with it.
+REQUIRED_SCHEMA_VERSION = 72
 
 #: Web Engineering Guidance 入口技能的正文。必须与 V070 迁移中的种子内容
 #: 一字不差；它只承载「何时查、怎么查、查完怎么验证」的协议。
