@@ -7,14 +7,15 @@ written by :mod:`services.api.cost_ledger`; nothing here fabricates usage.
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from services.api.database import get_db, is_integrity_error
-from services.api.routers.common import audit, require_admin
+from services.api.routers.common import audit, db_datetime, require_admin
 from services.api.routers.models import BudgetRequest, BudgetUpdateRequest, ModelPriceRequest
 from services.api.security import current_user
+from services.model_gateway.budget import budget_states
 
 router = APIRouter()
 
@@ -56,6 +57,7 @@ def _budget(row) -> dict:
         "period": row["period"],
         "warning_threshold": float(row["warning_threshold"] or 0),
         "status": row["status"],
+        "policy": row["policy"],
         "created_at": _iso(row["created_at"]),
         "updated_at": _iso(row["updated_at"]),
     }
@@ -106,10 +108,33 @@ def create_model_price(body: ModelPriceRequest, auth=Depends(current_user), db=D
 
 @router.get("/api/budgets")
 def list_budgets(auth=Depends(current_user), db=Depends(get_db)):
+    """Budgets with their derived spend and state.
+
+    ``spent``/``ratio``/``state`` are computed from the ledger on read, so a
+    budget can never report a figure that disagrees with the cost entries it is
+    supposed to govern.
+    """
     rows = db.execute(
         "SELECT * FROM budgets WHERE tenant_id=? ORDER BY created_at DESC", (auth["tenant"],)
     ).fetchall()
-    return [_budget(row) for row in rows]
+    states = {state["id"]: state for state in budget_states(db, auth["tenant"])}
+    result = []
+    for row in rows:
+        item = _budget(row)
+        state = states.get(item["id"])
+        if state:
+            item.update({"spent": state["spent"], "ratio": state["ratio"], "state": state["state"]})
+        result.append(item)
+    return result
+
+
+def _budget_with_state(db, tenant_id: str, row) -> dict:
+    item = _budget(row)
+    for state in budget_states(db, tenant_id):
+        if state["id"] == item["id"]:
+            item.update({"spent": state["spent"], "ratio": state["ratio"], "state": state["state"]})
+            break
+    return item
 
 
 @router.post("/api/budgets", status_code=201)
@@ -125,35 +150,37 @@ def create_budget(body: BudgetRequest, auth=Depends(current_user), db=Depends(ge
     budget_id = str(uuid.uuid4())
     db.execute(
         "INSERT INTO budgets"
-        "(id,tenant_id,project_id,budget_type,limit_amount,currency,period,warning_threshold,created_by) "
-        "VALUES(?,?,?,?,?,?,?,?,?)",
+        "(id,tenant_id,project_id,budget_type,limit_amount,currency,period,warning_threshold,"
+        "policy,created_by) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?)",
         (
             budget_id, auth["tenant"], body.project_id, body.budget_type,
-            body.limit_amount, body.currency.upper(), body.period, body.warning_threshold, auth["sub"],
+            body.limit_amount, body.currency.upper(), body.period, body.warning_threshold,
+            body.policy, auth["sub"],
         ),
     )
     audit(db, auth, "budget.create", "budget", budget_id, {"project_id": body.project_id})
     db.commit()
     row = db.execute("SELECT * FROM budgets WHERE id=? AND tenant_id=?", (budget_id, auth["tenant"])).fetchone()
-    return _budget(row)
+    return _budget_with_state(db, auth["tenant"], row)
 
 
 @router.patch("/api/budgets/{budget_id}")
 def update_budget(budget_id: str, body: BudgetUpdateRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     row = db.execute(
-        "SELECT id FROM budgets WHERE id=? AND tenant_id=?", (budget_id, auth["tenant"])
+        "SELECT * FROM budgets WHERE id=? AND tenant_id=?", (budget_id, auth["tenant"])
     ).fetchone()
     if not row:
         raise HTTPException(404, "Budget not found")
     provided = body.model_dump(exclude_unset=True)
     assignments, values = [], []
-    for field in ("limit_amount", "warning_threshold", "period", "status"):
+    for field in ("limit_amount", "warning_threshold", "period", "status", "policy"):
         if field in provided and provided[field] is not None:
             assignments.append(f"{field}=?")
             values.append(provided[field])
     if not assignments:
-        return _budget(row)
+        return _budget_with_state(db, auth["tenant"], row)
     values.extend([budget_id, auth["tenant"]])
     db.execute(
         "UPDATE budgets SET " + ", ".join(assignments) + ", updated_at=now() WHERE id=? AND tenant_id=?",
@@ -162,7 +189,7 @@ def update_budget(budget_id: str, body: BudgetUpdateRequest, auth=Depends(curren
     audit(db, auth, "budget.update", "budget", budget_id, {"fields": sorted(provided)})
     db.commit()
     row = db.execute("SELECT * FROM budgets WHERE id=? AND tenant_id=?", (budget_id, auth["tenant"])).fetchone()
-    return _budget(row)
+    return _budget_with_state(db, auth["tenant"], row)
 
 
 @router.get("/api/costs")
@@ -208,6 +235,75 @@ def list_costs(
     ]
 
 
+@router.get("/api/costs/integrity")
+def cost_integrity(
+    days: int = Query(default=7, ge=1, le=90),
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """How complete the cost ledger is for this tenant.
+
+    Amounts are only trustworthy when every call could be priced and metered.
+    This report names the gaps — unpriced calls, pricing failures, calls the
+    provider reported no tokens for, and estimated vs actual amounts — so the
+    cost screens can stop presenting a partial ledger as authoritative.
+    """
+    require_admin(db, auth)
+    since = db_datetime(datetime.now(UTC) - timedelta(days=days))
+    usage = db.execute(
+        "SELECT COUNT(*) AS calls,"
+        "COALESCE(SUM(CASE WHEN cost_status='priced' THEN 1 ELSE 0 END),0) AS priced,"
+        "COALESCE(SUM(CASE WHEN cost_status='unpriced' THEN 1 ELSE 0 END),0) AS unpriced,"
+        "COALESCE(SUM(CASE WHEN cost_status='error' THEN 1 ELSE 0 END),0) AS pricing_errors,"
+        "COALESCE(SUM(CASE WHEN status='ok' AND prompt_tokens=0 AND completion_tokens=0 "
+        "THEN 1 ELSE 0 END),0) AS unmetered "
+        "FROM model_usage WHERE tenant_id=? AND created_at >= ?",
+        (auth["tenant"], since),
+    ).fetchone()
+    entries = db.execute(
+        "SELECT COUNT(*) AS entries,"
+        "COALESCE(SUM(amount),0) AS amount_total,"
+        "COALESCE(SUM(CASE WHEN calculation_status='estimated' THEN amount ELSE 0 END),0) AS amount_estimated,"
+        "COALESCE(SUM(CASE WHEN calculation_status='actual' THEN amount ELSE 0 END),0) AS amount_actual "
+        "FROM cost_entries WHERE tenant_id=? AND created_at >= ?",
+        (auth["tenant"], since),
+    ).fetchone()
+    missing = db.execute(
+        "SELECT provider,model,COUNT(*) AS calls FROM model_usage "
+        "WHERE tenant_id=? AND created_at >= ? AND cost_status IN ('unpriced','error') "
+        "GROUP BY provider,model ORDER BY calls DESC LIMIT 10",
+        (auth["tenant"], since),
+    ).fetchall()
+    calls = int(usage["calls"] or 0)
+    unpriced = int(usage["unpriced"] or 0)
+    pricing_errors = int(usage["pricing_errors"] or 0)
+    unmetered = int(usage["unmetered"] or 0)
+    if calls == 0:
+        state = "empty"
+    elif unpriced or pricing_errors or unmetered:
+        state = "partial"
+    else:
+        state = "complete"
+    return {
+        "days": days,
+        "state": state,
+        "complete": state == "complete",
+        "usage_calls": calls,
+        "usage_priced": int(usage["priced"] or 0),
+        "usage_unpriced": unpriced,
+        "pricing_errors": pricing_errors,
+        "usage_unmetered": unmetered,
+        "cost_entries": int(entries["entries"] or 0),
+        "amount_total": float(entries["amount_total"] or 0),
+        "amount_estimated": float(entries["amount_estimated"] or 0),
+        "amount_actual": float(entries["amount_actual"] or 0),
+        "missing_prices": [
+            {"provider": row["provider"], "model": row["model"], "calls": int(row["calls"])}
+            for row in missing
+        ],
+    }
+
+
 @router.get("/api/costs/summary")
 def cost_summary(
     group_by: str = Query(default="project", pattern="^(project|model|execution)$"),
@@ -224,7 +320,8 @@ def cost_summary(
         ).fetchall()
     elif group_by == "execution":
         rows = db.execute(
-            "SELECT c.execution_id AS key, SUM(c.amount) AS amount, COUNT(c.id) AS entries "
+            "SELECT COALESCE(c.execution_id::text, 'unattributed') AS key, "
+            "SUM(c.amount) AS amount, COUNT(c.id) AS entries "
             "FROM cost_entries c WHERE c.tenant_id=? GROUP BY c.execution_id ORDER BY amount DESC",
             (auth["tenant"],),
         ).fetchall()

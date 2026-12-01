@@ -324,6 +324,15 @@ def extract_run_memories(db, tenant_id: str, user_id: str, agent_id: str | None,
     """Extract reusable facts from one finished run without blocking its reply."""
     if client is None:
         return 0
+    from services.model_gateway.budget import BudgetExceeded, check_budget
+
+    try:
+        check_budget(db, tenant_id, run_id=run_id)
+    except BudgetExceeded:
+        # Memory extraction is optional enrichment. A run that just spent its
+        # last budget still has a valid answer and must not fail because of it.
+        logger.info("budget exhausted; skipping memory extraction for run %s", run_id)
+        return 0
     rows = db.execute(
         "SELECT role,content FROM agent_messages WHERE tenant_id=? AND conversation_id=? AND run_id=? "
         "AND role IN ('user','assistant') ORDER BY sequence_no",

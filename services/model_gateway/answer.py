@@ -7,6 +7,7 @@ import time
 from typing import Any, Awaitable, Callable
 
 from services.api.retrieval import answer as extractive_answer
+from services.model_gateway.budget import check_budget
 from services.model_gateway.client import ChatClient, get_chat_client
 from services.model_gateway.usage import record_usage
 from services.observability import record_exception, span
@@ -141,6 +142,9 @@ def generate_answer(
     client = client or get_chat_client()
     if client is None:
         return fallback
+    # A budget whose policy is pause/approval refuses the call before it is
+    # made; the extractive fallback above is free and stays available.
+    check_budget(db, tenant_id, run_id=run_id)
 
     started = time.monotonic()
     system = SYSTEM_PROMPT if not instructions else f"{SYSTEM_PROMPT}\n\n{instructions}"
@@ -228,6 +232,7 @@ async def stream_answer(
     if client is None:
         await publish(fallback["answer"])
         return fallback
+    check_budget(db, tenant_id, run_id=run_id)
 
     started = time.monotonic()
     system = SYSTEM_PROMPT if not instructions else f"{SYSTEM_PROMPT}\n\n{instructions}"

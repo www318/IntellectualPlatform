@@ -1220,8 +1220,31 @@ export interface Budget {
   period: string;
   warning_threshold: number;
   status: string;
+  /** warn 只告警；pause 超额拒绝模型调用；approval 要求管理员先调额。 */
+  policy: "warn" | "pause" | "approval";
+  /** 服务端按当前周期从账本计算，不落库。 */
+  spent: number;
+  ratio: number;
+  state: "ok" | "warning" | "exceeded" | "inactive";
   created_at: string;
   updated_at: string;
+}
+
+/** 成本账本的完整性：每条调用是否被定价、计量，金额是否只是估算。 */
+export interface CostIntegrity {
+  days: number;
+  state: "empty" | "partial" | "complete";
+  complete: boolean;
+  usage_calls: number;
+  usage_priced: number;
+  usage_unpriced: number;
+  pricing_errors: number;
+  usage_unmetered: number;
+  cost_entries: number;
+  amount_total: number;
+  amount_estimated: number;
+  amount_actual: number;
+  missing_prices: { provider: string; model: string; calls: number }[];
 }
 
 export interface ModelPrice {

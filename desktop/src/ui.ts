@@ -57,6 +57,14 @@ const STATUS: Record<string, { label: string; tone: string }> = {
   STARTED: { label: "已发出", tone: "warn" },
   UNCERTAIN: { label: "结果不确定", tone: "danger" },
   SUCCEEDED: { label: "已成功", tone: "ok" },
+  // 账本完整性与预算周期状态。
+  complete: { label: "完整", tone: "ok" },
+  partial: { label: "存在缺口", tone: "warn" },
+  empty: { label: "暂无数据", tone: "" },
+  ok: { label: "额度充足", tone: "ok" },
+  warning: { label: "接近上限", tone: "warn" },
+  exceeded: { label: "已超额", tone: "danger" },
+  inactive: { label: "未生效", tone: "" },
 };
 
 export function statusMeta(status: string): { label: string; tone: string } {

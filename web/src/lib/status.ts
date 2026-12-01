@@ -133,3 +133,25 @@ const BUDGET_STATUS: Record<string, StatusMeta> = {
 export function budgetStatus(value: string | null | undefined): StatusMeta {
   return pick(BUDGET_STATUS, value);
 }
+
+const BUDGET_STATE: Record<string, StatusMeta> = {
+  ok: { label: "额度充足", tone: "ok" },
+  warning: { label: "接近上限", tone: "warn" },
+  exceeded: { label: "已超额", tone: "bad" },
+  inactive: { label: "未生效", tone: "neutral" },
+};
+
+/** 预算在本周期的实际消耗状态；服务端从账本计算。 */
+export function budgetState(value: string | null | undefined): StatusMeta {
+  return pick(BUDGET_STATE, value);
+}
+
+const BUDGET_POLICY: Record<string, StatusMeta> = {
+  warn: { label: "仅告警", tone: "neutral" },
+  pause: { label: "暂停调用", tone: "warn" },
+  approval: { label: "需审批", tone: "bad" },
+};
+
+export function budgetPolicy(value: string | null | undefined): StatusMeta {
+  return pick(BUDGET_POLICY, value);
+}

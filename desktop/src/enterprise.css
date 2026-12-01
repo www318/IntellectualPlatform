@@ -159,6 +159,17 @@
   font-size: 12px;
 }
 
+/* 表格内的行内策略选择器：预算超额策略可以直接在这里改。 */
+.ep-inline-select {
+  padding: 3px 6px;
+  border: 1px solid var(--ipx-line);
+  border-radius: var(--ipx-radius-md);
+  background: var(--ipx-surface);
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+}
+
 .ep-table th {
   padding: 8px 12px;
   background: var(--ipx-surface-2);

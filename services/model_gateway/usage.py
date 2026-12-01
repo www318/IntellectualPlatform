@@ -52,6 +52,11 @@ def record_usage(
         pass
     usage_id = str(uuid.uuid4())
     try:
+        # Accounting runs inside savepoints so a pricing or insert failure is
+        # contained: the caller's transaction survives, the usage row keeps its
+        # fact, and the gap is queryable through ``cost_status`` instead of
+        # living only in a log line.
+        db.execute("SAVEPOINT model_usage_write")
         db.execute(
             "INSERT INTO model_usage"
             "(id,tenant_id,purpose,model,provider,prompt_tokens,completion_tokens,"
@@ -66,11 +71,10 @@ def record_usage(
                 run_id, agent_execution_id, (step_id or "")[:64] or None,
             ),
         )
-        # Price the usage into cost_entries when a price exists. Kept best-effort:
-        # an unpriced call is a report gap, never a request failure.
         try:
             from services.api.cost_ledger import ensure_cost_entry
 
+            db.execute("SAVEPOINT model_usage_price")
             ensure_cost_entry(
                 db, tenant_id,
                 usage_record_id=usage_id, execution_id=run_id, agent_run_id=agent_execution_id,
@@ -78,10 +82,25 @@ def record_usage(
                 prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
                 cached_input_tokens=cached_input_tokens, cache_write_tokens=cache_write_tokens,
             )
-        except Exception as cost_error:  # pricing is best effort
+            db.execute("RELEASE SAVEPOINT model_usage_price")
+        except Exception as cost_error:  # pricing is best effort, but visible
+            db.execute("ROLLBACK TO SAVEPOINT model_usage_price")
+            db.execute(
+                "UPDATE model_usage SET cost_status='error' WHERE id=? AND tenant_id=?",
+                (usage_id, tenant_id),
+            )
             logger.warning("could not price model usage purpose=%s: %s", purpose, cost_error)
+        db.execute("RELEASE SAVEPOINT model_usage_write")
         db.commit()
     except Exception as error:  # never let accounting break the request
+        try:
+            db.execute("ROLLBACK TO SAVEPOINT model_usage_write")
+        except Exception:
+            pass
+        try:
+            metrics.inc("ipx_model_usage_write_failed_total", {"purpose": purpose})
+        except Exception:
+            pass
         logger.warning("could not record model usage purpose=%s: %s", purpose, error)
         if details:
             logger.debug("model usage details: %s", details)

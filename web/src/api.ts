@@ -28,6 +28,7 @@ import type {
   ConversationMessage,
   ConversationSummary,
   CostEntry,
+  CostIntegrity,
   CostSummary,
   Department,
   DeviceItem,
@@ -1045,6 +1046,9 @@ export const api = {
   },
   budgets() {
     return request<Budget[]>("/budgets");
+  },
+  costIntegrity(days = 7) {
+    return request<CostIntegrity>(`/costs/integrity?days=${days}`);
   },
   modelPrices() {
     return request<ModelPrice[]>("/model-prices");

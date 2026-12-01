@@ -25,7 +25,11 @@ def resolve_price(db, tenant_id: str, provider: str, model: str) -> dict[str, An
         "cached_input_price_per_million, cache_write_price_per_million "
         "FROM model_prices "
         "WHERE tenant_id=? AND provider=? AND model=? "
-        "AND effective_from <= now() AND (effective_to IS NULL OR effective_to > now()) "
+        # clock_timestamp(), not now(): now() is the transaction start, so a
+        # request whose transaction began before a price was added would keep
+        # pricing the call as unpriced even though the price already exists.
+        "AND effective_from <= clock_timestamp() "
+        "AND (effective_to IS NULL OR effective_to > clock_timestamp()) "
         "ORDER BY price_version DESC LIMIT 1",
         (tenant_id, provider or "", model or ""),
     ).fetchone()
@@ -103,6 +107,13 @@ def ensure_cost_entry(
     """
     price = resolve_price(db, tenant_id, provider, model)
     if not price:
+        # No catalog entry: the usage fact stays, its cost is unknown. Marking it
+        # here is what lets /api/costs/integrity name the gap instead of the
+        # ledger quietly looking complete.
+        db.execute(
+            "UPDATE model_usage SET cost_status='unpriced' WHERE id=? AND tenant_id=?",
+            (usage_record_id, tenant_id),
+        )
         return Decimal("0")
     total = Decimal("0")
     for cost_type, quantity, amount in price_usage(
@@ -123,7 +134,8 @@ def ensure_cost_entry(
         )
         total += amount
     db.execute(
-        "UPDATE model_usage SET price_version_id=?, provider=?, cost_usd=? WHERE id=? AND tenant_id=?",
+        "UPDATE model_usage SET price_version_id=?, provider=?, cost_usd=?, cost_status='priced' "
+        "WHERE id=? AND tenant_id=?",
         (price["id"], provider or "", float(total), usage_record_id, tenant_id),
     )
     return total

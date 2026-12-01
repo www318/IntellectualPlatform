@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from services.api.database import get_db
 from services.api.routers.common import audit
 from services.api.security import current_user
+from services.model_gateway.budget import BudgetExceeded, check_budget
 from services.model_gateway.client import ChatClient, get_chat_client, profile_client
 from services.model_gateway.usage import record_usage
 
@@ -187,6 +188,10 @@ def create_code_review(
     client = _client_for(db, auth, body.model_profile_id)
     if client is None:
         raise HTTPException(503, "尚未配置可用的模型；请先在模型设置中启用一个 Model Profile")
+    try:
+        check_budget(db, auth["tenant"])
+    except BudgetExceeded as error:
+        raise HTTPException(402, str(error)) from None
 
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT.format(max_groups=MAX_GROUPS)},

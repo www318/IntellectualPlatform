@@ -13,6 +13,7 @@ import type {
   ContextEntity,
   ContextFact,
   CostEntry,
+  CostIntegrity,
   CostSummary,
   DailyIntelligence,
   DataSource,
@@ -897,10 +898,17 @@ export interface CostsView {
   budgets: Budget[];
   prices: ModelPrice[];
   projects: Project[];
+  integrity: CostIntegrity | null;
   groupBy: "model" | "project" | "execution";
   loading: boolean;
   error: string | null;
 }
+
+const BUDGET_POLICY_LABEL: Record<string, string> = {
+  warn: "仅告警",
+  pause: "暂停调用",
+  approval: "需审批",
+};
 
 export function renderCosts(view: CostsView): string {
   if (!view.canManage) return adminOnly("Token 与成本", "按模型、项目与运行查看 Token 成本，维护预算与价格。");
@@ -929,17 +937,49 @@ export function renderCosts(view: CostsView): string {
       <td>$${Number(entry.amount).toFixed(4)}</td><td>${esc(entry.currency)}</td>
       <td>${esc(fmtTime(entry.created_at))}</td></tr>`,
   );
-  const budgets = view.budgets.map(
-    (budget) => `<tr><td>${esc(budget.budget_type)}</td><td>${esc(budget.project_id || "租户")}</td>
-      <td>$${Number(budget.limit_amount).toFixed(2)}</td><td>${budget.period}</td>
-      <td>${Math.round(Number(budget.warning_threshold) * 100)}%</td><td>${statusChip(budget.status)}</td></tr>`,
-  );
+  const budgets = view.budgets.map((budget) => {
+    const tokens = budget.budget_type === "tokens";
+    const limit = tokens
+      ? Math.round(Number(budget.limit_amount || 0)).toLocaleString()
+      : `$${Number(budget.limit_amount || 0).toFixed(2)}`;
+    const used = tokens
+      ? `${Math.round(Number(budget.spent || 0)).toLocaleString()} tok`
+      : `$${Number(budget.spent || 0).toFixed(4)}`;
+    return `<tr><td>${tokens ? "Token" : "金额"}</td><td>${esc(budget.project_id || "租户")}</td>
+      <td>${limit}</td><td>${used}</td><td>${esc(budget.period)}</td>
+      <td>${Math.round(Number(budget.warning_threshold) * 100)}%</td>
+      <td><select class="ep-inline-select" data-ep-budget-policy="${esc(budget.id)}">
+        ${["warn", "pause", "approval"].map(
+          (policy) =>
+            `<option value="${policy}"${budget.policy === policy ? " selected" : ""}>${esc(BUDGET_POLICY_LABEL[policy])}</option>`,
+        ).join("")}
+      </select></td>
+      <td>${statusChip(budget.state)}</td><td>${statusChip(budget.status)}</td></tr>`;
+  });
   const prices = view.prices.map(
     (price) => `<tr><td>${esc(price.provider)}</td><td>${esc(price.model)}</td><td>v${price.price_version}</td>
       <td>$${Number(price.input_price_per_million).toFixed(4)}</td>
       <td>$${Number(price.output_price_per_million).toFixed(4)}</td>
       <td>${esc(price.currency)}</td></tr>`,
   );
+  const integrity = view.integrity;
+  const missingPrices = (integrity?.missing_prices ?? []).map(
+    (row) => `<tr><td>${esc(row.provider || "未标注")}</td><td>${esc(row.model || "未标注")}</td>
+      <td>${row.calls}</td></tr>`,
+  );
+  const integrityBody =
+    integrity && integrity.usage_calls > 0
+      ? `<div class="panel-body">
+          <p class="ep-muted">近 ${integrity.days} 天调用 ${integrity.usage_calls.toLocaleString()} 次：已定价
+            ${integrity.usage_priced.toLocaleString()}，未定价 ${integrity.usage_unpriced.toLocaleString()}，
+            计价失败 ${integrity.pricing_errors.toLocaleString()}，成功但未上报用量
+            ${integrity.usage_unmetered.toLocaleString()}。</p>
+          <p class="ep-muted">金额合计 $${integrity.amount_total.toFixed(4)}，其中估算
+            $${integrity.amount_estimated.toFixed(4)}、实计 $${integrity.amount_actual.toFixed(4)}。
+            成本预算只统计已定价条目：未定价期间预算会被低估。</p>
+          ${epTable(["提供方", "模型", "未定价调用"], missingPrices)}
+        </div>`
+      : `<p class="ep-muted">近 ${integrity?.days ?? 7} 天没有模型调用，暂无完整性数据。</p>`;
 
   return `${epHead("Token 与成本", "按模型、项目与运行查看用量成本，核对预算与价格版本。", `<button class="btn" type="button" data-ep-refresh>刷新</button>`)}
     ${errorLine(view.error)}
@@ -948,13 +988,14 @@ export function renderCosts(view: CostsView): string {
       <div class="ep-kpi-grid">
         <div class="ep-kpi"><span>当前分组总成本</span><strong>$${total.toFixed(4)}</strong><small>${view.summary.length} 个分组</small></div>
         <div class="ep-kpi"><span>成本条目</span><strong>${view.entries.length}</strong><small>最近 200 条</small></div>
-        <div class="ep-kpi"><span>预算</span><strong>${view.budgets.length}</strong><small>含租户与项目预算</small></div>
+        <div class="ep-kpi"><span>预算</span><strong>${view.budgets.length}</strong><small>${view.budgets.some((budget) => budget.state === "exceeded") ? `${view.budgets.filter((budget) => budget.state === "exceeded").length} 个已超额` : "含租户与项目预算"}</small></div>
         <div class="ep-kpi"><span>价格版本</span><strong>${view.prices.length}</strong><small>模型价格表</small></div>
       </div>
+      ${epPanel("账本完整性", integrityBody, statusChip(integrity?.state ?? "empty"))}
       ${epPanel("成本汇总", epTable(["分组", "金额", "条目"], summaryRows) || `<p class="ep-muted">暂无汇总数据</p>`)}
       ${epPanel("成本明细", epTable(["运行", "类型", "数量", "单价", "金额", "币种", "时间"], entries) || `<p class="ep-muted">暂无成本条目</p>`)}
       <div class="ep-grid-2">
-        ${epPanel("预算", epTable(["类型", "范围", "限额", "周期", "预警", "状态"], budgets) || `<p class="ep-muted">暂无预算</p>`)}
+        ${epPanel("预算", epTable(["类型", "范围", "限额", "本周期已用", "周期", "预警", "超额策略", "本周期", "状态"], budgets) || `<p class="ep-muted">暂无预算</p>`)}
         ${epPanel("模型价格", epTable(["提供方", "模型", "版本", "输入/百万", "输出/百万", "币种"], prices) || `<p class="ep-muted">暂无价格</p>`)}
       </div>`}`;
 }

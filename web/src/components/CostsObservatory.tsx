@@ -2,8 +2,16 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { api } from "../api";
 import { formatDateTime, formatMoney, shortId } from "../lib/format";
-import { budgetStatus, costStatus } from "../lib/status";
-import type { Budget, CostEntry, CostSummary, ModelPrice, ModelUsageReport, Project } from "../types";
+import { budgetPolicy, budgetState, budgetStatus, costStatus } from "../lib/status";
+import type {
+  Budget,
+  CostEntry,
+  CostIntegrity,
+  CostSummary,
+  ModelPrice,
+  ModelUsageReport,
+  Project,
+} from "../types";
 import {
   BoundaryNote,
   CapabilityBadge,
@@ -39,6 +47,7 @@ export function CostsObservatory() {
   const [prices, setPrices] = useState<ModelPrice[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [usage, setUsage] = useState<ModelUsageReport | null>(null);
+  const [integrity, setIntegrity] = useState<CostIntegrity | null>(null);
   const [usageDays, setUsageDays] = useState(7);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -55,18 +64,21 @@ export function CostsObservatory() {
     setLoading(true);
     setError("");
     try {
-      const [nextEntries, nextBudgets, nextPrices, nextProjects, nextUsage] = await Promise.all([
-        api.costs({ limit: 200 }),
-        api.budgets(),
-        api.modelPrices(),
-        api.projects(),
-        api.modelUsage(usageDays),
-      ]);
+      const [nextEntries, nextBudgets, nextPrices, nextProjects, nextUsage, nextIntegrity] =
+        await Promise.all([
+          api.costs({ limit: 200 }),
+          api.budgets(),
+          api.modelPrices(),
+          api.projects(),
+          api.modelUsage(usageDays),
+          api.costIntegrity(usageDays),
+        ]);
       setEntries(nextEntries);
       setBudgets(nextBudgets);
       setPrices(nextPrices);
       setProjects(nextProjects);
       setUsage(nextUsage);
+      setIntegrity(nextIntegrity);
       setSummary(await api.costSummary(groupBy));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "成本数据加载失败");
@@ -103,7 +115,7 @@ export function CostsObservatory() {
       />
 
       <BoundaryNote title="当前可用范围">
-        支持按模型、项目、运行查看成本汇总，以及模型用量、成本明细、预算与价格目录。价格与预算的写入 API 已存在，但本轮不提供编辑界面；金额不在前端换算，币种以条目为准。
+        支持按模型、项目、运行查看成本汇总，以及模型用量、账本完整性、成本明细、预算与价格目录。金额不在前端换算，币种以条目为准。成本预算只统计已定价的用量：未定价调用会让金额偏低，缺口在「账本完整性」里列出。
       </BoundaryNote>
 
       {error ? <ErrorLine message={error} onRetry={() => void loadAll()} /> : null}
@@ -163,6 +175,71 @@ export function CostsObservatory() {
               </div>
             )}
           </Section>
+          <Section
+            title="账本完整性"
+            detail={`近 ${usageDays} 天；金额只有在每条调用都能定价与计量时才可信`}
+            actions={
+              integrity ? (
+                <StatusChip
+                  tone={
+                    integrity.state === "complete"
+                      ? "ok"
+                      : integrity.state === "partial"
+                        ? "warn"
+                        : "neutral"
+                  }
+                >
+                  {integrity.state === "complete"
+                    ? "完整"
+                    : integrity.state === "partial"
+                      ? "存在缺口"
+                      : "暂无数据"}
+                </StatusChip>
+              ) : null
+            }
+          >
+            {!integrity || integrity.usage_calls === 0 ? (
+              <p className="ipx-small">所选时间范围内没有模型调用。</p>
+            ) : (
+              <>
+                <p className="ipx-small">
+                  调用 {integrity.usage_calls.toLocaleString()} 次，其中已定价{" "}
+                  {integrity.usage_priced.toLocaleString()} 次；未定价{" "}
+                  {integrity.usage_unpriced.toLocaleString()} 次，计价失败{" "}
+                  {integrity.pricing_errors.toLocaleString()} 次，成功但未上报用量{" "}
+                  {integrity.usage_unmetered.toLocaleString()} 次。
+                </p>
+                <p className="ipx-small">
+                  金额合计 {formatMoney(integrity.amount_total)}，其中估算{" "}
+                  {formatMoney(integrity.amount_estimated)}、实计{" "}
+                  {formatMoney(integrity.amount_actual)}。成本预算只统计已定价条目，缺口期间预算会被低估。
+                </p>
+                {integrity.missing_prices.length > 0 ? (
+                  <div className="ipx-table-wrap">
+                    <table className="ipx-table">
+                      <thead>
+                        <tr>
+                          <th>供应商</th>
+                          <th>模型</th>
+                          <th className="num">未定价调用</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {integrity.missing_prices.map((row) => (
+                          <tr key={`${row.provider}-${row.model}`}>
+                            <td>{row.provider || "未标注"}</td>
+                            <td>{row.model || "未标注"}</td>
+                            <td className="num">{row.calls}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : null}
+              </>
+            )}
+          </Section>
+
           <Section
             title="成本汇总"
             actions={
@@ -239,23 +316,45 @@ export function CostsObservatory() {
             {budgets.length === 0 ? (
               <p className="ipx-small">还没有预算。预算写入 API 已存在，但当前页面不提供编辑。</p>
             ) : (
-              <table className="ipx-table">
-                <thead>
-                  <tr><th>范围</th><th>类型</th><th className="num">限额</th><th>周期</th><th className="num">警告阈值</th><th>状态</th></tr>
-                </thead>
-                <tbody>
-                  {budgets.map((budget) => (
-                    <tr key={budget.id}>
-                      <td>{budget.project_id ? projectNames.get(budget.project_id) ?? shortId(budget.project_id) : "全租户"}</td>
-                      <td>{budget.budget_type}</td>
-                      <td className="num">{formatMoney(budget.limit_amount, budget.currency)}</td>
-                      <td>{budget.period}</td>
-                      <td className="num">{budget.warning_threshold}</td>
-                      <td><StatusChip tone={budgetStatus(budget.status).tone}>{budgetStatus(budget.status).label}</StatusChip></td>
+              <>
+              <div className="ipx-table-wrap">
+                <table className="ipx-table">
+                  <thead>
+                    <tr>
+                      <th>范围</th>
+                      <th>类型</th>
+                      <th className="num">限额</th>
+                      <th className="num">本周期已用</th>
+                      <th>周期</th>
+                      <th>超额策略</th>
+                      <th>预算状态</th>
+                      <th>本周期</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {budgets.map((budget) => (
+                      <tr key={budget.id}>
+                        <td>{budget.project_id ? projectNames.get(budget.project_id) ?? shortId(budget.project_id) : "全租户"}</td>
+                        <td>{budget.budget_type === "tokens" ? "Token" : "金额"}</td>
+                        <td className="num">{formatMoney(budget.limit_amount, budget.currency)}</td>
+                        <td className="num">
+                          {budget.budget_type === "tokens"
+                            ? `${Math.round(budget.spent ?? 0).toLocaleString()} tokens`
+                            : formatMoney(budget.spent ?? 0, budget.currency)}
+                        </td>
+                        <td>{budget.period}</td>
+                        <td><StatusChip tone={budgetPolicy(budget.policy).tone}>{budgetPolicy(budget.policy).label}</StatusChip></td>
+                        <td><StatusChip tone={budgetStatus(budget.status).tone}>{budgetStatus(budget.status).label}</StatusChip></td>
+                        <td><StatusChip tone={budgetState(budget.state).tone}>{budgetState(budget.state).label}</StatusChip></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="ipx-small">
+                超额策略为「暂停调用 / 需审批」时，超出限额会拒绝下一次模型调用；「仅告警」只记录，不阻止。
+              </p>
+              </>
             )}
           </Section>
 

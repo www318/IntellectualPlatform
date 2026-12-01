@@ -56,6 +56,7 @@ from services.harness_plugins.rag_knowledge import (
     assemble as assemble_rag,
     is_knowledge_tool,
 )
+from services.model_gateway.budget import BudgetExceeded, check_budget
 from services.model_gateway.client import get_chat_client, profile_client
 
 router = APIRouter()
@@ -1448,6 +1449,21 @@ async def execute_agent_run(
     if not plan.steps:
         if chat_client is None:
             raise HTTPException(403, "No enabled tool is available for this Agent")
+        try:
+            check_budget(db, auth["tenant"], run_id=run_id)
+        except BudgetExceeded as error:
+            # Fail the run with the budget message so the workbench shows why
+            # the answer stopped, instead of a generic model failure.
+            db.execute(
+                "UPDATE agent_runs SET status=?,error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (RunState.FAILED.value, str(error)[:1000], run_id),
+            )
+            db.commit()
+            append_run_event(
+                auth["tenant"], run_id, {"type": "error", "detail": str(error)[:1000]},
+                created_by=auth["sub"], permission_mode=mode,
+            )
+            raise HTTPException(402, str(error)) from None
         try:
             reply = chat_client.complete(
                 [

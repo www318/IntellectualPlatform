@@ -16,6 +16,7 @@ import type {
   ContextEntity,
   ContextFact,
   CostEntry,
+  CostIntegrity,
   CostSummary,
   DailyIntelligence,
   DataSource,
@@ -220,6 +221,7 @@ const pageState = {
     budgets: [] as Budget[],
     prices: [] as ModelPrice[],
     projects: [] as Project[],
+    integrity: null as CostIntegrity | null,
     groupBy: "model" as "model" | "project" | "execution",
     loading: false,
     error: null as string | null,
@@ -612,18 +614,20 @@ export async function loadPage(view: ViewName): Promise<void> {
       state.error = null;
       paint();
       try {
-        const [summary, entries, budgets, prices, projects] = await Promise.all([
+        const [summary, entries, budgets, prices, projects, integrity] = await Promise.all([
           api.costSummary(state.groupBy),
           api.costs({ limit: 200 }),
           api.budgets(),
           api.modelPrices(),
           api.projects(),
+          api.costIntegrity(7),
         ]);
         state.summary = summary;
         state.entries = entries;
         state.budgets = budgets;
         state.prices = prices;
         state.projects = projects;
+        state.integrity = integrity;
       } catch (error) {
         state.error = message(error);
       } finally {

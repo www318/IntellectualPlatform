@@ -25,6 +25,7 @@ import type {
   ContextConvention,
   ContextEntity,
   ContextFact,
+  CostIntegrity,
   ConversationMessage,
   ConversationSummary,
   CostEntry,
@@ -989,6 +990,12 @@ export const api = {
   },
   budgets() {
     return request<Budget[]>("/budgets");
+  },
+  updateBudget(id: string, input: { policy?: string; limit_amount?: number; status?: string }) {
+    return request<Budget>(`/budgets/${id}`, { method: "PATCH", body: input });
+  },
+  costIntegrity(days = 7) {
+    return request<CostIntegrity>(`/costs/integrity?days=${days}`);
   },
   modelPrices() {
     return request<ModelPrice[]>("/model-prices");

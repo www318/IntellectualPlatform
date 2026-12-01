@@ -4820,6 +4820,25 @@ async function loadAgentTimeline(
   }
 }
 
+async function updateBudgetPolicy(budgetId: string, policy: string): Promise<void> {
+  if (policy !== "warn" && policy !== "pause" && policy !== "approval") return;
+  try {
+    await api.updateBudget(budgetId, { policy });
+    toast(
+      policy === "warn"
+        ? "预算策略：仅告警"
+        : policy === "pause"
+          ? "预算策略：超额后暂停模型调用"
+          : "预算策略：超额后需管理员审批",
+      "ok",
+    );
+    await loadPage("costs");
+  } catch (error) {
+    toast(errorMessage(error), "error");
+    await loadPage("costs");
+  }
+}
+
 async function retryRunFromTimeline(runId: string): Promise<void> {
   if (!window.confirm("重试会从计划检查点继续：已成功的工具调用直接重放，其余步骤重新执行。继续？")) {
     return;
@@ -9953,6 +9972,10 @@ document.addEventListener("change", (event) => {
   }
   if (target.id === "mcp-agent") {
     void selectMcpAgent(target.value);
+  }
+  const budgetId = target.dataset?.epBudgetPolicy;
+  if (budgetId) {
+    void updateBudgetPolicy(budgetId, target.value);
   }
 });
 

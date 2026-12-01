@@ -23,6 +23,7 @@ import re
 import time
 from typing import Any, Callable
 
+from services.model_gateway.budget import check_budget
 from services.model_gateway.client import ChatClient, get_chat_client
 from services.model_gateway.usage import record_usage
 
@@ -133,6 +134,10 @@ def make_llm_planner(
         chat = client or get_chat_client()
         if chat is None:
             return []
+        # Checked before the planning call: callers swallow planner failures
+        # and fall back to the deterministic plan, but an exhausted budget must
+        # not silently keep spending on the planner.
+        check_budget(db, tenant_id, run_id=run_id)
         catalog = []
         for schema in schemas:
             function = (schema or {}).get("function") or {}

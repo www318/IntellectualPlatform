@@ -764,6 +764,9 @@ class ModelPriceRequest(BaseModel):
     effective_to: datetime | None = None
 
 
+BudgetPolicy = Literal["warn", "pause", "approval"]
+
+
 class BudgetRequest(BaseModel):
     project_id: str | None = None
     budget_type: Literal["cost", "tokens"] = "cost"
@@ -771,6 +774,7 @@ class BudgetRequest(BaseModel):
     currency: str = Field(default="USD", pattern=r"^[A-Z]{3}$")
     period: Literal["daily", "weekly", "monthly", "quarterly", "yearly"] = "monthly"
     warning_threshold: float = Field(default=0.8, gt=0, le=1)
+    policy: BudgetPolicy = "warn"
 
 
 class BudgetUpdateRequest(BaseModel):
@@ -778,6 +782,7 @@ class BudgetUpdateRequest(BaseModel):
     warning_threshold: float | None = Field(default=None, gt=0, le=1)
     period: Literal["daily", "weekly", "monthly", "quarterly", "yearly"] | None = None
     status: Literal["active", "paused", "closed"] | None = None
+    policy: BudgetPolicy | None = None
 
 
 GuidanceEnvironment = Literal["web", "tauri-macos", "tauri-windows", "tauri-linux", "unknown"]
