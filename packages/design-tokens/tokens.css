@@ -7,6 +7,8 @@
   --ipx-bg: #f5f6f8;
   --ipx-surface: #ffffff;
   --ipx-surface-2: #fafbfc;
+  --ipx-raised: #ffffff;
+  --ipx-hover: #e7ecf3;
   --ipx-line: #e4e7ec;
   --ipx-line-strong: #d0d5dd;
   --ipx-ink: #101828;
@@ -74,6 +76,9 @@
   /* Elevation — overlays only */
   --ipx-shadow-overlay: 0 12px 32px -12px rgba(16, 24, 40, 0.18);
 
+  /* Scrim behind modal overlays */
+  --ipx-scrim: rgba(16, 24, 40, 0.44);
+
   /* Layout */
   --ipx-page-max: 1280px;
   --ipx-form-max: 720px;
@@ -92,4 +97,58 @@
   --ipx-z-overlay: 100;
   --ipx-z-toast: 200;
   --ipx-z-command: 300;
+
+  /* Selection tint */
+  --ipx-selected: rgba(37, 99, 235, 0.08);
+}
+
+/* Explicit light attribute so native controls stay light even when the OS is dark. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+/* Dark theme — opt-in via <html data-theme="dark">.
+ * Kept as a token override block instead of prefers-color-scheme so a page
+ * that never sets the attribute (web) keeps its light appearance. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --ipx-bg: #0e1015;
+  --ipx-surface: #141821;
+  --ipx-surface-2: #181d27;
+  --ipx-raised: #1b202b;
+  --ipx-hover: #202634;
+  --ipx-line: #242a36;
+  --ipx-line-strong: #333b49;
+  --ipx-ink: #edf0f5;
+  --ipx-ink-2: #c6cedb;
+  --ipx-ink-3: #a3adbc;
+  --ipx-muted: #838da0;
+  --ipx-muted-2: #667082;
+
+  --ipx-brand: #6f9bff;
+  --ipx-brand-hover: #8ab0ff;
+  --ipx-brand-active: #a6c4ff;
+  --ipx-brand-soft: rgba(111, 155, 255, 0.14);
+  --ipx-brand-line: rgba(111, 155, 255, 0.36);
+
+  --ipx-ok: #5fd39a;
+  --ipx-ok-soft: rgba(95, 211, 154, 0.13);
+  --ipx-warn: #e8b36b;
+  --ipx-warn-soft: rgba(232, 179, 107, 0.13);
+  --ipx-danger: #f07d72;
+  --ipx-danger-soft: rgba(240, 125, 114, 0.13);
+  --ipx-info: #82aaff;
+  --ipx-info-soft: rgba(130, 170, 255, 0.13);
+
+  --ipx-data-1: #6f9bff;
+  --ipx-data-2: #4fc4b0;
+  --ipx-data-3: #e8b36b;
+  --ipx-data-4: #a3adbc;
+
+  --ipx-focus: 0 0 0 2px #141821, 0 0 0 4px rgba(111, 155, 255, 0.55);
+  --ipx-shadow-overlay: 0 16px 40px -16px rgba(0, 0, 0, 0.64);
+  --ipx-scrim: rgba(4, 6, 10, 0.62);
+
+  --ipx-selected: rgba(111, 155, 255, 0.16);
 }
