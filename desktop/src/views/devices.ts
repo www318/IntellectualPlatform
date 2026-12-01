@@ -179,7 +179,7 @@ function runtimePanel(input: DevicesInput): string {
     return `<section class="panel admin-form-panel">
       <div class="panel-head"><h2>本机反向连接</h2><span class="more">仅桌面端可用</span></div>
       <div class="panel-body">
-        <p class="admin-hint">浏览器预览不会建立设备连接；请在 IPX Desktop 应用中使用。</p>
+        <p class="admin-hint">浏览器预览不会建立设备连接；请在 Pegasus 应用中使用。</p>
       </div>
     </section>`;
   }

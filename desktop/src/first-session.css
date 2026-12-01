@@ -156,8 +156,8 @@
   margin: 10px 0 0;
   padding: 8px 10px;
   border-radius: 8px;
-  background: var(--ipx-warn-soft, #fff7e6);
-  color: var(--ipx-warn, #b45309);
+  background: var(--ipx-warn-soft, var(--ipx-warn-soft));
+  color: var(--ipx-warn, var(--ipx-warn));
   font-size: 12px;
   line-height: 1.5;
 }

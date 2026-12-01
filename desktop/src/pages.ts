@@ -44,6 +44,7 @@ import { toast } from "./ui";
 import { bindImSession, im, imAvailable, type ImConfig, type ImStatus } from "./im";
 import { openPairModal } from "./pair";
 import { renderIm } from "./views/im";
+import { renderAgentInternals, renderMemoryInternals } from "./views/internals";
 import {
   renderActivity,
   renderArtifacts,
@@ -89,6 +90,8 @@ export const EXTRA_VIEWS: readonly ViewName[] = [
   "collaborations",
   "activity",
   "memory",
+  "memory-internals",
+  "agent-internals",
   "graph",
   "datasources",
   "intelligence",
@@ -373,6 +376,10 @@ export function renderPage(view: ViewName): string | null {
       return renderActivity(pageState.activity satisfies ActivityView);
     case "memory":
       return renderMemory(pageState.memory satisfies MemoryView);
+    case "memory-internals":
+      return renderMemoryInternals();
+    case "agent-internals":
+      return renderAgentInternals();
     case "graph":
       return renderGraphPlan();
     case "datasources":

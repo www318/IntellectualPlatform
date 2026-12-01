@@ -1,5 +1,6 @@
 import type { AgentRunDetail, AgentRunSummary, RunEventConnection, RunEventItem } from "../types";
 import { esc, fmtDuration, fmtTime, statusChip, statusMeta } from "../ui";
+import { renderGuidanceVerify } from "./web-guidance";
 
 interface DetailInput {
   detail: AgentRunDetail | null;
@@ -219,6 +220,8 @@ export function renderTaskDetail(input: DetailInput): string {
                 }</div>`
           }
         </section>
+
+        ${renderGuidanceVerify(input.events ?? [])}
 
         ${
           detail.error

@@ -37,9 +37,7 @@ pub async fn im_config(manager: State<'_, SharedManager>) -> Result<RedactedConf
 }
 
 #[tauri::command]
-pub async fn im_status(
-    manager: State<'_, SharedManager>,
-) -> Result<Vec<PlatformStatus>, String> {
+pub async fn im_status(manager: State<'_, SharedManager>) -> Result<Vec<PlatformStatus>, String> {
     Ok(manager.statuses().await)
 }
 
@@ -110,9 +108,7 @@ pub async fn im_start_all(
 }
 
 #[tauri::command]
-pub async fn im_stop_all(
-    manager: State<'_, SharedManager>,
-) -> Result<Vec<PlatformStatus>, String> {
+pub async fn im_stop_all(manager: State<'_, SharedManager>) -> Result<Vec<PlatformStatus>, String> {
     manager.stop_all().await;
     Ok(manager.statuses().await)
 }

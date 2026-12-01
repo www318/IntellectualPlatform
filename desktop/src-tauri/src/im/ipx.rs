@@ -154,7 +154,10 @@ impl IpxClient {
         }
         let response = self
             .http
-            .post(format!("{}/api/auth/refresh", config.api_origin.trim_end_matches('/')))
+            .post(format!(
+                "{}/api/auth/refresh",
+                config.api_origin.trim_end_matches('/')
+            ))
             .json(&json!({ "refresh_token": config.refresh_token }))
             .send()
             .await
@@ -189,14 +192,22 @@ impl IpxClient {
         Ok(())
     }
 
-    async fn send(&self, method: Method, path: &str, body: Option<Value>) -> Result<Value, IpxError> {
+    async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Value, IpxError> {
         let mut attempt = 0;
         loop {
             let origin = self.origin().await;
             let token = self.token().await;
             let mut request = self
                 .http
-                .request(method.clone(), format!("{}{}", origin.trim_end_matches('/'), path))
+                .request(
+                    method.clone(),
+                    format!("{}{}", origin.trim_end_matches('/'), path),
+                )
                 .header("Authorization", format!("Bearer {token}"));
             if let Some(body) = body.clone() {
                 request = request.json(&body);
@@ -252,7 +263,8 @@ impl IpxClient {
     }
 
     pub async fn conversations(&self, limit: usize) -> Result<Vec<Conversation>, IpxError> {
-        self.get(&format!("/api/agent/conversations?limit={limit}")).await
+        self.get(&format!("/api/agent/conversations?limit={limit}"))
+            .await
     }
 
     pub async fn ask(
@@ -280,7 +292,8 @@ impl IpxClient {
     }
 
     pub async fn cancel_run(&self, run_id: &str) -> Result<Value, IpxError> {
-        self.post(&format!("/api/agent/runs/{run_id}/cancel"), json!({})).await
+        self.post(&format!("/api/agent/runs/{run_id}/cancel"), json!({}))
+            .await
     }
 
     pub async fn inbox(&self) -> Result<Inbox, IpxError> {
@@ -288,7 +301,8 @@ impl IpxClient {
     }
 
     pub async fn approval(&self, approval_id: &str) -> Result<Approval, IpxError> {
-        self.get(&format!("/api/tool-approvals/{approval_id}")).await
+        self.get(&format!("/api/tool-approvals/{approval_id}"))
+            .await
     }
 
     pub async fn decide_approval(

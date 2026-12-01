@@ -8,6 +8,9 @@ export type ViewName =
   | "first-session"
   | "tasks"
   | "task-detail"
+  | "agent-board"
+  | "agent-timeline"
+  | "agent-internals"
   | "workspace"
   | "inbox"
   | "teams"
@@ -18,6 +21,7 @@ export type ViewName =
   | "harnesses"
   | "mcp"
   | "skills"
+  | "web-guidance"
   | "workflows"
   | "devices"
   | "approvals"
@@ -28,6 +32,7 @@ export type ViewName =
   | "collaborations"
   | "activity"
   | "memory"
+  | "memory-internals"
   | "graph"
   | "datasources"
   | "intelligence"
@@ -53,6 +58,9 @@ const APP_SLUGS: Record<string, ViewName> = {
   overview: "workspace",
   workspace: "workspace",
   tasks: "tasks",
+  "agent-board": "agent-board",
+  "agent-timeline": "agent-timeline",
+  "agent-internals": "agent-internals",
   inbox: "inbox",
   teams: "teams",
   models: "models",
@@ -62,6 +70,7 @@ const APP_SLUGS: Record<string, ViewName> = {
   harnesses: "harnesses",
   mcp: "mcp",
   skills: "skills",
+  "web-guidance": "web-guidance",
   workflows: "workflows",
   devices: "devices",
   approvals: "approvals",
@@ -72,6 +81,7 @@ const APP_SLUGS: Record<string, ViewName> = {
   collaborations: "collaborations",
   activity: "activity",
   memory: "memory",
+  "memory-internals": "memory-internals",
   graph: "graph",
   datasources: "datasources",
   intelligence: "intelligence",

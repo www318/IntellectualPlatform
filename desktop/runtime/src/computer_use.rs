@@ -734,7 +734,7 @@ mod imp {
 
     fn permission_error() -> ToolError {
         ToolError::Computer(
-            "辅助功能权限未开启：请在 系统设置 → 隐私与安全性 → 辅助功能 中允许 IPX Desktop，然后重试"
+            "辅助功能权限未开启：请在 系统设置 → 隐私与安全性 → 辅助功能 中允许 Pegasus，然后重试"
                 .to_string(),
         )
     }

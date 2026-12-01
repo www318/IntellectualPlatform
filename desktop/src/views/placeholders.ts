@@ -18,7 +18,7 @@ export function renderPlaceholder(view: string): string {
         </div>
         <h2 style="font-size:15px;font-weight:650">这一屏还没有接入</h2>
         <p style="margin-top:6px;font-size:12px;color:var(--muted)">${meta.desc}</p>
-        <button class="btn primary" type="button" style="margin-top:14px" data-nav="chat">回到对话</button>
+        <button class="btn primary" type="button" style="margin-top:14px" data-open-chat>回到对话</button>
       </div>
     </section>`;
 }

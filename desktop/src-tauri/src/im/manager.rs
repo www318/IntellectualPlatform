@@ -152,7 +152,10 @@ impl AdapterManager {
             .collect()
     }
 
-    pub async fn set_session(self: &SharedManager, input: SessionInput) -> Result<RedactedConfig, String> {
+    pub async fn set_session(
+        self: &SharedManager,
+        input: SessionInput,
+    ) -> Result<RedactedConfig, String> {
         let origin = input.api_origin.trim().trim_end_matches('/').to_string();
         if !(origin.starts_with("http://") || origin.starts_with("https://")) {
             return Err("服务地址必须以 http:// 或 https:// 开头".to_string());
@@ -169,9 +172,7 @@ impl AdapterManager {
             .await;
         match self.ipx.me().await {
             Ok(user) => {
-                self.store
-                    .update(|config| config.user_id = user.id)
-                    .await;
+                self.store.update(|config| config.user_id = user.id).await;
             }
             Err(IpxError::Unauthorized) => {
                 return Err("登录已过期，请重新登录桌面端后再保存 IM 接入".to_string());
@@ -302,7 +303,9 @@ impl AdapterManager {
         let config = self.store.snapshot().await;
         if !config.is_authorized(platform, user_id) {
             if is_pairing_code(text) {
-                return self.redeem_pairing(platform, user_id, user_name, text).await;
+                return self
+                    .redeem_pairing(platform, user_id, user_name, text)
+                    .await;
             }
             return vec![Outgoing::text(
                 "这个账号还没有配对。请打开桌面端「IM 接入」，生成 6 位配对码后直接发给我。",
@@ -313,10 +316,18 @@ impl AdapterManager {
         match command {
             ImCommand::Help => vec![Outgoing::text(help_text())],
             ImCommand::Status => vec![Outgoing::text(self.status_text(platform, chat_id).await)],
-            ImCommand::New(arg) => vec![Outgoing::text(self.new_session(platform, chat_id, arg).await)],
-            ImCommand::Sessions(arg) => vec![Outgoing::text(self.list_sessions(platform, chat_id, arg).await)],
-            ImCommand::Resume(arg) => vec![Outgoing::text(self.resume_session(platform, chat_id, &arg).await)],
-            ImCommand::Projects(arg) => vec![Outgoing::text(self.list_projects(platform, chat_id, arg).await)],
+            ImCommand::New(arg) => vec![Outgoing::text(
+                self.new_session(platform, chat_id, arg).await,
+            )],
+            ImCommand::Sessions(arg) => vec![Outgoing::text(
+                self.list_sessions(platform, chat_id, arg).await,
+            )],
+            ImCommand::Resume(arg) => vec![Outgoing::text(
+                self.resume_session(platform, chat_id, &arg).await,
+            )],
+            ImCommand::Projects(arg) => vec![Outgoing::text(
+                self.list_projects(platform, chat_id, arg).await,
+            )],
             ImCommand::Stop => vec![Outgoing::text(self.stop_run(platform, chat_id).await)],
             ImCommand::Clear => {
                 vec![Outgoing::text(self.clear_session(platform, chat_id).await)]
@@ -393,7 +404,9 @@ impl AdapterManager {
         {
             let mut busy = self.busy.lock().await;
             if !busy.insert(key.clone()) {
-                return vec![Outgoing::text("上一轮还在执行。发 /stop 可以中断，或稍后再试。")];
+                return vec![Outgoing::text(
+                    "上一轮还在执行。发 /stop 可以中断，或稍后再试。",
+                )];
             }
         }
 
@@ -418,12 +431,7 @@ impl AdapterManager {
         session: ChatSession,
         question: String,
     ) {
-        let mode = self
-            .store
-            .snapshot()
-            .await
-            .default_target
-            .permission_mode;
+        let mode = self.store.snapshot().await.default_target.permission_mode;
         let result = self
             .ipx
             .ask(
@@ -512,7 +520,12 @@ impl AdapterManager {
         } else {
             lines.push("最近运行：无".to_string());
         }
-        if self.busy.lock().await.contains(&session_key(platform, chat_id)) {
+        if self
+            .busy
+            .lock()
+            .await
+            .contains(&session_key(platform, chat_id))
+        {
             lines.push("当前：执行中".to_string());
         }
         lines.join("\n")
@@ -551,18 +564,15 @@ impl AdapterManager {
         self.store
             .update(|config| {
                 let key = session_key(platform, chat_id);
-                let entry = config
-                    .sessions
-                    .entry(key)
-                    .or_insert_with(|| ChatSession {
-                        platform: platform.to_string(),
-                        chat_id: chat_id.to_string(),
-                        conversation_id: None,
-                        knowledge_base_id: kb_id.to_string(),
-                        agent_id: None,
-                        last_run_id: None,
-                        updated_at: now_secs(),
-                    });
+                let entry = config.sessions.entry(key).or_insert_with(|| ChatSession {
+                    platform: platform.to_string(),
+                    chat_id: chat_id.to_string(),
+                    conversation_id: None,
+                    knowledge_base_id: kb_id.to_string(),
+                    agent_id: None,
+                    last_run_id: None,
+                    updated_at: now_secs(),
+                });
                 entry.knowledge_base_id = kb_id.to_string();
                 entry.conversation_id = None;
                 entry.last_run_id = None;
@@ -571,12 +581,7 @@ impl AdapterManager {
             .await;
     }
 
-    async fn list_projects(
-        &self,
-        platform: &str,
-        chat_id: &str,
-        arg: Option<String>,
-    ) -> String {
+    async fn list_projects(&self, platform: &str, chat_id: &str, arg: Option<String>) -> String {
         let bases = match self.ipx.knowledge_bases().await {
             Ok(bases) => bases,
             Err(error) => return format!("读取知识库失败：{error}"),
@@ -595,18 +600,18 @@ impl AdapterManager {
         }
         let mut lines = vec!["最近的知识库：".to_string()];
         for (index, kb) in bases.iter().take(8).enumerate() {
-            lines.push(format!("{}. {}（{} 篇）", index + 1, kb.name, kb.document_count));
+            lines.push(format!(
+                "{}. {}（{} 篇）",
+                index + 1,
+                kb.name,
+                kb.document_count
+            ));
         }
         lines.push("发 /projects <编号> 切换。".to_string());
         lines.join("\n")
     }
 
-    async fn list_sessions(
-        &self,
-        platform: &str,
-        chat_id: &str,
-        arg: Option<String>,
-    ) -> String {
+    async fn list_sessions(&self, platform: &str, chat_id: &str, arg: Option<String>) -> String {
         if arg.as_deref() == Some("projects") {
             return self.list_projects(platform, chat_id, None).await;
         }
@@ -671,15 +676,18 @@ impl AdapterManager {
         };
         self.store
             .update(|config| {
-                let session = config.sessions.entry(key.clone()).or_insert_with(|| ChatSession {
-                    platform: platform.to_string(),
-                    chat_id: chat_id.to_string(),
-                    conversation_id: None,
-                    knowledge_base_id: config.default_target.knowledge_base_id.clone(),
-                    agent_id: config.default_target.agent_id.clone(),
-                    last_run_id: None,
-                    updated_at: now_secs(),
-                });
+                let session = config
+                    .sessions
+                    .entry(key.clone())
+                    .or_insert_with(|| ChatSession {
+                        platform: platform.to_string(),
+                        chat_id: chat_id.to_string(),
+                        conversation_id: None,
+                        knowledge_base_id: config.default_target.knowledge_base_id.clone(),
+                        agent_id: config.default_target.agent_id.clone(),
+                        last_run_id: None,
+                        updated_at: now_secs(),
+                    });
                 session.conversation_id = Some(conversation_id);
                 session.last_run_id = None;
                 session.updated_at = now_secs();
@@ -711,10 +719,13 @@ impl AdapterManager {
         approve: bool,
     ) -> Vec<Outgoing> {
         if approval_id.trim().is_empty() {
-            return vec![Outgoing::text("用法：/approve <审批ID> 或 /reject <审批ID>。")];
+            return vec![Outgoing::text(
+                "用法：/approve <审批ID> 或 /reject <审批ID>。",
+            )];
         }
         vec![Outgoing::text(
-            self.decide(platform, chat_id, approval_id.trim(), approve).await,
+            self.decide(platform, chat_id, approval_id.trim(), approve)
+                .await,
         )]
     }
 
@@ -727,7 +738,11 @@ impl AdapterManager {
     ) -> String {
         let decision = if approve { "approved" } else { "rejected" };
         let reason = if approve { "IM 批准" } else { "IM 拒绝" };
-        match self.ipx.decide_approval(approval_id, decision, reason).await {
+        match self
+            .ipx
+            .decide_approval(approval_id, decision, reason)
+            .await
+        {
             Ok(_) => {
                 let label = if approve { "已批准" } else { "已拒绝" };
                 if approve {
@@ -766,9 +781,13 @@ impl AdapterManager {
                 Ok(run) => {
                     last_status = run.status.clone();
                     if !is_active_status(&run.status) {
-                        let text = if let Some(error) = run.error.filter(|value| !value.trim().is_empty()) {
+                        let text = if let Some(error) =
+                            run.error.filter(|value| !value.trim().is_empty())
+                        {
                             format!("运行结束（{}）：{error}", run.status)
-                        } else if let Some(answer) = run.answer.filter(|value| !value.trim().is_empty()) {
+                        } else if let Some(answer) =
+                            run.answer.filter(|value| !value.trim().is_empty())
+                        {
                             answer
                         } else {
                             format!("运行结束：{}", run.status)
@@ -788,7 +807,10 @@ impl AdapterManager {
         self.send_text(
             platform,
             chat_id,
-            format!("运行 {} 仍在进行（{last_status}），可在桌面端查看。", short_id(run_id)),
+            format!(
+                "运行 {} 仍在进行（{last_status}），可在桌面端查看。",
+                short_id(run_id)
+            ),
         )
         .await;
     }
@@ -822,7 +844,8 @@ impl AdapterManager {
                     .lock()
                     .await
                     .insert(approval_id.clone(), session_key(&chat.0, &chat.1));
-                self.send_approval_card(&chat.0, &chat.1, &approval_id).await;
+                self.send_approval_card(&chat.0, &chat.1, &approval_id)
+                    .await;
             }
         }
     }
@@ -852,13 +875,14 @@ impl AdapterManager {
     }
 
     async fn mark_notified(&self, approval_id: &str) {
-        self.notified
-            .lock()
-            .await
-            .insert(approval_id.to_string());
+        self.notified.lock().await.insert(approval_id.to_string());
         self.store
             .update(|config| {
-                if !config.notified_approvals.iter().any(|item| item == approval_id) {
+                if !config
+                    .notified_approvals
+                    .iter()
+                    .any(|item| item == approval_id)
+                {
                     config.notified_approvals.push(approval_id.to_string());
                 }
                 if config.notified_approvals.len() > 200 {
@@ -878,8 +902,7 @@ impl AdapterManager {
                 return;
             }
         };
-        let arguments = serde_json::to_string(&approval.arguments)
-            .unwrap_or_default();
+        let arguments = serde_json::to_string(&approval.arguments).unwrap_or_default();
         let text = format!(
             "需要审批 · {}\n风险：{}\n参数：{}\n审批 ID：{}",
             approval.tool_name,
@@ -962,14 +985,8 @@ impl AdapterManager {
                     .filter(|value| !value.trim().is_empty())
                     .cloned()
                     .unwrap_or_else(|| telegram::DEFAULT_API_BASE.to_string());
-                if let Err(error) = telegram::send_message(
-                    &self.http,
-                    &api_base,
-                    &token,
-                    chat_id,
-                    &outgoing,
-                )
-                .await
+                if let Err(error) =
+                    telegram::send_message(&self.http, &api_base, &token, chat_id, &outgoing).await
                 {
                     eprintln!("[im] telegram send failed: {error}");
                 }
@@ -982,7 +999,10 @@ impl AdapterManager {
         self.send(platform, chat_id, Outgoing::text(text)).await;
     }
 
-    pub async fn start_shared(self: &SharedManager, platform: &str) -> Result<PlatformStatus, String> {
+    pub async fn start_shared(
+        self: &SharedManager,
+        platform: &str,
+    ) -> Result<PlatformStatus, String> {
         if !PLATFORM_IDS.contains(&platform) {
             return Err("未知的 IM 平台".to_string());
         }
@@ -1014,7 +1034,10 @@ impl AdapterManager {
         let handle = tokio::spawn(async move {
             telegram::run(manager, platform_name, token, api_base).await;
         });
-        self.running.lock().await.insert(platform.to_string(), handle);
+        self.running
+            .lock()
+            .await
+            .insert(platform.to_string(), handle);
         Ok(PlatformStatus {
             platform: platform.to_string(),
             running: true,

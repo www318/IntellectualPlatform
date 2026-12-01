@@ -95,6 +95,30 @@ const ADMIN_VIEW_NOTE: Record<string, { title: string; note: string }> = {
   },
 };
 
+const CHAT_ICONS = {
+  spark: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9"/></svg>`,
+  copy: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>`,
+  retry: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 5v6h-6"/></svg>`,
+  run: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M10 8.5 16 12l-6 3.5z"/></svg>`,
+  file: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>`,
+  close: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>`,
+  down: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>`,
+} as const;
+
+function chatClock(value?: number): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+function chatDuration(value?: number): string {
+  if (!value || value < 0) return "";
+  if (value < 1000) return `${Math.round(value)}ms`;
+  if (value < 60_000) return `${(value / 1000).toFixed(1)}s`;
+  return `${Math.floor(value / 60_000)}m${String(Math.round((value % 60_000) / 1000)).padStart(2, "0")}s`;
+}
+
 function chatParagraphs(text: string): string {
   return esc(text)
     .split(/\n+/)
@@ -103,26 +127,45 @@ function chatParagraphs(text: string): string {
     .join("");
 }
 
-function workspaceMessage(message: ChatMessageView, index: number): string {
+function workspaceMessage(message: ChatMessageView, index: number, canRegenerate: boolean): string {
   if (message.role === "user") {
-    return `<div class="msg-user"><div class="bubble">${chatParagraphs(message.content)}</div></div>`;
+    const clock = chatClock(message.createdAt);
+    const attachments = message.attachments?.length
+      ? `<div class="msg-attachments">${message.attachments
+          .map(
+            (item) =>
+              `<span class="msg-attachment" title="${esc(item.path)}">${CHAT_ICONS.file}<span>${esc(item.path.split("/").pop() || item.path)}</span>${item.truncated ? `<em>已截断</em>` : ""}</span>`,
+          )
+          .join("")}</div>`
+      : "";
+    return `<div class="msg-user">
+      <div class="msg-user-line">
+        <span class="msg-prompt" aria-hidden="true">❯</span>
+        <div class="msg-user-text">${chatParagraphs(message.content)}</div>
+        ${clock ? `<span class="msg-time">${esc(clock)}</span>` : ""}
+      </div>
+      ${attachments}
+    </div>`;
   }
+
   const cites = message.citations?.length
     ? `<div class="citation-list">
         <span class="citation-label">引用 ${message.citations.length}</span>
         ${message.citations
-          .map(
-            (item) =>
-              `<span class="chip" title="${esc(item.text.slice(0, 180))}">${esc(item.filename)}</span>`,
-          )
+          .map((item, citeIndex) => {
+            const body = `<span class="cite-index">${citeIndex + 1}</span>${esc(item.filename)}`;
+            return item.document_id
+              ? `<button class="chip cite" type="button" data-cite-doc="${esc(item.document_id)}" title="查看来源：${esc(item.filename)}">${body}</button>`
+              : `<span class="chip cite" title="${esc(item.text.slice(0, 180))}">${body}</span>`;
+          })
           .join("")}
       </div>`
     : "";
   const options = message.questionOptions?.length
     ? `<div class="ws-question-options">${message.questionOptions
         .map(
-          (option) =>
-            `<button class="ws-question-option" type="button" data-ws-question-option="${esc(option)}">${esc(option)}</button>`,
+          (option, optionIndex) =>
+            `<button class="ws-question-option" type="button" data-ws-question-option="${esc(option)}"><span class="ws-question-key">${String.fromCharCode(65 + optionIndex)}</span><span>${esc(option)}</span></button>`,
         )
         .join("")}</div>`
     : "";
@@ -130,7 +173,17 @@ function workspaceMessage(message: ChatMessageView, index: number): string {
     message.pendingAnswer && message.questionOptions?.length === 0
       ? `<div class="ws-question-hint">在输入框回复后发送，运行会继续。</div>`
       : "";
-  const stateLabel = message.error ? "执行失败" : message.pendingAnswer ? "待确认" : message.streaming ? "执行中" : "已回复";
+  const stateMeta = message.error
+    ? { label: "失败", tone: "danger" }
+    : message.pendingAnswer
+      ? { label: "待确认", tone: "warn" }
+      : message.cancelled
+        ? { label: "已停止", tone: "muted" }
+        : message.answered
+          ? { label: "已确认", tone: "done" }
+          : message.streaming
+            ? { label: "生成中", tone: "busy" }
+            : { label: "已完成", tone: "done" };
   const process = renderProcess(message.process, {
     streaming: message.streaming,
     usage: message.usage,
@@ -138,33 +191,45 @@ function workspaceMessage(message: ChatMessageView, index: number): string {
     modelLabel: message.modelLabel,
   });
   const elapsed = message.streaming ? `<span class="msg-elapsed" id="chat-elapsed">0s</span>` : "";
+  const clock = chatClock(message.createdAt);
+  const duration = chatDuration(message.durationMs);
+  const stamp = [clock, duration].filter(Boolean).join(" · ");
   const answer =
     message.streaming && !message.content
-      ? `<div class="answer thinking-line">正在思考<span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>`
+      ? `<div class="answer thinking-line"><span class="thinking-glyph" aria-hidden="true">${CHAT_ICONS.spark}</span>正在思考<span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>`
       : `<div class="answer markdown-body${message.error ? " danger" : ""}">${
           message.error ? chatParagraphs(message.content) : renderMarkdown(message.content)
-        }</div>`;
+        }${message.streaming ? `<span class="stream-caret" aria-hidden="true"></span>` : ""}</div>`;
   const actions = message.streaming
     ? ""
     : `<div class="msg-footer">
-    <button class="msg-action" type="button" data-copy-answer="${index}" title="复制这条回答">复制</button>
+    <button class="msg-icon" type="button" data-copy-answer="${index}" title="复制回答" aria-label="复制回答">${CHAT_ICONS.copy}</button>
+    ${
+      canRegenerate && !message.pendingAnswer
+        ? `<button class="msg-icon" type="button" data-ws-chat-regenerate="${index}" title="重新生成" aria-label="重新生成">${CHAT_ICONS.retry}</button>`
+        : ""
+    }
     ${
       message.runId
-        ? `<button class="msg-link" type="button" data-run-id="${esc(message.runId)}">查看运行详情 ${esc(message.runId.slice(0, 8))}</button>`
+        ? `<button class="msg-run-link" type="button" data-run-id="${esc(message.runId)}" title="打开运行详情">${CHAT_ICONS.run}<span>运行 ${esc(message.runId.slice(0, 8))}</span></button>`
         : ""
     }
   </div>`;
   return `<div class="msg-agent">
-    <span class="ava">IP</span>
-    <div class="msg-body">
-      <div class="msg-meta"><strong>IPX Agent</strong><span>${stateLabel}</span>${elapsed}</div>
-      ${process}
-      ${answer}
-      ${options}
-      ${hint}
-      ${cites}
-      ${actions}
+    <div class="msg-meta">
+      <span class="msg-glyph" aria-hidden="true">${CHAT_ICONS.spark}</span>
+      <strong>IPX Agent</strong>
+      ${message.agentLabel && message.agentLabel !== "自动路由" ? `<span class="msg-agent-label">${esc(message.agentLabel)}</span>` : ""}
+      <span class="msg-state ${stateMeta.tone}"><i aria-hidden="true"></i>${stateMeta.label}</span>
+      ${elapsed}
+      ${stamp ? `<span class="msg-time">${esc(stamp)}</span>` : ""}
     </div>
+    ${process}
+    ${answer}
+    ${options}
+    ${hint}
+    ${cites}
+    ${actions}
   </div>`;
 }
 
@@ -172,12 +237,14 @@ function workspaceChatBody(input: InspectorInput): string {
   const chat = input.workspace.chat;
   const changed = input.workspace.git?.files.length ?? 0;
   const activeName = input.workspace.activePath?.split("/").pop() ?? "";
-  const kbOptions = input.kbs
+  const kbOptions = [
+    `<option value=""${chat.kbId ? "" : " selected"}>不使用知识库</option>`,
+    ...input.kbs
     .map(
       (item) =>
         `<option value="${esc(item.id)}"${item.id === chat.kbId ? " selected" : ""}>${esc(item.name)}</option>`,
-    )
-    .join("");
+    ),
+  ].join("");
   const agentOptions = [
     `<option value=""${chat.agentId ? "" : " selected"}>自动路由</option>`,
     ...input.agents.map(
@@ -194,72 +261,62 @@ function workspaceChatBody(input: InspectorInput): string {
     (option) =>
       `<option value="${option.value}"${option.value === chat.permissionMode ? " selected" : ""}>${permissionLabels[option.value]}</option>`,
   ).join("");
-  const prompts = [
-    input.workspace.activePath ? "解释当前文件" : "这个项目是做什么的",
-    changed > 0 ? "检查未提交改动中的风险" : "给出下一步开发建议",
-    input.workspace.activePath ? "为当前文件补测试" : "梳理项目结构",
-  ];
+  const lastAssistantIndex = chat.messages.reduce(
+    (last, message, index) => (message.role === "assistant" ? index : last),
+    -1,
+  );
   const messages = chat.messages
-    .map((message, index) => workspaceMessage(message, index))
+    .map((message, index) =>
+      workspaceMessage(message, index, !chat.sending && index === lastAssistantIndex),
+    )
     .join("");
+  const attachChip =
+    activeName && chat.attachFile
+      ? `<div class="ws-attach-row">
+          <span class="ws-attach-chip" title="${esc(input.workspace.activePath ?? activeName)}">
+            ${CHAT_ICONS.file}
+            <span class="ws-attach-name">${esc(activeName)}</span>
+            <button type="button" data-ws-chat-attach title="移除当前文件附件" aria-label="移除当前文件附件">${CHAT_ICONS.close}</button>
+          </span>
+        </div>`
+      : "";
   return `<div class="insp-body ws-chat-body">
-    <div class="ws-chat-log${chat.messages.length === 0 && !chat.sending ? " is-empty" : ""}" id="ws-chat-log">
-      ${
-        chat.messages.length === 0 && !chat.sending
-          ? `<div class="ws-chat-empty">
-              <span class="ws-agent-mark">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7.5" width="16" height="11.5" rx="3"/><path d="M12 4v3.5M9 12.2h.01M15 12.2h.01M9.5 15.6h5"/></svg>
-              </span>
-              <strong>Agent</strong>
-              <p>结合当前工作区，轻松完成代码问答</p>
-              <ul class="ws-agent-feats">
-                <li>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
-                  <span>附带当前文件，回答基于真实代码</span>
-                </li>
-                <li>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
-                  <span>结合工作区与本地工具完成任务</span>
-                </li>
-                <li>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
-                  <span>每次回答生成可追溯的运行记录</span>
-                </li>
-              </ul>
-              <div class="ws-chat-prompts">
-                ${prompts
-                  .map(
-                    (prompt) =>
-                      `<button class="ws-chat-prompt" type="button" data-ws-chat-prompt="${esc(prompt)}">${esc(prompt)}</button>`,
-                  )
-                  .join("")}
-              </div>
-            </div>`
-          : `${messages}`
-      }
+    <div class="ws-chat-thread">
+      <div class="ws-chat-log${chat.messages.length === 0 && !chat.sending ? " is-empty" : ""}" id="ws-chat-log" data-at-bottom="true">
+        ${
+          chat.messages.length === 0 && !chat.sending
+            ? `<div class="ws-chat-empty">
+                <div class="ws-chat-empty-head">
+                  <span class="ws-agent-mark" aria-hidden="true">${CHAT_ICONS.spark}</span>
+                  <div class="ws-chat-empty-copy">
+                    <strong>今天想一起做什么？</strong>
+                    <p>基于当前工作区、知识库和工具回答，并保留可追溯的执行记录。</p>
+                  </div>
+                </div>
+              </div>`
+            : `${messages}`
+        }
+      </div>
+      <button class="ws-chat-scroll-bottom" type="button" data-ws-chat-scroll-bottom title="回到最新消息">${CHAT_ICONS.down}<span>最新</span></button>
     </div>
     ${
       changed > 0
-        ? `<button class="ws-chat-diff" type="button" data-ws-show-git>
-            <span class="ws-chat-diff-icon">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/></svg>
-            </span>
-            <span class="ws-chat-diff-text">
-              <strong>${changed} 个文件已更改</strong>
-              <small>打开源代码管理查看差异</small>
-            </span>
-            <span class="ws-chat-diff-action">查看</span>
+        ? `<button class="ws-chat-diff" type="button" data-ws-review title="打开 AI 变更审阅">
+            <span class="ws-chat-diff-mark" aria-hidden="true"></span>
+            <span class="ws-chat-diff-text"><strong>${changed} 个文件已更改</strong></span>
+            <span class="ws-chat-diff-action">审阅 →</span>
           </button>`
         : ""
     }
     <div class="ws-chat-composer">
+      ${attachChip}
       <div class="ws-agent-box">
-        <textarea id="ws-chat-input" rows="2" placeholder="询问当前项目，⌘↩ 发送"
+        <textarea id="ws-chat-input" rows="1" placeholder="询问当前工作区…" aria-label="向 AI 提问"
           ${chat.sending ? "disabled" : ""}>${esc(chat.draft)}</textarea>
         <div class="ws-agent-bar">
           ${
             activeName
-              ? `<button class="ws-agent-btn${chat.attachFile ? " on" : ""}" type="button" data-ws-chat-attach title="${chat.attachFile ? "已附带当前文件" : "点击附带当前文件"} ${esc(activeName)}">
+              ? `<button class="ws-agent-btn${chat.attachFile ? " on" : ""}" type="button" data-ws-chat-attach aria-pressed="${chat.attachFile}" title="${chat.attachFile ? "已附带当前文件" : "点击附带当前文件"} ${esc(activeName)}" aria-label="${chat.attachFile ? "移除当前文件附件" : "附带当前文件"}">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L14 7"/></svg>
                 </button>`
               : ""
@@ -277,12 +334,12 @@ function workspaceChatBody(input: InspectorInput): string {
               : ""
           }
           ${
-            input.kbs.length > 1
+            input.kbs.length > 0
               ? `<label class="ws-agent-select" title="知识库">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg>
                   <select id="ws-chat-kb">${kbOptions}</select>
                 </label>`
-              : ""
+            : `<span class="ws-agent-select ws-agent-select--note" title="可在工作台选择知识库">未选择知识库</span>`
           }
           <span class="spacer"></span>
           ${renderModelPicker({
@@ -291,10 +348,20 @@ function workspaceChatBody(input: InspectorInput): string {
             auto: chat.modelAuto,
             open: chat.modelMenuOpen,
           })}
-          <button class="ws-chat-send" type="button" title="发送" data-ws-chat-send${chat.sending ? " disabled" : ""}>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
-          </button>
+          ${
+            chat.sending
+              ? `<button class="ws-chat-send is-stop" type="button" title="停止生成" aria-label="停止生成" data-ws-chat-stop>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>
+                </button>`
+              : `<button class="ws-chat-send" type="button" title="发送 (⌘↵)" aria-label="发送消息" data-ws-chat-send>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+                </button>`
+          }
         </div>
+      </div>
+      <div class="ws-chat-composer-foot">
+        <span><kbd>⌘</kbd><kbd>↵</kbd> 发送</span>
+        <span>${chat.sending ? "生成中，可随时停止" : "回答可追溯"}</span>
       </div>
     </div>
   </div>`;
@@ -527,8 +594,8 @@ export function renderInspector(input: InspectorInput): string {
                   .join("")}
               </div>`
             : ""}
-          <button class="ws-insp-expand" type="button" title="在 AI 对话中打开" data-nav="chat">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 5h5v5M19 5l-7 7"/><path d="M19 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h4"/></svg>
+          <button class="ws-insp-expand" type="button" title="新对话" aria-label="开始新对话" data-ws-chat-new>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           </button>
         </div>
       </div>

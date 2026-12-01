@@ -1,3 +1,5 @@
+import type { LayoutDocument } from "./workspace/layout/schema";
+
 export interface AuthResult {
   access_token: string;
   refresh_token?: string;
@@ -180,22 +182,34 @@ export interface ChatUsage {
   completionTokens?: number;
 }
 
+export interface ChatAttachment {
+  path: string;
+  content: string;
+  truncated: boolean;
+}
+
 export interface ChatMessageView {
   role: "user" | "assistant";
   content: string;
   citations?: Citation[];
   runId?: string;
   error?: boolean;
+  cancelled?: boolean;
   /** 该消息是 Agent 的追问，等待用户回答。 */
   questionId?: string;
   questionOptions?: string[];
   pendingAnswer?: boolean;
+  answered?: boolean;
   /** 回答仍在流式执行：显示过程与思考态，隐藏复制等收尾操作。 */
   streaming?: boolean;
   process?: ChatProcessStep[];
   usage?: ChatUsage;
   agentLabel?: string;
   modelLabel?: string;
+  createdAt?: number;
+  durationMs?: number;
+  prompt?: string;
+  attachments?: ChatAttachment[];
 }
 
 /** ``POST /api/knowledge-bases/{id}/agent/stream`` 的 SSE 事件。 */
@@ -204,9 +218,11 @@ export interface AgentStreamEvent {
   run_id?: string;
   conversation_id?: string;
   status?: string;
+  agent_id?: string;
   step_id?: string;
   tool?: string;
-  steps?: { step_id: string; tool: string }[];
+  agent_name?: string;
+  steps?: { step_id: string; tool: string; agent_name?: string }[];
   duration_ms?: number;
   attempts?: number;
   error?: string;
@@ -1077,6 +1093,35 @@ export interface WorkspaceWriteResult {
   workspace_bytes: number;
 }
 
+/* ---------- 变更审阅 ---------- */
+
+export interface CodeReviewFileInput {
+  path: string;
+  status: string;
+  additions: number;
+  deletions: number;
+  diff: string;
+}
+
+export interface CodeReviewGroup {
+  id: string;
+  title: string;
+  summary: string;
+  files: string[];
+  additions: number;
+  deletions: number;
+}
+
+export interface CodeReviewResult {
+  id: string;
+  created_at: string;
+  model: string;
+  latency_ms: number;
+  totals: { files: number; additions: number; deletions: number };
+  groups: CodeReviewGroup[];
+  ungrouped: string[];
+}
+
 export interface AgentSchedule {
   id: string;
   name: string;
@@ -1245,3 +1290,157 @@ export interface PluginItem {
   created_at: string;
   updated_at: string;
 }
+
+/* ---------------- 现代 Web 规范（guidance） ---------------- */
+
+export interface GuidanceStatus {
+  master_enabled: boolean;
+  tenant_enabled: boolean;
+  effective_release_id: string | null;
+  release_commit: string | null;
+  guide_count: number;
+  budget_chars: number;
+  search_limit: number;
+  skill_present: boolean;
+  skill_enabled: boolean;
+  releases_count?: number;
+}
+
+export interface GuidanceRelease {
+  id: string;
+  source: string;
+  upstream_commit: string;
+  upstream_url: string;
+  license: string;
+  manifest_hash: string;
+  guide_count: number;
+  status: string;
+  imported_at: string;
+  notes: string;
+}
+
+export interface GuidanceSettings {
+  enabled: boolean;
+  pinned_release_id: string | null;
+  search_limit: number;
+  budget_chars: number;
+}
+
+export interface GuidanceSearchMatch {
+  slug: string;
+  title: string;
+  summary: string;
+  score: number;
+  title_hits: number;
+  matched_terms: string[];
+  tags: string[];
+  technologies: string[];
+  content_hash: string;
+  source_url: string;
+  snippet: string;
+}
+
+export interface GuidanceSearchResponse {
+  release_id: string | null;
+  release_commit?: string | null;
+  queried_terms: string[];
+  matches: GuidanceSearchMatch[];
+  excluded: number;
+  elapsed_ms: number;
+  reason: string;
+}
+
+export interface GuidanceGuide {
+  release_id: string;
+  slug: string;
+  title: string;
+  summary: string;
+  body: string;
+  fallback: string;
+  tags: string[];
+  technologies: string[];
+  environments: string[];
+  applies_to: string[];
+  baseline: Record<string, unknown>;
+  source_url: string;
+  content_hash: string;
+  truncated: boolean;
+  omitted_chars: number;
+  safety_flags: string[];
+}
+
+export interface GuidanceFinding {
+  rule_id: string;
+  kind?: string;
+  severity: string;
+  guide_slug?: string;
+  guide_hash?: string;
+  file?: string;
+  line?: number;
+  excerpt?: string;
+  message?: string;
+  fix_hint?: string;
+}
+
+export interface GuidanceScanReport {
+  release_id?: string | null;
+  environment?: string;
+  scanned?: { files?: number; code_blocks?: number; chars?: number };
+  summary?: Record<string, number> & { truncated?: boolean };
+  findings: GuidanceFinding[];
+  limits?: string;
+}
+
+export interface GuidanceReleaseDiff {
+  base_release_id: string;
+  against_release_id: string | null;
+  added: string[];
+  removed: string[];
+  changed: string[];
+  unchanged: string[];
+}
+
+export interface GuidanceMetrics {
+  window_days: number;
+  runs: number;
+  trigger: { total: number; triggered: number; rate: number };
+  search: {
+    total: number;
+    hit: number;
+    hit_rate: number;
+    injected_p50: number;
+    injected_p95: number;
+    truncated: number;
+    hit_count: number;
+  };
+  retrieve_count: number;
+  verify: {
+    scans: number;
+    findings: number;
+    top_rules: { rule_id: string; count: number }[];
+  };
+  errors: { count: number; rate: number };
+}
+
+/** 租户布局画廊里的一份整窗布局。 */
+export interface LayoutGalleryItem {
+  id: string;
+  name: string;
+  summary: string;
+  document: LayoutDocument;
+  owner_id: string | null;
+  owner_name: string;
+  star_count: number;
+  install_count: number;
+  starred: boolean;
+  owned: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LayoutGalleryList {
+  items: LayoutGalleryItem[];
+  total: number;
+}
+
+export type LayoutGallerySort = "popular" | "new";

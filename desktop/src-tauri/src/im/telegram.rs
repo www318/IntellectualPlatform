@@ -88,7 +88,10 @@ pub async fn run(manager: SharedManager, platform: String, token: String, api_ba
             .query(&[
                 ("timeout", POLL_TIMEOUT_SECONDS.to_string()),
                 ("offset", offset.to_string()),
-                ("allowed_updates", json!(["message", "callback_query"]).to_string()),
+                (
+                    "allowed_updates",
+                    json!(["message", "callback_query"]).to_string(),
+                ),
             ])
             .send()
             .await;
@@ -167,7 +170,9 @@ async fn handle_message(
         )
         .await;
     for reply in replies {
-        if let Err(error) = send_message(client, base, token, &message.chat.id.to_string(), &reply).await {
+        if let Err(error) =
+            send_message(client, base, token, &message.chat.id.to_string(), &reply).await
+        {
             eprintln!("[im] telegram reply: {error}");
         }
     }
@@ -245,7 +250,10 @@ pub async fn send_message(
             .map_err(|error| error.to_string())?;
         if !response.status().is_success() {
             let text = response.text().await.unwrap_or_default();
-            return Err(format!("Telegram 拒绝消息：{}", text.chars().take(300).collect::<String>()));
+            return Err(format!(
+                "Telegram 拒绝消息：{}",
+                text.chars().take(300).collect::<String>()
+            ));
         }
     }
     Ok(())

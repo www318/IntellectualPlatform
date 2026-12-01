@@ -1,9 +1,25 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>IPX · 智能工作空间</title>
+    <title>Pegasus · 智能工作空间</title>
+    <meta name="color-scheme" content="dark" />
+    <script>
+      // 首屏防闪白：默认深色，只有显式选择 light / system 才改变结果。
+      (function () {
+        try {
+          var stored = localStorage.getItem("ipx-theme");
+          var dark =
+            stored === "system" ? matchMedia("(prefers-color-scheme: dark)").matches : stored !== "light";
+          var resolved = dark ? "dark" : "light";
+          document.documentElement.dataset.theme = resolved;
+          document.querySelector('meta[name="color-scheme"]').content = resolved;
+        } catch (error) {
+          /* 存储不可用时保持默认深色 */
+        }
+      })();
+    </script>
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232563eb'/%3E%3Cpath d='M6 5h3v14H6z' fill='%23fff'/%3E%3Ccircle cx='15.5' cy='9' r='2.6' fill='%23fff' opacity='.9'/%3E%3C/svg%3E"
@@ -18,7 +34,7 @@
           <span class="brand-mark">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M5 4h3v16H5z" fill="#fff"/><circle cx="15.5" cy="8" r="3" fill="#fff" opacity=".9"/><path d="M12 14c2.2 0 4 1.6 4 4h-3.2c0-1-.4-1.6-1.3-1.6-1 0-1.5.6-1.5 1.6H7c0-2.4 2-4 5-4Z" fill="#fff" opacity=".65"/></svg>
           </span>
-          <div class="brand-text"><strong>IPX</strong><small>Desktop</small></div>
+          <div class="brand-text"><strong>Pegasus</strong><small>Desktop</small></div>
         </div>
 
         <h1>登录工作空间</h1>
@@ -46,32 +62,30 @@
     <div class="window" id="window" hidden>
       <header class="titlebar" data-tauri-drag-region="deep">
         <div class="titlebar-title">
-          <strong>IPX</strong>
+          <strong>Pegasus</strong>
         </div>
 
         <aside class="sidebar" id="sidebar">
           <div id="sidebar-nav" class="sidebar-nav"></div>
 
+          <div class="titlebar-dock" id="titlebar-dock"></div>
+
           <div class="sidebar-foot">
-            <div class="runtime-card">
-              <span class="dot" id="api-dot"></span>
-              <div>
-                <strong id="api-label">连接中</strong>
-                <small id="api-detail">localhost:18000</small>
-              </div>
-            </div>
             <div class="profile-row">
-              <span class="avatar" id="profile-avatar">IP</span>
-              <div class="meta">
-                <strong id="profile-name">—</strong>
-                <small id="profile-email">—</small>
-              </div>
+              <button class="profile-trigger" type="button" data-profile-menu aria-haspopup="dialog" title="账号菜单">
+                <span class="avatar" id="profile-avatar">IP</span>
+                <span class="meta">
+                  <strong id="profile-name">—</strong>
+                  <small id="profile-email">—</small>
+                </span>
+              </button>
               <button class="icon-btn" type="button" title="手机扫码登录" data-pair-open>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>
               </button>
               <button class="icon-btn" type="button" title="退出登录" data-logout>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 8l-4 4 4 4M6 12h9"/></svg>
               </button>
+              <div class="profile-pop" id="profile-pop" role="dialog" aria-label="账号菜单" hidden></div>
             </div>
           </div>
         </aside>
@@ -82,18 +96,21 @@
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
             </button>
           </div>
-          <div class="titlebar-dock" id="titlebar-dock"></div>
         </div>
       </header>
 
       <div class="app-body" id="app-body">
         <main class="main" id="main">
+          <div class="main-tabs" id="main-tabs" role="tablist" aria-label="工作区标签" hidden></div>
           <section class="view" data-panel="first-session"></section>
           <section class="view" data-panel="chat"></section>
           <section class="view" data-panel="tasks"></section>
           <section class="view" data-panel="task-detail"></section>
+          <section class="view" data-panel="agent-board"></section>
+          <section class="view" data-panel="agent-timeline"></section>
           <section class="view" data-panel="inbox"></section>
           <section class="view" data-panel="teams"></section>
+          <section class="view" data-panel="agent-internals"></section>
           <section class="view" data-panel="models"></section>
           <section class="view" data-panel="agents"></section>
           <section class="view" data-panel="knowledge"></section>
@@ -102,6 +119,7 @@
           <section class="view" data-panel="harnesses"></section>
           <section class="view" data-panel="mcp"></section>
           <section class="view" data-panel="skills"></section>
+          <section class="view" data-panel="web-guidance"></section>
           <section class="view" data-panel="workflows"></section>
           <section class="view" data-panel="devices"></section>
           <section class="view" data-panel="approvals"></section>
@@ -111,6 +129,7 @@
           <section class="view" data-panel="collaborations"></section>
           <section class="view" data-panel="activity"></section>
           <section class="view" data-panel="memory"></section>
+          <section class="view" data-panel="memory-internals"></section>
           <section class="view" data-panel="graph"></section>
           <section class="view" data-panel="datasources"></section>
           <section class="view" data-panel="intelligence"></section>
@@ -136,11 +155,14 @@
       </div>
 
       <footer class="statusbar">
-        <span class="seg"><span class="dot" id="status-dot"></span><span id="status-api">连接中</span></span>
+        <button class="seg" type="button" id="status-service" data-status-service title="查看服务状态与诊断" aria-haspopup="dialog">
+          <span class="dot" id="status-dot"></span><span id="status-api">连接中</span>
+        </button>
         <span class="sep"></span>
-        <span class="seg" id="status-tasks">— 个任务运行中</span>
+        <button class="seg" type="button" id="status-tasks" data-status-tasks title="前往任务列表">— 个任务运行中</button>
         <span class="sep"></span>
-        <span class="seg" id="status-kbs">— 个知识库</span>
+        <button class="seg" type="button" id="status-kbs" data-status-kbs title="前往知识库">— 个知识库</button>
+        <div class="status-pop" id="status-pop" role="dialog" aria-label="服务状态" hidden></div>
         <div class="statusbar-dock" id="statusbar-dock"></div>
       </footer>
     </div>
@@ -182,6 +204,67 @@
         <p class="pair-note">二维码短期有效且只能使用一次；请勿截图或转发。</p>
       </section>
     </div>
+
+    <div class="layout-menu" id="layout-menu" role="menu" hidden></div>
+
+    <div class="layout-gallery" id="layout-gallery" hidden>
+      <section class="layout-gallery-panel" role="dialog" aria-modal="true" aria-labelledby="layout-gallery-title">
+        <header class="layout-gallery-head">
+          <div class="layout-gallery-heading">
+            <h2 id="layout-gallery-title">布局画廊</h2>
+            <p>整窗布局：并排哪些视图、检查器与终端是否展开，一次决定。租户画廊里的布局由同事发布，可以直接套用。</p>
+          </div>
+          <div class="layout-gallery-head-actions">
+            <button class="btn ghost sm" type="button" data-gallery-publish>发布当前布局</button>
+            <button class="icon-btn" type="button" data-gallery-close title="关闭" aria-label="关闭">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="layout-gallery-tabs" role="tablist" aria-label="布局来源">
+          <button class="layout-gallery-tab" type="button" role="tab" aria-selected="false" data-gallery-tab="tenant">租户画廊</button>
+          <button class="layout-gallery-tab" type="button" role="tab" aria-selected="false" data-gallery-tab="presets">本地预设</button>
+        </div>
+
+        <div class="layout-gallery-toolbar" id="layout-gallery-toolbar">
+          <input class="layout-gallery-search" id="layout-gallery-query" type="search" placeholder="搜索名称或说明" spellcheck="false" aria-label="搜索布局" />
+          <div class="layout-gallery-sort" role="group" aria-label="排序">
+            <button class="layout-gallery-sort-btn" type="button" data-gallery-sort="popular" aria-pressed="false">热门</button>
+            <button class="layout-gallery-sort-btn" type="button" data-gallery-sort="new" aria-pressed="false">最新</button>
+          </div>
+        </div>
+
+        <form class="layout-gallery-publish" id="layout-gallery-publish" hidden>
+          <label class="field">
+            <span>布局名称</span>
+            <input id="layout-gallery-name" maxlength="80" required placeholder="例如：交付巡检台" />
+          </label>
+          <label class="field">
+            <span>一句话说明</span>
+            <input id="layout-gallery-summary" maxlength="240" placeholder="这个布局适合什么场景" />
+          </label>
+          <div class="layout-gallery-publish-actions">
+            <button class="btn primary sm" type="submit" id="layout-gallery-publish-submit">发布到租户画廊</button>
+            <button class="btn ghost sm" type="button" data-gallery-publish-cancel>取消</button>
+          </div>
+        </form>
+
+        <p class="layout-gallery-status" id="layout-gallery-status" hidden></p>
+        <div class="layout-gallery-grid" id="layout-gallery-grid" role="list"></div>
+
+        <footer class="layout-gallery-foot">
+          <span class="layout-gallery-current" id="layout-gallery-current"></span>
+          <div class="layout-gallery-actions">
+            <button class="btn ghost sm" type="button" data-gallery-action="copy">复制 JSON</button>
+            <button class="btn ghost sm" type="button" data-gallery-action="export">导出</button>
+            <button class="btn ghost sm" type="button" data-gallery-action="import">导入</button>
+          </div>
+        </footer>
+      </section>
+    </div>
+
+    <input id="layout-import-input" type="file" accept=".json,application/json" hidden>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -1,4 +1,4 @@
-//! IPX Desktop 的命令层。
+//! Pegasus 的命令层。
 //!
 //! 界面只做两件事：配置并启动本地运行时、在本地预览工具结果。真正的连接与文件
 //! 访问都在 `ipx_local_runtime` 里，这里不重复实现一份——否则桌面端和服务器上
@@ -237,8 +237,37 @@ pub fn run() {
             workspace::workspace_git_diff,
             workspace::workspace_git_commit,
             workspace::workspace_git_stage,
+            workspace::workspace_git_unstage,
+            workspace::workspace_git_stage_all,
+            workspace::workspace_git_unstage_all,
             workspace::workspace_git_discard,
             workspace::workspace_git_branches,
+            workspace::workspace_git_branch_create,
+            workspace::workspace_git_branch_delete,
+            workspace::workspace_git_tags,
+            workspace::workspace_git_tag_create,
+            workspace::workspace_git_tag_delete,
+            workspace::workspace_git_file_history,
+            workspace::workspace_git_blame,
+            workspace::workspace_git_suggest_commit,
+            workspace::workspace_git_log,
+            workspace::workspace_git_commit_detail,
+            workspace::workspace_git_commit_diff,
+            workspace::workspace_git_reset,
+            workspace::workspace_git_remotes,
+            workspace::workspace_git_remote_add,
+            workspace::workspace_git_remote_remove,
+            workspace::workspace_git_pr_preview,
+            workspace::workspace_open_external,
+            workspace::workspace_git_fetch,
+            workspace::workspace_git_pull,
+            workspace::workspace_git_push,
+            workspace::workspace_git_merge,
+            workspace::workspace_git_merge_abort,
+            workspace::workspace_git_rebase,
+            workspace::workspace_git_rebase_continue,
+            workspace::workspace_git_rebase_abort,
+            workspace::workspace_git_resolve_conflict,
             workspace::workspace_git_checkout,
             workspace::workspace_git_checkout_preview,
             workspace::workspace_git_stash_list,
@@ -253,6 +282,8 @@ pub fn run() {
             workspace::workspace_git_checkpoint_list,
             workspace::workspace_git_checkpoint_restore,
             terminal::terminal_start,
+            terminal::terminal_list,
+            terminal::terminal_bind_run,
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_stop,
@@ -267,7 +298,7 @@ pub fn run() {
             browser::browser_close
         ])
         .run(tauri::generate_context!())
-        .expect("failed to run IPX Desktop");
+        .expect("failed to run Pegasus");
 }
 
 #[cfg(test)]

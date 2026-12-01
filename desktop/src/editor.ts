@@ -81,7 +81,7 @@ const OPTIONS: monaco.editor.IStandaloneEditorConstructionOptions = {
   automaticLayout: true,
   fontFamily: '"SFMono-Regular", ui-monospace, Menlo, Consolas, monospace',
   fontSize: 12.5,
-  lineHeight: 20,
+  lineHeight: 18,
   minimap: { enabled: false },
   padding: { top: 10, bottom: 12 },
   renderWhitespace: "selection",

@@ -89,7 +89,10 @@ mod tests {
         assert_eq!(parse_command("/status"), ImCommand::Status);
         assert_eq!(parse_command("/new"), ImCommand::New(None));
         assert_eq!(parse_command("/new 2"), ImCommand::New(Some("2".into())));
-        assert_eq!(parse_command("/sessions projects"), ImCommand::Sessions(Some("projects".into())));
+        assert_eq!(
+            parse_command("/sessions projects"),
+            ImCommand::Sessions(Some("projects".into()))
+        );
         assert_eq!(parse_command("/resume 3"), ImCommand::Resume("3".into()));
         assert_eq!(parse_command("/stop"), ImCommand::Stop);
     }
@@ -103,7 +106,10 @@ mod tests {
 
     #[test]
     fn plain_text_stays_chat_and_unknown_commands_do_not_reach_the_agent() {
-        assert_eq!(parse_command("帮我看下合同风险"), ImCommand::Chat("帮我看下合同风险".into()));
+        assert_eq!(
+            parse_command("帮我看下合同风险"),
+            ImCommand::Chat("帮我看下合同风险".into())
+        );
         assert_eq!(parse_command("/wat"), ImCommand::Unknown("/wat".into()));
     }
 }

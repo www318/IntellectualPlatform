@@ -559,7 +559,7 @@ export function renderMemory(view: MemoryView): string {
       <td><button class="btn sm danger" type="button" data-ep-action="ep-memory-delete" data-ep-id="${esc(memory.id)}">忘记</button></td>
     </tr>`);
 
-  return `${epHead("上下文与记忆", "查询企业事实、实体与别名，维护 Agent 长期记忆的准确性。", `<button class="btn" type="button" data-ep-refresh>刷新</button>`)}
+  return `${epHead("上下文与记忆", "查询企业事实、实体与别名，维护 Agent 长期记忆的准确性。", `<a class="btn" href="#/app/memory-internals">实现原理</a><button class="btn" type="button" data-ep-refresh>刷新</button>`)}
     ${errorLine(view.error)}
     ${busyHint(view.busy)}
     <form class="ep-filter" data-ep-form="ep-memory-query">

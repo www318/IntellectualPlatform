@@ -17,6 +17,8 @@ import type {
   AuditLog,
   AuthResult,
   Budget,
+  CodeReviewFileInput,
+  CodeReviewResult,
   CollaborationRun,
   CollaborationRunSummary,
   ContextConvention,
@@ -35,6 +37,13 @@ import type {
   EvaluationReport,
   FeishuChatBinding,
   FeishuUserMapping,
+  GuidanceGuide,
+  GuidanceMetrics,
+  GuidanceRelease,
+  GuidanceReleaseDiff,
+  GuidanceSearchResponse,
+  GuidanceSettings,
+  GuidanceStatus,
   Harness,
   HarnessInput,
   InboxResponse,
@@ -45,6 +54,9 @@ import type {
   KnowledgeBase,
   KnowledgeDocument,
   KnowledgeQueryResult,
+  LayoutGalleryItem,
+  LayoutGalleryList,
+  LayoutGallerySort,
   McpEndpoint,
   McpProbeResult,
   McpSyncResult,
@@ -293,7 +305,7 @@ export interface AgentStreamHandlers {
 
 /** Stream one Agent turn (plan/steps/tools/answer) over SSE. */
 export async function streamAgentAnswer(
-  kbId: string,
+  kbId: string | null,
   body: unknown,
   handlers: AgentStreamHandlers,
   signal: AbortSignal,
@@ -302,7 +314,10 @@ export async function streamAgentAnswer(
     const headers = new Headers({ "Content-Type": "application/json" });
     const token = session.token();
     if (token) headers.set("Authorization", `Bearer ${token}`);
-    return fetch(`${BASE}/knowledge-bases/${encodeURIComponent(kbId)}/agent/stream`, {
+    const path = kbId
+      ? `/knowledge-bases/${encodeURIComponent(kbId)}/agent/stream`
+      : "/agent/chat/stream";
+    return fetch(`${BASE}${path}`, {
       method: "POST",
       headers,
       body: JSON.stringify(body),
@@ -350,6 +365,12 @@ export const api = {
   runQuestion(runId: string) {
     return request<{ question: { id: string; question: string; options: string[] } | null }>(
       `/agent/runs/${runId}/question`,
+    );
+  },
+  cancelRun(runId: string) {
+    return request<{ run_id: string; status: string }>(
+      `/agent/runs/${runId}/cancel`,
+      { method: "POST" },
     );
   },
   inbox(kinds?: string[]) {
@@ -541,6 +562,46 @@ export const api = {
       `/learning/candidates/${candidateId}/decision`,
       { method: "POST", body: input },
     );
+  },
+
+  /* ---------- 现代 Web 规范 ---------- */
+  guidanceStatus() {
+    return request<GuidanceStatus>("/guidance/status");
+  },
+  guidanceReleases() {
+    return request<{ releases: GuidanceRelease[] }>("/guidance/releases");
+  },
+  guidanceSettings() {
+    return request<GuidanceSettings>("/guidance/settings");
+  },
+  updateGuidanceSettings(input: Partial<GuidanceSettings>) {
+    return request<GuidanceSettings>("/guidance/settings", { method: "PATCH", body: input });
+  },
+  guidanceSearch(input: {
+    query: string;
+    technologies?: string[];
+    environment?: string;
+    limit?: number;
+  }) {
+    return request<GuidanceSearchResponse>("/guidance/search", { method: "POST", body: input });
+  },
+  guidanceGuide(slug: string, releaseId?: string | null, maxChars = 12000) {
+    const params = new URLSearchParams({ max_chars: String(maxChars) });
+    if (releaseId) params.set("release_id", releaseId);
+    return request<GuidanceGuide>(
+      `/guidance/guides/${encodeURIComponent(slug)}?${params.toString()}`,
+    );
+  },
+  guidanceReleaseDiff(releaseId: string, against?: string | null) {
+    const params = new URLSearchParams();
+    if (against) params.set("against", against);
+    const query = params.toString();
+    return request<GuidanceReleaseDiff>(
+      `/guidance/releases/${encodeURIComponent(releaseId)}/diff${query ? `?${query}` : ""}`,
+    );
+  },
+  guidanceMetrics(windowDays = 30) {
+    return request<GuidanceMetrics>(`/guidance/metrics?window_days=${windowDays}`);
   },
 
   /* ---------- 工作流 ---------- */
@@ -846,6 +907,16 @@ export const api = {
     return request<{ files: number }>(`/workspaces/${workspaceId}/restore`, { method: "POST" });
   },
 
+  /* ---------- 变更审阅 ---------- */
+  createCodeReview(input: {
+    branch: string;
+    base: string;
+    model_profile_id?: string;
+    files: CodeReviewFileInput[];
+  }) {
+    return request<CodeReviewResult>("/code-reviews", { method: "POST", body: input });
+  },
+
   /* ---------- 自动化与委派 ---------- */
   agentSchedules() {
     return request<AgentSchedule[]>("/autonomy/schedules");
@@ -1003,5 +1074,35 @@ export const api = {
   },
   deletePlugin(id: string) {
     return request<null>(`/plugins/${id}`, { method: "DELETE" });
+  },
+
+  /* ---------- 布局画廊 ---------- */
+  layoutGallery(input: { query?: string; sort?: LayoutGallerySort; limit?: number; offset?: number } = {}) {
+    const params = new URLSearchParams({
+      query: input.query ?? "",
+      sort: input.sort ?? "popular",
+      limit: String(input.limit ?? 24),
+      offset: String(input.offset ?? 0),
+    });
+    return request<LayoutGalleryList>(`/layout-gallery?${params.toString()}`);
+  },
+  publishLayout(input: { name: string; summary?: string; document: LayoutGalleryItem["document"] }) {
+    return request<LayoutGalleryItem>("/layout-gallery", { method: "POST", body: input });
+  },
+  starLayout(id: string) {
+    return request<{ starred: boolean; star_count: number }>(`/layout-gallery/${id}/star`, {
+      method: "POST",
+    });
+  },
+  unstarLayout(id: string) {
+    return request<{ starred: boolean; star_count: number }>(`/layout-gallery/${id}/star`, {
+      method: "DELETE",
+    });
+  },
+  installLayout(id: string) {
+    return request<{ install_count: number }>(`/layout-gallery/${id}/install`, { method: "POST" });
+  },
+  deleteLayout(id: string) {
+    return request<null>(`/layout-gallery/${id}`, { method: "DELETE" });
   },
 };

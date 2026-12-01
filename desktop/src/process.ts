@@ -137,18 +137,25 @@ export function reduceAgentEvent(
 ): ChatProcessStep[] {
   const current = steps ?? [];
   if (event.type === "plan" && Array.isArray(event.steps)) {
-    return event.steps.map((step, index) =>
-      makeStep(step.step_id || `plan-${index}`, step.tool || "", "pending"),
-    );
+    return event.steps.map((step, index) => {
+      const planned = makeStep(step.step_id || `plan-${index}`, step.tool || "", "pending");
+      return step.agent_name
+        ? { ...planned, label: `Agent · ${step.agent_name}`, kind: "agent" as const, detail: step.tool || undefined }
+        : planned;
+    });
   }
   if (event.type === "step_started" && event.step_id) {
-    return upsert(current, event.step_id, event.tool || "", { status: "running" });
+    return upsert(current, event.step_id, event.tool || "", {
+      status: "running",
+      ...(event.agent_name ? { label: `Agent · ${event.agent_name}`, kind: "agent" as const, detail: event.tool || undefined } : {}),
+    });
   }
   if (event.type === "step_finished" && event.step_id) {
     return upsert(current, event.step_id, event.tool || "", {
       status: statusOf(event.status),
       durationMs: event.duration_ms,
       detail: event.error || undefined,
+      ...(event.agent_name ? { label: `Agent · ${event.agent_name}`, kind: "agent" as const } : {}),
     });
   }
   if (event.type === "question" && event.step_id) {
@@ -174,13 +181,16 @@ export function processFromRunEvents(events: RunEventItem[]): ChatProcessStep[] 
         const planned = Array.isArray(payload.steps) ? payload.steps : [];
         steps = planned
           .filter((step): step is Record<string, unknown> => typeof step === "object" && step !== null)
-          .map((step, index) =>
-            makeStep(
+          .map((step, index) => {
+            const planned = makeStep(
               String(step.step_id ?? `plan-${index}`),
               String(step.tool ?? ""),
               "pending",
-            ),
-          );
+            );
+            return step.agent_name
+              ? { ...planned, label: `Agent · ${String(step.agent_name)}`, kind: "agent" as const, detail: planned.tool }
+              : planned;
+          });
         break;
       }
       case "execution.step.started":
@@ -274,20 +284,39 @@ function stateText(step: ChatProcessStep): string {
   }
 }
 
-function renderStep(step: ChatProcessStep, index: number): string {
-  const meta: string[] = [`<span class="proc-state ${step.status}">${stateText(step)}</span>`];
+function stepGlyph(step: ChatProcessStep): string {
+  switch (step.status) {
+    case "completed":
+      return "✓";
+    case "failed":
+      return "!";
+    case "waiting":
+      return "?";
+    case "running":
+      return "›";
+    case "skipped":
+      return "–";
+    default:
+      return "·";
+  }
+}
+
+function renderStep(step: ChatProcessStep): string {
+  const meta: string[] = [];
   if (step.tool) {
     meta.push(`<code class="proc-tool" title="${esc(step.tool)}">${esc(step.tool)}</code>`);
   }
-  if (step.durationMs) {
-    meta.push(`<span class="proc-duration">${formatDuration(step.durationMs)}</span>`);
-  }
+  meta.push(`<span class="proc-state ${step.status}">${stateText(step)}</span>`);
+  const duration = step.durationMs
+    ? `<span class="proc-duration">${formatDuration(step.durationMs)}</span>`
+    : "";
   return `<li class="proc-step ${step.status}">
-    <span class="proc-index" aria-hidden="true">${index + 1}</span>
+    <span class="proc-marker" aria-hidden="true">${stepGlyph(step)}</span>
     <div class="proc-body">
       <div class="proc-line">
-        <span class="proc-badge ${step.kind}">${BADGES[step.kind]}</span>
         <span class="proc-label">${esc(step.label)}</span>
+        <span class="proc-badge ${step.kind}">${BADGES[step.kind]}</span>
+        ${duration}
       </div>
       <div class="proc-meta">${meta.join('<span class="proc-sep">·</span>')}</div>
       ${step.detail ? `<div class="proc-detail">${esc(step.detail)}</div>` : ""}
@@ -339,9 +368,9 @@ export function renderProcess(
     .join(" · ");
 
   const rows = items.length
-    ? items.map((step, index) => renderStep(step, index)).join("")
+    ? items.map((step) => renderStep(step)).join("")
     : `<li class="proc-step proc-step--ghost">
-        <span class="proc-index" aria-hidden="true">…</span>
+        <span class="proc-marker" aria-hidden="true">…</span>
         <div class="proc-body">
           <div class="proc-line">
             <span class="proc-label">正在理解问题并规划步骤</span>
@@ -370,8 +399,8 @@ export function renderProcess(
       ? `<span class="proc-check failed" aria-hidden="true">!</span>`
       : `<span class="proc-check" aria-hidden="true">✓</span>`;
 
-  return `<details class="proc${options.streaming ? " proc--live" : ""}" open>
-    <summary>
+  return `<details class="proc${options.streaming ? " proc--live" : ""}"${options.streaming ? " open" : ""}>
+    <summary title="执行记录来自运行事件，不包含模型内部隐藏推理">
       <span class="proc-status">${icon}</span>
       <span class="proc-heading">
         <span class="proc-title">执行过程</span>

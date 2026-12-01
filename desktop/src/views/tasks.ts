@@ -54,7 +54,7 @@ export function renderTasks(input: TasksInput): string {
       </div>
       <div class="actions">
         <button class="btn" type="button" data-refresh>刷新</button>
-        <button class="btn primary" type="button" data-nav="chat">＋ 新建任务</button>
+        <button class="btn primary" type="button" data-new-chat>＋ 新建任务</button>
       </div>
     </div>
 

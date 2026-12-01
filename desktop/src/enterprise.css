@@ -429,7 +429,7 @@
 
 .btn.danger:hover {
   background: var(--ipx-danger-soft);
-  border-color: #fecdca;
+  border-color: color-mix(in srgb, var(--ipx-danger) 38%, transparent);
 }
 
 .chip.ok {
@@ -586,5 +586,127 @@
 
   .im-phone-meta {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 深入原理：文档视图 */
+
+.doc-layout {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+
+.doc-index {
+  position: sticky;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 0;
+  color: var(--ipx-muted);
+  font-size: 11px;
+}
+
+.doc-index > span {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.doc-index ol {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 16px;
+  color: var(--ipx-ink-3);
+  line-height: 1.5;
+}
+
+.doc-index small {
+  padding-top: 8px;
+  border-top: 1px solid var(--ipx-line);
+  color: var(--ipx-muted);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.doc-body {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+  padding-bottom: 32px;
+}
+
+.doc-section h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 10px;
+  color: var(--ipx-ink);
+  font-size: 14px;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+}
+
+.doc-section h2 span {
+  color: var(--ipx-muted);
+  font-family: var(--ipx-mono);
+  font-size: 11px;
+}
+
+.doc-section p,
+.doc-section ul {
+  margin: 0 0 10px;
+  color: var(--ipx-ink-3);
+  font-size: 12px;
+  line-height: 1.75;
+}
+
+.doc-section ul {
+  padding-left: 18px;
+}
+
+.doc-section code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--ipx-raised);
+  color: var(--ipx-ink-2);
+  font-family: var(--ipx-mono);
+  font-size: 11px;
+}
+
+.doc-code {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 8px;
+  background: var(--ipx-surface-2);
+  color: var(--ipx-ink-2);
+  font-family: var(--ipx-mono);
+  font-size: 11px;
+  line-height: 1.7;
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.doc-meta {
+  padding-left: 10px;
+  border-left: 2px solid var(--ipx-line);
+  color: var(--ipx-muted);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+@media (max-width: 900px) {
+  .doc-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .doc-index {
+    position: static;
   }
 }

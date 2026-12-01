@@ -19,7 +19,6 @@ import type {
   AgentConfig,
   AgentDirectoryEntry,
   AgentRunDetail,
-  AgentRunResult,
   AgentRunSummary,
   AgentStreamEvent,
   AgentSummary,
@@ -29,13 +28,24 @@ import type {
   Department,
   DeviceItem,
   ChatMessageView,
+  CodeReviewResult,
+  CostEntry,
   DeviceRequestItem,
   Harness,
+  GuidanceGuide,
+  GuidanceMetrics,
+  GuidanceRelease,
+  GuidanceReleaseDiff,
+  GuidanceSearchResponse,
+  GuidanceSettings,
+  GuidanceStatus,
   InboxItem,
   InboxResponse,
   KnowledgeBase,
   KnowledgeDocument,
   KnowledgeQueryResult,
+  LayoutGalleryItem,
+  LayoutGallerySort,
   McpEndpoint,
   ModelProfile,
   ModelProvider,
@@ -62,6 +72,9 @@ import { byId, esc, toast } from "./ui";
 import { installSelectEnhancer } from "./select";
 import { isWorkflowActive } from "./views/admin";
 import { renderAgents } from "./views/agents";
+import { renderAgentBoard } from "./views/agent-board";
+import { renderAgentTimeline } from "./views/agent-timeline";
+import { isActiveRunStatus } from "./views/agent-shared";
 import { renderApprovals, type ApprovalFilter } from "./views/approvals";
 import { renderTaskDetail } from "./views/detail";
 import { renderDevices, type DeviceFilter } from "./views/devices";
@@ -77,6 +90,7 @@ import { renderPlaceholder } from "./views/placeholders";
 import { renderSkills, type SkillFilter } from "./views/skills";
 import { renderTasks, runningCount } from "./views/tasks";
 import { renderTeams, replayDelay, type TeamReplayState } from "./views/teams";
+import { renderWebGuidance } from "./views/web-guidance";
 import { renderWorkflows, type WorkflowForm } from "./views/workflows";
 import {
   EXTRA_VIEWS,
@@ -95,7 +109,10 @@ import {
   type ViewName,
 } from "./router";
 import { PRIMARY_GROUPS, PRIMARY_VIEWS, navItems } from "./modes";
+import { applyTheme, resolvedTheme, setThemeChoice, themeChoice, watchSystemTheme, type ThemeChoice } from "./theme";
+import { LayoutStore, LAYOUT_PRESETS, findPreset, layoutExportFileName, layoutStorageKey, normalizeLayout, type LayoutPreset } from "./workspace/layout";
 import { renderWorkspace } from "./views/workspace";
+import { collectReviewFiles, fallbackGroups, requestReview, type ReviewFileRender } from "./review";
 import {
   chooseWorkspaceDirectory,
   nativeWorkspace,
@@ -103,10 +120,17 @@ import {
   workspaceApi,
   type FsEntry,
   type CheckoutPreview,
+  type GitBlame,
+  type GitBranch,
   type GitCheckpoint,
+  type GitCommit,
+  type GitCommitDetail,
   type GitDiff,
+  type GitPullRequest,
+  type GitRemote,
   type GitStash,
   type GitStatus,
+  type GitTag,
   type GitWorktree,
   type SearchHit,
   type WorkspaceInfo,
@@ -118,6 +142,8 @@ interface TerminalTab {
   id: string;
   title: string;
   shell: string | null;
+  cwd?: string;
+  agentRunId?: string | null;
   exited: boolean;
 }
 
@@ -136,6 +162,8 @@ const PANEL: Record<string, string> = {
   chat: "chat",
   tasks: "tasks",
   "task-detail": "task-detail",
+  "agent-board": "agent-board",
+  "agent-timeline": "agent-timeline",
   workspace: "workspace",
   inbox: "inbox",
   teams: "teams",
@@ -146,6 +174,7 @@ const PANEL: Record<string, string> = {
   harnesses: "harnesses",
   mcp: "mcp",
   skills: "skills",
+  "web-guidance": "web-guidance",
   workflows: "workflows",
   devices: "devices",
   approvals: "approvals",
@@ -230,6 +259,9 @@ function readFilePanelSide(): FilePanelSide {
 
 // 工作区工具栏在页面与各停靠宿主之间移动，持久引用可避免重绘时丢失。
 let workspaceBarEl: HTMLElement | null = null;
+// 布局运行时：登录后按租户 + 用户初始化；未登录时为 null。
+let layoutStore: LayoutStore | null = null;
+let tabBarSignature = "";
 
 const state = {
   user: null as User | null,
@@ -240,6 +272,28 @@ const state = {
   filter: "all",
   detail: null as AgentRunDetail | null,
   detailLoading: false,
+  board: {
+    runs: [] as AgentRunSummary[],
+    approvals: [] as ToolApproval[],
+    executions: [] as ToolExecution[],
+    costs: [] as CostEntry[],
+    loading: false,
+    error: null as string | null,
+    updatedAt: null as number | null,
+    timer: null as number | null,
+  },
+  timeline: {
+    runs: [] as AgentRunSummary[],
+    runId: null as string | null,
+    detail: null as AgentRunDetail | null,
+    events: [] as RunEventItem[],
+    eventsTerminal: false,
+    costs: [] as CostEntry[],
+    loading: false,
+    error: null as string | null,
+    updatedAt: null as number | null,
+    timer: null as number | null,
+  },
   events: {
     runId: null as string | null,
     items: [] as RunEventItem[],
@@ -255,6 +309,27 @@ const state = {
     paintTimer: null as number | null,
   },
   serviceOk: null as boolean | null,
+  profileMenuOpen: false,
+  layoutMenuOpen: false,
+  layoutGalleryOpen: false,
+  layoutGallery: {
+    tab: "tenant" as "tenant" | "presets",
+    query: "",
+    sort: "popular" as LayoutGallerySort,
+    items: [] as LayoutGalleryItem[],
+    total: 0,
+    loading: false,
+    error: null as string | null,
+    requestId: 0,
+    publishOpen: false,
+    busy: false,
+  },
+  service: {
+    open: false,
+    checking: false,
+    checkedAt: null as number | null,
+    error: null as string | null,
+  },
   inspectorSide: readInspectorSide(),
   inspectorSideMenuOpen: false,
   chat: {
@@ -271,6 +346,9 @@ const state = {
     modelMenuOpen: false,
     // 运行暂停等待回答时的追问：下次发送就是回答它。
     pendingQuestion: null as { id: string; runId: string } | null,
+    abort: null as AbortController | null,
+    stopRequested: false,
+    turn: 0,
   },
   knowledge: {
     kbId: localStorage.getItem("ipx.desktop.knowledge.kb") ?? "",
@@ -312,11 +390,12 @@ const state = {
       dirty: boolean;
       binary: boolean;
       bytes: number;
+      preview: string | null;
     } | null,
     fileLoading: false,
     fileError: null as string | null,
     sidebarTab: "files" as "files" | "git",
-    gitSectionsOpen: { worktrees: false, checkpoints: false, stash: false },
+    gitSectionsOpen: { branches: false, history: false, tags: false, remote: false, worktrees: false, checkpoints: false, stash: false },
     searchQuery: "",
     searching: false,
     results: null as SearchHit[] | null,
@@ -329,8 +408,46 @@ const state = {
     creating: null as "file" | "dir" | null,
     renaming: false,
     renameDraft: "",
-    branches: null as string[] | null,
+    branches: null as GitBranch[] | null,
     switchingBranch: false,
+    branchBusy: null as string | null,
+    branchDraft: "",
+    rebaseBusy: null as string | null,
+    tags: [] as GitTag[],
+    tagsLoading: false,
+    tagsError: null as string | null,
+    tagDraft: "",
+    tagMessageDraft: "",
+    tagBusy: null as string | null,
+    fileView: null as "history" | "blame" | null,
+    fileHistory: [] as GitCommit[],
+    fileHistoryLoading: false,
+    fileHistoryError: null as string | null,
+    blame: null as GitBlame | null,
+    blameLoading: false,
+    blameError: null as string | null,
+    commitSuggestionLoading: false,
+    remoteDraftName: "",
+    remoteDraftUrl: "",
+    remoteManageBusy: null as string | null,
+    pr: null as GitPullRequest | null,
+    prLoading: false,
+    prError: null as string | null,
+    prBase: "",
+    prBusy: null as string | null,
+    history: [] as GitCommit[],
+    historyLoading: false,
+    historyError: null as string | null,
+    commitDetail: null as GitCommitDetail | null,
+    commitDetailHash: null as string | null,
+    commitDetailLoading: false,
+    commitDetailError: null as string | null,
+    remotes: [] as GitRemote[],
+    remotesError: null as string | null,
+    remoteBusy: null as "fetch" | "pull" | "push" | null,
+    mergeBusy: false,
+    conflictBusy: null as string | null,
+    resetBusy: null as string | null,
     gitBusyPath: null as string | null,
     git: null as GitStatus | null,
     gitLoading: false,
@@ -341,11 +458,28 @@ const state = {
     chatAttach: true,
     gitError: null as string | null,
     diffPath: null as string | null,
+    diffMode: "worktree" as "worktree" | "staged" | "commit",
+    diffCommit: null as string | null,
     diff: null as GitDiff | null,
     diffLoading: false,
     diffError: null as string | null,
     commitMessage: "",
     committing: false,
+    review: {
+      open: false,
+      loading: false,
+      loadingDone: 0,
+      loadingTotal: 0,
+      analyzing: false,
+      error: null as string | null,
+      result: null as CodeReviewResult | null,
+      files: [] as ReviewFileRender[],
+      activeGroup: null as string | null,
+      reviewed: new Set<string>(),
+      collapsed: new Set<string>(),
+      approximate: false,
+      token: 0,
+    },
     terminalOpen: false,
     terminalMaximized: false,
     terminalHeight: storedTerminalHeight(),
@@ -436,6 +570,31 @@ const state = {
       loading: false,
       busy: null as string | null,
       error: null as string | null,
+    },
+    guidance: {
+      status: null as GuidanceStatus | null,
+      releases: [] as GuidanceRelease[],
+      settings: null as GuidanceSettings | null,
+      loading: false,
+      busy: null as string | null,
+      error: null as string | null,
+      query: "",
+      technologies: "",
+      environment: "web",
+      search: null as GuidanceSearchResponse | null,
+      searching: false,
+      searchError: null as string | null,
+      guide: null as GuidanceGuide | null,
+      guideSlug: null as string | null,
+      guideLoading: false,
+      guideError: null as string | null,
+      metrics: null as GuidanceMetrics | null,
+      metricsLoading: false,
+      metricsError: null as string | null,
+      diff: null as GuidanceReleaseDiff | null,
+      diffReleaseId: null as string | null,
+      diffLoading: false,
+      diffError: null as string | null,
     },
     workflows: {
       list: [] as WorkflowSummary[],
@@ -800,22 +959,80 @@ function panelHtml(panel: string): string {
         renameDraft: state.workspace.renameDraft,
         branches: state.workspace.branches,
         switchingBranch: state.workspace.switchingBranch,
+        branchBusy: state.workspace.branchBusy,
+        branchDraft: state.workspace.branchDraft,
+        rebaseBusy: state.workspace.rebaseBusy,
+        tags: state.workspace.tags,
+        tagsLoading: state.workspace.tagsLoading,
+        tagsError: state.workspace.tagsError,
+        tagDraft: state.workspace.tagDraft,
+        tagMessageDraft: state.workspace.tagMessageDraft,
+        tagBusy: state.workspace.tagBusy,
+        fileView: state.workspace.fileView,
+        fileHistory: state.workspace.fileHistory,
+        fileHistoryLoading: state.workspace.fileHistoryLoading,
+        fileHistoryError: state.workspace.fileHistoryError,
+        blame: state.workspace.blame,
+        blameLoading: state.workspace.blameLoading,
+        blameError: state.workspace.blameError,
+        agentActive: runningCount(state.runs) > 0,
+        commitSuggestionLoading: state.workspace.commitSuggestionLoading,
+        remoteDraftName: state.workspace.remoteDraftName,
+        remoteDraftUrl: state.workspace.remoteDraftUrl,
+        remoteManageBusy: state.workspace.remoteManageBusy,
+        pr: state.workspace.pr,
+        prLoading: state.workspace.prLoading,
+        prError: state.workspace.prError,
+        prBase: state.workspace.prBase,
+        prBusy: state.workspace.prBusy,
+        history: state.workspace.history,
+        historyLoading: state.workspace.historyLoading,
+        historyError: state.workspace.historyError,
+        commitDetail: state.workspace.commitDetail,
+        commitDetailHash: state.workspace.commitDetailHash,
+        commitDetailLoading: state.workspace.commitDetailLoading,
+        commitDetailError: state.workspace.commitDetailError,
+        remotes: state.workspace.remotes,
+        remotesError: state.workspace.remotesError,
+        remoteBusy: state.workspace.remoteBusy,
+        mergeBusy: state.workspace.mergeBusy,
+        conflictBusy: state.workspace.conflictBusy,
+        resetBusy: state.workspace.resetBusy,
         gitBusyPath: state.workspace.gitBusyPath,
         git: state.workspace.git,
         gitLoading: state.workspace.gitLoading,
         gitError: state.workspace.gitError,
         diffPath: state.workspace.diffPath,
+        diffMode: state.workspace.diffMode,
+        diffCommit: state.workspace.diffCommit,
         diff: state.workspace.diff,
         diffLoading: state.workspace.diffLoading,
         diffError: state.workspace.diffError,
         commitMessage: state.workspace.commitMessage,
         committing: state.workspace.committing,
+        review: {
+          loading: state.workspace.review.loading,
+          loadingDone: state.workspace.review.loadingDone,
+          loadingTotal: state.workspace.review.loadingTotal,
+          analyzing: state.workspace.review.analyzing,
+          error: state.workspace.review.error,
+          fallback: Boolean(state.workspace.review.result && !state.workspace.review.result.model),
+          result: state.workspace.review.result,
+          files: state.workspace.review.files,
+          activeGroup: state.workspace.review.activeGroup,
+          reviewed: state.workspace.review.reviewed,
+          collapsed: state.workspace.review.collapsed,
+          approximate: state.workspace.review.approximate,
+          branch: state.workspace.git?.branch || state.workspace.info?.git?.branch || "",
+          open: state.workspace.review.open,
+        },
         terminalOpen: state.workspace.terminalOpen,
         terminalMaximized: state.workspace.terminalMaximized,
         terminalHeight: state.workspace.terminalHeight,
         terminalStarting: state.workspace.terminalStarting,
         terminalTabs: state.workspace.terminalTabs,
         terminalActiveId: state.workspace.terminalActiveId,
+        terminalRuns: state.runs.slice(0, 20).map((run) => ({ id: run.id, question: run.question, status: run.status })),
         terminalError: state.workspace.terminalError,
         browserOpen: state.workspace.browserOpen,
         browserDraft: state.workspace.browserDraft,
@@ -921,6 +1138,11 @@ function panelHtml(panel: string): string {
       return renderMcp(state.admin.mcp);
     case "skills":
       return renderSkills({ ...state.admin.skills, skills: state.admin.skills.list });
+    case "web-guidance":
+      return renderWebGuidance({
+        ...state.admin.guidance,
+        canManage: (state.user?.roles ?? []).includes("admin"),
+      });
     case "workflows":
       return renderWorkflows({ ...state.admin.workflows, workflows: state.admin.workflows.list });
     case "devices":
@@ -933,11 +1155,801 @@ function panelHtml(panel: string): string {
       });
     case "monitor":
       return renderMonitor(state.admin.monitor);
+    case "agent-board":
+      return renderAgentBoard({
+        runs: state.board.runs,
+        approvals: state.board.approvals,
+        executions: state.board.executions,
+        costs: state.board.costs,
+        loading: state.board.loading,
+        error: state.board.error,
+        updatedAt: state.board.updatedAt,
+      });
+    case "agent-timeline":
+      return renderAgentTimeline({
+        runs: state.timeline.runs,
+        runId: state.timeline.runId,
+        detail: state.timeline.detail,
+        events: state.timeline.events,
+        terminal: state.timeline.eventsTerminal,
+        costs: state.timeline.costs,
+        loading: state.timeline.loading,
+        error: state.timeline.error,
+        updatedAt: state.timeline.updatedAt,
+      });
     case "first-session":
       return renderFirstSession(firstSessionInput());
     default:
       return renderPage(state.view) ?? renderPlaceholder(state.view);
   }
+}
+
+function serviceLabel(): string {
+  return state.serviceOk === true ? "服务已连接" : state.serviceOk === false ? "服务不可用" : "连接中";
+}
+
+/** 状态栏服务诊断浮层：地址、账号、最近检测时间与手动重检。 */
+function renderServicePopover(): void {
+  const pop = document.getElementById("status-pop");
+  if (!pop) return;
+  if (!state.service.open) {
+    pop.hidden = true;
+    pop.innerHTML = "";
+    return;
+  }
+  const connected = state.serviceOk === true;
+  const checkedAt = state.service.checkedAt
+    ? new Date(state.service.checkedAt).toLocaleTimeString("zh-CN", { hour12: false })
+    : "—";
+  pop.innerHTML = `<div class="status-pop-head">
+      <span class="dot${connected ? "" : " idle"}"></span>
+      <strong>${serviceLabel()}</strong>
+      <button class="status-pop-close" type="button" data-status-close title="关闭">×</button>
+    </div>
+    <dl class="status-pop-rows">
+      <div><dt>服务地址</dt><dd class="mono">${esc(API_ORIGIN)}</dd></div>
+      <div><dt>当前账号</dt><dd>${esc(state.user?.email ?? "—")}</dd></div>
+      <div><dt>租户</dt><dd>${esc(session.tenantSlug() || "—")}</dd></div>
+      <div><dt>最近检测</dt><dd>${esc(checkedAt)}</dd></div>
+    </dl>
+    ${state.service.error ? `<p class="status-pop-error">${esc(state.service.error)}</p>` : ""}
+    <div class="status-pop-actions">
+      <button class="btn" type="button" data-status-check${state.service.checking ? " disabled" : ""}>${state.service.checking ? "检测中…" : "重新检测"}</button>
+    </div>`;
+  pop.hidden = false;
+}
+
+/** 顶部账号菜单：账号信息 + 手机扫码登录 / 退出登录。 */
+function renderProfileMenu(): void {
+  const pop = document.getElementById("profile-pop");
+  if (!pop) return;
+  if (!state.profileMenuOpen) {
+    pop.hidden = true;
+    pop.innerHTML = "";
+    return;
+  }
+  const user = state.user;
+  const name = user?.display_name || user?.email || "IP";
+  const theme = themeChoice();
+  const themeOption = (value: ThemeChoice, label: string): string =>
+    `<button class="profile-theme-option" type="button" role="radio" aria-checked="${theme === value}" data-theme-choice="${value}">${label}</button>`;
+  pop.innerHTML = `<div class="status-pop-head">
+      <span class="avatar">${esc(name.slice(0, 1).toUpperCase())}</span>
+      <span class="profile-pop-id">
+        <strong>${esc(name)}</strong>
+        <small>${esc(user?.email ?? "")}</small>
+      </span>
+      <button class="status-pop-close" type="button" data-profile-close title="关闭">×</button>
+    </div>
+    <dl class="status-pop-rows">
+      <div><dt>租户</dt><dd>${esc(session.tenantSlug() || "—")}</dd></div>
+      <div><dt>角色</dt><dd>${esc(user?.roles?.join("、") || "—")}</dd></div>
+    </dl>
+    <div class="profile-theme">
+      <span class="profile-theme-label">外观</span>
+      <div class="profile-theme-options" role="radiogroup" aria-label="外观主题">
+        ${themeOption("system", `跟随系统（当前${resolvedTheme() === "dark" ? "深色" : "浅色"}）`)}
+        ${themeOption("light", "浅色")}
+        ${themeOption("dark", "深色")}
+      </div>
+    </div>
+    <div class="profile-pop-actions">
+      <button class="profile-action" type="button" data-profile-pair>手机扫码登录</button>
+      <button class="profile-action danger" type="button" data-profile-logout>退出登录</button>
+    </div>`;
+  pop.hidden = false;
+}
+
+type TabTone = "idle" | "running" | "waiting" | "done" | "error";
+
+const TAB_LABELS = new Map<ViewName, string>(
+  navItems().map((item) => [item.view, item.label] as const),
+);
+const TAB_FALLBACK_LABELS: Partial<Record<ViewName, string>> = {
+  "task-detail": "任务详情",
+  "agent-board": "Agent Board",
+  "agent-timeline": "Agent Timeline",
+  more: "扩展中心",
+  "web-guidance": "Web 规范",
+};
+
+function clipTabTitle(text: string, max = 22): string {
+  const value = text.trim();
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+}
+
+/** 视图的人类可读名称：优先导航名，其次 Tab 兜底名，最后用 slug。 */
+function viewLabel(view: ViewName): string {
+  return TAB_LABELS.get(view) ?? TAB_FALLBACK_LABELS[view] ?? view;
+}
+
+function tabToneFromStatus(status: string | null | undefined): TabTone {
+  if (!status) return "idle";
+  const value = status.toLowerCase();
+  if (value.includes("waiting") || value === "paused" || value === "pending_approval") return "waiting";
+  if (value === "queued" || value === "running" || value === "in_progress") return "running";
+  if (value === "succeeded" || value === "success" || value === "completed" || value === "done") {
+    return "done";
+  }
+  if (value === "failed" || value === "error" || value === "cancelled" || value === "canceled") {
+    return "error";
+  }
+  return "idle";
+}
+
+function tabMeta(view: ViewName): { text: string; tone: TabTone } {
+  switch (view) {
+    case "workspace": {
+      const activePath = state.workspace.activePath;
+      const file = activePath ? activePath.split(/[\\/]/).pop() ?? "" : "";
+      return {
+        text: clipTabTitle(file || state.workspace.info?.name || "代码工作台"),
+        tone: "idle",
+      };
+    }
+    case "task-detail": {
+      const question = state.detail?.question?.trim();
+      const id = state.detail?.id ?? state.events.runId ?? "";
+      return {
+        text: question
+          ? clipTabTitle(question)
+          : id
+            ? `任务 ${id.slice(0, 8)}`
+            : "任务详情",
+        tone: tabToneFromStatus(state.detail?.status),
+      };
+    }
+    case "tasks": {
+      return { text: "任务", tone: runningCount(state.runs) > 0 ? "running" : "idle" };
+    }
+    case "agent-board": {
+      const needs =
+        state.board.runs.filter(
+          (run) => run.status === "waiting_approval" || run.status === "waiting_input" || run.status === "paused",
+        ).length + state.board.approvals.filter((approval) => approval.status === "pending").length;
+      const working = state.board.runs.filter(
+        (run) => run.status === "running" || run.status === "queued",
+      ).length;
+      return { text: "Agent Board", tone: needs > 0 ? "waiting" : working > 0 ? "running" : "idle" };
+    }
+    case "agent-timeline": {
+      const run = state.timeline.runs.find((item) => item.id === state.timeline.runId);
+      return {
+        text: run ? `Run ${run.id.slice(0, 8)}` : "Agent Timeline",
+        tone: tabToneFromStatus(run?.status),
+      };
+    }
+    case "knowledge": {
+      const kb = state.kbs.find((item) => item.id === state.knowledge.kbId);
+      return { text: clipTabTitle(kb?.name || "知识库"), tone: "idle" };
+    }
+    case "inbox":
+      return {
+        text: "需要你",
+        tone: (state.inbox.counts?.total ?? 0) > 0 ? "waiting" : "idle",
+      };
+    default:
+      return { text: viewLabel(view), tone: "idle" };
+  }
+}
+
+function renderTabBar(force = false): void {
+  const bar = document.getElementById("main-tabs");
+  if (!bar) return;
+  if (!layoutStore || byId("window").hidden) {
+    tabBarSignature = "";
+    bar.hidden = true;
+    bar.innerHTML = "";
+    return;
+  }
+
+  const rows = layoutStore.tabs.map((tab) => {
+    const meta = tabMeta(tab.panel);
+    return {
+      view: tab.panel,
+      title: clipTabTitle(tab.title ?? meta.text),
+      tone: meta.tone,
+      active: tab.panel === state.view,
+    };
+  });
+  const preset = presetLabel();
+  const signature = `${layoutStore.layout.presetId}\u0003${rows
+    .map((row) => `${row.view}\u0001${row.title}\u0001${row.tone}\u0001${row.active ? 1 : 0}`)
+    .join("\u0002")}`;
+  if (!force && signature === tabBarSignature && !bar.hidden) return;
+  tabBarSignature = signature;
+  bar.hidden = false;
+
+  const closable = rows.length > 1;
+  bar.innerHTML = `<div class="main-tabs-track">${rows
+    .map(
+      (row) => `<div class="main-tab${row.active ? " active" : ""}" role="presentation">
+        <button class="main-tab-btn" type="button" role="tab" aria-selected="${row.active}" tabindex="${row.active ? "0" : "-1"}" data-tab-view="${row.view}" title="${esc(row.title)}">
+          <span class="main-tab-dot ${row.tone}" aria-hidden="true"></span>
+          <span class="main-tab-title">${esc(row.title)}</span>
+        </button>
+        ${
+          closable
+            ? `<button class="main-tab-close" type="button" data-tab-close="${row.view}" title="关闭标签" aria-label="关闭 ${esc(row.title)}">×</button>`
+            : ""
+        }
+      </div>`,
+    )
+    .join("")}</div>
+    <button class="main-tabs-menu" type="button" data-layout-menu aria-haspopup="menu" title="工作空间布局">
+      <span>${esc(preset)}</span><span class="main-tabs-caret" aria-hidden="true">▾</span>
+    </button>`;
+}
+
+function rememberActiveScroll(): void {
+  const el = document.querySelector<HTMLElement>(".view.active");
+  if (el && layoutStore) layoutStore.rememberScroll(state.view, el.scrollTop);
+}
+
+function restoreTabScroll(view: ViewName): void {
+  if (!layoutStore) return;
+  const top = layoutStore.takeScroll(view);
+  window.requestAnimationFrame(() => {
+    const el = document.querySelector<HTMLElement>(`.view.active[data-panel="${view}"]`);
+    if (el) el.scrollTop = top;
+  });
+}
+
+function activateLayoutTab(view: ViewName): void {
+  if (view === state.view) return;
+  rememberActiveScroll();
+  const needsTerminalRender =
+    view === "workspace" &&
+    state.workspace.terminalOpen &&
+    !document.querySelector('.view[data-panel="workspace"] .ws-terminal');
+  navigate(
+    view,
+    needsTerminalRender
+      ? { origin: "tab", reuse: false, soft: false }
+      : { origin: "tab", reuse: true, soft: true },
+  );
+  restoreTabScroll(view);
+}
+
+function disposeLayoutStore(): void {
+  if (layoutStore) {
+    layoutStore.flush();
+    layoutStore.dispose();
+    layoutStore = null;
+  }
+  tabBarSignature = "";
+  state.layoutMenuOpen = false;
+  state.layoutGalleryOpen = false;
+  if (layoutGalleryTimer !== null) {
+    window.clearTimeout(layoutGalleryTimer);
+    layoutGalleryTimer = null;
+  }
+  state.layoutGallery.query = "";
+  state.layoutGallery.items = [];
+  state.layoutGallery.total = 0;
+  state.layoutGallery.loading = false;
+  state.layoutGallery.error = null;
+  state.layoutGallery.publishOpen = false;
+  state.layoutGallery.busy = false;
+  // 让进行中的请求结果失效，避免退出登录后又写回上一个租户的数据。
+  state.layoutGallery.requestId += 1;
+  renderLayoutMenu();
+  renderLayoutGallery();
+  const bar = document.getElementById("main-tabs");
+  if (bar) {
+    bar.hidden = true;
+    bar.innerHTML = "";
+  }
+}
+
+function initLayoutStore(): void {
+  disposeLayoutStore();
+  if (!state.user) return;
+  layoutStore = new LayoutStore({
+    storageKey: layoutStorageKey(session.tenantSlug(), state.user.id),
+    onChange: () => {
+      if (!byId("window").hidden) renderTabBar();
+    },
+    onError: (message, error) => console.warn(`[layout] ${message}`, error),
+  });
+  applyLayoutPreferences();
+}
+
+function presetLabel(): string {
+  const id = layoutStore?.layout.presetId;
+  if (!id || id === "custom") return "自定义";
+  return findPreset(id)?.label ?? "自定义";
+}
+
+/** 把布局文档中的 UI 偏好应用到现有 Inspector / 终端状态。 */
+function applyLayoutPreferences(): void {
+  const doc = layoutStore?.layout;
+  if (!doc) return;
+  if (doc.right.inspectorVisible !== null) {
+    inspectorPref = doc.right.inspectorVisible;
+    applyInspector();
+  }
+  if (doc.bottom.terminalOpen) {
+    state.workspace.terminalOpen = true;
+  } else if (state.workspace.terminalOpen) {
+    state.workspace.terminalOpen = false;
+    state.workspace.terminalMaximized = false;
+  }
+}
+
+function closeLayoutMenu(): void {
+  if (!state.layoutMenuOpen) return;
+  state.layoutMenuOpen = false;
+  renderLayoutMenu();
+}
+
+function positionLayoutMenu(): void {
+  const menu = document.getElementById("layout-menu");
+  const anchor = document.querySelector<HTMLElement>("[data-layout-menu]");
+  if (!menu || !anchor || menu.hidden) return;
+  const rect = anchor.getBoundingClientRect();
+  menu.style.top = `${Math.round(rect.bottom + 6)}px`;
+  menu.style.right = `${Math.round(window.innerWidth - rect.right)}px`;
+}
+
+function renderLayoutMenu(): void {
+  const menu = document.getElementById("layout-menu");
+  if (!menu) return;
+  if (!state.layoutMenuOpen || !layoutStore) {
+    menu.hidden = true;
+    return;
+  }
+  const current = layoutStore.layout.presetId;
+  menu.innerHTML = `<div class="layout-menu-head">工作空间布局</div>
+    <button class="layout-menu-item" type="button" role="menuitem" data-layout-action="gallery">
+      <span>浏览布局画廊…</span><small>${LAYOUT_PRESETS.length} 个预设</small>
+    </button>
+    <div class="layout-menu-sep"></div>
+    ${LAYOUT_PRESETS.map(
+      (preset) => `<button class="layout-menu-item${current === preset.id ? " active" : ""}" type="button" role="menuitem" data-preset="${preset.id}">
+        <span>${esc(preset.label)}</span>
+        <small>${preset.tabs.length} 个标签</small>
+      </button>`,
+    ).join("")}
+    <div class="layout-menu-sep"></div>
+    <button class="layout-menu-item" type="button" role="menuitem" data-layout-action="reset">重置布局</button>
+    <button class="layout-menu-item" type="button" role="menuitem" data-layout-action="export">导出布局…</button>
+    <button class="layout-menu-item" type="button" role="menuitem" data-layout-action="import">导入布局…</button>`;
+  menu.hidden = false;
+  positionLayoutMenu();
+}
+
+/* ---------- 布局画廊 ---------- */
+
+/** 缩略图只需要这四个字段：本地预设与远端布局共用同一张线框图。 */
+interface LayoutWireSpec {
+  tabs: ViewName[];
+  focus?: ViewName;
+  inspectorVisible: boolean | null;
+  terminalOpen: boolean;
+}
+
+/** 用真实字段画一张窗口缩略图：Tab 条、主区、检查器、终端条。 */
+function layoutWirePreview(spec: LayoutWireSpec): string {
+  const focus = spec.focus ?? spec.tabs[0];
+  const visibleTabs = spec.tabs.slice(0, 3);
+  const hiddenTabs = spec.tabs.length - visibleTabs.length;
+  const tabs = visibleTabs
+    .map(
+      (view) =>
+        `<span class="layout-wire-tab${view === focus ? " is-active" : ""}">${esc(viewLabel(view))}</span>`,
+    )
+    .join("");
+  const more = hiddenTabs > 0 ? `<span class="layout-wire-tab is-more">+${hiddenTabs}</span>` : "";
+  const inspector =
+    spec.inspectorVisible === false ? "" : `<span class="layout-wire-side" aria-hidden="true"></span>`;
+  const terminal = spec.terminalOpen
+    ? `<span class="layout-wire-term" aria-hidden="true">ipx run --watch</span>`
+    : "";
+  return `<div class="layout-wire" aria-hidden="true">
+    <div class="layout-wire-tabs">${tabs}${more}</div>
+    <div class="layout-wire-body">
+      <span class="layout-wire-main"><i></i><i></i><i></i></span>
+      ${inspector}
+    </div>
+    ${terminal}
+  </div>`;
+}
+
+function layoutPresetCard(preset: LayoutPreset, currentPreset: string): string {
+  const active = currentPreset === preset.id;
+  const details = [
+    `${preset.tabs.length} 标签`,
+    preset.inspectorVisible === false ? "无检查器" : "含检查器",
+    preset.terminalOpen ? "终端展开" : "终端收起",
+  ].join(" · ");
+  return `<article class="layout-card${active ? " is-current" : ""}" role="listitem">
+    ${layoutWirePreview(preset)}
+    <div class="layout-card-head">
+      <strong>${esc(preset.label)}</strong>
+      ${active ? `<span class="layout-card-badge">当前</span>` : ""}
+    </div>
+    <p class="layout-card-summary">${esc(preset.summary)}</p>
+    <div class="layout-card-foot">
+      <span class="layout-card-meta">${details}</span>
+      <button class="layout-card-apply" type="button" data-preset="${preset.id}"${
+        active ? " disabled" : ""
+      }>${active ? "已应用" : "应用"}</button>
+    </div>
+  </article>`;
+}
+
+/** 远端卡片：作者、星数、应用次数都来自服务端，不做本地推测。 */
+function layoutGalleryCard(item: LayoutGalleryItem): string {
+  const doc = item.document;
+  const tabs = doc?.center?.tabs ?? [];
+  const focus = tabs.find((tab) => tab.id === doc?.center?.activeTabId)?.panel ?? tabs[0]?.panel;
+  const details = [
+    item.owner_name,
+    `${tabs.length} 标签`,
+    doc?.right?.inspectorVisible === false ? "无检查器" : "含检查器",
+    doc?.bottom?.terminalOpen ? "终端展开" : "终端收起",
+  ].join(" · ");
+  const stats = [`★ ${item.star_count}`, `↓ ${item.install_count}`].join(" · ");
+  return `<article class="layout-card" role="listitem">
+    ${layoutWirePreview({
+      tabs: tabs.map((tab) => tab.panel),
+      focus,
+      inspectorVisible: doc?.right?.inspectorVisible ?? null,
+      terminalOpen: Boolean(doc?.bottom?.terminalOpen),
+    })}
+    <div class="layout-card-head">
+      <strong>${esc(item.name)}</strong>
+      ${item.owned ? `<span class="layout-card-badge">我的</span>` : ""}
+    </div>
+    <p class="layout-card-summary">${item.summary ? esc(item.summary) : "未填写说明"}</p>
+    <div class="layout-card-foot">
+      <span class="layout-card-meta">${esc(details)}<br>${esc(stats)}</span>
+      <span class="layout-card-actions">
+        <button class="layout-card-icon${item.starred ? " is-on" : ""}" type="button" data-gallery-star="${
+          item.id
+        }" aria-pressed="${item.starred}" title="${item.starred ? "取消收藏" : "收藏"}">★</button>
+        <button class="layout-card-apply" type="button" data-gallery-apply="${item.id}">应用</button>
+        ${
+          item.owned
+            ? `<button class="layout-card-icon is-danger" type="button" data-gallery-delete="${item.id}" title="删除布局">×</button>`
+            : ""
+        }
+      </span>
+    </div>
+  </article>`;
+}
+
+let layoutGalleryTimer: number | null = null;
+
+function renderLayoutGallery(): void {
+  const mask = document.getElementById("layout-gallery");
+  const grid = document.getElementById("layout-gallery-grid");
+  if (!mask || !grid) return;
+  if (!state.layoutGalleryOpen || !layoutStore) {
+    mask.hidden = true;
+    return;
+  }
+  mask.hidden = false;
+
+  const gallery = state.layoutGallery;
+  const doc = layoutStore.layout;
+
+  mask.querySelectorAll<HTMLElement>("[data-gallery-tab]").forEach((button) => {
+    const active = button.dataset.galleryTab === gallery.tab;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-selected", String(active));
+  });
+
+  const toolbar = document.getElementById("layout-gallery-toolbar");
+  if (toolbar) toolbar.hidden = gallery.tab !== "tenant";
+
+  const form = document.getElementById("layout-gallery-publish");
+  if (form) form.hidden = !gallery.publishOpen;
+  const submit = document.getElementById("layout-gallery-publish-submit");
+  if (submit instanceof HTMLButtonElement) {
+    submit.disabled = gallery.busy;
+    submit.textContent = gallery.busy ? "发布中…" : "发布到租户画廊";
+  }
+
+  const status = document.getElementById("layout-gallery-status");
+  if (status) {
+    let message = "";
+    let tone = "";
+    if (gallery.error) {
+      message = gallery.error;
+      tone = "error";
+    } else if (gallery.loading) {
+      message = "正在加载租户画廊…";
+    } else if (gallery.tab === "tenant" && gallery.items.length === 0) {
+      message = gallery.query
+        ? "没有匹配的布局，换个关键词试试。"
+        : "租户里还没有共享布局。发布当前布局，同事就能一键套用。";
+    }
+    status.hidden = !message;
+    status.textContent = message;
+    status.dataset.tone = tone;
+  }
+
+  if (gallery.tab === "presets") {
+    grid.innerHTML = LAYOUT_PRESETS.map((preset) => layoutPresetCard(preset, doc.presetId)).join("");
+  } else {
+    grid.innerHTML = gallery.items.map(layoutGalleryCard).join("");
+  }
+
+  const current = document.getElementById("layout-gallery-current");
+  if (current) {
+    const label = doc.presetId === "custom" ? "自定义" : findPreset(doc.presetId)?.label ?? "自定义";
+    current.textContent = `当前：${label} · ${doc.center.tabs.length} 个标签`;
+  }
+
+  document.querySelectorAll<HTMLElement>("[data-gallery-sort]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.gallerySort === gallery.sort));
+  });
+}
+
+async function loadLayoutGallery(): Promise<void> {
+  const gallery = state.layoutGallery;
+  const requestId = ++gallery.requestId;
+  gallery.loading = true;
+  gallery.error = null;
+  renderLayoutGallery();
+  try {
+    const result = await api.layoutGallery({
+      query: gallery.query,
+      sort: gallery.sort,
+      limit: 60,
+    });
+    if (requestId !== gallery.requestId) return;
+    gallery.items = result.items;
+    gallery.total = result.total;
+  } catch (error) {
+    if (requestId !== gallery.requestId) return;
+    gallery.error = error instanceof ApiError ? error.message : "加载布局画廊失败";
+  } finally {
+    if (requestId === gallery.requestId) {
+      gallery.loading = false;
+      renderLayoutGallery();
+    }
+  }
+}
+
+/** 搜索输入 250ms 防抖，避免每个按键都打一次接口。 */
+function scheduleLayoutGallerySearch(): void {
+  if (layoutGalleryTimer !== null) window.clearTimeout(layoutGalleryTimer);
+  layoutGalleryTimer = window.setTimeout(() => {
+    layoutGalleryTimer = null;
+    if (state.layoutGalleryOpen && state.layoutGallery.tab === "tenant") {
+      void loadLayoutGallery();
+    }
+  }, 250);
+}
+
+function setLayoutGalleryTab(tab: "tenant" | "presets"): void {
+  state.layoutGallery.tab = tab;
+  renderLayoutGallery();
+  if (tab === "tenant" && (state.layoutGallery.items.length === 0 || state.layoutGallery.error)) {
+    void loadLayoutGallery();
+  }
+}
+
+function setLayoutGallerySort(sort: LayoutGallerySort): void {
+  if (state.layoutGallery.sort === sort) return;
+  state.layoutGallery.sort = sort;
+  void loadLayoutGallery();
+}
+
+function toggleGalleryPublish(open: boolean): void {
+  state.layoutGallery.publishOpen = open;
+  if (open) {
+    byId<HTMLInputElement>("layout-gallery-name").value = "";
+    byId<HTMLInputElement>("layout-gallery-summary").value = "";
+  }
+  renderLayoutGallery();
+  if (open) byId<HTMLInputElement>("layout-gallery-name").focus();
+}
+
+async function submitGalleryPublish(): Promise<void> {
+  const gallery = state.layoutGallery;
+  if (!layoutStore || gallery.busy) return;
+  const name = byId<HTMLInputElement>("layout-gallery-name").value.trim();
+  const summary = byId<HTMLInputElement>("layout-gallery-summary").value.trim();
+  if (!name) {
+    toast("请先填写布局名称", "warn");
+    byId<HTMLInputElement>("layout-gallery-name").focus();
+    return;
+  }
+  gallery.busy = true;
+  renderLayoutGallery();
+  try {
+    const item = await api.publishLayout({ name, summary, document: layoutStore.layout });
+    gallery.busy = false;
+    gallery.publishOpen = false;
+    gallery.tab = "tenant";
+    gallery.query = "";
+    byId<HTMLInputElement>("layout-gallery-query").value = "";
+    toast(`已发布「${item.name}」到租户画廊`, "ok");
+    await loadLayoutGallery();
+  } catch (error) {
+    gallery.busy = false;
+    renderLayoutGallery();
+    toast(error instanceof ApiError ? error.message : "发布布局失败", "error");
+  }
+}
+
+async function toggleGalleryStar(id: string): Promise<void> {
+  const item = state.layoutGallery.items.find((entry) => entry.id === id);
+  if (!item) return;
+  try {
+    const result = item.starred ? await api.unstarLayout(id) : await api.starLayout(id);
+    item.starred = result.starred;
+    item.star_count = result.star_count;
+    renderLayoutGallery();
+  } catch (error) {
+    toast(error instanceof ApiError ? error.message : "更新收藏失败", "error");
+  }
+}
+
+async function applyGalleryLayout(id: string): Promise<void> {
+  if (!layoutStore) return;
+  const item = state.layoutGallery.items.find((entry) => entry.id === id);
+  if (!item) return;
+  let normalized;
+  try {
+    normalized = normalizeLayout(item.document);
+  } catch (error) {
+    toast(error instanceof Error ? error.message : "布局文档无法解析", "error");
+    return;
+  }
+  const { layout, warnings } = normalized;
+  closeLayoutGallery();
+  layoutStore.applyDocument(layout);
+  applyLayoutPreferences();
+  renderTabBar(true);
+  const needsTerminalRender =
+    layoutStore.activeView === "workspace" &&
+    state.workspace.terminalOpen &&
+    !document.querySelector('.view[data-panel="workspace"] .ws-terminal');
+  navigate(
+    layoutStore.activeView,
+    needsTerminalRender
+      ? { origin: "preset", reuse: false, soft: false }
+      : { origin: "preset", reuse: true, soft: true },
+  );
+  toast(
+    warnings[0] ?? `已应用「${item.name}」`,
+    warnings.length > 0 ? "warn" : "ok",
+  );
+  try {
+    const result = await api.installLayout(id);
+    item.install_count = result.install_count;
+  } catch {
+    // 计数失败不影响已经应用的布局。
+  }
+}
+
+async function deleteGalleryLayout(id: string): Promise<void> {
+  const gallery = state.layoutGallery;
+  const item = gallery.items.find((entry) => entry.id === id);
+  if (!item) return;
+  if (!window.confirm(`删除布局「${item.name}」？其他成员将无法再从画廊套用它。`)) return;
+  try {
+    await api.deleteLayout(id);
+    gallery.items = gallery.items.filter((entry) => entry.id !== id);
+    gallery.total = Math.max(0, gallery.total - 1);
+    renderLayoutGallery();
+    toast("布局已删除", "ok");
+  } catch (error) {
+    toast(error instanceof ApiError ? error.message : "删除布局失败", "error");
+  }
+}
+
+function openLayoutGallery(): void {
+  if (!layoutStore) return;
+  state.layoutMenuOpen = false;
+  renderLayoutMenu();
+  state.layoutGalleryOpen = true;
+  renderLayoutGallery();
+  if (state.layoutGallery.tab === "tenant" && state.layoutGallery.items.length === 0) {
+    void loadLayoutGallery();
+  }
+  document
+    .querySelector<HTMLElement>("#layout-gallery-grid button:not([disabled])")
+    ?.focus();
+}
+
+function closeLayoutGallery(): void {
+  if (!state.layoutGalleryOpen) return;
+  state.layoutGalleryOpen = false;
+  renderLayoutGallery();
+}
+
+async function copyLayoutJson(): Promise<void> {
+  if (!layoutStore) return;
+  try {
+    await navigator.clipboard.writeText(layoutStore.exportJson(false));
+    toast("布局 JSON 已复制，可直接分享", "ok");
+  } catch {
+    toast("复制失败，请改用导出文件", "error");
+  }
+}
+
+function applyLayoutPreset(id: string): void {
+  if (!layoutStore) return;
+  const preset = findPreset(id);
+  if (!preset) return;
+  closeLayoutMenu();
+  closeLayoutGallery();
+  // 布局是一整扇窗口：从画廊应用时精确切换，不额外保留当前视图。
+  const active = layoutStore.applyPreset(preset, { keepCurrent: false });
+  applyLayoutPreferences();
+  const needsTerminalRender =
+    active === "workspace" &&
+    state.workspace.terminalOpen &&
+    !document.querySelector('.view[data-panel="workspace"] .ws-terminal');
+  navigate(
+    active,
+    needsTerminalRender
+      ? { origin: "preset", reuse: false, soft: false }
+      : { origin: "preset", reuse: true, soft: true },
+  );
+  toast(`已切换到 ${preset.label} 布局`, "ok");
+}
+
+function exportLayout(): void {
+  if (!layoutStore) return;
+  const blob = new Blob([layoutStore.exportJson()], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = layoutExportFileName(layoutStore.layout);
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  toast("布局已导出", "ok");
+}
+
+function importLayoutFile(file: File): void {
+  if (!layoutStore) return;
+  if (file.size > 256 * 1024) {
+    toast("布局文件不能超过 256KB", "error");
+    return;
+  }
+  void file
+    .text()
+    .then((text) => {
+      if (!layoutStore) return;
+      const result = layoutStore.importJson(text);
+      if (!result.ok) {
+        toast(result.error ?? "导入布局失败", "error");
+        return;
+      }
+      applyLayoutPreferences();
+      renderTabBar(true);
+      closeLayoutGallery();
+      navigate(layoutStore.activeView, { origin: "preset", reuse: true, soft: true });
+      toast(result.warnings[0] ?? "布局已导入", result.warnings.length > 0 ? "warn" : "ok");
+    })
+    .catch(() => toast("读取布局文件失败", "error"));
 }
 
 function updateChrome(): void {
@@ -956,35 +1968,44 @@ function updateChrome(): void {
   }
 
   const connected = state.serviceOk === true;
-  byId("api-label").textContent = connected ? "服务已连接" : state.serviceOk === false ? "服务不可用" : "连接中";
-  byId("api-detail").textContent = API_ORIGIN;
-  byId("api-dot").classList.toggle("idle", !connected);
-  byId("status-api").textContent = connected ? "服务已连接" : state.serviceOk === false ? "服务不可用" : "连接中";
+  const label = serviceLabel();
+  byId("status-api").textContent = label;
   byId("status-dot").classList.toggle("idle", !connected);
   byId("status-tasks").textContent = `${active} 个任务运行中`;
   byId("status-kbs").textContent = `${state.kbs.length} 个知识库`;
+  renderServicePopover();
+  renderProfileMenu();
+  renderTabBar();
+}
+
+function toolbarNavSlot(): HTMLElement | null {
+  const slot = document.getElementById("ws-main-nav");
+  if (!slot) return null;
+  if (slot.closest("#titlebar-dock, #statusbar-dock, #app-dock")) return slot;
+  // 左侧停靠时工具栏属于工作区页面，仅在工作区可见时把导航放进左侧工具栏；
+  // 切到其他页面后导航回落到标题栏，避免全局导航随工作区视图一起隐藏。
+  const page = slot.closest<HTMLElement>('.view[data-panel="workspace"]');
+  return page?.classList.contains("active") ? slot : null;
 }
 
 function renderSidebarNav(): void {
-  const host = document.getElementById("sidebar-nav");
+  const slot = toolbarNavSlot();
+  const host = slot ?? document.getElementById("sidebar-nav");
   if (!host) return;
   host.innerHTML = PRIMARY_GROUPS
+    .flatMap((group) => group.items)
     .map(
-      (group) => `<nav class="nav-group" aria-label="${group.label}">
-        <span class="nav-label">${group.label}</span>
-        ${group.items
-          .map(
-            (item) => `<button class="nav-item" type="button" data-view="${item.view}" title="${item.label}">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">${item.icon}</svg>
-              <span>${item.label}</span>
-              ${item.view === "tasks" ? `<span class="count" id="nav-run-count" hidden></span>` : ""}
-              ${item.badge === "inbox" ? `<span class="count danger" id="nav-inbox-count" hidden></span>` : ""}
-            </button>`,
-          )
-          .join("")}
-      </nav>`,
+      (item) => `<button class="nav-item" type="button" data-view="${item.view}" title="${item.label}" aria-label="${item.label}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">${item.icon}</svg>
+        ${item.view === "tasks" ? `<span class="count" id="nav-run-count" hidden></span>` : ""}
+        ${item.badge === "inbox" ? `<span class="count danger" id="nav-inbox-count" hidden></span>` : ""}
+      </button>`,
     )
     .join("");
+  // 导航只保留一份，切换停靠位置后清掉另一处残留，避免顶部与左侧同时出现。
+  document.querySelectorAll<HTMLElement>("#sidebar-nav, #ws-main-nav").forEach((node) => {
+    if (node !== host) node.innerHTML = "";
+  });
 }
 
 function syncRouteHash(idOverride?: string | null): void {
@@ -1001,6 +2022,29 @@ function paint(reuse = false, force = false): void {
   // 居中模式下 inspector 会被移入工作区视图，重绘会把它摘掉，先持有引用再回填。
   const inspectorEl = document.getElementById("inspector");
   const inspectorResizeEl = document.querySelector<HTMLElement>('[data-resize="inspector"]');
+  const chatLogBefore = document.getElementById("ws-chat-log");
+  const chatScrollTop = chatLogBefore?.scrollTop ?? 0;
+  const activeBefore = document.activeElement;
+  const restoreFocus =
+    activeBefore instanceof HTMLElement &&
+    !!inspectorEl &&
+    inspectorEl.contains(activeBefore) &&
+    Boolean(activeBefore.id);
+  const focusId = restoreFocus && activeBefore instanceof HTMLElement ? activeBefore.id : "";
+  let focusStart: number | null = null;
+  let focusEnd: number | null = null;
+  if (
+    restoreFocus &&
+    (activeBefore instanceof HTMLTextAreaElement || activeBefore instanceof HTMLInputElement)
+  ) {
+    try {
+      focusStart = activeBefore.selectionStart;
+      focusEnd = activeBefore.selectionEnd;
+    } catch {
+      focusStart = null;
+      focusEnd = null;
+    }
+  }
   if (!reuse && panel === "workspace") disposeWorkspaceEditor();
   document.querySelectorAll<HTMLElement>(".view").forEach((view) => {
     const active = view.dataset.panel === panel;
@@ -1030,32 +2074,53 @@ function paint(reuse = false, force = false): void {
           ? bodyDock
           : null;
   const workspaceRerendered = panel === "workspace" && didRender;
+  // 工具栏停靠在全局位置、但工作区视图还没渲染过时（例如重启后直接停在知识图谱），
+  // DOM 里没有工具栏节点，整排图标会消失。这里补渲染一次工作区 HTML；
+  // Monaco / 终端只在工作区成为当前页时才挂载。
+  if (workspaceDocked && dockTarget && panel !== "workspace") {
+    const workspaceView = document.querySelector<HTMLElement>('.view[data-panel="workspace"]');
+    if (workspaceView && !workspaceView.querySelector(".ws-main-tabs")) {
+      workspaceView.innerHTML = panelHtml("workspace");
+    }
+  }
   appBody.classList.toggle("dock-right", dockTarget === bodyDock);
 
   // 工具栏节点在重绘/跨宿主移动中可能被替换，持有引用并按目标宿主校正，避免丢失。
+  // 重绘时优先采用新节点，否则停靠后的工具栏会一直保留旧 HTML，
+  // 菜单开关（切换文件夹、工具栏位置）和按钮选中态都无法刷新。
   const barPage = document.querySelector<HTMLElement>('.view[data-panel="workspace"] .ws-page');
   const barTarget = dockTarget ?? barPage;
-  let workspaceBar =
-    workspaceBarEl && workspaceBarEl.isConnected
+  const freshBar = barPage?.querySelector<HTMLElement>(".ws-main-tabs") ?? null;
+  const workspaceBar = workspaceRerendered && freshBar
+    ? freshBar
+    : workspaceBarEl && workspaceBarEl.isConnected
       ? workspaceBarEl
-      : barPage?.querySelector<HTMLElement>(".ws-main-tabs") ?? null;
-  if (barPage) {
-    barPage.querySelectorAll<HTMLElement>(".ws-main-tabs").forEach((node) => {
-      if (node !== workspaceBar) node.remove();
-    });
-  }
-  if (workspaceBar && barTarget) {
+      : freshBar;
+  if (workspaceBar) {
     workspaceBarEl = workspaceBar;
-    if (workspaceBar.parentElement !== barTarget) {
+    // 同一时间只保留一个工具栏节点，清掉重绘或切换停靠位置留下的旧副本。
+    [barPage, ...dockHosts].forEach((host) => {
+      host?.querySelectorAll<HTMLElement>(".ws-main-tabs").forEach((node) => {
+        if (node !== workspaceBar) node.remove();
+      });
+    });
+    if (barTarget && workspaceBar.parentElement !== barTarget) {
       if (barTarget === barPage) barTarget.prepend(workspaceBar);
       else barTarget.append(workspaceBar);
     }
   } else if (workspaceRerendered) {
+    // 工作区已关闭（页面不再渲染工具栏）时，一并移除停靠位置残留的旧工具栏。
+    workspaceBarEl?.remove();
     workspaceBarEl = null;
   }
   dockHosts.forEach((host) => {
     if (host !== barTarget && host !== workspaceBar?.parentElement) host.innerHTML = "";
   });
+
+  // 导航图标与工作区工具栏共用一行/一列：工具栏停靠到全局位置或留在工作区左侧时
+  // 把导航渲染进工具栏，否则回退到标题栏的独立导航位。
+  const navHost = toolbarNavSlot() ?? document.getElementById("sidebar-nav");
+  if (navHost && !navHost.querySelector(".nav-item")) renderSidebarNav();
 
   // AI 对话框位置：左侧时为 app-body 增加 chat-left；居中时把它移进工作区网格。
   appBody.classList.toggle("chat-left", state.inspectorSide === "left");
@@ -1149,12 +2214,33 @@ function paint(reuse = false, force = false): void {
       void mountWorkspaceBrowser();
     }
     const log = document.getElementById("ws-chat-log");
-    if (log) log.scrollTop = log.scrollHeight;
+    if (log) {
+      log.scrollTop = chatAutoScroll ? log.scrollHeight : Math.min(chatScrollTop, log.scrollHeight);
+      log.dataset.atBottom = chatLogNearBottom(log) ? "true" : "false";
+    }
+    resizeChatInput();
+    if (focusId) {
+      const restored = document.getElementById(focusId);
+      if (restored instanceof HTMLElement) {
+        restored.focus({ preventScroll: true });
+        if (
+          focusStart !== null &&
+          (restored instanceof HTMLTextAreaElement || restored instanceof HTMLInputElement)
+        ) {
+          try {
+            restored.setSelectionRange(focusStart, focusEnd ?? focusStart);
+          } catch {
+          }
+        }
+      }
+    }
   } else {
     void ensureBrowserModule()
       .then((module) => module.hideBrowser())
       .catch(() => {});
   }
+  // 布局位置变化（目录左右切换、AI 对话框居中）后重新收敛面板宽度。
+  syncLayoutWidths();
 }
 
 function renderProfile(): void {
@@ -1186,14 +2272,42 @@ async function loadData(verbose: boolean): Promise<void> {
   }
 
   state.serviceOk = failures.length === 0;
+  state.service.checkedAt = Date.now();
+  state.service.error = failures[0] ?? null;
   if (failures.length > 0 && verbose) toast(failures[0], "error");
   paint();
+}
+
+/** 只刷新状态栏计数与连接状态，不重绘当前页面，避免打断编辑器输入。 */
+async function refreshStatus(verbose = false): Promise<void> {
+  if (state.service.checking) return;
+  state.service.checking = true;
+  renderServicePopover();
+  const [runs, agents, kbs] = await Promise.allSettled([api.agentRuns(30), api.agents(), api.knowledgeBases()]);
+  const failures: string[] = [];
+  if (runs.status === "fulfilled") state.runs = runs.value;
+  else failures.push(errorMessage(runs.reason));
+  if (agents.status === "fulfilled") state.agents = agents.value;
+  else failures.push(errorMessage(agents.reason));
+  if (kbs.status === "fulfilled") state.kbs = kbs.value;
+  else failures.push(errorMessage(kbs.reason));
+  state.serviceOk = failures.length === 0;
+  state.service.checkedAt = Date.now();
+  state.service.error = failures[0] ?? null;
+  state.service.checking = false;
+  updateChrome();
+  if (verbose) {
+    toast(state.serviceOk ? "服务连接正常" : failures[0] ?? "服务不可用", state.serviceOk ? "ok" : "error");
+  }
 }
 
 interface NavigateOptions {
   id?: string | null;
   reuse?: boolean;
   skipHash?: boolean;
+  origin?: "nav" | "tab" | "route" | "preset";
+  /** 数据在 TTL 内时跳过重新加载，仅复用已渲染的 Tab DOM */
+  soft?: boolean;
 }
 
 function navigate(view: ViewName, options: NavigateOptions = {}): void {
@@ -1201,17 +2315,29 @@ function navigate(view: ViewName, options: NavigateOptions = {}): void {
     void openTask(options.id);
     return;
   }
+  layoutStore?.ensureTab(view);
+  const soft = options.soft === true && layoutStore?.isFresh(view) === true;
   state.view = view;
   if (view !== "task-detail") {
     localStorage.setItem("ipx.desktop.view", view);
-    state.detail = null;
+    // 保留 state.detail：任务详情 Tab 来回切换时不丢已加载内容。
     state.detailLoading = false;
     stopRunEvents();
+  } else if (state.detail?.id) {
+    resumeRunEvents(state.detail.id);
   }
   state.chat.modelMenuOpen = false;
   if (view !== "workflows") stopWorkflowPolling();
-  paint(options.reuse === true);
+  if (view !== "agent-board") stopAgentBoardPolling();
+  if (view !== "agent-timeline") stopAgentTimelinePolling();
+  paint(soft || options.reuse === true);
   if (!options.skipHash) syncRouteHash();
+  if (soft) {
+    layoutStore?.markLoaded(view);
+    if (view === "agent-board") startAgentBoardPolling();
+    if (view === "agent-timeline") startAgentTimelinePolling();
+    return;
+  }
   if (view === "tasks") void loadData(false);
   if (view === "first-session") {
     void bootstrapWorkspace(true).then(() => {
@@ -1231,11 +2357,15 @@ function navigate(view: ViewName, options: NavigateOptions = {}): void {
   if (view === "harnesses") void loadHarnesses();
   if (view === "mcp") void loadMcp();
   if (view === "skills") void loadSkills();
+  if (view === "web-guidance") void loadGuidance();
   if (view === "workflows") void loadWorkflows();
   if (view === "devices") void loadDevices();
   if (view === "approvals") void loadApprovals();
   if (view === "monitor") void loadMonitor();
+  if (view === "agent-board") void loadAgentBoard();
+  if (view === "agent-timeline") void loadAgentTimeline();
   if (EXTRA_VIEWS.includes(view)) void loadPage(view);
+  layoutStore?.markLoaded(view);
 }
 
 function storedView(): ViewName | null {
@@ -1459,7 +2589,28 @@ function startRunEvents(runId: string): void {
   connectRunStream(runId);
 }
 
+/** Tab 切回任务详情时复用已加载事件，只重连增量流。 */
+function resumeRunEvents(runId: string): void {
+  stopRunEvents();
+  const events = state.events;
+  if (events.runId !== runId) {
+    events.items = [];
+    events.cursor = 0;
+    events.loading = true;
+    events.attempts = 0;
+  } else {
+    events.loading = false;
+  }
+  events.runId = runId;
+  events.error = null;
+  events.connection = "connecting";
+  events.note = null;
+  connectRunStream(runId);
+}
+
 async function openTask(runId: string): Promise<void> {
+  rememberActiveScroll();
+  layoutStore?.ensureTab("task-detail");
   state.view = "task-detail";
   state.detail = null;
   state.detailLoading = true;
@@ -1468,9 +2619,12 @@ async function openTask(runId: string): Promise<void> {
   syncRouteHash(runId);
   try {
     state.detail = await api.run(runId);
+    layoutStore?.markLoaded("task-detail");
   } catch (error) {
     toast(errorMessage(error), "error");
     stopRunEvents();
+    layoutStore?.closeTab("task-detail");
+    layoutStore?.ensureTab("tasks");
     state.view = "tasks";
     syncRouteHash();
   } finally {
@@ -1737,6 +2891,44 @@ function stopElapsed(): void {
   }
 }
 
+let chatAutoScroll = true;
+
+function chatLogNearBottom(log: HTMLElement): boolean {
+  return log.scrollHeight - log.scrollTop - log.clientHeight < 48;
+}
+
+function resizeChatInput(input?: HTMLTextAreaElement | null): void {
+  const element = input ?? (document.getElementById("ws-chat-input") as HTMLTextAreaElement | null);
+  if (!element) return;
+  element.style.height = "auto";
+  const height = Math.min(Math.max(element.scrollHeight, 46), 120);
+  element.style.height = `${height}px`;
+  element.style.overflowY = element.scrollHeight > 120 ? "auto" : "hidden";
+}
+
+function finishAssistantTurn(message: ChatMessageView): void {
+  if (message.streaming) {
+    message.streaming = false;
+    if (!message.durationMs && message.createdAt) {
+      message.durationMs = Math.max(0, Date.now() - message.createdAt);
+    }
+  }
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
+}
+
+function clearChatQuestion(message: ChatMessageView): void {
+  message.pendingAnswer = false;
+  message.questionId = undefined;
+  message.questionOptions = [];
+}
+
+function stripChatAttachmentNote(content: string): string {
+  return content.replace(/\n\n（已附带 [\s\S]*?）\s*$/, "");
+}
+
 function composeChatQuestion(question: string, contexts: ChatFileContext[]): string {
   if (contexts.length === 0) return question;
   const files = contexts
@@ -1753,12 +2945,18 @@ async function copyChatText(text: string, button: HTMLElement): Promise<void> {
   if (!text) return;
   try {
     await navigator.clipboard.writeText(text);
-    const original = button.textContent ?? "复制";
-    button.textContent = "已复制";
+    const originalHtml = button.innerHTML;
+    const originalTitle = button.getAttribute("title");
+    const iconOnly = button.classList.contains("msg-icon");
+    if (iconOnly) button.textContent = "✓";
+    else button.textContent = "已复制";
     button.classList.add("copied");
+    button.setAttribute("title", "已复制");
     window.setTimeout(() => {
-      button.textContent = original;
+      button.innerHTML = originalHtml;
       button.classList.remove("copied");
+      if (originalTitle) button.setAttribute("title", originalTitle);
+      else button.removeAttribute("title");
     }, 1500);
   } catch {
     toast("复制失败，请手动选择文本", "warn");
@@ -1813,15 +3011,25 @@ async function sendWorkspaceChat(): Promise<void> {
 async function submitChatQuestion(question: string, contexts: ChatFileContext[]): Promise<void> {
   if (state.chat.sending) return;
 
-  const note =
-    contexts.length > 0
-      ? `\n\n（已附带 ${contexts.length} 个工作区文件：${contexts.map((item) => item.path).join("、")}）`
-      : "";
-  state.chat.messages.push({ role: "user", content: `${question}${note}` });
+  const attachments = contexts.map((context) => ({ ...context }));
+  state.chat.messages.push({
+    role: "user",
+    content: question,
+    prompt: question,
+    attachments,
+    createdAt: Date.now(),
+  });
   const assistant = newStreamingMessage();
+  assistant.prompt = question;
+  assistant.attachments = attachments;
   state.chat.messages.push(assistant);
   state.chat.sending = true;
+  state.chat.stopRequested = false;
   state.chat.startedAt = Date.now();
+  state.chat.abort = new AbortController();
+  const turn = ++state.chat.turn;
+  state.workspace.chatDraft = "";
+  chatAutoScroll = true;
   paint();
   startElapsed();
 
@@ -1835,38 +3043,48 @@ async function submitChatQuestion(question: string, contexts: ChatFileContext[])
   };
 
   try {
-    if (state.chat.kbId) {
-      // 带知识库时用 SSE：计划、步骤、工具、用量在回答过程中实时出现。
-      await streamAgentAnswer(
-        state.chat.kbId,
-        payload,
-        { onEvent: (event) => handleChatStreamEvent(event, assistant) },
-        new AbortController().signal,
-      );
-    } else {
-      // 无知识库的本地工具对话没有流式端点，完成后再回放 run_events。
-      const result = await api.askAgent(payload);
-      await applyChatResult(result, assistant);
-    }
+    // With or without RAG, stream the same run lifecycle into the inline process card.
+    await streamAgentAnswer(
+      state.chat.kbId || null,
+      payload,
+      {
+        onEvent: (event) => {
+          if (turn !== state.chat.turn) return;
+          handleChatStreamEvent(event, assistant);
+        },
+      },
+      state.chat.abort.signal,
+    );
+    if (turn !== state.chat.turn) return;
     markFirstSession("message");
     if (state.view === "first-session") paint();
     void loadData(false);
   } catch (error) {
+    if (turn !== state.chat.turn) return;
     state.chat.pendingQuestion = null;
-    assistant.streaming = false;
-    assistant.error = true;
-    assistant.content = errorMessage(error);
-  } finally {
-    if (assistant.streaming) {
-      assistant.streaming = false;
-      if (!assistant.content) {
-        assistant.error = true;
-        assistant.content = "连接中断，未收到完整结果。";
-      }
+    finishAssistantTurn(assistant);
+    clearChatQuestion(assistant);
+    if (isAbortError(error)) {
+      assistant.content = assistant.content || "已停止生成。";
+    } else {
+      assistant.error = true;
+      assistant.content = errorMessage(error);
     }
-    state.chat.sending = false;
-    stopElapsed();
-    paint();
+  } finally {
+    if (turn === state.chat.turn) {
+      if (assistant.streaming) {
+        finishAssistantTurn(assistant);
+        if (!assistant.content) {
+          assistant.error = true;
+          assistant.content = "连接中断，未收到完整结果。";
+        }
+      }
+      state.chat.sending = false;
+      state.chat.stopRequested = false;
+      state.chat.abort = null;
+      stopElapsed();
+      paint();
+    }
   }
 }
 
@@ -1880,6 +3098,7 @@ function newStreamingMessage(): ChatMessageView {
     process: [],
     agentLabel: agent?.name ?? "自动路由",
     modelLabel: state.chat.modelAuto ? "自动选择模型" : model?.name ?? "",
+    createdAt: Date.now(),
   };
 }
 
@@ -1898,7 +3117,7 @@ function scheduleStreamPaint(): void {
 function handleChatStreamEvent(event: AgentStreamEvent, message: ChatMessageView): void {
   if (event.type === "question") {
     message.process = reduceAgentEvent(message.process, event);
-    message.streaming = false;
+    finishAssistantTurn(message);
     message.pendingAnswer = true;
     message.questionId = event.question_id;
     message.questionOptions = event.options ?? [];
@@ -1910,7 +3129,11 @@ function handleChatStreamEvent(event: AgentStreamEvent, message: ChatMessageView
     paint();
     return;
   }
-  if (event.type === "plan" || event.type === "step_started" || event.type === "step_finished") {
+  if (event.type === "run") {
+    message.runId = event.run_id ?? message.runId;
+    message.agentLabel = state.agents.find((item) => item.id === event.agent_id)?.name ?? message.agentLabel;
+    message.modelLabel = event.model || message.modelLabel;
+  } else if (event.type === "plan" || event.type === "step_started" || event.type === "step_finished") {
     message.process = reduceAgentEvent(message.process, event);
   } else if (event.type === "delta") {
     if (event.text) {
@@ -1928,7 +3151,8 @@ function handleChatStreamEvent(event: AgentStreamEvent, message: ChatMessageView
     finishStreamingMessage(message, event);
   } else if (event.type === "error") {
     state.chat.pendingQuestion = null;
-    message.streaming = false;
+    finishAssistantTurn(message);
+    clearChatQuestion(message);
     message.error = true;
     message.content = event.detail || "运行失败";
     message.runId = event.run_id ?? message.runId;
@@ -1939,62 +3163,35 @@ function handleChatStreamEvent(event: AgentStreamEvent, message: ChatMessageView
 function finishStreamingMessage(message: ChatMessageView, event: AgentStreamEvent): void {
   message.runId = event.run_id ?? message.runId;
   if (event.conversation_id) state.chat.conversationId = event.conversation_id;
+  finishAssistantTurn(message);
   const status = event.status ?? "";
   if (status === "waiting_input") {
     // 追问内容已由 question 事件写入；这里只结束流式态。
-    message.streaming = false;
     message.pendingAnswer = true;
     return;
   }
-  message.streaming = false;
   if (status === "waiting_approval") {
     state.chat.pendingQuestion = null;
-    message.pendingAnswer = false;
+    clearChatQuestion(message);
     message.content = message.content || "该操作需要审批，通过后运行会自动继续。";
     return;
   }
   if (status === "cancelled") {
     state.chat.pendingQuestion = null;
-    message.content = "运行已取消";
+    clearChatQuestion(message);
+    message.cancelled = true;
+    message.content = message.content || "运行已取消";
     return;
   }
   if (status === "failed") {
     state.chat.pendingQuestion = null;
+    clearChatQuestion(message);
     message.error = true;
     message.content = message.content || event.summary || "运行失败";
     return;
   }
   state.chat.pendingQuestion = null;
   if (!message.content) message.content = "（没有返回答案）";
-}
-
-/** Fill the placeholder from a blocking agent call, then replay its events. */
-async function applyChatResult(result: AgentRunResult, message: ChatMessageView): Promise<void> {
-  state.chat.conversationId = result.conversation_id;
-  message.runId = result.run_id;
-  message.streaming = false;
-  if (result.status === "waiting_input" && result.question_id) {
-    state.chat.pendingQuestion = { id: result.question_id, runId: result.run_id };
-    message.pendingAnswer = true;
-    message.questionId = result.question_id;
-    message.questionOptions = result.question_options ?? [];
-    message.content = result.question || "（Agent 想确认一件事）";
-  } else {
-    state.chat.pendingQuestion = null;
-    message.content =
-      result.answer ||
-      (result.status === "waiting_approval" ? "该操作需要审批，通过后运行会自动继续。" : "（没有返回答案）");
-    message.citations = result.citations;
-  }
-  if (result.run_id) {
-    try {
-      const page = await api.runEvents(result.run_id);
-      message.process = processFromRunEvents(page.events);
-      message.usage = processUsage(page.events);
-    } catch {
-      // 过程回放是增量能力，失败不影响最终答案。
-    }
-  }
 }
 
 /** 回答 Agent 的追问，然后轮询该运行直到续跑出结果。 */
@@ -2006,46 +3203,77 @@ async function answerPendingQuestion(answer: string): Promise<void> {
     toast("先输入你的回答", "warn");
     return;
   }
-  state.chat.messages.push({ role: "user", content: trimmed });
+  const previous = [...state.chat.messages]
+    .reverse()
+    .find((message) => message.role === "assistant" && message.pendingAnswer && message.questionId === pending.id);
+  state.chat.messages.push({
+    role: "user",
+    content: trimmed,
+    prompt: trimmed,
+    createdAt: Date.now(),
+  });
   const assistant = newStreamingMessage();
   assistant.runId = pending.runId;
+  assistant.prompt = trimmed;
   state.chat.messages.push(assistant);
   state.chat.sending = true;
+  state.chat.stopRequested = false;
   state.chat.startedAt = Date.now();
+  state.chat.abort = new AbortController();
+  const turn = ++state.chat.turn;
+  state.workspace.chatDraft = "";
+  chatAutoScroll = true;
   paint();
   startElapsed();
   try {
     await api.answerQuestion(pending.id, trimmed);
+    if (turn !== state.chat.turn) return;
+    if (previous) {
+      clearChatQuestion(previous);
+      previous.answered = true;
+    }
     state.chat.pendingQuestion = null;
     // 续跑在后台执行：轮询事件与 run 直到结束（可能再次追问或直接给出答案）。
-    await pollRunCompletion(pending.runId, assistant);
+    await pollRunCompletion(pending.runId, assistant, turn);
   } catch (error) {
-    assistant.streaming = false;
+    if (turn !== state.chat.turn) return;
+    finishAssistantTurn(assistant);
     assistant.error = true;
     assistant.content = errorMessage(error);
   } finally {
-    if (assistant.streaming) {
-      assistant.streaming = false;
-      if (!assistant.content) {
-        assistant.error = true;
-        assistant.content = "连接中断，未收到完整结果。";
+    if (turn === state.chat.turn) {
+      if (assistant.streaming) {
+        finishAssistantTurn(assistant);
+        if (!assistant.content) {
+          assistant.error = true;
+          assistant.content = "连接中断，未收到完整结果。";
+        }
       }
+      state.chat.sending = false;
+      state.chat.stopRequested = false;
+      state.chat.abort = null;
+      stopElapsed();
+      paint();
+      void loadData(false);
     }
-    state.chat.sending = false;
-    stopElapsed();
-    paint();
-    void loadData(false);
   }
 }
 
 /** 轮询一次暂停运行的事件与状态，直到它完成、失败、再次追问或进入审批。 */
-async function pollRunCompletion(runId: string, message: ChatMessageView): Promise<void> {
+async function pollRunCompletion(
+  runId: string,
+  message: ChatMessageView,
+  turn: number,
+): Promise<void> {
   let after = 0;
   const collected: RunEventItem[] = [];
   for (let attempt = 0; attempt < 60; attempt++) {
+    if (turn !== state.chat.turn) return;
     await new Promise((resolve) => setTimeout(resolve, 1500));
+    if (turn !== state.chat.turn) return;
     try {
       const page = await api.runEvents(runId, after);
+      if (turn !== state.chat.turn) return;
       if (page.events.length > 0) {
         collected.push(...page.events);
         after = page.next_after ?? page.events[page.events.length - 1]?.aggregate_version ?? after;
@@ -2059,32 +3287,37 @@ async function pollRunCompletion(runId: string, message: ChatMessageView): Promi
     }
 
     const detail = await api.run(runId);
+    if (turn !== state.chat.turn) return;
     const status = detail.status;
     message.runId = runId;
     if (status === "completed") {
       state.chat.pendingQuestion = null;
-      message.streaming = false;
+      finishAssistantTurn(message);
       message.content = detail.answer || "（没有返回答案）";
       markFirstSession("message");
       return;
     }
     if (status === "failed") {
       state.chat.pendingQuestion = null;
-      message.streaming = false;
+      finishAssistantTurn(message);
+      clearChatQuestion(message);
       message.error = true;
       message.content = detail.error || "运行失败";
       return;
     }
     if (status === "cancelled") {
       state.chat.pendingQuestion = null;
-      message.streaming = false;
-      message.content = "运行已取消";
+      finishAssistantTurn(message);
+      clearChatQuestion(message);
+      message.cancelled = true;
+      message.content = message.content || "运行已取消";
       return;
     }
     if (status === "waiting_input") {
       // 续跑后又提了新的追问。
       const q = await api.runQuestion(runId);
-      message.streaming = false;
+      if (turn !== state.chat.turn) return;
+      finishAssistantTurn(message);
       if (q.question) {
         state.chat.pendingQuestion = { id: q.question.id, runId };
         message.pendingAnswer = true;
@@ -2093,30 +3326,142 @@ async function pollRunCompletion(runId: string, message: ChatMessageView): Promi
         message.content = q.question.question;
       } else {
         state.chat.pendingQuestion = null;
-        message.pendingAnswer = false;
+        clearChatQuestion(message);
       }
       return;
     }
     if (status === "waiting_approval") {
       state.chat.pendingQuestion = null;
-      message.streaming = false;
+      finishAssistantTurn(message);
+      clearChatQuestion(message);
       message.content = "该操作需要审批，通过后运行会自动继续。";
       return;
     }
     // running / queued：继续等。
   }
+  if (turn !== state.chat.turn) return;
   state.chat.pendingQuestion = null;
-  message.streaming = false;
+  finishAssistantTurn(message);
   message.content = "运行仍在继续，稍后可在「任务」里查看结果。";
+}
+
+function latestChatRunId(): string | null {
+  const pending = state.chat.pendingQuestion?.runId;
+  if (pending) return pending;
+  for (let index = state.chat.messages.length - 1; index >= 0; index--) {
+    const message = state.chat.messages[index];
+    if (message.role === "assistant" && (message.streaming || message.pendingAnswer) && message.runId) {
+      return message.runId;
+    }
+  }
+  return null;
+}
+
+function stopWorkspaceChat(): void {
+  if (!state.chat.sending || state.chat.stopRequested) return;
+  state.chat.stopRequested = true;
+  const runId = latestChatRunId();
+  let target: ChatMessageView | null = null;
+  for (let index = state.chat.messages.length - 1; index >= 0; index--) {
+    const message = state.chat.messages[index];
+    if (message.role === "assistant" && (message.streaming || message.pendingAnswer)) {
+      target = message;
+      break;
+    }
+  }
+  state.chat.turn += 1;
+  state.chat.abort?.abort();
+  state.chat.abort = null;
+  state.chat.sending = false;
+  state.chat.pendingQuestion = null;
+  if (target) {
+    finishAssistantTurn(target);
+    clearChatQuestion(target);
+    target.cancelled = true;
+    if (!target.content) target.content = "已停止生成。";
+  }
+  for (const message of state.chat.messages) {
+    if (message.role === "assistant" && message.pendingAnswer) {
+      clearChatQuestion(message);
+      message.cancelled = true;
+      if (!message.content) message.content = "已停止生成。";
+    }
+  }
+  stopElapsed();
+  paint();
+  if (runId) void api.cancelRun(runId).catch(() => {});
+}
+
+function newChatSession(): void {
+  if (state.chat.sending) {
+    toast("先停止当前生成，再开始新对话", "warn");
+    return;
+  }
+  const runId = latestChatRunId();
+  state.chat.turn += 1;
+  state.chat.abort?.abort();
+  state.chat.abort = null;
+  state.chat.stopRequested = false;
+  state.chat.messages = [];
+  state.chat.conversationId = null;
+  state.chat.pendingQuestion = null;
+  state.chat.modelMenuOpen = false;
+  state.workspace.inspectorTab = "chat";
+  localStorage.setItem("ipx.desktop.workspace.inspector", "chat");
+  state.workspace.chatDraft = "";
+  state.workspace.chatAttach = false;
+  chatAutoScroll = true;
+  stopElapsed();
+  paint();
+  requestAnimationFrame(() => document.getElementById("ws-chat-input")?.focus());
+  if (runId) void api.cancelRun(runId).catch(() => {});
+}
+
+function regenerateAnswer(index: number): void {
+  if (state.chat.sending) {
+    toast("当前回答还在生成，先停止或等待完成", "warn");
+    return;
+  }
+  if (state.chat.pendingQuestion) {
+    toast("先回答或结束当前追问，再重新生成", "warn");
+    return;
+  }
+  const message = state.chat.messages[index];
+  if (!message || message.role !== "assistant" || message.pendingAnswer) return;
+  let userIndex = -1;
+  for (let cursor = index - 1; cursor >= 0; cursor--) {
+    if (state.chat.messages[cursor].role === "user") {
+      userIndex = cursor;
+      break;
+    }
+  }
+  if (userIndex < 0) {
+    toast("找不到这条回答对应的原始问题", "warn");
+    return;
+  }
+  const user = state.chat.messages[userIndex];
+  const prompt = (user.prompt ?? stripChatAttachmentNote(user.content)).trim();
+  if (!prompt) {
+    toast("原始问题为空，无法重新生成", "warn");
+    return;
+  }
+  const attachments = user.attachments?.map((item) => ({ ...item })) ?? [];
+  state.chat.messages.splice(userIndex);
+  state.chat.pendingQuestion = null;
+  if (userIndex === 0) state.chat.conversationId = null;
+  void submitChatQuestion(prompt, attachments);
 }
 
 function goChatWith(question: string, autoSend = false): void {
   state.workspace.chatDraft = question;
+  state.workspace.inspectorTab = "chat";
+  localStorage.setItem("ipx.desktop.workspace.inspector", "chat");
   navigate("workspace");
   window.setTimeout(() => {
     const input = document.getElementById("ws-chat-input") as HTMLTextAreaElement | null;
     if (!input) return;
     input.value = question;
+    resizeChatInput(input);
     input.focus();
     if (question && autoSend) void sendWorkspaceChat();
   }, 120);
@@ -2182,14 +3527,27 @@ function selectDocument(docId: string): void {
   paint();
 }
 
-function selectCitedDocument(docId: string): void {
+async function selectCitedDocument(docId: string): Promise<void> {
   if (!docId) return;
   if (!state.knowledge.documents.some((doc) => doc.id === docId)) {
-    toast("该引用来自其他知识库或已删除的文档", "warn");
-    return;
+    // 引用可能来自对话里选择的知识库：先切到该知识库并加载文档再定位。
+    if (state.kbs.length === 0) await loadData(false);
+    const kbId = state.chat.kbId;
+    if (kbId && state.kbs.some((kb) => kb.id === kbId) && state.knowledge.kbId !== kbId) {
+      state.knowledge.kbId = kbId;
+      localStorage.setItem("ipx.desktop.knowledge.kb", kbId);
+      state.knowledge.documents = [];
+      state.knowledge.selectedDocId = null;
+    }
+    if (state.knowledge.kbId) await loadDocuments();
+    if (!state.knowledge.documents.some((doc) => doc.id === docId)) {
+      toast("该引用来自其他知识库或已删除的文档", "warn");
+      return;
+    }
   }
   state.knowledge.selectedDocId = docId;
-  paint();
+  if (state.view === "knowledge") paint();
+  else navigate("knowledge");
 }
 
 async function runKnowledgeSearch(): Promise<void> {
@@ -2354,6 +3712,18 @@ function resetAdminState(): void {
   state.admin.skills.candidatesOpen = false;
   state.admin.skills.importOpen = false;
   state.admin.skills.error = null;
+  state.admin.guidance.status = null;
+  state.admin.guidance.releases = [];
+  state.admin.guidance.settings = null;
+  state.admin.guidance.search = null;
+  state.admin.guidance.guide = null;
+  state.admin.guidance.guideSlug = null;
+  state.admin.guidance.error = null;
+  state.admin.guidance.searchError = null;
+  state.admin.guidance.guideError = null;
+  state.admin.guidance.busy = null;
+  state.admin.guidance.searching = false;
+  state.admin.guidance.guideLoading = false;
   state.admin.workflows.list = [];
   state.admin.workflows.selectedId = null;
   state.admin.workflows.runs = [];
@@ -2396,6 +3766,24 @@ function resetAdminState(): void {
   state.models.editingProfile = null;
   state.models.providerFormOpen = false;
   state.models.profileFormOpen = false;
+  stopAgentBoardPolling();
+  stopAgentTimelinePolling();
+  state.board.runs = [];
+  state.board.approvals = [];
+  state.board.executions = [];
+  state.board.costs = [];
+  state.board.error = null;
+  state.board.updatedAt = null;
+  state.board.loading = false;
+  state.timeline.runs = [];
+  state.timeline.runId = null;
+  state.timeline.detail = null;
+  state.timeline.events = [];
+  state.timeline.eventsTerminal = false;
+  state.timeline.costs = [];
+  state.timeline.error = null;
+  state.timeline.updatedAt = null;
+  state.timeline.loading = false;
 }
 
 async function copyText(text: string, message: string): Promise<void> {
@@ -2742,6 +4130,123 @@ async function decideCandidate(candidateId: string, decision: "approved" | "reje
     skills.candidateBusy = null;
   }
   await Promise.all([loadSkillCandidates(), loadSkills()]);
+}
+
+/* ---------- 现代 Web 规范 ---------- */
+
+async function loadGuidance(): Promise<void> {
+  const guidance = state.admin.guidance;
+  guidance.error = null;
+  guidance.loading = true;
+  const canManage = (state.user?.roles ?? []).includes("admin");
+  repaintAdmin("web-guidance");
+  try {
+    guidance.status = await api.guidanceStatus();
+    if (canManage) {
+      const [releases, settings] = await Promise.all([
+        api.guidanceReleases(),
+        api.guidanceSettings(),
+      ]);
+      guidance.releases = releases.releases;
+      guidance.settings = settings;
+    }
+  } catch (error) {
+    guidance.error = errorMessage(error);
+  } finally {
+    guidance.loading = false;
+    repaintAdmin("web-guidance");
+  }
+}
+
+async function runGuidanceSearch(
+  query: string,
+  technologies: string,
+  environment: string,
+): Promise<void> {
+  const guidance = state.admin.guidance;
+  guidance.query = query;
+  guidance.technologies = technologies;
+  guidance.environment = environment;
+  guidance.searching = true;
+  guidance.searchError = null;
+  repaintAdmin("web-guidance");
+  try {
+    guidance.search = await api.guidanceSearch({
+      query,
+      technologies: technologies
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean)
+        .slice(0, 10),
+      environment,
+      limit: 5,
+    });
+  } catch (error) {
+    guidance.search = null;
+    guidance.searchError = errorMessage(error);
+  } finally {
+    guidance.searching = false;
+    repaintAdmin("web-guidance");
+  }
+}
+
+async function saveGuidanceSettings(input: {
+  enabled: boolean;
+  search_limit: number;
+  budget_chars: number;
+}): Promise<void> {
+  const guidance = state.admin.guidance;
+  if (guidance.busy) return;
+  if (!guidance.settings) {
+    toast("租户设置尚未加载，请刷新后重试", "warn");
+    return;
+  }
+  guidance.busy = "save-settings";
+  repaintAdmin("web-guidance");
+  try {
+    guidance.settings = await api.updateGuidanceSettings(input);
+    toast("指南设置已保存", "ok");
+    await loadGuidance();
+  } catch (error) {
+    toast(errorMessage(error), "error");
+  } finally {
+    guidance.busy = null;
+    repaintAdmin("web-guidance");
+  }
+}
+
+async function pinGuidanceRelease(releaseId: string | null): Promise<void> {
+  const guidance = state.admin.guidance;
+  if (guidance.busy) return;
+  guidance.busy = "pin";
+  repaintAdmin("web-guidance");
+  try {
+    guidance.settings = await api.updateGuidanceSettings({ pinned_release_id: releaseId });
+    toast(releaseId ? "已固定该 release" : "已恢复跟随最新 release", "ok");
+    await loadGuidance();
+  } catch (error) {
+    toast(errorMessage(error), "error");
+  } finally {
+    guidance.busy = null;
+    repaintAdmin("web-guidance");
+  }
+}
+
+async function openGuidanceGuide(slug: string): Promise<void> {
+  const guidance = state.admin.guidance;
+  guidance.guideSlug = slug;
+  guidance.guideLoading = true;
+  guidance.guideError = null;
+  repaintAdmin("web-guidance");
+  try {
+    guidance.guide = await api.guidanceGuide(slug, guidance.search?.release_id ?? null);
+  } catch (error) {
+    guidance.guide = null;
+    guidance.guideError = errorMessage(error);
+  } finally {
+    guidance.guideLoading = false;
+    repaintAdmin("web-guidance");
+  }
 }
 
 /* ---------- 工作流 ---------- */
@@ -3157,6 +4662,152 @@ function exportMonitorReport(): void {
   toast("监控报告已导出", "ok");
 }
 
+/* ---------- Agent Board / Timeline ---------- */
+
+function stopAgentBoardPolling(): void {
+  if (state.board.timer !== null) {
+    window.clearInterval(state.board.timer);
+    state.board.timer = null;
+  }
+}
+
+function startAgentBoardPolling(): void {
+  stopAgentBoardPolling();
+  state.board.timer = window.setInterval(() => {
+    if (byId("window").hidden || state.view !== "agent-board") return;
+    void loadAgentBoard();
+  }, 10_000);
+}
+
+async function loadAgentBoard(verbose = false): Promise<void> {
+  const board = state.board;
+  const firstLoad = board.updatedAt === null;
+  if (firstLoad || verbose) {
+    board.loading = true;
+    if (state.view === "agent-board") paint();
+  }
+
+  const [runs, approvals, executions, costs] = await Promise.allSettled([
+    api.agentRuns(50),
+    api.toolApprovals(),
+    api.toolExecutions(100),
+    api.costs({ limit: 300 }),
+  ]);
+  const failures: string[] = [];
+  if (runs.status === "fulfilled") board.runs = runs.value;
+  else failures.push(errorMessage(runs.reason));
+  if (approvals.status === "fulfilled") board.approvals = approvals.value;
+  else failures.push(errorMessage(approvals.reason));
+  if (executions.status === "fulfilled") board.executions = executions.value;
+  else failures.push(errorMessage(executions.reason));
+  if (costs.status === "fulfilled") board.costs = costs.value;
+  else failures.push(errorMessage(costs.reason));
+
+  board.error = failures[0] ?? null;
+  board.updatedAt = Date.now();
+  board.loading = false;
+  if (failures.length > 0 && verbose) toast(failures[0], "error");
+  if (state.view === "agent-board") {
+    paint();
+    startAgentBoardPolling();
+    layoutStore?.markLoaded("agent-board");
+  }
+}
+
+function stopAgentTimelinePolling(): void {
+  if (state.timeline.timer !== null) {
+    window.clearInterval(state.timeline.timer);
+    state.timeline.timer = null;
+  }
+}
+
+function startAgentTimelinePolling(): void {
+  stopAgentTimelinePolling();
+  const run = state.timeline.runs.find((item) => item.id === state.timeline.runId);
+  if (!run || !isActiveRunStatus(run.status)) return;
+  state.timeline.timer = window.setInterval(() => {
+    if (byId("window").hidden || state.view !== "agent-timeline") return;
+    void loadAgentTimeline(undefined, { quiet: true });
+  }, 8_000);
+}
+
+async function loadAgentTimeline(
+  runId?: string,
+  options: { quiet?: boolean; refreshCosts?: boolean } = {},
+): Promise<void> {
+  const timeline = state.timeline;
+  const firstLoad = timeline.updatedAt === null;
+  if (!options.quiet && (firstLoad || timeline.detail === null)) {
+    timeline.loading = true;
+    if (state.view === "agent-timeline") paint();
+  }
+
+  const failures: string[] = [];
+  let runs = timeline.runs;
+  try {
+    runs = await api.agentRuns(50);
+    timeline.runs = runs;
+  } catch (error) {
+    failures.push(errorMessage(error));
+  }
+
+  const known = new Set(runs.map((run) => run.id));
+  const selected =
+    (runId && known.has(runId) ? runId : null) ??
+    (timeline.runId && known.has(timeline.runId) ? timeline.runId : null) ??
+    runs[0]?.id ??
+    null;
+  timeline.runId = selected;
+  if (selected) localStorage.setItem("ipx.desktop.agentTimeline.runId", selected);
+
+  if (!selected) {
+    timeline.detail = null;
+    timeline.events = [];
+    timeline.eventsTerminal = true;
+    timeline.error = failures[0] ?? null;
+    timeline.loading = false;
+    timeline.updatedAt = Date.now();
+    if (state.view === "agent-timeline") paint();
+    return;
+  }
+
+  const previousRunId = timeline.detail?.id ?? null;
+  const [detailResult, eventsResult, costsResult] = await Promise.allSettled([
+    api.run(selected),
+    api.runEvents(selected, 0, 200),
+    options.quiet ? Promise.resolve(timeline.costs) : api.costs({ limit: 300 }),
+  ]);
+
+  if (detailResult.status === "fulfilled") {
+    timeline.detail = detailResult.value;
+  } else {
+    failures.push(errorMessage(detailResult.reason));
+    if (previousRunId !== selected) timeline.detail = null;
+  }
+  if (eventsResult.status === "fulfilled") {
+    timeline.events = eventsResult.value.events;
+    timeline.eventsTerminal = eventsResult.value.terminal;
+  } else {
+    failures.push(errorMessage(eventsResult.reason));
+    if (previousRunId !== selected) {
+      timeline.events = [];
+      timeline.eventsTerminal = false;
+    }
+  }
+  if (costsResult.status === "fulfilled") timeline.costs = costsResult.value;
+  else failures.push(errorMessage(costsResult.reason));
+
+  timeline.error = failures[0] ?? null;
+  timeline.loading = false;
+  timeline.updatedAt = Date.now();
+  if (failures.length > 0 && !options.quiet) toast(failures[0], "error");
+  if (state.view === "agent-timeline") {
+    paint();
+    startAgentTimelinePolling();
+    layoutStore?.markLoaded("agent-timeline");
+  }
+}
+
 /* ---------- 表单提交 ---------- */
 
 function parseJsonObject(raw: string, label: string): Record<string, unknown> | null {
@@ -3469,6 +5120,37 @@ async function submitAdminForm(form: HTMLFormElement): Promise<void> {
       }
       return;
     }
+    case "guidance-settings": {
+      const searchLimit = Math.round(Number(data.get("search_limit") ?? 3));
+      const budgetChars = Math.round(Number(data.get("budget_chars") ?? 5000));
+      if (!Number.isFinite(searchLimit) || searchLimit < 1 || searchLimit > 10) {
+        toast("检索篇数需在 1–10 之间", "warn");
+        return;
+      }
+      if (!Number.isFinite(budgetChars) || budgetChars < 1000 || budgetChars > 12000) {
+        toast("字符预算需在 1000–12000 之间", "warn");
+        return;
+      }
+      void saveGuidanceSettings({
+        enabled: data.get("enabled") === "on",
+        search_limit: searchLimit,
+        budget_chars: budgetChars,
+      });
+      return;
+    }
+    case "guidance-search": {
+      const query = String(data.get("query") ?? "").trim();
+      if (query.length < 2) {
+        toast("问题至少需要 2 个字符", "warn");
+        return;
+      }
+      void runGuidanceSearch(
+        query,
+        String(data.get("technologies") ?? ""),
+        String(data.get("environment") ?? "web"),
+      );
+      return;
+    }
     case "workflow-create": {
       const wf = state.admin.workflows;
       const definition = parseJsonObject(String(data.get("definition") ?? ""), "工作流定义");
@@ -3728,6 +5410,7 @@ async function openLocalWorkspace(path: string, silent = false): Promise<void> {
     resetBrowserState();
     resetStashState();
     resetGitExtras();
+    resetReviewState();
     localStorage.setItem("ipx.desktop.workspace.root", info.root);
     workspace.tree = {};
     workspace.expanded = new Set();
@@ -3763,7 +5446,6 @@ async function openLocalWorkspace(path: string, silent = false): Promise<void> {
   if (workspace.info) {
     await loadTree("");
     await loadWorkspaceGit();
-    await loadBranches();
   }
 }
 
@@ -3798,12 +5480,20 @@ async function loadWorkspaceGit(): Promise<void> {
   if (!workspace.info?.git) {
     workspace.git = null;
     workspace.gitError = null;
+    workspace.branches = null;
     workspace.stashes = [];
     workspace.stashesError = null;
     workspace.worktrees = [];
     workspace.worktreesError = null;
     workspace.checkpoints = [];
     workspace.checkpointsError = null;
+    workspace.tags = [];
+    workspace.tagsLoading = false;
+    workspace.tagsError = null;
+    workspace.history = [];
+    workspace.historyError = null;
+    workspace.remotes = [];
+    workspace.remotesError = null;
     paint();
     return;
   }
@@ -3811,13 +5501,19 @@ async function loadWorkspaceGit(): Promise<void> {
   workspace.stashesLoading = true;
   workspace.worktreesLoading = true;
   workspace.checkpointsLoading = true;
+  workspace.tagsLoading = true;
+  workspace.historyLoading = true;
   workspace.gitError = null;
   paint();
-  const [status, stashes, worktrees, checkpoints] = await Promise.allSettled([
+  const [status, stashes, worktrees, checkpoints, tags, branches, history, remotes] = await Promise.allSettled([
     workspaceApi.gitStatus(),
     workspaceApi.gitStashList(),
     workspaceApi.gitWorktrees(),
     workspaceApi.gitCheckpoints(),
+    workspaceApi.gitTags(),
+    workspaceApi.gitBranches(),
+    workspaceApi.gitLog(30),
+    workspaceApi.gitRemotes(),
   ]);
   if (status.status === "fulfilled") workspace.git = status.value;
   else workspace.gitError = errorMessage(status.reason);
@@ -3839,10 +5535,32 @@ async function loadWorkspaceGit(): Promise<void> {
   } else {
     workspace.checkpointsError = errorMessage(checkpoints.reason);
   }
+  if (tags.status === "fulfilled") {
+    workspace.tags = tags.value;
+    workspace.tagsError = null;
+  } else {
+    workspace.tagsError = errorMessage(tags.reason);
+  }
+  if (branches.status === "fulfilled") workspace.branches = branches.value;
+  else workspace.branches = null;
+  if (history.status === "fulfilled") {
+    workspace.history = history.value;
+    workspace.historyError = null;
+  } else {
+    workspace.historyError = errorMessage(history.reason);
+  }
+  if (remotes.status === "fulfilled") {
+    workspace.remotes = remotes.value;
+    workspace.remotesError = null;
+  } else {
+    workspace.remotesError = errorMessage(remotes.reason);
+  }
   workspace.gitLoading = false;
   workspace.stashesLoading = false;
   workspace.worktreesLoading = false;
   workspace.checkpointsLoading = false;
+  workspace.tagsLoading = false;
+  workspace.historyLoading = false;
   paint();
 }
 
@@ -3875,11 +5593,21 @@ async function closeActiveEditor(): Promise<void> {
     closeStashView();
     return;
   }
+  if (workspace.fileView !== null) {
+    closeFileView();
+    return;
+  }
   if (workspace.diffPath) {
     workspace.diffPath = null;
     workspace.diff = null;
     workspace.diffError = null;
+    workspace.diffMode = "worktree";
+    workspace.diffCommit = null;
     paint();
+    return;
+  }
+  if (workspace.commitDetailHash) {
+    closeCommitDetail();
     return;
   }
   if (!workspace.activePath) return;
@@ -3916,9 +5644,14 @@ async function openLocalFile(path: string, force = false): Promise<void> {
   workspace.browserOpen = false;
   browserModule?.hideBrowser();
   clearStashView();
+  clearFileView();
+  workspace.commitDetailHash = null;
+  workspace.commitDetail = null;
   workspace.diffPath = null;
   workspace.diff = null;
   workspace.diffError = null;
+  workspace.diffMode = "worktree";
+  workspace.diffCommit = null;
   workspace.file = null;
   workspace.fileError = null;
   workspace.fileLoading = true;
@@ -3932,6 +5665,7 @@ async function openLocalFile(path: string, force = false): Promise<void> {
       dirty: false,
       binary: content.binary,
       bytes: content.bytes,
+      preview: content.preview ?? null,
     };
   } catch (error) {
     if (workspace.activePath === path) workspace.fileError = errorMessage(error);
@@ -4122,12 +5856,63 @@ async function stageGitFile(path: string): Promise<void> {
   }
 }
 
-async function discardGitFile(path: string, status: string): Promise<void> {
+async function unstageGitFile(path: string): Promise<void> {
   const workspace = state.workspace;
+  workspace.gitBusyPath = path;
+  paint();
+  try {
+    workspace.git = await workspaceApi.gitUnstage(path);
+    toast("已取消暂存", "ok");
+  } catch (error) {
+    toast(errorMessage(error), "error");
+  } finally {
+    workspace.gitBusyPath = null;
+    paint();
+  }
+}
+
+async function stageAllGit(): Promise<void> {
+  const workspace = state.workspace;
+  workspace.gitBusyPath = "*";
+  paint();
+  try {
+    workspace.git = await workspaceApi.gitStageAll();
+    toast("已暂存全部变更", "ok");
+  } catch (error) {
+    toast(errorMessage(error), "error");
+  } finally {
+    workspace.gitBusyPath = null;
+    paint();
+  }
+}
+
+async function unstageAllGit(): Promise<void> {
+  const workspace = state.workspace;
+  workspace.gitBusyPath = "*";
+  paint();
+  try {
+    workspace.git = await workspaceApi.gitUnstageAll();
+    toast("已取消全部暂存", "ok");
+  } catch (error) {
+    toast(errorMessage(error), "error");
+  } finally {
+    workspace.gitBusyPath = null;
+    paint();
+  }
+}
+
+async function discardGitFile(path: string, status: string, staged = false): Promise<void> {
+  const workspace = state.workspace;
+  if (agentRunActive()) {
+    toast("Agent 运行中，已锁定丢弃操作", "warn");
+    return;
+  }
   const message =
     status === "untracked"
       ? `「${path}」是未跟踪文件，丢弃会直接删除它，不可撤销。`
-      : `丢弃「${path}」的未暂存修改？会还原到 HEAD 版本，不可撤销。`;
+      : staged
+        ? `丢弃「${path}」未暂存的修改？会还原到已暂存版本，已暂存内容保留。`
+        : `丢弃「${path}」的未暂存修改？会还原到 HEAD 版本，不可撤销。`;
   if (!(await askDialog(message, "丢弃本地修改"))) return;
   workspace.gitBusyPath = path;
   paint();
@@ -4189,6 +5974,10 @@ async function switchGitBranch(branch: string): Promise<void> {
     workspace.git = await workspaceApi.gitCheckout(branch);
     workspace.diffPath = null;
     workspace.diff = null;
+    workspace.commitDetailHash = null;
+    workspace.commitDetail = null;
+    clearFileView();
+    resetReviewState();
     await refreshWorkspace();
     toast(`已切换到 ${branch}`, "ok");
   } catch (error) {
@@ -4199,21 +5988,603 @@ async function switchGitBranch(branch: string): Promise<void> {
   }
 }
 
-async function loadBranches(): Promise<void> {
+async function createGitBranch(): Promise<void> {
   const workspace = state.workspace;
-  if (!workspace.info?.git) {
-    workspace.branches = null;
+  if (workspace.branchBusy) return;
+  const field = document.getElementById("ws-branch-name") as HTMLInputElement | null;
+  const branch = (field?.value ?? workspace.branchDraft).trim();
+  workspace.branchDraft = field?.value ?? workspace.branchDraft;
+  if (!branch) {
+    toast("请输入新分支名", "warn");
+    paint();
     return;
   }
+  workspace.branchBusy = "create";
+  paint();
   try {
-    workspace.branches = await workspaceApi.gitBranches();
-  } catch {
-    workspace.branches = null;
+    workspace.branches = await workspaceApi.gitBranchCreate(branch, true);
+    workspace.branchDraft = "";
+    workspace.branchBusy = null;
+    toast(`已创建并切换到 ${branch}`, "ok");
+    await refreshWorkspace();
+  } catch (error) {
+    toast(errorMessage(error), "error");
+  } finally {
+    workspace.branchBusy = null;
+    paint();
   }
 }
 
-async function refreshWorkspace(): Promise<void> {
+async function deleteGitBranch(branch: string): Promise<void> {
   const workspace = state.workspace;
+  if (agentRunActive()) {
+    toast("Agent 运行中，已锁定删除分支", "warn");
+    return;
+  }
+  if (workspace.branchBusy) return;
+  if (!(await askDialog(`删除本地分支「${branch}」？未合并且无强制删除时会失败。`, "删除分支"))) {
+    return;
+  }
+  workspace.branchBusy = branch;
+  paint();
+  try {
+    try {
+      workspace.branches = await workspaceApi.gitBranchDelete(branch, false);
+    } catch {
+      const forced = await askDialog(
+        `分支「${branch}」无法安全删除，可能包含未合并提交。强制删除？`,
+        "强制删除分支",
+      );
+      if (!forced) return;
+      workspace.branches = await workspaceApi.gitBranchDelete(branch, true);
+    }
+    toast(`已删除分支 ${branch}`, "ok");
+    await loadWorkspaceGit();
+  } catch (error) {
+    toast(errorMessage(error), "error");
+  } finally {
+    workspace.branchBusy = null;
+    paint();
+  }
+}
+
+async function mergeGitBranch(branch: string): Promise<void> {
+  const workspace = state.workspace;
+  if (workspace.mergeBusy) return;
+  if (workspace.file?.dirty) {
+    toast("请先保存当前文件的修改，再合并分支", "warn");
+    return;
+  }
+  if ((workspace.git?.files.length ?? 0) > 0) {
+    toast("请先提交或暂存当前修改，再合并分支", "warn");
+    return;
+  }
+  if (!(await askDialog(`把「${branch}」合并到当前分支？有冲突时会停在冲突状态。`, "合并分支"))) {
+    return;
+  }
+  workspace.mergeBusy = true;
+  paint();
+  try {
+    workspace.git = await workspaceApi.gitMerge(branch);
+    if (workspace.git.conflicts.length > 0) {
+      toast(`合并产生 ${workspace.git.conflicts.length} 个冲突，请在侧栏解决`, "warn");
+    } else {
+      toast(`已合并 ${branch}`, "ok");
+    }
+    workspace.diffPath = null;
+    workspace.diff = null;
+    await refreshWorkspace();
+  } catch (error) {
+    toast(errorMessage(error), "error");
+  } finally {
+    workspace.mergeBusy = false;
+    paint();
+  }
+}
+
+async function runRemote(action: "fetch" | "pull" | "push"): Promise<void> {
+  const workspace = state.workspace;
+  if (workspace.remoteBusy) return;
+  if (workspace.file?.dirty) {
+    toast("请先保存当前文件的修改，再执行远端操作", "warn");
+    return;
+  }
+  workspace.remoteBusy = action;
+  paint();
+  try {
+    const run = action === "fetch" ? workspaceApi.gitFetch : action === "pull" ? workspaceApi.gitPull : workspaceApi.gitPush;
+    workspace.git = await run();
+    toast(action === "fetch" ? "已获取远端状态" : action === "pull" ? "已拉取远端提交" : "已推送到远端", "ok");
+    if (action !== "fetch") await refreshWorkspace();
+  } catch (error) {
+    toast(errorMessage(error), "error");
+  } finally {
+    workspace.remoteBusy = null;
+    paint();
+  }
+}
+
+async function resolveGitConflict(path: string, side: "ours" | "theirs" | "mark"): Promise<void> {
+  const workspace = state.workspace;
+  if (workspace.conflictBusy) return;
+  workspace.conflictBusy = path;
+  paint();
+  try {
+    workspace.git = await workspaceApi.gitResolveConflict(path, side);
+    if (workspace.activePath === path) await openLocalFile(path, true);
+    toast(side === "mark" ? "已标记为已解决" : "已采用所选版本", "ok");
+  } catch (error) {
+    toast(errorMessage(error), "error");
+  } finally {
+    workspace.conflictBusy = null;
+    paint();
+  }
+}
+
+async function abortMerge(): Promise<void> {
+  const workspace = state.workspace;
+  if (workspace.mergeBusy) return;
+  if (!(await askDialog("中止当前合并并恢复到合并前的状态？", "中止合并"))) return;
+  workspace.mergeBusy = true;
+  paint();
+  try {
+    workspace.git = await workspaceApi.gitMergeAbort();
+    toast("已中止合并", "ok");
+    await refreshWorkspace();
+  } catch (error) {
+    toast(errorMessage(error), "error");
+  } finally {
+    workspace.mergeBusy = false;
+    paint();
+  }
+}
+
+async function createGitTag(): Promise<void> {
+  const workspace = state.workspace;
+  if (workspace.tagBusy) return;
+  const nameField = document.getElementById("ws-tag-name") as HTMLInputElement | null;
+  const messageField = document.getElementById("ws-tag-message") as HTMLInputElement | null;
+  const name = (nameField?.value ?? workspace.tagDraft).trim();
+  const message = (messageField?.value ?? workspace.tagMessageDraft).trim();
+  workspace.tagDraft = nameField?.value ?? workspace.tagDraft;
+  workspace.tagMessageDraft = messageField?.value ?? workspace.tagMessageDraft;
+  if (!name) {
+    toast("请输入标签名", "warn");
+    paint();
+    return;
+  }
+  workspace.tagBusy = "create";
+  paint();
+  try {
+    workspace.tags = await workspaceApi.gitTagCreate(name, message);
+    workspace.tagsError = null;
+    workspace.tagDraft = "";
+    workspace.tagMessageDraft = "";
+    toast(`已创建标签 ${name}`, "ok");
+    await loadWorkspaceGit();
+  } catch (error) {
+    workspace.tagsError = errorMessage(error);
+    toast(workspace.tagsError, "error");
+  } finally {
+    workspace.tagBusy = null;
+    paint();
+  }
+}
+
+async function deleteGitTag(name: string): Promise<void> {
+  const workspace = state.workspace;
+  if (workspace.tagBusy) return;
+  if (!(await askDialog(`删除标签「${name}」？`, "删除标签"))) return;
+  workspace.tagBusy = name;
+  paint();
+  try {
+    workspace.tags = await workspaceApi.gitTagDelete(name);
+    workspace.tagsError = null;
+    toast(`已删除标签 ${name}`, "ok");
+    await loadWorkspaceGit();
+  } catch (error) {
+    workspace.tagsError = errorMessage(error);
+    toast(workspace.tagsError, "error");
+  } finally {
+    workspace.tagBusy = null;
+    paint();
+  }
+}
+
+async function rebaseGitBranch(branch: string): Promise<void> {
+  const workspace = state.workspace;
+  if (workspace.rebaseBusy || workspace.branchBusy) return;
+  if (agentRunActive()) {
+    toast("Agent 运行中，已锁定变基操作", "warn");
+    return;
+  }
+  if (workspace.file?.dirty) {
+    toast("请先保存当前文件的修改，再变基", "warn");
+    return;
+  }
+  if (!workspace.git) {
+    toast("正在读取 Git 状态，请稍后重试", "warn");
+    return;
+  }
+  if (!workspace.git.clean) {
+    toast("请先提交或暂存当前修改，再变基", "warn");
+    return;
+  }
+  const current = workspace.git.branch || "当前分支";
+  if (
+    !(await askDialog(
+      `把「${current}」变基到「${branch}」？\n这会重写当前分支的提交历史。`,
+      "变基分支",
+    ))
+  ) {
+    return;
+  }
+  workspace.rebaseBusy = branch;
+  paint();
+  try {
+    workspace.git = await workspaceApi.gitRebase(branch);
+    clearFileView();
+    workspace.commitDetailHash = null;
+    workspace.commitDetail = null;
+    workspace.diffPath = null;
+    workspace.diff = null;
+    if (workspace.git.conflicts.length > 0) {
+      toast(`变基产生 ${workspace.git.conflicts.length} 个冲突，解决后继续变基`, "warn");
+    } else {
+      toast(`已把 ${current} 变基到 ${branch}`, "ok");
+      await refreshWorkspace();
+    }
+  } catch (error) {
+    toast(errorMessage(error), "error");
+    await loadWorkspaceGit();
+  } finally {
+    workspace.rebaseBusy = null;
+    paint();
+  }
+}
+
+async function continueRebase(): Promise<void> {
+  const workspace = state.workspace;
+  if (workspace.rebaseBusy) return;
+  workspace.rebaseBusy = "continue";
+  paint();
+  try {
+    workspace.git = await workspaceApi.gitRebaseContinue();
+    if (workspace.git.conflicts.length > 0) {
+      toast(`还有 ${workspace.git.conflicts.length} 个冲突未解决`, "warn");
+    } else {
+      workspace.commitDetailHash = null;
+      workspace.commitDetail = null;
+      workspace.diffPath = null;
+      workspace.diff = null;
+      toast("变基已完成", "ok");
+      await refreshWorkspace();
+    }
+  } catch (error) {
+    toast(errorMessage(error), "error");
+    await loadWorkspaceGit();
+  } finally {
+    workspace.rebaseBusy = null;
+    paint();
+  }
+}
+
+async function abortRebase(): Promise<void> {
+  const workspace = state.workspace;
+  if (workspace.rebaseBusy) return;
+  if (!(await askDialog("中止当前变基并恢复到变基前的状态？", "中止变基"))) return;
+  workspace.rebaseBusy = "abort";
+  paint();
+  try {
+    workspace.git = await workspaceApi.gitRebaseAbort();
+    toast("已中止变基", "ok");
+    await refreshWorkspace();
+  } catch (error) {
+    toast(errorMessage(error), "error");
+  } finally {
+    workspace.rebaseBusy = null;
+    paint();
+  }
+}
+
+function agentRunActive(): boolean {
+  return runningCount(state.runs) > 0;
+}
+
+async function generateCommitSuggestion(): Promise<void> {
+  const workspace = state.workspace;
+  if (workspace.commitSuggestionLoading) return;
+  workspace.commitSuggestionLoading = true;
+  paint();
+  try {
+    const suggestion = await workspaceApi.gitSuggestCommit();
+    state.workspace.commitMessage = suggestion.message;
+    toast(`已生成提交说明：${suggestion.message}`, "ok");
+  } catch (error) {
+    toast(errorMessage(error), "warn");
+  } finally {
+    state.workspace.commitSuggestionLoading = false;
+    paint();
+  }
+}
+
+async function commitReviewedChanges(): Promise<void> {
+  const workspace = state.workspace;
+  if (workspace.committing) return;
+  if (!workspace.info?.git || !workspace.git) return;
+  if (workspace.git.rebasing) {
+    toast("变基进行中，不能提交", "warn");
+    return;
+  }
+  if (workspace.git.conflicts.length > 0) {
+    toast("请先解决冲突，再提交审阅结果", "warn");
+    return;
+  }
+  if (workspace.git.files.length === 0) {
+    toast("没有可提交的变更", "warn");
+    return;
+  }
+  if (workspace.file?.dirty) {
+    toast("请先保存当前文件的修改，再提交", "warn");
+    return;
+  }
+  if (
+    !(await askDialog("暂存全部变更并提交？\n提交前会自动创建检查点。", "提交审阅结果"))
+  ) {
+    return;
+  }
+  workspace.committing = true;
+  paint();
+  try {
+    const pending = workspace.git.files.some(
+      (file) => !file.staged || file.untracked,
+    );
+    if (pending) {
+      workspace.git = await workspaceApi.gitStageAll();
+    }
+    try {
+      const checkpoint = await workspaceApi.gitCheckpointCreate(
+        "提交审阅结果前自动检查点",
+      );
+      workspace.checkpoints = [checkpoint, ...workspace.checkpoints];
+    } catch {
+      // 检查点失败不阻塞提交。
+    }
+    let message = "chore: 提交审阅后的变更";
+    try {
+      message = (await workspaceApi.gitSuggestCommit()).message;
+    } catch {
+      // 无法生成规范说明时使用兜底文案。
+    }
+    workspace.git = await workspaceApi.gitCommit(message);
+    workspace.commitMessage = "";
+    workspace.diffPath = null;
+    workspace.diff = null;
+    workspace.diffError = null;
+    workspace.commitDetailHash = null;
+    workspace.commitDetail = null;
+    toast(`已提交：${message}`, "ok");
+    await refreshWorkspace();
+  } catch (error) {
+    toast(errorMessage(error), "error");
+  } finally {
+    state.workspace.committing = false;
+    paint();
+  }
+}
+
+async function addGitRemote(): Promise<void> {
+  const workspace = state.workspace;
+  if (workspace.remoteManageBusy) return;
+  const nameField = document.getElementById("ws-remote-name") as HTMLInputElement | null;
+  const urlField = document.getElementById("ws-remote-url") as HTMLInputElement | null;
+  const name = (nameField?.value ?? workspace.remoteDraftName).trim();
+  const url = (urlField?.value ?? workspace.remoteDraftUrl).trim();
+  workspace.remoteDraftName = nameField?.value ?? workspace.remoteDraftName;
+  workspace.remoteDraftUrl = urlField?.value ?? workspace.remoteDraftUrl;
+  if (!name || !url) {
+    toast("请填写远端名称和地址", "warn");
+    paint();
+    return;
+  }
+  workspace.remoteManageBusy = "add";
+  paint();
+  try {
+    workspace.remotes = await workspaceApi.gitRemoteAdd(name, url);
+    workspace.remotesError = null;
+    workspace.remoteDraftName = "";
+    workspace.remoteDraftUrl = "";
+    toast(`已添加远端 ${name}`, "ok");
+    await loadWorkspaceGit();
+  } catch (error) {
+    workspace.remotesError = errorMessage(error);
+    toast(workspace.remotesError, "error");
+  } finally {
+    workspace.remoteManageBusy = null;
+    paint();
+  }
+}
+
+async function removeGitRemote(name: string): Promise<void> {
+  const workspace = state.workspace;
+  if (workspace.remoteManageBusy) return;
+  if (!(await askDialog(`删除远端「${name}」？`, "删除远端"))) return;
+  workspace.remoteManageBusy = name;
+  paint();
+  try {
+    workspace.remotes = await workspaceApi.gitRemoteRemove(name);
+    workspace.remotesError = null;
+    workspace.pr = null;
+    workspace.prError = null;
+    toast(`已删除远端 ${name}`, "ok");
+    await loadWorkspaceGit();
+  } catch (error) {
+    workspace.remotesError = errorMessage(error);
+    toast(workspace.remotesError, "error");
+  } finally {
+    workspace.remoteManageBusy = null;
+    paint();
+  }
+}
+
+async function loadPullRequest(base?: string): Promise<void> {
+  const workspace = state.workspace;
+  if (workspace.prLoading) return;
+  const select = document.getElementById("ws-pr-base") as HTMLSelectElement | null;
+  const value = (base ?? select?.value ?? workspace.prBase).trim();
+  workspace.prBase = value;
+  workspace.prLoading = true;
+  workspace.prError = null;
+  paint();
+  try {
+    const preview = await workspaceApi.gitPrPreview(value || null);
+    state.workspace.pr = preview;
+    state.workspace.prBase = preview.base;
+    state.workspace.prError = null;
+  } catch (error) {
+    state.workspace.pr = null;
+    state.workspace.prBase = value;
+    state.workspace.prError = errorMessage(error);
+  } finally {
+    state.workspace.prLoading = false;
+    paint();
+  }
+}
+
+async function pushPullRequest(): Promise<void> {
+  const workspace = state.workspace;
+  if (workspace.prBusy || !workspace.pr) return;
+  const base = workspace.prBase;
+  workspace.prBusy = "push";
+  paint();
+  try {
+    workspace.git = await workspaceApi.gitPush();
+    toast(`已推送 ${workspace.pr.head}`, "ok");
+    await loadPullRequest(base || undefined);
+  } catch (error) {
+    toast(errorMessage(error), "error");
+  } finally {
+    state.workspace.prBusy = null;
+    paint();
+  }
+}
+
+async function openPullRequest(): Promise<void> {
+  const workspace = state.workspace;
+  const url = workspace.pr?.url;
+  if (!url) {
+    toast("无法从远端地址生成 PR 链接", "warn");
+    return;
+  }
+  try {
+    await workspaceApi.openExternal(url);
+    toast("已在系统浏览器打开 PR 页面", "ok");
+    return;
+  } catch {
+    // 系统浏览器不可用时退回内置浏览器。
+  }
+  workspace.browserOpen = true;
+  workspace.browserError = null;
+  paint();
+  void openCheckedBrowser(url);
+}
+
+function clearFileView(): void {
+  const workspace = state.workspace;
+  workspace.fileView = null;
+  workspace.fileHistory = [];
+  workspace.fileHistoryLoading = false;
+  workspace.fileHistoryError = null;
+  workspace.blame = null;
+  workspace.blameLoading = false;
+  workspace.blameError = null;
+}
+
+function closeFileView(): void {
+  clearFileView();
+  paint();
+}
+
+async function openFileHistory(): Promise<void> {
+  const workspace = state.workspace;
+  const path = workspace.activePath;
+  if (!path) return;
+  if (workspace.file?.dirty) {
+    toast("请先保存当前文件的修改，再查看历史", "warn");
+    return;
+  }
+  workspace.browserOpen = false;
+  browserModule?.hideBrowser();
+  clearStashView();
+  workspace.review.open = false;
+  workspace.commitDetailHash = null;
+  workspace.commitDetail = null;
+  workspace.diffPath = null;
+  workspace.diff = null;
+  workspace.diffError = null;
+  workspace.fileView = "history";
+  workspace.fileHistory = [];
+  workspace.fileHistoryError = null;
+  workspace.fileHistoryLoading = true;
+  paint();
+  try {
+    const commits = await workspaceApi.gitFileHistory(path, 50);
+    if (state.workspace.fileView !== "history" || state.workspace.activePath !== path) return;
+    state.workspace.fileHistory = commits;
+  } catch (error) {
+    if (state.workspace.fileView !== "history" || state.workspace.activePath !== path) return;
+    state.workspace.fileHistoryError = errorMessage(error);
+  } finally {
+    if (state.workspace.fileView === "history" && state.workspace.activePath === path) {
+      state.workspace.fileHistoryLoading = false;
+      paint();
+    }
+  }
+}
+
+async function openFileBlame(): Promise<void> {
+  const workspace = state.workspace;
+  const path = workspace.activePath;
+  if (!path) return;
+  if (workspace.file?.dirty) {
+    toast("请先保存当前文件的修改，再查看 Blame", "warn");
+    return;
+  }
+  workspace.browserOpen = false;
+  browserModule?.hideBrowser();
+  clearStashView();
+  workspace.review.open = false;
+  workspace.commitDetailHash = null;
+  workspace.commitDetail = null;
+  workspace.diffPath = null;
+  workspace.diff = null;
+  workspace.diffError = null;
+  workspace.fileView = "blame";
+  workspace.blame = null;
+  workspace.blameError = null;
+  workspace.blameLoading = true;
+  paint();
+  try {
+    const blame = await workspaceApi.gitBlame(path);
+    if (state.workspace.fileView !== "blame" || state.workspace.activePath !== path) return;
+    state.workspace.blame = blame;
+  } catch (error) {
+    if (state.workspace.fileView !== "blame" || state.workspace.activePath !== path) return;
+    state.workspace.blameError = errorMessage(error);
+  } finally {
+    if (state.workspace.fileView === "blame" && state.workspace.activePath === path) {
+      state.workspace.blameLoading = false;
+      paint();
+    }
+  }
+}
+
+async function openFileHistoryCommit(hash: string): Promise<void> {
+  clearFileView();
+  await openCommitDetail(hash);
+}
+
+async function refreshWorkspace(): Promise<void> {  const workspace = state.workspace;
   if (!workspace.info) return;
   const expanded = [...workspace.expanded];
   workspace.tree = {};
@@ -4228,7 +6599,11 @@ async function refreshWorkspace(): Promise<void> {
   }
 }
 
-async function openGitDiff(path: string): Promise<void> {
+async function openGitDiff(
+  path: string,
+  mode: "worktree" | "staged" | "commit" = "worktree",
+  commit: string | null = null,
+): Promise<void> {
   const workspace = state.workspace;
   if (workspace.file?.dirty) {
     toast("请先保存当前文件的修改，再查看 Git Diff", "warn");
@@ -4237,18 +6612,37 @@ async function openGitDiff(path: string): Promise<void> {
   workspace.browserOpen = false;
   browserModule?.hideBrowser();
   clearStashView();
+  clearFileView();
   workspace.diffPath = path;
+  workspace.diffMode = mode;
+  workspace.diffCommit = commit;
   workspace.diff = null;
   workspace.diffError = null;
   workspace.diffLoading = true;
   paint();
   try {
-    const diff = await workspaceApi.gitDiff(path);
-    if (workspace.diffPath === path) workspace.diff = diff;
+    const diff = await workspaceApi.gitDiff(path, mode, commit);
+    if (
+      workspace.diffPath === path &&
+      workspace.diffMode === mode &&
+      workspace.diffCommit === commit
+    ) {
+      workspace.diff = diff;
+    }
   } catch (error) {
-    if (workspace.diffPath === path) workspace.diffError = errorMessage(error);
+    if (
+      workspace.diffPath === path &&
+      workspace.diffMode === mode &&
+      workspace.diffCommit === commit
+    ) {
+      workspace.diffError = errorMessage(error);
+    }
   } finally {
-    if (workspace.diffPath === path) {
+    if (
+      workspace.diffPath === path &&
+      workspace.diffMode === mode &&
+      workspace.diffCommit === commit
+    ) {
       workspace.diffLoading = false;
       paint();
     }
@@ -4259,7 +6653,257 @@ function closeGitDiff(): void {
   state.workspace.diffPath = null;
   state.workspace.diff = null;
   state.workspace.diffError = null;
+  state.workspace.diffMode = "worktree";
+  state.workspace.diffCommit = null;
   paint();
+}
+
+async function openCommitDetail(hash: string): Promise<void> {
+  const workspace = state.workspace;
+  if (!hash) return;
+  if (workspace.file?.dirty) {
+    toast("请先保存当前文件的修改，再查看提交详情", "warn");
+    return;
+  }
+  workspace.browserOpen = false;
+  browserModule?.hideBrowser();
+  clearStashView();
+  clearFileView();
+  workspace.diffPath = null;
+  workspace.diff = null;
+  workspace.diffError = null;
+  workspace.review.open = false;
+  workspace.commitDetailHash = hash;
+  workspace.commitDetail = null;
+  workspace.commitDetailError = null;
+  workspace.commitDetailLoading = true;
+  paint();
+  try {
+    const detail = await workspaceApi.gitCommitDetail(hash);
+    if (state.workspace.commitDetailHash !== hash) return;
+    state.workspace.commitDetail = detail;
+    state.workspace.commitDetailError = null;
+  } catch (error) {
+    if (state.workspace.commitDetailHash !== hash) return;
+    state.workspace.commitDetailError = errorMessage(error);
+  } finally {
+    if (state.workspace.commitDetailHash === hash) {
+      state.workspace.commitDetailLoading = false;
+      paint();
+    }
+  }
+}
+
+function closeCommitDetail(): void {
+  const workspace = state.workspace;
+  workspace.commitDetailHash = null;
+  workspace.commitDetail = null;
+  workspace.commitDetailLoading = false;
+  workspace.commitDetailError = null;
+  paint();
+}
+
+async function rollbackToCommit(): Promise<void> {
+  const workspace = state.workspace;
+  const detail = workspace.commitDetail;
+  if (!detail || workspace.resetBusy) return;
+  if (agentRunActive()) {
+    toast("Agent 运行中，已锁定回滚操作", "warn");
+    return;
+  }
+  if (workspace.file?.dirty) {
+    toast("请先保存或放弃当前文件的修改，再回滚", "warn");
+    return;
+  }
+  const confirmed = await askDialog(
+    `回滚到 ${detail.commit.short}「${detail.commit.subject}」？\n这会丢弃当前全部未提交修改，操作不可撤销。`,
+    "回滚工作区",
+  );
+  if (!confirmed) return;
+  workspace.resetBusy = detail.commit.hash;
+  paint();
+  try {
+    if ((workspace.git?.files.length ?? 0) > 0) {
+      // 回滚是破坏性操作，先自动留一个检查点，便于回到回滚前状态。
+      try {
+        const checkpoint = await workspaceApi.gitCheckpointCreate(
+          `回滚到 ${detail.commit.short} 前自动检查点`,
+        );
+        workspace.checkpoints = [
+          checkpoint,
+          ...workspace.checkpoints.filter((item) => item.id !== checkpoint.id),
+        ];
+      } catch {
+        /* 检查点失败不阻断回滚，但会在结果里体现为未受保护 */
+      }
+    }
+    workspace.git = await workspaceApi.gitReset(detail.commit.hash);
+    workspace.commitDetailHash = null;
+    workspace.commitDetail = null;
+    workspace.diffPath = null;
+    workspace.diff = null;
+    toast(`已回滚到 ${detail.commit.short}`, "ok");
+    await refreshWorkspace();
+  } catch (error) {
+    toast(errorMessage(error), "error");
+  } finally {
+    workspace.resetBusy = null;
+    paint();
+  }
+}
+
+/* ---------------- 变更审阅 ---------------- */
+
+function resetReviewState(): void {
+  const review = state.workspace.review;
+  review.token += 1;
+  review.open = false;
+  review.loading = false;
+  review.loadingDone = 0;
+  review.loadingTotal = 0;
+  review.analyzing = false;
+  review.error = null;
+  review.result = null;
+  review.files = [];
+  review.activeGroup = null;
+  review.reviewed = new Set();
+  review.collapsed = new Set();
+  review.approximate = false;
+}
+
+async function openReview(): Promise<void> {
+  const workspace = state.workspace;
+  if (!workspace.info) return;
+  if (workspace.file?.dirty) {
+    toast("请先保存当前文件的修改，再打开变更审阅", "warn");
+    return;
+  }
+  workspace.browserOpen = false;
+  browserModule?.hideBrowser();
+  clearStashView();
+  clearFileView();
+  workspace.commitDetailHash = null;
+  workspace.commitDetail = null;
+  workspace.diffPath = null;
+  workspace.diff = null;
+  workspace.diffError = null;
+  const review = workspace.review;
+  review.open = true;
+  review.reviewed = new Set();
+  review.collapsed = new Set();
+  review.activeGroup = null;
+  await refreshReview(false);
+}
+
+async function refreshReview(keepReviewed = true): Promise<void> {
+  const workspace = state.workspace;
+  const review = workspace.review;
+  if (!workspace.info) return;
+  if (workspace.file?.dirty) {
+    toast("请先保存当前文件的修改，再重新分析", "warn");
+    return;
+  }
+  const token = ++review.token;
+  review.open = true;
+  review.loading = true;
+  review.loadingDone = 0;
+  review.loadingTotal = 0;
+  review.analyzing = false;
+  review.error = null;
+  review.result = null;
+  review.files = [];
+  review.activeGroup = null;
+  review.collapsed.clear();
+  if (!keepReviewed) review.reviewed.clear();
+  paint();
+
+  try {
+    const status = await workspaceApi.gitStatus();
+    if (token !== review.token) return;
+    workspace.git = status;
+    workspace.gitError = null;
+    if (!status || status.files.length === 0) {
+      review.loading = false;
+      review.approximate = false;
+      paint();
+      return;
+    }
+    review.loadingTotal = status.files.length;
+    paint();
+    const collected = await collectReviewFiles(status, (done, total) => {
+      if (token !== review.token) return;
+      review.loadingDone = done;
+      review.loadingTotal = total;
+      if (done === total || done % 3 === 0) paint();
+    });
+    if (token !== review.token) return;
+    review.files = collected.files;
+    review.approximate = collected.approximate;
+    review.loading = false;
+    review.analyzing = true;
+    paint();
+
+    try {
+      const result = await requestReview({
+        branch: status.branch,
+        files: collected.files,
+        modelProfileId: state.chat.modelProfileId,
+      });
+      if (token !== review.token) return;
+      review.result = result;
+      review.error = null;
+    } catch (error) {
+      if (token !== review.token) return;
+      review.error = errorMessage(error);
+      review.result = fallbackGroups(collected.files);
+      toast("AI 分组失败，已显示本地变更列表", "warn");
+    } finally {
+      if (token === review.token) {
+        review.analyzing = false;
+        paint();
+      }
+    }
+  } catch (error) {
+    if (token !== review.token) return;
+    review.loading = false;
+    review.analyzing = false;
+    review.error = errorMessage(error);
+    review.result = null;
+    paint();
+  }
+}
+
+function closeReview(): void {
+  const review = state.workspace.review;
+  review.token += 1;
+  review.open = false;
+  review.loading = false;
+  review.analyzing = false;
+  paint();
+}
+
+function toggleReviewGroup(id: string | null): void {
+  state.workspace.review.activeGroup = id || null;
+  paint();
+}
+
+function toggleReviewFile(path: string): void {
+  const review = state.workspace.review;
+  if (review.collapsed.has(path)) review.collapsed.delete(path);
+  else review.collapsed.add(path);
+  paint();
+}
+
+function toggleReviewReviewed(path: string): void {
+  const review = state.workspace.review;
+  if (review.reviewed.has(path)) review.reviewed.delete(path);
+  else review.reviewed.add(path);
+  paint();
+}
+
+async function openReviewFile(path: string): Promise<void> {
+  closeReview();
+  await openGitDiff(path);
 }
 
 function clearStashView(): void {
@@ -4299,6 +6943,46 @@ function resetGitExtras(): void {
   workspace.checkpointsError = null;
   workspace.checkpointMessage = "";
   workspace.checkpointBusy = null;
+  workspace.branchBusy = null;
+  workspace.branchDraft = "";
+  workspace.rebaseBusy = null;
+  workspace.tags = [];
+  workspace.tagsLoading = false;
+  workspace.tagsError = null;
+  workspace.tagDraft = "";
+  workspace.tagMessageDraft = "";
+  workspace.tagBusy = null;
+  workspace.fileView = null;
+  workspace.fileHistory = [];
+  workspace.fileHistoryLoading = false;
+  workspace.fileHistoryError = null;
+  workspace.blame = null;
+  workspace.blameLoading = false;
+  workspace.blameError = null;
+  workspace.commitSuggestionLoading = false;
+  workspace.remoteDraftName = "";
+  workspace.remoteDraftUrl = "";
+  workspace.remoteManageBusy = null;
+  workspace.pr = null;
+  workspace.prLoading = false;
+  workspace.prError = null;
+  workspace.prBase = "";
+  workspace.prBusy = null;
+  workspace.history = [];
+  workspace.historyLoading = false;
+  workspace.historyError = null;
+  workspace.commitDetail = null;
+  workspace.commitDetailHash = null;
+  workspace.commitDetailLoading = false;
+  workspace.commitDetailError = null;
+  workspace.remotes = [];
+  workspace.remotesError = null;
+  workspace.remoteBusy = null;
+  workspace.mergeBusy = false;
+  workspace.conflictBusy = null;
+  workspace.resetBusy = null;
+  workspace.diffMode = "worktree";
+  workspace.diffCommit = null;
 }
 
 async function pushStash(): Promise<void> {
@@ -4478,6 +7162,8 @@ async function openStashView(index: number): Promise<void> {
   const workspace = state.workspace;
   workspace.browserOpen = false;
   browserModule?.hideBrowser();
+  workspace.commitDetailHash = null;
+  workspace.commitDetail = null;
   workspace.diffPath = null;
   workspace.diff = null;
   workspace.diffError = null;
@@ -4516,7 +7202,9 @@ async function commitWorkspace(): Promise<void> {
     workspace.commitMessage = "";
     workspace.diffPath = null;
     workspace.diff = null;
+    resetReviewState();
     toast("提交完成", "ok");
+    await loadWorkspaceGit();
   } catch (error) {
     toast(errorMessage(error), "error");
   } finally {
@@ -4537,6 +7225,7 @@ async function closeWorkspace(): Promise<void> {
   resetTerminalState();
   resetBrowserState();
   resetStashState();
+  resetReviewState();
   workspace.info = null;
   workspace.tree = {};
   workspace.expanded = new Set();
@@ -4577,6 +7266,10 @@ async function mountWorkspaceTerminal(): Promise<void> {
   if (state.view !== "workspace" || !state.workspace.terminalOpen) return;
   const host = document.getElementById("terminal-host");
   if (!host) return;
+  if (state.workspace.terminalTabs.length === 0 && !state.workspace.terminalStarting) {
+    void startTerminalSession();
+    return;
+  }
   const token = terminalToken;
   const module = await ensureTerminalModule();
   const current = document.getElementById("terminal-host");
@@ -4591,7 +7284,9 @@ function shellName(path: string): string {
 function toggleTerminal(): void {
   const workspace = state.workspace;
   if (workspace.terminalOpen) {
-    void stopAllTerminalSessions();
+    workspace.terminalOpen = false;
+    workspace.terminalMaximized = false;
+    paint();
     return;
   }
   workspace.terminalOpen = true;
@@ -4615,12 +7310,46 @@ async function startTerminalSession(): Promise<void> {
   paint();
 
   const token = ++terminalToken;
-  const id = crypto.randomUUID();
   let module: TerminalModule | null = null;
+  let startedId: string | null = null;
   try {
     module = await ensureTerminalModule();
     const host = document.getElementById("terminal-host");
     if (token !== terminalToken) return;
+    if (workspace.terminalTabs.length === 0) {
+      await module.prepareTerminalEvents();
+      const existing = await terminalApi.list();
+      if (token !== terminalToken) return;
+      for (const saved of existing.slice(0, MAX_TERMINAL_TABS)) {
+        await module.restoreTerminal(null, saved, {
+          onExit: () => {
+            const tab = workspace.terminalTabs.find((item) => item.id === saved.id);
+            if (!tab) return;
+            tab.exited = true;
+            paint();
+          },
+        });
+        workspace.terminalSeq += 1;
+        workspace.terminalTabs.push({
+          id: saved.id,
+          title: `${shellName(saved.shell)} ${workspace.terminalSeq}`,
+          shell: saved.shell,
+          cwd: saved.cwd,
+          agentRunId: saved.agent_run_id,
+          exited: !saved.alive,
+        });
+      }
+      if (workspace.terminalTabs.length > 0) {
+        workspace.terminalActiveId = workspace.terminalTabs[0].id;
+        workspace.terminalStarting = false;
+        paint();
+        module.requestTerminalFocus(workspace.terminalActiveId);
+        if (existing.length > MAX_TERMINAL_TABS) toast(`已恢复 ${MAX_TERMINAL_TABS} 个终端，其余会话仍在后台运行`, "warn");
+        return;
+      }
+    }
+    const id = crypto.randomUUID();
+    startedId = id;
     const info = await module.createTerminal(host, id, terminalCwd(), {
       onExit: () => {
         const tab = state.workspace.terminalTabs.find((item) => item.id === id);
@@ -4638,6 +7367,8 @@ async function startTerminalSession(): Promise<void> {
       id,
       title: `${shellName(info.shell)} ${workspace.terminalSeq}`,
       shell: info.shell,
+      cwd: info.cwd,
+      agentRunId: null,
       exited: false,
     });
     workspace.terminalActiveId = id;
@@ -4646,7 +7377,7 @@ async function startTerminalSession(): Promise<void> {
     paint();
   } catch (error) {
     if (token !== terminalToken) {
-      if (module) void module.stopTerminal(id);
+      if (module && startedId) void module.stopTerminal(startedId);
       return;
     }
     workspace.terminalStarting = false;
@@ -4661,6 +7392,20 @@ function selectTerminalTab(id: string): void {
   if (!workspace.terminalTabs.some((tab) => tab.id === id)) return;
   workspace.terminalActiveId = id;
   terminalModule?.requestTerminalFocus(id);
+  paint();
+}
+
+async function bindTerminalRun(runId: string): Promise<void> {
+  const id = state.workspace.terminalActiveId;
+  const tab = state.workspace.terminalTabs.find((item) => item.id === id);
+  if (!id || !tab) return;
+  try {
+    await terminalApi.bindRun(id, runId || null);
+    tab.agentRunId = runId || null;
+    toast(runId ? "终端已关联到 Agent Run" : "已解除 Run 关联", "ok");
+  } catch (error) {
+    toast(errorMessage(error), "error");
+  }
   paint();
 }
 
@@ -4951,6 +7696,7 @@ async function submitLogin(event: SubmitEvent): Promise<void> {
     return;
   }
 
+
   showLoginError("");
   button.disabled = true;
   button.textContent = "登录中…";
@@ -4971,8 +7717,10 @@ let poller: number | null = null;
 function startPolling(): void {
   stopPolling();
   poller = window.setInterval(() => {
-    if (byId("window").hidden) return;
+    if (byId("window").hidden || document.hidden) return;
+    // 任务页需要刷新列表；其他页面只刷新状态栏，避免重绘打断当前编辑。
     if (state.view === "tasks") void loadData(false);
+    else void refreshStatus(false);
   }, 30_000);
 }
 
@@ -5002,6 +7750,7 @@ async function startApp(): Promise<void> {
   byId("login-screen").hidden = true;
   byId("window").hidden = false;
   renderProfile();
+  initLayoutStore();
   const initial = parseRoute(location.hash);
   state.view = "workspace";
   renderSidebarNav();
@@ -5020,6 +7769,19 @@ async function startApp(): Promise<void> {
   }
   startPolling();
   startInboxPolling();
+
+  // 工具栏停靠在全局位置时，启动后要能在任意页面出现；而工具栏节点只在
+  // 工作区渲染后才存在。静默恢复上次打开的目录，图标就不会因重启而消失。
+  const savedRoot = localStorage.getItem("ipx.desktop.workspace.root");
+  if (
+    state.workspace.native &&
+    savedRoot &&
+    state.workspace.toolbarPosition !== "left" &&
+    !state.workspace.info &&
+    !state.workspace.opening
+  ) {
+    void openLocalWorkspace(savedRoot, true);
+  }
 }
 
 /* ---------------- 命令面板 ---------------- */
@@ -5058,10 +7820,13 @@ function refreshCurrentView(): void {
   else if (state.view === "harnesses") void loadHarnesses();
   else if (state.view === "mcp") void loadMcp();
   else if (state.view === "skills") void loadSkills();
+  else if (state.view === "web-guidance") void loadGuidance();
   else if (state.view === "workflows") void loadWorkflows();
   else if (state.view === "devices") void loadDevices();
   else if (state.view === "approvals") void loadApprovals();
   else if (state.view === "monitor") void loadMonitor();
+  else if (state.view === "agent-board") void loadAgentBoard(true);
+  else if (state.view === "agent-timeline") void loadAgentTimeline(undefined, { quiet: false, refreshCosts: true });
   else if (state.view === "inbox") void loadInbox(true);
   else if (state.view === "teams") void loadTeams();
   else if (state.view === "models") void loadModels();
@@ -5079,10 +7844,13 @@ function paletteActions(): PaletteItem[] {
     {
       key: "new-chat",
       label: "新建对话",
-      hint: "打开工作区对话",
+      hint: "清空当前对话并回到工作区",
       group: "操作",
       icon: PALETTE_ACTION_ICONS.chat,
-      run: () => navigate("workspace"),
+      run: () => {
+        navigate("workspace");
+        newChatSession();
+      },
     },
     {
       key: "toggle-inspector",
@@ -5255,10 +8023,49 @@ type WidthKey = "sidebar" | "inspector" | "workspaceSidebar" | "files";
 
 const layoutWidths: Record<WidthKey, number> = {
   sidebar: readLayoutWidth("ipx.desktop.layout.sidebar", 216, 176, 360),
-  inspector: readLayoutWidth("ipx.desktop.layout.inspector", 360, 280, 420),
+  inspector: readLayoutWidth("ipx.desktop.layout.inspector", 360, 280, 900),
   workspaceSidebar: readLayoutWidth("ipx.desktop.layout.workspaceSidebar", 232, 196, 380),
-  files: readLayoutWidth("ipx.desktop.layout.files", 260, 200, 460),
+  files: readLayoutWidth("ipx.desktop.layout.files", 260, 200, 900),
 };
+
+/** 目录与 AI 面板拉宽时，中间编辑区仍至少保留的宽度。 */
+const EDITOR_MIN_WIDTH = 360;
+
+function layoutMinWidth(kind: ResizeKind): number {
+  return kind === "sidebar" ? 176 : kind === "inspector" ? 248 : kind === "files" ? 200 : 196;
+}
+
+/** 目录与 AI 对话面板不设固定上限，只受窗口 / 工作区剩余空间约束。 */
+function layoutMaxWidth(kind: ResizeKind): number {
+  const wsBody = document.querySelector<HTMLElement>(
+    '.view[data-panel="workspace"] .ws-body',
+  );
+  const inWorkspace = state.view === "workspace" && wsBody !== null;
+  const center = inWorkspace && wsBody?.classList.contains("chat-center") === true;
+  if (kind === "inspector") {
+    if (center && wsBody) {
+      const files = wsBody.classList.contains("with-files") ? layoutWidths.files : 0;
+      return Math.max(
+        layoutMinWidth(kind),
+        wsBody.clientWidth - files - EDITOR_MIN_WIDTH - 8,
+      );
+    }
+    return Math.max(
+      layoutMinWidth(kind),
+      window.innerWidth - layoutWidths.sidebar - EDITOR_MIN_WIDTH - 8,
+    );
+  }
+  if (kind === "files") {
+    const container =
+      inWorkspace && wsBody ? wsBody.clientWidth : window.innerWidth - layoutWidths.sidebar;
+    const inspectorGap = center ? layoutWidths.inspector + 8 : 0;
+    return Math.max(layoutMinWidth(kind), container - inspectorGap - EDITOR_MIN_WIDTH);
+  }
+  if (kind === "sidebar") {
+    return Math.min(360, window.innerWidth - layoutWidths.inspector - 420);
+  }
+  return Math.min(380, (wsBody?.clientWidth ?? 760) - 320);
+}
 
 function readLayoutWidth(key: string, fallback: number, min: number, max: number): number {
   const stored = Number(localStorage.getItem(key));
@@ -5266,6 +8073,15 @@ function readLayoutWidth(key: string, fallback: number, min: number, max: number
 }
 
 function syncLayoutWidths(): void {
+  // 目录与 AI 面板的宽度随窗口 / 工作区剩余空间收敛，避免恢复旧值时挤掉编辑区。
+  layoutWidths.inspector = Math.max(
+    layoutMinWidth("inspector"),
+    Math.min(layoutMaxWidth("inspector"), layoutWidths.inspector),
+  );
+  layoutWidths.files = Math.max(
+    layoutMinWidth("files"),
+    Math.min(layoutMaxWidth("files"), layoutWidths.files),
+  );
   const root = document.documentElement;
   root.style.setProperty("--sidebar-width", `${layoutWidths.sidebar}px`);
   root.style.setProperty("--inspector-width", `${layoutWidths.inspector}px`);
@@ -5288,31 +8104,28 @@ let activeLayoutResize: {
   handle: HTMLButtonElement;
 } | null = null;
 
-function resizedWidth(kind: ResizeKind, startWidth: number, deltaX: number): number {
-  const minimum =
-    kind === "sidebar" ? 176 : kind === "inspector" ? 248 : kind === "files" ? 200 : 196;
+function layoutDirection(kind: ResizeKind): 1 | -1 {
   const wsBody = document.querySelector<HTMLElement>(".ws-body");
-  const maximum = kind === "sidebar"
-    ? Math.min(360, window.innerWidth - layoutWidths.inspector - 420)
-    : kind === "inspector"
-      ? Math.min(420, window.innerWidth - layoutWidths.sidebar - 420)
-      : kind === "files"
-        ? Math.min(460, (wsBody?.clientWidth ?? 760) - 320)
-        : Math.min(380, (wsBody?.clientWidth ?? 760) - 320);
-  const direction =
-    kind === "inspector"
-      ? state.inspectorSide === "right" ? -1 : 1
-      : kind === "files"
-        ? wsBody?.classList.contains("dir-right") ? -1 : 1
-        : 1;
-  return Math.max(minimum, Math.min(Math.max(minimum, maximum), startWidth + deltaX * direction));
+  if (kind === "inspector") return state.inspectorSide === "right" ? -1 : 1;
+  if (kind === "files") return wsBody?.classList.contains("dir-right") ? -1 : 1;
+  return 1;
+}
+
+function resizedWidth(kind: ResizeKind, startWidth: number, deltaX: number): number {
+  const minimum = layoutMinWidth(kind);
+  const maximum = layoutMaxWidth(kind);
+  return Math.max(
+    minimum,
+    Math.min(Math.max(minimum, maximum), startWidth + deltaX * layoutDirection(kind)),
+  );
 }
 
 function setLayoutWidth(kind: ResizeKind, width: number, persist: boolean): void {
   const widthKey: WidthKey = kind === "workspace-sidebar" ? "workspaceSidebar" : kind;
-  const min = kind === "sidebar" ? 176 : kind === "inspector" ? 248 : kind === "files" ? 200 : 196;
-  const max = kind === "sidebar" ? 360 : kind === "inspector" ? 420 : kind === "files" ? 460 : 380;
-  layoutWidths[widthKey] = Math.max(min, Math.min(max, width));
+  layoutWidths[widthKey] = Math.max(
+    layoutMinWidth(kind),
+    Math.min(layoutMaxWidth(kind), width),
+  );
   syncLayoutWidths();
   if (persist) {
     const storageKey = kind === "workspace-sidebar"
@@ -5333,9 +8146,32 @@ document.addEventListener("pointerdown", (event) => {
   event.preventDefault();
 });
 
+// 拖到最小宽度以下再继续收缩时，直接收起对应面板。
+const RESIZE_COLLAPSE_AT: Partial<Record<ResizeKind, number>> = {
+  files: 184,
+  inspector: 232,
+};
+
+function collapseResizedPanel(kind: ResizeKind): void {
+  activeLayoutResize = null;
+  document.body.classList.remove("layout-resizing");
+  if (kind === "files") {
+    closeFilePanel();
+  } else if (kind === "inspector") {
+    inspectorPref = false;
+    applyInspector();
+  }
+}
+
 document.addEventListener("pointermove", (event) => {
   if (!activeLayoutResize) return;
   const { kind, startX, startWidth } = activeLayoutResize;
+  const raw = startWidth + (event.clientX - startX) * layoutDirection(kind);
+  const collapseAt = RESIZE_COLLAPSE_AT[kind];
+  if (collapseAt !== undefined && raw < collapseAt) {
+    collapseResizedPanel(kind);
+    return;
+  }
   setLayoutWidth(kind, resizedWidth(kind, startWidth, event.clientX - startX), false);
 });
 
@@ -5398,9 +8234,79 @@ document.addEventListener("pointerdown", (event) => {
   window.addEventListener("pointerup", onUp);
 });
 
+/** 清理会话与各工作区状态并回到登录页。 */
+function performLogout(): void {
+  stopRunEvents();
+  state.events.runId = null;
+  state.events.items = [];
+  state.events.cursor = 0;
+  if (state.workspace.native && state.workspace.info) void workspaceApi.close();
+  if (state.workspace.native) void terminalApi.stopAll();
+  disposeWorkspaceEditor();
+  resetTerminalState();
+  resetBrowserState();
+  resetStashState();
+  resetGitExtras();
+  stopWorkflowPolling();
+  resetAdminState();
+  resetPages();
+  disposeLayoutStore();
+  session.clear();
+  state.user = null;
+  state.runs = [];
+  state.agents = [];
+  state.kbs = [];
+  state.chat.turn += 1;
+  state.chat.abort?.abort();
+  state.chat.abort = null;
+  state.chat.sending = false;
+  state.chat.stopRequested = false;
+  state.chat.messages = [];
+  state.chat.conversationId = null;
+  state.chat.pendingQuestion = null;
+  state.workspace.chatDraft = "";
+  state.workspace.chatAttach = false;
+  chatAutoScroll = true;
+  stopElapsed();
+  state.knowledge.documents = [];
+  state.knowledge.selectedDocId = null;
+  state.knowledge.result = null;
+  state.knowledge.queryError = null;
+  state.agentView.selectedId = null;
+  state.agentView.tools = [];
+  state.agentView.runs = [];
+  state.workspace.info = null;
+  state.workspace.tree = {};
+  state.workspace.expanded = new Set();
+  state.workspace.loadingDirs = new Set();
+  state.workspace.activePath = null;
+  state.workspace.file = null;
+  state.workspace.fileError = null;
+  state.workspace.git = null;
+  state.workspace.gitError = null;
+  state.workspace.diffPath = null;
+  state.workspace.diff = null;
+  state.workspace.diffError = null;
+  state.workspace.results = null;
+  state.workspace.creating = null;
+  state.workspace.commitMessage = "";
+  state.serviceOk = null;
+  state.profileMenuOpen = false;
+  renderProfileMenu();
+  state.service.open = false;
+  state.service.checking = false;
+  state.service.checkedAt = null;
+  state.service.error = null;
+  renderServicePopover();
+  showLogin();
+}
+
 document.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
-
+  if (state.chat.modelMenuOpen && !target.closest(".ws-model-picker")) {
+    state.chat.modelMenuOpen = false;
+    syncModelMenuDom();
+  }
   if (
     state.workspace.switchMenuOpen &&
     !target.closest("[data-ws-switch-menu]") &&
@@ -5428,6 +8334,167 @@ document.addEventListener("click", (event) => {
     paint();
   }
 
+  if (
+    state.service.open &&
+    !target.closest("#status-pop") &&
+    !target.closest("[data-status-service]")
+  ) {
+    state.service.open = false;
+    renderServicePopover();
+  }
+
+  if (
+    state.profileMenuOpen &&
+    !target.closest("#profile-pop") &&
+    !target.closest("[data-profile-menu]")
+  ) {
+    state.profileMenuOpen = false;
+    renderProfileMenu();
+  }
+
+  if (
+    state.layoutMenuOpen &&
+    !target.closest("#layout-menu") &&
+    !target.closest("[data-layout-menu]")
+  ) {
+    state.layoutMenuOpen = false;
+    renderLayoutMenu();
+  }
+
+  if (state.layoutGalleryOpen && target.id === "layout-gallery") {
+    closeLayoutGallery();
+    return;
+  }
+  if (target.closest("[data-gallery-close]")) {
+    closeLayoutGallery();
+    return;
+  }
+  const galleryAction = target.closest<HTMLElement>("[data-gallery-action]");
+  if (galleryAction?.dataset.galleryAction) {
+    const action = galleryAction.dataset.galleryAction;
+    if (action === "import") document.getElementById("layout-import-input")?.click();
+    else if (action === "copy") void copyLayoutJson();
+    else if (action === "export") exportLayout();
+    return;
+  }
+
+  const galleryTab = target.closest<HTMLElement>("[data-gallery-tab]");
+  if (galleryTab?.dataset.galleryTab) {
+    setLayoutGalleryTab(galleryTab.dataset.galleryTab === "presets" ? "presets" : "tenant");
+    return;
+  }
+  const gallerySort = target.closest<HTMLElement>("[data-gallery-sort]");
+  if (gallerySort?.dataset.gallerySort) {
+    setLayoutGallerySort(gallerySort.dataset.gallerySort === "new" ? "new" : "popular");
+    return;
+  }
+  if (target.closest("[data-gallery-publish]")) {
+    toggleGalleryPublish(true);
+    return;
+  }
+  if (target.closest("[data-gallery-publish-cancel]")) {
+    toggleGalleryPublish(false);
+    return;
+  }
+  const galleryStar = target.closest<HTMLElement>("[data-gallery-star]");
+  if (galleryStar?.dataset.galleryStar) {
+    void toggleGalleryStar(galleryStar.dataset.galleryStar);
+    return;
+  }
+  const galleryApply = target.closest<HTMLElement>("[data-gallery-apply]");
+  if (galleryApply?.dataset.galleryApply) {
+    void applyGalleryLayout(galleryApply.dataset.galleryApply);
+    return;
+  }
+  const galleryDelete = target.closest<HTMLElement>("[data-gallery-delete]");
+  if (galleryDelete?.dataset.galleryDelete) {
+    void deleteGalleryLayout(galleryDelete.dataset.galleryDelete);
+    return;
+  }
+
+  if (target.closest("[data-layout-menu]")) {
+    state.layoutMenuOpen = !state.layoutMenuOpen;
+    renderLayoutMenu();
+    return;
+  }
+  const presetItem = target.closest<HTMLElement>("[data-preset]");
+  if (presetItem?.dataset.preset) {
+    applyLayoutPreset(presetItem.dataset.preset);
+    return;
+  }
+  const layoutAction = target.closest<HTMLElement>("[data-layout-action]");
+  if (layoutAction?.dataset.layoutAction) {
+    const action = layoutAction.dataset.layoutAction;
+    closeLayoutMenu();
+    if (action === "gallery") {
+      openLayoutGallery();
+    } else if (action === "reset" && layoutStore) {
+      layoutStore.reset(state.view);
+      inspectorPref = null;
+      applyInspector();
+      applyLayoutPreferences();
+      renderTabBar(true);
+      renderLayoutGallery();
+      toast("已重置布局", "ok");
+    } else if (action === "export") {
+      exportLayout();
+    } else if (action === "import") {
+      document.getElementById("layout-import-input")?.click();
+    }
+    return;
+  }
+
+  if (target.closest("[data-profile-menu]")) {
+    state.profileMenuOpen = !state.profileMenuOpen;
+    renderProfileMenu();
+    return;
+  }
+  if (target.closest("[data-profile-close]")) {
+    state.profileMenuOpen = false;
+    renderProfileMenu();
+    return;
+  }
+  const themeButton = target.closest<HTMLElement>("[data-theme-choice]");
+  if (themeButton) {
+    setThemeChoice(themeButton.dataset.themeChoice as ThemeChoice);
+    renderProfileMenu();
+    return;
+  }
+  if (target.closest("[data-profile-pair]")) {
+    state.profileMenuOpen = false;
+    renderProfileMenu();
+    openPairModal();
+    return;
+  }
+  if (target.closest("[data-profile-logout]")) {
+    performLogout();
+    return;
+  }
+
+  if (target.closest("[data-status-service]")) {
+    state.service.open = !state.service.open;
+    renderServicePopover();
+    if (state.service.open) void refreshStatus(false);
+    return;
+  }
+  if (target.closest("[data-status-close]")) {
+    state.service.open = false;
+    renderServicePopover();
+    return;
+  }
+  if (target.closest("[data-status-check]")) {
+    void refreshStatus(true);
+    return;
+  }
+  if (target.closest("[data-status-tasks]")) {
+    navigate("tasks");
+    return;
+  }
+  if (target.closest("[data-status-kbs]")) {
+    navigate("knowledge");
+    return;
+  }
+
   if (target.closest("[data-toggle-inspector]")) {
     inspectorPref = byId("app-body").classList.contains("no-inspector");
     applyInspector();
@@ -5438,62 +8505,55 @@ document.addEventListener("click", (event) => {
     return;
   }
   if (target.closest("[data-logout]")) {
-    stopRunEvents();
-    state.events.runId = null;
-    state.events.items = [];
-    state.events.cursor = 0;
-    if (state.workspace.native && state.workspace.info) void workspaceApi.close();
-    if (state.workspace.native) void terminalApi.stopAll();
-    disposeWorkspaceEditor();
-    resetTerminalState();
-    resetBrowserState();
-    resetStashState();
-    resetGitExtras();
-    stopWorkflowPolling();
-    resetAdminState();
-    resetPages();
-    session.clear();
-    state.user = null;
-    state.runs = [];
-    state.agents = [];
-    state.kbs = [];
-    state.chat.messages = [];
-    state.chat.conversationId = null;
-    state.chat.pendingQuestion = null;
-    state.knowledge.documents = [];
-    state.knowledge.selectedDocId = null;
-    state.knowledge.result = null;
-    state.knowledge.queryError = null;
-    state.agentView.selectedId = null;
-    state.agentView.tools = [];
-    state.agentView.runs = [];
-    state.workspace.info = null;
-    state.workspace.tree = {};
-    state.workspace.expanded = new Set();
-    state.workspace.loadingDirs = new Set();
-    state.workspace.activePath = null;
-    state.workspace.file = null;
-    state.workspace.fileError = null;
-    state.workspace.git = null;
-    state.workspace.gitError = null;
-    state.workspace.diffPath = null;
-    state.workspace.diff = null;
-    state.workspace.diffError = null;
-    state.workspace.results = null;
-    state.workspace.creating = null;
-    state.workspace.commitMessage = "";
-    showLogin();
+    performLogout();
     return;
   }
 
+  if (target.closest("[data-new-chat]")) {
+    navigate("workspace");
+    newChatSession();
+    return;
+  }
+  if (target.closest("[data-open-chat]")) {
+    state.workspace.inspectorTab = "chat";
+    localStorage.setItem("ipx.desktop.workspace.inspector", "chat");
+    navigate("workspace");
+    window.setTimeout(() => document.getElementById("ws-chat-input")?.focus(), 120);
+    return;
+  }
+  const tabClose = target.closest<HTMLElement>("[data-tab-close]");
+  if (tabClose?.dataset.tabClose) {
+    const view = tabClose.dataset.tabClose as ViewName;
+    if (layoutStore) {
+      const closingActive = view === state.view;
+      if (closingActive) rememberActiveScroll();
+      const next = layoutStore.closeTab(view);
+      if (closingActive) {
+        navigate(next, { origin: "tab", reuse: true, soft: true });
+        restoreTabScroll(next);
+      } else {
+        renderTabBar();
+      }
+    }
+    return;
+  }
+  const tabButton = target.closest<HTMLElement>("[data-tab-view]");
+  if (tabButton?.dataset.tabView) {
+    activateLayoutTab(tabButton.dataset.tabView as ViewName);
+    return;
+  }
   const navItem = target.closest<HTMLElement>(".nav-item[data-view]");
   if (navItem?.dataset.view) {
-    navigate(navItem.dataset.view as ViewName);
+    const view = navItem.dataset.view as ViewName;
+    if (layoutStore?.hasTab(view)) activateLayoutTab(view);
+    else navigate(view, { origin: "nav" });
     return;
   }
   const nav = target.closest<HTMLElement>("[data-nav]");
   if (nav?.dataset.nav) {
-    navigate(nav.dataset.nav as ViewName);
+    const view = nav.dataset.nav as ViewName;
+    if (layoutStore?.hasTab(view)) activateLayoutTab(view);
+    else navigate(view, { origin: "nav" });
     return;
   }
 
@@ -5536,6 +8596,28 @@ document.addEventListener("click", (event) => {
     void sendWorkspaceChat();
     return;
   }
+  if (target.closest("[data-ws-chat-stop]")) {
+    stopWorkspaceChat();
+    return;
+  }
+  if (target.closest("[data-ws-chat-new]")) {
+    newChatSession();
+    return;
+  }
+  if (target.closest("[data-ws-chat-scroll-bottom]")) {
+    const log = document.getElementById("ws-chat-log");
+    if (log) {
+      chatAutoScroll = true;
+      log.scrollTop = log.scrollHeight;
+      log.dataset.atBottom = "true";
+    }
+    return;
+  }
+  const regenerate = target.closest<HTMLElement>("[data-ws-chat-regenerate]");
+  if (regenerate?.dataset.wsChatRegenerate) {
+    regenerateAnswer(Number(regenerate.dataset.wsChatRegenerate));
+    return;
+  }
   const questionOption = target.closest<HTMLElement>("[data-ws-question-option]");
   if (questionOption?.dataset.wsQuestionOption) {
     void answerPendingQuestion(questionOption.dataset.wsQuestionOption);
@@ -5551,13 +8633,6 @@ document.addEventListener("click", (event) => {
   if (target.closest("[data-ws-chat-attach]")) {
     state.workspace.chatAttach = !state.workspace.chatAttach;
     paint();
-    return;
-  }
-  const wsPrompt = target.closest<HTMLElement>("[data-ws-chat-prompt]");
-  if (wsPrompt?.dataset.wsChatPrompt) {
-    state.workspace.chatDraft = wsPrompt.dataset.wsChatPrompt;
-    paint();
-    requestAnimationFrame(() => document.getElementById("ws-chat-input")?.focus());
     return;
   }
   if (target.closest("[data-ws-model-toggle]")) {
@@ -5588,11 +8663,6 @@ document.addEventListener("click", (event) => {
     navigate("models");
     return;
   }
-  if (state.chat.modelMenuOpen && !target.closest(".ws-model-picker")) {
-    // 点击弹层之外收起模型列表，不打断这次点击的其他行为。
-    state.chat.modelMenuOpen = false;
-    syncModelMenuDom();
-  }
   const kbItem = target.closest<HTMLElement>("[data-kb-id]");
   if (kbItem?.dataset.kbId) {
     void selectKnowledgeBase(kbItem.dataset.kbId);
@@ -5609,7 +8679,7 @@ document.addEventListener("click", (event) => {
   }
   const cited = target.closest<HTMLElement>("[data-cite-doc]");
   if (cited?.dataset.citeDoc) {
-    selectCitedDocument(cited.dataset.citeDoc);
+    void selectCitedDocument(cited.dataset.citeDoc);
     return;
   }
   if (target.closest("[data-reindex-doc]")) {
@@ -5724,6 +8794,11 @@ document.addEventListener("click", (event) => {
   }
   if (target.closest("[data-ws-terminal-close]")) {
     void stopAllTerminalSessions();
+    return;
+  }
+  const terminalRunOpen = target.closest<HTMLElement>("[data-ws-terminal-run-open]");
+  if (terminalRunOpen?.dataset.wsTerminalRunOpen) {
+    void openTask(terminalRunOpen.dataset.wsTerminalRunOpen);
     return;
   }
   if (target.closest("[data-ws-terminal]")) {
@@ -5860,9 +8935,75 @@ document.addEventListener("click", (event) => {
     void refreshWorkspace();
     return;
   }
+  if (target.closest("[data-ws-review]")) {
+    void openReview();
+    return;
+  }
+  if (target.closest("[data-ws-review-close]")) {
+    closeReview();
+    return;
+  }
+  if (target.closest("[data-ws-review-refresh]") || target.closest("[data-ws-review-retry]")) {
+    void refreshReview(true);
+    return;
+  }
+  const reviewGroup = target.closest<HTMLElement>("[data-ws-review-group]");
+  if (reviewGroup) {
+    toggleReviewGroup(reviewGroup.dataset.wsReviewGroup ?? "");
+    return;
+  }
+  const reviewDone = target.closest<HTMLElement>("[data-ws-review-done]");
+  if (reviewDone?.dataset.wsReviewDone) {
+    toggleReviewReviewed(reviewDone.dataset.wsReviewDone);
+    return;
+  }
+  const reviewOpenFile = target.closest<HTMLElement>("[data-ws-review-open-file]");
+  if (reviewOpenFile?.dataset.wsReviewOpenFile) {
+    void openReviewFile(reviewOpenFile.dataset.wsReviewOpenFile);
+    return;
+  }
+  const reviewFile = target.closest<HTMLElement>("[data-ws-review-file]");
+  if (reviewFile?.dataset.wsReviewFile) {
+    toggleReviewFile(reviewFile.dataset.wsReviewFile);
+    return;
+  }
   if (target.closest("[data-ws-show-git]")) {
+    state.workspace.filePanelOpen = true;
     state.workspace.sidebarTab = "git";
     paint();
+    void loadWorkspaceGit();
+    return;
+  }
+  const gitTool = target.closest<HTMLElement>("[data-ws-git-tool]");
+  if (gitTool?.dataset.wsGitTool) {
+    const key = gitTool.dataset.wsGitTool as keyof typeof state.workspace.gitSectionsOpen;
+    if (key in state.workspace.gitSectionsOpen) {
+      const wasOpen = state.workspace.gitSectionsOpen[key];
+      for (const name of Object.keys(
+        state.workspace.gitSectionsOpen,
+      ) as (keyof typeof state.workspace.gitSectionsOpen)[]) {
+        state.workspace.gitSectionsOpen[name] = false;
+      }
+      state.workspace.gitSectionsOpen[key] = !wasOpen;
+      paint();
+      if (
+        key === "remote" &&
+        !wasOpen &&
+        state.workspace.remotes.length > 0 &&
+        state.workspace.pr === null &&
+        !state.workspace.prLoading
+      ) {
+        void loadPullRequest();
+      }
+    }
+    return;
+  }
+  const sidebarTabButton = target.closest<HTMLElement>("[data-ws-sidebar-tab]");
+  const sidebarTab = sidebarTabButton?.dataset.wsSidebarTab;
+  if (sidebarTab === "files" || sidebarTab === "git") {
+    state.workspace.sidebarTab = sidebarTab;
+    paint();
+    if (sidebarTab === "git") void loadWorkspaceGit();
     return;
   }
   const wsTab = target.closest<HTMLElement>("[data-ws-tab]");
@@ -5928,11 +9069,152 @@ document.addEventListener("click", (event) => {
     void stageGitFile(stageTarget.dataset.wsGitStage);
     return;
   }
+  const unstageTarget = target.closest<HTMLElement>("[data-ws-git-unstage]");
+  if (unstageTarget?.dataset.wsGitUnstage) {
+    void unstageGitFile(unstageTarget.dataset.wsGitUnstage);
+    return;
+  }
+  if (target.closest("[data-ws-git-stage-all]")) {
+    void stageAllGit();
+    return;
+  }
+  if (target.closest("[data-ws-git-unstage-all]")) {
+    void unstageAllGit();
+    return;
+  }
   const discardTarget = target.closest<HTMLElement>("[data-ws-git-discard]");
   if (discardTarget?.dataset.wsGitDiscard) {
     const path = discardTarget.dataset.wsGitDiscard;
     const file = state.workspace.git?.files.find((item) => item.path === path);
-    void discardGitFile(path, file?.status ?? "modified");
+    void discardGitFile(path, file?.status ?? "modified", file?.staged ?? false);
+    return;
+  }
+  if (target.closest("[data-ws-git-fetch]")) {
+    void runRemote("fetch");
+    return;
+  }
+  if (target.closest("[data-ws-git-pull]")) {
+    void runRemote("pull");
+    return;
+  }
+  if (target.closest("[data-ws-git-push]")) {
+    void runRemote("push");
+    return;
+  }
+  if (target.closest("[data-ws-git-branch-create]")) {
+    void createGitBranch();
+    return;
+  }
+  const branchSwitch = target.closest<HTMLElement>("[data-ws-git-branch-switch]");
+  if (branchSwitch?.dataset.wsGitBranchSwitch) {
+    void switchGitBranch(branchSwitch.dataset.wsGitBranchSwitch);
+    return;
+  }
+  const branchMerge = target.closest<HTMLElement>("[data-ws-git-branch-merge]");
+  if (branchMerge?.dataset.wsGitBranchMerge) {
+    void mergeGitBranch(branchMerge.dataset.wsGitBranchMerge);
+    return;
+  }
+  const branchDelete = target.closest<HTMLElement>("[data-ws-git-branch-delete]");
+  if (branchDelete?.dataset.wsGitBranchDelete) {
+    void deleteGitBranch(branchDelete.dataset.wsGitBranchDelete);
+    return;
+  }
+  const branchRebase = target.closest<HTMLElement>("[data-ws-git-branch-rebase]");
+  if (branchRebase?.dataset.wsGitBranchRebase) {
+    void rebaseGitBranch(branchRebase.dataset.wsGitBranchRebase);
+    return;
+  }
+  if (target.closest("[data-ws-git-rebase-continue]")) {
+    void continueRebase();
+    return;
+  }
+  if (target.closest("[data-ws-git-rebase-abort]")) {
+    void abortRebase();
+    return;
+  }
+  if (target.closest("[data-ws-tag-create]")) {
+    void createGitTag();
+    return;
+  }
+  const tagDelete = target.closest<HTMLElement>("[data-ws-tag-delete]");
+  if (tagDelete?.dataset.wsTagDelete) {
+    void deleteGitTag(tagDelete.dataset.wsTagDelete);
+    return;
+  }
+  if (target.closest("[data-ws-suggest-commit]")) {
+    void generateCommitSuggestion();
+    return;
+  }
+  if (target.closest("[data-ws-review-commit]")) {
+    void commitReviewedChanges();
+    return;
+  }
+  if (target.closest("[data-ws-remote-add]")) {
+    void addGitRemote();
+    return;
+  }
+  const remoteRemove = target.closest<HTMLElement>("[data-ws-remote-remove]");
+  if (remoteRemove?.dataset.wsRemoteRemove) {
+    void removeGitRemote(remoteRemove.dataset.wsRemoteRemove);
+    return;
+  }
+  if (target.closest("[data-ws-pr-load]")) {
+    void loadPullRequest();
+    return;
+  }
+  if (target.closest("[data-ws-pr-push]")) {
+    void pushPullRequest();
+    return;
+  }
+  if (target.closest("[data-ws-pr-open]")) {
+    openPullRequest();
+    return;
+  }
+  if (target.closest("[data-ws-file-history]")) {
+    void openFileHistory();
+    return;
+  }
+  if (target.closest("[data-ws-file-blame]")) {
+    void openFileBlame();
+    return;
+  }
+  if (target.closest("[data-ws-file-view-close]")) {
+    closeFileView();
+    return;
+  }
+  const fileHistoryOpen = target.closest<HTMLElement>("[data-ws-file-history-open]");
+  if (fileHistoryOpen?.dataset.wsFileHistoryOpen) {
+    void openFileHistoryCommit(fileHistoryOpen.dataset.wsFileHistoryOpen);
+    return;
+  }
+  const conflictTarget = target.closest<HTMLElement>("[data-ws-git-conflict]");
+  if (conflictTarget?.dataset.wsGitConflict) {
+    const raw = conflictTarget.dataset.wsGitConflictSide;
+    const side = raw === "theirs" ? "theirs" : raw === "mark" ? "mark" : "ours";
+    void resolveGitConflict(conflictTarget.dataset.wsGitConflict, side);
+    return;
+  }
+  if (target.closest("[data-ws-git-merge-abort]")) {
+    void abortMerge();
+    return;
+  }
+  const commitOpen = target.closest<HTMLElement>("[data-ws-commit-open]");
+  if (commitOpen?.dataset.wsCommitOpen) {
+    void openCommitDetail(commitOpen.dataset.wsCommitOpen);
+    return;
+  }
+  if (target.closest("[data-ws-commit-close]")) {
+    closeCommitDetail();
+    return;
+  }
+  if (target.closest("[data-ws-commit-reset]")) {
+    void rollbackToCommit();
+    return;
+  }
+  const commitFile = target.closest<HTMLElement>("[data-ws-commit-file]");
+  if (commitFile?.dataset.wsCommitFile) {
+    void openGitDiff(commitFile.dataset.wsCommitFile, "commit", state.workspace.commitDetailHash);
     return;
   }
   if (target.closest("[data-ws-save]")) {
@@ -5941,7 +9223,13 @@ document.addEventListener("click", (event) => {
   }
   const gitFile = target.closest<HTMLElement>("[data-ws-git-file]");
   if (gitFile?.dataset.wsGitFile) {
-    void openGitDiff(gitFile.dataset.wsGitFile);
+    const mode =
+      gitFile.dataset.wsGitDiffMode === "staged"
+        ? "staged"
+        : gitFile.dataset.wsGitDiffMode === "commit"
+          ? "commit"
+          : "worktree";
+    void openGitDiff(gitFile.dataset.wsGitFile, mode);
     return;
   }
   if (target.closest("[data-ws-commit]")) {
@@ -6180,6 +9468,22 @@ document.addEventListener("click", (event) => {
   if (skillFilter?.dataset.skillFilter) {
     state.admin.skills.statusFilter = skillFilter.dataset.skillFilter as SkillFilter;
     paint();
+    return;
+  }
+
+  /* ---------- 现代 Web 规范 ---------- */
+  const guidanceGuideTarget = target.closest<HTMLElement>("[data-guidance-guide]");
+  if (guidanceGuideTarget?.dataset.guidanceGuide) {
+    void openGuidanceGuide(guidanceGuideTarget.dataset.guidanceGuide);
+    return;
+  }
+  const guidancePin = target.closest<HTMLElement>("[data-guidance-pin]");
+  if (guidancePin?.dataset.guidancePin) {
+    void pinGuidanceRelease(guidancePin.dataset.guidancePin);
+    return;
+  }
+  if (target.closest("[data-guidance-unpin]")) {
+    void pinGuidanceRelease(null);
     return;
   }
 
@@ -6480,6 +9784,36 @@ document.addEventListener("click", (event) => {
     return;
   }
 
+  const boardRun = target.closest<HTMLElement>("[data-board-run]");
+  if (boardRun?.dataset.boardRun) {
+    if (state.timeline.runId !== boardRun.dataset.boardRun) {
+      state.timeline.detail = null;
+      state.timeline.events = [];
+    }
+    state.timeline.runId = boardRun.dataset.boardRun;
+    localStorage.setItem("ipx.desktop.agentTimeline.runId", boardRun.dataset.boardRun);
+    navigate("agent-timeline", { origin: "nav" });
+    return;
+  }
+  const boardDetail = target.closest<HTMLElement>("[data-board-detail]");
+  if (boardDetail?.dataset.boardDetail) {
+    void openTask(boardDetail.dataset.boardDetail);
+    return;
+  }
+  if (target.closest("[data-board-approval]")) {
+    navigate("approvals");
+    return;
+  }
+  const timelineRun = target.closest<HTMLElement>("[data-timeline-run]");
+  if (timelineRun?.dataset.timelineRun) {
+    void loadAgentTimeline(timelineRun.dataset.timelineRun);
+    return;
+  }
+  if (target.closest("[data-timeline-detail]") && state.timeline.runId) {
+    void openTask(state.timeline.runId);
+    return;
+  }
+
   const runRow = target.closest<HTMLElement>("[data-run-id]");
   if (runRow?.dataset.runId) {
     void openTask(runRow.dataset.runId);
@@ -6505,14 +9839,36 @@ document.addEventListener("click", (event) => {
   }
 });
 
+document.addEventListener(
+  "scroll",
+  (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || target.id !== "ws-chat-log") return;
+    const atBottom = chatLogNearBottom(target);
+    chatAutoScroll = atBottom;
+    target.dataset.atBottom = atBottom ? "true" : "false";
+  },
+  true,
+);
+
 document.addEventListener("change", (event) => {
   const target = event.target as HTMLSelectElement;
+  if (target.id === "ws-terminal-run") {
+    void bindTerminalRun(target.value);
+    return;
+  }
   if (target.id === "ws-chat-kb") {
+    if (state.chat.sending) {
+      toast("先停止当前生成，再切换知识库", "warn");
+      paint();
+      return;
+    }
     state.chat.kbId = target.value;
     localStorage.setItem("ipx.desktop.chat.kb", target.value);
     state.chat.conversationId = null;
     state.chat.messages = [];
     state.chat.pendingQuestion = null;
+    chatAutoScroll = true;
     paint();
     return;
   }
@@ -6536,21 +9892,17 @@ document.addEventListener("change", (event) => {
   }
 });
 
-document.addEventListener("toggle", (event) => {
-  const section = event.target;
-  if (!(section instanceof HTMLDetailsElement)) return;
-  const key = section.dataset.wsGitSection as keyof typeof state.workspace.gitSectionsOpen | undefined;
-  if (key && key in state.workspace.gitSectionsOpen) {
-    state.workspace.gitSectionsOpen[key] = section.open;
-  }
-}, true);
-
 document.addEventListener("submit", (event) => {
   const form = event.target as HTMLFormElement | null;
   if (!form) return;
   if (form.dataset.epForm) {
     event.preventDefault();
     void handlePageSubmit(form);
+    return;
+  }
+  if (form.id === "layout-gallery-publish") {
+    event.preventDefault();
+    void submitGalleryPublish();
     return;
   }
   if (!form.dataset.form) return;
@@ -6561,14 +9913,24 @@ document.addEventListener("submit", (event) => {
 document.addEventListener("input", (event) => {
   const target = event.target as HTMLInputElement;
   if (target.id === "knowledge-query") state.knowledge.query = target.value;
-  if (target.id === "ws-chat-input") state.workspace.chatDraft = target.value;
+  if (target.id === "ws-chat-input") {
+    state.workspace.chatDraft = target.value;
+    resizeChatInput(target as unknown as HTMLTextAreaElement);
+  }
   if (target.id === "ws-path") state.workspace.pathDraft = target.value;
+  if (target.id === "layout-gallery-query") {
+    state.layoutGallery.query = target.value;
+    scheduleLayoutGallerySearch();
+  }
   if (target.id === "ws-search") state.workspace.searchQuery = target.value;
   if (target.id === "ws-rename-path") state.workspace.renameDraft = target.value;
+  if (target.id === "ws-branch-name") state.workspace.branchDraft = target.value;
   if (target.id === "ws-commit-input") state.workspace.commitMessage = target.value;
   if (target.id === "mcp-search") state.admin.mcp.query = target.value;
   if (target.id === "skill-search") state.admin.skills.query = target.value;
   if (target.id === "skill-preview-query") state.admin.skills.previewQuery = target.value;
+  if (target.id === "guidance-search-query") state.admin.guidance.query = target.value;
+  if (target.id === "guidance-search-tech") state.admin.guidance.technologies = target.value;
   if (target.id === "dev-search") state.admin.devices.query = target.value;
 });
 
@@ -6584,6 +9946,29 @@ paletteMask.addEventListener("click", (event) => {
 document.addEventListener("keydown", (event) => {
   const meta = event.metaKey || event.ctrlKey;
   const targetId = (event.target as HTMLElement | null)?.id;
+  if (state.service.open && event.key === "Escape") {
+    event.preventDefault();
+    state.service.open = false;
+    renderServicePopover();
+    return;
+  }
+  if (state.layoutGalleryOpen && event.key === "Escape") {
+    event.preventDefault();
+    closeLayoutGallery();
+    return;
+  }
+  if (state.profileMenuOpen && event.key === "Escape") {
+    event.preventDefault();
+    state.profileMenuOpen = false;
+    renderProfileMenu();
+    return;
+  }
+  if (state.layoutMenuOpen && event.key === "Escape") {
+    event.preventDefault();
+    state.layoutMenuOpen = false;
+    renderLayoutMenu();
+    return;
+  }
   if (state.chat.modelMenuOpen && event.key === "Escape") {
     event.preventDefault();
     state.chat.modelMenuOpen = false;
@@ -6628,6 +10013,16 @@ document.addEventListener("keydown", (event) => {
     void submitRename();
     return;
   }
+  if (event.key === "Enter" && targetId === "ws-branch-name") {
+    event.preventDefault();
+    void createGitBranch();
+    return;
+  }
+  if (meta && event.key === "Enter" && targetId === "ws-commit-input") {
+    event.preventDefault();
+    void commitWorkspace();
+    return;
+  }
   if (event.key === "Enter" && (targetId === "mcp-search" || targetId === "skill-search" || targetId === "dev-search")) {
     event.preventDefault();
     paint();
@@ -6665,6 +10060,19 @@ document.addEventListener("keydown", (event) => {
     !paletteMask.classList.contains("open") &&
     event.key === "Escape" &&
     state.view === "workspace" &&
+    state.workspace.review.open
+  ) {
+    const tag = (event.target as HTMLElement | null)?.tagName;
+    if (tag !== "INPUT" && tag !== "TEXTAREA") {
+      event.preventDefault();
+      closeReview();
+      return;
+    }
+  }
+  if (
+    !paletteMask.classList.contains("open") &&
+    event.key === "Escape" &&
+    state.view === "workspace" &&
     (state.workspace.diffPath || state.workspace.stashView || state.workspace.stashViewLoading || state.workspace.stashViewError)
   ) {
     const tag = (event.target as HTMLElement | null)?.tagName;
@@ -6672,6 +10080,19 @@ document.addEventListener("keydown", (event) => {
       event.preventDefault();
       if (state.workspace.stashView || state.workspace.stashViewLoading || state.workspace.stashViewError) closeStashView();
       else closeGitDiff();
+      return;
+    }
+  }
+  if (
+    !paletteMask.classList.contains("open") &&
+    event.key === "Escape" &&
+    state.view === "workspace" &&
+    state.workspace.commitDetailHash
+  ) {
+    const tag = (event.target as HTMLElement | null)?.tagName;
+    if (tag !== "INPUT" && tag !== "TEXTAREA") {
+      event.preventDefault();
+      closeCommitDetail();
       return;
     }
   }
@@ -6691,6 +10112,17 @@ document.addEventListener("keydown", (event) => {
 });
 
 window.addEventListener("resize", applyInspector);
+window.addEventListener("resize", syncLayoutWidths);
+window.addEventListener("resize", () => {
+  if (state.layoutMenuOpen) positionLayoutMenu();
+});
+
+document.getElementById("layout-import-input")?.addEventListener("change", (event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (file) importLayoutFile(file);
+});
 
 window.addEventListener("hashchange", () => {
   const route = parseRoute(location.hash);
@@ -6716,10 +10148,13 @@ onUnauthorized(() => {
   stopRunEvents();
   resetAdminState();
   resetPages();
+  disposeLayoutStore();
   showLogin("登录已过期，请重新登录");
 });
 
 installSelectEnhancer();
+applyTheme();
+watchSystemTheme();
 applyInspector();
 if (session.token()) void startApp();
 else showLogin();

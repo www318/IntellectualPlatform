@@ -1,4 +1,4 @@
-# IPX Desktop
+# Pegasus
 
 Tauri 2 桌面端 + Rust 本地运行时。界面是独立的 AI 原生工作空间外壳：标题栏内嵌顶部导航 +
 中央工作区 + 右侧上下文面板 + 底部状态栏，登录后直接调用 IPX API（`http://localhost:18000`）。

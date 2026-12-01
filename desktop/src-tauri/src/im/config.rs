@@ -158,12 +158,18 @@ impl ConfigStore {
     pub fn load(path: PathBuf) -> Arc<Self> {
         let config = match fs::read_to_string(&path) {
             Ok(raw) => serde_json::from_str::<AdaptersConfig>(&raw).unwrap_or_else(|error| {
-                eprintln!("[im] cannot parse {}: {error}; starting with defaults", path.display());
+                eprintln!(
+                    "[im] cannot parse {}: {error}; starting with defaults",
+                    path.display()
+                );
                 AdaptersConfig::default()
             }),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => AdaptersConfig::default(),
             Err(error) => {
-                eprintln!("[im] cannot read {}: {error}; starting with defaults", path.display());
+                eprintln!(
+                    "[im] cannot read {}: {error}; starting with defaults",
+                    path.display()
+                );
                 AdaptersConfig::default()
             }
         };

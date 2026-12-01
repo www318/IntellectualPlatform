@@ -16,6 +16,8 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine as _;
 use serde::Serialize;
 use serde_json::json;
 use tauri::{AppHandle, Manager, State};
@@ -70,11 +72,7 @@ pub enum FsError {
     #[error("'{0}' is not a directory")]
     NotADirectory(String),
     #[error("'{path}' is {size} bytes, above the {limit} byte limit")]
-    TooLarge {
-        path: String,
-        size: u64,
-        limit: u64,
-    },
+    TooLarge { path: String, size: u64, limit: u64 },
     #[error("git is not available for this workspace")]
     NotGitRepository,
     #[error("nothing to commit")]
@@ -83,6 +81,8 @@ pub enum FsError {
     NothingToStash,
     #[error("git failed: {0}")]
     Git(String),
+    #[error("could not open the link: {0}")]
+    OpenLink(String),
     #[error("could not access '{path}': {source}")]
     Io {
         path: String,
@@ -118,6 +118,8 @@ pub struct FileContent {
     pub bytes: u64,
     pub content: Option<String>,
     pub binary: bool,
+    /// 二进制图片的 data URL；非图片或过大时为 None。
+    pub preview: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -133,13 +135,112 @@ pub struct GitFile {
     pub status: String,
     pub staged: bool,
     pub from: Option<String>,
+    /// 索引区状态码（porcelain XY 的 X），未跟踪时是 `?`。
+    pub index: String,
+    /// 工作区状态码（porcelain XY 的 Y）。
+    pub worktree: String,
+    pub unstaged: bool,
+    pub untracked: bool,
+    pub conflicted: bool,
 }
 
 #[derive(Debug, Serialize)]
 pub struct GitStatus {
     pub branch: String,
+    pub upstream: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
     pub files: Vec<GitFile>,
+    pub conflicts: Vec<String>,
+    pub merging: bool,
+    pub rebasing: bool,
     pub clean: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GitBranch {
+    pub name: String,
+    pub current: bool,
+    pub upstream: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GitRemote {
+    pub name: String,
+    pub url: String,
+}
+
+#[derive(Debug, Serialize, Clone)]
+pub struct GitCommit {
+    pub hash: String,
+    pub short: String,
+    pub author: String,
+    pub email: String,
+    pub date: String,
+    pub subject: String,
+    pub refs: Vec<String>,
+    /// 父提交的完整哈希；提交图用它连线。
+    pub parents: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GitTag {
+    pub name: String,
+    pub target: String,
+    pub subject: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GitCommitSuggestion {
+    pub message: String,
+    pub staged: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GitPullRequest {
+    pub provider: String,
+    pub remote: String,
+    pub url: Option<String>,
+    pub base: String,
+    pub head: String,
+    pub ahead: Vec<GitCommit>,
+    pub behind: u32,
+    /// 当前分支是否已经推送到远端且没有未推送提交。
+    pub pushed: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GitBlameLine {
+    pub line: u32,
+    pub hash: String,
+    pub short: String,
+    pub author: String,
+    /// 作者时间（Unix 秒），由界面格式化。
+    pub time: i64,
+    pub content: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GitBlame {
+    pub path: String,
+    pub lines: Vec<GitBlameLine>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GitCommitFile {
+    pub path: String,
+    pub status: String,
+    pub from: Option<String>,
+    pub added: u64,
+    pub removed: u64,
+    pub binary: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GitCommitDetail {
+    pub commit: GitCommit,
+    pub files: Vec<GitCommitFile>,
 }
 
 #[derive(Debug, Serialize)]
@@ -149,6 +250,12 @@ pub struct GitDiff {
     pub original: String,
     pub modified: String,
     pub binary: bool,
+    /// 原始 / 当前版本的字节数；对应版本不存在（新增、删除）时为 null。
+    pub original_size: Option<u64>,
+    pub modified_size: Option<u64>,
+    /// 可预览图片的 data URL；非图片或超过预览上限时为 null。
+    pub original_preview: Option<String>,
+    pub modified_preview: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -337,6 +444,11 @@ pub fn read_file(workspace: &Workspace, path: &str) -> Result<FileContent, FsErr
         } else {
             Some(String::from_utf8_lossy(&bytes).to_string())
         },
+        preview: if binary {
+            image_preview(path, &bytes)
+        } else {
+            None
+        },
         binary,
     })
 }
@@ -418,7 +530,8 @@ pub fn delete_path(workspace: &Workspace, path: &str) -> Result<(), FsError> {
     }
 }
 
-pub fn search(workspace: &Workspace, query: &str) -> Vec<SearchHit> {    let needle = query.trim().to_lowercase();
+pub fn search(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
+    let needle = query.trim().to_lowercase();
     if needle.is_empty() {
         return Vec::new();
     }
@@ -466,9 +579,7 @@ fn walk_search(
                 });
             }
             walk_search(workspace, &item.path(), needle, depth + 1, hits);
-        } else if name.to_lowercase().contains(needle)
-            || relative.to_lowercase().contains(needle)
-        {
+        } else if name.to_lowercase().contains(needle) || relative.to_lowercase().contains(needle) {
             let kind = if file_type.is_symlink() {
                 "symlink"
             } else if file_type.is_file() {
@@ -543,6 +654,9 @@ fn status_label(index: char, worktree: char) -> &'static str {
     if index == 'R' || worktree == 'R' {
         return "renamed";
     }
+    if index == 'C' || worktree == 'C' {
+        return "copied";
+    }
     if index == 'A' {
         return "added";
     }
@@ -552,8 +666,25 @@ fn status_label(index: char, worktree: char) -> &'static str {
     "changed"
 }
 
+fn explicit_code(code: char) -> String {
+    if code == ' ' {
+        String::new()
+    } else {
+        code.to_string()
+    }
+}
+
+fn is_conflict(index: char, worktree: char) -> bool {
+    matches!(index, 'U')
+        || matches!(worktree, 'U')
+        || (index == 'A' && worktree == 'A')
+        || (index == 'D' && worktree == 'D')
+}
+
 fn parse_status_output(bytes: &[u8]) -> Vec<GitFile> {
-    let mut tokens = bytes.split(|byte| *byte == 0).filter(|token| !token.is_empty());
+    let mut tokens = bytes
+        .split(|byte| *byte == 0)
+        .filter(|token| !token.is_empty());
     let mut files = Vec::new();
     while let Some(token) = tokens.next() {
         if token.len() < 4 {
@@ -568,14 +699,92 @@ fn parse_status_output(bytes: &[u8]) -> Vec<GitFile> {
                 from = Some(String::from_utf8_lossy(original).to_string());
             }
         }
+        let conflicted = is_conflict(index, worktree);
+        let untracked = index == '?';
         files.push(GitFile {
             path,
             status: status_label(index, worktree).to_string(),
             staged: index != ' ' && index != '?',
             from,
+            index: explicit_code(index),
+            worktree: explicit_code(worktree),
+            unstaged: worktree != ' ' && !untracked,
+            untracked,
+            conflicted,
         });
     }
     files
+}
+
+/// 当前分支的 upstream 与领先/落后提交数。没有 upstream 时返回空。
+fn git_tracking(workspace: &Workspace) -> (Option<String>, u32, u32) {
+    let upstream = git(
+        workspace,
+        &[
+            "rev-parse",
+            "--abbrev-ref",
+            "--symbolic-full-name",
+            "@{upstream}",
+        ],
+    );
+    let Ok(upstream) = upstream else {
+        return (None, 0, 0);
+    };
+    if !upstream.status.success() {
+        return (None, 0, 0);
+    }
+    let name = String::from_utf8_lossy(&upstream.stdout).trim().to_string();
+    if name.is_empty() {
+        return (None, 0, 0);
+    }
+    let counts = git(
+        workspace,
+        &["rev-list", "--left-right", "--count", "HEAD...@{upstream}"],
+    );
+    let (ahead, behind) = match counts {
+        Ok(output) if output.status.success() => {
+            let text = String::from_utf8_lossy(&output.stdout);
+            let mut parts = text.split_whitespace();
+            let behind = parts
+                .next()
+                .and_then(|value| value.parse::<u32>().ok())
+                .unwrap_or(0);
+            let ahead = parts
+                .next()
+                .and_then(|value| value.parse::<u32>().ok())
+                .unwrap_or(0);
+            (ahead, behind)
+        }
+        _ => (0, 0),
+    };
+    (Some(name), ahead, behind)
+}
+
+/// rebase 过程中 Git 会创建 `rebase-merge` 或 `rebase-apply` 目录；
+/// 用 `--git-path` 让 worktree 也能拿到正确位置。
+fn rebase_in_progress(workspace: &Workspace) -> bool {
+    for name in ["rebase-merge", "rebase-apply"] {
+        let Ok(output) = git(workspace, &["rev-parse", "--git-path", name]) else {
+            continue;
+        };
+        if !output.status.success() {
+            continue;
+        }
+        let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if raw.is_empty() {
+            continue;
+        }
+        let path = PathBuf::from(&raw);
+        let path = if path.is_absolute() {
+            path
+        } else {
+            workspace.root().join(path)
+        };
+        if path.exists() {
+            return true;
+        }
+    }
+    false
 }
 
 pub fn git_status(workspace: &Workspace) -> Result<Option<GitStatus>, FsError> {
@@ -592,54 +801,207 @@ pub fn git_status(workspace: &Workspace) -> Result<Option<GitStatus>, FsError> {
         ));
     }
     let files = parse_status_output(&output.stdout);
+    let conflicts = files
+        .iter()
+        .filter(|file| file.conflicted)
+        .map(|file| file.path.clone())
+        .collect::<Vec<_>>();
+    let (upstream, ahead, behind) = git_tracking(workspace);
+    let merging = git(
+        workspace,
+        &["rev-parse", "--verify", "--quiet", "MERGE_HEAD"],
+    )
+    .map(|output| output.status.success())
+    .unwrap_or(false);
     Ok(Some(GitStatus {
         branch: info.branch,
+        upstream,
+        ahead,
+        behind,
+        conflicts,
+        merging,
+        rebasing: rebase_in_progress(workspace),
         clean: files.is_empty(),
         files,
     }))
 }
 
-pub fn git_diff(workspace: &Workspace, path: &str) -> Result<GitDiff, FsError> {
+/// 读取某个 revision 下的文件字节。`revision` 形如 `HEAD:path`、`:path`。
+/// 路径不存在（新增文件、根提交）时返回 `None` 而不是错误。
+fn git_blob(workspace: &Workspace, revision: &str) -> Option<Vec<u8>> {
+    let output = git(workspace, &["show", revision]).ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    Some(output.stdout)
+}
+
+/// 二进制文件里可以直接在 Diff 视图预览的图片格式。
+fn image_mime(path: &str) -> Option<&'static str> {
+    let extension = path.rsplit('.').next()?.to_ascii_lowercase();
+    match extension.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        "bmp" => Some("image/bmp"),
+        "ico" => Some("image/x-icon"),
+        "avif" => Some("image/avif"),
+        _ => None,
+    }
+}
+
+fn image_preview(path: &str, bytes: &[u8]) -> Option<String> {
+    let mime = image_mime(path)?;
+    if bytes.len() as u64 > MAX_READ_BYTES {
+        return None;
+    }
+    Some(format!("data:{mime};base64,{}", BASE64.encode(bytes)))
+}
+
+/// Diff 单侧的内容：文本、字节数与可选的图片预览。
+#[derive(Default)]
+struct BlobInfo {
+    text: String,
+    binary: bool,
+    size: Option<u64>,
+    preview: Option<String>,
+}
+
+fn inspect_blob(path: &str, bytes: Option<Vec<u8>>) -> BlobInfo {
+    let Some(bytes) = bytes else {
+        return BlobInfo::default();
+    };
+    let binary = bytes.contains(&0) || std::str::from_utf8(&bytes).is_err();
+    BlobInfo {
+        text: if binary {
+            String::new()
+        } else {
+            String::from_utf8_lossy(&bytes).to_string()
+        },
+        binary,
+        size: Some(bytes.len() as u64),
+        preview: if binary {
+            image_preview(path, &bytes)
+        } else {
+            None
+        },
+    }
+}
+
+fn inspect_working_tree(workspace: &Workspace, path: &str) -> BlobInfo {
+    let Ok(file) = workspace.resolve(path) else {
+        return BlobInfo::default();
+    };
+    let Ok(metadata) = fs::metadata(&file) else {
+        return BlobInfo::default();
+    };
+    if !metadata.is_file() {
+        return BlobInfo::default();
+    }
+    let size = metadata.len();
+    if size > MAX_READ_BYTES {
+        return BlobInfo {
+            size: Some(size),
+            ..BlobInfo::default()
+        };
+    }
+    inspect_blob(path, fs::read(&file).ok())
+}
+
+fn revision_of_head(workspace: &Workspace) -> Option<String> {
+    let output = git(workspace, &["rev-parse", "--verify", "--quiet", "HEAD"]).ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let hash = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if hash.is_empty() {
+        None
+    } else {
+        Some(hash)
+    }
+}
+
+/// `mode`：
+/// * `head`（默认）—— HEAD 与工作区比较，用于整体变更审阅；
+/// * `worktree` —— 索引区与工作区比较，对应「未暂存」；
+/// * `staged` —— HEAD 与索引区比较，对应「已暂存」；
+/// * `commit` —— 提交的父版本与提交比较，需要 `commit` 参数。
+pub fn git_diff(
+    workspace: &Workspace,
+    path: &str,
+    mode: &str,
+    commit: Option<&str>,
+) -> Result<GitDiff, FsError> {
+    relative(path)?;
+    if path.trim().is_empty() {
+        return Err(FsError::NotRelative(path.to_string()));
+    }
+    match mode {
+        "commit" => {
+            let commit =
+                commit.ok_or_else(|| FsError::Git("commit hash is required".to_string()))?;
+            return git_commit_diff(workspace, commit, path);
+        }
+        "worktree" | "staged" | "head" => {}
+        other => return Err(FsError::Git(format!("unknown diff mode '{other}'"))),
+    }
     let status = git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
     let file = status
         .files
         .iter()
         .find(|file| file.path == path)
+        .cloned()
         .ok_or_else(|| FsError::Git(format!("'{path}' has no uncommitted changes")))?;
 
-    let original = if file.status == "untracked" || file.status == "added" {
-        String::new()
-    } else {
-        let from = file.from.as_deref().unwrap_or(&file.path);
-        match git(workspace, &["show", &format!("HEAD:{from}")]) {
-            Ok(output) if output.status.success() => {
-                String::from_utf8_lossy(&output.stdout).to_string()
+    let original = match mode {
+        "head" => {
+            if file.untracked {
+                BlobInfo::default()
+            } else {
+                let from = file.from.as_deref().unwrap_or(&file.path);
+                inspect_blob(from, git_blob(workspace, &format!("HEAD:{from}")))
             }
-            _ => String::new(),
+        }
+        "staged" => {
+            let from = file.from.as_deref().unwrap_or(&file.path);
+            if file.status == "added" || revision_of_head(workspace).is_none() {
+                BlobInfo::default()
+            } else {
+                inspect_blob(from, git_blob(workspace, &format!("HEAD:{from}")))
+            }
+        }
+        _ => {
+            // worktree：未跟踪文件没有索引版本。
+            if file.untracked {
+                BlobInfo::default()
+            } else {
+                inspect_blob(path, git_blob(workspace, &format!(":{path}")))
+            }
         }
     };
 
-    if file.status == "deleted" {
-        return Ok(GitDiff {
-            path: file.path.clone(),
-            status: file.status.clone(),
-            original,
-            modified: String::new(),
-            binary: false,
-        });
-    }
+    let modified = match mode {
+        "staged" => inspect_blob(path, git_blob(workspace, &format!(":{path}"))),
+        _ => {
+            if file.status == "deleted" {
+                BlobInfo::default()
+            } else {
+                inspect_working_tree(workspace, path)
+            }
+        }
+    };
 
-    let current = read_file(workspace, &file.path)?;
     Ok(GitDiff {
         path: file.path.clone(),
         status: file.status.clone(),
-        original,
-        modified: if current.binary {
-            String::new()
-        } else {
-            current.content.unwrap_or_default()
-        },
-        binary: current.binary,
+        binary: original.binary || modified.binary,
+        original_size: original.size,
+        modified_size: modified.size,
+        original_preview: original.preview,
+        modified_preview: modified.preview,
+        original: original.text,
+        modified: modified.text,
     })
 }
 
@@ -652,14 +1014,27 @@ pub fn git_commit(workspace: &Workspace, message: &str) -> Result<GitStatus, FsE
         return Err(FsError::Git("commit message is invalid".to_string()));
     }
     let status = git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
-    if status.clean {
-        return Err(FsError::NothingToCommit);
-    }
-    let add = git(workspace, &["add", "-A"])?;
-    if !add.status.success() {
+    if !status.conflicts.is_empty() {
         return Err(FsError::Git(
-            String::from_utf8_lossy(&add.stderr).trim().to_string(),
+            "resolve merge conflicts before committing".to_string(),
         ));
+    }
+    if status.rebasing {
+        return Err(FsError::Git(
+            "rebase is in progress; continue or abort it first".to_string(),
+        ));
+    }
+    // 只提交已暂存的内容：Git 面板的语义是索引区决定这次提交，
+    // 不能像早期实现那样顺手 `git add -A` 把未暂存修改一起带走。
+    // 合并提交例外：冲突全部按 ours 解决后索引与 HEAD 相同，仍然需要收尾提交。
+    let merging = git(
+        workspace,
+        &["rev-parse", "--verify", "--quiet", "MERGE_HEAD"],
+    )?
+    .status
+    .success();
+    if !merging && !status.files.iter().any(|file| file.staged) {
+        return Err(FsError::NothingToCommit);
     }
     let commit = git(workspace, &["commit", "-m", message])?;
     if !commit.status.success() {
@@ -695,11 +1070,77 @@ pub fn git_stage(workspace: &Workspace, path: &str) -> Result<GitStatus, FsError
     git_status(workspace)?.ok_or(FsError::NotGitRepository)
 }
 
+pub fn git_unstage(workspace: &Workspace, path: &str) -> Result<GitStatus, FsError> {
+    relative(path)?;
+    if path.trim().is_empty() {
+        return Err(FsError::NotRelative(path.to_string()));
+    }
+    let status = git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let file = require_git_change(&status, path)?.clone();
+    if !file.staged {
+        return Err(FsError::Git(format!("'{path}' is not staged")));
+    }
+    // 重命名的暂存包含「删除旧路径 + 新增新路径」，必须一起回退。
+    let mut targets = vec![path.to_string()];
+    if let Some(from) = file.from.as_deref() {
+        targets.push(from.to_string());
+    }
+    // `git restore --staged` 需要 Git 2.23；旧版本退回 reset。
+    let restore_args = {
+        let mut args = vec!["restore", "--staged", "--"];
+        args.extend(targets.iter().map(String::as_str));
+        git(workspace, &args)?
+    };
+    let output = if restore_args.status.success() {
+        restore_args
+    } else {
+        let mut args = if revision_of_head(workspace).is_some() {
+            vec!["reset", "-q", "HEAD", "--"]
+        } else {
+            // 还没有首个提交时索引区没有 HEAD 可回退，只能把文件移出索引。
+            vec!["rm", "--cached", "-r", "--quiet", "--"]
+        };
+        args.extend(targets.iter().map(String::as_str));
+        git(workspace, &args)?
+    };
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)
+}
+
+pub fn git_stage_all(workspace: &Workspace) -> Result<GitStatus, FsError> {
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let output = git(workspace, &["add", "-A"])?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)
+}
+
+pub fn git_unstage_all(workspace: &Workspace) -> Result<GitStatus, FsError> {
+    let status = git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    if !status.files.iter().any(|file| file.staged) {
+        return Ok(status);
+    }
+    let output = if revision_of_head(workspace).is_some() {
+        git(workspace, &["reset", "-q", "HEAD"])?
+    } else {
+        git(workspace, &["rm", "--cached", "-r", "--quiet", "."])?
+    };
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)
+}
+
 pub fn git_discard(workspace: &Workspace, path: &str) -> Result<GitStatus, FsError> {
     relative(path)?;
     let status = git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
     let file = require_git_change(&status, path)?.clone();
-    if file.staged {
+    // 只有「已暂存且没有工作区改动」才拒绝丢弃，避免误删索引区内容；
+    // MM 文件可以丢弃工作区部分，索引区保持不动。
+    if file.staged && !file.unstaged && !file.untracked {
         return Err(FsError::StillStaged(path.to_string()));
     }
     if file.status == "untracked" {
@@ -721,21 +1162,116 @@ pub fn git_discard(workspace: &Workspace, path: &str) -> Result<GitStatus, FsErr
     git_status(workspace)?.ok_or(FsError::NotGitRepository)
 }
 
-pub fn git_branches(workspace: &Workspace) -> Result<Vec<String>, FsError> {
-    git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
-    let output = git(workspace, &["branch", "--format=%(refname:short)"])?;
-    if !output.status.success() {
-        return Err(FsError::Git(
-            String::from_utf8_lossy(&output.stderr).trim().to_string(),
-        ));
-    }
-    let mut branches = String::from_utf8_lossy(&output.stdout)
+fn parse_branch_list(bytes: &[u8]) -> Vec<GitBranch> {
+    String::from_utf8_lossy(bytes)
         .lines()
-        .map(|line| line.trim().to_string())
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>();
-    branches.sort();
+        .filter_map(|line| {
+            let mut parts = line.split('\0');
+            let name = parts.next()?.trim().to_string();
+            if name.is_empty() {
+                return None;
+            }
+            let current = parts.next().map(str::trim).unwrap_or("") == "*";
+            let upstream = parts
+                .next()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string);
+            Some(GitBranch {
+                name,
+                current,
+                upstream,
+            })
+        })
+        .collect()
+}
+
+pub fn git_branches(workspace: &Workspace) -> Result<Vec<GitBranch>, FsError> {
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let output = git(
+        workspace,
+        &[
+            "for-each-ref",
+            "--format=%(refname:short)%00%(HEAD)%00%(upstream:short)",
+            "refs/heads",
+        ],
+    )?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    let mut branches = parse_branch_list(&output.stdout);
+    branches.sort_by(|left, right| {
+        right
+            .current
+            .cmp(&left.current)
+            .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
+    });
     Ok(branches)
+}
+
+fn valid_branch_name(workspace: &Workspace, branch: &str) -> Result<String, FsError> {
+    let branch = checked_branch(branch)?;
+    let check = git(workspace, &["check-ref-format", "--branch", branch])?;
+    if !check.status.success() {
+        return Err(FsError::Git(format!("branch name '{branch}' is invalid")));
+    }
+    Ok(branch.to_string())
+}
+
+pub fn git_branch_create(
+    workspace: &Workspace,
+    branch: &str,
+    checkout: bool,
+) -> Result<Vec<GitBranch>, FsError> {
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let branch = valid_branch_name(workspace, branch)?;
+    let exists = git(
+        workspace,
+        &[
+            "show-ref",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{branch}"),
+        ],
+    )?;
+    if exists.status.success() {
+        return Err(FsError::Git(format!("branch {branch} already exists")));
+    }
+    let output = if checkout {
+        git(workspace, &["checkout", "-b", &branch, "--"])?
+    } else {
+        git(workspace, &["branch", &branch])?
+    };
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    git_branches(workspace)
+}
+
+pub fn git_branch_delete(
+    workspace: &Workspace,
+    branch: &str,
+    force: bool,
+) -> Result<Vec<GitBranch>, FsError> {
+    let branch = valid_branch_name(workspace, branch)?;
+    let branches = git_branches(workspace)?;
+    if branches
+        .iter()
+        .any(|item| item.current && item.name == branch)
+    {
+        return Err(FsError::Git("cannot delete the current branch".to_string()));
+    }
+    if !branches.iter().any(|item| item.name == branch) {
+        return Err(FsError::Git(format!("branch {branch} does not exist")));
+    }
+    let output = git(
+        workspace,
+        &["branch", if force { "-D" } else { "-d" }, &branch],
+    )?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    git_branches(workspace)
 }
 
 pub fn git_checkout(workspace: &Workspace, branch: &str) -> Result<GitStatus, FsError> {
@@ -781,7 +1317,12 @@ pub fn git_checkout_preview(
     let status = git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
     let verify = git(
         workspace,
-        &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")],
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{branch}"),
+        ],
     )?;
     if !verify.status.success() {
         return Err(FsError::Git(format!("branch {branch} does not exist")));
@@ -797,8 +1338,7 @@ pub fn git_checkout_preview(
     let local = git_name_list(workspace, &["diff", "--name-only", "HEAD"]).unwrap_or_default();
     let target =
         git_name_list(workspace, &["diff", "--name-only", "HEAD", branch]).unwrap_or_default();
-    let target_set: std::collections::HashSet<&str> =
-        target.iter().map(String::as_str).collect();
+    let target_set: std::collections::HashSet<&str> = target.iter().map(String::as_str).collect();
     // 本地内容如果已经等于目标分支版本，Git 允许直接切换，不算冲突。
     let conflicts = local
         .into_iter()
@@ -820,10 +1360,9 @@ pub fn git_checkout_preview(
     let untracked = if untracked.is_empty() {
         vec![]
     } else {
-        let tree = git_name_list(workspace, &["ls-tree", "-r", "--name-only", branch])
-            .unwrap_or_default();
-        let tree_set: std::collections::HashSet<&str> =
-            tree.iter().map(String::as_str).collect();
+        let tree =
+            git_name_list(workspace, &["ls-tree", "-r", "--name-only", branch]).unwrap_or_default();
+        let tree_set: std::collections::HashSet<&str> = tree.iter().map(String::as_str).collect();
         untracked
             .into_iter()
             .filter(|path| tree_set.contains(path.as_str()))
@@ -837,6 +1376,252 @@ pub fn git_checkout_preview(
     })
 }
 
+fn parse_tag_list(bytes: &[u8]) -> Vec<GitTag> {
+    let mut tags = String::from_utf8_lossy(bytes)
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split('\0');
+            let name = parts.next()?.trim().to_string();
+            if name.is_empty() {
+                return None;
+            }
+            Some(GitTag {
+                name,
+                target: parts.next().unwrap_or("").to_string(),
+                subject: parts.next().unwrap_or("").to_string(),
+            })
+        })
+        .collect::<Vec<_>>();
+    tags.sort_by(|left, right| left.name.cmp(&right.name));
+    tags
+}
+
+pub fn git_tags(workspace: &Workspace) -> Result<Vec<GitTag>, FsError> {
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let output = git(
+        workspace,
+        &[
+            "for-each-ref",
+            "--format=%(refname:short)%00%(objectname:short)%00%(subject)",
+            "refs/tags",
+        ],
+    )?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    Ok(parse_tag_list(&output.stdout))
+}
+
+fn checked_tag_name(workspace: &Workspace, name: &str) -> Result<String, FsError> {
+    let name = name.trim();
+    if name.is_empty() || name.len() > 200 || name.contains('\0') || name.starts_with('-') {
+        return Err(FsError::Git("tag name is invalid".to_string()));
+    }
+    let check = git(
+        workspace,
+        &["check-ref-format", &format!("refs/tags/{name}")],
+    )?;
+    if !check.status.success() {
+        return Err(FsError::Git(format!("tag name '{name}' is invalid")));
+    }
+    Ok(name.to_string())
+}
+
+pub fn git_tag_create(
+    workspace: &Workspace,
+    name: &str,
+    message: &str,
+    hash: Option<&str>,
+) -> Result<Vec<GitTag>, FsError> {
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let name = checked_tag_name(workspace, name)?;
+    let exists = git(
+        workspace,
+        &[
+            "show-ref",
+            "--verify",
+            "--quiet",
+            &format!("refs/tags/{name}"),
+        ],
+    )?;
+    if exists.status.success() {
+        return Err(FsError::Git(format!("tag {name} already exists")));
+    }
+    let message = message.trim();
+    if message.len() > 500 || message.contains('\0') {
+        return Err(FsError::Git("tag message is invalid".to_string()));
+    }
+    let target = match hash {
+        Some(hash) => {
+            let hash = checked_commit_hash(hash)?;
+            let verify = git(
+                workspace,
+                &[
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    &format!("{hash}^{{commit}}"),
+                ],
+            )?;
+            if !verify.status.success() {
+                return Err(FsError::Git(format!("commit {hash} not found")));
+            }
+            hash
+        }
+        None => revision_of_head(workspace)
+            .ok_or_else(|| FsError::Git("there is no commit to tag".to_string()))?,
+    };
+    let output = if message.is_empty() {
+        git(workspace, &["tag", &name, &target])?
+    } else {
+        git(workspace, &["tag", "-a", &name, "-m", message, &target])?
+    };
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    git_tags(workspace)
+}
+
+pub fn git_tag_delete(workspace: &Workspace, name: &str) -> Result<Vec<GitTag>, FsError> {
+    let name = checked_tag_name(workspace, name)?;
+    if !git_tags(workspace)?.iter().any(|tag| tag.name == name) {
+        return Err(FsError::Git(format!("tag {name} does not exist")));
+    }
+    let output = git(workspace, &["tag", "-d", &name])?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    git_tags(workspace)
+}
+
+fn is_doc_path(path: &str) -> bool {
+    let lowered = path.to_ascii_lowercase();
+    lowered.starts_with("docs/")
+        || lowered.ends_with(".md")
+        || lowered.ends_with(".mdx")
+        || lowered.ends_with(".rst")
+        || lowered.ends_with(".txt")
+}
+
+fn is_test_path(path: &str) -> bool {
+    let lowered = path.to_ascii_lowercase();
+    lowered.contains("test") || lowered.contains("spec") || lowered.contains("__tests__")
+}
+
+fn is_config_path(path: &str) -> bool {
+    let lowered = path.to_ascii_lowercase();
+    if lowered.starts_with(".github/") || lowered.starts_with("docker") {
+        return true;
+    }
+    let name = lowered.rsplit('/').next().unwrap_or("");
+    matches!(
+        name,
+        "package.json"
+            | "package-lock.json"
+            | "pnpm-lock.yaml"
+            | "yarn.lock"
+            | "cargo.toml"
+            | "cargo.lock"
+            | "pyproject.toml"
+            | "requirements.txt"
+            | "go.mod"
+            | "go.sum"
+            | "makefile"
+            | ".gitignore"
+            | ".dockerignore"
+    )
+}
+
+/// 只有当全部暂存文件位于同一个顶层目录时，才把它作为 Conventional Commit 的 scope。
+fn commit_scope(paths: &[&str]) -> Option<String> {
+    let mut scope: Option<&str> = None;
+    for path in paths {
+        if !path.contains('/') {
+            return None;
+        }
+        let segment = path.split('/').next().unwrap_or("");
+        if segment.is_empty() {
+            return None;
+        }
+        match scope {
+            None => scope = Some(segment),
+            Some(current) if current == segment => {}
+            _ => return None,
+        }
+    }
+    let cleaned: String = scope?
+        .chars()
+        .filter(|value| value.is_ascii_alphanumeric() || matches!(value, '-' | '_' | '.'))
+        .take(20)
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(cleaned)
+    }
+}
+
+/// 按 Conventional Commits 规则，从已暂存文件生成一条可编辑的提交说明。
+pub fn git_suggest_commit(workspace: &Workspace) -> Result<GitCommitSuggestion, FsError> {
+    let status = git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    if !status.conflicts.is_empty() {
+        return Err(FsError::Git(
+            "resolve conflicts before suggesting a commit".to_string(),
+        ));
+    }
+    let staged = status
+        .files
+        .iter()
+        .filter(|file| file.staged)
+        .collect::<Vec<_>>();
+    if staged.is_empty() {
+        return Err(FsError::NothingToCommit);
+    }
+    let paths = staged.iter().map(|file| file.path.as_str()).collect::<Vec<_>>();
+    let added = staged
+        .iter()
+        .any(|file| file.index == "A" || file.status == "added");
+    let deleted = staged.iter().any(|file| file.status == "deleted");
+    let all_docs = paths.iter().all(|path| is_doc_path(path));
+    let all_tests = paths.iter().all(|path| is_test_path(path));
+    let all_config = paths.iter().all(|path| is_config_path(path));
+    let kind = if all_docs {
+        "docs"
+    } else if all_tests {
+        "test"
+    } else if all_config {
+        "chore"
+    } else if added {
+        "feat"
+    } else if deleted {
+        "refactor"
+    } else {
+        "fix"
+    };
+    let scope = commit_scope(&paths);
+    let subject = if paths.len() == 1 {
+        let name = paths[0].rsplit('/').next().unwrap_or(paths[0]);
+        if deleted {
+            format!("删除 {name}")
+        } else {
+            format!("更新 {name}")
+        }
+    } else if deleted && !added {
+        format!("删除 {} 个文件", paths.len())
+    } else {
+        format!("更新 {} 个文件", paths.len())
+    };
+    let message = format!(
+        "{kind}{}: {subject}",
+        scope.map(|value| format!("({value})")).unwrap_or_default()
+    );
+    Ok(GitCommitSuggestion {
+        message,
+        staged: staged.len(),
+    })
+}
+
 fn git_failure_message(output: &std::process::Output) -> String {
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
     if !stderr.is_empty() {
@@ -844,6 +1629,962 @@ fn git_failure_message(output: &std::process::Output) -> String {
     } else {
         String::from_utf8_lossy(&output.stdout).trim().to_string()
     }
+}
+
+fn checked_commit_hash(hash: &str) -> Result<String, FsError> {
+    let hash = hash.trim();
+    if hash.len() < 4
+        || hash.len() > 40
+        || !hash
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return Err(FsError::Git("commit hash is invalid".to_string()));
+    }
+    Ok(hash.to_string())
+}
+
+fn parse_refs(raw: &str) -> Vec<String> {
+    raw.split(',')
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn parse_log(bytes: &[u8]) -> Vec<GitCommit> {
+    String::from_utf8_lossy(bytes)
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split('\0');
+            let hash = parts.next()?.trim().to_string();
+            if hash.is_empty() {
+                return None;
+            }
+            Some(GitCommit {
+                hash,
+                short: parts.next().unwrap_or("").to_string(),
+                author: parts.next().unwrap_or("").to_string(),
+                email: parts.next().unwrap_or("").to_string(),
+                date: parts.next().unwrap_or("").to_string(),
+                subject: parts.next().unwrap_or("").to_string(),
+                refs: parse_refs(parts.next().unwrap_or("")),
+                parents: parts
+                    .next()
+                    .unwrap_or("")
+                    .split_whitespace()
+                    .map(str::to_string)
+                    .collect(),
+            })
+        })
+        .collect()
+}
+
+/// 提交列表与详情共用的字段顺序：哈希、短哈希、作者、邮箱、时间、标题、refs、父提交。
+const LOG_FORMAT: &str = "--format=%H%x00%h%x00%an%x00%ae%x00%aI%x00%s%x00%D%x00%P";
+
+pub fn git_log(workspace: &Workspace, limit: usize) -> Result<Vec<GitCommit>, FsError> {
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let limit = limit.clamp(1, 200);
+    let output = git(
+        workspace,
+        &["log", &format!("--max-count={limit}"), LOG_FORMAT],
+    )?;
+    if !output.status.success() {
+        // 空仓库（还没有首个提交）不是错误，返回空历史。
+        if revision_of_head(workspace).is_none() {
+            return Ok(Vec::new());
+        }
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    Ok(parse_log(&output.stdout))
+}
+
+/// 单个文件的历史（跟随重命名）。未跟踪文件没有历史，返回空。
+pub fn git_file_history(
+    workspace: &Workspace,
+    path: &str,
+    limit: usize,
+) -> Result<Vec<GitCommit>, FsError> {
+    relative(path)?;
+    if path.trim().is_empty() {
+        return Err(FsError::NotRelative(path.to_string()));
+    }
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let limit = limit.clamp(1, 200);
+    let output = git(
+        workspace,
+        &[
+            "log",
+            &format!("--max-count={limit}"),
+            LOG_FORMAT,
+            "--follow",
+            "--",
+            path,
+        ],
+    )?;
+    if !output.status.success() {
+        return Ok(Vec::new());
+    }
+    Ok(parse_log(&output.stdout))
+}
+
+const MAX_BLAME_LINES: usize = 4000;
+
+/// 解析 `git blame --line-porcelain`：缺省行只有头部，元数据按提交分块出现。
+fn parse_blame(bytes: &[u8]) -> (Vec<GitBlameLine>, bool) {
+    let mut lines = Vec::new();
+    let mut hash = String::new();
+    let mut author = String::new();
+    let mut time = 0i64;
+    let mut truncated = false;
+    for line in String::from_utf8_lossy(bytes).lines() {
+        if let Some(content) = line.strip_prefix('\t') {
+            if lines.len() >= MAX_BLAME_LINES {
+                truncated = true;
+                break;
+            }
+            lines.push(GitBlameLine {
+                line: lines.len() as u32 + 1,
+                short: hash.chars().take(8).collect(),
+                hash: hash.clone(),
+                author: author.clone(),
+                time,
+                content: content.to_string(),
+            });
+            continue;
+        }
+        let raw = line.as_bytes();
+        if raw.len() > 40 && raw[40] == b' ' && raw[..40].iter().all(u8::is_ascii_hexdigit) {
+            hash = String::from_utf8_lossy(&raw[..40]).to_string();
+            continue;
+        }
+        if let Some(value) = line.strip_prefix("author ") {
+            author = value.to_string();
+            continue;
+        }
+        if let Some(value) = line.strip_prefix("author-time ") {
+            time = value.trim().parse::<i64>().unwrap_or(0);
+        }
+    }
+    (lines, truncated)
+}
+
+pub fn git_blame(workspace: &Workspace, path: &str) -> Result<GitBlame, FsError> {
+    relative(path)?;
+    if path.trim().is_empty() {
+        return Err(FsError::NotRelative(path.to_string()));
+    }
+    let resolved = workspace.resolve(path)?;
+    if !resolved.is_file() {
+        return Err(FsError::NotAFile(path.to_string()));
+    }
+    let output = git(workspace, &["blame", "--line-porcelain", "--", path])?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    let (lines, truncated) = parse_blame(&output.stdout);
+    Ok(GitBlame {
+        path: path.to_string(),
+        lines,
+        truncated,
+    })
+}
+
+fn parse_name_status(text: &str) -> Vec<(String, String, Option<String>)> {
+    let mut result = Vec::new();
+    for line in text.lines() {
+        let mut parts = line.split('\t');
+        let Some(status) = parts.next() else { continue };
+        let label = match status.chars().next().unwrap_or('M') {
+            'A' => "added",
+            'D' => "deleted",
+            'R' => "renamed",
+            'C' => "copied",
+            'T' => "changed",
+            _ => "modified",
+        };
+        let renamed = status.starts_with('R') || status.starts_with('C');
+        let from = if renamed {
+            parts.next().map(str::to_string)
+        } else {
+            None
+        };
+        let path = parts.next();
+        if let Some(path) = path {
+            if !path.is_empty() {
+                result.push((path.to_string(), label.to_string(), from));
+            }
+        }
+    }
+    result
+}
+
+fn parse_numstat(bytes: &[u8]) -> std::collections::HashMap<String, (u64, u64, bool)> {
+    let mut result = std::collections::HashMap::new();
+    let mut tokens = bytes
+        .split(|byte| *byte == 0)
+        .filter(|token| !token.is_empty())
+        .map(|token| String::from_utf8_lossy(token).to_string());
+    while let Some(token) = tokens.next() {
+        let mut parts = token.splitn(3, '\t');
+        let added = parts.next().unwrap_or("-");
+        let removed = parts.next().unwrap_or("-");
+        let Some(path) = parts.next() else { continue };
+        let binary = added == "-" || removed == "-";
+        let stats = (
+            added.parse::<u64>().unwrap_or(0),
+            removed.parse::<u64>().unwrap_or(0),
+            binary,
+        );
+        if path.is_empty() {
+            // 重命名：<added>\t<removed>\t\0<old>\0<new>\0
+            let _old = tokens.next();
+            if let Some(new_path) = tokens.next() {
+                result.insert(new_path, stats);
+            }
+        } else {
+            result.insert(path.to_string(), stats);
+        }
+    }
+    result
+}
+
+pub fn git_commit_detail(workspace: &Workspace, hash: &str) -> Result<GitCommitDetail, FsError> {
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let hash = checked_commit_hash(hash)?;
+    let info = git(workspace, &["show", "-s", LOG_FORMAT, &hash])?;
+    if !info.status.success() {
+        return Err(FsError::Git(git_failure_message(&info)));
+    }
+    let commit = parse_log(&info.stdout)
+        .into_iter()
+        .next()
+        .ok_or_else(|| FsError::Git(format!("commit {hash} not found")))?;
+
+    // 合并提交要和第一父提交比较；diff-tree 默认对合并提交不输出内容。
+    let parents = git(workspace, &["rev-list", "--parents", "-n", "1", &hash])?;
+    let parent = if parents.status.success() {
+        String::from_utf8_lossy(&parents.stdout)
+            .split_whitespace()
+            .nth(1)
+            .map(str::to_string)
+    } else {
+        None
+    };
+    let statuses = match parent.as_deref() {
+        Some(parent) => git(workspace, &["diff", "--name-status", parent, &hash])?,
+        None => git(
+            workspace,
+            &[
+                "diff-tree",
+                "--no-commit-id",
+                "--root",
+                "-r",
+                "--name-status",
+                &hash,
+            ],
+        )?,
+    };
+    let numstat = match parent.as_deref() {
+        Some(parent) => git(workspace, &["diff", "--numstat", "-z", parent, &hash])?,
+        None => git(
+            workspace,
+            &[
+                "diff-tree",
+                "--no-commit-id",
+                "--root",
+                "-r",
+                "-z",
+                "--numstat",
+                &hash,
+            ],
+        )?,
+    };
+    if !statuses.status.success() || !numstat.status.success() {
+        return Err(FsError::Git(git_failure_message(
+            if !statuses.status.success() {
+                &statuses
+            } else {
+                &numstat
+            },
+        )));
+    }
+    let stats = parse_numstat(&numstat.stdout);
+    let files = parse_name_status(&String::from_utf8_lossy(&statuses.stdout))
+        .into_iter()
+        .map(|(path, status, from)| {
+            let (added, removed, binary) = stats.get(&path).copied().unwrap_or((0, 0, false));
+            GitCommitFile {
+                path,
+                status,
+                from,
+                added,
+                removed,
+                binary,
+            }
+        })
+        .collect();
+    Ok(GitCommitDetail { commit, files })
+}
+
+pub fn git_commit_diff(workspace: &Workspace, hash: &str, path: &str) -> Result<GitDiff, FsError> {
+    relative(path)?;
+    if path.trim().is_empty() {
+        return Err(FsError::NotRelative(path.to_string()));
+    }
+    let hash = checked_commit_hash(hash)?;
+    let verify = git(
+        workspace,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{hash}^{{commit}}"),
+        ],
+    )?;
+    if !verify.status.success() {
+        return Err(FsError::Git(format!("commit {hash} not found")));
+    }
+    let detail = git_commit_detail(workspace, &hash)?;
+    let file = detail
+        .files
+        .iter()
+        .find(|file| file.path == path)
+        .ok_or_else(|| FsError::Git(format!("'{path}' is not changed by this commit")))?;
+    let original_path = file.from.as_deref().unwrap_or(path);
+    let original = inspect_blob(
+        original_path,
+        git_blob(workspace, &format!("{hash}^:{original_path}")),
+    );
+    let modified = inspect_blob(path, git_blob(workspace, &format!("{hash}:{path}")));
+    Ok(GitDiff {
+        path: path.to_string(),
+        status: file.status.clone(),
+        binary: original.binary || modified.binary || file.binary,
+        original_size: original.size,
+        modified_size: modified.size,
+        original_preview: original.preview,
+        modified_preview: modified.preview,
+        original: original.text,
+        modified: modified.text,
+    })
+}
+
+pub fn git_remotes(workspace: &Workspace) -> Result<Vec<GitRemote>, FsError> {
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let output = git(workspace, &["remote", "-v"])?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut remotes = Vec::new();
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let mut parts = line.split_whitespace();
+        let Some(name) = parts.next() else { continue };
+        let Some(url) = parts.next() else { continue };
+        if parts.next() != Some("(fetch)") {
+            continue;
+        }
+        if !seen.insert(name.to_string()) {
+            continue;
+        }
+        remotes.push(GitRemote {
+            name: name.to_string(),
+            url: url.to_string(),
+        });
+    }
+    Ok(remotes)
+}
+
+fn checked_remote_name(name: &str) -> Result<String, FsError> {
+    let name = name.trim();
+    if name.is_empty()
+        || name.len() > 100
+        || name.contains('\0')
+        || name.starts_with('-')
+        || !name
+            .chars()
+            .all(|value| value.is_ascii_alphanumeric() || matches!(value, '.' | '_' | '-'))
+    {
+        return Err(FsError::Git("remote name is invalid".to_string()));
+    }
+    Ok(name.to_string())
+}
+
+/// 只允许网络型远端地址：拒绝本地路径与 file://，避免 fetch 读到工作区外的仓库。
+fn checked_remote_url(url: &str) -> Result<String, FsError> {
+    let url = url.trim();
+    if url.is_empty() || url.len() > 500 || url.contains('\0') || url.starts_with('-') {
+        return Err(FsError::Git("remote url is invalid".to_string()));
+    }
+    let lowered = url.to_ascii_lowercase();
+    let allowed = lowered.starts_with("https://")
+        || lowered.starts_with("http://")
+        || lowered.starts_with("ssh://")
+        || lowered.starts_with("git://")
+        || (lowered.starts_with("git@") && url.contains(':'));
+    if !allowed {
+        return Err(FsError::Git(
+            "remote url must use http(s), ssh or git".to_string(),
+        ));
+    }
+    Ok(url.to_string())
+}
+
+pub fn git_remote_add(
+    workspace: &Workspace,
+    name: &str,
+    url: &str,
+) -> Result<Vec<GitRemote>, FsError> {
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let name = checked_remote_name(name)?;
+    let url = checked_remote_url(url)?;
+    if git_remotes(workspace)?.iter().any(|remote| remote.name == name) {
+        return Err(FsError::Git(format!("remote {name} already exists")));
+    }
+    let output = git(workspace, &["remote", "add", &name, &url])?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    git_remotes(workspace)
+}
+
+pub fn git_remote_remove(workspace: &Workspace, name: &str) -> Result<Vec<GitRemote>, FsError> {
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let name = checked_remote_name(name)?;
+    if !git_remotes(workspace)?.iter().any(|remote| remote.name == name) {
+        return Err(FsError::Git(format!("remote {name} does not exist")));
+    }
+    let output = git(workspace, &["remote", "remove", &name])?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    git_remotes(workspace)
+}
+
+/// 把 https / ssh / scp 形式的远端地址拆成 (host, owner/repo)。
+fn parse_remote_url(url: &str) -> Option<(String, String)> {
+    let raw = url.trim().trim_end_matches('/');
+    let raw = raw.strip_suffix(".git").unwrap_or(raw);
+    let (host, path) = if let Some((_, rest)) = raw.split_once("://") {
+        let rest = rest.split_once('@').map(|(_, value)| value).unwrap_or(rest);
+        match rest.split_once('/') {
+            Some((host, path)) => (host, path),
+            None => return None,
+        }
+    } else {
+        let (authority, path) = raw.split_once(':')?;
+        let host = authority
+            .rsplit_once('@')
+            .map(|(_, value)| value)
+            .unwrap_or(authority);
+        (host, path)
+    };
+    let host = host.trim().to_ascii_lowercase();
+    let path = path.trim_matches('/').to_string();
+    if host.is_empty() || path.is_empty() {
+        return None;
+    }
+    Some((host, path))
+}
+
+fn provider_for(host: &str) -> &'static str {
+    if host.contains("github") {
+        "github"
+    } else if host.contains("gitlab") {
+        "gitlab"
+    } else if host.contains("bitbucket") {
+        "bitbucket"
+    } else if host.contains("gitea") || host.contains("codeberg") {
+        "gitea"
+    } else {
+        "unknown"
+    }
+}
+
+fn pull_request_url(
+    host: &str,
+    path: &str,
+    provider: &str,
+    base: &str,
+    head: &str,
+) -> Option<String> {
+    let repository = format!("https://{host}/{path}");
+    match provider {
+        "github" | "gitea" => Some(format!(
+            "{repository}/compare/{base}...{head}?expand=1"
+        )),
+        "gitlab" => Some(format!(
+            "{repository}/-/merge_requests/new?merge_request%5Bsource_branch%5D={head}&merge_request%5Btarget_branch%5D={base}"
+        )),
+        "bitbucket" => Some(format!(
+            "{repository}/pull-requests/new?source={head}&t={base}"
+        )),
+        _ => None,
+    }
+}
+
+fn git_revision_exists(workspace: &Workspace, revision: &str) -> bool {
+    matches!(
+        git(
+            workspace,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{revision}^{{commit}}"),
+            ],
+        ),
+        Ok(output) if output.status.success()
+    )
+}
+
+/// 找出 PR 的默认目标分支：远端 HEAD → 本地 main/master → 远端 main/master。
+fn detect_base_branch(workspace: &Workspace, remote: &str) -> Option<(String, String)> {
+    if let Ok(output) = git(
+        workspace,
+        &[
+            "symbolic-ref",
+            "--quiet",
+            "--short",
+            &format!("refs/remotes/{remote}/HEAD"),
+        ],
+    ) {
+        if output.status.success() {
+            let head = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            if let Some(short) = head.strip_prefix(&format!("{remote}/")) {
+                if !short.is_empty() {
+                    return Some((short.to_string(), head));
+                }
+            }
+        }
+    }
+    for candidate in ["main", "master"] {
+        if git_revision_exists(workspace, &format!("refs/heads/{candidate}")) {
+            return Some((candidate.to_string(), candidate.to_string()));
+        }
+        let tracking = format!("{remote}/{candidate}");
+        if git_revision_exists(workspace, &format!("refs/remotes/{tracking}")) {
+            return Some((candidate.to_string(), tracking));
+        }
+    }
+    None
+}
+
+pub fn git_pr_preview(
+    workspace: &Workspace,
+    base: Option<&str>,
+) -> Result<GitPullRequest, FsError> {
+    let status = git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let head = status.branch.clone();
+    if head.is_empty() || head == "—" || head == "HEAD" {
+        return Err(FsError::Git(
+            "checkout a branch before creating a pull request".to_string(),
+        ));
+    }
+    let remotes = git_remotes(workspace)?;
+    let remote = remotes
+        .iter()
+        .find(|item| item.name == "origin")
+        .or_else(|| remotes.first())
+        .ok_or_else(|| FsError::Git("no remote is configured".to_string()))?;
+    let (base_name, base_ref) = match base.map(str::trim).filter(|value| !value.is_empty()) {
+        Some(base) => {
+            if base.len() > 200 || base.contains('\0') || base.starts_with('-') {
+                return Err(FsError::Git("base branch is invalid".to_string()));
+            }
+            if !git_revision_exists(workspace, base) {
+                return Err(FsError::Git(format!("base branch {base} does not exist")));
+            }
+            (base.to_string(), base.to_string())
+        }
+        None => detect_base_branch(workspace, &remote.name).ok_or_else(|| {
+            FsError::Git("cannot determine the base branch; pick one explicitly".to_string())
+        })?,
+    };
+    if base_ref == head {
+        return Err(FsError::Git(
+            "base branch is the current branch".to_string(),
+        ));
+    }
+    let ahead_output = git(
+        workspace,
+        &[
+            "log",
+            "--max-count=50",
+            LOG_FORMAT,
+            &format!("{base_ref}..HEAD"),
+        ],
+    )?;
+    let ahead = if ahead_output.status.success() {
+        parse_log(&ahead_output.stdout)
+    } else {
+        Vec::new()
+    };
+    let behind = git(
+        workspace,
+        &["rev-list", "--count", &format!("HEAD..{base_ref}")],
+    )
+    .ok()
+    .filter(|output| output.status.success())
+    .and_then(|output| {
+        String::from_utf8_lossy(&output.stdout)
+            .trim()
+            .parse::<u32>()
+            .ok()
+    })
+    .unwrap_or(0);
+    let remote_branch = format!("refs/remotes/{}/{}", remote.name, head);
+    let pushed = match git(
+        workspace,
+        &["rev-parse", "--verify", "--quiet", &remote_branch],
+    ) {
+        Ok(output) if output.status.success() => {
+            let hash = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            git(
+                workspace,
+                &["rev-list", "--count", &format!("{hash}..HEAD")],
+            )
+            .ok()
+            .filter(|count| count.status.success())
+            .map(|count| String::from_utf8_lossy(&count.stdout).trim() == "0")
+            .unwrap_or(false)
+        }
+        _ => false,
+    };
+    let parsed = parse_remote_url(&remote.url);
+    let provider = parsed
+        .as_ref()
+        .map(|(host, _)| provider_for(host).to_string())
+        .unwrap_or_else(|| "unknown".to_string());
+    let url = parsed
+        .as_ref()
+        .and_then(|(host, path)| pull_request_url(host, path, &provider, &base_name, &head));
+    Ok(GitPullRequest {
+        provider,
+        remote: remote.name.clone(),
+        url,
+        base: base_name,
+        head,
+        ahead,
+        behind,
+        pushed,
+    })
+}
+
+fn checked_external_url(url: &str) -> Result<String, FsError> {
+    let url = url.trim();
+    if url.is_empty() || url.len() > 2000 || url.contains('\0') || url.starts_with('-') {
+        return Err(FsError::Git("link is invalid".to_string()));
+    }
+    let lowered = url.to_ascii_lowercase();
+    if !lowered.starts_with("https://") && !lowered.starts_with("http://") {
+        return Err(FsError::Git(
+            "only http(s) links can be opened externally".to_string(),
+        ));
+    }
+    Ok(url.to_string())
+}
+
+/// 用系统默认浏览器打开链接；只接受 http(s)，不使用 shell 拼接。
+pub fn open_external(url: &str) -> Result<(), FsError> {
+    let url = checked_external_url(url)?;
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = Command::new("open");
+        command.arg(&url);
+        command
+    };
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut command = Command::new("cmd");
+        command.args(["/C", "start", "", &url]);
+        command
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = {
+        let mut command = Command::new("xdg-open");
+        command.arg(&url);
+        command
+    };
+    command
+        .spawn()
+        .map_err(|error| FsError::OpenLink(error.to_string()))?;
+    Ok(())
+}
+
+/// 网络类 Git 操作需要硬超时：远端不可达时不能把界面卡住。
+/// 超时后杀掉子进程，返回可读的错误，而不是让它继续挂在后台。
+fn git_network(
+    workspace: &Workspace,
+    args: &[&str],
+    timeout_secs: u64,
+) -> Result<std::process::Output, FsError> {
+    use std::io::Read;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(workspace.root())
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| FsError::Git(format!("could not run git: {error}")))?;
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let stdout_reader = std::thread::spawn(move || {
+        let mut buffer = Vec::new();
+        if let Some(mut pipe) = stdout_pipe {
+            let _ = pipe.read_to_end(&mut buffer);
+        }
+        buffer
+    });
+    let stderr_reader = std::thread::spawn(move || {
+        let mut buffer = Vec::new();
+        if let Some(mut pipe) = stderr_pipe {
+            let _ = pipe.read_to_end(&mut buffer);
+        }
+        buffer
+    });
+    let deadline = Instant::now() + Duration::from_secs(timeout_secs.max(1));
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                return Ok(std::process::Output {
+                    status,
+                    stdout: stdout_reader.join().unwrap_or_default(),
+                    stderr: stderr_reader.join().unwrap_or_default(),
+                });
+            }
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = stdout_reader.join();
+                    let _ = stderr_reader.join();
+                    return Err(FsError::Git(format!(
+                        "git {} timed out after {timeout_secs}s",
+                        args.join(" ")
+                    )));
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(error) => {
+                let _ = child.kill();
+                let _ = stdout_reader.join();
+                let _ = stderr_reader.join();
+                return Err(FsError::Git(format!("git process failed: {error}")));
+            }
+        }
+    }
+}
+
+pub fn git_fetch(workspace: &Workspace) -> Result<GitStatus, FsError> {
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let remotes = git_remotes(workspace)?;
+    if remotes.is_empty() {
+        return Err(FsError::Git("no remote is configured".to_string()));
+    }
+    let output = git_network(workspace, &["fetch", "--prune", &remotes[0].name], 120)?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)
+}
+
+pub fn git_pull(workspace: &Workspace) -> Result<GitStatus, FsError> {
+    let status = git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    if !status.conflicts.is_empty() {
+        return Err(FsError::Git(
+            "resolve the current merge before pulling".to_string(),
+        ));
+    }
+    let output = if status.upstream.is_some() {
+        git_network(workspace, &["pull", "--ff-only"], 180)?
+    } else {
+        let remotes = git_remotes(workspace)?;
+        let Some(remote) = remotes
+            .iter()
+            .find(|item| item.name == "origin")
+            .or_else(|| remotes.first())
+        else {
+            return Err(FsError::Git("no remote is configured".to_string()));
+        };
+        let branch = status.branch.clone();
+        git_network(
+            workspace,
+            &["pull", "--ff-only", &remote.name, &branch],
+            180,
+        )?
+    };
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)
+}
+
+pub fn git_push(workspace: &Workspace) -> Result<GitStatus, FsError> {
+    let status = git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let output = if status.upstream.is_some() {
+        git_network(workspace, &["push"], 180)?
+    } else {
+        let remotes = git_remotes(workspace)?;
+        let Some(remote) = remotes
+            .iter()
+            .find(|item| item.name == "origin")
+            .or_else(|| remotes.first())
+        else {
+            return Err(FsError::Git("no remote is configured".to_string()));
+        };
+        let branch = status.branch.clone();
+        git_network(workspace, &["push", "-u", &remote.name, &branch], 180)?
+    };
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)
+}
+
+pub fn git_merge(workspace: &Workspace, branch: &str) -> Result<GitStatus, FsError> {
+    let branch = valid_branch_name(workspace, branch)?;
+    let status = git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    if status.branch == branch {
+        return Err(FsError::Git(
+            "cannot merge the current branch into itself".to_string(),
+        ));
+    }
+    let output = git(workspace, &["merge", "--no-edit", &branch])?;
+    let next = git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    if output.status.success() {
+        return Ok(next);
+    }
+    // 冲突不是命令错误：把冲突文件交给界面处理，其他失败照常报错。
+    if !next.conflicts.is_empty() {
+        return Ok(next);
+    }
+    Err(FsError::Git(git_failure_message(&output)))
+}
+
+pub fn git_merge_abort(workspace: &Workspace) -> Result<GitStatus, FsError> {
+    let output = git(workspace, &["merge", "--abort"])?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)
+}
+
+/// 把当前分支变基到 `onto`。冲突不是命令错误：返回带冲突的状态交给界面处理。
+pub fn git_rebase(workspace: &Workspace, onto: &str) -> Result<GitStatus, FsError> {
+    let onto = valid_branch_name(workspace, onto)?;
+    let status = git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    if status.branch == onto {
+        return Err(FsError::Git(
+            "cannot rebase the current branch onto itself".to_string(),
+        ));
+    }
+    if status.merging || status.rebasing {
+        return Err(FsError::Git(
+            "finish the current merge or rebase first".to_string(),
+        ));
+    }
+    if !status.clean {
+        return Err(FsError::Git(
+            "commit or stash changes before rebasing".to_string(),
+        ));
+    }
+    let output = git(workspace, &["rebase", &onto])?;
+    let next = git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    if output.status.success() {
+        return Ok(next);
+    }
+    if !next.conflicts.is_empty() {
+        return Ok(next);
+    }
+    Err(FsError::Git(git_failure_message(&output)))
+}
+
+pub fn git_rebase_continue(workspace: &Workspace) -> Result<GitStatus, FsError> {
+    if !rebase_in_progress(workspace) {
+        return Err(FsError::Git("no rebase is in progress".to_string()));
+    }
+    // 非交互式：不打开编辑器，直接接受已有提交信息。
+    let output = git(
+        workspace,
+        &["-c", "core.editor=true", "rebase", "--continue"],
+    )?;
+    let next = git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    if output.status.success() {
+        return Ok(next);
+    }
+    if !next.conflicts.is_empty() {
+        return Ok(next);
+    }
+    Err(FsError::Git(git_failure_message(&output)))
+}
+
+pub fn git_rebase_abort(workspace: &Workspace) -> Result<GitStatus, FsError> {
+    let output = git(workspace, &["rebase", "--abort"])?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)
+}
+
+pub fn git_resolve_conflict(
+    workspace: &Workspace,
+    path: &str,
+    side: &str,
+) -> Result<GitStatus, FsError> {
+    relative(path)?;
+    if path.trim().is_empty() {
+        return Err(FsError::NotRelative(path.to_string()));
+    }
+    let status = git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let file = require_git_change(&status, path)?;
+    if !file.conflicted {
+        return Err(FsError::Git(format!("'{path}' is not conflicted")));
+    }
+    if side == "ours" || side == "theirs" {
+        let output = git(workspace, &["checkout", &format!("--{side}"), "--", path])?;
+        if !output.status.success() {
+            return Err(FsError::Git(git_failure_message(&output)));
+        }
+    } else if side != "mark" {
+        return Err(FsError::Git(
+            "conflict side must be ours, theirs or mark".to_string(),
+        ));
+    }
+    let add = git(workspace, &["add", "--", path])?;
+    if !add.status.success() {
+        return Err(FsError::Git(git_failure_message(&add)));
+    }
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)
+}
+
+pub fn git_reset(workspace: &Workspace, hash: &str) -> Result<GitStatus, FsError> {
+    let hash = checked_commit_hash(hash)?;
+    let verify = git(
+        workspace,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{hash}^{{commit}}"),
+        ],
+    )?;
+    if !verify.status.success() {
+        return Err(FsError::Git(format!("commit {hash} not found")));
+    }
+    let output = git(workspace, &["reset", "--hard", &hash])?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)
 }
 
 fn parse_stash_list(bytes: &[u8]) -> Vec<GitStash> {
@@ -879,8 +2620,14 @@ pub fn git_stash_list(workspace: &Workspace) -> Result<Vec<GitStash>, FsError> {
 }
 
 fn require_stash(workspace: &Workspace, index: usize) -> Result<String, FsError> {
-    if !git_stash_list(workspace)?.iter().any(|stash| stash.index == index) {
-        return Err(FsError::Git(format!("{} does not exist", stash_reference(index))));
+    if !git_stash_list(workspace)?
+        .iter()
+        .any(|stash| stash.index == index)
+    {
+        return Err(FsError::Git(format!(
+            "{} does not exist",
+            stash_reference(index)
+        )));
     }
     Ok(stash_reference(index))
 }
@@ -930,10 +2677,20 @@ pub fn git_stash_show(workspace: &Workspace, index: usize) -> Result<String, FsE
     let reference = require_stash(workspace, index)?;
     let mut output = git(
         workspace,
-        &["stash", "show", "-p", "--no-color", "--include-untracked", &reference],
+        &[
+            "stash",
+            "show",
+            "-p",
+            "--no-color",
+            "--include-untracked",
+            &reference,
+        ],
     )?;
     if !output.status.success() {
-        output = git(workspace, &["stash", "show", "-p", "--no-color", &reference])?;
+        output = git(
+            workspace,
+            &["stash", "show", "-p", "--no-color", &reference],
+        )?;
         if !output.status.success() {
             return Err(FsError::Git(git_failure_message(&output)));
         }
@@ -1014,7 +2771,9 @@ fn checked_worktree_path(workspace: &Workspace, path: &str) -> Result<PathBuf, F
         .components()
         .any(|component| matches!(component, Component::ParentDir))
     {
-        return Err(FsError::Git("worktree path must not contain '..'".to_string()));
+        return Err(FsError::Git(
+            "worktree path must not contain '..'".to_string(),
+        ));
     }
     let repo = workspace.root();
     let parent = repo
@@ -1023,8 +2782,9 @@ fn checked_worktree_path(workspace: &Workspace, path: &str) -> Result<PathBuf, F
     let requested_parent = requested
         .parent()
         .ok_or_else(|| FsError::Git("worktree path has no parent directory".to_string()))?;
-    let canonical_parent =
-        requested_parent.canonicalize().map_err(|error| io_error(requested_parent, error))?;
+    let canonical_parent = requested_parent
+        .canonicalize()
+        .map_err(|error| io_error(requested_parent, error))?;
     if !canonical_parent.starts_with(parent) {
         return Err(FsError::Git(
             "worktree path must stay inside the repository's parent directory".to_string(),
@@ -1052,7 +2812,12 @@ pub fn git_worktree_create(
     let target = checked_worktree_path(workspace, path)?;
     let verify = git(
         workspace,
-        &["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")],
+        &[
+            "show-ref",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{branch}"),
+        ],
     )?;
     if verify.status.success() {
         return Err(FsError::Git(format!("branch {branch} already exists")));
@@ -1145,15 +2910,22 @@ pub fn checkpoint_create(workspace: &Workspace, message: &str) -> Result<GitChec
     if !tree_output.status.success() {
         return Err(FsError::Git(git_failure_message(&tree_output)));
     }
-    let tree = String::from_utf8_lossy(&tree_output.stdout).trim().to_string();
+    let tree = String::from_utf8_lossy(&tree_output.stdout)
+        .trim()
+        .to_string();
     let has_head = git(workspace, &["rev-parse", "--verify", "--quiet", "HEAD"])?
         .status
         .success();
 
     let mut args = vec![
-        "-c", "user.name=IPX Checkpoint",
-        "-c", "user.email=checkpoint@ipx.local",
-        "commit-tree", tree.as_str(), "-m", subject.as_str(),
+        "-c",
+        "user.name=IPX Checkpoint",
+        "-c",
+        "user.email=checkpoint@ipx.local",
+        "commit-tree",
+        tree.as_str(),
+        "-m",
+        subject.as_str(),
     ];
     if has_head {
         args.push("-p");
@@ -1163,7 +2935,9 @@ pub fn checkpoint_create(workspace: &Workspace, message: &str) -> Result<GitChec
     if !commit_output.status.success() {
         return Err(FsError::Git(git_failure_message(&commit_output)));
     }
-    let commit = String::from_utf8_lossy(&commit_output.stdout).trim().to_string();
+    let commit = String::from_utf8_lossy(&commit_output.stdout)
+        .trim()
+        .to_string();
     let id = checkpoint_id();
     let reference = format!("refs/ipx/checkpoints/{id}");
     let update = git(workspace, &["update-ref", &reference, &commit])?;
@@ -1252,10 +3026,13 @@ pub fn checkpoint_restore(workspace: &Workspace, id: &str) -> Result<GitStatus, 
 /// 审计日志目录：优先应用数据目录；某些受限启动环境（沙盒化的父进程）
 /// 不允许写 `~/Library/Application Support`，此时回退到系统日志目录。
 fn audit_directory(app: &AppHandle) -> Option<PathBuf> {
-    [app.path().app_data_dir().ok(), app.path().app_log_dir().ok()]
-        .into_iter()
-        .flatten()
-        .find(|directory| fs::create_dir_all(directory).is_ok())
+    [
+        app.path().app_data_dir().ok(),
+        app.path().app_log_dir().ok(),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|directory| fs::create_dir_all(directory).is_ok())
 }
 
 pub(crate) fn audit(app: &AppHandle, action: &str, payload: serde_json::Value) {
@@ -1420,9 +3197,19 @@ pub async fn workspace_git_status(
 pub async fn workspace_git_diff(
     state: State<'_, WorkspaceState>,
     path: String,
+    mode: Option<String>,
+    commit: Option<String>,
 ) -> Result<GitDiff, String> {
     let workspace = current(&state).await?;
-    blocking(move || git_diff(&workspace, &path)).await
+    blocking(move || {
+        git_diff(
+            &workspace,
+            &path,
+            mode.as_deref().unwrap_or("head"),
+            commit.as_deref(),
+        )
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1503,7 +3290,7 @@ pub async fn workspace_git_discard(
 #[tauri::command]
 pub async fn workspace_git_branches(
     state: State<'_, WorkspaceState>,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<GitBranch>, String> {
     let workspace = current(&state).await?;
     blocking(move || git_branches(&workspace)).await
 }
@@ -1679,6 +3466,390 @@ pub async fn workspace_git_checkpoint_restore(
     Ok(status)
 }
 
+#[tauri::command]
+pub async fn workspace_git_unstage(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+    path: String,
+) -> Result<GitStatus, String> {
+    let workspace = current(&state).await?;
+    let audit_path = path.clone();
+    let status = blocking(move || git_unstage(&workspace, &path)).await?;
+    audit(&app, "workspace.git_unstage", json!({ "path": audit_path }));
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn workspace_git_stage_all(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+) -> Result<GitStatus, String> {
+    let workspace = current(&state).await?;
+    let status = blocking(move || git_stage_all(&workspace)).await?;
+    audit(
+        &app,
+        "workspace.git_stage_all",
+        json!({ "files": status.files.len() }),
+    );
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn workspace_git_unstage_all(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+) -> Result<GitStatus, String> {
+    let workspace = current(&state).await?;
+    let status = blocking(move || git_unstage_all(&workspace)).await?;
+    audit(
+        &app,
+        "workspace.git_unstage_all",
+        json!({ "files": status.files.len() }),
+    );
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn workspace_git_branch_create(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+    branch: String,
+    checkout: bool,
+) -> Result<Vec<GitBranch>, String> {
+    let workspace = current(&state).await?;
+    let audit_branch = branch.clone();
+    let branches = blocking(move || git_branch_create(&workspace, &branch, checkout)).await?;
+    audit(
+        &app,
+        "workspace.git_branch_create",
+        json!({ "branch": audit_branch, "checkout": checkout }),
+    );
+    Ok(branches)
+}
+
+#[tauri::command]
+pub async fn workspace_git_branch_delete(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+    branch: String,
+    force: bool,
+) -> Result<Vec<GitBranch>, String> {
+    let workspace = current(&state).await?;
+    let audit_branch = branch.clone();
+    let branches = blocking(move || git_branch_delete(&workspace, &branch, force)).await?;
+    audit(
+        &app,
+        "workspace.git_branch_delete",
+        json!({ "branch": audit_branch, "force": force }),
+    );
+    Ok(branches)
+}
+
+#[tauri::command]
+pub async fn workspace_git_tags(state: State<'_, WorkspaceState>) -> Result<Vec<GitTag>, String> {
+    let workspace = current(&state).await?;
+    blocking(move || git_tags(&workspace)).await
+}
+
+#[tauri::command]
+pub async fn workspace_git_tag_create(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+    name: String,
+    message: String,
+    hash: Option<String>,
+) -> Result<Vec<GitTag>, String> {
+    let workspace = current(&state).await?;
+    let audit_name = name.clone();
+    let audit_hash = hash.clone();
+    let tags =
+        blocking(move || git_tag_create(&workspace, &name, &message, hash.as_deref())).await?;
+    audit(
+        &app,
+        "workspace.git_tag_create",
+        json!({ "name": audit_name, "hash": audit_hash }),
+    );
+    Ok(tags)
+}
+
+#[tauri::command]
+pub async fn workspace_git_tag_delete(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+    name: String,
+) -> Result<Vec<GitTag>, String> {
+    let workspace = current(&state).await?;
+    let audit_name = name.clone();
+    let tags = blocking(move || git_tag_delete(&workspace, &name)).await?;
+    audit(
+        &app,
+        "workspace.git_tag_delete",
+        json!({ "name": audit_name }),
+    );
+    Ok(tags)
+}
+
+#[tauri::command]
+pub async fn workspace_git_suggest_commit(
+    state: State<'_, WorkspaceState>,
+) -> Result<GitCommitSuggestion, String> {
+    let workspace = current(&state).await?;
+    blocking(move || git_suggest_commit(&workspace)).await
+}
+
+#[tauri::command]
+pub async fn workspace_git_file_history(
+    state: State<'_, WorkspaceState>,
+    path: String,
+    limit: Option<usize>,
+) -> Result<Vec<GitCommit>, String> {
+    let workspace = current(&state).await?;
+    blocking(move || git_file_history(&workspace, &path, limit.unwrap_or(30))).await
+}
+
+#[tauri::command]
+pub async fn workspace_git_blame(
+    state: State<'_, WorkspaceState>,
+    path: String,
+) -> Result<GitBlame, String> {
+    let workspace = current(&state).await?;
+    blocking(move || git_blame(&workspace, &path)).await
+}
+
+#[tauri::command]
+pub async fn workspace_git_log(
+    state: State<'_, WorkspaceState>,
+    limit: Option<usize>,
+) -> Result<Vec<GitCommit>, String> {
+    let workspace = current(&state).await?;
+    blocking(move || git_log(&workspace, limit.unwrap_or(30))).await
+}
+
+#[tauri::command]
+pub async fn workspace_git_commit_detail(
+    state: State<'_, WorkspaceState>,
+    hash: String,
+) -> Result<GitCommitDetail, String> {
+    let workspace = current(&state).await?;
+    blocking(move || git_commit_detail(&workspace, &hash)).await
+}
+
+#[tauri::command]
+pub async fn workspace_git_commit_diff(
+    state: State<'_, WorkspaceState>,
+    hash: String,
+    path: String,
+) -> Result<GitDiff, String> {
+    let workspace = current(&state).await?;
+    blocking(move || git_commit_diff(&workspace, &hash, &path)).await
+}
+
+#[tauri::command]
+pub async fn workspace_git_reset(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+    hash: String,
+) -> Result<GitStatus, String> {
+    let workspace = current(&state).await?;
+    let audit_hash = hash.clone();
+    let status = blocking(move || git_reset(&workspace, &hash)).await?;
+    audit(&app, "workspace.git_reset", json!({ "hash": audit_hash }));
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn workspace_git_remotes(
+    state: State<'_, WorkspaceState>,
+) -> Result<Vec<GitRemote>, String> {
+    let workspace = current(&state).await?;
+    blocking(move || git_remotes(&workspace)).await
+}
+
+#[tauri::command]
+pub async fn workspace_git_remote_add(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+    name: String,
+    url: String,
+) -> Result<Vec<GitRemote>, String> {
+    let workspace = current(&state).await?;
+    let audit_name = name.clone();
+    let audit_url = url.clone();
+    let remotes = blocking(move || git_remote_add(&workspace, &name, &url)).await?;
+    audit(
+        &app,
+        "workspace.git_remote_add",
+        json!({ "name": audit_name, "url": audit_url }),
+    );
+    Ok(remotes)
+}
+
+#[tauri::command]
+pub async fn workspace_git_remote_remove(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+    name: String,
+) -> Result<Vec<GitRemote>, String> {
+    let workspace = current(&state).await?;
+    let audit_name = name.clone();
+    let remotes = blocking(move || git_remote_remove(&workspace, &name)).await?;
+    audit(
+        &app,
+        "workspace.git_remote_remove",
+        json!({ "name": audit_name }),
+    );
+    Ok(remotes)
+}
+
+#[tauri::command]
+pub async fn workspace_open_external(url: String) -> Result<(), String> {
+    blocking(move || open_external(&url)).await
+}
+
+#[tauri::command]
+pub async fn workspace_git_pr_preview(
+    state: State<'_, WorkspaceState>,
+    base: Option<String>,
+) -> Result<GitPullRequest, String> {
+    let workspace = current(&state).await?;
+    blocking(move || git_pr_preview(&workspace, base.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn workspace_git_fetch(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+) -> Result<GitStatus, String> {
+    let workspace = current(&state).await?;
+    let status = blocking(move || git_fetch(&workspace)).await?;
+    audit(
+        &app,
+        "workspace.git_fetch",
+        json!({ "branch": status.branch }),
+    );
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn workspace_git_pull(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+) -> Result<GitStatus, String> {
+    let workspace = current(&state).await?;
+    let status = blocking(move || git_pull(&workspace)).await?;
+    audit(
+        &app,
+        "workspace.git_pull",
+        json!({ "branch": status.branch }),
+    );
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn workspace_git_push(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+) -> Result<GitStatus, String> {
+    let workspace = current(&state).await?;
+    let status = blocking(move || git_push(&workspace)).await?;
+    audit(
+        &app,
+        "workspace.git_push",
+        json!({ "branch": status.branch }),
+    );
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn workspace_git_merge(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+    branch: String,
+) -> Result<GitStatus, String> {
+    let workspace = current(&state).await?;
+    let audit_branch = branch.clone();
+    let status = blocking(move || git_merge(&workspace, &branch)).await?;
+    audit(
+        &app,
+        "workspace.git_merge",
+        json!({ "branch": audit_branch, "conflicts": status.conflicts.len() }),
+    );
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn workspace_git_merge_abort(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+) -> Result<GitStatus, String> {
+    let workspace = current(&state).await?;
+    let status = blocking(move || git_merge_abort(&workspace)).await?;
+    audit(&app, "workspace.git_merge_abort", json!({}));
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn workspace_git_rebase(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+    onto: String,
+) -> Result<GitStatus, String> {
+    let workspace = current(&state).await?;
+    let audit_onto = onto.clone();
+    let status = blocking(move || git_rebase(&workspace, &onto)).await?;
+    audit(
+        &app,
+        "workspace.git_rebase",
+        json!({ "onto": audit_onto, "conflicts": status.conflicts.len() }),
+    );
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn workspace_git_rebase_continue(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+) -> Result<GitStatus, String> {
+    let workspace = current(&state).await?;
+    let status = blocking(move || git_rebase_continue(&workspace)).await?;
+    audit(
+        &app,
+        "workspace.git_rebase_continue",
+        json!({ "conflicts": status.conflicts.len() }),
+    );
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn workspace_git_rebase_abort(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+) -> Result<GitStatus, String> {
+    let workspace = current(&state).await?;
+    let status = blocking(move || git_rebase_abort(&workspace)).await?;
+    audit(&app, "workspace.git_rebase_abort", json!({}));
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn workspace_git_resolve_conflict(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+    path: String,
+    side: String,
+) -> Result<GitStatus, String> {
+    let workspace = current(&state).await?;
+    let audit_path = path.clone();
+    let audit_side = side.clone();
+    let status = blocking(move || git_resolve_conflict(&workspace, &path, &side)).await?;
+    audit(
+        &app,
+        "workspace.git_resolve_conflict",
+        json!({ "path": audit_path, "side": audit_side }),
+    );
+    Ok(status)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1796,8 +3967,12 @@ mod tests {
                 .unwrap()
         };
         assert!(run(&["init", "-q", "-b", "main"]).status.success());
-        assert!(run(&["config", "user.email", "desktop@example.test"]).status.success());
-        assert!(run(&["config", "user.name", "Desktop Test"]).status.success());
+        assert!(run(&["config", "user.email", "desktop@example.test"])
+            .status
+            .success());
+        assert!(run(&["config", "user.name", "Desktop Test"])
+            .status
+            .success());
         assert!(run(&["add", "-A"]).status.success());
         assert!(run(&["commit", "-qm", "initial"]).status.success());
         assert!(run(&["checkout", "-qb", "feature"]).status.success());
@@ -1823,7 +3998,11 @@ mod tests {
         // 已暂存的修改拒绝丢弃。
         fs::write(dir.path().join("readme.md"), "# staged").unwrap();
         let status = git_stage(&workspace, "readme.md").unwrap();
-        let file = status.files.iter().find(|file| file.path == "readme.md").unwrap();
+        let file = status
+            .files
+            .iter()
+            .find(|file| file.path == "readme.md")
+            .unwrap();
         assert!(file.staged);
         assert!(matches!(
             git_discard(&workspace, "readme.md"),
@@ -1832,8 +4011,15 @@ mod tests {
 
         // 分支列表与切换。
         let branches = git_branches(&workspace).unwrap();
-        assert!(branches.contains(&"feature".to_string()));
-        assert!(branches.contains(&"main".to_string()));
+        let names = branches
+            .iter()
+            .map(|branch| branch.name.as_str())
+            .collect::<Vec<_>>();
+        assert!(names.contains(&"feature"));
+        assert!(names.contains(&"main"));
+        assert!(branches
+            .iter()
+            .any(|branch| branch.current && branch.name == "feature"));
         assert_eq!(git_checkout(&workspace, "main").unwrap().branch, "main");
         assert!(git_checkout(&workspace, "-x").is_err());
     }
@@ -1851,8 +4037,12 @@ mod tests {
                 .unwrap()
         };
         assert!(run(&["init", "-q", "-b", "main"]).status.success());
-        assert!(run(&["config", "user.email", "desktop@example.test"]).status.success());
-        assert!(run(&["config", "user.name", "Desktop Test"]).status.success());
+        assert!(run(&["config", "user.email", "desktop@example.test"])
+            .status
+            .success());
+        assert!(run(&["config", "user.name", "Desktop Test"])
+            .status
+            .success());
         assert!(run(&["add", "-A"]).status.success());
         assert!(run(&["commit", "-qm", "initial"]).status.success());
         assert!(run(&["checkout", "-q", "-b", "feature"]).status.success());
@@ -1888,8 +4078,12 @@ mod tests {
                 .unwrap()
         };
         assert!(run(&["init", "-q", "-b", "main"]).status.success());
-        assert!(run(&["config", "user.email", "desktop@example.test"]).status.success());
-        assert!(run(&["config", "user.name", "Desktop Test"]).status.success());
+        assert!(run(&["config", "user.email", "desktop@example.test"])
+            .status
+            .success());
+        assert!(run(&["config", "user.name", "Desktop Test"])
+            .status
+            .success());
         assert!(run(&["add", "-A"]).status.success());
         assert!(run(&["commit", "-qm", "initial"]).status.success());
 
@@ -1935,9 +4129,8 @@ mod tests {
 
     #[test]
     fn parses_porcelain_status_including_untracked_and_renames() {
-        let files = parse_status_output(
-            b" M src/app.ts\0?? docs/new.md\0R  src/renamed.ts\0src/old.ts\0",
-        );
+        let files =
+            parse_status_output(b" M src/app.ts\0?? docs/new.md\0R  src/renamed.ts\0src/old.ts\0");
         assert_eq!(files.len(), 3);
         assert_eq!(files[0].path, "src/app.ts");
         assert_eq!(files[0].status, "modified");
@@ -1954,6 +4147,46 @@ mod tests {
         let content = read_file(&workspace, "blob.bin").unwrap();
         assert!(content.binary);
         assert!(content.content.is_none());
+        assert!(content.preview.is_none());
+    }
+
+    #[test]
+    fn read_file_previews_images_but_not_other_binaries() {
+        let (dir, workspace) = setup();
+        let png = [0x89u8, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00];
+        fs::write(dir.path().join("icon.png"), png).unwrap();
+        let image = read_file(&workspace, "icon.png").unwrap();
+        assert!(image.binary);
+        assert_eq!(image.bytes, png.len() as u64);
+        assert!(image
+            .preview
+            .as_deref()
+            .is_some_and(|preview| preview.starts_with("data:image/png;base64,")));
+
+        fs::write(dir.path().join("bundle.zip"), [0x50, 0x4b, 0x03, 0x04, 0x00]).unwrap();
+        let archive = read_file(&workspace, "bundle.zip").unwrap();
+        assert!(archive.binary);
+        assert!(archive.preview.is_none());
+    }
+
+    #[test]
+    fn previews_images_but_not_other_binary_files() {
+        let (dir, workspace) = setup();
+        let png = [0x89u8, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00];
+        fs::write(dir.path().join("icon.png"), png).unwrap();
+        let image = inspect_working_tree(&workspace, "icon.png");
+        assert!(image.binary);
+        assert_eq!(image.size, Some(png.len() as u64));
+        assert!(image
+            .preview
+            .as_deref()
+            .is_some_and(|preview| preview.starts_with("data:image/png;base64,")));
+
+        let archive = inspect_blob("bundle.zip", Some(vec![0x50, 0x4b, 0x03, 0x04, 0x00]));
+        assert!(archive.binary);
+        assert_eq!(archive.size, Some(5));
+        assert!(archive.preview.is_none());
+        assert!(inspect_blob("readme.md", None).size.is_none());
     }
 
     #[test]
@@ -1979,8 +4212,12 @@ mod tests {
                 .unwrap()
         };
         assert!(run(&["init", "-q"]).status.success());
-        assert!(run(&["config", "user.email", "desktop@example.test"]).status.success());
-        assert!(run(&["config", "user.name", "Desktop Test"]).status.success());
+        assert!(run(&["config", "user.email", "desktop@example.test"])
+            .status
+            .success());
+        assert!(run(&["config", "user.name", "Desktop Test"])
+            .status
+            .success());
         assert!(run(&["add", "-A"]).status.success());
         assert!(run(&["commit", "-qm", "initial"]).status.success());
 
@@ -1996,13 +4233,19 @@ mod tests {
             .iter()
             .any(|file| file.path == "readme.md" && file.status == "modified"));
 
-        let diff = git_diff(&workspace, "readme.md").unwrap();
+        let diff = git_diff(&workspace, "readme.md", "head", None).unwrap();
         assert_eq!(diff.original, "# hello");
         assert_eq!(diff.modified, "# changed");
 
+        // 提交只带走索引区：未暂存的修改必须被拒绝。
+        assert!(matches!(
+            git_commit(&workspace, "update readme"),
+            Err(FsError::NothingToCommit)
+        ));
+        git_stage(&workspace, "readme.md").unwrap();
         let committed = git_commit(&workspace, "update readme").unwrap();
         assert!(committed.clean);
-        assert!(git_diff(&workspace, "readme.md")
+        assert!(git_diff(&workspace, "readme.md", "head", None)
             .unwrap_err()
             .to_string()
             .contains("no uncommitted changes"));
@@ -2018,8 +4261,8 @@ mod tests {
         let workspace = Workspace::open(&repo).unwrap();
 
         let sibling = parent.path().join("repo-feature");
-        let created = git_worktree_create(&workspace, sibling.to_string_lossy().as_ref(), "feature")
-            .unwrap();
+        let created =
+            git_worktree_create(&workspace, sibling.to_string_lossy().as_ref(), "feature").unwrap();
         assert_eq!(created.len(), 2);
         assert!(created.iter().any(|worktree| {
             worktree.branch == "feature"
@@ -2039,22 +4282,14 @@ mod tests {
             "nested",
         )
         .is_err());
-        let outside = std::env::temp_dir().join(format!(
-            "ipx-worktree-outside-{}",
-            std::process::id()
-        ));
-        assert!(git_worktree_create(
-            &workspace,
-            outside.to_string_lossy().as_ref(),
-            "escape",
-        )
-        .is_err());
-        assert!(git_worktree_create(
-            &workspace,
-            sibling.to_string_lossy().as_ref(),
-            "-bad",
-        )
-        .is_err());
+        let outside =
+            std::env::temp_dir().join(format!("ipx-worktree-outside-{}", std::process::id()));
+        assert!(
+            git_worktree_create(&workspace, outside.to_string_lossy().as_ref(), "escape",).is_err()
+        );
+        assert!(
+            git_worktree_create(&workspace, sibling.to_string_lossy().as_ref(), "-bad",).is_err()
+        );
 
         let remaining =
             git_worktree_remove(&workspace, sibling.to_string_lossy().as_ref(), true).unwrap();
@@ -2112,5 +4347,459 @@ mod tests {
         );
         assert!(dir.path().join("draft.md").exists());
         assert!(checkpoint_restore(&workspace, "zzzzzz").is_err());
+    }
+
+    #[test]
+    fn stages_and_unstages_files_and_all() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("readme.md"), "# hello").unwrap();
+        init_repo(dir.path());
+        let workspace = Workspace::open(dir.path()).unwrap();
+
+        fs::write(dir.path().join("readme.md"), "# changed").unwrap();
+        fs::write(dir.path().join("draft.md"), "draft").unwrap();
+        let status = git_stage(&workspace, "readme.md").unwrap();
+        assert!(status
+            .files
+            .iter()
+            .any(|file| file.path == "readme.md" && file.staged && file.index == "M"));
+        assert!(status
+            .files
+            .iter()
+            .any(|file| file.path == "draft.md" && file.untracked && !file.staged));
+
+        let status = git_unstage(&workspace, "readme.md").unwrap();
+        assert!(status
+            .files
+            .iter()
+            .any(|file| file.path == "readme.md" && !file.staged && file.unstaged));
+        assert!(git_unstage(&workspace, "readme.md").is_err());
+
+        let status = git_stage_all(&workspace).unwrap();
+        assert!(status.files.iter().all(|file| file.staged));
+        let status = git_unstage_all(&workspace).unwrap();
+        assert!(status.files.iter().all(|file| !file.staged));
+        assert!(status
+            .files
+            .iter()
+            .any(|file| file.path == "draft.md" && file.untracked));
+    }
+
+    #[test]
+    fn diff_modes_separate_index_and_worktree() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("readme.md"), "# hello").unwrap();
+        init_repo(dir.path());
+        let workspace = Workspace::open(dir.path()).unwrap();
+
+        fs::write(dir.path().join("readme.md"), "# staged").unwrap();
+        git_stage(&workspace, "readme.md").unwrap();
+        fs::write(dir.path().join("readme.md"), "# worktree").unwrap();
+
+        let head = git_diff(&workspace, "readme.md", "head", None).unwrap();
+        assert_eq!(head.original, "# hello");
+        assert_eq!(head.modified, "# worktree");
+
+        let staged = git_diff(&workspace, "readme.md", "staged", None).unwrap();
+        assert_eq!(staged.original, "# hello");
+        assert_eq!(staged.modified, "# staged");
+
+        let worktree = git_diff(&workspace, "readme.md", "worktree", None).unwrap();
+        assert_eq!(worktree.original, "# staged");
+        assert_eq!(worktree.modified, "# worktree");
+        assert!(git_diff(&workspace, "readme.md", "unknown", None).is_err());
+    }
+
+    #[test]
+    fn branch_create_and_delete_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("readme.md"), "# hello").unwrap();
+        init_repo(dir.path());
+        let workspace = Workspace::open(dir.path()).unwrap();
+
+        let branches = git_branch_create(&workspace, "feature", true).unwrap();
+        assert!(branches
+            .iter()
+            .any(|branch| branch.name == "feature" && branch.current));
+        assert!(git_branch_create(&workspace, "feature", false).is_err());
+        assert!(git_branch_create(&workspace, "-bad", false).is_err());
+        assert!(git_branch_delete(&workspace, "feature", false).is_err());
+
+        git_checkout(&workspace, "main").unwrap();
+        let branches = git_branch_delete(&workspace, "feature", false).unwrap();
+        assert!(branches.iter().all(|branch| branch.name != "feature"));
+    }
+
+    #[test]
+    fn commit_history_detail_and_diff_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("readme.md"), "# hello").unwrap();
+        init_repo(dir.path());
+        let workspace = Workspace::open(dir.path()).unwrap();
+
+        fs::write(dir.path().join("readme.md"), "# changed").unwrap();
+        fs::write(dir.path().join("notes.md"), "new file").unwrap();
+        git_stage_all(&workspace).unwrap();
+        git_commit(&workspace, "second commit").unwrap();
+
+        let log = git_log(&workspace, 10).unwrap();
+        assert_eq!(log.len(), 2);
+        assert_eq!(log[0].subject, "second commit");
+        assert_eq!(log[1].subject, "initial");
+
+        let detail = git_commit_detail(&workspace, &log[0].hash).unwrap();
+        assert_eq!(detail.commit.subject, "second commit");
+        assert!(detail
+            .files
+            .iter()
+            .any(|file| file.path == "readme.md" && file.status == "modified" && file.added > 0));
+        assert!(detail
+            .files
+            .iter()
+            .any(|file| file.path == "notes.md" && file.status == "added"));
+
+        let diff = git_commit_diff(&workspace, &log[0].hash, "readme.md").unwrap();
+        assert_eq!(diff.original, "# hello");
+        assert_eq!(diff.modified, "# changed");
+
+        // 根提交没有父版本，原内容为空。
+        let root = git_commit_detail(&workspace, &log[1].hash).unwrap();
+        assert!(root.files.iter().any(|file| file.path == "readme.md"));
+        let root_diff = git_commit_diff(&workspace, &log[1].hash, "readme.md").unwrap();
+        assert!(root_diff.original.is_empty());
+        assert_eq!(root_diff.modified, "# hello");
+        assert!(git_commit_detail(&workspace, "zzzz").is_err());
+    }
+
+    #[test]
+    fn merge_conflicts_can_be_resolved_or_aborted() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("readme.md"), "# hello").unwrap();
+        init_repo(dir.path());
+        let workspace = Workspace::open(dir.path()).unwrap();
+
+        git_branch_create(&workspace, "feature", true).unwrap();
+        fs::write(dir.path().join("readme.md"), "# feature").unwrap();
+        git_stage_all(&workspace).unwrap();
+        git_commit(&workspace, "feature side").unwrap();
+        git_checkout(&workspace, "main").unwrap();
+        fs::write(dir.path().join("readme.md"), "# main").unwrap();
+        git_stage_all(&workspace).unwrap();
+        git_commit(&workspace, "main side").unwrap();
+
+        let status = git_merge(&workspace, "feature").unwrap();
+        assert!(status.merging);
+        assert_eq!(status.conflicts, vec!["readme.md".to_string()]);
+        assert!(matches!(
+            git_commit(&workspace, "merge"),
+            Err(FsError::Git(_))
+        ));
+
+        let status = git_resolve_conflict(&workspace, "readme.md", "ours").unwrap();
+        assert!(status.conflicts.is_empty());
+        // ours 版本与当前 HEAD 相同，索引区没有差异，但合并仍可收尾提交。
+        assert_eq!(
+            fs::read_to_string(dir.path().join("readme.md")).unwrap(),
+            "# main"
+        );
+        git_commit(&workspace, "merge feature").unwrap();
+        let log = git_log(&workspace, 1).unwrap();
+        let detail = git_commit_detail(&workspace, &log[0].hash).unwrap();
+        assert_eq!(detail.commit.subject, "merge feature");
+    }
+
+    #[test]
+    fn merge_can_be_aborted() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("readme.md"), "# hello").unwrap();
+        init_repo(dir.path());
+        let workspace = Workspace::open(dir.path()).unwrap();
+
+        git_branch_create(&workspace, "feature", true).unwrap();
+        fs::write(dir.path().join("readme.md"), "# feature").unwrap();
+        git_stage_all(&workspace).unwrap();
+        git_commit(&workspace, "feature side").unwrap();
+        git_checkout(&workspace, "main").unwrap();
+        fs::write(dir.path().join("readme.md"), "# main").unwrap();
+        git_stage_all(&workspace).unwrap();
+        git_commit(&workspace, "main side").unwrap();
+
+        let status = git_merge(&workspace, "feature").unwrap();
+        assert!(status.merging);
+        assert_eq!(status.conflicts, vec!["readme.md".to_string()]);
+        let status = git_merge_abort(&workspace).unwrap();
+        assert!(status.conflicts.is_empty());
+        assert_eq!(
+            fs::read_to_string(dir.path().join("readme.md")).unwrap(),
+            "# main"
+        );
+    }
+
+    #[test]
+    fn reset_hard_moves_back_to_a_commit() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("readme.md"), "# hello").unwrap();
+        init_repo(dir.path());
+        let workspace = Workspace::open(dir.path()).unwrap();
+        let first = git_log(&workspace, 1).unwrap()[0].hash.clone();
+
+        fs::write(dir.path().join("readme.md"), "# changed").unwrap();
+        git_stage_all(&workspace).unwrap();
+        git_commit(&workspace, "second").unwrap();
+
+        let status = git_reset(&workspace, &first).unwrap();
+        assert!(status.clean);
+        assert_eq!(
+            fs::read_to_string(dir.path().join("readme.md")).unwrap(),
+            "# hello"
+        );
+        assert!(git_reset(&workspace, "zzzz").is_err());
+    }
+
+    #[test]
+    fn commit_graph_tags_and_file_history_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("readme.md"), "line one\n").unwrap();
+        init_repo(dir.path());
+        let workspace = Workspace::open(dir.path()).unwrap();
+
+        let first = git_log(&workspace, 1).unwrap()[0].hash.clone();
+        assert!(git_log(&workspace, 1).unwrap()[0].parents.is_empty());
+
+        fs::write(dir.path().join("readme.md"), "line one\nline two\n").unwrap();
+        fs::create_dir_all(dir.path().join("docs")).unwrap();
+        fs::write(dir.path().join("docs/other.md"), "other\n").unwrap();
+        git_stage_all(&workspace).unwrap();
+        git_commit(&workspace, "second").unwrap();
+        let second = git_log(&workspace, 1).unwrap()[0].hash.clone();
+
+        let log = git_log(&workspace, 10).unwrap();
+        assert_eq!(log.len(), 2);
+        assert_eq!(log[0].hash, second);
+        assert_eq!(log[0].parents, vec![first.clone()]);
+
+        // Tag：轻量 + 附注，重复与非法名称都拒绝。
+        assert!(git_tags(&workspace).unwrap().is_empty());
+        let tags = git_tag_create(&workspace, "v1", "", None).unwrap();
+        assert_eq!(tags.len(), 1);
+        assert_eq!(tags[0].name, "v1");
+        assert_eq!(tags[0].target.len(), 7);
+        let tags = git_tag_create(&workspace, "v2", "release two", Some(&second)).unwrap();
+        assert!(tags
+            .iter()
+            .any(|tag| tag.name == "v2" && tag.subject == "release two"));
+        assert!(git_tag_create(&workspace, "v1", "", None).is_err());
+        assert!(git_tag_create(&workspace, "-bad", "", None).is_err());
+        assert!(git_tag_create(&workspace, "bad name", "", None).is_err());
+        let tags = git_tag_delete(&workspace, "v1").unwrap();
+        assert!(tags.iter().all(|tag| tag.name != "v1"));
+        assert!(git_tag_delete(&workspace, "missing").is_err());
+
+        // 单文件历史只包含触碰该文件的提交；未跟踪文件没有历史。
+        let history = git_file_history(&workspace, "readme.md", 20).unwrap();
+        assert_eq!(history.len(), 2);
+        let other = git_file_history(&workspace, "docs/other.md", 20).unwrap();
+        assert_eq!(other.len(), 1);
+        assert_eq!(other[0].subject, "second");
+        assert!(git_file_history(&workspace, "missing.md", 20)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn git_blame_and_rebase_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("readme.md"), "line one\nline two\n").unwrap();
+        init_repo(dir.path());
+        let workspace = Workspace::open(dir.path()).unwrap();
+        let first = git_log(&workspace, 1).unwrap()[0].hash.clone();
+
+        fs::write(dir.path().join("readme.md"), "line one\nline two changed\n").unwrap();
+        git_stage_all(&workspace).unwrap();
+        git_commit(&workspace, "second").unwrap();
+        let second = git_log(&workspace, 1).unwrap()[0].hash.clone();
+
+        let blame = git_blame(&workspace, "readme.md").unwrap();
+        assert!(!blame.truncated);
+        assert_eq!(blame.lines.len(), 2);
+        assert_eq!(blame.lines[0].line, 1);
+        assert_eq!(blame.lines[0].hash, first);
+        assert_eq!(blame.lines[1].hash, second);
+        assert_eq!(blame.lines[1].content, "line two changed");
+        assert_eq!(blame.lines[0].author, "Desktop Test");
+        assert!(blame.lines.iter().all(|line| line.time > 0));
+        assert!(git_blame(&workspace, "missing.md").is_err());
+
+        // feature 落后于 main 时变基：历史重排且工作区干净。
+        git_branch_create(&workspace, "feature", true).unwrap();
+        fs::write(dir.path().join("feature.md"), "feature\n").unwrap();
+        git_stage_all(&workspace).unwrap();
+        git_commit(&workspace, "feature work").unwrap();
+        git_checkout(&workspace, "main").unwrap();
+        fs::write(dir.path().join("main.md"), "main\n").unwrap();
+        git_stage_all(&workspace).unwrap();
+        git_commit(&workspace, "main work").unwrap();
+        git_checkout(&workspace, "feature").unwrap();
+
+        let status = git_rebase(&workspace, "main").unwrap();
+        assert!(!status.rebasing);
+        assert!(status.clean);
+        let log = git_log(&workspace, 10).unwrap();
+        assert_eq!(log[0].subject, "feature work");
+        assert_eq!(log[1].subject, "main work");
+
+        assert!(git_rebase(&workspace, "feature").is_err());
+        assert!(git_rebase(&workspace, "-x").is_err());
+        assert!(git_rebase_continue(&workspace).is_err());
+    }
+
+    #[test]
+    fn rebase_conflicts_can_be_aborted_or_continued() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("readme.md"), "# hello\n").unwrap();
+        init_repo(dir.path());
+        let workspace = Workspace::open(dir.path()).unwrap();
+
+        git_branch_create(&workspace, "feature", true).unwrap();
+        fs::write(dir.path().join("readme.md"), "# feature\n").unwrap();
+        git_stage_all(&workspace).unwrap();
+        git_commit(&workspace, "feature side").unwrap();
+        git_checkout(&workspace, "main").unwrap();
+        fs::write(dir.path().join("readme.md"), "# main\n").unwrap();
+        git_stage_all(&workspace).unwrap();
+        git_commit(&workspace, "main side").unwrap();
+        git_checkout(&workspace, "feature").unwrap();
+
+        let status = git_rebase(&workspace, "main").unwrap();
+        assert!(status.rebasing);
+        assert_eq!(status.conflicts, vec!["readme.md".to_string()]);
+        let status = git_rebase_abort(&workspace).unwrap();
+        assert!(!status.rebasing);
+        assert!(status.conflicts.is_empty());
+        assert_eq!(
+            fs::read_to_string(dir.path().join("readme.md")).unwrap(),
+            "# feature\n"
+        );
+
+        // 解决冲突后继续，rebase 收尾。
+        let status = git_rebase(&workspace, "main").unwrap();
+        assert!(status.rebasing);
+        git_resolve_conflict(&workspace, "readme.md", "theirs").unwrap();
+        let status = git_rebase_continue(&workspace).unwrap();
+        assert!(!status.rebasing);
+        assert!(status.clean);
+        assert_eq!(
+            fs::read_to_string(dir.path().join("readme.md")).unwrap(),
+            "# feature\n"
+        );
+    }
+
+    #[test]
+    fn commit_suggestion_follows_conventional_commits() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("readme.md"), "# hello\n").unwrap();
+        fs::create_dir_all(dir.path().join("docs")).unwrap();
+        fs::write(dir.path().join("docs/guide.md"), "guide\n").unwrap();
+        init_repo(dir.path());
+        let workspace = Workspace::open(dir.path()).unwrap();
+
+        fs::write(dir.path().join("readme.md"), "# changed\n").unwrap();
+        fs::write(dir.path().join("docs/guide.md"), "guide changed\n").unwrap();
+        git_stage_all(&workspace).unwrap();
+        let suggestion = git_suggest_commit(&workspace).unwrap();
+        assert_eq!(suggestion.staged, 2);
+        assert_eq!(suggestion.message, "docs: 更新 2 个文件");
+
+        git_commit(&workspace, &suggestion.message).unwrap();
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+        fs::write(dir.path().join("src/lib.rs"), "pub fn a() {}\n").unwrap();
+        git_stage_all(&workspace).unwrap();
+        let suggestion = git_suggest_commit(&workspace).unwrap();
+        assert_eq!(suggestion.message, "feat(src): 更新 lib.rs");
+        git_commit(&workspace, &suggestion.message).unwrap();
+
+        fs::remove_file(dir.path().join("src/lib.rs")).unwrap();
+        git_stage_all(&workspace).unwrap();
+        let suggestion = git_suggest_commit(&workspace).unwrap();
+        assert_eq!(suggestion.message, "refactor(src): 删除 lib.rs");
+        git_commit(&workspace, "cleanup").unwrap();
+        assert!(matches!(
+            git_suggest_commit(&workspace),
+            Err(FsError::NothingToCommit)
+        ));
+    }
+
+    #[test]
+    fn remote_management_and_pr_preview() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("readme.md"), "# hello\n").unwrap();
+        init_repo(dir.path());
+        let workspace = Workspace::open(dir.path()).unwrap();
+
+        assert_eq!(
+            parse_remote_url("git@github.com:acme/demo.git"),
+            Some(("github.com".to_string(), "acme/demo".to_string()))
+        );
+        assert_eq!(
+            parse_remote_url("ssh://git@gitlab.com/group/sub/repo.git"),
+            Some(("gitlab.com".to_string(), "group/sub/repo".to_string()))
+        );
+        assert_eq!(
+            parse_remote_url("https://github.com/acme/demo"),
+            Some(("github.com".to_string(), "acme/demo".to_string()))
+        );
+        assert!(git_remote_add(&workspace, "origin", "file:///tmp/repo").is_err());
+        assert!(git_remote_add(&workspace, "bad name", "https://github.com/a/b.git").is_err());
+        // 无远端时无法生成 PR 预检。
+        assert!(git_pr_preview(&workspace, None).is_err());
+
+        let remotes =
+            git_remote_add(&workspace, "origin", "https://github.com/acme/demo.git").unwrap();
+        assert_eq!(remotes.len(), 1);
+        assert!(git_remote_add(&workspace, "origin", "https://github.com/acme/other.git").is_err());
+        let remotes =
+            git_remote_add(&workspace, "backup", "git@github.com:acme/demo.git").unwrap();
+        assert_eq!(remotes.len(), 2);
+        let remotes = git_remote_remove(&workspace, "backup").unwrap();
+        assert_eq!(remotes.len(), 1);
+        assert!(git_remote_remove(&workspace, "backup").is_err());
+
+        git_branch_create(&workspace, "feature", true).unwrap();
+        fs::write(dir.path().join("feature.md"), "feature\n").unwrap();
+        git_stage_all(&workspace).unwrap();
+        git_commit(&workspace, "feature work").unwrap();
+        git_checkout(&workspace, "main").unwrap();
+        fs::write(dir.path().join("main.md"), "main\n").unwrap();
+        git_stage_all(&workspace).unwrap();
+        git_commit(&workspace, "main work").unwrap();
+        git_checkout(&workspace, "feature").unwrap();
+
+        let preview = git_pr_preview(&workspace, Some("main")).unwrap();
+        assert_eq!(preview.provider, "github");
+        assert_eq!(preview.remote, "origin");
+        assert_eq!(preview.base, "main");
+        assert_eq!(preview.head, "feature");
+        assert_eq!(preview.ahead.len(), 1);
+        assert_eq!(preview.ahead[0].subject, "feature work");
+        assert_eq!(preview.behind, 1);
+        assert!(!preview.pushed);
+        let url = preview.url.unwrap();
+        assert!(
+            url.contains("github.com/acme/demo/compare/main...feature"),
+            "{url}"
+        );
+
+        assert!(git_pr_preview(&workspace, Some("missing")).is_err());
+        let preview = git_pr_preview(&workspace, None).unwrap();
+        assert_eq!(preview.base, "main");
+    }
+
+    #[test]
+    fn external_link_only_accepts_web_urls() {
+        assert!(checked_external_url("https://github.com/acme/demo/pull/1").is_ok());
+        assert!(checked_external_url(" http://example.com/compare ").is_ok());
+        assert!(checked_external_url("file:///etc/passwd").is_err());
+        assert!(checked_external_url("javascript:alert(1)").is_err());
+        assert!(checked_external_url("-https://example.com").is_err());
     }
 }

@@ -40,7 +40,7 @@ pub async fn browser_check(url: String) -> Result<(), String> {
     let parsed = parse_url(&url)?;
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(6))
-        .user_agent("IPX Desktop")
+        .user_agent("Pegasus")
         .build()
         .map_err(|error| error.to_string())?;
     client

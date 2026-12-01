@@ -3,10 +3,11 @@
 //! 会话只能开在当前打开的工作区目录内。终端输入由界面直接写入 PTY，
 //! 不经过设备通道，也不允许服务端 Agent 调用。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex as StdMutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex as StdMutex};
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
@@ -21,6 +22,7 @@ use ipx_local_runtime::Workspace;
 
 const MAX_WRITE_BYTES: usize = 64 * 1024;
 const MAX_ID_LEN: usize = 64;
+const MAX_SCROLLBACK_BYTES: usize = 512 * 1024;
 
 #[derive(Default)]
 pub struct TerminalState {
@@ -31,6 +33,30 @@ struct Session {
     master: Box<dyn MasterPty + Send>,
     writer: StdMutex<Box<dyn Write + Send>>,
     child: StdMutex<Box<dyn Child + Send + Sync>>,
+    shell: String,
+    cwd: String,
+    output: Arc<StdMutex<OutputBuffer>>,
+    sequence: Arc<AtomicU64>,
+    alive: Arc<AtomicBool>,
+    agent_run_id: Option<String>,
+}
+
+#[derive(Default)]
+struct OutputBuffer {
+    chunks: VecDeque<(u64, Vec<u8>)>,
+    bytes: usize,
+}
+
+impl OutputBuffer {
+    fn push(&mut self, sequence: u64, bytes: &[u8]) {
+        self.chunks.push_back((sequence, bytes.to_vec()));
+        self.bytes += bytes.len();
+        while self.bytes > MAX_SCROLLBACK_BYTES && self.chunks.len() > 1 {
+            if let Some((_, removed)) = self.chunks.pop_front() {
+                self.bytes = self.bytes.saturating_sub(removed.len());
+            }
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -39,12 +65,23 @@ pub struct TerminalInfo {
     pub cwd: String,
 }
 
+#[derive(Debug, Serialize)]
+pub struct TerminalSessionInfo {
+    pub id: String,
+    pub shell: String,
+    pub cwd: String,
+    pub alive: bool,
+    pub sequence: u64,
+    pub output: Vec<String>,
+    pub agent_run_id: Option<String>,
+}
+
 fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= MAX_ID_LEN
-        && id
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_')
+        && id.chars().all(|character| {
+            character.is_ascii_alphanumeric() || character == '-' || character == '_'
+        })
 }
 
 fn shell_program() -> String {
@@ -101,7 +138,7 @@ fn spawn_session(
     command.cwd(&directory);
     command.env("TERM", "xterm-256color");
     command.env("COLORTERM", "truecolor");
-    command.env("TERM_PROGRAM", "IPX Desktop");
+    command.env("TERM_PROGRAM", "Pegasus");
     // 子进程继承当前用户环境，但不让 git 之类在终端里等待交互输入凭据。
     command.env("GIT_TERMINAL_PROMPT", "0");
     // 清除 `npm run tauri dev` 注入的变量，避免污染用户 shell 环境。
@@ -128,15 +165,31 @@ fn spawn_session(
 
     let output_app = app.clone();
     let output_id = id.clone();
+    let output_buffer = Arc::new(StdMutex::new(OutputBuffer::default()));
+    let output_sequence = Arc::new(AtomicU64::new(0));
+    let alive = Arc::new(AtomicBool::new(true));
+    let thread_buffer = Arc::clone(&output_buffer);
+    let thread_sequence = Arc::clone(&output_sequence);
+    let thread_alive = Arc::clone(&alive);
     std::thread::spawn(move || {
         let mut buffer = [0u8; 8192];
         loop {
             match reader.read(&mut buffer) {
                 Ok(0) => break,
                 Ok(read) => {
+                    let sequence = if let Ok(mut output) = thread_buffer.lock() {
+                        let sequence = thread_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+                        output.push(sequence, &buffer[..read]);
+                        sequence
+                    } else {
+                        thread_sequence.fetch_add(1, Ordering::Relaxed) + 1
+                    };
                     let data = BASE64.encode(&buffer[..read]);
                     if output_app
-                        .emit("terminal-output", json!({ "id": &output_id, "data": data }))
+                        .emit(
+                            "terminal-output",
+                            json!({ "id": &output_id, "sequence": sequence, "data": data }),
+                        )
                         .is_err()
                     {
                         break;
@@ -145,6 +198,7 @@ fn spawn_session(
                 Err(_) => break,
             }
         }
+        thread_alive.store(false, Ordering::Relaxed);
         let _ = output_app.emit("terminal-exit", json!({ "id": output_id, "code": null }));
     });
 
@@ -154,6 +208,12 @@ fn spawn_session(
             master: pair.master,
             writer: StdMutex::new(writer),
             child: StdMutex::new(child),
+            shell: shell.clone(),
+            cwd: cwd.clone(),
+            output: output_buffer,
+            sequence: output_sequence,
+            alive,
+            agent_run_id: None,
         },
         cwd,
     ))
@@ -211,6 +271,65 @@ pub async fn terminal_start(
     );
     state.sessions.lock().await.insert(id, session);
     Ok(info)
+}
+
+#[tauri::command]
+pub async fn terminal_list(
+    state: State<'_, TerminalState>,
+) -> Result<Vec<TerminalSessionInfo>, String> {
+    let sessions = state.sessions.lock().await;
+    sessions
+        .iter()
+        .map(|(id, session)| {
+            let output = session
+                .output
+                .lock()
+                .map_err(|_| "终端输出缓冲不可用".to_string())?;
+            Ok(TerminalSessionInfo {
+                id: id.clone(),
+                shell: session.shell.clone(),
+                cwd: session.cwd.clone(),
+                alive: session.alive.load(Ordering::Relaxed),
+                sequence: session.sequence.load(Ordering::Relaxed),
+                output: output
+                    .chunks
+                    .iter()
+                    .map(|(_, bytes)| BASE64.encode(bytes))
+                    .collect(),
+                agent_run_id: session.agent_run_id.clone(),
+            })
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub async fn terminal_bind_run(
+    app: AppHandle,
+    state: State<'_, TerminalState>,
+    id: String,
+    agent_run_id: Option<String>,
+) -> Result<(), String> {
+    let mut sessions = state.sessions.lock().await;
+    let session = sessions
+        .get_mut(&id)
+        .ok_or_else(|| "终端会话不存在".to_string())?;
+    if let Some(run_id) = agent_run_id.as_deref() {
+        if run_id.trim().is_empty()
+            || run_id.len() > 128
+            || !run_id
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+        {
+            return Err("Agent Run ID 格式不合法".to_string());
+        }
+    }
+    session.agent_run_id = agent_run_id.clone();
+    crate::workspace::audit(
+        &app,
+        "terminal.bind_run",
+        json!({ "id": id, "agent_run_id": agent_run_id }),
+    );
+    Ok(())
 }
 
 #[tauri::command]
