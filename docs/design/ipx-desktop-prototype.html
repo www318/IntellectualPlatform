@@ -1,0 +1,1489 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>IPX Desktop · 高保真原型</title>
+<style>
+  :root {
+    --brand: #2563EB;
+    --brand-deep: #1D4ED8;
+    --brand-soft: #EFF5FF;
+    --brand-line: #C7DBFB;
+    --violet: #7C3AED;
+    --ink: #0F172A;
+    --ink-2: #334155;
+    --ink-3: #475569;
+    --muted: #64748B;
+    --muted-2: #8A97A8;
+    --line: #E6EBF2;
+    --line-2: #EDF1F6;
+    --surface: #F6F8FB;
+    --panel: #FFFFFF;
+    --ok: #0F9D8A;
+    --ok-soft: #E6F6F3;
+    --warn: #B7791F;
+    --warn-soft: #FBF3DD;
+    --danger: #C0392B;
+    --danger-soft: #FBECEA;
+    --radius: 10px;
+    --radius-sm: 7px;
+    --shadow-window: 0 40px 80px -30px rgba(15, 23, 42, .35), 0 8px 24px -12px rgba(15, 23, 42, .18);
+    --font: -apple-system, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: var(--font);
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--ink);
+    background:
+      radial-gradient(120% 90% at 12% 0%, #EDF3FF 0%, transparent 55%),
+      radial-gradient(90% 70% at 100% 10%, #F3EEFF 0%, transparent 50%),
+      #E9EDF5;
+    display: grid;
+    place-items: center;
+    overflow: auto;
+    padding: 28px;
+  }
+  h1, h2, h3, h4, p, ul, ol, pre { margin: 0; }
+  ul, ol { padding: 0; list-style: none; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  input, textarea { font: inherit; color: inherit; }
+  ::selection { background: #DCE8FF; }
+
+  .stage { zoom: 1; }
+
+  /* ---------------- window shell ---------------- */
+  .window {
+    width: 1440px;
+    height: 900px;
+    display: grid;
+    grid-template-rows: 40px minmax(0, 1fr) 30px;
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--panel);
+    box-shadow: var(--shadow-window);
+    border: 1px solid rgba(15, 23, 42, .08);
+  }
+
+  .titlebar {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 0 14px;
+    background: #F3F6FA;
+    border-bottom: 1px solid var(--line);
+  }
+  .traffic { display: flex; gap: 7px; }
+  .traffic i { width: 11px; height: 11px; border-radius: 50%; display: block; }
+  .traffic i:nth-child(1) { background: #FF5F57; }
+  .traffic i:nth-child(2) { background: #FEBC2E; }
+  .traffic i:nth-child(3) { background: #28C840; }
+  .titlebar-title { font-size: 11.5px; color: var(--muted); letter-spacing: .01em; }
+  .titlebar-title strong { color: var(--ink-2); font-weight: 600; }
+  .titlebar-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+
+  .global-search {
+    display: flex; align-items: center; gap: 7px;
+    height: 26px; padding: 0 8px 0 9px;
+    border: 1px solid var(--line); border-radius: 7px;
+    background: #fff; color: var(--muted-2); font-size: 11.5px;
+    min-width: 190px;
+  }
+  .global-search kbd {
+    margin-left: auto; padding: 1px 5px; border-radius: 4px;
+    background: #F1F5F9; border: 1px solid var(--line);
+    font-family: var(--font); font-size: 10px; color: var(--muted);
+  }
+  .window-actions { display: flex; gap: 2px; }
+  .win-btn {
+    width: 26px; height: 24px; display: grid; place-items: center;
+    border-radius: 6px; color: var(--muted);
+  }
+  .win-btn:hover { background: #E7ECF3; color: var(--ink-2); }
+
+  .app-body {
+    display: grid;
+    grid-template-columns: 228px minmax(0, 1fr) 296px;
+    min-height: 0;
+  }
+  .app-body.no-inspector { grid-template-columns: 228px minmax(0, 1fr) 0; }
+  .app-body.no-inspector .inspector { display: none; }
+  .app-body.collapsed { grid-template-columns: 64px minmax(0, 1fr) 296px; }
+  .app-body.collapsed.no-inspector { grid-template-columns: 64px minmax(0, 1fr) 0; }
+
+  /* ---------------- sidebar ---------------- */
+  .sidebar {
+    display: flex; flex-direction: column; min-height: 0;
+    padding: 14px 10px 10px;
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+    overflow-y: auto;
+  }
+  .brand { display: flex; align-items: center; gap: 9px; padding: 0 6px 14px; }
+  .brand-mark {
+    width: 28px; height: 28px; flex: none; border-radius: 8px;
+    display: grid; place-items: center;
+    background: linear-gradient(150deg, #3B82F6, var(--brand) 55%, var(--brand-deep));
+    box-shadow: 0 6px 14px -8px rgba(37, 99, 235, .8);
+  }
+  .brand-text strong { display: block; font-size: 13px; font-weight: 700; letter-spacing: .01em; }
+  .brand-text small { display: block; font-size: 9.5px; color: var(--muted-2); letter-spacing: .04em; text-transform: uppercase; }
+
+  .nav-group { display: grid; gap: 1px; margin-bottom: 12px; }
+  .nav-label {
+    padding: 6px 10px 4px; font-size: 9.5px; font-weight: 700;
+    letter-spacing: .12em; color: var(--muted-2); text-transform: uppercase;
+  }
+  .nav-item {
+    display: flex; align-items: center; gap: 9px;
+    height: 32px; padding: 0 9px; border-radius: var(--radius-sm);
+    color: var(--ink-3); font-size: 12.5px; text-align: left;
+    transition: background .14s, color .14s;
+  }
+  .nav-item svg { flex: none; opacity: .78; }
+  .nav-item:hover { background: var(--surface); color: var(--ink); }
+  .nav-item.active { background: var(--brand-soft); color: var(--brand-deep); font-weight: 600; }
+  .nav-item.active svg { opacity: 1; color: var(--brand); }
+  .nav-item .count {
+    margin-left: auto; min-width: 17px; height: 17px; padding: 0 5px;
+    display: grid; place-items: center; border-radius: 9px;
+    background: var(--brand); color: #fff; font-size: 10px; font-weight: 650;
+  }
+  .nav-item .count.soft { background: #E7EDF6; color: var(--muted); }
+
+  .sidebar-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line-2); }
+  .runtime-card {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 9px; border: 1px solid var(--line); border-radius: 8px;
+    background: #FCFDFE;
+  }
+  .runtime-card strong { display: block; font-size: 11.5px; font-weight: 600; }
+  .runtime-card small { display: block; font-size: 10.5px; color: var(--muted); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); flex: none; }
+  .dot.idle { background: var(--muted-2); box-shadow: 0 0 0 3px #EEF1F5; }
+
+  .profile-row { display: flex; align-items: center; gap: 8px; padding: 10px 4px 2px; }
+  .avatar {
+    width: 26px; height: 26px; border-radius: 8px; flex: none;
+    display: grid; place-items: center;
+    background: #E8EEF9; color: var(--brand-deep); font-size: 10.5px; font-weight: 700;
+  }
+  .profile-row .meta { min-width: 0; }
+  .profile-row strong { display: block; font-size: 11.5px; font-weight: 600; }
+  .profile-row small { display: block; font-size: 10.5px; color: var(--muted-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .icon-btn {
+    width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center;
+    color: var(--muted); flex: none;
+  }
+  .icon-btn:hover { background: var(--surface); color: var(--ink-2); }
+
+  /* ---------------- main ---------------- */
+  .main { min-width: 0; overflow-y: auto; background: var(--surface); }
+  .view { display: none; padding: 22px 26px 28px; }
+  .view.active { display: block; }
+
+  .page-head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 18px; }
+  .page-head h1 { font-size: 20px; font-weight: 650; letter-spacing: -.015em; }
+  .page-head p { margin-top: 3px; font-size: 12px; color: var(--muted); }
+  .page-head .actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 30px; padding: 0 12px; border-radius: var(--radius-sm);
+    border: 1px solid var(--line); background: #fff; color: var(--ink-2);
+    font-size: 12px; font-weight: 550; white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--brand-line); color: var(--brand-deep); }
+  .btn.primary {
+    background: linear-gradient(180deg, #3B82F6, var(--brand) 65%, var(--brand-deep));
+    border-color: transparent; color: #fff;
+    box-shadow: 0 8px 16px -12px rgba(37, 99, 235, .9);
+  }
+  .btn.primary:hover { filter: brightness(1.03); }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+  .btn.sm { height: 26px; padding: 0 9px; font-size: 11.5px; }
+
+  .chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 21px; padding: 0 7px; border-radius: 6px;
+    background: #EFF3F9; color: var(--ink-3); font-size: 10.5px; font-weight: 600;
+  }
+  .chip.brand { background: var(--brand-soft); color: var(--brand-deep); }
+  .chip.ok { background: var(--ok-soft); color: var(--ok); }
+  .chip.warn { background: var(--warn-soft); color: var(--warn); }
+  .chip.danger { background: var(--danger-soft); color: var(--danger); }
+  .chip.violet { background: #F1EBFF; color: var(--violet); }
+
+  .panel {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+  .panel-head {
+    display: flex; align-items: center; gap: 10px;
+    padding: 11px 14px; border-bottom: 1px solid var(--line-2);
+  }
+  .panel-head h2 { font-size: 12.5px; font-weight: 650; }
+  .panel-head .more { margin-left: auto; font-size: 11px; color: var(--muted); }
+  .panel-body { padding: 12px 14px; }
+
+  /* ---------------- dashboard ---------------- */
+  .greet { margin-bottom: 16px; }
+  .greet h1 { font-size: 24px; font-weight: 680; letter-spacing: -.02em; }
+  .greet p { margin-top: 4px; font-size: 12.5px; color: var(--muted); }
+
+  .composer {
+    padding: 13px 15px 11px; border: 1px solid var(--line); border-radius: 12px;
+    background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .03), 0 18px 36px -34px rgba(15, 23, 42, .45);
+    margin-bottom: 14px;
+  }
+  .composer:focus-within { border-color: var(--brand-line); box-shadow: 0 0 0 3px rgba(37, 99, 235, .1); }
+  .composer textarea {
+    width: 100%; height: 52px; resize: none; border: 0; outline: 0;
+    font-size: 13.5px; line-height: 1.6; background: transparent;
+  }
+  .composer-foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .composer-foot .spacer { margin-left: auto; }
+  .send {
+    width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--ink); color: #fff;
+  }
+
+  .quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; margin-bottom: 18px; }
+  .quick-item {
+    display: flex; align-items: center; gap: 9px; height: 46px; padding: 0 12px;
+    border: 1px solid var(--line); border-radius: 9px; background: #fff;
+    font-size: 12px; color: var(--ink-2); text-align: left;
+    transition: border-color .14s, background .14s, transform .14s;
+  }
+  .quick-item:hover { border-color: var(--brand-line); background: #FCFDFF; transform: translateY(-1px); }
+  .quick-icon {
+    width: 24px; height: 24px; flex: none; border-radius: 6px; display: grid; place-items: center;
+    background: var(--brand-soft); color: var(--brand-deep);
+  }
+
+  .dash-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(240px, .8fr); gap: 14px; align-items: start; }
+
+  .task-row {
+    display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto; gap: 10px;
+    align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line-2);
+    cursor: pointer;
+  }
+  .task-row:last-child { border-bottom: 0; }
+  .task-row:hover { background: #FBFDFF; }
+  .task-glyph {
+    width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center;
+    background: #F1F5F9; color: var(--muted);
+  }
+  .task-name { font-size: 12.5px; font-weight: 550; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .task-sub { font-size: 10.5px; color: var(--muted); }
+  .task-time { font-size: 10.5px; color: var(--muted-2); font-variant-numeric: tabular-nums; }
+
+  .side-block { margin-bottom: 12px; }
+  .side-block .panel-head { padding: 10px 13px; }
+  .agent-line { display: flex; align-items: center; gap: 9px; padding: 8px 13px; }
+  .agent-line + .agent-line { border-top: 1px solid var(--line-2); }
+  .agent-ava {
+    width: 26px; height: 26px; border-radius: 8px; flex: none; display: grid; place-items: center;
+    font-size: 10px; font-weight: 700; color: var(--brand-deep); background: #E8EFFC;
+  }
+  .agent-line strong { display: block; font-size: 11.5px; font-weight: 600; }
+  .agent-line small { display: block; font-size: 10.5px; color: var(--muted); }
+
+  .stat-line { display: flex; align-items: center; justify-content: space-between; padding: 8px 13px; font-size: 11.5px; }
+  .stat-line + .stat-line { border-top: 1px solid var(--line-2); }
+  .stat-line span { color: var(--muted); }
+  .stat-line strong { font-weight: 650; font-variant-numeric: tabular-nums; }
+
+  /* ---------------- chat ---------------- */
+  .chat-shell { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: calc(100vh - 40px - 30px - 50px); }
+  .chat-top { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .chat-scroll { overflow-y: auto; padding-right: 4px; }
+  .msg-user { display: flex; justify-content: flex-end; margin-bottom: 14px; }
+  .msg-user .bubble {
+    max-width: 62%; padding: 9px 13px; border-radius: 11px 11px 3px 11px;
+    background: var(--brand); color: #fff; font-size: 12.5px; line-height: 1.6;
+  }
+  .msg-agent { display: flex; gap: 10px; margin-bottom: 16px; }
+  .msg-agent .ava {
+    width: 26px; height: 26px; border-radius: 8px; flex: none; display: grid; place-items: center;
+    background: linear-gradient(150deg, #3B82F6, var(--brand-deep)); color: #fff; font-size: 10px; font-weight: 700;
+  }
+  .msg-body { min-width: 0; flex: 1; }
+  .msg-meta { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; font-size: 11px; color: var(--muted); }
+  .msg-meta strong { font-size: 12px; font-weight: 650; color: var(--ink); }
+
+  .steps { border: 1px solid var(--line); border-radius: 9px; background: #FCFDFF; padding: 8px 11px; margin-bottom: 10px; }
+  .step { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 11.5px; color: var(--ink-3); }
+  .step .tick {
+    width: 13px; height: 13px; border-radius: 50%; flex: none;
+    display: grid; place-items: center; background: var(--ok-soft); color: var(--ok); font-size: 8px;
+  }
+  .step.pending .tick { background: #EEF2F7; color: var(--muted-2); }
+  .step .cost { margin-left: auto; font-size: 10px; color: var(--muted-2); font-variant-numeric: tabular-nums; }
+
+  .answer { font-size: 12.8px; line-height: 1.72; color: var(--ink-2); }
+  .answer p + p { margin-top: 8px; }
+  .answer strong { color: var(--ink); font-weight: 650; }
+  .file-card {
+    display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 9px 11px;
+    border: 1px solid var(--line); border-radius: 9px; background: #fff;
+  }
+  .file-ico {
+    width: 28px; height: 28px; border-radius: 7px; flex: none; display: grid; place-items: center;
+    background: var(--brand-soft); color: var(--brand-deep); font-size: 9px; font-weight: 700;
+  }
+  .file-card strong { display: block; font-size: 12px; font-weight: 600; }
+  .file-card small { display: block; font-size: 10.5px; color: var(--muted); }
+
+  .chat-input {
+    margin-top: 12px; padding: 10px 12px 8px;
+    border: 1px solid var(--line); border-radius: 11px; background: #fff;
+  }
+  .chat-input textarea { width: 100%; height: 38px; resize: none; border: 0; outline: 0; background: transparent; font-size: 12.5px; }
+  .chat-input-row { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+  .chat-input-row .spacer { margin-left: auto; }
+
+  /* ---------------- tasks ---------------- */
+  .stat-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin-bottom: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; overflow: hidden; }
+  .stat-cell { padding: 12px 14px; border-right: 1px solid var(--line-2); }
+  .stat-cell:last-child { border-right: 0; }
+  .stat-cell span { display: block; font-size: 10.5px; color: var(--muted); }
+  .stat-cell strong { display: block; margin-top: 2px; font-size: 20px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+
+  .tabs { display: inline-flex; gap: 2px; padding: 2px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  .tab { height: 24px; padding: 0 10px; border-radius: 6px; font-size: 11.5px; color: var(--muted); }
+  .tab.active { background: var(--brand-soft); color: var(--brand-deep); font-weight: 600; }
+
+  .task-table { overflow: hidden; }
+  .trow {
+    display: grid; grid-template-columns: 26px minmax(0, 1.6fr) minmax(0, .9fr) 96px 108px 74px;
+    gap: 12px; align-items: center; padding: 11px 14px;
+    border-bottom: 1px solid var(--line-2); cursor: pointer;
+  }
+  .trow:last-child { border-bottom: 0; }
+  .trow:hover { background: #FBFDFF; }
+  .trow.selected { background: #F7FAFF; box-shadow: inset 2px 0 0 var(--brand); }
+  .trow .who { font-size: 11px; color: var(--muted); }
+  .bar { height: 4px; border-radius: 99px; background: #EEF2F7; overflow: hidden; }
+  .bar > i { display: block; height: 100%; border-radius: 99px; background: var(--brand); }
+  .bar > i.ok { background: var(--ok); }
+  .bar > i.warn { background: var(--warn); }
+  .pct { font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .trow .time { font-size: 10.5px; color: var(--muted-2); font-variant-numeric: tabular-nums; }
+
+  /* ---------------- workspace ---------------- */
+  .ws-shell { display: grid; grid-template-rows: auto minmax(0, 1fr); height: calc(100vh - 40px - 30px - 40px); }
+  .ws-top { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .ws-body { display: grid; grid-template-columns: 186px minmax(0, 1fr); gap: 10px; min-height: 0; }
+  .explorer { overflow-y: auto; padding: 8px 0; }
+  .tree-row { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; font-size: 11.5px; color: var(--ink-3); }
+  .tree-row:hover { background: var(--surface); }
+  .tree-row.indent-1 { padding-left: 24px; }
+  .tree-row.indent-2 { padding-left: 38px; }
+  .tree-row.active { background: var(--brand-soft); color: var(--brand-deep); font-weight: 600; }
+  .tree-row svg { flex: none; opacity: .7; }
+
+  .editor-wrap { display: grid; grid-template-rows: 28px minmax(0, 1fr) var(--term-h, 152px); min-width: 0; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: #fff; }
+  .editor-wrap.term-collapsed { --term-h: 28px; }
+  .editor-wrap.term-collapsed .term-body { display: none; }
+  .file-tabs { display: flex; align-items: center; gap: 1px; background: #F7F9FC; border-bottom: 1px solid var(--line); padding: 0 6px; }
+  .file-tab { display: flex; align-items: center; gap: 6px; height: 27px; padding: 0 10px; font-size: 11px; color: var(--muted); border-bottom: 2px solid transparent; }
+  .file-tab.active { color: var(--ink); background: #fff; border-bottom-color: var(--brand); font-weight: 600; }
+  .code { overflow: auto; padding: 8px 0; font-family: var(--mono); font-size: 11.5px; line-height: 1.75; background: #fff; }
+  .code .ln { display: flex; gap: 12px; padding: 0 14px 0 0; }
+  .code .ln:hover { background: #FAFCFF; }
+  .code .num { width: 34px; text-align: right; color: #B9C3D0; flex: none; user-select: none; }
+  .code .k { color: #7C3AED; }
+  .code .s { color: #0F7B6C; }
+  .code .c { color: #94A3B8; font-style: italic; }
+  .code .f { color: #1D4ED8; }
+  .code .t { color: #B45309; }
+  .terminal { border-top: 1px solid var(--line); background: #FBFCFE; display: grid; grid-template-rows: 24px minmax(0, 1fr); }
+  .term-head { display: flex; align-items: center; gap: 10px; padding: 0 12px; font-size: 10px; letter-spacing: .1em; color: var(--muted-2); border-bottom: 1px solid var(--line-2); cursor: pointer; user-select: none; }
+  .term-head:hover { color: var(--ink-3); background: #F7FAFE; }
+  .term-caret { flex: none; transition: transform .14s; }
+  .editor-wrap.term-collapsed .term-caret { transform: rotate(-90deg); }
+  .editor-wrap.term-collapsed .term-head { border-bottom: 0; }
+  .term-body { padding: 8px 12px; font-family: var(--mono); font-size: 11px; line-height: 1.7; color: var(--ink-3); overflow: auto; }
+  .term-body .ok { color: var(--ok); }
+  .term-body .dim { color: var(--muted-2); }
+
+  /* ---------------- inspector ---------------- */
+  .inspector {
+    background: var(--panel); border-left: 1px solid var(--line);
+    overflow-y: auto; min-height: 0;
+  }
+  .insp-head {
+    display: flex; align-items: center; gap: 8px;
+    padding: 12px 14px 10px; border-bottom: 1px solid var(--line-2);
+    position: sticky; top: 0; background: var(--panel); z-index: 2;
+  }
+  .insp-head h2 { font-size: 12px; font-weight: 650; }
+  .insp-head .tabs { margin: 0 0 0 auto; border: 0; padding: 0; background: transparent; }
+  .insp-body { padding: 12px 14px 18px; }
+  .insp-section { margin-bottom: 16px; }
+  .insp-section > h3 {
+    display: flex; align-items: center; gap: 6px;
+    margin-bottom: 8px; font-size: 11px; font-weight: 650; color: var(--ink-3);
+  }
+  .insp-section > h3 .count { margin-left: auto; font-size: 10px; color: var(--muted-2); font-weight: 500; }
+
+  .kv { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 6px 10px; font-size: 11.5px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { color: var(--ink-2); overflow-wrap: anywhere; }
+
+  .timeline { position: relative; padding-left: 14px; }
+  .timeline::before { content: ""; position: absolute; left: 4px; top: 5px; bottom: 5px; width: 1px; background: var(--line); }
+  .tl-item { position: relative; padding: 0 0 10px; font-size: 11.5px; }
+  .tl-item:last-child { padding-bottom: 0; }
+  .tl-item::before {
+    content: ""; position: absolute; left: -13px; top: 4px;
+    width: 7px; height: 7px; border-radius: 50%; background: #fff; border: 1.5px solid var(--brand);
+  }
+  .tl-item.done::before { background: var(--brand); }
+  .tl-item strong { display: block; font-size: 11.5px; font-weight: 600; color: var(--ink-2); }
+  .tl-item small { display: block; font-size: 10.5px; color: var(--muted-2); }
+
+  .tool-line { display: flex; align-items: center; gap: 7px; padding: 7px 0; font-size: 11px; }
+  .tool-line + .tool-line { border-top: 1px solid var(--line-2); }
+  .tool-line .name { font-family: var(--mono); font-size: 10.5px; color: var(--ink-2); }
+  .tool-line .ms { margin-left: auto; color: var(--muted-2); font-size: 10px; }
+
+  .perm-card { border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; margin-bottom: 8px; }
+  .perm-card strong { display: block; font-size: 11.5px; font-weight: 600; }
+  .perm-card small { display: block; margin-top: 1px; font-size: 10.5px; color: var(--muted); }
+  .perm-card .row { display: flex; align-items: center; gap: 6px; margin-top: 7px; }
+
+  /* ---------------- task detail (整页) ---------------- */
+  .detail-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
+  .detail-head h1 { font-size: 19px; font-weight: 660; letter-spacing: -.015em; }
+  .detail-head p { margin-top: 3px; font-size: 11.5px; color: var(--muted); }
+  .detail-head .actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .detail-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(236px, 1fr); gap: 14px; align-items: start; }
+  .detail-col { display: grid; gap: 14px; min-width: 0; }
+  .detail-grid .panel-head { padding: 10px 14px; }
+  .detail-grid .panel-body { padding: 12px 14px; }
+  .kv.two { grid-template-columns: 68px minmax(0, 1fr) 68px minmax(0, 1fr); }
+
+  .tbl { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  .tbl th {
+    text-align: left; padding: 7px 14px; border-bottom: 1px solid var(--line-2);
+    background: #FCFDFF; font-size: 9.5px; font-weight: 700; letter-spacing: .1em;
+    text-transform: uppercase; color: var(--muted-2);
+  }
+  .tbl td { padding: 8px 14px; border-bottom: 1px solid var(--line-2); color: var(--ink-2); vertical-align: top; }
+  .tbl tr:last-child td { border-bottom: 0; }
+  .tbl .mono { font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); }
+  .tl-item .dur { float: right; font-size: 10px; font-weight: 500; color: var(--muted-2); font-variant-numeric: tabular-nums; }
+
+  .log-box {
+    max-height: 188px; overflow: auto; padding: 9px 12px;
+    border: 1px solid var(--line); border-radius: 8px; background: #FBFCFE;
+    font-family: var(--mono); font-size: 10.5px; line-height: 1.85; color: var(--ink-3);
+  }
+  .log-box .t { color: var(--muted-2); }
+  .log-box .ok { color: var(--ok); }
+  .log-box .warn { color: var(--warn); }
+
+  .io-block { padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: #FCFDFF; font-size: 11.5px; color: var(--ink-2); line-height: 1.7; }
+  .io-block + .io-block { margin-top: 8px; }
+  .io-block h4 { margin-bottom: 4px; font-size: 9.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted-2); }
+
+  /* ---------------- status bar ---------------- */
+  .statusbar {
+    display: flex; align-items: center; gap: 12px; padding: 0 14px;
+    background: #FBFCFE; border-top: 1px solid var(--line);
+    font-size: 10.5px; color: var(--muted);
+  }
+  .statusbar .seg { display: inline-flex; align-items: center; gap: 6px; }
+  .statusbar .sep { width: 1px; height: 12px; background: var(--line); }
+  .statusbar .right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+  .statusbar kbd {
+    padding: 1px 5px; border-radius: 4px; background: #EEF2F7;
+    border: 1px solid var(--line); font-family: var(--font); font-size: 9.5px; color: var(--muted);
+  }
+
+  /* ---------------- command palette ---------------- */
+  .palette-mask {
+    position: fixed; inset: 0; display: none;
+    background: rgba(15, 23, 42, .28); backdrop-filter: blur(2px);
+    place-items: start center; padding-top: 140px; z-index: 50;
+  }
+  .palette-mask.open { display: grid; }
+  .palette {
+    width: 520px; border-radius: 12px; overflow: hidden;
+    background: #fff; box-shadow: 0 32px 60px -20px rgba(15, 23, 42, .45);
+    border: 1px solid rgba(15, 23, 42, .08);
+  }
+  .palette input {
+    width: 100%; height: 44px; padding: 0 14px; border: 0; outline: 0;
+    font-size: 13px; border-bottom: 1px solid var(--line-2);
+  }
+  .palette-list { padding: 6px; max-height: 300px; overflow: auto; }
+  .palette-item { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 9px; border-radius: 7px; font-size: 12px; color: var(--ink-2); }
+  .palette-item:hover, .palette-item.hover { background: var(--brand-soft); color: var(--brand-deep); }
+  .palette-item .tag { margin-left: auto; font-size: 10px; color: var(--muted-2); }
+  .palette-foot { display: flex; gap: 12px; padding: 7px 12px; border-top: 1px solid var(--line-2); font-size: 10px; color: var(--muted-2); }
+
+  .proto-note {
+    position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%);
+    font-size: 10.5px; color: #7B8798; letter-spacing: .02em;
+  }
+
+  @media (max-width: 1500px) {
+    body { padding: 12px; align-items: start; }
+  }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <div class="window">
+
+    <!-- title bar -->
+    <div class="titlebar">
+      <div class="traffic"><i></i><i></i><i></i></div>
+      <div class="titlebar-title"><strong>IPX Desktop</strong> · Personal Workspace</div>
+      <div class="titlebar-right">
+        <button class="global-search" type="button" data-palette>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          搜索任务、Agent、文档
+          <kbd>⌘K</kbd>
+        </button>
+        <div class="window-actions">
+          <button class="win-btn" type="button" title="切换侧栏" data-toggle-sidebar>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+          </button>
+          <button class="win-btn" type="button" title="切换上下文面板" data-toggle-inspector>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="app-body" id="appBody">
+
+      <!-- sidebar -->
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M5 4h3v16H5z" fill="#fff"/><circle cx="15.5" cy="8" r="3" fill="#fff" opacity=".9"/><path d="M12 14c2.2 0 4 1.6 4 4h-3.2c0-1-.4-1.6-1.3-1.6-1 0-1.5.6-1.5 1.6H7c0-2.4 2-4 5-4Z" fill="#fff" opacity=".65"/></svg>
+          </div>
+          <div class="brand-text"><strong>IPX</strong><small>Desktop</small></div>
+        </div>
+
+        <nav class="nav-group" aria-label="主导航">
+          <span class="nav-label">工作空间</span>
+          <button class="nav-item active" data-view="dashboard">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/></svg>
+            <span>工作台</span>
+          </button>
+          <button class="nav-item" data-view="chat">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>
+            <span>AI 对话</span>
+          </button>
+          <button class="nav-item" data-view="tasks">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+            <span>任务中心</span>
+            <span class="count">3</span>
+          </button>
+          <button class="nav-item" data-view="agents">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 13h.01M15 13h.01"/></svg>
+            <span>Agent</span>
+          </button>
+          <button class="nav-item" data-view="knowledge">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 0 4 23V5.5Z"/><path d="M8 7h8"/></svg>
+            <span>知识库</span>
+          </button>
+          <button class="nav-item" data-view="workspace">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m8 8-4 4 4 4M16 8l4 4-4 4"/><path d="m14 5-4 14"/></svg>
+            <span>工作空间</span>
+          </button>
+        </nav>
+
+        <nav class="nav-group" aria-label="更多">
+          <span class="nav-label">更多</span>
+          <button class="nav-item" data-view="more">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+            <span>MCP 市场</span>
+          </button>
+          <button class="nav-item" data-view="more">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m12 3 2.4 5.2 5.6.7-4.1 3.9 1 5.6-4.9-2.7-4.9 2.7 1-5.6L4 8.9l5.6-.7L12 3Z"/></svg>
+            <span>技能中心</span>
+          </button>
+          <button class="nav-item" data-view="more">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="8" height="6" rx="2"/><rect x="13" y="14" width="8" height="6" rx="2"/></svg>
+            <span>工作流</span>
+          </button>
+          <button class="nav-item" data-view="more">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+            <span>本地设备</span>
+            <span class="count soft">1</span>
+          </button>
+          <button class="nav-item" data-view="more">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg>
+            <span>审批中心</span>
+            <span class="count">2</span>
+          </button>
+          <button class="nav-item" data-view="more">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 19V5M4 19h16"/><path d="m7 15 4-5 3 3 5-6"/></svg>
+            <span>运行监控</span>
+          </button>
+          <button class="nav-item" data-view="more">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 7.5 19l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.6 1.6 0 0 0 3.6 13H3.5a2 2 0 1 1 0-4h.1A1.6 1.6 0 0 0 5 7.5l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.6 1.6 0 0 0 11 3.6V3.5a2 2 0 1 1 4 0v.1A1.6 1.6 0 0 0 17 5l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7h.1a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1Z"/></svg>
+            <span>设置</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-foot">
+          <div class="runtime-card">
+            <span class="dot"></span>
+            <div>
+              <strong>本地运行时</strong>
+              <small>在线 · 只读工作区</small>
+            </div>
+            <button class="icon-btn" type="button" style="margin-left:auto" title="刷新状态">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+            </button>
+          </div>
+          <div class="profile-row">
+            <div class="avatar">WJ</div>
+            <div class="meta"><strong>wjb</strong><small>UI Walkthrough</small></div>
+            <button class="icon-btn" type="button" title="通知" style="margin-left:auto">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M18 8a6 6 0 1 0-12 0c0 6-2 7-2 7h16s-2-1-2-7"/><path d="M10.5 20a2 2 0 0 0 3 0"/></svg>
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- main -->
+      <main class="main">
+
+        <!-- dashboard -->
+        <section class="view active" data-panel="dashboard">
+          <div class="greet">
+            <h1>早上好，wjb</h1>
+            <p>让 IPX 帮你处理今天的工作 · 3 个任务正在执行，1 个等待审批</p>
+          </div>
+
+          <div class="composer">
+            <textarea placeholder="输入任务，或让 Agent 帮你完成工作……"></textarea>
+            <div class="composer-foot">
+              <button class="chip brand" type="button">自动选择 Agent ▾</button>
+              <button class="chip" type="button">知识库 ▾</button>
+              <span class="spacer"></span>
+              <span style="font-size:10.5px;color:var(--muted-2)">⌘↩ 发送</span>
+              <button class="send" type="button" title="开始执行">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="quick">
+            <button class="quick-item" type="button">
+              <span class="quick-icon"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg></span>
+              AI 对话
+            </button>
+            <button class="quick-item" type="button">
+              <span class="quick-icon"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+              深度研究
+            </button>
+            <button class="quick-item" type="button">
+              <span class="quick-icon"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m8 8-4 4 4 4M16 8l4 4-4 4"/></svg></span>
+              代码开发
+            </button>
+            <button class="quick-item" type="button">
+              <span class="quick-icon"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 0 4 23V5.5Z"/></svg></span>
+              知识问答
+            </button>
+          </div>
+
+          <div class="dash-grid">
+            <section class="panel">
+              <div class="panel-head">
+                <h2>最近任务</h2>
+                <button class="more" type="button">查看全部</button>
+              </div>
+              <div class="task-row">
+                <span class="task-glyph"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m8 8-4 4 4 4M16 8l4 4-4 4"/></svg></span>
+                <div style="min-width:0">
+                  <div class="task-name">IPX 源码分析</div>
+                  <div class="task-sub">研发助手 · 正在读取 agent_runtime 模块</div>
+                </div>
+                <span class="chip warn">运行中 72%</span>
+                <span class="task-time">00:48</span>
+              </div>
+              <div class="task-row">
+                <span class="task-glyph"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8h18M3 16h18"/></svg></span>
+                <div style="min-width:0">
+                  <div class="task-name">企业知识库同步</div>
+                  <div class="task-sub">知识助手 · 1,286 个文档增量更新</div>
+                </div>
+                <span class="chip brand">运行中 45%</span>
+                <span class="task-time">02:10</span>
+              </div>
+              <div class="task-row">
+                <span class="task-glyph"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2.5 2"/></svg></span>
+                <div style="min-width:0">
+                  <div class="task-name">架构设计报告</div>
+                  <div class="task-sub">研究助手 · 等待人工确认发布范围</div>
+                </div>
+                <span class="chip danger">等待审批</span>
+                <span class="task-time">昨天</span>
+              </div>
+              <div class="task-row">
+                <span class="task-glyph"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 13 4 4L19 7"/></svg></span>
+                <div style="min-width:0">
+                  <div class="task-name">合同风险审核</div>
+                  <div class="task-sub">法务 Agent · 已输出 3 条高风险条款</div>
+                </div>
+                <span class="chip ok">已完成</span>
+                <span class="task-time">昨天</span>
+              </div>
+            </section>
+
+            <div>
+              <section class="panel side-block">
+                <div class="panel-head"><h2>我的 Agent</h2><button class="more" type="button">管理</button></div>
+                <div class="agent-line">
+                  <span class="agent-ava">研</span>
+                  <div><strong>研发助手</strong><small>代码分析与开发 · 执行中</small></div>
+                  <span class="dot" style="margin-left:auto"></span>
+                </div>
+                <div class="agent-line">
+                  <span class="agent-ava">知</span>
+                  <div><strong>知识助手</strong><small>企业知识检索 · 执行中</small></div>
+                  <span class="dot" style="margin-left:auto"></span>
+                </div>
+                <div class="agent-line">
+                  <span class="agent-ava">研</span>
+                  <div><strong>研究助手</strong><small>深度研究与报告 · 空闲</small></div>
+                  <span class="dot idle" style="margin-left:auto"></span>
+                </div>
+              </section>
+
+              <section class="panel side-block">
+                <div class="panel-head"><h2>本地资源</h2></div>
+                <div class="stat-line"><span>授权工作目录</span><strong>IPX Project</strong></div>
+                <div class="stat-line"><span>今日任务</span><strong>3 个</strong></div>
+                <div class="stat-line"><span>同步状态</span><strong style="color:var(--ok)">就绪</strong></div>
+              </section>
+            </div>
+          </div>
+        </section>
+
+        <!-- chat -->
+        <section class="view" data-panel="chat">
+          <div class="chat-shell">
+            <div class="chat-top">
+              <button class="chip brand" type="button">研发助手 ▾</button>
+              <button class="chip" type="button">自动路由模型 ▾</button>
+              <span style="font-size:11px;color:var(--muted-2)">已选择工作区 IPX Project</span>
+              <button class="btn sm" type="button" style="margin-left:auto">+ 新建对话</button>
+            </div>
+
+            <div class="chat-scroll">
+              <div class="msg-user"><div class="bubble">帮我分析 Agent Runtime 的执行流程，重点看任务调度和工具调用的边界。</div></div>
+
+              <div class="msg-agent">
+                <div class="ava">IPX</div>
+                <div class="msg-body">
+                  <div class="msg-meta"><strong>研发助手</strong><span>·</span><span>运行中</span><span class="chip brand">本地工作区</span></div>
+
+                  <div class="steps">
+                    <div class="step"><span class="tick">✓</span>已完成项目结构扫描<span class="cost">1.2s</span></div>
+                    <div class="step"><span class="tick">✓</span>已读取 agent_runtime/core.rs<span class="cost">0.8s</span></div>
+                    <div class="step"><span class="tick">✓</span>已调用 local_list_dir 枚举模块<span class="cost">0.3s</span></div>
+                    <div class="step pending"><span class="tick">·</span>正在整理函数调用关系<span class="cost">…</span></div>
+                  </div>
+
+                  <div class="answer">
+                    <p>当前实现里，<strong>调度器与工具注册表是解耦的</strong>：<code style="font-family:var(--mono);font-size:11.5px">Scheduler</code> 只负责按能力挑选 Agent 并派发任务，真正的工具调用发生在执行器的 step 循环内，每次调用前都会过一次权限检查。</p>
+                    <p>需要注意两个边界：工具调用的期限必须小于步骤预算，否则重试会挤占后续步骤；本地设备工具走 <code style="font-family:var(--mono);font-size:11.5px">transport='device'</code> 分支，离线时应直接判定为不可用，而不是排队等待。</p>
+                  </div>
+
+                  <div class="file-card">
+                    <span class="file-ico">MD</span>
+                    <div style="min-width:0">
+                      <strong>agent-runtime-report.md</strong>
+                      <small>报告文件 · 12.4 KB · 可保存到本地目录</small>
+                    </div>
+                    <span style="margin-left:auto;display:flex;gap:6px">
+                      <button class="btn sm" type="button">预览</button>
+                      <button class="btn sm primary" type="button">保存</button>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="chat-input">
+              <textarea placeholder="继续提出问题或追加任务……"></textarea>
+              <div class="chat-input-row">
+                <button class="chip" type="button">＋ 文件</button>
+                <button class="chip" type="button">当前文件上下文</button>
+                <span class="spacer"></span>
+                <span style="font-size:10px;color:var(--muted-2)">关闭窗口后任务继续在后台执行</span>
+                <button class="send" type="button" title="发送">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- tasks -->
+        <section class="view" data-panel="tasks">
+          <div class="page-head">
+            <div>
+              <h1>任务中心</h1>
+              <p>所有由对话、Agent 团队、工作流和飞书发起的任务都在这里统一管理</p>
+            </div>
+            <div class="actions">
+              <button class="btn" type="button">筛选</button>
+              <button class="btn primary" type="button">＋ 新建任务</button>
+            </div>
+          </div>
+
+          <div class="stat-row">
+            <div class="stat-cell"><span>运行中</span><strong>3</strong></div>
+            <div class="stat-cell"><span>排队中</span><strong>2</strong></div>
+            <div class="stat-cell"><span>今日完成</span><strong>18</strong></div>
+            <div class="stat-cell"><span>失败</span><strong style="color:var(--danger)">1</strong></div>
+          </div>
+
+          <div class="tabs">
+            <button class="tab active" type="button">全部</button>
+            <button class="tab" type="button">运行中</button>
+            <button class="tab" type="button">排队中</button>
+            <button class="tab" type="button">已完成</button>
+            <button class="tab" type="button">失败</button>
+          </div>
+
+          <section class="panel task-table">
+            <div class="trow selected" data-task="t1">
+              <span class="task-glyph"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m8 8-4 4 4 4M16 8l4 4-4 4"/></svg></span>
+              <div style="min-width:0"><div class="task-name">IPX 源码分析</div><div class="task-sub">run_8f31 · 读取 42 个文件</div></div>
+              <div class="who">研发助手</div>
+              <div><div class="bar"><i style="width:72%"></i></div><div class="pct" style="margin-top:3px">72%</div></div>
+              <div><span class="chip warn">运行中</span></div>
+              <div class="time">00:48</div>
+            </div>
+            <div class="trow" data-task="t2">
+              <span class="task-glyph"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8h18M3 16h18"/></svg></span>
+              <div style="min-width:0"><div class="task-name">企业知识库同步</div><div class="task-sub">run_8f2c · 1,286 个文档</div></div>
+              <div class="who">知识助手</div>
+              <div><div class="bar"><i style="width:45%"></i></div><div class="pct" style="margin-top:3px">45%</div></div>
+              <div><span class="chip brand">运行中</span></div>
+              <div class="time">02:10</div>
+            </div>
+            <div class="trow" data-task="t3">
+              <span class="task-glyph"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>
+              <div style="min-width:0"><div class="task-name">开源项目调研</div><div class="task-sub">run_8f19 · 排队中，等待可用容量</div></div>
+              <div class="who">研究助手</div>
+              <div><div class="bar"><i style="width:0%"></i></div><div class="pct" style="margin-top:3px">0%</div></div>
+              <div><span class="chip">排队中</span></div>
+              <div class="time">—</div>
+            </div>
+            <div class="trow" data-task="t4">
+              <span class="task-glyph"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2.5 2"/></svg></span>
+              <div style="min-width:0"><div class="task-name">架构设计报告</div><div class="task-sub">run_8f04 · 等待审批后发布</div></div>
+              <div class="who">研究助手</div>
+              <div><div class="bar"><i class="warn" style="width:100%"></i></div><div class="pct" style="margin-top:3px">待审批</div></div>
+              <div><span class="chip danger">等待审批</span></div>
+              <div class="time">12:30</div>
+            </div>
+            <div class="trow" data-task="t5">
+              <span class="task-glyph"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 13 4 4L19 7"/></svg></span>
+              <div style="min-width:0"><div class="task-name">合同风险审核</div><div class="task-sub">run_8ef0 · 输出 3 条高风险条款</div></div>
+              <div class="who">法务 Agent</div>
+              <div><div class="bar"><i class="ok" style="width:100%"></i></div><div class="pct" style="margin-top:3px">100%</div></div>
+              <div><span class="chip ok">已完成</span></div>
+              <div class="time">04:12</div>
+            </div>
+          </section>
+        </section>
+
+        <!-- task detail：整页详情，替代右侧面板承载完整信息 -->
+        <section class="view" data-panel="task-detail">
+          <div class="detail-head">
+            <button class="btn sm" type="button" data-back>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 6-6 6 6 6"/></svg>
+              返回
+            </button>
+            <div style="min-width:0">
+              <h1 id="detailTitle">IPX 源码分析</h1>
+              <p><span id="detailRun">run_8f31 · 研发助手</span> · <span id="detailSub">读取 42 个文件，正在生成架构结论</span></p>
+            </div>
+            <div class="actions">
+              <span class="chip warn" id="detailStatus">运行中</span>
+              <button class="btn sm" type="button">停止</button>
+              <button class="btn sm" type="button">重新运行</button>
+              <button class="btn sm primary" type="button">导出报告</button>
+            </div>
+          </div>
+
+          <div class="detail-grid">
+            <div class="detail-col">
+              <section class="panel">
+                <div class="panel-head"><h2>基本信息</h2><span class="more" id="detailSource">由桌面工作台发起</span></div>
+                <div class="panel-body">
+                  <dl class="kv two">
+                    <dt>任务 ID</dt><dd id="detailId" style="font-family:var(--mono);font-size:10.5px">8f31-4c02-9a7e</dd>
+                    <dt>当前步骤</dt><dd>3 / 5</dd>
+                    <dt>Agent</dt><dd id="detailAgent">研发助手</dd>
+                    <dt>来源</dt><dd>桌面工作台</dd>
+                    <dt>开始</dt><dd>今天 09:41</dd>
+                    <dt>耗时</dt><dd>00:48</dd>
+                    <dt>工作区</dt><dd>IPX Project</dd>
+                    <dt>模型</dt><dd>自动路由 · 6.1k / 2.1k</dd>
+                  </dl>
+                </div>
+              </section>
+
+              <section class="panel">
+                <div class="panel-head"><h2>执行时间线</h2><span class="more">5 步 · 已用 48s</span></div>
+                <div class="panel-body">
+                  <div class="timeline">
+                    <div class="tl-item done">
+                      <strong>Planning<span class="dur">1.4s</span></strong>
+                      <small>拆解为 6 个子步骤：扫描目录 → 读取模块 → 解析调用 → 归纳结论</small>
+                    </div>
+                    <div class="tl-item done">
+                      <strong>Retrieval<span class="dur">0.6s</span></strong>
+                      <small>知识库命中 2 篇文档、12 个代码片段</small>
+                    </div>
+                    <div class="tl-item done">
+                      <strong>Tool Calling<span class="dur">0.3s</span></strong>
+                      <small>local_list_dir × 3 · local_read_file × 9</small>
+                    </div>
+                    <div class="tl-item">
+                      <strong>LLM Inference<span class="dur">进行中</span></strong>
+                      <small>已输出 1.2k token，流式生成中</small>
+                    </div>
+                    <div class="tl-item">
+                      <strong>Final Answer</strong>
+                      <small>尚未开始</small>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="panel">
+                <div class="panel-head"><h2>工具调用</h2><span class="more">12 次 · 失败 0</span></div>
+                <table class="tbl">
+                  <thead>
+                    <tr><th>工具</th><th>参数</th><th>结果</th><th style="text-align:right">耗时</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td class="mono">local_list_dir</td><td class="mono">services/agent-runtime</td><td><span class="chip ok">ok</span></td><td class="mono" style="text-align:right">86ms</td></tr>
+                    <tr><td class="mono">local_read_file</td><td class="mono">crates/runtime/src/lib.rs</td><td><span class="chip ok">ok</span></td><td class="mono" style="text-align:right">24ms</td></tr>
+                    <tr><td class="mono">local_read_file</td><td class="mono">crates/runtime/src/tools.rs</td><td><span class="chip ok">ok</span></td><td class="mono" style="text-align:right">31ms</td></tr>
+                    <tr><td class="mono">kb/search</td><td class="mono">“agent runtime 调度”</td><td><span class="chip ok">2 hits</span></td><td class="mono" style="text-align:right">112ms</td></tr>
+                  </tbody>
+                </table>
+              </section>
+
+              <section class="panel">
+                <div class="panel-head"><h2>执行日志</h2><span class="more">最近 200 行</span></div>
+                <div class="panel-body">
+                  <div class="log-box">
+                    <div><span class="t">09:41:02</span> task.created run_8f31 · agent=研发助手</div>
+                    <div><span class="t">09:41:03</span> planner.plan steps=6</div>
+                    <div><span class="t">09:41:05</span> tool.call local_list_dir → <span class="ok">ok</span> 86ms</div>
+                    <div><span class="t">09:41:12</span> tool.call local_read_file → <span class="ok">ok</span> 24ms</div>
+                    <div><span class="t">09:41:31</span> llm.stream model=auto tokens=612</div>
+                    <div><span class="t">09:41:48</span> llm.stream tokens=1204 <span class="warn">（未完成）</span></div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="panel">
+                <div class="panel-head"><h2>生成文件</h2><span class="more">2 个</span></div>
+                <div class="panel-body" style="display:grid;gap:8px">
+                  <div class="file-card" style="margin-top:0">
+                    <span class="file-ico">MD</span>
+                    <div style="min-width:0"><strong>agent-runtime-report.md</strong><small>草稿 · 仍在写入 · 12.4 KB</small></div>
+                  </div>
+                  <div class="file-card" style="margin-top:0">
+                    <span class="file-ico">SVG</span>
+                    <div style="min-width:0"><strong>runtime-call-graph.svg</strong><small>调用关系图 · 已完成 · 86 KB</small></div>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <div class="detail-col">
+              <section class="panel">
+                <div class="panel-head"><h2>Token 与成本</h2></div>
+                <div class="panel-body">
+                  <dl class="kv">
+                    <dt>输入</dt><dd>6.1k</dd>
+                    <dt>输出</dt><dd>2.1k</dd>
+                    <dt>合计</dt><dd>8.2k</dd>
+                    <dt>成本</dt><dd>¥0.31</dd>
+                  </dl>
+                </div>
+              </section>
+
+              <section class="panel">
+                <div class="panel-head"><h2>输入 / 输出</h2></div>
+                <div class="panel-body">
+                  <div class="io-block">
+                    <h4>输入</h4>
+                    分析 IPX Agent Runtime 的执行流程，重点看任务调度和工具调用的边界。
+                  </div>
+                  <div class="io-block">
+                    <h4>输出摘要</h4>
+                    执行链路为 Scheduler → ToolRegistry → Workspace；每次工具调用前都会经过一次权限检查。
+                  </div>
+                </div>
+              </section>
+
+              <section class="panel">
+                <div class="panel-head"><h2>Agent 协作</h2></div>
+                <div class="panel-body">
+                  <div class="perm-card">
+                    <strong style="display:flex;align-items:center;gap:6px">研发助手 <span class="chip brand">主执行</span></strong>
+                    <small>负责代码扫描与结论生成</small>
+                  </div>
+                  <div class="perm-card" style="margin-bottom:0">
+                    <strong style="display:flex;align-items:center;gap:6px">知识助手 <span class="chip">检索支持</span></strong>
+                    <small>返回 2 篇架构文档</small>
+                  </div>
+                </div>
+              </section>
+
+              <section class="panel">
+                <div class="panel-head"><h2>MCP 调用</h2></div>
+                <div class="panel-body">
+                  <div class="tool-line"><span class="name">fs/read_file</span><span class="chip ok">ok</span><span class="ms">×9</span></div>
+                  <div class="tool-line"><span class="name">fs/list_dir</span><span class="chip ok">ok</span><span class="ms">×3</span></div>
+                </div>
+              </section>
+            </div>
+          </div>
+        </section>
+
+        <!-- workspace -->
+        <section class="view" data-panel="workspace">
+          <div class="ws-shell">
+            <div class="ws-top">
+              <span class="chip brand">intellectual-platform</span>
+              <span class="chip">main</span>
+              <span class="chip ok">本地运行时 在线</span>
+              <span class="spacer" style="margin-left:auto"></span>
+              <button class="btn sm" type="button">Git</button>
+              <button class="btn sm" type="button">运行</button>
+              <button class="btn sm primary" type="button">交给 Agent</button>
+            </div>
+
+            <div class="ws-body">
+              <section class="panel explorer">
+                <div class="tree-row"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>apps</div>
+                <div class="tree-row indent-1"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg>services</div>
+                <div class="tree-row indent-1"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg>packages</div>
+                <div class="tree-row indent-1"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg>contracts</div>
+                <div class="tree-row indent-1"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg>tests</div>
+                <div class="tree-row"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>desktop</div>
+                <div class="tree-row indent-1"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg>runtime</div>
+                <div class="tree-row indent-2 active">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h8l4 4v14H6z"/></svg>
+                  agent_runtime.rs
+                </div>
+                <div class="tree-row indent-1">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h8l4 4v14H6z"/></svg>
+                  workspace.rs
+                </div>
+                <div class="tree-row"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h8l4 4v14H6z"/></svg>Cargo.toml</div>
+                <div class="tree-row"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h8l4 4v14H6z"/></svg>README.md</div>
+              </section>
+
+              <div class="editor-wrap">
+                <div class="file-tabs">
+                  <span class="file-tab active">agent_runtime.rs</span>
+                  <span class="file-tab">workspace.rs</span>
+                  <span class="file-tab">Cargo.toml</span>
+                </div>
+                <div class="code">
+                  <div class="ln"><span class="num">1</span><span><span class="c">// IPX local runtime · agent execution</span></span></div>
+                  <div class="ln"><span class="num">2</span><span><span class="k">use</span> crate::workspace::Workspace;</span></div>
+                  <div class="ln"><span class="num">3</span><span><span class="k">use</span> crate::tools::ToolRegistry;</span></div>
+                  <div class="ln"><span class="num">4</span><span></span></div>
+                  <div class="ln"><span class="num">5</span><span><span class="k">pub struct</span> <span class="t">AgentRuntime</span> {</span></div>
+                  <div class="ln"><span class="num">6</span><span>    <span class="k">pub</span> scheduler: Scheduler,</span></div>
+                  <div class="ln"><span class="num">7</span><span>    <span class="k">pub</span> tools: ToolRegistry,</span></div>
+                  <div class="ln"><span class="num">8</span><span>    <span class="k">pub</span> workspace: Workspace,</span></div>
+                  <div class="ln"><span class="num">9</span><span>}</span></div>
+                  <div class="ln"><span class="num">10</span><span></span></div>
+                  <div class="ln"><span class="num">11</span><span><span class="k">impl</span> <span class="t">AgentRuntime</span> {</span></div>
+                  <div class="ln"><span class="num">12</span><span>    <span class="k">pub async fn</span> <span class="f">execute</span>(&amp;<span class="k">self</span>, task: Task) -&gt; <span class="t">Result</span>&lt;Output&gt; {</span></div>
+                  <div class="ln"><span class="num">13</span><span>        <span class="c">// 每次工具调用前都过一次权限检查</span></span></div>
+                  <div class="ln"><span class="num">14</span><span>        <span class="k">for</span> step <span class="k">in</span> self.scheduler.plan(&amp;task) {</span></div>
+                  <div class="ln"><span class="num">15</span><span>            <span class="k">let</span> tool = self.tools.<span class="f">resolve</span>(&amp;step)?;</span></div>
+                  <div class="ln"><span class="num">16</span><span>            <span class="k">let</span> out = tool.<span class="f">call</span>(step.args, &amp;self.workspace).<span class="k">await</span>?;</span></div>
+                  <div class="ln"><span class="num">17</span><span>            self.<span class="f">record</span>(&amp;step, &amp;out);</span></div>
+                  <div class="ln"><span class="num">18</span><span>        }</span></div>
+                  <div class="ln"><span class="num">19</span><span>        <span class="k">Ok</span>(self.<span class="f">summarize</span>(&amp;task))</span></div>
+                  <div class="ln"><span class="num">20</span><span>    }</span></div>
+                  <div class="ln"><span class="num">21</span><span>}</span></div>
+                </div>
+                <div class="terminal">
+                  <div class="term-head" data-term-toggle title="点击折叠 / 展开终端">
+                    <svg class="term-caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg>
+                    <span>TERMINAL</span><span>zsh</span><span style="margin-left:auto">IPX Project</span>
+                  </div>
+                  <div class="term-body">
+                    <div class="dim">$ cargo test</div>
+                    <div class="dim">Running tests...</div>
+                    <div class="ok">test result: ok. 24 passed; 0 failed</div>
+                    <div class="dim">$ git status</div>
+                    <div>On branch main · working tree clean</div>
+                    <div class="dim">$ █</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- placeholder for non-core nav -->
+        <section class="view" data-panel="placeholder">
+          <div class="page-head">
+            <div>
+              <h1 id="placeholderTitle">Agent</h1>
+              <p>这一屏不在本原型范围内，先行占位以确认导航层级与信息密度</p>
+            </div>
+          </div>
+          <section class="panel">
+            <div class="panel-body" style="padding:34px 24px;text-align:center">
+              <div style="width:38px;height:38px;margin:0 auto 12px;border-radius:11px;display:grid;place-items:center;background:var(--brand-soft);color:var(--brand-deep)">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+              </div>
+              <h2 style="font-size:14px;font-weight:650">当前原型只定稿四个核心界面</h2>
+              <p style="margin-top:6px;font-size:12px;color:var(--muted)">
+                工作台、AI 对话、任务中心、工作空间。左侧点这四个入口查看完整设计。
+              </p>
+              <button class="btn primary" type="button" style="margin-top:14px" data-go="dashboard">回到工作台</button>
+            </div>
+          </section>
+        </section>
+      </main>
+
+      <!-- inspector -->
+      <aside class="inspector" id="inspector">
+        <div class="insp-head">
+          <h2>上下文</h2>
+          <div class="tabs">
+            <button class="tab active" type="button">任务</button>
+            <button class="tab" type="button">工具</button>
+            <button class="tab" type="button">来源</button>
+          </div>
+        </div>
+
+        <!-- inspector: dashboard -->
+        <div class="insp-body" data-insp="dashboard">
+          <div class="insp-section">
+            <h3>运行状态</h3>
+            <div class="perm-card">
+              <strong style="display:flex;align-items:center;gap:6px"><span class="dot"></span>本地运行时 在线</strong>
+              <small>只读 · local_read_file / local_list_dir</small>
+              <div class="row"><span class="chip ok">已授权</span><span class="chip">IPX Project</span></div>
+            </div>
+          </div>
+          <div class="insp-section">
+            <h3>今日概览</h3>
+            <dl class="kv">
+              <dt>任务</dt><dd>3 运行中 · 18 完成</dd>
+              <dt>Token</dt><dd>12.4k · ¥0.42</dd>
+              <dt>知识库</dt><dd>4 个 · 最近同步 2 分钟前</dd>
+            </dl>
+          </div>
+          <div class="insp-section">
+            <h3>Agent 推送</h3>
+            <div class="tool-line"><span class="dot"></span><span>研发助手 · 发现 3 个待优化模块</span><span class="ms">2m</span></div>
+            <div class="tool-line"><span class="dot"></span><span>知识助手 · 同步完成 1,286 个文档</span><span class="ms">8m</span></div>
+          </div>
+        </div>
+
+        <!-- inspector: chat -->
+        <div class="insp-body" data-insp="chat" hidden>
+          <div class="insp-section">
+            <h3>执行过程<span class="count">4 步</span></h3>
+            <div class="timeline">
+              <div class="tl-item done"><strong>Planning</strong><small>拆解为 3 个子步骤 · 1.1s</small></div>
+              <div class="tl-item done"><strong>Retrieval</strong><small>知识库命中 2 篇 · 0.6s</small></div>
+              <div class="tl-item done"><strong>Tool Calling</strong><small>local_list_dir · 0.3s</small></div>
+              <div class="tl-item"><strong>LLM Inference</strong><small>流式输出中</small></div>
+            </div>
+          </div>
+          <div class="insp-section">
+            <h3>工具调用<span class="count">1</span></h3>
+            <div class="tool-line"><span class="name">local_list_dir</span><span class="chip ok">ok</span><span class="ms">312ms</span></div>
+          </div>
+          <div class="insp-section">
+            <h3>引用来源<span class="count">2</span></h3>
+            <div class="tool-line"><span>agent_runtime/core.rs · L42</span><span class="ms">本地</span></div>
+            <div class="tool-line"><span>IPX 架构设计.md · 检索 0.91</span><span class="ms">知识库</span></div>
+          </div>
+        </div>
+
+        <!-- inspector: tasks -->
+        <div class="insp-body" data-insp="tasks" hidden>
+          <div class="insp-section">
+            <h3>任务详情<span class="count">run_8f31</span></h3>
+            <dl class="kv">
+              <dt>状态</dt><dd><span class="chip warn">运行中</span></dd>
+              <dt>Agent</dt><dd>研发助手</dd>
+              <dt>开始</dt><dd>今天 09:41</dd>
+              <dt>耗时</dt><dd>00:48</dd>
+              <dt>Token</dt><dd>8.2k · ¥0.31</dd>
+            </dl>
+          </div>
+          <div class="insp-section">
+            <h3>执行时间线</h3>
+            <div class="timeline">
+              <div class="tl-item done"><strong>Planning</strong><small>拆解为 6 个步骤 · 1.4s</small></div>
+              <div class="tl-item done"><strong>Retrieval</strong><small>命中 12 个代码片段</small></div>
+              <div class="tl-item done"><strong>Tool Calling</strong><small>local_read_file × 9</small></div>
+              <div class="tl-item"><strong>LLM Inference</strong><small>正在生成结论</small></div>
+              <div class="tl-item"><strong>Final Answer</strong><small>尚未开始</small></div>
+            </div>
+          </div>
+          <div class="insp-section">
+            <h3>生成文件</h3>
+            <div class="file-card" style="margin-top:0">
+              <span class="file-ico">MD</span>
+              <div style="min-width:0"><strong>agent-runtime-report.md</strong><small>草稿 · 仍在写入</small></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- inspector: workspace -->
+        <div class="insp-body" data-insp="workspace" hidden>
+          <div class="insp-section">
+            <h3>Agent 协作</h3>
+            <div class="perm-card">
+              <strong style="display:flex;align-items:center;gap:6px">研发助手 <span class="chip brand">协作中</span></strong>
+              <small>正在分析当前目录，发现 3 个待优化模块</small>
+            </div>
+          </div>
+          <div class="insp-section">
+            <h3>工具权限</h3>
+            <div class="perm-card">
+              <strong>文件读取</strong><small>当前目录及子目录</small>
+              <div class="row"><span class="chip ok">允许</span></div>
+            </div>
+            <div class="perm-card">
+              <strong>文件修改</strong><small>2 个文件待确认</small>
+              <div class="row"><button class="btn sm" type="button">查看 Diff</button><button class="btn sm primary" type="button">授权</button></div>
+            </div>
+            <div class="perm-card">
+              <strong>终端执行</strong><small>cargo test</small>
+              <div class="row"><button class="btn sm" type="button">拒绝</button><button class="btn sm primary" type="button">允许一次</button></div>
+            </div>
+          </div>
+          <div class="insp-section">
+            <h3>工作区</h3>
+            <dl class="kv">
+              <dt>路径</dt><dd>/Users/wjb/Projects/ipx</dd>
+              <dt>分支</dt><dd>main · clean</dd>
+              <dt>语言</dt><dd>Rust · UTF-8</dd>
+            </dl>
+          </div>
+        </div>
+
+        <!-- inspector: placeholder for agents/knowledge/more -->
+        <div class="insp-body" data-insp="other" hidden>
+          <div class="insp-section">
+            <h3>说明</h3>
+            <p style="font-size:11.5px;color:var(--muted);line-height:1.7">
+              这一屏在当前原型里没有展开。点击左侧「工作台 / AI 对话 / 任务中心 / 工作空间」可以查看已经定稿的四个核心界面。
+            </p>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- status bar -->
+    <footer class="statusbar">
+      <span class="seg"><span class="dot"></span>本地运行时 在线</span>
+      <span class="sep"></span>
+      <span class="seg">3 个任务运行中</span>
+      <span class="sep"></span>
+      <span class="seg">同步就绪</span>
+      <span class="right">
+        <span class="seg">模型自动路由</span>
+        <span class="sep"></span>
+        <span class="seg">今日 Token 12.4k</span>
+        <span class="sep"></span>
+        <span class="seg"><kbd>⌘K</kbd> 命令面板</span>
+      </span>
+    </footer>
+  </div>
+</div>
+
+<div class="palette-mask" id="paletteMask">
+  <div class="palette" role="dialog" aria-label="命令面板">
+    <input id="paletteInput" placeholder="搜索任务、Agent、文档，或直接输入一句话…" />
+    <div class="palette-list">
+      <div class="palette-item hover"><span>开始 AI 对话</span><span class="tag">⌘1</span></div>
+      <div class="palette-item"><span>分析当前项目</span><span class="tag">工作空间</span></div>
+      <div class="palette-item"><span>进行深度研究</span><span class="tag">研究助手</span></div>
+      <div class="palette-item"><span>搜索企业知识</span><span class="tag">知识库</span></div>
+      <div class="palette-item"><span>查看运行中的任务</span><span class="tag">3</span></div>
+    </div>
+    <div class="palette-foot"><span>↑↓ 选择</span><span>↩ 执行</span><span>esc 关闭</span></div>
+  </div>
+</div>
+
+<div class="proto-note">IPX Desktop 高保真原型 · 假数据 · 1440 × 900 · ⌘K 命令面板 · 窄窗口自动收起右栏 · 终端可折叠 · 点任务行进详情</div>
+
+<script>
+  const body = document.getElementById("appBody");
+  const navItems = [...document.querySelectorAll(".nav-item[data-view]")];
+  const views = [...document.querySelectorAll(".view")];
+  const inspectors = [...document.querySelectorAll("[data-insp]")];
+
+  const INSPECTOR_FOR = {
+    dashboard: "dashboard",
+    chat: "chat",
+    tasks: "tasks",
+    workspace: "workspace",
+  };
+
+  const NAV_TITLE = {
+    agents: "Agent",
+    knowledge: "知识库",
+    more: "更多",
+  };
+
+  function showView(name) {
+    const isDetail = name === "task-detail";
+    const panel = isDetail ? "task-detail" : INSPECTOR_FOR[name] ? name : "placeholder";
+    views.forEach((v) => v.classList.toggle("active", v.dataset.panel === panel));
+    const navKey = isDetail ? "tasks" : name;
+    navItems.forEach((n) => n.classList.toggle("active", n.dataset.view === navKey));
+    if (panel === "placeholder") {
+      document.getElementById("placeholderTitle").textContent = NAV_TITLE[name] || "页面";
+    }
+    // 详情页是整页视图，右侧只保留轻量摘要
+    const inspKey = isDetail ? "tasks" : INSPECTOR_FOR[name] || "other";
+    inspectors.forEach((i) => (i.hidden = i.dataset.insp !== inspKey));
+    const scroller = document.querySelector(".main");
+    if (scroller) scroller.scrollTop = 0;
+  }
+
+  navItems.forEach((item) => {
+    item.addEventListener("click", () => showView(item.dataset.view));
+  });
+
+  // <1200px 视口自动收起右侧上下文面板；手动切换后以手动选择为准
+  let inspectorPref = null;
+  function applyInspector() {
+    const narrow = window.innerWidth < 1200;
+    const hidden = inspectorPref === null ? narrow : !inspectorPref;
+    body.classList.toggle("no-inspector", hidden);
+    const btn = document.querySelector("[data-toggle-inspector]");
+    if (btn) btn.title = hidden ? "展开上下文面板（窄窗口默认收起）" : "收起上下文面板";
+  }
+
+  document.addEventListener("click", (event) => {
+    const toggleInspector = event.target.closest("[data-toggle-inspector]");
+    if (toggleInspector) {
+      inspectorPref = body.classList.contains("no-inspector");
+      applyInspector();
+      return;
+    }
+    const toggleSidebar = event.target.closest("[data-toggle-sidebar]");
+    if (toggleSidebar) {
+      body.classList.toggle("collapsed");
+      return;
+    }
+    const termHead = event.target.closest("[data-term-toggle]");
+    if (termHead) {
+      termHead.closest(".editor-wrap").classList.toggle("term-collapsed");
+      return;
+    }
+    if (event.target.closest("[data-back]")) {
+      showView("tasks");
+      return;
+    }
+    const taskRow = event.target.closest(".trow[data-task], .task-row");
+    if (taskRow) {
+      openTaskDetail(taskRow);
+      return;
+    }
+    if (event.target.closest("[data-palette]")) openPalette();
+    const go = event.target.closest("[data-go]");
+    if (go) showView(go.dataset.go);
+  });
+
+  // 任务行 → 整页详情
+  const rows = [...document.querySelectorAll(".trow[data-task]")];
+  const detailTitle = document.getElementById("detailTitle");
+  const detailRun = document.getElementById("detailRun");
+  const detailSub = document.getElementById("detailSub");
+  const detailStatus = document.getElementById("detailStatus");
+  const detailAgent = document.getElementById("detailAgent");
+  const detailId = document.getElementById("detailId");
+
+  function openTaskDetail(row) {
+    const name = row.querySelector(".task-name")?.textContent.trim() || "任务";
+    const sub = row.querySelector(".task-sub")?.textContent.trim() || "";
+    const chip = row.querySelector(".chip");
+    const runId = (sub.match(/run_[0-9a-z]+/i) || [])[0] || "run_local";
+    const agent = row.querySelector(".who")?.textContent.trim() || sub.split("·")[0].trim() || "—";
+
+    detailTitle.textContent = name;
+    detailRun.textContent = `${runId} · ${agent}`;
+    detailSub.textContent = sub.replace(/^run_[0-9a-z]+\s*·\s*/i, "") || name;
+    detailAgent.textContent = agent;
+    detailId.textContent = runId;
+    detailStatus.textContent = chip?.textContent.trim() || "运行中";
+    detailStatus.className = "chip " + (chip ? [...chip.classList].filter((c) => c !== "chip").join(" ") : "warn");
+
+    rows.forEach((r) => r.classList.toggle("selected", r === row));
+    showView("task-detail");
+  }
+
+  // 命令面板
+  const mask = document.getElementById("paletteMask");
+  const input = document.getElementById("paletteInput");
+  function openPalette() {
+    mask.classList.add("open");
+    input.value = "";
+    input.focus();
+  }
+  function closePalette() { mask.classList.remove("open"); }
+
+  mask.addEventListener("click", (e) => { if (e.target === mask) closePalette(); });
+  document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      mask.classList.contains("open") ? closePalette() : openPalette();
+    }
+    if (e.key === "Escape") closePalette();
+    if ((e.metaKey || e.ctrlKey) && e.key === "b") {
+      e.preventDefault();
+      body.classList.toggle("collapsed");
+    }
+  });
+
+  // 窗口等比缩放，保证在小屏上也能完整看到 1440×900
+  function fit() {
+    const stage = document.getElementById("stage");
+    const scale = Math.min(1, (window.innerWidth - 40) / 1440, (window.innerHeight - 60) / 900);
+    stage.style.zoom = String(Math.max(0.5, scale));
+    applyInspector();
+  }
+  window.addEventListener("resize", fit);
+  fit();
+</script>
+</body>
+</html>

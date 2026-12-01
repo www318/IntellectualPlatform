@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, Protocol
 
 from packages.agent_model import ExecutionLedger
+from packages.plugin_runtime import PluginRuntime
 from packages.policy_core import PolicyEngine, Principal, Resource
 
 from .contract import SandboxPolicy, ToolContract, plan_execution
@@ -61,6 +62,7 @@ class GovernedToolRuntime:
     executor: ToolExecutor
     audit: list[dict[str, Any]] = field(default_factory=list)
     backend: str = "oci"
+    plugins: PluginRuntime | None = None
 
     def invoke(self, *, user: Principal, tool: Principal, contract: ToolContract,
                arguments: Mapping[str, Any], agent: Principal | None = None,
@@ -85,6 +87,9 @@ class GovernedToolRuntime:
             self._record("tool.approval_required", contract, user, run_id, decision.obligations)
             raise ApprovalRequired(contract.name, decision.obligations)
 
+        # Plugin L1：先让声明式 hook 有机会拒绝或升级审批，再进入执行账本。
+        self._run_pre_hooks(contract, user, run_id, action, arguments)
+
         key = idempotency_key(run_id, contract, arguments)
         entry = self.ledger.begin(key, run_id=run_id or "adhoc", tool=contract.name,
                                   arguments=arguments)
@@ -99,9 +104,36 @@ class GovernedToolRuntime:
             self.ledger.fail(key, f"{type(error).__name__}: {error}")
             self._record("tool.failed", contract, user, run_id, (type(error).__name__,))
             raise
+        self._run_post_hooks(contract, user, run_id, action, arguments, output)
         self.ledger.complete(key, output)
         self._record("tool.executed", contract, user, run_id, ())
         return ToolResult(ok=True, output=output, idempotency_key=key)
+
+    def _run_pre_hooks(self, contract: ToolContract, user: Principal, run_id: str,
+                       action: str, arguments: Mapping[str, Any]) -> None:
+        if self.plugins is None:
+            return
+        outcome = self.plugins.pre_invoke(tool=contract.name, action=action, arguments=arguments)
+        if not outcome.allowed:
+            reasons = tuple(denial.message or denial.plugin_key for denial in outcome.denials)
+            self._record("tool.plugin_denied", contract, user, run_id, reasons)
+            raise ToolDenied(contract.name, reasons)
+        if "human_approval_required" in outcome.obligations:
+            self._record("tool.plugin_approval_required", contract, user, run_id, outcome.obligations)
+            raise ApprovalRequired(contract.name, outcome.obligations)
+        for observation in outcome.observations:
+            self._record("tool.plugin_observed", contract, user, run_id,
+                         (f"{observation.plugin_key}: {observation.message}".strip(": "),))
+
+    def _run_post_hooks(self, contract: ToolContract, user: Principal, run_id: str,
+                        action: str, arguments: Mapping[str, Any], output: Any) -> None:
+        if self.plugins is None:
+            return
+        outcome = self.plugins.post_invoke(tool=contract.name, action=action,
+                                           arguments=arguments, output=output)
+        for observation in outcome.observations:
+            self._record("tool.plugin_observed", contract, user, run_id,
+                         (f"{observation.plugin_key}: {observation.message}".strip(": "),))
 
     def _record(self, event: str, contract: ToolContract, user: Principal,
                 run_id: str, reasons: tuple[str, ...]) -> None:

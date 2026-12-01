@@ -1,0 +1,97 @@
+// Draft contract for the unified execution event stream.
+//
+// Status: not wired into the runtime yet. It mirrors
+// contracts/json-schema/execution-run-event.v1.schema.json so producers and the
+// desktop event consumer can be generated from one definition later.
+//
+// Rules:
+//   * One event is persisted before it is broadcast.
+//   * (tenant_id, run_id, sequence) is the idempotency key.
+//   * sequence is per run and strictly increasing.
+//   * attributes never carry secrets, full documents or full prompts.
+syntax = "proto3";
+
+package ipx.execution.v1;
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/ipx/platform/gen/ipx/execution/v1;executionv1";
+
+enum RunKind {
+  RUN_KIND_UNSPECIFIED = 0;
+  RUN_KIND_AGENT = 1;
+  RUN_KIND_WORKFLOW = 2;
+  RUN_KIND_TEAM = 3;
+  RUN_KIND_COLLABORATION = 4;
+  RUN_KIND_AUTONOMY = 5;
+}
+
+enum RunStatus {
+  RUN_STATUS_UNSPECIFIED = 0;
+  RUN_STATUS_QUEUED = 1;
+  RUN_STATUS_RUNNING = 2;
+  RUN_STATUS_WAITING_APPROVAL = 3;
+  RUN_STATUS_SUCCEEDED = 4;
+  RUN_STATUS_FAILED = 5;
+  RUN_STATUS_CANCELLED = 6;
+  RUN_STATUS_SKIPPED = 7;
+}
+
+enum EventType {
+  EVENT_TYPE_UNSPECIFIED = 0;
+  EVENT_TYPE_RUN_QUEUED = 1;
+  EVENT_TYPE_RUN_STARTED = 2;
+  EVENT_TYPE_RUN_WAITING_APPROVAL = 3;
+  EVENT_TYPE_RUN_SUCCEEDED = 4;
+  EVENT_TYPE_RUN_FAILED = 5;
+  EVENT_TYPE_RUN_CANCELLED = 6;
+  EVENT_TYPE_STEP_STARTED = 7;
+  EVENT_TYPE_STEP_SUCCEEDED = 8;
+  EVENT_TYPE_STEP_FAILED = 9;
+  EVENT_TYPE_MODEL_CALLED = 10;
+  EVENT_TYPE_TOOL_CALLED = 11;
+  EVENT_TYPE_APPROVAL_REQUESTED = 12;
+  EVENT_TYPE_APPROVAL_RESOLVED = 13;
+  EVENT_TYPE_CHECKPOINT_CREATED = 14;
+  EVENT_TYPE_ARTIFACT_CREATED = 15;
+  EVENT_TYPE_PLAN_CREATED = 16;
+  EVENT_TYPE_ANSWER_READY = 17;
+  EVENT_TYPE_STEP_SKIPPED = 18;
+  EVENT_TYPE_STEP_WAITING_APPROVAL = 19;
+}
+
+message RunEvent {
+  string event_id = 1;
+  string tenant_id = 2;
+  string run_id = 3;
+  uint64 sequence = 4;
+  EventType type = 5;
+  RunKind run_kind = 6;
+  RunStatus status = 7;
+  google.protobuf.Timestamp occurred_at = 8;
+
+  string project_id = 9;
+  string conversation_id = 10;
+  string workflow_run_id = 11;
+  string agent_execution_id = 12;
+  string agent_id = 13;
+  uint32 agent_version = 14;
+  string harness_id = 15;
+  string model = 16;
+
+  string step_id = 17;
+  string node_id = 18;
+  string trace_id = 19;
+  string span_id = 20;
+  string parent_span_id = 21;
+
+  uint32 latency_ms = 22;
+  uint32 prompt_tokens = 23;
+  uint32 completion_tokens = 24;
+  double cost_usd = 25;
+  string error = 26;
+  repeated string artifact_ids = 27;
+
+  google.protobuf.Struct attributes = 28;
+}

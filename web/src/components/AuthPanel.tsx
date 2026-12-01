@@ -69,7 +69,9 @@ export function AuthPanel({ onAuthenticated }: Props) {
             <Icon name="file" size={16} /> 回答附原文与 PDF 页码
           </li>
         </ul>
-        <div className="auth-mark">IPX</div>
+        <div className="auth-mark">
+          <img src={`${import.meta.env.BASE_URL}brand/ipx-symbol-white.svg`} alt="" />
+        </div>
       </div>
       <form id="auth-form" onSubmit={submit}>
         <div className="tabs">

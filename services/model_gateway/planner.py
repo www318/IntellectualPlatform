@@ -36,7 +36,10 @@ SYSTEM_PROMPT = (
     "但可由前面步骤结果提供的参数，写成 {{step1.data.field}} 这样的引用。\n"
     "3. 有依赖的步骤放进 depends_on。\n"
     "4. 步骤数不超过 {max_steps}，能在一步完成就不要拆成多步。\n"
-    "5. 只输出 JSON，不要解释，不要 Markdown 代码块。\n"
+    "5. 只有用户请求确实缺少执行所必需的信息、且无法从上下文推导时，才调用 ask_user；"
+    "不要为了普通问答、问候、询问模型身份或工具无法回答的问题而追问。\n"
+    "6. 如果请求是直接问答且不需要任何工具，返回空 steps。\n"
+    "7. 只输出 JSON，不要解释，不要 Markdown 代码块。\n"
     '输出格式：{{"steps":[{{"step_id":"step1","tool":"工具名","arguments":{{}},"depends_on":[],"description":"意图"}}]}}'
 )
 
@@ -118,6 +121,7 @@ def make_llm_planner(
     *,
     client: ChatClient | None = None,
     max_steps: int = 6,
+    run_id: str | None = None,
 ) -> Callable[[str, list[dict[str, Any]]], list[dict[str, Any]]]:
     """Build the planner callback injected into ``build_plan``.
 
@@ -160,6 +164,7 @@ def make_llm_planner(
             record_usage(
                 db, tenant_id, "planner", model=getattr(chat, "model", ""),
                 latency_ms=int((time.monotonic() - started) * 1000), status="error",
+                run_id=run_id,
             )
             logger.warning("LLM planner failed; using deterministic plan: %s", error)
             return []
@@ -167,7 +172,9 @@ def make_llm_planner(
         record_usage(
             db, tenant_id, "planner", model=result.model,
             prompt_tokens=result.prompt_tokens, completion_tokens=result.completion_tokens,
+            cached_input_tokens=result.cached_input_tokens, reasoning_tokens=result.reasoning_tokens,
             latency_ms=result.latency_ms, status="ok" if steps else "fallback",
+            run_id=run_id,
         )
         if not steps:
             logger.info("LLM planner returned no usable step; using deterministic plan")
@@ -176,14 +183,26 @@ def make_llm_planner(
     return planner
 
 
-def planner_for(db, tenant_id: str, tools: list[dict[str, Any]], max_steps: int = 6):
-    """Planner to hand to ``build_plan``, or ``None`` for deterministic mode."""
+def planner_for(
+    db,
+    tenant_id: str,
+    tools: list[dict[str, Any]],
+    max_steps: int = 6,
+    run_id: str | None = None,
+    client: ChatClient | None = None,
+):
+    """Planner to hand to ``build_plan``, or ``None`` for deterministic mode.
+
+    ``client`` is the chat client of the Model Profile this run uses; without
+    one the platform default model is used.
+    """
     mode = planner_mode()
     if mode == "deterministic":
         return None
-    if mode == "llm" and get_chat_client() is None:
+    chat = client or get_chat_client()
+    if mode == "llm" and chat is None:
         logger.warning("IPX_PLANNER_MODE=llm but no chat model is configured; using deterministic plan")
         return None
-    if get_chat_client() is None:
+    if chat is None:
         return None
-    return make_llm_planner(db, tenant_id, max_steps=max_steps)
+    return make_llm_planner(db, tenant_id, client=chat, max_steps=max_steps, run_id=run_id)

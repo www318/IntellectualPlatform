@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ipx.local/schemas/execution-event-v1.json",
+  "title": "IPX Execution Event v1",
+  "description": "统一执行事件信封。所有 Agent / Workflow / Harness 执行事件、SSE 推送与 execution_events 表共享此结构。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "event_id",
+    "run_id",
+    "seq",
+    "type",
+    "occurred_at",
+    "payload"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "event_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "run_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "单个 run 内单调递增，用于 SSE 断线续读与去重"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "run.started",
+        "run.status_changed",
+        "span.started",
+        "span.finished",
+        "model.call.started",
+        "model.call.finished",
+        "tool.call.started",
+        "tool.call.finished",
+        "approval.requested",
+        "approval.resolved",
+        "artifact.created",
+        "run.completed",
+        "run.failed",
+        "run.cancelled"
+      ]
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "trace_id": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "span_id": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "parent_span_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 64
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "user",
+            "agent",
+            "tool",
+            "system"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 160
+        }
+      }
+    },
+    "payload": {
+      "type": "object",
+      "description": "事件类型相关的业务数据；由各事件类型定义约束"
+    },
+    "attributes": {
+      "type": "object",
+      "description": "非业务语义的通用属性，例如 model、provider、node_id、tool_name"
+    }
+  },
+  "examples": [
+    {
+      "schema_version": "1.0",
+      "event_id": "0192f3b2-6a1e-7c3d-9f10-5a6b7c8d9e0f",
+      "run_id": "0192f3b2-1111-7c3d-9f10-5a6b7c8d9e0f",
+      "seq": 7,
+      "type": "model.call.finished",
+      "occurred_at": "2026-11-30T06:20:31.482Z",
+      "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "span_id": "00f067aa0ba902b7",
+      "parent_span_id": "b7ad6b7169203331",
+      "actor": {
+        "type": "agent",
+        "id": "0192f3b2-2222-7c3d-9f10-5a6b7c8d9e0f",
+        "name": "Knowledge Agent"
+      },
+      "payload": {
+        "provider": "openai",
+        "model": "gpt-4.1",
+        "prompt_tokens": 1820,
+        "completion_tokens": 316,
+        "total_tokens": 2136,
+        "latency_ms": 1840,
+        "status": "ok"
+      },
+      "attributes": {
+        "step": 3
+      }
+    },
+    {
+      "schema_version": "1.0",
+      "event_id": "0192f3b2-6a1e-7c3d-9f10-5a6b7c8d9e10",
+      "run_id": "0192f3b2-1111-7c3d-9f10-5a6b7c8d9e0f",
+      "seq": 8,
+      "type": "tool.call.finished",
+      "occurred_at": "2026-11-30T06:20:33.117Z",
+      "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "span_id": "11f067aa0ba902b8",
+      "parent_span_id": "b7ad6b7169203331",
+      "actor": {
+        "type": "tool",
+        "id": "knowledge_search",
+        "name": "knowledge_search"
+      },
+      "payload": {
+        "tool_name": "knowledge_search",
+        "status": "ok",
+        "duration_ms": 243,
+        "result_count": 5
+      }
+    }
+  ]
+}

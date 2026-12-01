@@ -11,6 +11,9 @@ public final class AuthDtos {
       @Email @Size(max=254) String email, @Size(min=12,max=200) String password) {}
     public record LoginRequest(@NotBlank String tenantSlug, @Email String email, @NotBlank String password) {}
     public record RefreshRequest(@NotBlank String refreshToken) {}
+    /** 已登录端生成的一次性手机配对码；code 只在这里出现一次。 */
+    public record PairingCodeResponse(String code, java.time.Instant expiresAt, long expiresIn) {}
+    public record PairingRedeemRequest(@NotBlank @Size(max=512) String code) {}
     public record TokenResponse(String accessToken, String refreshToken, String tokenType,
       long expiresIn, UserView user) {}
     /** Access token handed to a trusted internal service; no refresh session is created. */

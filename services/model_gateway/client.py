@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
 from dataclasses import dataclass
-from typing import Protocol
+from typing import AsyncIterator, Protocol
 
 import httpx
 
@@ -17,13 +18,32 @@ class ChatResult:
     model: str
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    cached_input_tokens: int = 0
+    reasoning_tokens: int = 0
     latency_ms: int = 0
 
 
 class ChatClient(Protocol):
     model: str
 
-    def complete(self, messages: list[dict[str, str]], *, temperature: float = 0.2, max_tokens: int = 800) -> ChatResult: ...
+    def complete(self, messages: list[dict[str, str]], *, temperature: float | None = None, max_tokens: int | None = None) -> ChatResult: ...
+
+    def stream(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        stats: dict | None = None,
+    ) -> AsyncIterator[str]:
+        """Yield the answer as it is produced.
+
+        ``stats`` is filled with the model name and token counts once the
+        stream ends, so the caller can record usage without owning the
+        transport.
+        """
+        ...
+
 
 
 class OpenAIChatClient:
@@ -37,6 +57,8 @@ class OpenAIChatClient:
         timeout: float = 20.0,
         max_retries: int = 2,
         transport: httpx.BaseTransport | None = None,
+        temperature: float = 0.2,
+        max_tokens: int = 800,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
@@ -44,12 +66,19 @@ class OpenAIChatClient:
         self.timeout = timeout
         self.max_retries = max_retries
         self.transport = transport
+        self.temperature = temperature
+        self.max_tokens = max_tokens
 
-    def complete(self, messages: list[dict[str, str]], *, temperature: float = 0.2, max_tokens: int = 800) -> ChatResult:
+    def complete(self, messages: list[dict[str, str]], *, temperature: float | None = None, max_tokens: int | None = None) -> ChatResult:
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-        body = {"model": self.model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens}
+        body = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": self.temperature if temperature is None else temperature,
+            "max_tokens": self.max_tokens if max_tokens is None else max_tokens,
+        }
         started = time.monotonic()
         last_error: Exception | None = None
         for attempt in range(self.max_retries + 1):
@@ -58,16 +87,26 @@ class OpenAIChatClient:
                     response = client.post(f"{self.base_url}/chat/completions", headers=headers, json=body)
                 if response.status_code in {429, 500, 502, 503, 504}:
                     raise RuntimeError(f"model gateway returned HTTP {response.status_code}")
-                response.raise_for_status()
+                if response.status_code >= 400:
+                    # A bare "400 Bad Request" hides the parameter the provider
+                    # rejected; keep the body in the error so it is diagnosable.
+                    raise RuntimeError(
+                        f"model gateway returned HTTP {response.status_code}: "
+                        f"{response.text[:500]}"
+                    )
                 payload = response.json()
                 choice = (payload.get("choices") or [{}])[0]
                 text = ((choice.get("message") or {}).get("content") or "").strip()
                 usage = payload.get("usage") or {}
+                prompt_details = usage.get("prompt_tokens_details") or {}
+                completion_details = usage.get("completion_tokens_details") or {}
                 return ChatResult(
                     text=text,
                     model=str(payload.get("model") or self.model),
                     prompt_tokens=int(usage.get("prompt_tokens") or 0),
                     completion_tokens=int(usage.get("completion_tokens") or 0),
+                    cached_input_tokens=int(prompt_details.get("cached_tokens") or 0),
+                    reasoning_tokens=int(completion_details.get("reasoning_tokens") or 0),
                     latency_ms=int((time.monotonic() - started) * 1000),
                 )
             except Exception as error:
@@ -76,6 +115,75 @@ class OpenAIChatClient:
                     break
                 time.sleep(0.5 * (2 ** attempt))
         raise RuntimeError(f"model gateway request failed: {last_error}")
+
+    async def stream(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        stats: dict | None = None,
+    ) -> AsyncIterator[str]:
+        """Stream the answer token by token from an OpenAI-compatible endpoint.
+
+        The blocking ``complete`` above stays the default: most callers want
+        the whole answer at once. This path exists for the streaming workbench,
+        where the user should see the answer being written.
+        """
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        body = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": self.temperature if temperature is None else temperature,
+            "max_tokens": self.max_tokens if max_tokens is None else max_tokens,
+            "stream": True,
+        }
+        started = time.monotonic()
+        async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
+            async with client.stream("POST", f"{self.base_url}/chat/completions", headers=headers, json=body) as response:
+                if response.status_code in {429, 500, 502, 503, 504}:
+                    raise RuntimeError(f"model gateway returned HTTP {response.status_code}")
+                response.raise_for_status()
+                async for line in response.aiter_lines():
+                    if not line or not line.startswith("data:"):
+                        continue
+                    payload = line[len("data:"):].strip()
+                    if payload == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(payload)
+                    except json.JSONDecodeError:
+                        continue
+                    if stats is not None:
+                        _absorb_stream_stats(chunk, stats)
+                    choices = chunk.get("choices") or [{}]
+                    delta = (choices[0].get("delta") or {}).get("content")
+                    if delta:
+                        yield str(delta)
+        if stats is not None:
+            stats.setdefault("model", self.model)
+            stats["latency_ms"] = int((time.monotonic() - started) * 1000)
+
+
+def _absorb_stream_stats(chunk: dict, stats: dict) -> None:
+    """Collect the model name and token counts a streaming chunk carries.
+
+    Only the last chunk of a stream reports usage, and only when the provider
+    is asked for it; missing fields are simply left alone.
+    """
+    if chunk.get("model"):
+        stats["model"] = str(chunk["model"])
+    usage = chunk.get("usage")
+    if isinstance(usage, dict):
+        stats["prompt_tokens"] = int(usage.get("prompt_tokens") or 0)
+        stats["completion_tokens"] = int(usage.get("completion_tokens") or 0)
+        prompt_details = usage.get("prompt_tokens_details") or {}
+        completion_details = usage.get("completion_tokens_details") or {}
+        stats["cached_input_tokens"] = int(prompt_details.get("cached_tokens") or 0)
+        stats["reasoning_tokens"] = int(completion_details.get("reasoning_tokens") or 0)
+
 
 
 class FallbackChatClient:
@@ -91,7 +199,7 @@ class FallbackChatClient:
         self.clients = clients
         self.model = clients[0].model
 
-    def complete(self, messages: list[dict[str, str]], *, temperature: float = 0.2, max_tokens: int = 800) -> ChatResult:
+    def complete(self, messages: list[dict[str, str]], *, temperature: float | None = None, max_tokens: int | None = None) -> ChatResult:
         last_error: Exception | None = None
         for client in self.clients:
             try:
@@ -100,6 +208,37 @@ class FallbackChatClient:
                 last_error = error
                 logger.warning("model %s failed; trying the next provider: %s", getattr(client, "model", ""), error)
         raise RuntimeError(f"all model gateway providers failed: {last_error}")
+
+    async def stream(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        stats: dict | None = None,
+    ) -> AsyncIterator[str]:
+        """Stream from the first provider that works.
+
+        A provider that fails *before* producing anything hands over to the
+        next one. A failure *after* some text was already sent is raised
+        instead: falling back mid-answer would show the user two overlapping
+        answers.
+        """
+        last_error: Exception | None = None
+        for client in self.clients:
+            produced = False
+            try:
+                async for chunk in client.stream(messages, temperature=temperature, max_tokens=max_tokens, stats=stats):
+                    produced = True
+                    yield chunk
+                return
+            except Exception as error:
+                if produced:
+                    raise
+                last_error = error
+                logger.warning("model %s failed; trying the next provider: %s", getattr(client, "model", ""), error)
+        raise RuntimeError(f"all model gateway providers failed: {last_error}")
+
 
 
 def _env(name: str) -> str:
@@ -128,6 +267,74 @@ def provider_chain() -> list[dict[str, str]]:
 
 def is_configured() -> bool:
     return bool(provider_chain())
+
+
+def _profile_params(value: object) -> dict:
+    """Read a Model Profile's params column, whatever shape it comes back in."""
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = json.loads(value)
+        except ValueError:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def profile_client(
+    db,
+    tenant_id: str,
+    profile_id: str,
+    *,
+    timeout: float | None = None,
+    max_retries: int | None = None,
+) -> ChatClient | None:
+    """Build the chat client of one Model Profile.
+
+    A Profile carries the model name; its Provider carries the endpoint and the
+    *name* of the environment variable that holds the key — the key itself never
+    enters the database. ``None`` means "this Profile cannot be called": the
+    caller then keeps the platform default model instead of failing the run.
+    """
+    try:
+        row = db.execute(
+            "SELECT p.model AS model, p.params_json AS params_json, "
+            "v.base_url AS base_url, v.auth_ref AS auth_ref "
+            "FROM model_profiles p "
+            "JOIN model_providers v ON v.id=p.provider_id AND v.tenant_id=p.tenant_id "
+            "WHERE p.id=? AND p.tenant_id=?",
+            (profile_id, tenant_id),
+        ).fetchone()
+    except Exception:  # noqa: BLE001 - 模型目录不可用时退回平台默认模型
+        logger.warning("model profile %s cannot be read; keeping the default model", profile_id)
+        return None
+    if not row:
+        return None
+    model = str(row["model"] or "").strip()
+    if not model:
+        logger.warning("model profile %s has no model name; keeping the default model", profile_id)
+        return None
+    base_url = str(row["base_url"] or "").strip() or _env("IPX_CHAT_BASE_URL")
+    if not base_url:
+        logger.warning("model profile %s has no endpoint; keeping the default model", profile_id)
+        return None
+    auth_ref = str(row["auth_ref"] or "").strip()
+    api_key = os.getenv(auth_ref, "").strip() if auth_ref else ""
+    if auth_ref and not api_key:
+        logger.warning("model profile %s references %s but that variable is empty", profile_id, auth_ref)
+    params = _profile_params(row["params_json"])
+    temperature = params.get("temperature")
+    max_tokens = params.get("max_tokens")
+    return OpenAIChatClient(
+        base_url,
+        api_key,
+        model,
+        timeout=float(os.getenv("IPX_CHAT_TIMEOUT", "20")) if timeout is None else timeout,
+        max_retries=int(os.getenv("IPX_CHAT_MAX_RETRIES", "2")) if max_retries is None else max_retries,
+        temperature=float(temperature) if isinstance(temperature, (int, float)) else 0.2,
+        max_tokens=int(max_tokens) if isinstance(max_tokens, (int, float)) else 800,
+    )
 
 
 _CLIENT: ChatClient | None = None

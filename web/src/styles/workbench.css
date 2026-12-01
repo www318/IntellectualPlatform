@@ -1,0 +1,690 @@
+/* ============================================================
+   专业工作台外壳（2026-11-30 / 12-01 单列版）
+   单列侧栏：品牌 + 检索 + 5 个工作台分段（34 个页面）。
+   最后加载，覆盖此前的单列侧栏规则；页面版式差异也集中在这里，
+   避免改动组件内联结构。
+   ============================================================ */
+
+:root {
+  --ipx-sidebar-w: 240px;
+}
+
+/* ---------------------------------------------------------- 外壳 */
+
+.app-body { grid-template-columns: var(--ipx-sidebar-w) minmax(0, 1fr); }
+/* 收起后侧栏整列隐藏，主区独占一行（不能留在第 1 列里被压成 0 宽）。 */
+.app-body.sidebar-collapsed { grid-template-columns: minmax(0, 1fr); }
+.app-body.signed-out { grid-template-columns: minmax(0, 1fr); }
+
+.app-sidebar {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--ipx-surface);
+}
+
+.app-sidebar-inner {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+/* 品牌区：logo + 产品名 + 账户入口。
+   显式写死 flex 方向，避免全局 `header {}` 元素选择器影响这一行。 */
+.app-sidebar-head {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--ipx-space-2);
+  flex: none;
+  padding: var(--ipx-space-4) var(--ipx-space-3) var(--ipx-space-3);
+  border-bottom: 1px solid var(--ipx-line);
+}
+
+.app-sidebar-mark {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.app-sidebar-mark img { display: block; width: 26px; height: 26px; }
+
+.app-sidebar-head-text { display: grid; min-width: 0; }
+
+.app-sidebar-head-text strong {
+  font-size: var(--ipx-text-13);
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  color: var(--ipx-ink);
+}
+
+.app-sidebar-head-text p {
+  margin: 2px 0 0;
+  font-size: var(--ipx-text-11);
+  color: var(--ipx-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-sidebar-head .app-avatar {
+  margin-left: auto;
+  width: 28px;
+  height: 28px;
+  flex: none;
+}
+
+/* 工作台分段标题：单列里以工作台为分段单位，点击进入该工作台的首页。 */
+.app-nav-workbench {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  margin: var(--ipx-space-3) 0 var(--ipx-space-1);
+  padding: 6px 8px 5px;
+  border: 0;
+  border-bottom: 1px solid var(--ipx-line);
+  background: transparent;
+  color: var(--ipx-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.app-nav-workbench span { flex: 1; text-align: left; }
+
+.app-nav-workbench em {
+  font-style: normal;
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  color: var(--ipx-muted-2);
+}
+
+.app-nav-workbench:hover { color: var(--ipx-ink-2); }
+.app-nav-workbench.active { color: var(--ipx-brand-active); }
+.app-nav-workbench.active em { color: var(--ipx-brand); }
+
+/* 页面条目：图标 + 名称，当前页用左侧色条标记。 */
+.app-sidebar .app-nav {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--ipx-space-2);
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--ipx-radius-sm);
+  background: transparent;
+  color: var(--ipx-ink-3);
+  font-size: var(--ipx-text-12);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--ipx-duration-fast) ease, color var(--ipx-duration-fast) ease;
+}
+
+.app-sidebar .app-nav svg { flex: none; width: 15px; height: 15px; color: var(--ipx-muted); }
+.app-sidebar .app-nav:hover { background: var(--ipx-surface-2); color: var(--ipx-ink); }
+.app-sidebar .app-nav.active { background: var(--ipx-brand-soft); color: var(--ipx-brand-active); font-weight: 500; }
+.app-sidebar .app-nav.active svg { color: var(--ipx-brand); }
+
+.app-sidebar .app-nav.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--ipx-brand);
+}
+
+.app-sidebar .app-nav-groups {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: var(--ipx-space-1) var(--ipx-space-2) var(--ipx-space-4);
+  scrollbar-width: thin;
+  /* 分组按内容高度排列，不把多余高度摊到每个分组里。 */
+  align-content: start;
+}
+
+.app-sidebar .app-nav-group { display: grid; gap: 1px; }
+
+.app-sidebar .app-nav-label {
+  padding: var(--ipx-space-3) 8px var(--ipx-space-1);
+  color: var(--ipx-muted-2);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+/* 底部状态栏：工作区状态、通知、退出与收起。 */
+.app-sidebar-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: var(--ipx-space-2) var(--ipx-space-3);
+  border-top: 1px solid var(--ipx-line);
+  background: var(--ipx-surface-2);
+  color: var(--ipx-muted);
+  font-size: var(--ipx-text-11);
+}
+
+/* 收起按钮：图标按钮，取代早期「« / »」文本按钮。 */
+.app-sidebar-foot .app-collapse-button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  flex: none;
+  border: 1px solid transparent;
+  border-radius: var(--ipx-radius-sm);
+  background: transparent;
+  color: var(--ipx-muted);
+  cursor: pointer;
+  transition: background var(--ipx-duration-fast) ease, color var(--ipx-duration-fast) ease,
+    border-color var(--ipx-duration-fast) ease;
+}
+
+.app-sidebar-foot .app-collapse-button:hover {
+  border-color: var(--ipx-line);
+  background: var(--ipx-surface);
+  color: var(--ipx-ink);
+}
+
+/* 收起后整列隐藏，主区左缘留一个展开页签。 */
+.app-body.sidebar-collapsed .app-sidebar { display: none; }
+
+.app-sidebar-expand {
+  position: fixed;
+  left: 0;
+  bottom: var(--ipx-space-6);
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 42px;
+  border: 1px solid var(--ipx-line);
+  border-left: 0;
+  border-radius: 0 var(--ipx-radius-sm) var(--ipx-radius-sm) 0;
+  background: var(--ipx-surface);
+  color: var(--ipx-muted);
+  cursor: pointer;
+}
+
+.app-sidebar-expand:hover {
+  border-color: var(--ipx-brand-line);
+  color: var(--ipx-brand);
+}
+
+/* ---------------------------------------------------------- 工作台版式 */
+
+/* 三类页面骨架由主区 data-plane 决定：
+   Control 左配置/列表 + 右表单/详情；Data 内容 + 右侧上下文；
+   Execution 队列 + 时间线/详情。1180px 以下统一单栏。 */
+@media (min-width: 1181px) {
+  .main[data-plane="control"] .cx-layout:not(.cx-integrations-layout) {
+    grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+  }
+
+  .main[data-plane="data"] .cx-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+  }
+
+  .main[data-plane="execution"] .cx-layout {
+    grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr);
+  }
+
+  /* 列表页统一为「队列 + 详情」：列表更宽，详情吸顶。 */
+  .main[data-plane="execution"] .ipx-split {
+    grid-template-columns: minmax(0, 1.5fr) minmax(320px, 0.9fr);
+  }
+
+  .main[data-plane="control"] .ipx-split {
+    grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.85fr);
+  }
+
+  .main[data-plane="execution"] .ipx-detail-panel,
+  .main[data-plane="control"] .ipx-detail-panel {
+    position: sticky;
+    top: var(--ipx-space-4);
+    align-self: start;
+  }
+}
+
+/* Workspace：队列 / 发起任务 / 待处理与上下文三栏。 */
+.cx-home-canvas {
+  display: grid;
+  grid-template-columns: minmax(270px, 310px) minmax(0, 1fr) minmax(260px, 290px);
+  gap: var(--ipx-space-4);
+  align-items: start;
+}
+
+.cx-home-col {
+  display: grid;
+  gap: var(--ipx-space-4);
+  align-content: start;
+  min-width: 0;
+}
+
+/* Knowledge Studio：管理 / 检索 / 上下文三栏。 */
+.cx-knowledge-workbench {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 280px;
+  gap: var(--ipx-space-4);
+  align-items: start;
+}
+
+.cx-knowledge-workbench > * { min-width: 0; }
+
+.cx-knowledge-col {
+  display: grid;
+  gap: var(--ipx-space-4);
+  align-content: start;
+  min-width: 0;
+}
+
+.cx-knowledge-workbench .workspace-summary {
+  margin-bottom: var(--ipx-space-3);
+  padding: 8px 10px;
+  gap: 4px 12px;
+  font-size: var(--ipx-text-11);
+}
+
+.cx-knowledge-workbench .workspace-summary span + span {
+  padding-left: 12px;
+}
+
+.cx-knowledge-workbench .workspace-summary strong { font-size: 13px; }
+
+.cx-knowledge-workbench .workspace-toolbar {
+  display: grid;
+  gap: var(--ipx-space-2);
+  margin-bottom: var(--ipx-space-2);
+}
+
+.cx-knowledge-workbench .workspace-toolbar .toolbar-right {
+  display: grid;
+  gap: var(--ipx-space-2);
+}
+
+.cx-knowledge-workbench .workspace-toolbar .search-wrap { width: 100%; }
+
+.cx-knowledge-workbench .workspace-toolbar .button.primary {
+  justify-content: center;
+  width: 100%;
+}
+
+/* 知识库列表改为左栏紧凑行，不使用卡片。 */
+.cx-knowledge-workbench #kb-grid {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.cx-knowledge-workbench #kb-grid .kb-card {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1px 8px;
+  padding: 7px 6px;
+  border-bottom: 1px solid var(--ipx-line);
+  border-radius: var(--ipx-radius-xs);
+}
+
+.cx-knowledge-workbench #kb-grid .kb-card .kb-icon,
+.cx-knowledge-workbench #kb-grid .kb-card > svg { display: none; }
+
+.cx-knowledge-workbench #kb-grid .kb-card-copy { display: block; min-width: 0; }
+
+.cx-knowledge-workbench #kb-grid .kb-card-title {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.cx-knowledge-workbench #kb-grid .kb-card-description { display: none; }
+
+.cx-knowledge-workbench #kb-grid .kb-card-count {
+  grid-column: 1 / -1;
+  font-size: 10.5px;
+}
+
+.cx-knowledge-workbench .cx-knowledge-scope {
+  flex-wrap: wrap;
+}
+
+/* 右栏：检索范围与最近资料。 */
+.cx-knowledge-context {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0 0 var(--ipx-space-3);
+  border: 1px solid var(--ipx-line);
+  border-radius: var(--ipx-radius-sm);
+  overflow: hidden;
+  background: var(--ipx-line);
+}
+
+.cx-knowledge-context > div {
+  padding: 7px 9px;
+  background: var(--ipx-surface);
+}
+
+.cx-knowledge-context dt {
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--ipx-muted);
+}
+
+.cx-knowledge-context dd {
+  margin: 2px 0 0;
+  font-size: var(--ipx-text-12);
+  font-weight: 600;
+  color: var(--ipx-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cx-knowledge-context-section { margin-top: var(--ipx-space-3); }
+
+.cx-knowledge-context-section h3 {
+  margin: 0 0 6px;
+  font-size: var(--ipx-text-11);
+  font-weight: 600;
+  color: var(--ipx-muted);
+}
+
+.cx-knowledge-recent-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cx-knowledge-recent-list button {
+  display: grid;
+  gap: 1px;
+  width: 100%;
+  padding: 6px 7px;
+  border: 1px solid transparent;
+  border-radius: var(--ipx-radius-xs);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cx-knowledge-recent-list button:hover {
+  border-color: var(--ipx-line);
+  background: var(--ipx-surface-2);
+}
+
+.cx-knowledge-recent-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ipx-text-12);
+  font-weight: 500;
+  color: var(--ipx-ink-2);
+}
+
+.cx-knowledge-recent-meta {
+  font-size: 10.5px;
+  color: var(--ipx-muted);
+}
+
+.cx-knowledge-recent-empty {
+  padding: 6px 7px;
+  font-size: var(--ipx-text-11);
+  color: var(--ipx-muted);
+}
+
+/* Agent Studio：目录在左，详情在右并保持吸顶。 */
+#employees .cx-layout {
+  grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+}
+
+#employees .cx-layout > :last-child,
+#harnesses .ipx-detail-panel {
+  position: sticky;
+  top: var(--ipx-space-4);
+}
+
+#harnesses .ipx-split {
+  grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr);
+}
+
+/* Governance：设置页左侧竖向导航 + 内容。 */
+.ipx-settings-layout {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: var(--ipx-space-6);
+  align-items: start;
+}
+
+.ipx-settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  position: sticky;
+  top: var(--ipx-space-4);
+  padding-right: var(--ipx-space-3);
+  border-right: 1px solid var(--ipx-line);
+}
+
+.ipx-settings-tab {
+  display: grid;
+  gap: 1px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--ipx-radius-sm);
+  background: transparent;
+  color: var(--ipx-ink-3);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ipx-settings-tab small {
+  color: var(--ipx-muted-2);
+  font-size: 9.5px;
+  letter-spacing: 0.03em;
+}
+
+.ipx-settings-tab.active small { color: var(--ipx-brand-active); opacity: 0.7; }
+
+.ipx-settings-tab:hover { background: var(--ipx-surface-2); color: var(--ipx-ink); }
+
+.ipx-settings-tab.active {
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand-active);
+  font-weight: 500;
+  box-shadow: inset 2px 0 0 var(--ipx-brand);
+}
+
+.ipx-settings-content {
+  display: grid;
+  gap: var(--ipx-space-4);
+  min-width: 0;
+}
+
+/* ---------------------------------------------------------- 响应式 */
+
+@media (max-width: 1439px) {
+  .cx-home-canvas { grid-template-columns: minmax(260px, 300px) minmax(0, 1fr); }
+  .cx-home-col-context { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  .cx-knowledge-workbench { grid-template-columns: 220px minmax(0, 1fr); }
+  .cx-knowledge-workbench > .cx-knowledge-col-context { grid-column: 1 / -1; }
+}
+
+@media (max-width: 1180px) {
+  .cx-home-canvas { grid-template-columns: minmax(0, 1fr); }
+  .cx-home-col-context { grid-column: auto; grid-template-columns: minmax(0, 1fr); }
+  #employees .cx-layout,
+  #harnesses .ipx-split { grid-template-columns: minmax(0, 1fr); }
+  #employees .cx-layout > :last-child,
+  #harnesses .ipx-detail-panel { position: static; }
+}
+
+@media (max-width: 900px) {
+  .cx-knowledge-workbench { grid-template-columns: minmax(0, 1fr); }
+  .cx-knowledge-workbench > .cx-knowledge-col-context { grid-column: auto; }
+
+  .ipx-settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ipx-space-4);
+  }
+
+  .ipx-settings-nav {
+    flex-direction: row;
+    position: static;
+    overflow-x: auto;
+    padding: 0 0 var(--ipx-space-2);
+    border-right: 0;
+    border-bottom: 1px solid var(--ipx-line);
+    scrollbar-width: none;
+  }
+
+  .ipx-settings-nav::-webkit-scrollbar { display: none; }
+
+  .ipx-settings-tab {
+    flex: none;
+    white-space: nowrap;
+    border-radius: 0;
+  }
+
+  .ipx-settings-tab.active {
+    background: transparent;
+    box-shadow: inset 0 -2px 0 var(--ipx-brand);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-sidebar .app-nav,
+  .app-nav-workbench { transition: none; }
+}
+
+/* ---------------------------------------------------------- 侧栏检索 */
+/* 34 个页面分布在 5 个工作台里，检索框让「跨工作台找页面」不再靠记忆。 */
+
+.app-sidebar-search {
+  display: flex;
+  align-items: center;
+  gap: var(--ipx-space-2);
+  flex: none;
+  margin: var(--ipx-space-3) var(--ipx-space-3) 0;
+  padding: 0 var(--ipx-space-2);
+  height: 32px;
+  border: 1px solid var(--ipx-line);
+  border-radius: var(--ipx-radius-sm);
+  background: var(--ipx-surface-2);
+  color: var(--ipx-muted);
+  transition: border-color var(--ipx-duration-fast) ease, box-shadow var(--ipx-duration-fast) ease,
+    background var(--ipx-duration-fast) ease;
+}
+
+/* 聚焦环画在容器上，内层 input 不再自带一圈粗描边。 */
+.app-sidebar-search:focus-within {
+  border-color: var(--ipx-brand);
+  background: var(--ipx-surface);
+  box-shadow: 0 0 0 3px var(--ipx-brand-soft);
+}
+
+.app-sidebar-search svg { flex: none; color: var(--ipx-muted-2); }
+.app-sidebar-search:focus-within svg { color: var(--ipx-brand); }
+
+/* 覆盖全局 `input` 的 width/padding/margin/焦点环，只保留输入行为。 */
+.app-sidebar-search input,
+.app-sidebar-search input:focus,
+.app-sidebar-search input:focus-visible {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ipx-ink);
+  font: inherit;
+  font-size: var(--ipx-text-12);
+  outline: none;
+  box-shadow: none;
+}
+
+.app-sidebar-search input::placeholder { color: var(--ipx-muted-2); }
+
+.app-sidebar-search button {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border: 0;
+  border-radius: var(--ipx-radius-xs);
+  background: transparent;
+  color: var(--ipx-muted);
+  cursor: pointer;
+}
+
+.app-sidebar-search button:hover { background: var(--ipx-surface); color: var(--ipx-ink); }
+
+.app-nav-empty {
+  margin: 0;
+  padding: var(--ipx-space-4) var(--ipx-space-2);
+  color: var(--ipx-muted);
+  font-size: var(--ipx-text-11);
+  text-align: center;
+}
+
+/* ---------------------------------------------------------- 移动端抽屉 */
+/* 单列侧栏整体作为抽屉出现，不做折叠，避免只能看到图标。 */
+
+@media (max-width: 900px) {
+  .app-body,
+  .app-body.sidebar-collapsed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-sidebar,
+  .app-body.sidebar-collapsed .app-sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    width: min(var(--ipx-sidebar-w), calc(100vw - 24px));
+    max-width: calc(100vw - 24px);
+    height: 100vh;
+    padding: 0;
+    overflow: hidden;
+    border-bottom: 0;
+    background: var(--ipx-surface);
+    transform: translateX(-100%);
+    transition: transform var(--ipx-duration-base) var(--ipx-ease-out);
+  }
+
+  .app-sidebar.is-open { transform: translateX(0); }
+
+  .app-sidebar-foot .app-collapse-button { display: none; }
+  .app-sidebar-expand { display: none; }
+}

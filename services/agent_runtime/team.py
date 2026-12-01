@@ -170,6 +170,8 @@ async def execute_team_run(
     members: list[dict],
     max_tasks: int | None = None,
     max_parallel: int | None = None,
+    run_id: str | None = None,
+    emit=None,
 ) -> dict[str, Any]:
     """跑完一次团队任务并返回团队运行视图。
 
@@ -185,9 +187,19 @@ async def execute_team_run(
     parallel = min(int(max_parallel or team.get("max_parallel") or 3), MAX_PARALLEL_CEILING)
     tasks = plan_tasks(objective, members, limit_tasks)
 
-    run_id = str(uuid.uuid4())
+    run_id = run_id or str(uuid.uuid4())
     supervisor_run_id = str(uuid.uuid4())
     supervisor_agent = str(team.get("supervisor_agent_id") or members[0]["id"])
+
+    def _emit(event: dict[str, Any]) -> None:
+        """事件写库失败只记日志：可观测性不能阻断团队执行。"""
+        if emit is None:
+            return
+        try:
+            emit({"run_id": run_id, **event})
+        except Exception:
+            logger.warning("team event emit failed type=%s run_id=%s", event.get("type"), run_id, exc_info=True)
+
     db.execute(
         "INSERT INTO agent_team_runs(id,tenant_id,team_id,knowledge_base_id,objective,status,"
         "supervisor_run_id,created_by) VALUES(?,?,?,?,?,'RUNNING',?,?)",
@@ -206,6 +218,12 @@ async def execute_team_run(
              task["instruction"], task["agent_id"], json.dumps(list(task["depends_on"]))),
         )
     db.commit()
+    _emit({
+        "type": "team_started",
+        "team_id": str(team["id"]),
+        "task_count": len(tasks),
+        "max_parallel": parallel,
+    })
 
     deadline = time.monotonic() + wall_clock_seconds()
     semaphore = asyncio.Semaphore(parallel)
@@ -225,8 +243,17 @@ async def execute_team_run(
                     _finish_task(child_db, run_id, task["task_key"], "budget_exceeded",
                                  error="团队墙钟预算已用尽")
                     failures.append(task["task_key"])
+                    _emit({
+                        "type": "team_task_finished", "task_key": task["task_key"],
+                        "title": task["title"], "status": "budget_exceeded",
+                        "error": "团队墙钟预算已用尽",
+                    })
                     return
                 _start_task(child_db, run_id, task["task_key"])
+                _emit({
+                    "type": "team_task_started", "task_key": task["task_key"],
+                    "title": task["title"], "agent_id": task["agent_id"],
+                })
                 auth = {"tenant": tenant_id, "sub": user_id}
                 result = await execute_agent_run(
                     knowledge_base_id,
@@ -240,10 +267,19 @@ async def execute_team_run(
             results[task["task_key"]] = result
             _finish_task(child_db, run_id, task["task_key"], "SUCCEEDED",
                          child_run_id=result.get("run_id"), summary=_summary(result))
+            _emit({
+                "type": "team_task_finished", "task_key": task["task_key"],
+                "title": task["title"], "status": "SUCCEEDED",
+                "child_run_id": result.get("run_id"),
+            })
         except Exception as error:  # 单个任务失败不阻断同层其他任务
             logger.warning("team task %s failed", task["task_key"], exc_info=True)
             failures.append(task["task_key"])
             _finish_task(child_db, run_id, task["task_key"], "FAILED", error=str(error)[:1000])
+            _emit({
+                "type": "team_task_finished", "task_key": task["task_key"],
+                "title": task["title"], "status": "FAILED", "error": str(error)[:1000],
+            })
         finally:
             child_db.close()
 
@@ -271,6 +307,12 @@ async def execute_team_run(
                  resource_type="agent_team_run", resource_id=run_id,
                  details={"team_id": team["id"], "tasks": len(tasks), "failed": len(failures)})
     db.commit()
+    _emit({
+        "type": "team_done",
+        "status": status,
+        "failed": len(failures),
+        "summary": error or final_answer[:500],
+    })
     return load_team_run(db, tenant_id, run_id)
 
 

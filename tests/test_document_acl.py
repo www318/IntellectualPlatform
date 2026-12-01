@@ -123,9 +123,11 @@ def test_knowledge_answer_filters_before_generating(monkeypatch):
     from services.api.routers import common
 
     hits = _hits("user", "hidden")
-    monkeypatch.setattr(common, "hybrid_retrieve", lambda *args, **kwargs: hits)
+    from services.harness_plugins import rag_knowledge
+
+    monkeypatch.setattr(rag_knowledge, "hybrid_retrieve", lambda *args, **kwargs: hits)
     monkeypatch.setattr(
-        common, "generate_answer",
+        rag_knowledge, "generate_answer",
         lambda db_, tenant_, question_, filtered_hits, **kwargs: {
             "answer": "ok", "citations": filtered_hits, "mode": "extractive",
         },
@@ -140,7 +142,7 @@ def test_document_catalog_and_direct_read_obey_acl():
 
     db = _setup()
     auth = {"tenant": TENANT, "sub": OTHER}
-    documents = knowledge.list_documents(KB, auth, db)
+    documents = knowledge.list_documents(KB, auth=auth, db=db)
     names = {document["filename"] for document in documents}
     assert "public.md" in names and "manual.md" in names
     assert "user.md" not in names and "role.md" not in names

@@ -60,7 +60,7 @@ def _tool(connection, tenant_id: str) -> dict:
         (tool_id, tenant_id, json.dumps({"type": "object", "properties": {}})),
     )
     connection.commit()
-    return {"id": tool_id, "name": "crm_delete", "agent_id": agent_id}
+    return {"id": tool_id, "name": "crm_delete", "agent_id": agent_id, "transport": "builtin"}
 
 
 def test_barrier_records_a_pending_approval(db):

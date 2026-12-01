@@ -1,0 +1,930 @@
+openapi: 3.0.3
+info:
+  title: IPX AI Operations API
+  version: 1.0.0-draft
+  description: >
+    IPX Workspace 与 Professional 共用的最小 AI Operations 契约草案。
+    仅覆盖 Project、Run、Harness、Execution Event/Trace、Usage/Cost；
+    不包含 Replay、Benchmark、Experiment。所有路径沿用现有 /api 前缀。
+servers:
+  - url: http://localhost:18000
+    description: 本地开发
+security:
+  - bearerAuth: []
+tags:
+  - name: Projects
+  - name: Runs
+  - name: Harnesses
+  - name: Analytics
+
+paths:
+  /api/projects:
+    get:
+      tags: [Projects]
+      summary: 列出当前租户项目
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, archived]
+        - name: before
+          in: query
+          description: 取该时间之前创建的项目（ISO 8601）
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: 项目列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Project'
+                  next_before:
+                    type: string
+                    format: date-time
+                    nullable: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Projects]
+      summary: 创建项目
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectCreate'
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /api/projects/{project_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Projects]
+      summary: 获取项目
+      responses:
+        '200':
+          description: 项目
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Projects]
+      summary: 更新或归档项目
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectPatch'
+      responses:
+        '200':
+          description: 更新后的项目
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/runs:
+    get:
+      tags: [Runs]
+      summary: 查询统一执行记录
+      parameters:
+        - name: project_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: kind
+          in: query
+          schema:
+            type: string
+            enum: [agent, workflow, collaboration, team, harness]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [queued, running, waiting_approval, succeeded, failed, cancelled]
+        - $ref: '#/components/parameters/Limit'
+        - name: before
+          in: query
+          description: 取该时间之前创建的 Run
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Run 列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Runs]
+      summary: 创建并启动一次执行
+      description: >
+        v1 只允许显式绑定 agent_id、workflow_version_id 或 harness_version_id 之一。
+        服务端生成 run_id 与 trace_id；重复 Idempotency-Key 返回同一 Run。
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            maxLength: 120
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunCreate'
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /api/runs/{run_id}:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      tags: [Runs]
+      summary: 获取 Run 详情
+      responses:
+        '200':
+          description: Run
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/runs/{run_id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    post:
+      tags: [Runs]
+      summary: 取消正在执行的 Run
+      responses:
+        '202':
+          description: 已接受取消
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/runs/{run_id}/events:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      tags: [Runs]
+      summary: 分页读取执行事件
+      parameters:
+        - name: after_seq
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: 事件列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExecutionEventList'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/runs/{run_id}/events/stream:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      tags: [Runs]
+      summary: 订阅执行事件（SSE）
+      description: >
+        事件格式：id=<seq>，event=<type>，data=<ExecutionEvent JSON>。
+        支持 after_seq 或标准 Last-Event-ID 断线续读；服务端保持心跳注释行。
+      parameters:
+        - name: after_seq
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: Last-Event-ID
+          in: header
+          schema:
+            type: string
+      responses:
+        '200':
+          description: SSE 流
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/runs/{run_id}/trace:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      tags: [Runs]
+      summary: 获取 Run 的 Trace Spans
+      responses:
+        '200':
+          description: Span 列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TraceSpanList'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/harnesses:
+    get:
+      tags: [Harnesses]
+      summary: 列出 Harness
+      responses:
+        '200':
+          description: Harness 列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Harness'
+    post:
+      tags: [Harnesses]
+      summary: 创建 Harness 及其首个版本
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HarnessCreate'
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Harness'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/harnesses/{harness_id}/versions:
+    parameters:
+      - $ref: '#/components/parameters/HarnessId'
+    get:
+      tags: [Harnesses]
+      summary: 列出版本
+      responses:
+        '200':
+          description: 版本列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/HarnessVersion'
+    post:
+      tags: [Harnesses]
+      summary: 发布新版本
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HarnessVersionCreate'
+      responses:
+        '201':
+          description: 新版本
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HarnessVersion'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/analytics/usage:
+    get:
+      tags: [Analytics]
+      summary: Token 用量聚合
+      parameters:
+        - name: project_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: group_by
+          in: query
+          schema:
+            type: string
+            enum: [project, model, agent, harness]
+            default: model
+      responses:
+        '200':
+          description: 用量分桶
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageReport'
+
+  /api/analytics/cost:
+    get:
+      tags: [Analytics]
+      summary: 成本聚合
+      parameters:
+        - name: project_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: group_by
+          in: query
+          schema:
+            type: string
+            enum: [project, model, agent, harness]
+            default: project
+      responses:
+        '200':
+          description: 成本分桶
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CostReport'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    ProjectId:
+      name: project_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    RunId:
+      name: run_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    HarnessId:
+      name: harness_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    Unauthorized:
+      description: 未认证
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: 无权限
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: 不存在
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: 状态冲突或幂等冲突
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ValidationError:
+      description: 参数校验失败
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail:
+          type: string
+        code:
+          type: string
+
+    Project:
+      type: object
+      required: [id, name, slug, status, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        slug:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum: [active, archived]
+        owner_user_id:
+          type: string
+          format: uuid
+          nullable: true
+        created_by:
+          type: string
+          format: uuid
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ProjectCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          maxLength: 160
+        slug:
+          type: string
+          maxLength: 120
+        description:
+          type: string
+        owner_user_id:
+          type: string
+          format: uuid
+
+    ProjectPatch:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 160
+        description:
+          type: string
+        status:
+          type: string
+          enum: [active, archived]
+        owner_user_id:
+          type: string
+          format: uuid
+          nullable: true
+
+    Run:
+      type: object
+      required: [id, kind, status, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+          nullable: true
+        kind:
+          type: string
+          enum: [agent, workflow, collaboration, team, harness]
+        status:
+          type: string
+          enum: [queued, running, waiting_approval, succeeded, failed, cancelled]
+        parent_run_id:
+          type: string
+          format: uuid
+          nullable: true
+        harness_version_id:
+          type: string
+          format: uuid
+          nullable: true
+        agent_id:
+          type: string
+          format: uuid
+          nullable: true
+        workflow_version_id:
+          type: string
+          format: uuid
+          nullable: true
+        input:
+          type: object
+        result:
+          type: object
+        error:
+          type: string
+        trace_id:
+          type: string
+          nullable: true
+        created_by:
+          type: string
+          format: uuid
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+        updated_at:
+          type: string
+          format: date-time
+
+    RunCreate:
+      type: object
+      required: [kind, input]
+      description: >
+        kind=agent 需要 agent_id；kind=workflow 需要 workflow_version_id；
+        kind=harness 需要 harness_version_id；collaboration/team 在 v1 暂不开放创建。
+      properties:
+        kind:
+          type: string
+          enum: [agent, workflow, harness]
+        project_id:
+          type: string
+          format: uuid
+        agent_id:
+          type: string
+          format: uuid
+        workflow_version_id:
+          type: string
+          format: uuid
+        harness_version_id:
+          type: string
+          format: uuid
+        input:
+          type: object
+
+    RunList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Run'
+        next_before:
+          type: string
+          format: date-time
+          nullable: true
+
+    ExecutionEvent:
+      type: object
+      required: [schema_version, event_id, run_id, seq, type, occurred_at, payload]
+      properties:
+        schema_version:
+          type: string
+          enum: ['1.0']
+        event_id:
+          type: string
+          format: uuid
+        run_id:
+          type: string
+          format: uuid
+        seq:
+          type: integer
+          minimum: 1
+        type:
+          type: string
+          enum:
+            - run.started
+            - run.status_changed
+            - span.started
+            - span.finished
+            - model.call.started
+            - model.call.finished
+            - tool.call.started
+            - tool.call.finished
+            - approval.requested
+            - approval.resolved
+            - artifact.created
+            - run.completed
+            - run.failed
+            - run.cancelled
+        occurred_at:
+          type: string
+          format: date-time
+        trace_id:
+          type: string
+          nullable: true
+        span_id:
+          type: string
+          nullable: true
+        parent_span_id:
+          type: string
+          nullable: true
+        actor:
+          type: object
+          properties:
+            type:
+              type: string
+              enum: [user, agent, tool, system]
+            id:
+              type: string
+            name:
+              type: string
+        payload:
+          type: object
+        attributes:
+          type: object
+
+    ExecutionEventList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExecutionEvent'
+        next_seq:
+          type: integer
+          nullable: true
+
+    TraceSpan:
+      type: object
+      required: [run_id, trace_id, span_id, name, kind, status, start_time]
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        trace_id:
+          type: string
+        span_id:
+          type: string
+        parent_span_id:
+          type: string
+          nullable: true
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [run, agent, model, tool, workflow_node, harness, approval]
+        status:
+          type: string
+          enum: [running, succeeded, failed, cancelled]
+        start_time:
+          type: string
+          format: date-time
+        end_time:
+          type: string
+          format: date-time
+          nullable: true
+        duration_ms:
+          type: integer
+          nullable: true
+        attributes:
+          type: object
+
+    TraceSpanList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TraceSpan'
+
+    Harness:
+      type: object
+      required: [id, name, status, current_version, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum: [active, disabled]
+        current_version:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    HarnessVersion:
+      type: object
+      required: [id, harness_id, version, adapter, status, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        harness_id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        adapter:
+          type: string
+        capabilities:
+          type: object
+        config:
+          type: object
+        status:
+          type: string
+          enum: [draft, published, retired]
+        created_at:
+          type: string
+          format: date-time
+
+    HarnessCreate:
+      type: object
+      required: [name, adapter]
+      properties:
+        name:
+          type: string
+          maxLength: 160
+        description:
+          type: string
+        adapter:
+          type: string
+          maxLength: 64
+        capabilities:
+          type: object
+        config:
+          type: object
+
+    HarnessVersionCreate:
+      type: object
+      required: [adapter]
+      properties:
+        adapter:
+          type: string
+          maxLength: 64
+        capabilities:
+          type: object
+        config:
+          type: object
+
+    UsageBucket:
+      type: object
+      required: [key, prompt_tokens, completion_tokens, total_tokens, requests]
+      properties:
+        key:
+          type: string
+          description: 对应 group_by 的分组值
+        prompt_tokens:
+          type: integer
+        completion_tokens:
+          type: integer
+        total_tokens:
+          type: integer
+        requests:
+          type: integer
+        avg_latency_ms:
+          type: number
+          nullable: true
+
+    UsageReport:
+      type: object
+      required: [items, total_tokens]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/UsageBucket'
+        total_tokens:
+          type: integer
+
+    CostBucket:
+      type: object
+      required: [key, total_cost, currency]
+      properties:
+        key:
+          type: string
+        input_cost:
+          type: number
+        output_cost:
+          type: number
+        total_cost:
+          type: number
+        currency:
+          type: string
+
+    CostReport:
+      type: object
+      required: [items, total_cost, currency]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CostBucket'
+        total_cost:
+          type: number
+        currency:
+          type: string

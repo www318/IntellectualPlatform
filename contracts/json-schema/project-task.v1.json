@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ipx.local/contracts/json-schema/project-task.v1.json",
+  "title": "IPX Project/Task Domain",
+  "description": "Project 是业务工作空间聚合根；Task 是可分配、可执行、可追踪、可验收的业务目标，不等于 Run。一个 Task 可对应多次 Execution。身份以 Python auth 的 users 为唯一权威。",
+  "type": "object",
+  "required": ["id", "tenant_id", "name", "slug", "status", "created_at", "updated_at"],
+  "properties": {
+    "id": { "type": "string", "format": "uuid" },
+    "tenant_id": { "type": "string", "format": "uuid" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "slug": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,79}$" },
+    "description": { "type": "string", "maxLength": 1000, "default": "" },
+    "status": { "enum": ["active", "archived"] },
+    "owner_id": { "type": ["string", "null"], "format": "uuid" },
+    "created_by": { "type": ["string", "null"], "format": "uuid" },
+    "created_at": { "type": "string", "format": "date-time" },
+    "updated_at": { "type": "string", "format": "date-time" },
+    "members": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/ProjectMember" }
+    },
+    "tasks": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/Task" }
+    }
+  },
+  "$defs": {
+    "ProjectMember": {
+      "type": "object",
+      "required": ["id", "tenant_id", "project_id", "user_id", "role", "created_at"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "tenant_id": { "type": "string", "format": "uuid" },
+        "project_id": { "type": "string", "format": "uuid" },
+        "user_id": { "type": "string", "format": "uuid" },
+        "role": { "enum": ["owner", "member", "viewer"] },
+        "created_by": { "type": ["string", "null"], "format": "uuid" },
+        "created_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Task": {
+      "type": "object",
+      "required": ["id", "tenant_id", "project_id", "title", "status", "priority", "created_at", "updated_at"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "tenant_id": { "type": "string", "format": "uuid" },
+        "project_id": { "type": "string", "format": "uuid" },
+        "parent_task_id": { "type": ["string", "null"], "format": "uuid" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "default": "" },
+        "status": { "enum": ["open", "in_progress", "blocked", "done", "cancelled"] },
+        "priority": { "enum": ["low", "medium", "high", "critical"] },
+        "assigned_user_id": { "type": ["string", "null"], "format": "uuid" },
+        "due_at": { "type": ["string", "null"], "format": "date-time" },
+        "created_by": { "type": ["string", "null"], "format": "uuid" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" },
+        "dependencies": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/TaskDependency" }
+        },
+        "assignments": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/TaskAssignment" }
+        }
+      }
+    },
+    "TaskDependency": {
+      "type": "object",
+      "required": ["id", "tenant_id", "task_id", "depends_on_task_id", "dependency_type", "created_at"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "tenant_id": { "type": "string", "format": "uuid" },
+        "task_id": { "type": "string", "format": "uuid" },
+        "depends_on_task_id": { "type": "string", "format": "uuid" },
+        "dependency_type": { "enum": ["blocked_by", "related_to", "duplicates"] },
+        "created_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "TaskAssignment": {
+      "type": "object",
+      "required": ["id", "tenant_id", "task_id", "agent_id", "assignment_type", "created_at"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "tenant_id": { "type": "string", "format": "uuid" },
+        "task_id": { "type": "string", "format": "uuid" },
+        "agent_id": { "type": "string", "format": "uuid" },
+        "agent_version_id": { "type": ["string", "null"], "format": "uuid" },
+        "assignment_type": { "enum": ["executor", "reviewer", "approver"] },
+        "created_by": { "type": ["string", "null"], "format": "uuid" },
+        "created_at": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}

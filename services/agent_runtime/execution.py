@@ -4,12 +4,15 @@ It is the only place that knows how a tool is actually reached:
 
 * a **remote** tool goes through the MCP Gateway, which validates the
   arguments, enforces the circuit breaker and writes the audited execution row
+* a **device** tool is forwarded through the device gateway and runs on the
+  user's own machine; it is never executed by the server
 * a **builtin** tool is executed in process
 * a tool that **requires an approval** is refused before it is called, so the
   run pauses instead of silently performing a privileged action
 """
 from __future__ import annotations
 
+import asyncio
 import inspect
 import json
 import os
@@ -17,7 +20,12 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from services.agent_runtime.approval_gate import needs_approval, snapshot_digest
+from packages.plugin_runtime import PluginRuntime
+from services.agent_runtime.approval_gate import (
+    is_self_approvable_device_tool,
+    needs_approval,
+    snapshot_digest,
+)
 from services.agent_runtime.orchestrator import PlanStep, StepExecutor, TransientToolError
 from services.agent_runtime.remote_mcp import RemoteMcpError
 from services.agent_runtime.durable import idempotency_key
@@ -50,22 +58,33 @@ def payload_size(result: Any) -> int:
 def open_tool_approval(db, tenant_id: str, identity: dict[str, str], row, arguments: dict, run_id: str | None = None) -> str | None:
     """Record the approval a paused step is waiting for.
 
-    Returns the approval id, or ``None`` when the tenant has no second
-    administrator: a run may not approve itself, so without a peer the step
-    simply stays blocked.
+    Returns the approval id, or ``None`` when no administrator can decide it.
+    Most tools require a second administrator; device commands are the explicit
+    exception because the product path is the same person confirming their own
+    computer action on the phone.
     """
-    approver = db.execute(
-        "SELECT u.id FROM users u "
-        "JOIN user_roles ur ON ur.user_id=u.id AND ur.tenant_id=u.tenant_id "
-        "JOIN roles r ON r.id=ur.role_id AND r.tenant_id=u.tenant_id "
-        "WHERE u.tenant_id=? AND r.name='admin' AND u.id<>? "
-        "ORDER BY u.created_at, u.id LIMIT 1",
-        (tenant_id, identity.get("user_id", "")),
-    ).fetchone()
+    requested_by = identity.get("user_id", "")
+    is_device_command = is_self_approvable_device_tool(row["name"], row["transport"])
+    if is_device_command:
+        approver = db.execute(
+            "SELECT u.id FROM users u "
+            "JOIN user_roles ur ON ur.user_id=u.id AND ur.tenant_id=u.tenant_id "
+            "JOIN roles r ON r.id=ur.role_id AND r.tenant_id=u.tenant_id "
+            "WHERE u.tenant_id=? AND r.name='admin' AND u.id=? LIMIT 1",
+            (tenant_id, requested_by),
+        ).fetchone()
+    else:
+        approver = db.execute(
+            "SELECT u.id FROM users u "
+            "JOIN user_roles ur ON ur.user_id=u.id AND ur.tenant_id=u.tenant_id "
+            "JOIN roles r ON r.id=ur.role_id AND r.tenant_id=u.tenant_id "
+            "WHERE u.tenant_id=? AND r.name='admin' AND u.id<>? "
+            "ORDER BY u.created_at, u.id LIMIT 1",
+            (tenant_id, requested_by),
+        ).fetchone()
     if not approver:
         return None
     execution_id, approval_id = str(uuid.uuid4()), str(uuid.uuid4())
-    requested_by = identity.get("user_id", "")
     agent_id = identity.get("agent_id", "")
     expires_at = (datetime.now(UTC) + APPROVAL_TTL).isoformat()
     db.execute(
@@ -81,6 +100,20 @@ def open_tool_approval(db, tenant_id: str, identity: dict[str, str], row, argume
          snapshot_digest(tenant_id, requested_by, agent_id, row["id"], row["name"], arguments)),
     )
     db.commit()
+    try:
+        from services.api.push import notify_approval_created
+
+        notify_approval_created(
+            db,
+            tenant_id=str(tenant_id),
+            user_id=str(approver["id"]),
+            approval_id=approval_id,
+            tool_name=str(row["name"]),
+            risk_level=str(row["risk_level"]) if row["risk_level"] else None,
+        )
+    except Exception:
+        # A notification must never turn a queued approval into a failed step.
+        pass
     return approval_id
 
 
@@ -93,6 +126,29 @@ def _tool_row(db, tenant_id: str, name: str):
     ).fetchone()
 
 
+def _tool_action(risk_level: str, requires_approval: bool) -> str:
+    """Map a tool call to the plugin hook action: side-effect-ish calls are
+    ``execute``, the rest are ``read``. Mirrors ``GovernedToolRuntime``'s
+    ``side_effects`` semantics without introducing a second source of truth."""
+    return "execute" if (requires_approval or str(risk_level).upper() in {"HIGH", "CRITICAL"}) else "read"
+
+
+def _record_plugin_observation(db, tenant_id: str, identity: dict, observation, tool: str) -> None:
+    """Persist an ``observe`` hook to the audit stream (same table as everything
+    else). The surrounding durable executor owns the commit."""
+    from services.api.audit_log import record_event
+
+    record_event(
+        db,
+        tenant_id=tenant_id,
+        user_id=identity.get("user_id") or None,
+        action="plugin.observe",
+        resource_type="plugin",
+        resource_id=observation.plugin_key,
+        details={"event": observation.event, "tool": tool, "message": observation.message},
+    )
+
+
 def make_executor(
     db,
     tenant_id: str,
@@ -100,6 +156,9 @@ def make_executor(
     secret: str,
     run_id: str | None = None,
     builtin_handler=None,
+    permission_mode: str = "default",
+    plugins: PluginRuntime | None = None,
+    question_handler=None,
 ) -> StepExecutor:
     """Build the executor used by the orchestrator.
 
@@ -109,7 +168,18 @@ def make_executor(
     @param secret the internal HMAC secret
     @param run_id the Agent run, used to correlate the execution rows
     @param builtin_handler optional callable for builtin tools (may be async)
+    @param permission_mode how strictly the approval gate applies; ``read_only``
+        also refuses non-LOW tools before they reach the gate
+    @param plugins the declarative plugin runtime; its hooks run after the
+        approval gate and before the transport dispatch (pre) and after a
+        successful dispatch (post)
+    @param question_handler optional callable for ``ask_user``; it either
+        returns the answer recorded for this step or raises
+        ``TransientToolError(..., "question_required")`` to pause the run
     """
+    mode = (permission_mode or "default").strip().lower()
+    if mode not in {"default", "auto", "read_only"}:
+        raise ValueError(f"Unknown permission mode: {permission_mode}")
     max_calls = _env_int("IPX_RUN_MAX_TOOL_CALLS", DEFAULT_MAX_TOOL_CALLS)
     max_result_bytes = _env_int("IPX_TOOL_MAX_RESULT_BYTES", DEFAULT_MAX_RESULT_BYTES, minimum=1024)
     calls = 0
@@ -135,7 +205,12 @@ def make_executor(
             (identity.get("agent_id", ""), tenant_id, row["id"]),
         ).fetchone()
         requires_approval = bool(binding["requires_approval"]) if binding else False
-        if needs_approval(row["risk_level"], requires_approval):
+        if mode == "read_only" and (
+            str(row["risk_level"]).upper() != "LOW" or requires_approval
+        ):
+            # 只读运行只允许低风险工具；在执行器层拒绝，避免上游过滤被绕过。
+            raise TransientToolError("tool not allowed in read-only mode", "policy_denied")
+        if needs_approval(row["risk_level"], requires_approval, mode):
             # The approval gate is not bypassable: the run pauses, and the
             # pending approval is recorded so a human can act on it.
             approval_id = open_tool_approval(db, tenant_id, identity, row, arguments, run_id)
@@ -145,13 +220,53 @@ def make_executor(
                 approval_id=approval_id,
             )
 
-        if row["transport"] == "mcp" and row["server_id"]:
+        # Plugin L1：审批门之后、transport 分派之前，声明式 hook 可以拒绝或
+        # 升级审批。deny 是 fail-closed 决策，不重试；require_approval 复用
+        # 同一条审批门（暂停 + 落审批单）。
+        action = _tool_action(row["risk_level"], requires_approval)
+        if plugins is not None:
+            pre = plugins.pre_invoke(tool=step.tool, action=action, arguments=arguments)
+            if not pre.allowed:
+                reasons = "; ".join(denial.message or denial.plugin_key for denial in pre.denials)
+                raise TransientToolError(f"tool {step.tool} denied by plugin: {reasons}", "plugin_denied")
+            if "human_approval_required" in pre.obligations:
+                approval_id = open_tool_approval(db, tenant_id, identity, row, arguments, run_id)
+                raise TransientToolError(
+                    f"tool {step.tool} requires an approved execution grant (plugin)",
+                    "approval_required",
+                    approval_id=approval_id,
+                )
+            for observation in pre.observations:
+                _record_plugin_observation(db, tenant_id, identity, observation, step.tool)
+
+        if row["name"] == "ask_user":
+            # A question is not a transport call: it pauses the run until the
+            # user answers. The handler owns the question row and raises
+            # ``question_required`` while no answer exists yet.
+            if question_handler is None:
+                raise TransientToolError("question handler is not configured", "not_found")
+            result = await question_handler(step, arguments)
+        elif row["transport"] == "mcp" and row["server_id"]:
             outcome = call_endpoint_tool(
                 db, tenant_id, row["id"], arguments,
                 {**identity, "idempotency_key": idempotency_key(tenant_id, run_id, step.step_id)} if run_id else identity,
                 secret, run_id
             )
             result = outcome["result"]
+        elif row["transport"] == "device":
+            # 本地工具绝不能落到 builtin_handler 上：那会在服务端执行用户的文件操作。
+            # 网关调用是同步 HTTP，放进线程以免卡住这一轮的事件循环。
+            from services.agent_runtime.device_tools import DeviceError, call_device_tool
+
+            # 设备期限必须严格小于这一步的总预算，否则先到的是编排器超时，
+            # 失败原因会变成含糊的 "tool call timed out"。
+            timeout_ms = max(1_000, int(step.timeout_seconds * 1000) - 500)
+            try:
+                result = await asyncio.to_thread(
+                    call_device_tool, tenant_id, row["name"], arguments, timeout_ms, run_id,
+                )
+            except DeviceError as error:
+                raise TransientToolError(str(error), "device_unavailable") from error
         elif builtin_handler is not None:
             result = builtin_handler(step.tool, arguments)
             if inspect.isawaitable(result):
@@ -163,27 +278,13 @@ def make_executor(
             raise TransientToolError(
                 f"tool result exceeds the {max_result_bytes} byte budget", "result_too_large",
             )
+        if plugins is not None:
+            post = plugins.post_invoke(tool=step.tool, action=action, arguments=arguments, output=result)
+            for observation in post.observations:
+                _record_plugin_observation(db, tenant_id, identity, observation, step.tool)
         return result
 
     return execute
-
-
-def builtin_knowledge_search(db, tenant_id: str, kb_id: str, limit: int, user_id: str | None = None):
-    """The builtin knowledge search, used when no MCP server is configured."""
-    from services.api.document_acl import filter_visible_hits
-    from services.api.hybrid_retrieval import retrieve
-    from services.model_gateway.answer import generate_answer
-
-    def handler(tool_name: str, arguments: dict[str, Any]) -> Any:
-        from services.api import context_facts
-
-        question = arguments.get("question") or arguments.get("query") or ""
-        hits = retrieve(db, tenant_id, kb_id, question, limit)
-        hits = filter_visible_hits(db, tenant_id, user_id, hits)
-        facts = context_facts.answer_facts(db, tenant_id, user_id, question)
-        return generate_answer(db, tenant_id, question, hits, facts=facts)
-
-    return handler
 
 
 def result_to_answer(result: Any) -> str:
@@ -205,6 +306,12 @@ def result_to_answer(result: Any) -> str:
             texts = [entry.get("text") for entry in content if isinstance(entry, dict) and entry.get("text")]
             if texts:
                 return "\n".join(texts)
+        if "stdout" in result and "exit_code" in result:
+            output = str(result.get("stdout") or "").strip()
+            stderr = str(result.get("stderr") or "").strip()
+            if stderr:
+                output = f"{output}\n{stderr}".strip()
+            return output or f"命令退出码 {result.get('exit_code')}"
         return json.dumps(result, ensure_ascii=False, default=str)
     return str(result)
 

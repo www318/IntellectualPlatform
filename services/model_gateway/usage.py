@@ -15,7 +15,7 @@ logger = logging.getLogger("ipx.model_gateway.usage")
 
 #: Purposes the platform currently bills for. Kept explicit so a typo cannot
 #: silently create a new, invisible category in reports.
-PURPOSES = ("answer", "planner", "rerank", "embedding", "tool")
+PURPOSES = ("answer", "planner", "rerank", "embedding", "tool", "memory")
 
 
 def record_usage(
@@ -24,10 +24,17 @@ def record_usage(
     purpose: str,
     *,
     model: str = "",
+    provider: str = "",
     prompt_tokens: int = 0,
     completion_tokens: int = 0,
+    cached_input_tokens: int = 0,
+    reasoning_tokens: int = 0,
+    cache_write_tokens: int = 0,
     latency_ms: int = 0,
     status: str = "ok",
+    run_id: str | None = None,
+    agent_execution_id: str | None = None,
+    step_id: str | None = None,
     details: dict[str, Any] | None = None,
 ) -> None:
     """Best-effort usage write; a failure must never fail the request."""
@@ -43,15 +50,36 @@ def record_usage(
                     float(completion_tokens or 0))
     except Exception:  # metrics are best effort
         pass
+    usage_id = str(uuid.uuid4())
     try:
         db.execute(
-            "INSERT INTO model_usage(id,tenant_id,purpose,model,prompt_tokens,completion_tokens,latency_ms,status) "
-            "VALUES(?,?,?,?,?,?,?,?)",
+            "INSERT INTO model_usage"
+            "(id,tenant_id,purpose,model,provider,prompt_tokens,completion_tokens,"
+            "cached_input_tokens,reasoning_tokens,cache_write_tokens,latency_ms,status,"
+            "run_id,agent_execution_id,step_id) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
-                str(uuid.uuid4()), tenant_id, purpose[:40], model[:160],
-                int(prompt_tokens or 0), int(completion_tokens or 0), int(latency_ms or 0), status[:24],
+                usage_id, tenant_id, purpose[:40], model[:160], provider[:80],
+                int(prompt_tokens or 0), int(completion_tokens or 0),
+                int(cached_input_tokens or 0), int(reasoning_tokens or 0), int(cache_write_tokens or 0),
+                int(latency_ms or 0), status[:24],
+                run_id, agent_execution_id, (step_id or "")[:64] or None,
             ),
         )
+        # Price the usage into cost_entries when a price exists. Kept best-effort:
+        # an unpriced call is a report gap, never a request failure.
+        try:
+            from services.api.cost_ledger import ensure_cost_entry
+
+            ensure_cost_entry(
+                db, tenant_id,
+                usage_record_id=usage_id, execution_id=run_id, agent_run_id=agent_execution_id,
+                provider=provider, model=model,
+                prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
+                cached_input_tokens=cached_input_tokens, cache_write_tokens=cache_write_tokens,
+            )
+        except Exception as cost_error:  # pricing is best effort
+            logger.warning("could not price model usage purpose=%s: %s", purpose, cost_error)
         db.commit()
     except Exception as error:  # never let accounting break the request
         logger.warning("could not record model usage purpose=%s: %s", purpose, error)

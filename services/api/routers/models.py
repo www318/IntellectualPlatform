@@ -32,6 +32,24 @@ class RefreshRequest(BaseModel):
     refresh_token: str = Field(min_length=10, max_length=512)
 
 
+class LogoutRequest(BaseModel):
+    refresh_token: str | None = Field(default=None, min_length=10, max_length=512)
+
+
+class PushDeviceRequest(BaseModel):
+    token: str = Field(min_length=16, max_length=512)
+    platform: Literal["ios", "android"]
+    provider: Literal["expo", "apns", "fcm"] = "expo"
+
+
+class PushDeviceTokenRequest(BaseModel):
+    token: str = Field(min_length=16, max_length=512)
+
+
+class PairingRedeemRequest(BaseModel):
+    code: str = Field(min_length=20, max_length=512)
+
+
 class LoginRequest(BaseModel):
     email: str = Field(min_length=5, max_length=254)
     password: str
@@ -66,11 +84,185 @@ class KnowledgeBaseRequest(BaseModel):
     description: str = Field(default="", max_length=1000)
 
 
+class ProjectCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    slug: str | None = Field(default=None, min_length=2, max_length=80)
+    description: str = Field(default="", max_length=1000)
+
+
+class ModelProviderRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    kind: str = Field(default="openai-compatible", min_length=2, max_length=32)
+    base_url: str = Field(default="", max_length=1024)
+    auth_ref: str = Field(default="", max_length=200)
+
+    @field_validator("kind")
+    @classmethod
+    def _kind(cls, value: str) -> str:
+        if not re.fullmatch(r"[a-z][a-z0-9-]{1,31}", value):
+            raise ValueError("kind must be lowercase letters, digits or '-'")
+        return value
+
+    @field_validator("base_url")
+    @classmethod
+    def _url(cls, value: str) -> str:
+        value = value.strip()
+        if value and not value.startswith(("http://", "https://")):
+            raise ValueError("base_url must start with http:// or https://")
+        if value.endswith("/"):
+            value = value.rstrip("/")
+        return value
+
+    @field_validator("auth_ref")
+    @classmethod
+    def _auth_ref(cls, value: str) -> str:
+        value = value.strip()
+        # 只接受环境变量名（大写），避免把真实密钥直接写进配置。
+        if value and not re.fullmatch(r"[A-Z][A-Z0-9_]{2,80}", value):
+            raise ValueError("auth_ref must be an uppercase environment/secret name, not a secret value")
+        return value
+
+
+class ModelProfileRequest(BaseModel):
+    provider_id: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=120)
+    model: str = Field(min_length=1, max_length=160)
+    params: dict = Field(default_factory=dict)
+    context_window: int = Field(default=0, ge=0, le=10_000_000)
+    enabled: bool = True
+
+    @field_validator("model")
+    @classmethod
+    def _model(cls, value: str) -> str:
+        value = value.strip()
+        if re.search(r"\s", value):
+            raise ValueError(
+                "model must be the provider's API model id (for example deepseek-flash), "
+                "not a display name"
+            )
+        return value
+
+
+class HarnessRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    kind: str = Field(default="native", min_length=2, max_length=40)
+    version: str = Field(default="1", min_length=1, max_length=32)
+    description: str = Field(default="", max_length=1000)
+    default_model_profile_id: str | None = None
+    capabilities: list[str] = Field(default_factory=list, max_length=20)
+    config_schema: dict = Field(default_factory=dict)
+    config: dict = Field(default_factory=dict)
+    enabled: bool = True
+
+    @field_validator("kind")
+    @classmethod
+    def _kind(cls, value: str) -> str:
+        if not re.fullmatch(r"[a-z][a-z0-9-]{1,39}", value):
+            raise ValueError("kind must be lowercase letters, digits or '-'")
+        return value
+
+    @field_validator("version")
+    @classmethod
+    def _version(cls, value: str) -> str:
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,32}", value):
+            raise ValueError("version may only contain letters, digits, '.', '_' or '-'")
+        return value
+
+    @field_validator("capabilities")
+    @classmethod
+    def _capabilities(cls, values: list[str]) -> list[str]:
+        cleaned = []
+        for value in values:
+            value = value.strip().lower()
+            if not re.fullmatch(r"[a-z][a-z0-9_-]{1,40}", value):
+                raise ValueError("invalid capability name")
+            if value not in cleaned:
+                cleaned.append(value)
+        return cleaned
+
+
+class HarnessUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=1000)
+    default_model_profile_id: str | None = None
+    capabilities: list[str] | None = Field(default=None, max_length=20)
+    config_schema: dict | None = None
+    config: dict | None = None
+    enabled: bool | None = None
+
+    @field_validator("capabilities")
+    @classmethod
+    def _capabilities(cls, values: list[str] | None) -> list[str] | None:
+        if values is None:
+            return None
+        cleaned = []
+        for value in values:
+            value = value.strip().lower()
+            if not re.fullmatch(r"[a-z][a-z0-9_-]{1,40}", value):
+                raise ValueError("invalid capability name")
+            if value not in cleaned:
+                cleaned.append(value)
+        return cleaned
+
+
+class IngestUrlRequest(BaseModel):
+    """把外部网页抓取为知识文档。"""
+
+    url: str = Field(min_length=8, max_length=4000)
+
+
+class TemplateRequest(BaseModel):
+    """租户级资源模板。"""
+
+    name: str = Field(min_length=1, max_length=200)
+    kind: str = Field(default="knowledge", min_length=1, max_length=64)
+    description: str = Field(default="", max_length=1000)
+    definition: dict = Field(default_factory=dict)
+
+
+class PluginRequest(BaseModel):
+    """注册一个租户级插件/扩展。
+
+    ``permissions`` 与 ``hooks`` 是 Plugin L1 的声明式运行时契约（V054），
+    可选：不填则只做统一登记，不参与工具调用前后的 hook 求值。
+    """
+
+    name: str = Field(min_length=1, max_length=200)
+    key: str = Field(default="", max_length=128)
+    kind: str = Field(default="product", min_length=1, max_length=64)
+    version: str = Field(default="1.0.0", min_length=1, max_length=64)
+    description: str = Field(default="", max_length=1000)
+    config: dict = Field(default_factory=dict)
+    permissions: list[str] = Field(default_factory=list)
+    hooks: list[dict] = Field(default_factory=list)
+
+
+class PluginUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    kind: str | None = Field(default=None, min_length=1, max_length=64)
+    version: str | None = Field(default=None, min_length=1, max_length=64)
+    description: str | None = Field(default=None, max_length=1000)
+    config: dict | None = None
+    enabled: bool | None = None
+    permissions: list[str] | None = None
+    hooks: list[dict] | None = None
+
+
 class QueryRequest(BaseModel):
     question: str = Field(min_length=2, max_length=2000)
     limit: int = Field(default=5, ge=1, le=20)
     conversation_id: str | None = Field(default=None, max_length=64)
     agent_id: str | None = None
+    project_id: str | None = None
+    task_id: str | None = None
+    permission_mode: Literal["default", "auto", "read_only"] = "default"
+    model_profile_id: str | None = Field(default=None, max_length=64)
+    """Which Model Profile answers this turn.
+
+    ``None`` keeps the platform decision (the Agent's binding, then the
+    Harness default, then the deployment default model). An explicit id is
+    validated against the tenant: a profile of another tenant is rejected.
+    """
 
     @field_validator("conversation_id", "agent_id", mode="before")
     @classmethod
@@ -87,6 +279,32 @@ class AgentRunRequest(BaseModel):
     conversation_id: str | None = Field(default=None, max_length=64)
     allowed_tools: list[str] = Field(default_factory=list, max_length=50)
     max_risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"] = "CRITICAL"
+    project_id: str | None = None
+    task_id: str | None = None
+    permission_mode: Literal["default", "auto", "read_only"] = "default"
+    model_profile_id: str | None = Field(default=None, max_length=64)
+
+
+class HarnessRunRequest(BaseModel):
+    """One Run created through the generic Harness API.
+
+    ``knowledge_base_id`` is optional here: a native Harness may run without a
+    knowledge base, while an external Harness still requires one (validated by
+    the facade). The remaining fields mirror ``AgentRunRequest`` so both doors
+    accept the same payload and produce the same response.
+    """
+
+    knowledge_base_id: str | None = None
+    agent_id: str | None = None
+    question: str = Field(min_length=2, max_length=2000)
+    limit: int = Field(default=5, ge=1, le=20)
+    conversation_id: str | None = Field(default=None, max_length=64)
+    allowed_tools: list[str] = Field(default_factory=list, max_length=50)
+    max_risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"] = "CRITICAL"
+    project_id: str | None = None
+    task_id: str | None = None
+    permission_mode: Literal["default", "auto", "read_only"] = "default"
+    model_profile_id: str | None = Field(default=None, max_length=64)
 
 
 class AgentDelegateRequest(BaseModel):
@@ -234,7 +452,7 @@ class LearningDecisionRequest(BaseModel):
 
 class MemoryCreateRequest(BaseModel):
     content: str = Field(min_length=2, max_length=2000)
-    kind: Literal["preference", "instruction", "fact"] = "preference"
+    kind: Literal["user", "feedback", "project", "reference", "preference", "instruction", "fact"] = "preference"
     agent_id: str | None = None
     expires_at: datetime | None = None
     confidence: float = Field(default=0.8, ge=0, le=1)
@@ -316,6 +534,15 @@ class AgentCreateRequest(BaseModel):
     max_steps: int = Field(default=8, ge=1, le=32)
 
 
+class AgentUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    description: str | None = Field(default=None, max_length=1000)
+    max_steps: int | None = Field(default=None, ge=1, le=32)
+    harness_id: str | None = None
+    model_profile_id: str | None = None
+    system_prompt: str | None = Field(default=None, max_length=8000)
+
+
 class AgentToolBindingRequest(BaseModel):
     enabled: bool = True
     requires_approval: bool = False
@@ -356,6 +583,21 @@ class DocumentAclRequest(BaseModel):
     entries: list[dict] = Field(default_factory=list, max_length=200)
 
 
+class DocumentMetadataRequest(BaseModel):
+    """文档元数据整体替换（title/tags/category/source 等自由 JSON 对象）。"""
+
+    metadata: dict = Field(default_factory=dict)
+
+
+class DocumentRelationRequest(BaseModel):
+    """建立或更新一条「源文档 → 目标文档」的显式关系。"""
+
+    target_document_id: str = Field(min_length=8, max_length=64)
+    relation_type: str = Field(default="references", min_length=1, max_length=64)
+    context: str = Field(default="", max_length=2000)
+    weight: float = Field(default=1.0, gt=0, le=1000)
+
+
 class SyncMcpServerRequest(BaseModel):
     pass
 
@@ -372,6 +614,10 @@ class McpEndpointCreateRequest(BaseModel):
 class ToolApprovalDecisionRequest(BaseModel):
     decision: str = Field(pattern=r"^(approved|rejected)$")
     reason: str = Field(default="", max_length=500)
+
+
+class AgentQuestionAnswerRequest(BaseModel):
+    answer: str = Field(min_length=1, max_length=4000)
 
 
 class FeishuUserMappingRequest(BaseModel):
@@ -413,3 +659,102 @@ class WorkspaceWriteRequest(BaseModel):
     content: str = ""
     encoding: Literal["utf8", "base64"] = "utf8"
     append: bool = False
+
+
+class DeviceCreateRequest(BaseModel):
+    """注册一台本地设备。
+
+    ``capabilities`` 必须是该租户已定义、且 ``transport='device'`` 的工具名；
+    注册时同时完成授权，避免"先建空设备再补权限"的两步操作留下半成品。
+    """
+
+    name: str = Field(min_length=1, max_length=120)
+    platform: str = Field(default="", max_length=40)
+    workspace: str = Field(default="", max_length=2000)
+    capabilities: list[str] = Field(default_factory=list)
+
+
+class DeviceUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    platform: str | None = Field(default=None, max_length=40)
+    workspace: str | None = Field(default=None, max_length=2000)
+    status: Literal["active", "revoked"] | None = None
+
+
+class DeviceCapabilitiesRequest(BaseModel):
+    capabilities: list[str] = Field(default_factory=list)
+
+
+class ProjectMemberRequest(BaseModel):
+    """向项目添加/更新一个成员。身份以 Python auth 的 users 为唯一权威。"""
+
+    user_id: str
+    role: Literal["owner", "member", "viewer"] = "member"
+
+
+class TaskCreateRequest(BaseModel):
+    project_id: str
+    parent_task_id: str | None = None
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=4000)
+    priority: Literal["low", "medium", "high", "critical"] = "medium"
+    assigned_user_id: str | None = None
+    due_at: datetime | None = None
+
+    @field_validator("title")
+    @classmethod
+    def strip_title(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("task title is required")
+        return value
+
+
+class TaskUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=4000)
+    status: Literal["open", "in_progress", "blocked", "done", "cancelled"] | None = None
+    priority: Literal["low", "medium", "high", "critical"] | None = None
+    assigned_user_id: str | None = None
+    parent_task_id: str | None = None
+    due_at: datetime | None = None
+
+
+class TaskDependencyRequest(BaseModel):
+    depends_on_task_id: str
+    dependency_type: Literal["blocked_by", "related_to", "duplicates"] = "blocked_by"
+
+
+class TaskAssignmentRequest(BaseModel):
+    agent_id: str
+    agent_version_id: str | None = None
+    assignment_type: Literal["executor", "reviewer", "approver"] = "executor"
+
+
+class ModelPriceRequest(BaseModel):
+    provider: str = Field(default="", max_length=80)
+    model: str = Field(min_length=1, max_length=160)
+    price_version: int = Field(default=1, ge=1)
+    currency: str = Field(default="USD", pattern=r"^[A-Z]{3}$")
+    input_price_per_million: float = Field(default=0, ge=0)
+    output_price_per_million: float = Field(default=0, ge=0)
+    cached_input_price_per_million: float = Field(default=0, ge=0)
+    cache_write_price_per_million: float = Field(default=0, ge=0)
+    effective_from: datetime | None = None
+    effective_to: datetime | None = None
+
+
+class BudgetRequest(BaseModel):
+    project_id: str | None = None
+    budget_type: Literal["cost", "tokens"] = "cost"
+    limit_amount: float = Field(gt=0)
+    currency: str = Field(default="USD", pattern=r"^[A-Z]{3}$")
+    period: Literal["daily", "weekly", "monthly", "quarterly", "yearly"] = "monthly"
+    warning_threshold: float = Field(default=0.8, gt=0, le=1)
+
+
+class BudgetUpdateRequest(BaseModel):
+    limit_amount: float | None = Field(default=None, gt=0)
+    warning_threshold: float | None = Field(default=None, gt=0, le=1)
+    period: Literal["daily", "weekly", "monthly", "quarterly", "yearly"] | None = None
+    status: Literal["active", "paused", "closed"] | None = None

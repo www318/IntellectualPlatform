@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ipx.local/contracts/json-schema/trace-span.v1.json",
+  "title": "IPX Trace/Span Domain",
+  "description": "为 run_events 的 trace_id/span_id 提供可查询的因果结构。语义采用 OpenTelemetry Trace Context；跨服务/异步消息可产生多个 Trace，不假设单棵严格树。",
+  "type": "object",
+  "required": ["id", "tenant_id", "execution_id", "trace_id", "status", "created_at"],
+  "properties": {
+    "id": { "type": "string", "format": "uuid" },
+    "tenant_id": { "type": "string", "format": "uuid" },
+    "execution_id": { "type": "string", "format": "uuid" },
+    "trace_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "root_span_id": { "type": "string", "maxLength": 64, "default": "" },
+    "status": { "enum": ["running", "succeeded", "failed", "cancelled"] },
+    "started_at": { "type": ["string", "null"], "format": "date-time" },
+    "completed_at": { "type": ["string", "null"], "format": "date-time" },
+    "created_at": { "type": "string", "format": "date-time" },
+    "spans": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/Span" }
+    }
+  },
+  "$defs": {
+    "Span": {
+      "type": "object",
+      "required": ["id", "tenant_id", "trace_id", "span_id", "span_type", "name", "status", "created_at"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "tenant_id": { "type": "string", "format": "uuid" },
+        "trace_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "span_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "parent_span_id": { "type": "string", "maxLength": 64, "default": "" },
+        "run_id": { "type": ["string", "null"], "format": "uuid" },
+        "span_type": {
+          "enum": [
+            "run",
+            "agent",
+            "model",
+            "tool",
+            "retrieval",
+            "workflow",
+            "approval",
+            "artifact",
+            "message",
+            "delegation",
+            "span"
+          ]
+        },
+        "name": { "type": "string", "maxLength": 200, "default": "" },
+        "status": { "enum": ["running", "succeeded", "failed", "cancelled"] },
+        "attributes": {
+          "type": "object",
+          "description": "span 特有属性；不得放入密钥、原始文档全文或模型完整提示词。",
+          "default": {}
+        },
+        "started_at": { "type": ["string", "null"], "format": "date-time" },
+        "ended_at": { "type": ["string", "null"], "format": "date-time" },
+        "created_at": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}

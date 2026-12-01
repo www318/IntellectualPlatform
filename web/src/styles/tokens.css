@@ -1,0 +1,97 @@
+/* generated from packages/design-tokens/tokens.css — do not edit
+ * run: python3 scripts/sync_design_tokens.py */
+/* IPX Design Tokens — single source of truth.
+ * Edit this file only. Then run: python3 scripts/sync_design_tokens.py
+ * Targets: web/src/styles/tokens.css, desktop/src/tokens.css
+ */
+:root {
+  /* Neutrals */
+  --ipx-bg: #f5f6f8;
+  --ipx-surface: #ffffff;
+  --ipx-surface-2: #fafbfc;
+  --ipx-line: #e4e7ec;
+  --ipx-line-strong: #d0d5dd;
+  --ipx-ink: #101828;
+  --ipx-ink-2: #344054;
+  --ipx-ink-3: #475467;
+  --ipx-muted: #667085;
+  --ipx-muted-2: #98a2b3;
+
+  /* Brand */
+  --ipx-brand: #2563eb;
+  --ipx-brand-hover: #1d4ed8;
+  --ipx-brand-active: #1e40af;
+  --ipx-brand-soft: #eef4ff;
+  --ipx-brand-line: #c7d7fe;
+
+  /* Semantic */
+  --ipx-ok: #067647;
+  --ipx-ok-soft: #ecfdf3;
+  --ipx-warn: #b54708;
+  --ipx-warn-soft: #fffaeb;
+  --ipx-danger: #b42318;
+  --ipx-danger-soft: #fef3f2;
+  --ipx-info: #175cd3;
+  --ipx-info-soft: #eff8ff;
+
+  /* Data visualization series (no violet/cyan decoration) */
+  --ipx-data-1: #2563eb;
+  --ipx-data-2: #0e9384;
+  --ipx-data-3: #b54708;
+  --ipx-data-4: #475467;
+
+  /* Focus ring */
+  --ipx-focus: 0 0 0 2px #ffffff, 0 0 0 4px rgba(37, 99, 235, 0.45);
+
+  /* Typography */
+  --ipx-font: -apple-system, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --ipx-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --ipx-text-11: 11px;
+  --ipx-text-12: 12px;
+  --ipx-text-13: 13px;
+  --ipx-text-15: 15px;
+  --ipx-text-20: 20px;
+  --ipx-text-24: 24px;
+  --ipx-leading-ui: 1.4;
+  --ipx-leading-prose: 1.65;
+
+  /* Spacing */
+  --ipx-space-1: 4px;
+  --ipx-space-2: 8px;
+  --ipx-space-3: 12px;
+  --ipx-space-4: 16px;
+  --ipx-space-5: 20px;
+  --ipx-space-6: 24px;
+  --ipx-space-8: 32px;
+  --ipx-space-10: 40px;
+  --ipx-space-12: 48px;
+  --ipx-space-16: 64px;
+
+  /* Radius */
+  --ipx-radius-xs: 4px;
+  --ipx-radius-sm: 6px;
+  --ipx-radius-md: 8px;
+  --ipx-radius-lg: 10px;
+
+  /* Elevation — overlays only */
+  --ipx-shadow-overlay: 0 12px 32px -12px rgba(16, 24, 40, 0.18);
+
+  /* Layout */
+  --ipx-page-max: 1280px;
+  --ipx-form-max: 720px;
+  --ipx-sidebar-w: 224px;
+  --ipx-sidebar-collapsed: 56px;
+  --ipx-mobilebar-h: 48px;
+  --ipx-detail-max: 720px;
+
+  /* Motion */
+  --ipx-duration-fast: 120ms;
+  --ipx-duration-base: 160ms;
+  --ipx-ease-out: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Layers */
+  --ipx-z-sticky: 10;
+  --ipx-z-overlay: 100;
+  --ipx-z-toast: 200;
+  --ipx-z-command: 300;
+}

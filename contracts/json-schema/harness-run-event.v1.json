@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ipx.local/contracts/harness-run-event.v1.json",
+  "title": "Harness Run Event v1",
+  "description": "Kernel-level run event. Persisted events may map these to execution.* names.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_type", "run_id", "sequence_no", "payload"],
+  "properties": {
+    "event_type": {
+      "type": "string",
+      "enum": [
+        "run",
+        "plan",
+        "step",
+        "delta",
+        "evidence",
+        "answer",
+        "question",
+        "approval",
+        "error",
+        "done",
+        "harness_started"
+      ]
+    },
+    "run_id": { "type": "string", "minLength": 1 },
+    "sequence_no": { "type": "integer", "minimum": 0 },
+    "payload": { "type": "object" }
+  }
+}

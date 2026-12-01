@@ -75,11 +75,12 @@ def durable_executor(db, tenant_id: str, run_id: str, delegate: StepExecutor) ->
         try:
             result = await delegate(step, arguments)
         except TransientToolError as error:
-            if error.reason == "approval_required":
-                # The policy gate stopped the call before anything left the
-                # process, so the outcome is known: no side effect happened.
-                # Release the claim instead of marking it UNCERTAIN, otherwise
-                # an approved retry would be refused forever.
+            if error.reason in {"approval_required", "plugin_denied", "question_required"}:
+                # The policy, a plugin gate or the question gate stopped the
+                # call before anything left the process, so the outcome is
+                # known: no side effect happened. Release the claim instead of
+                # marking it UNCERTAIN, otherwise a resumed run would be
+                # refused forever.
                 db.execute(
                     "DELETE FROM agent_tool_executions WHERE tenant_id=? AND idempotency_key=? AND status='STARTED'",
                     (tenant_id, key),
@@ -94,6 +95,16 @@ def durable_executor(db, tenant_id: str, run_id: str, delegate: StepExecutor) ->
             db.commit()
             raise TransientToolError("Tool outcome is uncertain; manual reconciliation required", "uncertain") from error
         except BaseException as error:
+            if step.tool == "ask_user":
+                # This is an in-process pause, never an external side effect.
+                # Any unexpected exception is safe to retry and must not strand
+                # the whole run behind a manual-reconciliation lock.
+                db.execute(
+                    "DELETE FROM agent_tool_executions WHERE tenant_id=? AND idempotency_key=? AND status='STARTED'",
+                    (tenant_id, key),
+                )
+                db.commit()
+                raise
             db.execute(
                 "UPDATE agent_tool_executions SET status='UNCERTAIN',error=?,updated_at=CURRENT_TIMESTAMP "
                 "WHERE tenant_id=? AND idempotency_key=? AND status='STARTED'",

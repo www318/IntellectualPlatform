@@ -4,7 +4,7 @@ import os
 import json
 import time
 import uuid
-from typing import Any
+from typing import Any, Awaitable, Callable
 from urllib.parse import urlparse
 
 import httpx
@@ -67,7 +67,7 @@ async def _post(client: httpx.AsyncClient, endpoint_url: str, payload: dict[str,
     return body.get("result", {}), response.headers.get("MCP-Session-Id")
 
 
-def call_ipx_tool(
+async def call_ipx_tool(
     endpoint_url: str,
     tenant_id: str,
     user_id: str,
@@ -76,12 +76,21 @@ def call_ipx_tool(
     tool_name: str,
     arguments: dict[str, Any],
     approval_id: str = "",
+    on_progress: Callable[[str], Awaitable[None]] | None = None,
 ) -> dict[str, Any]:
     """Call the private IPX MCP endpoint with a signed identity chain.
 
     The signature covers tenant, user, agent and approval, so the server can
     trust the identity it scopes by instead of trusting unsigned headers.
+
+    When ``on_progress`` is given the client also opens the server's
+    notification stream and asks for a progress token: the tool may then
+    report its answer while it is still being written. The returned result is
+    the same either way.
     """
+    import asyncio
+    from contextlib import AsyncExitStack
+
     from services.mcp_server.auth import McpContext, sign_headers
 
     parsed = urlparse(endpoint_url)
@@ -89,17 +98,20 @@ def call_ipx_tool(
     if not parsed.hostname or parsed.scheme not in {"http", "https"}:
         raise ValueError("IPX MCP endpoint must be an absolute HTTP(S) URL")
     timeout = httpx.Timeout(15.0, connect=3.0)
-    with httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False) as client:
+    # A streaming tool can take as long as the model needs; the per-read
+    # timeout is what matters there, not the whole call.
+    stream_timeout = httpx.Timeout(120.0, connect=3.0)
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=False) as client:
         session_id = None
         protocol = None
 
-        def signed_headers(raw: bytes, negotiated: str | None = None) -> dict[str, str]:
+        def signed_headers(raw: bytes, negotiated: str | None = None, method: str = "POST") -> dict[str, str]:
             timestamp, nonce = str(int(time.time())), str(uuid.uuid4())
             context = McpContext(tenant_id, user_id, agent_id, approval_id, timestamp, nonce)
             headers = {
                 "Accept": "application/json, text/event-stream",
                 "Content-Type": "application/json",
-                **sign_headers(secret, context, "POST", path, raw),
+                **sign_headers(secret, context, method, path, raw),
             }
             if negotiated:
                 headers["MCP-Protocol-Version"] = negotiated
@@ -107,11 +119,24 @@ def call_ipx_tool(
                 headers["MCP-Session-Id"] = session_id
             return headers
 
-        def post(payload: dict[str, Any]):
+        def notification_headers() -> dict[str, str]:
+            timestamp, nonce = str(int(time.time())), str(uuid.uuid4())
+            context = McpContext(tenant_id, user_id, agent_id, approval_id, timestamp, nonce)
+            headers = {
+                "Accept": "text/event-stream",
+                **sign_headers(secret, context, "GET", path, b""),
+            }
+            if protocol:
+                headers["MCP-Protocol-Version"] = protocol
+            if session_id:
+                headers["MCP-Session-Id"] = session_id
+            return headers
+
+        async def post(payload: dict[str, Any], request_timeout=None):
             nonlocal session_id
             raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             headers = signed_headers(raw, protocol)
-            response = client.post(endpoint_url, content=raw, headers=headers)
+            response = await client.post(endpoint_url, content=raw, headers=headers, timeout=request_timeout)
             session_id = response.headers.get("MCP-Session-Id", session_id)
             response.raise_for_status()
             if "application/json" in response.headers.get("content-type", ""):
@@ -125,16 +150,87 @@ def call_ipx_tool(
                 raise RuntimeError(result["error"].get("message", "IPX MCP call failed"))
             return result.get("result", {})
 
-        initialized = post({"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "initialize",
-                            "params": {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},
-                                       "clientInfo": {"name": "ipx-agent-runtime", "version": "0.1.0"}}})
+        async def read_progress(response: httpx.Response) -> None:
+            """Relay the server's progress notifications to the caller."""
+            async for line in response.aiter_lines():
+                if not line.startswith("data:"):
+                    continue
+                body = line[6:].strip()
+                if not body:
+                    continue
+                try:
+                    message = json.loads(body)
+                except json.JSONDecodeError:
+                    continue
+                if message.get("method") != "notifications/progress":
+                    continue
+                params = message.get("params") or {}
+                text = params.get("message")
+                if text and on_progress is not None:
+                    await on_progress(str(text))
+
+        async def post_streaming(payload: dict[str, Any]):
+            """POST that reads the answer while the server is still writing it.
+
+            The MCP server runs in stateless mode: it has no long-lived
+            notification stream, so progress notifications are tied to the
+            request and arrive on this very response.
+            """
+            nonlocal session_id
+            raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            headers = signed_headers(raw, protocol)
+            result: dict[str, Any] | None = None
+            async with client.stream(
+                "POST", endpoint_url, content=raw, headers=headers, timeout=stream_timeout
+            ) as response:
+                session_id = response.headers.get("MCP-Session-Id", session_id)
+                response.raise_for_status()
+                if "text/event-stream" not in response.headers.get("content-type", ""):
+                    body = json.loads(await response.aread())
+                    if body.get("error"):
+                        raise RuntimeError(body["error"].get("message", "IPX MCP call failed"))
+                    return body.get("result", {})
+                async for line in response.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    body = line[6:].strip()
+                    if not body:
+                        continue
+                    try:
+                        message = json.loads(body)
+                    except json.JSONDecodeError:
+                        continue
+                    if message.get("method") == "notifications/progress":
+                        params = message.get("params") or {}
+                        piece = params.get("message")
+                        if piece and on_progress is not None:
+                            await on_progress(str(piece))
+                        continue
+                    if "result" in message or "error" in message:
+                        result = message
+            if result is None:
+                raise RuntimeError("IPX MCP response is missing a JSON-RPC result")
+            if result.get("error"):
+                raise RuntimeError(result["error"].get("message", "IPX MCP call failed"))
+            return result.get("result", {})
+
+        initialized = await post({"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "initialize",
+                                  "params": {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},
+                                             "clientInfo": {"name": "ipx-agent-runtime", "version": "0.1.0"}}})
         protocol = initialized.get("protocolVersion", PROTOCOL_VERSION)
         raw = json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}, separators=(",", ":")).encode()
-        notification_headers = signed_headers(raw, protocol)
-        ack = client.post(endpoint_url, content=raw, headers=notification_headers)
+        ack_headers = signed_headers(raw, protocol)
+        ack = await client.post(endpoint_url, content=raw, headers=ack_headers)
         ack.raise_for_status()
-        response = post({"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "tools/call",
-                         "params": {"name": tool_name, "arguments": arguments}})
+
+        params: dict[str, Any] = {"name": tool_name, "arguments": arguments}
+        if on_progress is not None:
+            # Ask for progress notifications; the server only sends them when
+            # the request carries a token.
+            params["_meta"] = {"progressToken": str(uuid.uuid4())}
+        response = await post_streaming(
+            {"jsonrpc": "2.0", "id": str(uuid.uuid4()), "method": "tools/call", "params": params}
+        )
         if response.get("isError"):
             raise RuntimeError("IPX MCP tool execution failed")
         payload = response.get("structuredContent")

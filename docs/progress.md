@@ -1,6 +1,440 @@
 # IPX 开发进度
 
-更新日期：2026-11-29
+更新日期：2026-11-30
+
+## Web + Desktop UI/UX 重构第一轮（2026-11-30）
+
+目标：消除模板化 "AI 味"，建立 Web 与 Desktop 共享的设计权威与 token，先统一外壳、核心页面与桌面视图。
+
+- 设计权威：新增 `docs/design/` 九份规范（`DESIGN_PHILOSOPHY`、`DESIGN_SYSTEM`、`COLOR_TOKENS`、`TYPOGRAPHY`、`SPACING`、`COMPONENT_RULES`、`UX_PATTERNS`、`WEB_GUIDELINES`、`DESKTOP_GUIDELINES`）与 `UI_AUDIT.md`；视觉方向 Professional / Quiet / Precise。
+- Tokens：`packages/design-tokens/tokens.css` 为唯一源，`scripts/sync_design_tokens.py` 同步到 `web/src/styles/tokens.css` 与 `desktop/src/tokens.css`，旧变量降级别名；导入顺序保证 token 先于页面样式。
+- Web：`App.tsx` 导航重分为 工作/知识/自动化/管理 四组（21 入口不变），新增 390px 抽屉与 48px 移动顶栏；主区最大宽 1280；新增 `components/ui.tsx` 与 `styles/ui.css`、`styles/v1.css` 统一页头/面板/按钮/表单/chip/表格/空态/登录页；工作台改用 StatStrip，AI 对话移动端不再挤压。
+- Desktop：品牌 mark、主按钮、登录背景、专业总览 hero、面板头全部去渐变/去 Glow/去静态阴影；导航激活态统一；命令面板 560px 全键盘；Inspector 移除管理区重复总览；工作台统计由 4 项收敛为 3 项，空态补主操作；运行记录与审批页全 0 时不再渲染统计卡。
+- 验证：`scripts/ui_snapshot.mjs` 55 张截图（Web 21 视图 + 登录 + 1024/390；Desktop 登录 + 两模式全视图 + 1024 + 命令面板/折叠）；`scripts/ui_quality_checks.mjs` 86 项检查（H1 唯一、横向溢出、可见渐变、图标按钮标签、键盘焦点）**problems=0**；两端 `typecheck`/`build` 通过；`sync_design_tokens.py --check` 通过。
+- 说明：已在本机 Tauri 原生窗口验证登录、任务中心、代码工作台文件树/编辑器/终端，以及 Git 变更列表、Diff、未跟踪文件检测与丢弃确认；暂存、提交、分支切换、重命名、删除改在临时 Git 仓库验证，真实仓库索引未改动；编辑器修改后「保存」可写盘，保存后按钮正确禁用。审查用账号 `ui-audit@ipx.local` 仅存在于本地开发库（无用户删除 API），保留用于重跑截图；临时 `/tmp` 产物已清理。
+- 2026-11-30 复审 P0（Anthropic Frontend Design）：`扩展中心` 移除已隐藏的装饰 hero/轨道动画与卡片渐变、光晕、入场动画和箭头；`adminStats` 全 0 时不再渲染（Harness Center 生效）；协作运行统一 `normalizeStatus`，补齐 `WAITING_REVIEW`/`COMPLETED` 中文映射与 `task_completed` 文案；两端 `typecheck` 通过，浏览器复核无 console 错误。
+
+## Plugin L1 声明式插件运行时（2026-11-30）
+
+「多人协作画布 / Plugin 沙箱运行时」两个架构主题里，先落地风险更低、且是两者
+共同地基的 **Plugin L1：声明式插件（permissions + hook 执行器）**。hook 先挂在
+工具调用前后（tool_runtime 与 agent_runtime 两条链共用同一套声明语义）。
+
+- `V054__plugin_runtime_declarations.sql`：`plugins` 表补 `permissions_json`、
+  `hooks_json` 两个 JSONB 列；`REQUIRED_SCHEMA_VERSION = 54`；Java 迁移副本已同步。
+- 新增 `packages/plugin_runtime`（纯逻辑，可单测）：
+  - `manifest.py`：`PluginManifest`（key/name/version/permissions/hooks）与
+    `HookSpec`（event + tool 匹配 + action + params + effect）。静态校验覆盖命名、
+    semver、权限格式，以及权限绑定——`deny`/`require_approval` 需 `tool:execute`、
+    `observe` 需 `tool:read`；`tool.post_invoke` 只允许 `observe`（执行已发生，
+    事后「拒绝」只会被拿来假装有治理）；
+  - `engine.py`：`PluginRuntime` 在 `tool.pre_invoke`/`tool.post_invoke` 求值，
+    产出统一 `HookOutcome`（allowed / obligations / denials / observations），
+    纯函数、不抛异常，把落地交给调用方。
+- 新增 `services/plugin_runtime/repository.py`：`load_runtime()` 从 `plugins` 表
+  加载启用插件；**fail-closed**——任一声明非法即抛错让 run 失败，不静默跳过它的
+  deny hook（跳过等于放行本应拒绝的调用）。
+- hook 接入两条执行链：
+  - 受控执行链 `services/tool_runtime/runtime.py`：`GovernedToolRuntime.invoke()`
+    在 policy 判定后、执行账本前跑 pre-hook，执行成功后跑 post-hook；
+  - 生产编排链 `services/agent_runtime/execution.py`：`make_executor.execute()`
+    在审批门后、transport 分派前跑 pre-hook；`deny` 抛 `plugin_denied`（不重试），
+    `require_approval` 复用现有审批门（暂停 + 落审批单），`observe` 写 `audit_logs`。
+  - `durable.py` 把 `plugin_denied` 与 `approval_required` 同视为「进程外调用前
+    拦截」，释放幂等 claim 而非标记 UNCERTAIN；`orchestrator.py` 的
+    `NON_RETRYABLE` 加入 `plugin_denied`。
+- `routers/plugins.py` 注册/更新接收 permissions/hooks，落库前用 manifest 校验层
+  把关（非法声明 400，不存进去等运行时炸）；agent run 端点对 `load_runtime` 的
+  fail-closed 异常做友好处理（标记 run FAILED + 写 error 事件 + 明确 500）。
+- 验证：全量 `pytest -q` → **713 passed, 2 skipped**（较上轮基线净增 17 个用例，
+  无回归）；新增 `tests/unit/test_plugin_runtime.py`（manifest 校验 + 匹配语义 +
+  受控链接入）与 `tests/test_plugin_executor.py`（生产链 deny 拦截、observe 审计、
+  fail-closed 端到端）。
+
+后续可选：Canvas「保存 + 多端可见」（复用 outbox→relay 事件链 + document_acl 租户
+隔离）；Plugin L2（hook 从声明式规则扩展到受限代码 handler，配合 WASM/OCI 沙箱）。
+
+## 外部 Harness 与桌面 Worktree/检查点（2026-11-30）
+
+- `V053__harness_external_config.sql`：`harnesses.config_json`（JSONB，默认 `{}`）；
+  `REQUIRED_SCHEMA_VERSION = 53`，Java 迁移副本已同步。
+- Harness Center 新增实例配置：
+  - API `config`（`command`、`protocol`、`timeout_seconds`、`env` 变量名白名单），
+    创建与 PATCH 均校验；native 不接受运行配置；
+  - Desktop 新建表单支持 JSON 配置，列表展示协议与命令。
+- 新增 `services/agent_runtime/external.py`：
+  - `ipx-jsonl`：stdin 一行运行请求，stdout 逐行
+    `message/tool_call/tool_result/usage/final/error`；
+  - ACP：`initialize → session/new → session/prompt`，处理 `session/update`，
+    权限请求一律 cancelled；
+  - 子进程只继承环境白名单、cwd 固定为 Agent 工作区、单行 2 MiB 上限、
+    1–3600 秒总时限、stderr 最多保留 64 KiB。
+- `execute_agent_run()`：外部 Harness 跳过 native planner；Run、步骤、assistant
+  消息、模型用量与 `answer/done` 事件沿用现有执行索引；`read_only` 对外部
+  Harness 直接 400，不提供虚假沙箱保证。
+- 统一事件新增 `execution.harness.started`、`execution.message.created`、
+  `execution.tool.started/succeeded/failed`、`execution.usage.reported`，
+  `execution-run-event.v1` 契约枚举同步。
+- Desktop Git 面板新增工作树与检查点：
+  - `git_worktree_list/create/remove`；路径必须位于仓库父目录内；
+  - `checkpoint_create/list/restore`，使用隐藏 ref `refs/ipx/checkpoints/*`；
+    `read-tree --reset -u` 恢复已跟踪文件，未跟踪文件保留。
+- 验证：全量后端 `pytest -q` **696 passed, 2 skipped**；
+  `pytest tests/test_external_harness.py` 6 passed；相关 Harness/执行事件测试 18 passed；
+  `cargo test` 22 passed；`npm run typecheck`、`npm run build` 通过；
+  `python3 scripts/export_openapi.py --check` 通过。
+
+## Agent → Harness 绑定 B03（2026-11-30）
+
+- `V050__agent_runtime_binding.sql`：`agent_definitions` 增加
+  `harness_id`、`model_profile_id`、`system_prompt`，复合外键保证租户隔离；
+  `REQUIRED_SCHEMA_VERSION` 提升到 50；价格草案顺延为 V051。
+- 新增 `PATCH /api/agents/{agent_id}`：配置变化才升版，响应返回版本与完整 config。
+- 新增 `services/agent_runtime/harness.py`：Harness 适配器边界；当前只注册 native。
+  新 Run 在写库前解析 Harness，未接入或已停用直接 400，不产生僵尸 Run。
+- `agent_versions` 与 `agent_runs.definition_snapshot` 记录 Harness/Profile/提示词；
+  首个执行事件 payload 增加 `harness_id` / `harness_kind`。
+- 验证：`tests/test_agent_harness.py` 2 passed；全量 681 passed, 2 skipped。
+- 记录：`docs/architecture/integration-pack/09-agent-harness-binding.md`。
+
+## Harness Center B02 + D05（2026-11-30）
+
+- 新增 `services/api/routers/harnesses.py`：
+  - `GET/POST /api/model-providers`、`GET/POST /api/model-profiles`
+  - `GET/POST /api/harnesses`、`PATCH /api/harnesses/{id}`
+  - 凭证只接受环境变量引用；`base_url` 规范化；能力去重；跨租户 Profile 引用 404。
+- Desktop 新增 `#/professional/harnesses`：
+  - Harness 列表、启用/停用、能力与默认模型；
+  - 新建 Harness、模型供应商、Model Profile 三张表单；
+  - 智能提示按「无供应商 / 无 Harness / 未绑定模型」给出下一步。
+- 边界：只登记配置，Harness Adapter 尚未执行任何外部框架；Agent 版本仍未绑定
+  Harness/Profile。
+- 验证：`pytest tests/test_harnesses.py -q` → 2 passed；全量 `pytest tests/` →
+  **679 passed, 2 skipped**；`npm run typecheck`、`npm run build` 通过；
+  1440px 静态截图检查 Harness Center 布局。
+- 记录：`docs/architecture/integration-pack/08-harness-center.md`。
+
+## Desktop 双工作区 D01–D03（2026-11-30）
+
+- 新增 `desktop/src/router.ts`：`#/workspace/...` 与 `#/professional/...` hash 路由；
+  `#/workspace/tasks/:id` 与 `#/professional/runs/:id` 指向同一个 `task-detail`。
+- 新增 `desktop/src/modes.ts`：两种模式的侧栏分组与导航；侧栏改为运行时渲染，
+  顶部增加 Workspace / Professional 切换。
+- 模式切换使用 `paint(reuse)` 复用已渲染 panel：不销毁 Monaco、不终止终端；
+  回到代码工作台时 `bootstrapWorkspace(reuse)` 跳过重绘。退出登录/401 停止事件轮询。
+- 任务详情新增「执行事件」面板：按 `after` 游标轮询 `GET /api/runs/{id}/events`，
+  展示 sequence、事件类型、工具/步骤/耗时与状态；终态自动停止，旧运行无事件时给出提示。
+- 验证：`npm run typecheck`、`npm run build` 通过；两种模式的每个导航项做
+  `routeHash → parseRoute` 往返冒烟；1200px 静态截图检查侧栏与模式切换无溢出；
+  无头 Chrome 加载构建产物，登录页正常渲染。
+- 记录：`docs/architecture/integration-pack/07-desktop-modes.md`。
+
+## M1 统一执行底座（2026-11-30）
+
+按整合包的 M1 落地执行核心的最底一层，**不改现有 API 的返回形状**：
+
+- `V047`：`projects`、`model_providers`、`model_profiles`、`harnesses`、
+  `harness_capabilities`、`agent_versions`、`execution_runs`。
+- `V048`：`run_events`、`project_id` 回填列、`agent_runs.agent_version_id`、
+  `model_usage.run_id/step_id/agent_execution_id`。
+- `REQUIRED_SCHEMA_VERSION` 提升到 50（V049 权限模式为已有迁移，本次同步副本）；Java 迁移副本由 `scripts/sync_migrations.sh` 同步。
+- 新增 `services/api/execution_events.py`：事件先写 `run_events` 再转发 SSE；
+  `sequence` 由 `execution_runs.next_sequence` 原子分配；token 级 `delta` 不落库。
+- 新增 `GET /api/runs`、`GET /api/runs/{id}`、`GET /api/runs/{id}/events`
+  （`format=json|sse`，支持 `after` / `Last-Event-ID`）与项目 CRUD。
+- Agent 路径的规划器/问答已把 `run_id` 透传到 `model_usage`；价格与成本表仍是草案。
+- B04：`services/api/agent_versions.py` 按「定义 + 启用工具」计算有效配置，配置变化
+  才写新版本；新 Run 写 `agent_version_id` 与 `definition_snapshot`，新增
+  `GET /api/agents/{id}/versions`。
+- 验证：全量 `pytest tests/ -q` → **677 passed, 2 skipped**；其中
+  `tests/test_run_events.py` 5 passed、`tests/test_agent_versions.py` 2 passed、
+  流式 Agent 13 passed；契约校验与 OpenAPI 快照通过。当前 85 张表 / 195 个路由声明。
+- 详细交付记录与未完成项：`docs/architecture/integration-pack/06-m1-delivery.md`。
+
+## M1x 增量：收件箱 / Team 看板 / 权限模式 / 模型服务（2026-11-30）
+
+在 M1 执行底座上补齐四块可操作界面与契约，**不新增表、不替换现有 API 形状**：
+
+- `Run.permission_mode`（`default|auto|read_only`）：创建与恢复 Run 时落到
+  `agent_runs/execution_runs`，`execution.run.started` 事件回带；恢复旧 Run 沿用
+  已存模式，不允许请求提权。`read_only` 在执行器内拒绝非 LOW 工具，同时把
+  `allowed_tools/max_risk_level` 收紧为低风险；`auto` 仅 CRITICAL 仍需人工审批。
+- `GET /api/inbox`：聚合待审批、等待确认（无 pending approval 的
+  `waiting_approval` 运行）与近 7 天失败；计数总览与 `kinds` 过滤分离；普通成员
+  只看自己，管理员看全租户。Desktop「需要你」页面支持批准/拒绝、查看运行，
+  侧栏徽标每 30 秒刷新。
+- Team Run 写入统一事件：`execution.team.started/task.started/task.succeeded/
+  task.failed/succeeded|failed`，与单 Agent 共用 `run_events` 与 `/api/runs/{id}/events`；
+  新增 `GET /api/team-runs/{id}/board`（四列 + 任务明细），Desktop「Agent Team」
+  页面提供看板与按事件序列回放（1x/2x/4x，任务卡高亮）。
+- `services/api/routers/model_providers.py`：补齐供应商 PATCH/DELETE、Profile
+  POST/PATCH/DELETE；`auth_ref` 只接受大写环境变量名；Desktop「模型服务」页面
+  支持供应商/Profile 全生命周期，非管理员只读。
+- Desktop 任务详情改为 `fetch` 流式 SSE：游标 `after` 续读、去重、500ms→8s
+  指数退避重连，连续 5 次失败自动降级 2s 轮询；页头显示实时/重连/轮询/结束状态。
+- 原生窗口冒烟后修复运行记录行的键盘可达性：运行行改为原生 `<button>`，支持
+  Tab 聚焦、Enter/Space 打开详情，并补充 `:focus-visible` 焦点样式与无障碍标签。
+  已在原生 Tauri 窗口验证：聚焦运行行后 Enter 打开「原生窗口 SSE 时间线验收」
+  详情，权限模式显示「自动执行」，事件时间线 6 条（run.started → run.succeeded）。
+- 验证：新增 `tests/test_run_permission_mode.py`（3）、`test_inbox.py`（2）、
+  `test_team_events.py`（2）、`test_model_providers.py`（2），全部通过；
+  `python3 scripts/export_openapi.py` 更新快照（149 paths），
+  `python3 scripts/validate_contracts.py` 通过；Desktop `npm run typecheck` 与
+  `npm run build` 通过。
+- 后置未做（明确不在本次范围）：OSC 7501 终端集成、多机执行目标选择、
+  Computer Use。
+
+## 架构整合包 v1：Workspace + Professional（2026-11-30）
+
+按产品架构修订 v2.0 做了一次**只盘点、不重构**的工程对齐，结论落在
+`docs/architecture/integration-pack/`：
+
+- 事实基线：23 个业务 router / 173 个端点声明（OpenAPI 去重 132 paths / 171 ops）、
+  39 个迁移 / 77 张表、Desktop 为 Tauri + 原生 TS（不是 React）。
+- 关键缺口：没有 `projects`、`harnesses`、`agent_versions`、`run_events`、
+  `pricing_versions`；`model_usage` 没有 `run_id`；`tool_executions` 与
+  `agent_tool_executions` 双账本；现有 SSE 是进程内队列，无 sequence / Last-Event-ID。
+- 三个决策：保持单库 public + RLS（不拆 Schema、不迁 Rust 后端）；用
+  `execution_runs` 做统一 Run 索引；事件先落库再广播，Professional 只读事件表。
+- 交付物：现状盘点、领域映射、数据与事件设计、Desktop 双模式路由、P0–P4 任务清单；
+  `contracts/openapi/ipx-api-v1.json`、执行事件 JSON Schema、执行事件 Proto 草案；
+  一份未纳入 Flyway 的 V051 价格草案。
+- 验证：`python3 scripts/validate_contracts.py` 通过（11 JSON Schema / 2 Proto）；
+  `pytest tests/test_contracts.py -q` → **7 passed**；三份 DDL 草案在测试库事务中
+  执行后回滚，语法、外键与 RLS 语句通过，未污染 `ipx_test`。
+
+## 桌面端补齐六个管理模块（2026-11-30）
+
+「更多」不再是占位页：MCP 市场、Skills、工作流、本地设备、审批中心、运行监控
+六个页面直接复用 Web 管理端的 `/api` 契约，入口集中在「更多」扩展中心，命令面板
+也能直接跳转。侧栏保持单入口，避免把后台导航整排塞进桌面窗口。
+
+- **MCP 市场**：端点注册（仅登记 / 立即发现）、探测、同步工具；工具目录搜索与
+  启停筛选；按 Agent 绑定并设置「需要审批」，停用保留审批配置。
+- **Skills**：列表 / 详情 / 搜索 / 状态筛选；新建与编辑（含 Agent、部门归属）、
+  一键启停、删除、版本历史与回滚；匹配预览固定 `limit=10`；JSON 导入 / 导出；
+  学习候选的生成、评测、发布与拒绝。保存时内容无变化不会升版，与后端
+  `_same` 语义一致。
+- **工作流**：JSON 定义创建并发布 v1、追加版本、发起运行；运行中每 1.5s 轮询，
+  终态停止并回刷历史；节点表展示类型、尝试次数、输出与错误。
+- **本地设备**：注册（能力至少一项）、配对令牌一次性展示与复制、改名、覆盖式
+  授权、吊销 / 重新启用、最近 50 条下发明细与状态筛选；网关不可达单独提示。
+- **审批中心**：默认「待我审批」，按后端守卫隐藏自审与指定给他人处理的请求；
+  批准 / 拒绝携带原因，失败信息（409 快照失效、410 过期等）原样提示。
+- **运行监控**：7/14/30/90 天用量、成功率、平均耗时与 Token 汇总；异常摘要合并
+  数据源异常、工具失败与待审批；可导出 JSON 报告。
+- 权限边界：六页全部走管理员接口，403 会在页头显示；数据只对当前租户生效，
+  退出登录时清空缓存状态。
+- 排版：六页统一为「扩展中心 · 智能管理」页头（渐变标题 + 租户徽标）、按当前数据
+  生成一条可执行的智能提示、指标卡、分段筛选和卡片化列表；「更多」改为带轨道视觉的
+  扩展中心 hero 与模块卡，避免管理页像后台表格堆叠。
+- 验证：`npm run typecheck`、`npm run build` 通过；本地 API 上 11 个依赖路由
+  未登录均返回 401（非 404）。未使用管理员账号做真实数据联调。
+
+## 逐 token 答案流式（2026-11-30）
+
+上一轮的流式只到"进度级"（规划 → 每步 → 答案整段）。这一轮把答案本身也逐字送出去。
+
+- 模型网关新增流式通道：`OpenAIChatClient.stream()` 按 SSE 读取 OpenAI 兼容端点的
+  `choices[0].delta.content`；`FallbackChatClient.stream()` 在某个供应商**还没吐出
+  任何内容**时改用下一个，一旦已经吐过就抛出——中途换供应商会让用户看到两段答案
+  叠在一起。阻塞的 `complete()` 原样保留，规划器等调用方不受影响。
+- `services/model_gateway/answer.py` 新增 `stream_answer()`：与 `generate_answer()`
+  返回同样的结构，额外接受 `on_delta` 回调，逐段把文字推出去。模型没配好、没命中
+  资料、或者供应商在开头就失败时，都退回摘录答案。
+- **MCP 路径同样支持流式**。Compose 部署里 Agent 的知识检索是走 MCP 服务器的
+  （`IPX_MCP_SERVER_URL`），不走进程内实现，所以只改内置路径是不够的：
+  - MCP 服务器的 `knowledge_search` 改成 `async`，用 `stream_answer` 生成答案，每
+    写出一段就发一条进度通知。
+  - 通知必须**挂在请求 id 上**（`related_request_id`），否则它会落到会话的独立通知
+    流上；而 MCP 服务器跑在 `stateless_http=True` 模式，请求结束会话就没了，通知
+    会写进一个没人读的流里把整个调用挂住。
+  - 客户端 `call_ipx_tool` 改成异步，从**这次请求自己的事件流**里读进度通知；调用
+    时带上 `_meta.progressToken`，服务端只有看到令牌才会发通知，老客户端行为不变。
+- 前端：`web/src/api.ts` 的 `streamAgent()` 处理 `delta` 事件；工作区把收到的文字
+  攒起来每 40ms 刷一次（逐 token 重绘会变成渲染风暴），最终答案到达时用完整文本
+  替换。
+- 验证：`pytest tests/test_agent_stream.py -q` → **13 passed**（新增模型网关流式
+  解析、供应商切换、兜底、以及走真实 MCP 服务器的进度通知端到端用例）；
+  全量 `pytest tests/ -q` → **670 passed, 2 skipped**。
+- 真实栈端到端（nginx → api → mcp-server → 模型网关）：一次带引用的年假问答收到
+  **78 条 token 级 delta**，答案与引用正确。
+- **桌面端尚未接上流式**：桌面前端由另一条并行的开发线在改（原生 TS 实现），它
+  目前只调用 REST 接口。接流式只需要在它的 API 客户端里加一个
+  `fetch` + `ReadableStream` 的读取器，按 `delta` 事件渲染即可，接口契约见
+  `docs/api/overview.md`。
+
+## 流式对话与多会话（2026-11-30）
+
+- 新增 `services/api/routers/agent_stream.py`：`POST /api/knowledge-bases/{kb_id}/agent/stream`
+  以 SSE 边跑边推，事件序列 `run → plan → step_started → step_finished → answer → done`，
+  失败时是 `error`。现有阻塞接口 `POST /api/knowledge-bases/{kb_id}/agent` 原样保留。
+- `execute_agent_run` 增加可选的 `on_event` 回调，`execute_plan` 增加可选的事件出口；
+  两者都是可选参数，**阻塞调用方的行为没有变化**（`tests/test_agent_stream.py` 有一项
+  专门盯这个）。
+- 连接由流式端点自己开、自己关：客户端中途断开不会让 Agent 写进已关闭的连接。
+  事件写入队列后主动让出一次控制权，否则下一步阻塞式工具调用会把已产生的事件一起
+  堵到整轮结束——那正是这个端点要消除的行为。
+- 前端：`web/src/api.ts` 新增 `streamAgent()`，用 `fetch` + `ReadableStream` 消费 SSE
+  而不是 `EventSource`（后者只能 GET，也带不了 Authorization 头，而本端点两者都需要）。
+- 工作区（`web/src/components/Workbench.tsx`）改为多段对话标签页：每段各自记住知识库
+  与执行者，可新建 / 切换 / 关闭 / 重开历史会话；运行中的步骤实时显示状态与耗时。
+  右侧新增「会话」面板，列出 `GET /api/agent/conversations`（这个接口此前已存在但
+  没有界面在用）。
+- 共享工作区新增 `ipx:new-conversation` 事件；桌面端绑定 `⌘N`。
+- 验证：`pytest tests/test_agent_stream.py -q` → **7 passed**。
+
+### 顺带修掉两个会让流式失效的问题
+
+1. **`@app.middleware("http")` 会缓冲响应体。** Starlette 的 `BaseHTTPMiddleware`
+   把下游响应读进内存再转发，SSE 于是被攒到请求结束才一次性发出——流式接口等于
+   白做。已把限流与计量改写成纯 ASGI 中间件
+   （`RateLimitAndMetricsMiddleware`），只包住 `send`、不碰响应体；限流、429、
+   `X-RateLimit-Remaining` 与 `/metrics` 的行为保持不变。
+   注意：是否缓冲与 Starlette 版本有关（本机 1.0.0 不缓冲，容器里 1.10.0 缓冲），
+   所以回归测试直接盯中间件栈，而不是盯观察到的行为。
+2. **nginx 边缘默认缓冲代理响应。** 已为流式端点加了一个 location，与既有的
+   `/device/ws` 一致：`proxy_buffering off` + 长读超时；应用侧的
+   `X-Accel-Buffering: no` 作为第二道保险。
+
+- 端到端验证（真实 Compose 栈、真实模型调用）：`run` 在 +0.03s 到达客户端，
+  `plan` 在规划器返回后到达，`step_finished` 与 `answer` 在检索与生成结束后到达，
+  容器内直连与经 nginx 边缘两条路径都逐帧到达。
+- `web` 与 `desktop` 的 `npm run typecheck` 与 `npm run build` 均通过；
+  全量 `pytest tests/ -q` → **664 passed, 2 skipped**。
+- 未做逐 token 的答案流式：答案由模型网关一次性返回，要做 token 级流式需要改
+  `services/model_gateway/client.py` 与检索链路。
+
+## 设备通道：注册接口与断连清理（2026-11-30）
+
+- 新增 `services/api/routers/devices.py`：注册（同时授权能力并返回派生令牌）、列表
+  （带 `online` 与网关健康状态）、改名/改状态、覆盖式授权、软吊销、重新配对六个
+  端点，全部要求租户管理员并写审计；`capabilities` 只接受本租户 `transport='device'`
+  的已定义工具，未知工具整单 400，不留半成品设备行。
+- 修掉网关的一处会话泄漏：`device_socket` 原先只把接收循环包在 `try/finally` 里，
+  客户端握完手立刻断开（取消落在注册之后、进入循环之前）时 `registry.unregister`
+  永远不会执行，该设备会一直"在线"，后续调用全部投递到已关闭的 socket。现在清理
+  从 `registry.register` 起就受保护，共享在线表在取消路径上走 `asyncio.shield` 清除。
+- 验证：`pytest tests/test_devices_api.py tests/test_device_gateway.py
+  tests/test_device_gateway_db.py tests/test_device_presence.py -q` → **57 passed**
+  （连跑三轮无抖动）。
+- 前端新增「本地设备」页（`web/src/components/AdminWorkspace.tsx` 的 `devices` 模块）：
+  勾选授权能力的注册表单、注册后就地展示 `device_id` + 令牌并可复制、逐台改名 /
+  改授权 / 取令牌 / 吊销与重新启用，列表显示在线状态与「网关不可达」提示；
+  API 客户端与类型在 `web/src/api.ts`、`web/src/types.ts`。
+- 前端验证：`npm run typecheck`、`npm run build` 通过（产物输出到
+  `services/api/static`，API 直接托管）。
+- 新增设备调用明细：`GET /api/devices/{id}/requests`（管理员、先校验设备属本租户，
+  支持 `status` 过滤与 `limit` ≤ 200，耗时由 `created_at`/`completed_at` 计算），
+  面板里「调用明细」就地展开该设备最近 50 条下发审计，可切换状态筛选。
+- 验证：`pytest tests/test_devices_api.py ...` → **60 passed**（新增 3 个用例覆盖
+  倒序与参数解码、状态过滤与 limit、跨租户 404 与无管理员 403）。
+
+## 前端工作台改版（2026-11-29 ~ 2026-11-30）
+
+原 `docs/frontend-workspace.md` 已并入本节。
+
+### 视觉设计
+
+设计依据：用户提供的 `frontend-design` Skill。页面以企业文档和可核对的来源为视觉主题，
+现采用用户指定的 Gadget Store 五色变量（`#2563EB`、`#3B82F6`、`#60A5FA`、`#F3F4F6`、
+`#111827`），苹方/Avenir Next 负责正文，等宽字体只用于数据标识。知识库首页的主要视觉
+元素展示真实最近入库文档及索引状态，取代纯装饰图形。统计改为连续信息带，卡片降低阴影
+和圆角，管理界面按模块呈现。窄屏、键盘焦点和减少动态效果的系统偏好均有对应样式。
+
+### 知识库与管理页（2026-11-29）
+
+- 知识库首页增加引导区、统计卡片和最近文档入口；知识库支持名称与描述筛选。
+- 知识库详情支持多文件上传、拖放上传、文档名称和状态筛选、手动刷新、失败文档重新索引
+  以及删除确认。
+- 问答区增加示例问题、复制回答和新对话。来源引用仍由现有 Agent 接口返回。
+- 企业管理页接入已存在的 Skill API：创建、编辑、启停、版本查看和回滚、匹配预览、
+  JSON 导入导出。
+- 适配窄屏设备的首页和知识库详情布局。
+
+按 `web-design-guidelines` 进一步整理：知识库卡片改用原生按钮；增加跳过导航、表单自动
+填写与标签、动态提示、可见焦点及移动端模块导航滚动；压缩管理页空状态的多余高度。已在
+390px 视口检查页面没有横向溢出，并重新构建、部署。
+
+### 数据源、权限、审批与引用闭环（2026-11-29）
+
+- 索引管理页已有六类连接器（文件系统、S3、WebDAV、PostgreSQL、GitHub、飞书知识库）的
+  创建、同步、后台运行、暂停、删除及逐源同步记录。此轮核对现有实现，未重复创建第二套入口。
+- 知识库文档列表新增管理员"可见范围"编辑，可授权给部门、用户或角色。空列表表示继承
+  连接器源权限；人工上传文档恢复租户默认可见。文档列表、元数据、原文下载与引用链接按
+  ACL 复核；管理员可管理全部文档。
+- 审批中心的操作队列只显示当前管理员可处理的待审批请求，完整审批历史仍保留在下方。
+- 回答中的引用可点击。后端在点击时核验租户、ACL、当前文档版本和 chunk，再签发 15 分钟
+  原文链接；PDF 引用带页码锚点。
+- 验证：`npm run build` 通过；`tests/test_document_acl.py` 与 `tests/test_data_sources.py`
+  共 16 项通过；本地 API ready 返回成功。
+
+限制：PDF 查看器通常支持 `#page=`，但具体页跳转取决于浏览器；TXT/Markdown 打开原文
+但没有片段级高亮。连接器源 ACL 的精细授权仍由源记录决定，清空文档显式 ACL 不会覆盖
+源 ACL。上传逐个发送，文件很多时需要等待；后端负责文件类型和大小校验。最近文档需要
+读取当前租户所有知识库，知识库数量很大时应改为后端聚合接口。Skill 管理依赖服务端
+Skill 路由与当前用户的管理员权限。
+
+### 个人资料（2026-11-30）
+
+- `V039__user_profiles.sql` 在统一 `users` 表增加简介、头像对象键和更新时间；Java 与
+  基础设施迁移文件保持一致。
+- `PATCH /api/auth/me` 更新姓名与简介；`POST/DELETE /api/auth/me/avatar` 上传或移除头像。
+  上传校验 2 MB 上限、解码 PNG/JPEG/WebP，并转成最大 512px 的 WebP 后存入私有 RustFS。
+- Web 侧栏展示头像，资料弹窗支持姓名、简介、头像预览、更换与移除。
+- TypeScript/Vite 构建和头像解码检查通过；`tests/test_user_profile.py` 与
+  `tests/test_document_acl.py` 共 9 项通过。已重建本地 API 镜像，`/api/health/ready`
+  返回 ready，PostgreSQL 中 V039 的四个用户资料字段均存在。
+
+### 工作台与导航整理（2026-11-30）
+
+- 左侧导航按工作空间、自动化、管理分组；窄屏时改成可横向滚动的导航条。
+- 首页增加真实数据概览：知识库、数字员工、进行中的任务、管理员待审批数。统计卡片可直接
+  进入相应模块。
+- 增加知识库、数据源、工作流和审批快捷入口；普通成员不显示管理员专属入口。
+- 最近任务扩展到 20 条，提供搜索和独立滚动区域；增加数据刷新按钮。点击任务仍会把原
+  问题带入 AI 对话，由用户确认后再次执行。
+- `npm run build` 通过，已重建并更新本地 `api` 容器。浏览器验证了首页数据、任务搜索及
+  知识库快捷入口。
+
+### 企业后台布局修订（2026-11-30）
+
+- 首页移除与侧栏重复的快捷入口和装饰性英文标签，概览收紧为一行；任务输入、常用问题和
+  最近运行记录进入首屏。
+- 知识库页移除宣传横幅、重复创建按钮和租户 slug 展示，改成知识资产列表与最近文档并排。
+  列表行按内容高度排列，支持原有搜索、创建与详情操作。
+- 非管理员不显示创建知识库按钮；创建权限仍由后端执行校验。
+- 本地 TypeScript/Vite 构建通过，API 镜像已重建；浏览器确认知识库行高约 72px、最近文档
+  可见且知识库详情可正常打开。
+
+### 管理页信息层级检查（2026-11-30）
+
+- 检查了系统设置、工作流、数据源和 MCP 市场。移除这些独立页面中与左侧栏重复的模块标签；
+  系统设置只保留组织、审计、OAuth、学习候选、自主策略和 Agent 委派等设置项。
+- 数据源、MCP 端点、工作流改为先展示已有资源和运行记录。创建表单折叠在明确命名的入口中，
+  展开后仍保留原配置与提交操作。
+- 限制资源列表和运行详情的高度，记录多时在各自区域滚动；数据源 JSON 配置框可调整高度。
+- `npm run build` 和 `git diff --check` 通过。本地 API 镜像更新未完成；Docker 重建在依赖
+  下载阶段耗时较长。本次已启动 Vite 开发服务，但未在登录后的新页面完成浏览器复核。
+
+### AI 对话、数字员工与 Agent 团队排版（2026-11-30）
+
+- AI 对话页移除大幅宣传区，知识范围、执行者、任务输入进入首屏；常用任务示例放到输入区下方。
+- 数字员工页改成可搜索、按工具授权筛选的目录。员工信息在宽屏呈横向行，窄屏恢复单列；
+  状态文案按当前运行状态与工具配置显示。
+- Agent 团队页突出已有团队选择、任务提交和最近运行。没有团队时显示明确的创建入口，隐藏
+  不可提交的表单和重复按钮。
+- TypeScript/Vite 构建与 `git diff --check` 通过。前端静态产物已复制到本地运行中的 API
+  容器；在已登录浏览器中检查了三页的实际布局。
+
+### 统一任务输入（2026-11-30）
+
+- 工作台的"开始执行"现在进入 AI 对话后自动提交一次任务，不再要求在第二个输入框里重复点击；
+  普通导航、员工派单和历史任务仍只打开或预填对话。
+- 工作台与 AI 对话的输入组件只在外层显示焦点边框，避免 textarea 与容器叠出双框；保留
+  键盘焦点可见性。
+- `npm run build` 与 `git diff --check` 通过，静态产物已同步到本地 API 容器。未发起实际
+  模型调用来验证自动提交结果。
 
 ## 全量回归与缺陷修复（2026-11-29）
 
@@ -745,3 +1179,82 @@ Java/PostgreSQL 身份与工具注册中心，与 Python/SQLite 业务运行时�
 ## 如何运行
 
 见 [本地开发指南](development/local-setup.md)。本轮的运行检查、不能验证的依赖以及交付边界已记录在本页与本地开发指南中；当前交付状态以源码和配置为准。
+
+---
+
+## 2026-11-30 · IPX 产品信息架构第二轮（Web / Desktop）
+
+规格：[IPX 产品信息架构实施规格](specs/ipx-product-ia/spec.md)、[任务清单](specs/ipx-product-ia/tasks.md)。
+设计依据：[IPX 产品设计系统](design/IPX-PRODUCT-DESIGN-SYSTEM.md) 附录 C。
+
+### 已实施
+
+- Web 导航从 4 组 21 视图重组为七组 34 项：Workspace、Intelligence、Agents、Orchestration、Observability、Integrations、Administration。原有 21 个视图全部保留。
+- 新增能力状态体系：`CapabilityBadge`（已实现 / 部分可用 / 规划中）、`BoundaryNote`、统一中文状态映射 `web/src/lib/status.ts`。
+- 新增工作台：
+  - Workspace：项目、任务、活动（收件箱 + 最近运行）。
+  - Agent Studio：Web 只读 Harness 注册表 + 健康检查；创建/编辑仍在 Desktop Harness Center。
+  - Orchestration：自动化调度 CRUD、启停、立即运行、删除确认。
+  - Execution Observatory：运行列表、事件时间线、Trace/Span 瀑布、运行成本；Token 与成本汇总/明细/预算/价格；单次无状态评估。
+  - Governance：策略与安全只读盘点、审计日志（最近 200 条 + 关键词过滤）。
+- Planned 页面：企业知识图谱、A2A、实验；只说明依赖与替代入口，无可提交控件。
+- Desktop 重组 Workspace / Professional 导航分组；视图、hash 路由、命令面板与双模式默认视图未变。
+- 修复：新增管理视图不再叠加渲染旧的系统设置页；评估 JSON 输入恢复 220px 高度。
+
+### 验证
+
+- `web` / `desktop` 的 typecheck、build 通过；设计 token 同步检查通过。
+- 真实租户 UI 验证：34 个导航入口全部可达；1440/1024/390 无横向溢出；console error 0；Planned 页无保存/提交/执行控件。
+- 项目与任务通过 UI 创建，任务状态更新为 `in_progress` 后经 API 校验成功；验证数据已从数据库清理。
+- 后端未修改；新增页面只调用既有 projects/tasks/inbox/runs/traces/costs/evaluation/harnesses/autonomy/audit-logs API。
+
+### 仍未提供
+
+- 企业知识图谱查询、A2A、Experiments/Replay/Benchmark。
+- 策略编辑器、ABAC、策略 Diff。
+- 价格/预算写入界面、审计导出与保留策略、项目成员编辑与运行/交付物关联。
+
+---
+
+## 2026-12-01 · IPX Web 导航外壳与页面去重（第三轮）
+
+规格：[导航外壳与页面去重规格](specs/ipx-nav-shell/spec.md)。
+
+### 问题
+
+第二轮的七组单列侧栏把 34 个入口摊在 224px 一列里，滚动距离长；同一类数据
+（待审批、运行记录、Token 用量、数据源、工具）在多个页面各渲染一遍，折叠按钮
+还是 `«`/`»` 文本字符。
+
+### 已实施
+
+- 侧栏最终为**单列 240px**：品牌区（logo · IPX · 从知识到行动 · 账户）+ 检索框 +
+  5 个工作台分段（工作台 / 知识 / 智能体 / 执行 / 治理，段标题带 CTL/DATA/EXEC
+  平面短码），段内是这一类工作的 34 个页面。首版的「64px 轨道 + 216px 上下文
+  导航」两级方案因并排拥挤、需先选工作台才能看到页面而收敛为单列。
+- 折叠按钮改为底栏右侧的 chevron 图标按钮（28×28），替换 `«`/`»` 文本；
+  收起后整列隐藏，主区左缘留一个展开页签；退出登录改用独立 logout 图标，
+  避免与折叠箭头混淆。
+- 34 个视图与 id 全部保留，路由、`ipx:navigate` 事件与桌面端不受影响；
+  `navigation.ts` 成为唯一数据源，并给每个页面写明唯一职责（`purpose`，侧栏 tooltip 展示）。
+- 页面去重：同一份数据只留一个权威页面。
+  - 总览：合并「最近任务 + 正在执行」为「我的任务」，移除与待办/审批重复的列表。
+  - 活动 → **待办**：只保留收件箱，移除运行明细。
+  - 运行监控 → **服务健康**：移除用量图、工具调用列表与审批队列，改为四张健康卡 + 异常跳转。
+  - Token 与成本：新增「模型用量」台账，成为用量的唯一出处。
+  - `content.tsx` 的 `PageHeader` 复用 `ui.tsx` 实现，消除两套页头。
+- 移动端：切换工作台不再关闭抽屉，选页面才关闭（修复抽屉内页面不可点的缺陷）。
+
+### 验证
+
+- `web` 的 typecheck、build 通过。
+- `scripts/ui_snapshot.mjs`：Web 35 个视图 + 1024/390 各 3 个视图全部可达，
+  console error 0，无点击失败（剩余唯一 issue 是 Desktop 未提供审计账号）。
+- `scripts/ui_quality_checks.mjs`：Web 70 项检查 problems=0；Desktop 未运行时
+  只记录 issue，不再中断整轮检查。
+- 重建 api 镜像并重启容器，`http://localhost:18000/` 已命中新 bundle（前端产物
+  烤进镜像，不挂载工作区，改完需 `build api` + `up -d api` + `edge-reload`）。
+
+### 未改动
+
+- 后端 API、数据库与 Desktop 外壳；34 个视图的功能与路由保持不变。

@@ -1,0 +1,138 @@
+/* ============================================================
+   目录页（数字员工 / Agent 团队）内容区样式
+   设计稿：docs/ui/content-v4/employees.svg、teams.svg
+   通用零件来自 content.css，这里只写两个目录页专属的部分。
+   ============================================================ */
+
+.cx-directory {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+}
+
+.cx-directory > .cx-page-head {
+  margin-bottom: 0;
+}
+
+/* ---------------------------------------------------------- 目录列表 */
+
+.cx-directory-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cx-directory-list > li + li {
+  margin-top: 9px;
+}
+
+/* 当前选中项：右侧栏展示的就是它。 */
+.cx-directory-list > li.cx-directory-item-active > .cx-row {
+  border-color: var(--cx-brand-line);
+  background: var(--cx-brand-soft);
+}
+
+/* 面板右上角的计数。 */
+.cx-directory-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cx-muted);
+  white-space: nowrap;
+}
+
+/* 空状态里的补充动作。 */
+.cx-directory-empty {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+/* ---------------------------------------------------------- 侧栏零件 */
+
+/* 事实块下方的一行补充统计。 */
+.cx-directory-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 12px;
+  font-size: 11.5px;
+  color: var(--cx-muted);
+}
+
+/* 工具 / 成员标签。 */
+.cx-directory-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cx-directory-tags > li {
+  padding: 3px 9px;
+  border: 1px solid var(--cx-line);
+  border-radius: 999px;
+  background: var(--cx-soft);
+  font-size: 11px;
+  color: var(--cx-ink-soft);
+}
+
+.cx-directory-tags > li.cx-directory-tag-muted {
+  color: var(--cx-muted);
+}
+
+/* 侧栏底部的动作行：派发任务 → / 启动协作 →。 */
+.cx-directory-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--cx-brand-line);
+  border-radius: var(--cx-radius-sm);
+  background: var(--cx-brand-soft);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--cx-brand-deep);
+  cursor: pointer;
+}
+
+.cx-directory-action:hover:not(:disabled) {
+  border-color: var(--cx-brand);
+}
+
+.cx-directory-action:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* 侧栏里的发起表单。 */
+.cx-directory-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.cx-directory-form label {
+  display: grid;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cx-muted);
+}
+
+.cx-directory-form textarea {
+  min-height: 76px;
+}
+
+/* ---------------------------------------------------------- 窄屏 */
+
+@media (max-width: 1180px) {
+  /* content.css 里 .cx-layout 在 1180px 以下会变成单列，侧栏落到主栏下方。 */
+  .cx-directory-action {
+    margin-top: 14px;
+  }
+}

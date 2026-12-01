@@ -1,0 +1,125 @@
+/* 工作台（content-v4 home 原型） */
+
+.cx-home {
+  display: block;
+}
+
+.cx-home-layout {
+  grid-template-columns: minmax(0, 1fr) 420px;
+}
+
+/* 发起任务：输入框 + 作用域行 */
+
+.cx-home-composer {
+  display: grid;
+  gap: 14px;
+}
+
+.cx-home-composer textarea {
+  width: 100%;
+  min-height: 104px;
+  padding: 14px 16px;
+  border: 1px solid var(--cx-line-strong);
+  border-radius: var(--cx-radius-sm);
+  background: #fff;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--cx-ink);
+  resize: vertical;
+}
+
+.cx-home-composer textarea::placeholder {
+  color: #94a3b8;
+}
+
+.cx-home-composer textarea:focus {
+  outline: none;
+  border-color: var(--cx-brand);
+  box-shadow: 0 0 0 3px var(--brand-ring);
+}
+
+.cx-home-scope {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.cx-home-field {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #5b6d84;
+}
+
+.cx-home-field select {
+  min-width: 190px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--cx-line);
+  border-radius: var(--cx-radius-sm);
+  background: #fff;
+  font-size: 12.5px;
+  color: var(--cx-ink);
+}
+
+.cx-home-scope .cx-primary-button {
+  margin-left: auto;
+}
+
+/* 示例任务 */
+
+.cx-home-examples {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--cx-line);
+}
+
+.cx-home-example {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border: 1px solid var(--cx-line);
+  border-radius: 999px;
+  background: var(--cx-soft);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cx-ink-soft);
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.cx-home-example:hover {
+  border-color: var(--cx-brand);
+  background: #fff;
+  color: var(--cx-brand-deep);
+}
+
+.cx-home-example-icon {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--cx-info-bg);
+  color: var(--cx-brand);
+}
+
+/* 最近任务列表 */
+
+.cx-home-search {
+  margin-bottom: 12px;
+}
+
+.cx-home-runs {
+  max-height: 420px;
+  overflow-y: auto;
+  padding-right: 2px;
+}

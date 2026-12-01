@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ipx.local/contracts/json-schema/execution-run-event.v1.schema.json",
+  "title": "IPX Execution Run Event v1",
+  "description": "统一执行事件。复用 EventEnvelope：aggregate_id=run_id，aggregate_version=sequence。事件必须先写入执行事件表，再广播到 SSE/WebSocket；客户端用 run_id + sequence 断点续订。",
+  "allOf": [{ "$ref": "event-envelope.v1.json" }],
+  "properties": {
+    "event_type": {
+      "enum": [
+        "execution.run.queued",
+        "execution.run.started",
+        "execution.run.waiting_approval",
+        "execution.run.waiting_input",
+        "execution.run.succeeded",
+        "execution.run.failed",
+        "execution.run.cancelled",
+        "execution.plan.created",
+        "execution.answer.ready",
+        "execution.step.started",
+        "execution.step.succeeded",
+        "execution.step.failed",
+        "execution.step.skipped",
+        "execution.step.waiting_approval",
+        "execution.step.waiting_input",
+        "execution.model.called",
+        "execution.tool.called",
+        "execution.approval.requested",
+        "execution.approval.resolved",
+        "execution.question.asked",
+        "execution.question.answered",
+        "execution.checkpoint.created",
+        "execution.artifact.created",
+        "execution.harness.started",
+        "execution.message.created",
+        "execution.tool.started",
+        "execution.tool.succeeded",
+        "execution.tool.failed",
+        "execution.usage.reported",
+        "execution.step.cancelled",
+        "execution.team.started",
+        "execution.team.task.started",
+        "execution.team.task.succeeded",
+        "execution.team.task.failed",
+        "execution.team.succeeded",
+        "execution.team.failed",
+        "execution.team.cancelled"
+      ]
+    },
+    "aggregate_id": {
+      "description": "run_id；与 payload.run_id 必须一致。",
+      "type": "string",
+      "minLength": 1
+    },
+    "payload": {
+      "type": "object",
+      "required": ["run_id", "run_kind", "status", "sequence"],
+      "properties": {
+        "run_id": { "type": "string", "minLength": 1 },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "同一 run 内严格递增；与 envelope.aggregate_version 一致。"
+        },
+        "run_kind": {
+          "enum": ["agent", "workflow", "team", "collaboration", "autonomy"]
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "running",
+            "waiting_approval",
+            "waiting_input",
+            "succeeded",
+            "failed",
+            "cancelled",
+            "skipped"
+          ]
+        },
+        "project_id": { "type": "string" },
+        "conversation_id": { "type": "string" },
+        "workflow_run_id": { "type": "string" },
+        "agent_execution_id": { "type": "string" },
+        "agent_id": { "type": "string" },
+        "agent_version": { "type": "integer", "minimum": 1 },
+        "harness_id": { "type": "string" },
+        "model": { "type": "string" },
+        "model_profile_id": { "type": "string" },
+        "step_id": { "type": "string" },
+        "node_id": { "type": "string" },
+        "trace_id": { "type": "string" },
+        "span_id": { "type": "string" },
+        "parent_span_id": { "type": "string" },
+        "latency_ms": { "type": "integer", "minimum": 0 },
+        "prompt_tokens": { "type": "integer", "minimum": 0 },
+        "completion_tokens": { "type": "integer", "minimum": 0 },
+        "cost_usd": { "type": "number", "minimum": 0 },
+        "error": { "type": "string", "maxLength": 2000 },
+        "artifact_ids": { "type": "array", "items": { "type": "string" } },
+        "knowledge_base_id": { "type": "string" },
+        "harness_kind": { "type": "string" },
+        "permission_mode": { "type": "string" },
+        "protocol": { "type": "string", "maxLength": 40 },
+        "chars": { "type": "integer", "minimum": 0 },
+        "role": { "type": "string" },
+        "tool": { "type": "string" },
+        "steps": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "properties": {
+              "step_id": { "type": "string" },
+              "tool": { "type": "string" }
+            }
+          }
+        },
+        "attempts": { "type": "integer", "minimum": 0 },
+        "answer_chars": { "type": "integer", "minimum": 0 },
+        "citation_count": { "type": "integer", "minimum": 0 },
+        "approval_id": { "type": "string" },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "team_id": { "type": "string" },
+        "task_count": { "type": "integer", "minimum": 0 },
+        "max_parallel": { "type": "integer", "minimum": 0 },
+        "task_key": { "type": "string" },
+        "title": { "type": "string", "maxLength": 200 },
+        "child_run_id": { "type": "string" },
+        "failed": { "type": "integer", "minimum": 0 },
+        "attributes": {
+          "type": "object",
+          "description": "未建模的扩展字段；不得放入密钥、原始文档全文或模型完整提示词。"
+        }
+      }
+    }
+  }
+}

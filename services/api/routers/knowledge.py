@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import uuid
 
@@ -15,8 +16,11 @@ from services.api.database import get_db
 from services.api.document_acl import document_acl_entries, replace_document_acl, visible_document_ids
 from services.api.ingestion import extract_payload, extract_text
 from services.api.routers.common import audit, dispatch_ingestion, knowledge_answer, owned_kb
-from services.api.routers.models import DocumentAclRequest, KnowledgeBaseRequest, PresignUploadRequest, QueryRequest
+from services.api.routers.models import DocumentAclRequest, DocumentMetadataRequest, DocumentRelationRequest, IngestUrlRequest, KnowledgeBaseRequest, PresignUploadRequest, QueryRequest
 from services.api.security import current_user
+from services.model_gateway.client import profile_client
+from services.web_search.fetch import FetchError, fetch_document
+from services.web_search.security import UnsafeURLError
 from packages.connector_hub.models import AclEntry
 
 router = APIRouter()
@@ -84,13 +88,27 @@ def delete_knowledge_base(kb_id: str, auth=Depends(current_user), db=Depends(get
 
 
 @router.get("/api/knowledge-bases/{kb_id}/documents")
-def list_documents(kb_id: str, auth=Depends(current_user), db=Depends(get_db)):
+def list_documents(kb_id: str, filter: str | None = None, auth=Depends(current_user), db=Depends(get_db)):
+    """知识库文档列表；``filter`` 为 JSON 对象，按文档 metadata 做包含匹配。
+
+    例如 ``?filter={"category":"os","tags":["linux"]}`` 命中 category 为 os 且
+    tags 数组包含 linux 的文档（依赖 ``documents.metadata`` 的 GIN 索引）。
+    """
     owned_kb(db, auth["tenant"], kb_id)
-    rows = db.execute(
-        "SELECT id,filename,media_type,byte_size,version,status,checksum,chunk_count,index_error,created_at FROM documents "
-        "WHERE knowledge_base_id=? AND tenant_id=? ORDER BY created_at DESC",
-        (kb_id, auth["tenant"]),
-    ).fetchall()
+    sql = ("SELECT id,filename,media_type,byte_size,version,status,checksum,chunk_count,index_error,metadata,created_at FROM documents "
+           "WHERE knowledge_base_id=? AND tenant_id=?")
+    params: list = [kb_id, auth["tenant"]]
+    if filter:
+        try:
+            criteria = json.loads(filter)
+        except (TypeError, ValueError) as error:
+            raise HTTPException(400, "filter must be a JSON object") from error
+        if not isinstance(criteria, dict):
+            raise HTTPException(400, "filter must be a JSON object")
+        sql += " AND metadata @> ?"
+        params.append(criteria)
+    sql += " ORDER BY created_at DESC"
+    rows = db.execute(sql, params).fetchall()
     if _can_manage_documents(db, auth):
         return [dict(row) for row in rows]
     visible = visible_document_ids(db, auth["tenant"], auth["sub"], [str(row["id"]) for row in rows])
@@ -256,7 +274,7 @@ def document_source_link(doc_id: str, chunk_index: int, version: int, auth=Depen
 @router.get("/api/documents/{doc_id}")
 def get_document(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
     row = db.execute(
-        "SELECT id,filename,media_type,byte_size,version,status,checksum,chunk_count,index_error,created_at "
+        "SELECT id,filename,media_type,byte_size,version,status,checksum,chunk_count,index_error,metadata,created_at "
         "FROM documents WHERE id=? AND tenant_id=?",
         (doc_id, auth["tenant"]),
     ).fetchone()
@@ -370,5 +388,299 @@ def set_document_acl(doc_id: str, body: DocumentAclRequest, auth=Depends(current
 @router.post("/api/knowledge-bases/{kb_id}/query")
 def query_knowledge_base(kb_id: str, body: QueryRequest, auth=Depends(current_user), db=Depends(get_db)):
     owned_kb(db, auth["tenant"], kb_id)
-    result = knowledge_answer(db, auth["tenant"], kb_id, body.question, body.limit, auth["sub"], body.agent_id)
+    # 指定了 Model Profile 就用它回答，未指定时走平台默认模型。
+    client = profile_client(db, auth["tenant"], body.model_profile_id) if body.model_profile_id else None
+    result = knowledge_answer(db, auth["tenant"], kb_id, body.question, body.limit, auth["sub"], body.agent_id, client=client)
     return {"question": body.question, "answer": result["answer"], "citations": result["citations"], "mode": result["mode"]}
+
+
+# ---------------------------------------------------------------------------
+# 文档元数据（properties）与文档级关系（forward links / backlinks）。
+# ---------------------------------------------------------------------------
+
+def _relation_payload(row: dict) -> dict:
+    """把一条 document_relations 行（已 JOIN 出对方文档摘要）转成响应。"""
+    return {
+        "id": row["id"],
+        "relation_type": row["relation_type"],
+        "context": row["context"],
+        "weight": row["weight"],
+        "created_at": row["created_at"],
+        "document_id": row["document_id"],
+        "filename": row["filename"],
+        "version": row["version"],
+        "status": row["status"],
+    }
+
+
+@router.patch("/api/documents/{doc_id}/metadata")
+def update_document_metadata(doc_id: str, body: DocumentMetadataRequest, auth=Depends(current_user), db=Depends(get_db)):
+    """整体替换文档元数据（title/tags/category/source 等自由 JSON 对象）。"""
+    _require_document_read(db, auth, doc_id)
+    db.execute("UPDATE documents SET metadata=? WHERE id=? AND tenant_id=?", (body.metadata, doc_id, auth["tenant"]))
+    audit(db, auth, "document.metadata.update", "document", doc_id, {"keys": sorted(body.metadata.keys())})
+    db.commit()
+    row = db.execute("SELECT id,metadata FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"])).fetchone()
+    return {"id": row["id"], "metadata": row["metadata"]}
+
+
+@router.get("/api/documents/{doc_id}/relations")
+def list_document_relations(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    """当前文档向外引用的关系（outgoing links）。"""
+    _require_document_read(db, auth, doc_id)
+    rows = db.execute(
+        "SELECT r.id, r.relation_type, r.context, r.weight, r.created_at, "
+        "d.id AS document_id, d.filename, d.version, d.status "
+        "FROM document_relations r "
+        "JOIN documents d ON d.id = r.target_document_id AND d.tenant_id = r.tenant_id "
+        "WHERE r.tenant_id=? AND r.source_document_id=? "
+        "ORDER BY r.created_at DESC",
+        (auth["tenant"], doc_id),
+    ).fetchall()
+    return [_relation_payload(dict(row)) for row in rows]
+
+
+@router.get("/api/documents/{doc_id}/backlinks")
+def list_document_backlinks(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    """谁引用了当前文档（incoming links / backlinks）。"""
+    _require_document_read(db, auth, doc_id)
+    rows = db.execute(
+        "SELECT r.id, r.relation_type, r.context, r.weight, r.created_at, "
+        "d.id AS document_id, d.filename, d.version, d.status "
+        "FROM document_relations r "
+        "JOIN documents d ON d.id = r.source_document_id AND d.tenant_id = r.tenant_id "
+        "WHERE r.tenant_id=? AND r.target_document_id=? "
+        "ORDER BY r.created_at DESC",
+        (auth["tenant"], doc_id),
+    ).fetchall()
+    return [_relation_payload(dict(row)) for row in rows]
+
+
+@router.post("/api/documents/{doc_id}/relations", status_code=201)
+def create_document_relation(doc_id: str, body: DocumentRelationRequest, auth=Depends(current_user), db=Depends(get_db)):
+    """建立「当前文档 → target_document_id」的关系；重复则更新 context/weight。"""
+    _require_document_read(db, auth, doc_id)
+    if body.target_document_id == doc_id:
+        raise HTTPException(400, "A document cannot reference itself")
+    target = db.execute(
+        "SELECT id FROM documents WHERE id=? AND tenant_id=?",
+        (body.target_document_id, auth["tenant"]),
+    ).fetchone()
+    if not target:
+        raise HTTPException(404, "Target document not found")
+    _require_document_read(db, auth, body.target_document_id)
+    relation_id = str(uuid.uuid4())
+    db.execute(
+        "INSERT INTO document_relations(id, tenant_id, source_document_id, target_document_id, relation_type, context, weight) "
+        "VALUES(?,?,?,?,?,?,?) "
+        "ON CONFLICT (tenant_id, source_document_id, target_document_id, relation_type) "
+        "DO UPDATE SET context=EXCLUDED.context, weight=EXCLUDED.weight",
+        (relation_id, auth["tenant"], doc_id, body.target_document_id, body.relation_type, body.context, body.weight),
+    )
+    audit(db, auth, "document.relation.create", "document", doc_id, {"target": body.target_document_id, "relation_type": body.relation_type})
+    db.commit()
+    row = db.execute(
+        "SELECT r.id, r.relation_type, r.context, r.weight, r.created_at, "
+        "d.id AS document_id, d.filename, d.version, d.status "
+        "FROM document_relations r "
+        "JOIN documents d ON d.id = r.target_document_id AND d.tenant_id = r.tenant_id "
+        "WHERE r.id=? AND r.tenant_id=?",
+        (relation_id, auth["tenant"]),
+    ).fetchone()
+    return _relation_payload(dict(row))
+
+
+@router.delete("/api/documents/{doc_id}/relations/{relation_id}", status_code=204)
+def delete_document_relation(doc_id: str, relation_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    _require_document_read(db, auth, doc_id)
+    result = db.execute(
+        "DELETE FROM document_relations WHERE id=? AND tenant_id=? AND source_document_id=?",
+        (relation_id, auth["tenant"], doc_id),
+    )
+    if result.rowcount == 0:
+        raise HTTPException(404, "Relation not found")
+    audit(db, auth, "document.relation.delete", "document", doc_id, {"relation_id": relation_id})
+    db.commit()
+
+
+@router.get("/api/documents/{doc_id}/graph")
+def document_graph(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    """围绕当前文档的局部知识图谱：文档关系 + 实体提及 + 共享实体的邻居文档。
+
+    返回统一的 ``{nodes, edges}`` 结构，节点 id 用 ``doc:`` / ``entity:`` 前缀
+    区分类型；前端按此渲染，不依赖图数据库。
+    """
+    _require_document_read(db, auth, doc_id)
+    tenant = auth["tenant"]
+
+    nodes: list[dict] = []
+    edges: list[dict] = []
+    node_ids: set[str] = set()
+    edge_keys: set[tuple[str, str, str]] = set()
+
+    def add_document_node(document_id: str, filename: str, version: int, status: str, central: bool = False) -> None:
+        nid = f"doc:{document_id}"
+        if nid in node_ids:
+            return
+        node_ids.add(nid)
+        nodes.append({"id": nid, "kind": "document", "label": filename, "version": version, "status": status, "central": central})
+
+    def add_entity_node(entity_id: str, name: str, entity_type: str) -> None:
+        nid = f"entity:{entity_id}"
+        if nid in node_ids:
+            return
+        node_ids.add(nid)
+        nodes.append({"id": nid, "kind": "entity", "label": name, "type": entity_type})
+
+    def add_edge(source: str, target: str, relation: str, kind: str) -> None:
+        key = (source, target, relation)
+        if key in edge_keys:
+            return
+        edge_keys.add(key)
+        edges.append({"source": source, "target": target, "relation": relation, "kind": kind})
+
+    document = db.execute(
+        "SELECT id,filename,version,status FROM documents WHERE id=? AND tenant_id=?",
+        (doc_id, tenant),
+    ).fetchone()
+    if not document:
+        raise HTTPException(404, "Document not found")
+    center = f"doc:{doc_id}"
+    add_document_node(document["id"], document["filename"], document["version"], document["status"], central=True)
+
+    # 文档级关系：正向引用与反向链接。
+    for row in db.execute(
+        "SELECT r.target_document_id AS did, r.relation_type, d.filename, d.version, d.status "
+        "FROM document_relations r JOIN documents d ON d.id=r.target_document_id AND d.tenant_id=r.tenant_id "
+        "WHERE r.tenant_id=? AND r.source_document_id=?",
+        (tenant, doc_id),
+    ).fetchall():
+        add_document_node(row["did"], row["filename"], row["version"], row["status"])
+        add_edge(center, f"doc:{row['did']}", row["relation_type"], "document")
+
+    for row in db.execute(
+        "SELECT r.source_document_id AS did, r.relation_type, d.filename, d.version, d.status "
+        "FROM document_relations r JOIN documents d ON d.id=r.source_document_id AND d.tenant_id=r.tenant_id "
+        "WHERE r.tenant_id=? AND r.target_document_id=?",
+        (tenant, doc_id),
+    ).fetchall():
+        add_document_node(row["did"], row["filename"], row["version"], row["status"])
+        add_edge(f"doc:{row['did']}", center, row["relation_type"], "document")
+
+    # 实体提及：当前文档直接提到的实体。
+    for row in db.execute(
+        "SELECT e.id AS eid, e.name, e.entity_type FROM entities e "
+        "JOIN document_entities de ON de.entity_id=e.id AND de.tenant_id=e.tenant_id "
+        "WHERE de.document_id=? AND de.tenant_id=? LIMIT 40",
+        (doc_id, tenant),
+    ).fetchall():
+        add_entity_node(row["eid"], row["name"], row["entity_type"])
+        add_edge(center, f"entity:{row['eid']}", "mentions", "entity")
+
+    # 共享实体的邻居文档：与当前文档提到同一实体的其它文档（一跳扩展）。
+    for row in db.execute(
+        "SELECT de2.document_id AS did, e.id AS eid, e.name, e.entity_type, d.filename, d.version, d.status "
+        "FROM document_entities de "
+        "JOIN document_entities de2 ON de2.entity_id=de.entity_id AND de2.tenant_id=de.tenant_id "
+        "JOIN entities e ON e.id=de.entity_id AND e.tenant_id=de.tenant_id "
+        "JOIN documents d ON d.id=de2.document_id AND d.tenant_id=de2.tenant_id "
+        "WHERE de.document_id=? AND de.tenant_id=? AND de2.document_id != ? "
+        "ORDER BY de2.weight DESC LIMIT 30",
+        (doc_id, tenant, doc_id),
+    ).fetchall():
+        add_entity_node(row["eid"], row["name"], row["entity_type"])
+        add_document_node(row["did"], row["filename"], row["version"], row["status"])
+        add_edge(center, f"entity:{row['eid']}", "mentions", "entity")
+        add_edge(f"doc:{row['did']}", f"entity:{row['eid']}", "mentions", "entity")
+
+    return {"nodes": nodes, "edges": edges}
+
+
+@router.post("/api/knowledge-bases/{kb_id}/ingest-url", status_code=201)
+async def ingest_url(kb_id: str, body: IngestUrlRequest, auth=Depends(current_user), db=Depends(get_db)):
+    """从外部网页抓取正文，作为带来源元数据的文档入库（Web Clipper）。
+
+    抓取走 ``web_search.fetch.fetch_document``（含 SSRF 校验），正文直接写入
+    ``documents.content``，复用 ``dispatch_ingestion`` 进入既有异步解析链路。
+    """
+    owned_kb(db, auth["tenant"], kb_id)
+    try:
+        doc = await fetch_document(body.url)
+    except UnsafeURLError as error:
+        raise HTTPException(400, str(error)) from error
+    except FetchError as error:
+        raise HTTPException(422, str(error)) from error
+
+    filename = (doc.title or "网页导入")[:255].strip() or "网页导入"
+    existing = db.execute(
+        "SELECT MAX(version) FROM documents WHERE tenant_id=? AND knowledge_base_id=? AND filename=?",
+        (auth["tenant"], kb_id, filename),
+    ).fetchone()[0]
+    version, doc_id = (existing or 0) + 1, str(uuid.uuid4())
+    content = doc.content
+    metadata = {
+        "title": doc.title,
+        "source": {"type": "url", "url": doc.url},
+        "imported_from": "web_clipper",
+    }
+    db.execute(
+        "INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,version,status,checksum,object_key,metadata,created_by) "
+        "VALUES(?,?,?,?,?,?,?,?,'queued',?,?,?,?)",
+        (doc_id, auth["tenant"], kb_id, filename, doc.media_type or "text/html", content,
+         len(content.encode("utf-8")), version, doc.content_hash, f"url://{doc.url}", metadata, auth["sub"]),
+    )
+    row = db.execute("SELECT * FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"])).fetchone()
+    audit(db, auth, "document.ingest_url", "document", doc_id, {"url": doc.url, "kb_id": kb_id})
+    status = dispatch_ingestion(db, auth["tenant"], row)
+    db.commit()
+    return {"id": doc_id, "filename": row["filename"], "version": version, "status": status, "title": doc.title}
+
+
+@router.post("/api/documents/{doc_id}/restore/{version}", status_code=201)
+def restore_document_version(doc_id: str, version: int, auth=Depends(current_user), db=Depends(get_db)):
+    """把历史版本恢复为最新版本：复制其正文与元数据，作为一个新版本重新入库。
+
+    不覆盖旧版本，而是追加新版本（version = max + 1），保留完整版本链，
+    使"恢复到 v2"本身也成为一个可被追溯、可被再次对比的 v4。
+    """
+    _require_document_read(db, auth, doc_id)
+    tenant = auth["tenant"]
+    anchor = db.execute(
+        "SELECT id,filename,knowledge_base_id FROM documents WHERE id=? AND tenant_id=?",
+        (doc_id, tenant),
+    ).fetchone()
+    if not anchor:
+        raise HTTPException(404, "Document not found")
+
+    target = db.execute(
+        "SELECT * FROM documents WHERE tenant_id=? AND knowledge_base_id=? AND filename=? AND version=?",
+        (tenant, anchor["knowledge_base_id"], anchor["filename"], version),
+    ).fetchone()
+    if not target:
+        raise HTTPException(404, f"Version {version} not found")
+
+    latest = db.execute(
+        "SELECT MAX(version) FROM documents WHERE tenant_id=? AND knowledge_base_id=? AND filename=?",
+        (tenant, anchor["knowledge_base_id"], anchor["filename"]),
+    ).fetchone()[0]
+    if version >= int(latest or 0):
+        raise HTTPException(400, "Version is already the latest")
+
+    content = target["content"]
+    if not content:
+        raise HTTPException(422, "That version has no restorable content")
+
+    new_version = int(latest) + 1
+    new_id = str(uuid.uuid4())
+    db.execute(
+        "INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,version,status,checksum,object_key,metadata,created_by) "
+        "VALUES(?,?,?,?,?,?,?,?,'queued',?,?,?,?)",
+        (new_id, tenant, anchor["knowledge_base_id"], anchor["filename"], target["media_type"],
+         content, target["byte_size"], new_version, target["checksum"],
+         f"restore://v{version}", target["metadata"], auth["sub"]),
+    )
+    row = db.execute("SELECT * FROM documents WHERE id=? AND tenant_id=?", (new_id, tenant)).fetchone()
+    audit(db, auth, "document.restore", "document", new_id, {"from_version": version, "source_document_id": doc_id})
+    status = dispatch_ingestion(db, tenant, row)
+    db.commit()
+    return {"id": new_id, "filename": anchor["filename"], "version": new_version, "restored_from": version, "status": status}

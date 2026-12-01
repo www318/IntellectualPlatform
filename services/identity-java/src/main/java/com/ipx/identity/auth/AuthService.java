@@ -33,15 +33,18 @@ public class AuthService {
     private final TenantContext tenantContext;
     private final Duration accessTtl;
     private final Duration refreshTtl;
+    private final Duration pairingTtl;
     private final String issuer;
     private final SecureRandom random = new SecureRandom();
 
     public AuthService(JdbcTemplate jdbc, PasswordEncoder passwords, JwtEncoder jwtEncoder,
             TenantContext tenantContext, @Value("${ipx.jwt.access-ttl:PT15M}") Duration accessTtl,
             @Value("${ipx.jwt.refresh-ttl:P30D}") Duration refreshTtl,
+            @Value("${ipx.pairing.ttl:PT2M}") Duration pairingTtl,
             @Value("${ipx.jwt.issuer:http://localhost:8081}") String issuer) {
         this.jdbc=jdbc; this.passwords=passwords; this.jwtEncoder=jwtEncoder;
-        this.tenantContext=tenantContext; this.accessTtl=accessTtl; this.refreshTtl=refreshTtl; this.issuer=issuer;
+        this.tenantContext=tenantContext; this.accessTtl=accessTtl; this.refreshTtl=refreshTtl;
+        this.pairingTtl=pairingTtl; this.issuer=issuer;
     }
 
     @Transactional
@@ -95,6 +98,44 @@ public class AuthService {
         jdbc.update("UPDATE refresh_sessions SET consumed_at=now() WHERE id=?",row.get("id"));
         var user=loadUser(tenantId,userId);
         return issue(tenantId,userId,user.email(),user.name(),(UUID)row.get("family"));
+    }
+
+    /**
+     * 已登录端签发一次性手机配对码。
+     *
+     * 同一用户同时只保留最新一张二维码：重新生成会让旧码立即失效，避免桌面上
+     * 残留的旧二维码在有效期内仍可被兑换。
+     */
+    @Transactional
+    public PairingCodeResponse createPairing(UUID tenantId, UUID userId, String sourceIp) {
+        tenantContext.set(tenantId);
+        loadUser(tenantId,userId);
+        Instant now=Instant.now();
+        jdbc.update("UPDATE pairing_grants SET consumed_at=now() WHERE tenant_id=? AND user_id=? AND consumed_at IS NULL",tenantId,userId);
+        jdbc.update("DELETE FROM pairing_grants WHERE tenant_id=? AND user_id=? AND created_at < now() - interval '7 days'",tenantId,userId);
+        byte[] bytes=new byte[32]; random.nextBytes(bytes);
+        String code=tenantId+"."+Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        jdbc.update("INSERT INTO pairing_grants(tenant_id,user_id,code_hash,expires_at,created_ip) VALUES(?,?,?,?,CAST(? AS inet))",
+            tenantId,userId,sha256(code),Timestamp.from(now.plus(pairingTtl)),sourceIp(sourceIp));
+        audit(tenantId,userId,"auth.pairing.create","user",userId.toString());
+        return new PairingCodeResponse(code,now.plus(pairingTtl),pairingTtl.toSeconds());
+    }
+
+    /** 手机兑换配对码：单次有效，租户由码前缀决定，存在性与失败原因都不对外区分。 */
+    @Transactional
+    public TokenResponse redeemPairing(String code, String sourceIp) {
+        UUID tenantId=parseTenant(code); tenantContext.set(tenantId);
+        var rows=jdbc.query("SELECT id,user_id,expires_at,consumed_at FROM pairing_grants WHERE tenant_id=? AND code_hash=? FOR UPDATE",
+            (rs,n)->Map.<String,Object>of("id",UUID.fromString(rs.getString("id")),"user",UUID.fromString(rs.getString("user_id")),
+                "expires",rs.getTimestamp("expires_at").toInstant(),"consumed",rs.getTimestamp("consumed_at")!=null),tenantId,sha256(code));
+        if(rows.isEmpty()) throw invalidPairing();
+        Map<String,Object> row=rows.get(0);
+        if(Boolean.TRUE.equals(row.get("consumed")) || ((Instant)row.get("expires")).isBefore(Instant.now())) throw invalidPairing();
+        jdbc.update("UPDATE pairing_grants SET consumed_at=now(),consumed_ip=CAST(? AS inet) WHERE id=?",sourceIp(sourceIp),row.get("id"));
+        UUID userId=(UUID)row.get("user");
+        UserView user=loadUser(tenantId,userId);
+        audit(tenantId,userId,"auth.pairing.redeem","user",userId.toString());
+        return issue(tenantId,userId,user.email(),user.name());
     }
 
     @Transactional
@@ -151,5 +192,12 @@ public class AuthService {
     private void audit(UUID tenant,UUID user,String action,String type,String id) { jdbc.update("INSERT INTO audit_logs(tenant_id,actor_user_id,action,resource_type,resource_id) VALUES(?,?,?,?,?)",tenant,user,action,type,id); }
     private static UUID parseTenant(String token) { try{return UUID.fromString(token.substring(0,token.indexOf('.')));}catch(Exception e){throw unauthorized();} }
     private static String sha256(String value) { try{return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));}catch(Exception e){throw new IllegalStateException(e);} }
+    /** 代理可能给出 `client, proxy` 列表；只取第一跳，非法值回退为本机。 */
+    private static String sourceIp(String forwarded) {
+        if(forwarded==null || forwarded.isBlank()) return "127.0.0.1";
+        String first=forwarded.split(",")[0].trim();
+        return first.matches("[0-9a-fA-F:.]+") ? first : "127.0.0.1";
+    }
     private static ResponseStatusException unauthorized() { return new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Invalid credentials or token"); }
+    private static ResponseStatusException invalidPairing() { return new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Invalid or expired pairing code"); }
 }

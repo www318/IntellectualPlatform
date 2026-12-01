@@ -11,7 +11,7 @@ import os
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
@@ -55,36 +55,67 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="IPX API", version="0.1.0", description="Enterprise Knowledge & Agent Platform", lifespan=lifespan)
 
 
-@app.middleware("http")
-async def rate_limit_and_metrics(request: Request, call_next):
-    """Rate limit first, then measure. Both stay out of the business code."""
-    started = time.perf_counter()
-    path = request.url.path
-    remaining: int | None = None
+class RateLimitAndMetricsMiddleware:
+    """限流、计量与响应头。
 
-    if not ratelimit.is_exempt(path) and ratelimit.limit_per_minute() > 0:
-        allowed, remaining, retry_after = ratelimit.check(_rate_scope(request))
-        if not allowed:
-            metrics.inc("ipx_ratelimited_total")
-            response = JSONResponse(
-                status_code=429,
-                content={"detail": "Too many requests"},
-                headers={"Retry-After": str(retry_after), "X-RateLimit-Remaining": "0"},
-            )
-            _record_request(request, response, started)
-            return response
+    这里刻意写成纯 ASGI，而不是 `@app.middleware("http")`：后者是 Starlette 的
+    BaseHTTPMiddleware，它会把下游的响应体读进内存再转发，于是 SSE 这类流式
+    响应会被攒到请求结束才一次性发出——流式接口等于白做。纯 ASGI 只包住 send，
+    不碰响应体。
 
-    response = await call_next(request)
-    if remaining is not None:
-        response.headers["X-RateLimit-Remaining"] = str(remaining)
-    _record_request(request, response, started)
-    return response
+    行为与原来的装饰器版本一致：先限流再计量，两者都不进业务代码。
+    """
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        started = time.perf_counter()
+        path = scope.get("path", "")
+        remaining: int | None = None
+
+        if not ratelimit.is_exempt(path) and ratelimit.limit_per_minute() > 0:
+            allowed, remaining, retry_after = ratelimit.check(_rate_scope(scope))
+            if not allowed:
+                metrics.inc("ipx_ratelimited_total")
+                response = JSONResponse(
+                    status_code=429,
+                    content={"detail": "Too many requests"},
+                    headers={"Retry-After": str(retry_after), "X-RateLimit-Remaining": "0"},
+                )
+                await response(scope, receive, send)
+                _record_request(scope, 429, started)
+                return
+
+        status = 500
+
+        async def send_wrapper(message):
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = int(message.get("status", 500))
+                if remaining is not None:
+                    headers = message.setdefault("headers", [])
+                    headers.append((b"x-ratelimit-remaining", str(remaining).encode("latin-1")))
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_wrapper)
+        finally:
+            _record_request(scope, status, started)
 
 
-def _rate_scope(request: Request) -> str:
+def _rate_scope(scope) -> str:
     """Prefer the tenant from the bearer token; fall back to the client IP."""
+    headers = {
+        key.decode("latin-1").lower(): value.decode("latin-1")
+        for key, value in scope.get("headers", [])
+    }
     tenant = ""
-    authorization = request.headers.get("authorization", "")
+    authorization = headers.get("authorization", "")
     if authorization.lower().startswith("bearer "):
         try:
             from services.api.security import decode_token
@@ -92,21 +123,27 @@ def _rate_scope(request: Request) -> str:
             tenant = str(decode_token(authorization[7:].strip()).get("tenant") or "")
         except Exception:
             tenant = ""
-    client = request.client.host if request.client else "unknown"
-    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-    return f"{tenant or 'anon'}:{forwarded or client}"
+    client = scope.get("client")
+    host = client[0] if client else "unknown"
+    forwarded = headers.get("x-forwarded-for", "").split(",")[0].strip()
+    return f"{tenant or 'anon'}:{forwarded or host}"
 
 
-def _record_request(request: Request, response, started: float) -> None:
-    route = getattr(request.scope.get("route"), "path", None) or metrics.UNMATCHED_ROUTE
+def _record_request(scope, status: int, started: float) -> None:
+    route = getattr(scope.get("route"), "path", None) or metrics.UNMATCHED_ROUTE
     elapsed = time.perf_counter() - started
-    metrics.inc("ipx_http_requests_total", {"method": request.method, "route": route, "status": str(response.status_code)})
+    metrics.inc("ipx_http_requests_total", {"method": scope.get("method", ""), "route": route, "status": str(status)})
     metrics.observe("ipx_http_request_seconds", elapsed, {"route": route})
 
+
+app.add_middleware(RateLimitAndMetricsMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=os.getenv("IPX_CORS_ORIGINS", "http://localhost:8000").split(","),
+    # 预览类来源（Figma Make 等）的域名会随部署变化，用正则兜住；精确来源仍走
+    # IPX_CORS_ORIGINS。注意 allow_credentials=True 时白名单不能写 "*"。
+    allow_origin_regex=os.getenv("IPX_CORS_ORIGIN_REGEX") or None,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "MCP-Protocol-Version", "MCP-Session-Id"],
@@ -178,6 +215,23 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 @app.get("/")
 def index():
     return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+
+
+# 手机 H5 入口：同一个 SPA 构建，路径直达，避免 /phone 在服务端 404。
+@app.get("/phone", include_in_schema=False)
+@app.get("/phone/", include_in_schema=False)
+def phone_console():
+    return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+
+
+# Browsers request /favicon.ico on their own even when index.html declares an
+# SVG icon, so serve it here rather than letting it 404 against the SPA route.
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    path = os.path.join(STATIC_DIR, "favicon.ico")
+    if not os.path.exists(path):
+        return PlainTextResponse("", status_code=204)
+    return FileResponse(path, media_type="image/x-icon")
 
 
 @app.get("/data-sources")

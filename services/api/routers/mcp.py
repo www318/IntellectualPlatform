@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse, Response
 
 from services.agent_runtime.approval_gate import needs_approval, snapshot_digest
 from services.agent_runtime.core import ToolRegistry
+from services.agent_runtime.device_tools import call_device_tool
 from services.agent_runtime.mcp_client import discover_tools, validate_server_url
 from services.agent_runtime.mcp_gateway import (
     GatewayError,
@@ -311,6 +312,19 @@ async def mcp_endpoint(request: Request, auth=Depends(current_user), db=Depends(
                         return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32000, "message": "Approval workflow is unavailable; no tool was queued"}})
                 audit(db, auth, "tool.approval.requested", "tool_execution", execution_id, {"approval_id": approval_id, "tool": tool_name})
                 db.commit()
+                try:
+                    from services.api.push import notify_approval_created
+
+                    notify_approval_created(
+                        db,
+                        tenant_id=str(auth["tenant"]),
+                        user_id=str(approver_user_id),
+                        approval_id=approval_id,
+                        tool_name=tool_name,
+                        risk_level=tool_row["risk_level"],
+                    )
+                except Exception:
+                    pass
                 result = {"content": [{"type": "text", "text": f"Approval required. Approval ID: {approval_id}"}], "structuredContent": {"approval_required": True, "approval_id": approval_id}, "isError": False}
             else:
                 started = time.monotonic()
@@ -330,6 +344,12 @@ async def mcp_endpoint(request: Request, auth=Depends(current_user), db=Depends(
                             {"tenant_id": auth["tenant"], "user_id": auth["sub"], "agent_id": agent["id"]},
                             _internal_secret(), execution_id,
                         )["result"]
+                    elif tool_row["transport"] == "device":
+                        # 设备离线时这里抛 DeviceError，落成一次失败的执行记录，
+                        # 而不是静默回退到服务端执行。
+                        payload = call_device_tool(
+                            auth["tenant"], tool_name, arguments, run_id=execution_id,
+                        )
                     else:
                         raise RuntimeError("Tool transport is unavailable")
                     duration_ms = int((time.monotonic() - started) * 1000)

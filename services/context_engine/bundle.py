@@ -243,18 +243,27 @@ def _convention_items(rows: list[dict], kind: str) -> list[ContextItem]:
     return items
 
 
-def _memory_items(db, tenant_id: str, user_id: str | None, agent_id: str | None) -> list[ContextItem]:
+def _memory_items(
+    db, tenant_id: str, user_id: str | None, agent_id: str | None, question: str,
+) -> list[ContextItem]:
     if not user_id:
         return []
-    from services.agent_runtime.memory import load_memories
+    from services.agent_runtime import memory as memory_service
+
+    if memory_service.ignores_memory(question):
+        return []
 
     return [
         ContextItem(
             section="preferences",
-            text=f"[{item['kind']}] {item['content']}",
+            text=(f"[{item['kind']}] {item['content']}" + (
+                "（较旧，引用前请复核）"
+                if item.get("created_at") and hasattr(item["created_at"], "date")
+                and (datetime.now(UTC) - item["created_at"]).days > 30 else ""
+            )),
             source=f"记忆 {str(item['id'])[:8]}",
         )
-        for item in load_memories(db, tenant_id, user_id, agent_id)
+        for item in memory_service.load_memories(db, tenant_id, user_id, agent_id, query=question)
     ]
 
 
@@ -308,7 +317,7 @@ def build_context(
                 dropped[section] = lost
 
     for section, candidates in (
-        ("preferences", _memory_items(db, tenant_id, user_id, agent_id)),
+        ("preferences", _memory_items(db, tenant_id, user_id, agent_id, question)),
         ("facts", _fact_items(db, tenant_id, user_id, question)),
         ("skills", _skill_items(db, tenant_id, user_id, agent_id, question)),
     ):

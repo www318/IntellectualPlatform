@@ -27,6 +27,7 @@ class ApprovalWorkflow:
         self._decision: str | None = None
         self._arguments_sha256 = request.arguments_sha256
         self._approver_user_id = ""
+        self._reason = ""
 
     @workflow.run
     async def run(self, request: ApprovalRequest) -> str:
@@ -36,19 +37,20 @@ class ApprovalWorkflow:
             self._decision = "EXPIRED"
         return await workflow.execute_activity(
             finish_approval,
-            args=[request.__dict__, self._decision or "EXPIRED", self._approver_user_id],
+            args=[request.__dict__, self._decision or "EXPIRED", self._approver_user_id, self._reason],
             start_to_close_timeout=timedelta(seconds=60),
             retry_policy=RetryPolicy(maximum_attempts=1),
         )
 
     @workflow.signal
-    def decide(self, decision: str, arguments_sha256: str, approver_user_id: str) -> None:
+    def decide(self, decision: str, arguments_sha256: str, approver_user_id: str, reason: str = "") -> None:
         if self._decision is not None or decision not in {"APPROVED", "REJECTED"}:
             return
         if arguments_sha256 != self._arguments_sha256:
             return
         self._decision = decision
         self._approver_user_id = approver_user_id
+        self._reason = (reason or "")[:500]
 
     @workflow.query
     def status(self) -> str:

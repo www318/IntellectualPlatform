@@ -5,7 +5,8 @@
 PostgreSQL **is** the business database for Java Identity, the Python API, the MCP service,
 the Feishu workers and the Temporal activities, and it is the only backend the code knows.
 Flyway owns the schema; `services/api/database.py::initialize()` refuses to start unless
-`flyway_schema_history` reports V031 or newer (current local version: V031).
+`flyway_schema_history` reports V050 or newer (current local version: V050; the required
+version is the `REQUIRED_SCHEMA_VERSION` constant in `services/api/database.py`).
 `IPX_DATABASE_URL` is required — there is no SQLite fallback, and no runtime DDL.
 
 Evidence:
@@ -14,7 +15,7 @@ Evidence:
 |---|---|
 | `GET /api/health/ready` | `{"status":"ready"}` (no `backend` field: one backend) |
 | Compose DSNs (`api`, `mcp-server`, `feishu-worker`, `ingestion-worker`, `outbox-relay`, `reconcile`, `approval-worker`, `agent-worker`) | `IPX_DATABASE_URL` set for every service |
-| Flyway history | V001–V024 applied, `success = true` |
+| Flyway history | V001–V050 applied, `success = true` |
 | Python runtime tables | `V017__python_runtime_schema_compat.sql` (`agent_conversations`, `agent_messages`, `agent_run_steps`, `feishu_user_mappings`, `feishu_chat_bindings`, `feishu_processed_events`, `feishu_approval_cards`), `feishu_conversations` by V024, `feishu_outbox_events` by V005 |
 | Tests | `pytest` runs against a real database: `IPX_TEST_DATABASE_URL` (default `postgresql://...@127.0.0.1:55432/ipx_test`), created and migrated by `tests/conftest.py`, truncated before every test |
 | CI | `.github/workflows/ci.yml` starts a `postgres:17` service and installs `postgresql-client` |

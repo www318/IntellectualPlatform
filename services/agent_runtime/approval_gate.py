@@ -22,7 +22,41 @@ def snapshot_digest(tenant_id: str, user_id: str, agent_id: str, tool_id: str, t
     return hashlib.sha256(canonical_arguments(snapshot).encode()).hexdigest()
 
 
-def needs_approval(risk_level: str, binding_requires_approval: bool) -> bool:
+PERMISSION_MODES = {"default", "auto", "read_only"}
+
+
+def is_self_approvable_device_tool(tool_name: str, transport: str | None) -> bool:
+    """同一个人确认自己电脑上的动作：受控命令与 Computer Use。
+
+    这两类工具的审批请求会落到发起人自己身上，因为产品路径就是“我在手机上
+    确认自己电脑上的操作”，而不是让另一名管理员替我看屏幕。
+    """
+    name = str(tool_name or "")
+    return str(transport or "") == "device" and (
+        name == "local_run_command" or name.startswith("computer_")
+    )
+
+
+def needs_approval(
+    risk_level: str,
+    binding_requires_approval: bool,
+    permission_mode: str = "default",
+) -> bool:
+    """Whether a tool call must pause for a human decision.
+
+    ``permission_mode`` only ever relaxes the approval gate; the tool allowlist,
+    risk ceiling and tenant boundary are enforced elsewhere and stay unchanged.
+    ``read_only`` runs never reach this point with a non-LOW tool: the executor
+    rejects those before the approval check.
+    """
     if risk_level not in RISK_LEVELS:
         raise ValueError("Unknown tool risk level")
+    mode = (permission_mode or "default").strip().lower()
+    if mode not in PERMISSION_MODES:
+        raise ValueError(f"Unknown permission mode: {permission_mode}")
+    if mode == "read_only":
+        return False
+    if mode == "auto":
+        # 自动执行只放宽风险默认值；显式 requires_approval 仍然是硬约束。
+        return risk_level == "CRITICAL" or binding_requires_approval
     return risk_level in {"HIGH", "CRITICAL"} or binding_requires_approval

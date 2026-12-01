@@ -1,0 +1,639 @@
+"""Execute a Harness that lives in its own process.
+
+Two wire protocols are supported:
+
+* ``ipx-jsonl`` — one ``{"type": "run", ...}`` line on stdin, then
+  newline-delimited JSON events on stdout (message / tool_call / tool_result /
+  usage / final / error). This is the smallest contract an external agent
+  runtime needs to implement.
+* ``acp`` — the minimal Agent Client Protocol JSON-RPC sequence
+  (initialize → session/new → session/prompt) over newline-delimited JSON.
+
+The process only sees the Agent workspace as its cwd and an explicit
+environment whitelist. Secrets in the platform environment are not forwarded
+unless their *names* are listed in ``config.env``.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import signal
+import time
+from dataclasses import dataclass, field
+from typing import Any, Awaitable, Callable
+
+LINE_LIMIT = 2 * 1024 * 1024
+STDERR_LIMIT = 64 * 1024
+MAX_INVALID_LINES = 20
+TERMINATE_GRACE_SECONDS = 3
+DEFAULT_TIMEOUT_SECONDS = 600
+DEFAULT_HEARTBEAT_TIMEOUT = 60
+
+_BASE_ENV = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP", "SHELL", "USER")
+
+
+class ExternalHarnessError(RuntimeError):
+    """The external process failed, timed out, or broke its protocol."""
+
+    def __init__(self, message: str, *, timeout: bool = False):
+        super().__init__(message)
+        self.timeout = timeout
+
+
+@dataclass
+class ExternalStep:
+    step_id: str
+    tool: str
+    arguments: dict[str, Any] = field(default_factory=dict)
+    result: Any = None
+    status: str = "running"
+    error: str | None = None
+    duration_ms: int = 0
+    started: float = field(default_factory=time.monotonic, repr=False)
+
+    def finish(self, status: str, result: Any = None, error: str | None = None) -> None:
+        self.status = status
+        self.result = result
+        self.error = error
+        self.duration_ms = max(0, int((time.monotonic() - self.started) * 1000))
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "step_id": self.step_id,
+            "tool": self.tool,
+            "arguments": self.arguments,
+            "result": self.result,
+            "status": self.status,
+            "error": self.error,
+            "duration_ms": self.duration_ms,
+        }
+
+
+@dataclass
+class ExternalUsage:
+    model: str = ""
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+
+
+@dataclass
+class ExternalResult:
+    answer: str
+    citations: list[dict[str, Any]]
+    usage: ExternalUsage
+    steps: list[ExternalStep]
+
+
+class _RunState:
+    """Accumulates one run while emitting the shared internal events."""
+
+    def __init__(self, emit: Callable[[dict[str, Any]], Awaitable[None]]):
+        self.emit = emit
+        self.steps: list[ExternalStep] = []
+        self._by_id: dict[str, ExternalStep] = {}
+        self._answer_parts: list[str] = []
+        self.final_answer: str | None = None
+        self.citations: list[dict[str, Any]] = []
+        self.usage = ExternalUsage()
+        self.finished = False
+
+    def _new_step(self, step_id: str, tool: str, arguments: dict[str, Any] | None) -> ExternalStep:
+        step = ExternalStep(
+            step_id=step_id or f"step-{len(self.steps) + 1}",
+            tool=tool or "tool",
+            arguments=arguments if isinstance(arguments, dict) else {},
+        )
+        # A resumed/duplicated call id must not fork the timeline.
+        existing = self._by_id.get(step.step_id)
+        if existing is not None:
+            return existing
+        self.steps.append(step)
+        self._by_id[step.step_id] = step
+        return step
+
+    async def message(self, text: str) -> None:
+        if not text:
+            return
+        self._answer_parts.append(text)
+        await self.emit({"type": "message", "text": text})
+
+    async def notice(self, text: str) -> None:
+        """A platform message for the timeline that must not join the answer."""
+        if text:
+            await self.emit({"type": "message", "text": text})
+
+    async def tool_started(
+        self, step_id: str, tool: str, arguments: dict[str, Any] | None = None,
+    ) -> None:
+        step = self._new_step(step_id, tool, arguments)
+        await self.emit({"type": "tool_call_started", "step_id": step.step_id, "tool": step.tool})
+
+    async def tool_finished(
+        self,
+        step_id: str,
+        status: str,
+        result: Any = None,
+        error: str | None = None,
+        tool: str = "",
+    ) -> None:
+        step = self._by_id.get(step_id)
+        if step is None:
+            step = self._new_step(step_id, tool, None)
+        normalized = "completed" if status in {"completed", "succeeded", "success", "ok"} else "failed"
+        step.finish(normalized, result, (error or "")[:1000] or None)
+        await self.emit({
+            "type": "tool_call_finished",
+            "step_id": step.step_id,
+            "tool": step.tool,
+            "status": step.status,
+            "duration_ms": step.duration_ms,
+            "error": step.error,
+        })
+
+    async def report_usage(self, model: str, prompt_tokens: Any, completion_tokens: Any) -> None:
+        self.usage = ExternalUsage(
+            model=str(model or "")[:160],
+            prompt_tokens=_non_negative_int(prompt_tokens),
+            completion_tokens=_non_negative_int(completion_tokens),
+        )
+        await self.emit({
+            "type": "usage",
+            "model": self.usage.model,
+            "prompt_tokens": self.usage.prompt_tokens,
+            "completion_tokens": self.usage.completion_tokens,
+        })
+
+    async def finalize(self) -> ExternalResult:
+        for step in self.steps:
+            if step.status != "running":
+                continue
+            step.finish("failed", None, "harness finished without a tool_result")
+            await self.emit({
+                "type": "tool_call_finished",
+                "step_id": step.step_id,
+                "tool": step.tool,
+                "status": step.status,
+                "duration_ms": step.duration_ms,
+                "error": step.error,
+            })
+        answer = self.final_answer if self.final_answer is not None else "".join(self._answer_parts)
+        return ExternalResult(
+            answer=answer,
+            citations=self.citations,
+            usage=self.usage,
+            steps=self.steps,
+        )
+
+
+def _non_negative_int(value: Any) -> int:
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _command(config: dict[str, Any]) -> list[str]:
+    command = config.get("command")
+    if not isinstance(command, list) or not command:
+        raise ExternalHarnessError("外部 Harness 未配置可执行命令")
+    for item in command:
+        if not isinstance(item, str) or not item or "\x00" in item:
+            raise ExternalHarnessError("外部 Harness 的 command 配置无效")
+    return command
+
+
+def _protocol(config: dict[str, Any], kind: str = "") -> str:
+    if (kind or "").strip().lower() == "acp":
+        return "acp"
+    protocol = str(config.get("protocol") or "ipx-jsonl").strip().lower()
+    if protocol not in {"ipx-jsonl", "acp"}:
+        raise ExternalHarnessError(f"未知的 Harness 协议：{protocol}")
+    return protocol
+
+
+def _timeout(config: dict[str, Any]) -> int:
+    value = config.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS)
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 3600:
+        return DEFAULT_TIMEOUT_SECONDS
+    return value
+
+
+def _heartbeat_timeout(config: dict[str, Any]) -> int:
+    """No-output timeout: how long the process may stay silent before we assume
+    it is wedged. A heartbeat event resets it; a process that never sends
+    heartbeats is still protected as long as it keeps producing lines."""
+    value = config.get("heartbeat_timeout_seconds", DEFAULT_HEARTBEAT_TIMEOUT)
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 3600:
+        return DEFAULT_HEARTBEAT_TIMEOUT
+    return value
+
+
+def _environment(config: dict[str, Any], *, run_id: str, tenant_id: str, agent_id: str,
+                 permission_mode: str) -> dict[str, str]:
+    env = {name: os.environ[name] for name in _BASE_ENV if name in os.environ}
+    for name in config.get("env") or []:
+        if isinstance(name, str) and name in os.environ:
+            env[name] = os.environ[name]
+    env.update({
+        "IPX_RUN_ID": run_id,
+        "IPX_TENANT_ID": tenant_id,
+        "IPX_AGENT_ID": agent_id,
+        "IPX_PERMISSION_MODE": permission_mode,
+    })
+    return env
+
+
+async def _drain_stderr(stream: asyncio.StreamReader) -> bytes:
+    kept = bytearray()
+    while True:
+        chunk = await stream.read(4096)
+        if not chunk:
+            break
+        if len(kept) < STDERR_LIMIT:
+            kept.extend(chunk[: STDERR_LIMIT - len(kept)])
+    return bytes(kept)
+
+
+async def _stderr_text(task: asyncio.Task[bytes] | None) -> str:
+    if task is None:
+        return ""
+    try:
+        data = await asyncio.wait_for(asyncio.shield(task), timeout=2)
+    except Exception:
+        return ""
+    return data.decode("utf-8", "replace").strip()[-2000:]
+
+
+async def _terminate(process: asyncio.subprocess.Process) -> None:
+    if process.returncode is not None:
+        return
+    try:
+        if os.name == "posix":
+            os.killpg(os.getpgid(process.pid), signal.SIGTERM)
+        else:
+            process.terminate()
+    except (ProcessLookupError, PermissionError):
+        return
+    try:
+        await asyncio.wait_for(process.wait(), timeout=TERMINATE_GRACE_SECONDS)
+        return
+    except asyncio.TimeoutError:
+        pass
+    except ProcessLookupError:
+        return
+    try:
+        if os.name == "posix":
+            os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+        else:
+            process.kill()
+    except (ProcessLookupError, PermissionError):
+        return
+    try:
+        await asyncio.wait_for(process.wait(), timeout=2)
+    except asyncio.TimeoutError:
+        pass
+
+
+async def _lines(stream: asyncio.StreamReader, heartbeat_timeout: int | None = None):
+    while True:
+        try:
+            if heartbeat_timeout:
+                line = await asyncio.wait_for(stream.readline(), timeout=heartbeat_timeout)
+            else:
+                line = await stream.readline()
+        except asyncio.TimeoutError:
+            raise ExternalHarnessError(
+                f"外部 Harness 超过 {heartbeat_timeout}s 无任何输出，判定为卡死", timeout=True
+            ) from None
+        except (asyncio.LimitOverrunError, ValueError) as error:
+            raise ExternalHarnessError("外部 Harness 输出单行超过 2 MiB") from error
+        except asyncio.IncompleteReadError:
+            return
+        if not line:
+            return
+        yield line
+
+
+def _decode_event(raw: bytes) -> dict[str, Any] | None:
+    try:
+        payload = json.loads(raw.decode("utf-8", "replace"))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+async def _run_jsonl(
+    process: asyncio.subprocess.Process,
+    state: _RunState,
+    *,
+    question: str,
+    run_id: str,
+    tenant_id: str,
+    agent_id: str,
+    permission_mode: str,
+    workspace_dir: str,
+    heartbeat_timeout: int | None = None,
+) -> None:
+    request = {
+        "type": "run",
+        "protocol": "ipx-jsonl",
+        "run_id": run_id,
+        "tenant_id": tenant_id,
+        "agent_id": agent_id,
+        "question": question,
+        "permission_mode": permission_mode,
+        "workspace": workspace_dir,
+    }
+    try:
+        assert process.stdin is not None
+        process.stdin.write((json.dumps(request, ensure_ascii=False) + "\n").encode("utf-8"))
+        await process.stdin.drain()
+        process.stdin.close()
+    except (BrokenPipeError, ConnectionResetError) as error:
+        raise ExternalHarnessError(f"无法向外部 Harness 写入请求：{error}") from error
+
+    invalid = 0
+    assert process.stdout is not None
+    async for raw in _lines(process.stdout, heartbeat_timeout):
+        payload = _decode_event(raw)
+        if payload is None:
+            invalid += 1
+            if invalid > MAX_INVALID_LINES:
+                raise ExternalHarnessError("外部 Harness 输出了过多非 JSON 行，协议不兼容")
+            continue
+        kind = str(payload.get("type") or "")
+        if kind == "heartbeat":
+            # 心跳只用于刷新无输出超时，不进入事件流。
+            continue
+        if kind == "message":
+            await state.message(str(payload.get("text") or ""))
+        elif kind == "tool_call":
+            await state.tool_started(
+                str(payload.get("call_id") or payload.get("id") or ""),
+                str(payload.get("tool") or payload.get("name") or "tool"),
+                payload.get("arguments") if isinstance(payload.get("arguments"), dict) else {},
+            )
+        elif kind == "tool_result":
+            await state.tool_finished(
+                str(payload.get("call_id") or payload.get("id") or ""),
+                str(payload.get("status") or ""),
+                payload.get("result"),
+                str(payload.get("error") or "") or None,
+                tool=str(payload.get("tool") or ""),
+            )
+        elif kind == "usage":
+            await state.report_usage(
+                str(payload.get("model") or ""),
+                payload.get("prompt_tokens"),
+                payload.get("completion_tokens"),
+            )
+        elif kind == "final":
+            state.final_answer = str(payload.get("answer") or "")
+            citations = payload.get("citations")
+            state.citations = citations if isinstance(citations, list) else []
+            state.finished = True
+            return
+        elif kind == "error":
+            raise ExternalHarnessError(
+                str(payload.get("message") or payload.get("error") or "外部 Harness 报告了错误")[:2000]
+            )
+
+
+# ---------------------------------------------------------------------------
+# ACP (Agent Client Protocol) — minimal JSON-RPC
+
+
+async def _send(process: asyncio.subprocess.Process, payload: dict[str, Any]) -> None:
+    try:
+        assert process.stdin is not None
+        process.stdin.write((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
+        await process.stdin.drain()
+    except (BrokenPipeError, ConnectionResetError) as error:
+        raise ExternalHarnessError(f"ACP 连接已关闭：{error}") from error
+
+
+async def _read_message(
+    process: asyncio.subprocess.Process, invalid: list[int], heartbeat_timeout: int | None = None
+) -> dict[str, Any]:
+    assert process.stdout is not None
+    while True:
+        try:
+            if heartbeat_timeout:
+                raw = await asyncio.wait_for(process.stdout.readline(), timeout=heartbeat_timeout)
+            else:
+                raw = await process.stdout.readline()
+        except asyncio.TimeoutError:
+            raise ExternalHarnessError(
+                f"ACP 超过 {heartbeat_timeout}s 无响应，判定为卡死", timeout=True
+            ) from None
+        except (asyncio.LimitOverrunError, ValueError) as error:
+            raise ExternalHarnessError("ACP 输出单行超过 2 MiB") from error
+        if not raw:
+            raise ExternalHarnessError("ACP 进程在响应前退出")
+        payload = _decode_event(raw)
+        if payload is None:
+            invalid[0] += 1
+            if invalid[0] > MAX_INVALID_LINES:
+                raise ExternalHarnessError("ACP 输出了过多非 JSON 行，协议不兼容")
+            continue
+        return payload
+
+
+async def _handle_acp_update(state: _RunState, params: dict[str, Any]) -> None:
+    update = params.get("update")
+    if not isinstance(update, dict):
+        return
+    kind = str(update.get("sessionUpdate") or "")
+    if kind == "agent_message_chunk":
+        content = update.get("content")
+        if isinstance(content, dict) and content.get("type") == "text":
+            await state.message(str(content.get("text") or ""))
+    elif kind == "tool_call":
+        raw_input = update.get("rawInput")
+        await state.tool_started(
+            str(update.get("toolCallId") or ""),
+            str(update.get("title") or update.get("kind") or "tool"),
+            raw_input if isinstance(raw_input, dict) else {},
+        )
+    elif kind == "tool_call_update":
+        status = str(update.get("status") or "")
+        if status in {"pending", "in_progress"}:
+            return
+        await state.tool_finished(
+            str(update.get("toolCallId") or ""),
+            status,
+            update.get("rawOutput"),
+            str(update.get("error") or "") or None,
+            tool=str(update.get("title") or ""),
+        )
+
+
+async def _handle_server_request(
+    process: asyncio.subprocess.Process, state: _RunState, message: dict[str, Any],
+) -> None:
+    method = str(message.get("method") or "")
+    request_id = message.get("id")
+    if method == "session/request_permission":
+        await _send(process, {
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "result": {"outcome": {"outcome": "cancelled"}},
+        })
+        await state.notice("外部 Harness 请求权限，已按平台策略拒绝。")
+        return
+    await _send(process, {
+        "jsonrpc": "2.0",
+        "id": request_id,
+        "error": {"code": -32601, "message": f"method not supported: {method}"},
+    })
+
+
+async def _request(
+    process: asyncio.subprocess.Process,
+    state: _RunState,
+    message_id: int,
+    method: str,
+    params: dict[str, Any],
+    invalid: list[int],
+    heartbeat_timeout: int | None = None,
+) -> dict[str, Any]:
+    await _send(process, {"jsonrpc": "2.0", "id": message_id, "method": method, "params": params})
+    while True:
+        message = await _read_message(process, invalid, heartbeat_timeout)
+        if "id" in message and message.get("id") == message_id and "method" not in message:
+            error = message.get("error")
+            if error:
+                detail = error.get("message") if isinstance(error, dict) else str(error)
+                raise ExternalHarnessError(f"ACP {method} 失败：{detail}")
+            result = message.get("result")
+            return result if isinstance(result, dict) else {}
+        if "method" in message and "id" in message:
+            await _handle_server_request(process, state, message)
+            continue
+        if message.get("method") == "session/update":
+            params = message.get("params")
+            if isinstance(params, dict):
+                await _handle_acp_update(state, params)
+            continue
+        # A response to an unknown request id is not fatal; ignore it.
+
+
+async def _run_acp(
+    process: asyncio.subprocess.Process,
+    state: _RunState,
+    *,
+    question: str,
+    workspace_dir: str,
+    heartbeat_timeout: int | None = None,
+) -> None:
+    invalid = [0]
+    await _request(process, state, 1, "initialize", {
+        "protocolVersion": 1,
+        "clientCapabilities": {
+            "fs": {"readTextFile": False, "writeTextFile": False},
+            "terminal": False,
+        },
+    }, invalid, heartbeat_timeout)
+    session = await _request(process, state, 2, "session/new", {
+        "cwd": workspace_dir,
+        "mcpServers": [],
+    }, invalid, heartbeat_timeout)
+    session_id = session.get("sessionId") or session.get("session_id")
+    if not session_id:
+        raise ExternalHarnessError("ACP session/new 没有返回 sessionId")
+    result = await _request(process, state, 3, "session/prompt", {
+        "sessionId": session_id,
+        "prompt": [{"type": "text", "text": question}],
+    }, invalid, heartbeat_timeout)
+    stop_reason = str(result.get("stopReason") or "")
+    if stop_reason == "cancelled":
+        raise ExternalHarnessError("外部 Harness 取消了本次运行")
+    state.finished = True
+
+
+async def run_external_harness(
+    *,
+    config: dict[str, Any],
+    kind: str = "",
+    workspace_dir: str,
+    question: str,
+    run_id: str,
+    tenant_id: str,
+    agent_id: str,
+    permission_mode: str,
+    emit: Callable[[dict[str, Any]], Awaitable[None]],
+) -> ExternalResult:
+    """Run one external Harness turn and return its normalized result."""
+    command = _command(config)
+    protocol = _protocol(config, kind)
+    timeout = _timeout(config)
+    heartbeat_timeout = _heartbeat_timeout(config)
+    env = _environment(
+        config, run_id=run_id, tenant_id=tenant_id, agent_id=agent_id,
+        permission_mode=permission_mode,
+    )
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *command,
+            cwd=workspace_dir,
+            env=env,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            limit=LINE_LIMIT,
+            start_new_session=True,
+        )
+    except (OSError, ValueError) as error:
+        raise ExternalHarnessError(f"无法启动外部 Harness：{error}") from error
+
+    stderr_task = asyncio.create_task(_drain_stderr(process.stderr)) if process.stderr else None
+    state = _RunState(emit)
+    try:
+        if protocol == "acp":
+            await asyncio.wait_for(
+                _run_acp(
+                    process, state, question=question, workspace_dir=workspace_dir,
+                    heartbeat_timeout=heartbeat_timeout,
+                ),
+                timeout=timeout,
+            )
+        else:
+            await asyncio.wait_for(
+                _run_jsonl(
+                    process, state,
+                    question=question, run_id=run_id, tenant_id=tenant_id,
+                    agent_id=agent_id, permission_mode=permission_mode,
+                    workspace_dir=workspace_dir, heartbeat_timeout=heartbeat_timeout,
+                ),
+                timeout=timeout,
+            )
+        # 给正常结束的进程一个短暂的退出窗口；超时未退出由 finally 终止。
+        try:
+            await asyncio.wait_for(process.wait(), timeout=5 if not state.finished else 2)
+        except asyncio.TimeoutError:
+            pass
+        if not state.finished and process.returncode not in (0, None):
+            detail = await _stderr_text(stderr_task)
+            raise ExternalHarnessError(
+                f"外部 Harness 退出码 {process.returncode}" + (f"：{detail}" if detail else "")
+            )
+        return await state.finalize()
+    except asyncio.TimeoutError:
+        raise ExternalHarnessError(f"外部 Harness 执行超时（{timeout}s）", timeout=True) from None
+    except ExternalHarnessError as error:
+        detail = await _stderr_text(stderr_task)
+        if detail and detail not in str(error):
+            raise ExternalHarnessError((str(error) + "\n" + detail)[-2000:], timeout=error.timeout) from error
+        raise
+    finally:
+        if process.returncode is None:
+            await _terminate(process)
+        if stderr_task is not None:
+            if stderr_task.done():
+                try:
+                    stderr_task.result()
+                except Exception:
+                    pass
+            else:
+                stderr_task.cancel()

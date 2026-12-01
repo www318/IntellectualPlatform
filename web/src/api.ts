@@ -5,32 +5,76 @@ import type {
   AgentRunDetail,
   AgentRunResult,
   AgentRunSummary,
+  AgentQuestion,
   AgentTeam,
+  AgentWorkspace,
+  Artifact,
+  ArtifactDetail,
+  ArtifactDownload,
   AuditLog,
   AgentSchedule,
   AgentSummary,
   AgentToolBinding,
+  ApprovalDiff,
   AuthResult,
+  Budget,
+  Citation,
+  CollaborationRun,
+  CollaborationRunSummary,
+  ContextBundle,
+  ContextConvention,
   ContextEntity,
   ContextFact,
   ConversationMessage,
   ConversationSummary,
+  CostEntry,
+  CostSummary,
   Department,
+  DeviceItem,
+  DeviceListResponse,
+  DeviceRequestListResponse,
+  DeviceRegistered,
+  DeviceTokenResult,
   DataSource,
   DataSourceRun,
   DocumentItem,
   DocumentAclEntry,
+  DocumentRelation,
+  DocumentDiff,
+  DocumentVersionList,
+  EvaluationReport,
+  ExecutionRun,
+  HarnessInfo,
+  InboxResponse,
+  KnowledgeGraph,
+  DailyIntelligence,
+  IngestUrlResult,
+  RestoreDocumentResult,
+  PluginItem,
+  TemplateItem,
+  FeishuChatBinding,
+  FeishuUserMapping,
   KnowledgeBase,
   McpEndpoint,
   MemoryItem,
+  ModelPrice,
   ModelUsageReport,
   OAuthConnection,
   Organization,
+  Project,
+  ProjectMember,
+  PhoneDeviceList,
+  PhoneInvokeResult,
+  RunEventsResponse,
+  RunSpan,
+  RunTrace,
   SkillCandidate,
   SkillDefinition,
   SkillPreview,
   SkillVersion,
   SyncReport,
+  TaskDetail,
+  TaskItem,
   TeamRun,
   TeamRunSummary,
   ToolApproval,
@@ -39,6 +83,9 @@ import type {
   PresignResult,
   User,
   UserChoice,
+  WorkspaceFileContent,
+  WorkspaceListing,
+  WorkspaceWriteResult,
   WorkflowRun,
   WorkflowRunSummary,
   WorkflowSummary,
@@ -47,7 +94,11 @@ import type {
 const TOKEN_KEY = "ipx_token";
 const REFRESH_KEY = "ipx_refresh_token";
 const SLUG_KEY = "ipx_tenant_slug";
-const BASE = "/api";
+/**
+ * Web 端与 API 同源，`/api` 即可；桌面端（Tauri）没有同源代理，必须指向
+ * IPX 服务的绝对地址，由构建时的 `VITE_API_BASE` 注入。
+ */
+export const API_BASE: string = (import.meta.env.VITE_API_BASE ?? "/api").replace(/\/+$/, "");
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -94,7 +145,7 @@ async function renewSession(): Promise<boolean> {
   if (!refreshToken) return false;
   renewal ??= (async () => {
     try {
-      const response = await fetch(`${BASE}/auth/refresh`, {
+      const response = await fetch(`${API_BASE}/auth/refresh`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ refresh_token: refreshToken }),
@@ -115,7 +166,8 @@ async function renewSession(): Promise<boolean> {
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const headers = new Headers(options.headers);
-  const anonymous = path === "/auth/login" || path === "/auth/register" || path === "/auth/refresh";
+  const anonymous = path === "/auth/login" || path === "/auth/register" || path === "/auth/refresh"
+    || path === "/auth/pairing-codes/redeem";
   const hadSession = Boolean(session.token() || session.refreshToken());
   let body = options.body;
   if (body !== undefined && !(body instanceof FormData)) {
@@ -126,7 +178,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     const token = anonymous ? null : session.token();
     if (token) headers.set("Authorization", `Bearer ${token}`);
     else headers.delete("Authorization");
-    return fetch(`${BASE}${path}`, { ...options, headers, body: body as BodyInit | undefined });
+    return fetch(`${API_BASE}${path}`, { ...options, headers, body: body as BodyInit | undefined });
   };
   let response = await send();
   // Access tokens live 15 minutes: rotate the refresh token before dropping the session.
@@ -142,12 +194,116 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   return response.json() as Promise<T>;
 }
 
+/** One event of an Agent run, as emitted by `POST /knowledge-bases/{id}/agent/stream`. */
+export interface AgentStreamEvent {
+  type: "run" | "plan" | "step_started" | "step_finished" | "delta" | "answer" | "done" | "error";
+  run_id?: string;
+  conversation_id?: string;
+  agent_id?: string;
+  knowledge_base_id?: string;
+  status?: string;
+  steps?: { step_id: string; tool: string }[];
+  step_id?: string;
+  tool?: string;
+  duration_ms?: number;
+  attempts?: number;
+  error?: string;
+  /** A piece of the answer, as the model writes it. */
+  text?: string;
+  answer?: string;
+  citations?: Citation[];
+  summary?: string;
+  detail?: string;
+  approval_id?: string | null;
+  reused?: boolean;
+}
+
+/** Parse one SSE frame into an event; frames without data are heartbeats. */
+function parseFrame(frame: string): AgentStreamEvent | null {
+  let name = "";
+  let data = "";
+  for (const line of frame.split("\n")) {
+    if (line.startsWith("event:")) name += line.slice("event:".length).trim();
+    else if (line.startsWith("data:")) data += line.slice("data:".length).trim();
+  }
+  if (!name || !data) return null;
+  try {
+    return { ...(JSON.parse(data) as AgentStreamEvent), type: name } as AgentStreamEvent;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Run an Agent turn and receive its progress as it happens.
+ *
+ * `EventSource` cannot be used here: it only issues GET requests and cannot
+ * carry the bearer token, and this endpoint needs both a POST body and the
+ * authorization header. Reading the response body directly gives us the same
+ * event stream plus the ability to cancel a run.
+ */
+export async function streamAgent(
+  kbId: string,
+  body: { question: string; conversation_id?: string | null; agent_id?: string | null; limit?: number },
+  onEvent: (event: AgentStreamEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const headers = new Headers({ "Content-Type": "application/json" });
+  const send = () => {
+    const token = session.token();
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    else headers.delete("Authorization");
+    return fetch(`${API_BASE}/knowledge-bases/${encodeURIComponent(kbId)}/agent/stream`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      signal,
+    });
+  };
+
+  let response = await send();
+  // Same 15 minute access token as the blocking calls: renew before giving up.
+  if (response.status === 401 && session.refreshToken() && await renewSession()) {
+    response = await send();
+  }
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new ApiError(payload.detail || `请求失败 (${response.status})`, response.status);
+  }
+  if (!response.body) throw new ApiError("当前环境不支持流式响应", 0);
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let boundary = buffer.indexOf("\n\n");
+    while (boundary !== -1) {
+      const event = parseFrame(buffer.slice(0, boundary));
+      buffer = buffer.slice(boundary + 2);
+      if (event) onEvent(event);
+      boundary = buffer.indexOf("\n\n");
+    }
+  }
+  const tail = parseFrame(buffer);
+  if (tail) onEvent(tail);
+}
+
 export const api = {
   register(input: { tenant_name: string; name: string; email: string; password: string }) {
     return request<AuthResult>("/auth/register", { method: "POST", body: input });
   },
   login(input: { email: string; password: string; tenant_slug: string }) {
     return request<AuthResult>("/auth/login", { method: "POST", body: input });
+  },
+  redeemPairingCode(code: string) {
+    // 接口本身匿名，码就是凭证；成功后由调用方保存返回的令牌。
+    return request<AuthResult>("/auth/pairing-codes/redeem", {
+      method: "POST",
+      body: { code },
+    });
   },
   me() {
     return request<User>("/auth/me");
@@ -169,8 +325,9 @@ export const api = {
   createKnowledgeBase(input: { name: string; description?: string }) {
     return request<KnowledgeBase>("/knowledge-bases", { method: "POST", body: input });
   },
-  documents(kbId: string) {
-    return request<DocumentItem[]>(`/knowledge-bases/${kbId}/documents`);
+  documents(kbId: string, filter?: Record<string, unknown>) {
+    const query = filter ? `?filter=${encodeURIComponent(JSON.stringify(filter))}` : "";
+    return request<DocumentItem[]>(`/knowledge-bases/${kbId}/documents${query}`);
   },
   presign(kbId: string, input: { filename: string; media_type: string; byte_size: number; sha256: string }) {
     return request<PresignResult>(`/knowledge-bases/${kbId}/uploads/presign`, { method: "POST", body: input });
@@ -201,6 +358,61 @@ export const api = {
   reindexDocument(documentId: string) {
     return request<{ id: string; status: string }>(`/documents/${documentId}/reindex`, { method: "POST" });
   },
+  documentMetadata(documentId: string, metadata: Record<string, unknown>) {
+    return request<{ id: string; metadata: Record<string, unknown> }>(`/documents/${documentId}/metadata`, { method: "PATCH", body: { metadata } });
+  },
+  documentRelations(documentId: string) {
+    return request<DocumentRelation[]>(`/documents/${documentId}/relations`);
+  },
+  documentBacklinks(documentId: string) {
+    return request<DocumentRelation[]>(`/documents/${documentId}/backlinks`);
+  },
+  createDocumentRelation(documentId: string, input: { target_document_id: string; relation_type?: string; context?: string }) {
+    return request<DocumentRelation>(`/documents/${documentId}/relations`, { method: "POST", body: input });
+  },
+  deleteDocumentRelation(documentId: string, relationId: string) {
+    return request<null>(`/documents/${documentId}/relations/${relationId}`, { method: "DELETE" });
+  },
+  documentGraph(documentId: string) {
+    return request<KnowledgeGraph>(`/documents/${documentId}/graph`);
+  },
+  documentVersions(documentId: string) {
+    return request<DocumentVersionList>(`/documents/${documentId}/versions`);
+  },
+  documentDiff(documentId: string, fromVersion: number, toVersion: number) {
+    return request<DocumentDiff>(`/documents/${documentId}/versions/${fromVersion}/diff/${toVersion}`);
+  },
+  restoreDocumentVersion(documentId: string, version: number) {
+    return request<RestoreDocumentResult>(`/documents/${documentId}/restore/${version}`, { method: "POST" });
+  },
+  ingestUrl(kbId: string, url: string) {
+    return request<IngestUrlResult>(`/knowledge-bases/${kbId}/ingest-url`, { method: "POST", body: { url } });
+  },
+  templates() {
+    return request<TemplateItem[]>("/templates");
+  },
+  createTemplate(input: { name: string; kind?: string; description?: string; definition?: Record<string, unknown> }) {
+    return request<TemplateItem>("/templates", { method: "POST", body: input });
+  },
+  deleteTemplate(id: string) {
+    return request<null>(`/templates/${id}`, { method: "DELETE" });
+  },
+  plugins() {
+    return request<PluginItem[]>("/plugins");
+  },
+  registerPlugin(input: { name: string; key?: string; kind?: string; version?: string; description?: string; config?: Record<string, unknown> }) {
+    return request<PluginItem>("/plugins", { method: "POST", body: input });
+  },
+  updatePlugin(id: string, input: { enabled?: boolean; name?: string; kind?: string; version?: string; description?: string; config?: Record<string, unknown> }) {
+    return request<PluginItem>(`/plugins/${id}`, { method: "PATCH", body: input });
+  },
+  deletePlugin(id: string) {
+    return request<null>(`/plugins/${id}`, { method: "DELETE" });
+  },
+  dailyIntelligence(date?: string) {
+    const query = date ? `?date=${encodeURIComponent(date)}` : "";
+    return request<DailyIntelligence>(`/intelligence/daily${query}`);
+  },
   askAgent(kbId: string, input: { question: string; conversation_id?: string | null; agent_id?: string | null }) {
     return request<AgentRunResult>(`/knowledge-bases/${kbId}/agent`, { method: "POST", body: input });
   },
@@ -213,8 +425,31 @@ export const api = {
   agentRuns(limit = 20) {
     return request<AgentRunSummary[]>(`/agent/runs?limit=${limit}`);
   },
+  createAgentRun(input: {
+    knowledge_base_id: string;
+    question: string;
+    conversation_id?: string | null;
+    agent_id?: string | null;
+    permission_mode?: "default" | "auto" | "read_only";
+  }) {
+    return request<AgentRunResult>("/agent/runs", { method: "POST", body: input });
+  },
+  cancelAgentRun(runId: string) {
+    return request<{ run_id: string; status: string }>(`/agent/runs/${runId}/cancel`, {
+      method: "POST",
+    });
+  },
   run(runId: string) {
     return request<AgentRunDetail>(`/agent/runs/${runId}`);
+  },
+  runQuestion(runId: string) {
+    return request<{ question: AgentQuestion | null }>(`/agent/runs/${runId}/question`);
+  },
+  answerAgentQuestion(questionId: string, answer: string) {
+    return request<{ question_id: string; run_id: string; status: string }>(
+      `/agent/questions/${questionId}/answer`,
+      { method: "POST", body: { answer } },
+    );
   },
   memories(agentId?: string, limit = 50) {
     const params = new URLSearchParams({ limit: String(limit) });
@@ -312,6 +547,9 @@ export const api = {
   },
   toolExecutions(limit = 50) {
     return request<ToolExecution[]>(`/tool-executions?limit=${limit}`);
+  },
+  approvalDiff(approvalId: string) {
+    return request<ApprovalDiff>(`/tool-approvals/${approvalId}/diff`);
   },
   decideToolApproval(approvalId: string, input: { decision: "approved" | "rejected"; reason?: string }) {
     return request<{ approval_id: string; status: string; workflow_id?: string }>(
@@ -507,6 +745,54 @@ export const api = {
   auditLogs(limit = 30) {
     return request<AuditLog[]>(`/audit-logs?limit=${limit}`);
   },
+  devices() {
+    return request<DeviceListResponse>("/devices");
+  },
+  registerDevice(input: {
+    name: string;
+    platform?: string;
+    workspace?: string;
+    capabilities: string[];
+  }) {
+    return request<DeviceRegistered>("/devices", { method: "POST", body: input });
+  },
+  updateDevice(
+    id: string,
+    input: Partial<Pick<DeviceItem, "name" | "platform" | "workspace" | "status">>,
+  ) {
+    return request<DeviceItem & { disconnected?: boolean }>(`/devices/${id}`, {
+      method: "PATCH",
+      body: input,
+    });
+  },
+  setDeviceCapabilities(id: string, capabilities: string[]) {
+    return request<{ id: string; capabilities: string[]; disconnected: boolean; reconnect_required: boolean }>(
+      `/devices/${id}/capabilities`,
+      { method: "PUT", body: { capabilities } },
+    );
+  },
+  revokeDevice(id: string) {
+    return request<{ id: string; status: string; disconnected: boolean }>(`/devices/${id}`, {
+      method: "DELETE",
+    });
+  },
+  deviceToken(id: string) {
+    return request<DeviceTokenResult>(`/devices/${id}/token`, { method: "POST" });
+  },
+  deviceRequests(id: string, options: { limit?: number; status?: string } = {}) {
+    const params = new URLSearchParams({ limit: String(options.limit ?? 50) });
+    if (options.status) params.set("status", options.status);
+    return request<DeviceRequestListResponse>(`/devices/${id}/requests?${params.toString()}`);
+  },
+  phoneDevices() {
+    return request<PhoneDeviceList>("/phone/devices");
+  },
+  phoneInvoke(deviceId: string, input: { tool: string; arguments: Record<string, unknown>; timeout_ms?: number }) {
+    return request<PhoneInvokeResult>(`/phone/devices/${deviceId}/invoke`, {
+      method: "POST",
+      body: input,
+    });
+  },
   workflows() {
     return request<WorkflowSummary[]>("/v1/workflows");
   },
@@ -524,6 +810,247 @@ export const api = {
   },
   workflowRun(runId: string) {
     return request<WorkflowRun>(`/v1/workflows/runs/${runId}`);
+  },
+  workspaces() {
+    return request<AgentWorkspace[]>("/workspaces");
+  },
+  createWorkspace(input: { name?: string; agent_id?: string } = {}) {
+    return request<AgentWorkspace>("/workspaces", { method: "POST", body: input });
+  },
+  workspaceFiles(workspaceId: string, path = "") {
+    return request<WorkspaceListing>(`/workspaces/${workspaceId}/files?path=${encodeURIComponent(path)}`);
+  },
+  readWorkspaceFile(workspaceId: string, path: string, maxBytes = 65536) {
+    return request<WorkspaceFileContent>(
+      `/workspaces/${workspaceId}/files/content?path=${encodeURIComponent(path)}&max_bytes=${maxBytes}`,
+    );
+  },
+  writeWorkspaceFile(
+    workspaceId: string,
+    input: { path: string; content: string; encoding?: "utf8" | "base64"; append?: boolean },
+  ) {
+    return request<WorkspaceWriteResult>(`/workspaces/${workspaceId}/files`, { method: "POST", body: input });
+  },
+  deleteWorkspace(workspaceId: string) {
+    return request<null>(`/workspaces/${workspaceId}`, { method: "DELETE" });
+  },
+  snapshotWorkspace(workspaceId: string, upload = false) {
+    return request<{ files: number; bytes: number; object_key?: string }>(
+      `/workspaces/${workspaceId}/snapshot?upload=${upload}`,
+      { method: "POST" },
+    );
+  },
+  restoreWorkspace(workspaceId: string) {
+    return request<{ files: number }>(`/workspaces/${workspaceId}/restore`, { method: "POST" });
+  },
+  artifacts(artifactKey = "") {
+    const query = artifactKey ? `?artifact_key=${encodeURIComponent(artifactKey)}` : "";
+    return request<Artifact[]>(`/artifacts${query}`);
+  },
+  artifact(artifactId: string) {
+    return request<ArtifactDetail>(`/artifacts/${artifactId}`);
+  },
+  artifactDownload(artifactId: string) {
+    return request<ArtifactDownload>(`/artifacts/${artifactId}/download`);
+  },
+  publishArtifact(file: File, input: { name?: string; artifact_key?: string; media_type?: string } = {}) {
+    const body = new FormData();
+    body.append("file", file);
+    if (input.name) body.append("name", input.name);
+    if (input.artifact_key) body.append("artifact_key", input.artifact_key);
+    if (input.media_type) body.append("media_type", input.media_type);
+    return request<Artifact>("/artifacts", { method: "POST", body });
+  },
+  publishArtifactVersion(artifactId: string, file: File, input: { name?: string; media_type?: string } = {}) {
+    const body = new FormData();
+    body.append("file", file);
+    if (input.name) body.append("name", input.name);
+    if (input.media_type) body.append("media_type", input.media_type);
+    return request<Artifact>(`/artifacts/${artifactId}/versions`, { method: "POST", body });
+  },
+  collaborations(limit = 50) {
+    return request<{ runs: CollaborationRunSummary[] }>(`/collaborations?limit=${limit}`);
+  },
+  collaboration(runId: string) {
+    return request<CollaborationRun>(`/collaborations/${runId}`);
+  },
+  createCollaboration(input: {
+    objective: string;
+    max_revisions: number;
+    tasks: { id: string; title: string; requires: string[]; depends_on: string[]; budget_tokens: number }[];
+    agents: { id: string; name: string; capabilities: string[]; max_parallel: number }[];
+  }) {
+    return request<CollaborationRun>("/collaborations", { method: "POST", body: input });
+  },
+  startCollaborationTask(runId: string, taskId: string) {
+    return request<CollaborationRun>(`/collaborations/${runId}/tasks/${encodeURIComponent(taskId)}/start`, {
+      method: "POST",
+    });
+  },
+  completeCollaborationTask(runId: string, taskId: string, result: unknown) {
+    return request<CollaborationRun>(`/collaborations/${runId}/tasks/${encodeURIComponent(taskId)}/complete`, {
+      method: "POST",
+      body: { result },
+    });
+  },
+  failCollaborationTask(runId: string, taskId: string, error: string) {
+    return request<CollaborationRun>(`/collaborations/${runId}/tasks/${encodeURIComponent(taskId)}/fail`, {
+      method: "POST",
+      body: { error },
+    });
+  },
+  reviewCollaboration(runId: string, input: { verdict: "ACCEPT" | "REVISE"; feedback?: string }) {
+    return request<CollaborationRun>(`/collaborations/${runId}/review`, { method: "POST", body: input });
+  },
+  feishuChatBindings() {
+    return request<FeishuChatBinding[]>("/feishu/chat-bindings");
+  },
+  bindFeishuChat(input: { chat_id: string; knowledge_base_id: string; enabled: boolean }) {
+    return request<{ id: string; chat_id: string; knowledge_base_id: string; enabled: boolean }>(
+      "/feishu/chat-bindings",
+      { method: "POST", body: input },
+    );
+  },
+  unbindFeishuChat(chatId: string) {
+    return request<null>(`/feishu/chat-bindings/${encodeURIComponent(chatId)}`, { method: "DELETE" });
+  },
+  feishuUserMappings() {
+    return request<FeishuUserMapping[]>("/feishu/user-mappings");
+  },
+  mapFeishuUser(input: { open_id: string; user_id: string; default_knowledge_base_id?: string | null }) {
+    return request<{ id: string; open_id: string; user_id: string }>("/feishu/user-mappings", {
+      method: "POST",
+      body: input,
+    });
+  },
+  unmapFeishuUser(openId: string) {
+    return request<null>(`/feishu/user-mappings/${encodeURIComponent(openId)}`, { method: "DELETE" });
+  },
+  contextConventions(includeArchived = false) {
+    return request<ContextConvention[]>(`/context/conventions?include_archived=${includeArchived}`);
+  },
+  createContextConvention(input: {
+    kind: "convention" | "experience";
+    scope: "tenant" | "department" | "agent";
+    title: string;
+    content: string;
+    priority: number;
+    department_id?: string | null;
+    agent_id?: string | null;
+  }) {
+    return request<ContextConvention>("/context/conventions", { method: "POST", body: input });
+  },
+  updateContextConvention(
+    id: string,
+    input: Partial<Pick<ContextConvention, "title" | "content" | "priority" | "status">>,
+  ) {
+    return request<{ id: string }>(`/context/conventions/${id}`, { method: "PATCH", body: input });
+  },
+  deleteContextConvention(id: string) {
+    return request<{ id: string; deleted: boolean }>(`/context/conventions/${id}`, { method: "DELETE" });
+  },
+  contextBundle(question: string, agentId?: string) {
+    const params = new URLSearchParams({ question });
+    if (agentId) params.set("agent_id", agentId);
+    return request<ContextBundle>(`/context/bundle?${params.toString()}`);
+  },
+
+  /* --- 项目与任务 --- */
+
+  projects(limit = 50) {
+    return request<Project[]>(`/projects?limit=${limit}`);
+  },
+  project(id: string) {
+    return request<Project>(`/projects/${id}`);
+  },
+  projectMembers(id: string) {
+    return request<ProjectMember[]>(`/projects/${id}/members`);
+  },
+  createProject(input: { name: string; slug?: string; description?: string }) {
+    return request<Project>("/projects", { method: "POST", body: input });
+  },
+  tasks(filter: { project_id?: string; status?: string; limit?: number } = {}) {
+    const params = new URLSearchParams({ limit: String(filter.limit ?? 100) });
+    if (filter.project_id) params.set("project_id", filter.project_id);
+    if (filter.status) params.set("status", filter.status);
+    return request<TaskItem[]>(`/tasks?${params.toString()}`);
+  },
+  task(id: string) {
+    return request<TaskDetail>(`/tasks/${id}`);
+  },
+  createTask(input: {
+    project_id: string;
+    title: string;
+    description?: string;
+    priority?: string;
+    assigned_user_id?: string | null;
+    due_at?: string | null;
+    parent_task_id?: string | null;
+  }) {
+    return request<TaskItem>("/tasks", { method: "POST", body: input });
+  },
+  updateTask(id: string, input: {
+    title?: string;
+    description?: string;
+    status?: string;
+    priority?: string;
+    assigned_user_id?: string | null;
+    due_at?: string | null;
+  }) {
+    return request<TaskItem>(`/tasks/${id}`, { method: "PATCH", body: input });
+  },
+  inbox(limit = 50) {
+    return request<InboxResponse>(`/inbox?limit=${limit}`);
+  },
+
+  /* --- Harness --- */
+
+  harnesses() {
+    return request<HarnessInfo[]>("/harnesses");
+  },
+  harnessHealth(id: string) {
+    return request<{ harness_id: string; healthy: boolean; status: string; detail?: string }>(
+      `/harnesses/${id}/health`,
+    );
+  },
+
+  /* --- 运行、Trace 与成本 --- */
+
+  runs(filter: { limit?: number; kind?: string; status?: string } = {}) {
+    const params = new URLSearchParams({ limit: String(filter.limit ?? 50) });
+    if (filter.kind) params.set("kind", filter.kind);
+    if (filter.status) params.set("status", filter.status);
+    return request<ExecutionRun[]>(`/runs?${params.toString()}`);
+  },
+  executionRun(id: string) {
+    return request<ExecutionRun>(`/runs/${id}`);
+  },
+  runEvents(id: string) {
+    return request<RunEventsResponse>(`/runs/${id}/events?format=json&after=0&limit=500`);
+  },
+  runTraces(id: string) {
+    return request<RunTrace[]>(`/runs/${id}/traces`);
+  },
+  traceSpans(traceId: string) {
+    return request<RunSpan[]>(`/traces/${traceId}/spans`);
+  },
+  costs(filter: { execution_id?: string; project_id?: string; limit?: number } = {}) {
+    const params = new URLSearchParams({ limit: String(filter.limit ?? 100) });
+    if (filter.execution_id) params.set("execution_id", filter.execution_id);
+    if (filter.project_id) params.set("project_id", filter.project_id);
+    return request<CostEntry[]>(`/costs?${params.toString()}`);
+  },
+  costSummary(groupBy: "project" | "model" | "execution") {
+    return request<CostSummary[]>(`/costs/summary?group_by=${groupBy}`);
+  },
+  budgets() {
+    return request<Budget[]>("/budgets");
+  },
+  modelPrices() {
+    return request<ModelPrice[]>("/model-prices");
+  },
+  runEvaluation(input: { samples: unknown[]; k?: number; thresholds?: Record<string, number> }) {
+    return request<EvaluationReport>("/evaluations/run", { method: "POST", body: input });
   },
 };
 

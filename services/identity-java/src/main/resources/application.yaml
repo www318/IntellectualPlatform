@@ -20,6 +20,9 @@ ipx:
     issuer: ${IPX_JWT_ISSUER:http://localhost:8081}
     access-ttl: ${IPX_ACCESS_TTL:PT15M}
     refresh-ttl: ${IPX_REFRESH_TTL:P30D}
+  pairing:
+    # 手机扫码登录的一次性配对码有效期；越短越安全，够用户拿起手机即可。
+    ttl: ${IPX_PAIRING_TTL:PT2M}
 management:
   endpoint:
     health:

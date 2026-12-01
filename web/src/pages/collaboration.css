@@ -1,0 +1,298 @@
+/* 协作运行：流程看板（content-v4 process 原型） */
+
+.cx-collaboration {
+  display: block;
+}
+
+/* 顶部通栏窄卡：只有标题与副标题，不带分隔线（对应设计稿 74px 高的看板条） */
+
+.cx-collaboration-board .cx-panel-head {
+  padding-bottom: 20px;
+  border-bottom: 0;
+}
+
+.cx-collaboration-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  gap: 18px;
+  align-items: start;
+}
+
+.cx-collaboration-columns > * {
+  min-width: 0;
+}
+
+@media (max-width: 1180px) {
+  .cx-collaboration-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 运行选择条 */
+
+.cx-collaboration-runs {
+  display: grid;
+  gap: 9px;
+  margin-bottom: 4px;
+}
+
+/* 当前选中的运行 */
+
+.cx-collaboration-run-active .cx-row {
+  border-color: var(--cx-brand-line);
+  background: var(--cx-brand-soft);
+}
+
+/* 步骤网格：2 列，末列不满时占满；列距/行距同时决定连线长度 */
+
+.cx-collaboration-steps {
+  --collab-col-gap: 34px;
+  --collab-row-gap: 30px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--collab-col-gap);
+  row-gap: var(--collab-row-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cx-collaboration-steps > li {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+/* 同一行的步骤卡等高 */
+
+.cx-collaboration-steps > li > .cx-step {
+  flex: 1;
+}
+
+/* 奇偶列的连线：横线 + 换行竖线（对应设计稿 01 → 02 → 04 → 03 的折线） */
+
+.cx-collaboration-step-even::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  width: var(--collab-col-gap);
+  height: 2px;
+  transform: translateY(-50%);
+  background: #91add8;
+}
+
+.cx-collaboration-step-down::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 2px;
+  height: var(--collab-row-gap);
+  transform: translateX(-50%);
+  background: #91add8;
+}
+
+.cx-collaboration-step-active .cx-step::before {
+  background: var(--cx-brand);
+}
+
+.cx-collaboration-step-hit {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--cx-radius);
+  background: transparent;
+  cursor: pointer;
+}
+
+.cx-collaboration-step-hit:focus-visible {
+  outline: 2px solid var(--cx-brand);
+  outline-offset: 2px;
+}
+
+/* 窄屏：右栏落到主栏下方，步骤卡变单列并改为竖向串联 */
+
+@media (max-width: 1180px) {
+  .cx-collaboration-steps {
+    --collab-row-gap: 26px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cx-collaboration-step-even::before {
+    display: none;
+  }
+
+  .cx-collaboration-steps > li:not(.cx-collaboration-step-last)::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    width: 2px;
+    height: var(--collab-row-gap);
+    transform: translateX(-50%);
+    background: #91add8;
+  }
+}
+
+/* 节点详情里的任务标识 */
+
+.cx-collaboration-task-meta {
+  display: block;
+  margin: 7px 0 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--cx-muted);
+}
+
+.cx-collaboration-node-note {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--cx-ink-soft);
+}
+
+.cx-collaboration-node-actions {
+  margin-top: 14px;
+}
+
+/* 右侧说明卡底部的主按钮 */
+
+.cx-layout > .cx-panel > .cx-panel-body > .cx-primary-button {
+  margin-top: 16px;
+}
+
+.cx-collaboration-result {
+  margin: 12px 0 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--cx-line);
+  border-radius: var(--cx-radius-sm);
+  background: #fff;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cx-collaboration-error {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid #f3c9c4;
+  border-radius: var(--cx-radius-sm);
+  background: var(--cx-bad-bg);
+  font-size: 12px;
+  color: var(--cx-bad-fg);
+}
+
+.cx-collaboration-button {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+/* Reviewer 裁决区（面板内不再套一层卡片） */
+
+.cx-collaboration-review {
+  display: grid;
+  gap: 10px;
+}
+
+.cx-collaboration-review label {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cx-ink-soft);
+}
+
+.cx-collaboration-review textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: var(--cx-radius-sm);
+  background: #fff;
+  font: inherit;
+  font-weight: 400;
+  color: var(--cx-ink);
+  resize: vertical;
+}
+
+.cx-collaboration-review textarea:focus {
+  outline: 2px solid var(--cx-brand-line);
+  border-color: var(--cx-brand-line);
+}
+
+/* 消息时间线 */
+
+.cx-collaboration-log {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cx-collaboration-messages {
+  display: grid;
+  gap: 9px;
+  max-height: 320px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cx-collaboration-messages li {
+  padding: 11px 13px;
+  border: 1px solid var(--cx-line);
+  border-radius: var(--cx-radius-sm);
+  background: #fff;
+}
+
+.cx-collaboration-messages li strong {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--cx-ink);
+}
+
+.cx-collaboration-messages li p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--cx-ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.cx-collaboration-messages li small {
+  display: block;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--cx-muted);
+}
+
+/* 共享结果 */
+
+.cx-collaboration-shared {
+  display: grid;
+  gap: 8px;
+}
+
+.cx-collaboration-shared dt {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cx-muted);
+}
+
+.cx-collaboration-shared dd {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--cx-ink-soft);
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,585 @@
+"""Persist Agent execution events before they are broadcast.
+
+The workbench may close, the SSE connection may drop, and the API replica that
+started a stream may be replaced. None of those may lose the execution record,
+so every event is written to ``run_events`` with a per-run sequence first. The
+SSE endpoint replays from ``(run_id, sequence)`` instead of relying on an
+in-process queue.
+
+Event types follow ``contracts/json-schema/execution-run-event.v1.schema.json``.
+Token-level ``delta`` events are deliberately not persisted: they are UI
+progress, not execution history.
+"""
+from __future__ import annotations
+
+import hashlib
+import logging
+import secrets
+import uuid
+from typing import Any
+
+from services.api.database import connect
+
+logger = logging.getLogger("ipx.execution_events")
+
+RUN_KIND = "agent"
+RUN_KINDS = {"agent", "workflow", "team", "collaboration", "autonomy"}
+TERMINAL = {"succeeded", "failed", "cancelled"}
+PERSISTED = {
+    "run", "plan", "step_started", "step_finished", "answer", "done", "error",
+    # Agent questions pause a run; both the question and the answer belong to
+    # its replayable timeline.
+    "question", "question_answered",
+    # External Harness events use the same store so their timeline is
+    # replayable even when the process died with the stream.
+    "message", "tool_call_started", "tool_call_finished", "usage", "harness_started",
+    # Team runs reuse the same event store instead of adding another table.
+    "team_started", "team_task_started", "team_task_finished", "team_done",
+}
+
+#: Internal run/step status -> the status exposed by the execution event API.
+_STATUS = {
+    "queued": "queued",
+    "pending": "queued",
+    "running": "running",
+    "waiting_approval": "waiting_approval",
+    "waiting_input": "waiting_input",
+    "completed": "succeeded",
+    "succeeded": "succeeded",
+    "failed": "failed",
+    "partial": "failed",
+    "budget_exceeded": "failed",
+    "cancelled": "cancelled",
+    "skipped": "skipped",
+}
+
+
+def execution_status(value: Any) -> str:
+    return _STATUS.get(str(value or "").strip().lower(), "running")
+
+
+def _done_type(status: str) -> str:
+    return {
+        "queued": "execution.run.queued",
+        "running": "execution.run.started",
+        "waiting_approval": "execution.run.waiting_approval",
+        "waiting_input": "execution.run.waiting_input",
+        "succeeded": "execution.run.succeeded",
+        "failed": "execution.run.failed",
+        "cancelled": "execution.run.cancelled",
+    }.get(status, "execution.run.started")
+
+
+def _team_done_type(status: str) -> str:
+    """Final team event: collapse every outcome to a terminal type so a team
+    run always reaches a settled index status."""
+    return {
+        "succeeded": "execution.team.succeeded",
+        "failed": "execution.team.failed",
+        "cancelled": "execution.team.cancelled",
+    }.get(status, "execution.team.failed")
+
+
+def map_event(
+    event: dict[str, Any], run_id: str, sequence: int, run_kind: str = RUN_KIND,
+) -> tuple[str, str, str | None, dict[str, Any]] | None:
+    """Translate the runtime's internal event into an execution event.
+
+    Returns ``(event_type, payload_status, index_status, payload)``. The
+    payload status describes the step for step events; only run-level events
+    change the status of ``execution_runs`` (``index_status``).
+    """
+    kind = str(event.get("type") or "")
+    attributes: dict[str, Any] = {}
+    status = "running"
+    index_status: str | None = None
+
+    if kind == "run":
+        status = execution_status(event.get("status"))
+        index_status = status
+        event_type = _done_type(status)
+        for key in ("conversation_id", "agent_id", "knowledge_base_id", "harness_id", "harness_kind", "permission_mode", "model_profile_id", "model"):
+            if event.get(key):
+                attributes[key] = str(event[key])
+        if event.get("question_id"):
+            attributes["question_id"] = str(event["question_id"])
+    elif kind == "harness_started":
+        event_type = "execution.harness.started"
+        attributes.update({
+            "harness_id": str(event.get("harness_id") or ""),
+            "harness_kind": str(event.get("harness_kind") or ""),
+            "protocol": str(event.get("protocol") or "")[:40],
+        })
+    elif kind == "message":
+        event_type = "execution.message.created"
+        attributes["chars"] = len(str(event.get("text") or ""))
+        attributes["role"] = "assistant"
+    elif kind == "tool_call_started":
+        event_type = "execution.tool.started"
+        attributes["step_id"] = str(event.get("step_id") or "")
+        attributes["tool"] = str(event.get("tool") or "")
+    elif kind == "tool_call_finished":
+        raw = str(event.get("status") or "").strip().lower()
+        status = "succeeded" if raw in {"completed", "succeeded", "success", "ok"} else "failed"
+        event_type = f"execution.tool.{status}"
+        attributes.update({
+            "step_id": str(event.get("step_id") or ""),
+            "tool": str(event.get("tool") or ""),
+            "latency_ms": max(0, int(event.get("duration_ms") or 0)),
+        })
+        if event.get("error"):
+            attributes["error"] = str(event["error"])[:1000]
+    elif kind == "usage":
+        event_type = "execution.usage.reported"
+        attributes.update({
+            "prompt_tokens": max(0, int(event.get("prompt_tokens") or 0)),
+            "completion_tokens": max(0, int(event.get("completion_tokens") or 0)),
+            "model": str(event.get("model") or "")[:160],
+        })
+    elif kind == "plan":
+        event_type = "execution.plan.created"
+        steps = event.get("steps") or []
+        attributes["steps"] = [
+            {"step_id": str(step.get("step_id") or ""), "tool": str(step.get("tool") or "")}
+            for step in steps
+            if isinstance(step, dict)
+        ][:50]
+    elif kind == "step_started":
+        event_type = "execution.step.started"
+        attributes["step_id"] = str(event.get("step_id") or "")
+        attributes["tool"] = str(event.get("tool") or "")
+    elif kind == "step_finished":
+        raw = str(event.get("status") or "")
+        status = execution_status(raw)
+        if status == "succeeded":
+            event_type = "execution.step.succeeded"
+        elif status == "failed":
+            event_type = "execution.step.failed"
+        elif status == "skipped":
+            event_type = "execution.step.skipped"
+        elif status == "waiting_approval":
+            event_type = "execution.step.waiting_approval"
+            index_status = "waiting_approval"
+        elif status == "waiting_input":
+            event_type = "execution.step.waiting_input"
+            index_status = "waiting_input"
+        elif status == "cancelled":
+            event_type = "execution.step.cancelled"
+        else:
+            event_type = "execution.step.started"
+        attributes.update(
+            {
+                "step_id": str(event.get("step_id") or ""),
+                "tool": str(event.get("tool") or ""),
+                "latency_ms": max(0, int(event.get("duration_ms") or 0)),
+                "attempts": max(0, int(event.get("attempts") or 0)),
+            }
+        )
+        if event.get("error"):
+            attributes["error"] = str(event["error"])[:2000]
+    elif kind == "question":
+        event_type = "execution.question.asked"
+        attributes.update({
+            "question_id": str(event.get("question_id") or ""),
+            "step_id": str(event.get("step_id") or ""),
+            "question": str(event.get("question") or "")[:500],
+        })
+        raw_options = event.get("options")
+        if isinstance(raw_options, list):
+            attributes["options"] = [str(item)[:120] for item in raw_options][:4]
+    elif kind == "question_answered":
+        event_type = "execution.question.answered"
+        attributes["question_id"] = str(event.get("question_id") or "")
+        attributes["answer_chars"] = max(0, int(event.get("answer_chars") or 0))
+    elif kind == "answer":
+        event_type = "execution.answer.ready"
+        attributes["answer_chars"] = len(str(event.get("answer") or ""))
+        attributes["citation_count"] = len(event.get("citations") or [])
+    elif kind == "done":
+        status = execution_status(event.get("status"))
+        index_status = status
+        event_type = _done_type(status)
+        if event.get("approval_id"):
+            attributes["approval_id"] = str(event["approval_id"])
+        if event.get("question_id"):
+            attributes["question_id"] = str(event["question_id"])
+        if event.get("summary"):
+            attributes["summary"] = str(event["summary"])[:1000]
+    elif kind == "error":
+        status = "failed"
+        index_status = "failed"
+        event_type = "execution.run.failed"
+        attributes["error"] = str(event.get("detail") or event.get("error") or "")[:2000]
+    elif kind == "team_started":
+        event_type = "execution.team.started"
+        attributes["team_id"] = str(event.get("team_id") or "")
+        attributes["task_count"] = max(0, int(event.get("task_count") or 0))
+        attributes["max_parallel"] = max(0, int(event.get("max_parallel") or 0))
+    elif kind == "team_task_started":
+        event_type = "execution.team.task.started"
+        attributes["task_key"] = str(event.get("task_key") or "")
+        attributes["title"] = str(event.get("title") or "")[:200]
+        attributes["agent_id"] = str(event.get("agent_id") or "")
+        attributes["step_id"] = attributes["task_key"]
+    elif kind == "team_task_finished":
+        task_status = str(event.get("status") or "").strip().lower()
+        status = "succeeded" if task_status in {"succeeded", "completed"} else "failed"
+        event_type = (
+            "execution.team.task.succeeded" if status == "succeeded"
+            else "execution.team.task.failed"
+        )
+        attributes.update({
+            "task_key": str(event.get("task_key") or ""),
+            "title": str(event.get("title") or "")[:200],
+            "child_run_id": str(event.get("child_run_id") or ""),
+        })
+        if event.get("error"):
+            attributes["error"] = str(event["error"])[:1000]
+    elif kind == "team_done":
+        status = execution_status(event.get("status"))
+        if status not in TERMINAL:
+            status = "failed"
+        index_status = status
+        event_type = _team_done_type(status)
+        attributes["failed"] = max(0, int(event.get("failed") or 0))
+        if event.get("summary"):
+            attributes["summary"] = str(event["summary"])[:1000]
+    else:
+        return None
+
+    payload = {
+        "run_id": run_id,
+        "run_kind": run_kind,
+        "status": status,
+        "sequence": sequence,
+        **attributes,
+    }
+    return event_type, status, index_status, payload
+
+
+#: Point events: no start/end lifecycle, so each projects to one finished span.
+_POINT_SPAN_TYPE = {
+    "execution.harness.started": "run",
+    "execution.plan.created": "agent",
+    "execution.usage.reported": "model",
+    "execution.message.created": "message",
+    "execution.answer.ready": "message",
+    "execution.approval.requested": "approval",
+    "execution.approval.resolved": "approval",
+    "execution.question.asked": "question",
+    "execution.question.answered": "question",
+    "execution.artifact.created": "artifact",
+}
+
+#: Lifecycle events: ``start`` creates a running span, ``mark`` updates it
+#: in-place, ``end`` closes it. key_kind picks the deterministic span id so the
+#: start and end events target the *same* span (flame-graph friendly).
+_SPAN_LIFECYCLE = {
+    "execution.run.queued": ("run", "run", "start"),
+    "execution.run.started": ("run", "run", "start"),
+    "execution.run.waiting_approval": ("run", "run", "mark"),
+    "execution.run.succeeded": ("run", "run", "end"),
+    "execution.run.failed": ("run", "run", "end"),
+    "execution.run.cancelled": ("run", "run", "end"),
+    "execution.step.started": ("agent", "step", "start"),
+    "execution.step.waiting_approval": ("agent", "step", "mark"),
+    "execution.step.succeeded": ("agent", "step", "end"),
+    "execution.step.failed": ("agent", "step", "end"),
+    "execution.step.skipped": ("agent", "step", "end"),
+    "execution.step.cancelled": ("agent", "step", "end"),
+    "execution.tool.started": ("tool", "tool", "start"),
+    "execution.tool.succeeded": ("tool", "tool", "end"),
+    "execution.tool.failed": ("tool", "tool", "end"),
+    "execution.team.started": ("run", "run", "start"),
+    "execution.team.succeeded": ("run", "run", "end"),
+    "execution.team.failed": ("run", "run", "end"),
+    "execution.team.cancelled": ("run", "run", "end"),
+    "execution.team.task.started": ("agent", "task", "start"),
+    "execution.team.task.succeeded": ("agent", "task", "end"),
+    "execution.team.task.failed": ("agent", "task", "end"),
+}
+
+
+def _stable_span_id(*parts: str) -> str:
+    """A deterministic span id so start and end events target the same span."""
+    return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()[:16]
+
+
+def _span_status(event_type: str) -> str:
+    if event_type.endswith((".succeeded", ".resolved", ".ready")):
+        return "succeeded"
+    if event_type.endswith(".cancelled"):
+        return "cancelled"
+    if event_type.endswith(".failed"):
+        return "failed"
+    return "running"
+
+
+def _span_name(event_type: str, payload: dict) -> str:
+    tool = str(payload.get("tool") or "").strip()
+    if tool:
+        return tool
+    title = str(payload.get("title") or "").strip()
+    if title:
+        return title
+    step = str(payload.get("step_id") or "").strip()
+    if step:
+        return step
+    task_key = str(payload.get("task_key") or "").strip()
+    if task_key:
+        return task_key
+    return event_type
+
+
+def _project_trace_span(db, tenant_id: str, run_id: str, event_type: str, payload: dict) -> tuple[str, str]:
+    """Keep the ``traces``/``spans`` projection in sync with ``run_events``.
+
+    Lifecycle events (run/step/tool started + finished) collapse onto one span
+    via a deterministic ``span_id``; point events stay one-shot. The trace is
+    created lazily from ``execution_runs.trace_id``. Best-effort by contract: a
+    projection failure must never lose the event or fail the run.
+
+    The projection runs inside a savepoint: a rejected span type would otherwise
+    abort the surrounding transaction and take the ``run_events`` insert with it.
+    """
+    try:
+        db.execute("SAVEPOINT span_projection")
+    except Exception:  # a driver without savepoint support keeps the old behaviour
+        pass
+    trace_id = ""
+    try:
+        row = db.execute(
+            "SELECT trace_id FROM execution_runs WHERE tenant_id=? AND id=?", (tenant_id, run_id)
+        ).fetchone()
+        trace_id = (row["trace_id"] if row else "") or ""
+        if not trace_id:
+            trace_id = secrets.token_hex(16)
+            db.execute(
+                "UPDATE execution_runs SET trace_id=? WHERE tenant_id=? AND id=?",
+                (trace_id, tenant_id, run_id),
+            )
+        exists = db.execute(
+            "SELECT 1 FROM traces WHERE tenant_id=? AND trace_id=?", (tenant_id, trace_id)
+        ).fetchone()
+        if not exists:
+            db.execute(
+                "INSERT INTO traces(id,tenant_id,execution_id,trace_id,status,started_at) "
+                "VALUES(?,?,?,?,'running',now())",
+                (str(uuid.uuid4()), tenant_id, run_id, trace_id),
+            )
+    except Exception as error:  # trace projection is best effort
+        logger.warning("could not project trace run_id=%s: %s", run_id, error)
+        try:
+            db.execute("ROLLBACK TO SAVEPOINT span_projection")
+            db.execute("RELEASE SAVEPOINT span_projection")
+        except Exception:
+            pass
+        return trace_id or secrets.token_hex(16), ""
+
+    run_span_id = _stable_span_id("run", run_id)
+    lifecycle = _SPAN_LIFECYCLE.get(event_type)
+    try:
+        if lifecycle:
+            span_type, key_kind, phase = lifecycle
+            if key_kind == "run":
+                span_id = run_span_id
+                parent_span_id = ""
+            elif key_kind == "task":
+                span_id = _stable_span_id("task", run_id, str(payload.get("task_key") or ""))
+                parent_span_id = run_span_id
+            else:
+                step_id = str(payload.get("step_id") or "")
+                if key_kind == "tool":
+                    span_id = _stable_span_id("tool", run_id, step_id, str(payload.get("tool") or ""))
+                else:
+                    span_id = _stable_span_id(key_kind, run_id, step_id)
+                parent_span_id = run_span_id
+            status = _span_status(event_type)
+            name = _span_name(event_type, payload)
+            if phase == "end":
+                db.execute(
+                    "INSERT INTO spans"
+                    "(id,tenant_id,trace_id,span_id,parent_span_id,run_id,span_type,name,status,attributes,started_at,ended_at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,now(),now()) "
+                    "ON CONFLICT(tenant_id,span_id) DO UPDATE SET "
+                    "status=EXCLUDED.status, span_type=EXCLUDED.span_type, name=EXCLUDED.name, "
+                    "ended_at=now(), attributes=EXCLUDED.attributes",
+                    (
+                        str(uuid.uuid4()), tenant_id, trace_id, span_id, parent_span_id, run_id,
+                        span_type, name, status, payload,
+                    ),
+                )
+            else:
+                db.execute(
+                    "INSERT INTO spans"
+                    "(id,tenant_id,trace_id,span_id,parent_span_id,run_id,span_type,name,status,attributes,started_at,ended_at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,now(),NULL) "
+                    "ON CONFLICT(tenant_id,span_id) DO UPDATE SET "
+                    "status=EXCLUDED.status, span_type=EXCLUDED.span_type, name=EXCLUDED.name, "
+                    "attributes=EXCLUDED.attributes",
+                    (
+                        str(uuid.uuid4()), tenant_id, trace_id, span_id, parent_span_id, run_id,
+                        span_type, name, status, payload,
+                    ),
+                )
+        else:
+            span_id = secrets.token_hex(8)
+            db.execute(
+                "INSERT INTO spans"
+                "(id,tenant_id,trace_id,span_id,parent_span_id,run_id,span_type,name,status,attributes,started_at,ended_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,now(),now())",
+                (
+                    str(uuid.uuid4()), tenant_id, trace_id, span_id, run_span_id, run_id,
+                    _POINT_SPAN_TYPE.get(event_type, "span"), event_type, _span_status(event_type), payload,
+                ),
+            )
+    except Exception as error:  # span projection is best effort
+        logger.warning("could not project span run_id=%s: %s", run_id, error)
+        try:
+            db.execute("ROLLBACK TO SAVEPOINT span_projection")
+        except Exception:
+            pass
+    try:
+        db.execute("RELEASE SAVEPOINT span_projection")
+    except Exception:
+        pass
+    return trace_id, span_id
+
+
+def append_run_event(
+    tenant_id: str,
+    run_id: str,
+    event: dict[str, Any],
+    *,
+    kind: str = RUN_KIND,
+    created_by: str | None = None,
+    permission_mode: str = "default",
+) -> int | None:
+    """Persist one event; returns its sequence, or ``None`` when skipped.
+
+    A failure is logged and swallowed: execution must not fail because the
+    observability write failed. The SSE reader will simply not see this event.
+    """
+    if not tenant_id or not run_id:
+        return None
+    if str(event.get("type") or "") not in PERSISTED:
+        return None
+
+    db = None
+    try:
+        db = connect(tenant_id)
+        row = db.execute(
+            "UPDATE execution_runs SET next_sequence=next_sequence+1 "
+            "WHERE tenant_id=? AND id=? RETURNING next_sequence",
+            (tenant_id, run_id),
+        ).fetchone()
+        if not row:
+            # Legacy/resumed run created before execution_runs existed.
+            db.execute(
+                "INSERT INTO execution_runs"
+                "(id,tenant_id,kind,status,subject_id,created_by,permission_mode) "
+                "VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
+                (run_id, tenant_id, kind, "running", run_id, created_by, permission_mode),
+            )
+            row = db.execute(
+                "UPDATE execution_runs SET next_sequence=next_sequence+1 "
+                "WHERE tenant_id=? AND id=? RETURNING next_sequence",
+                (tenant_id, run_id),
+            ).fetchone()
+        if not row:
+            db.rollback()
+            return None
+        sequence = int(row["next_sequence"])
+        mapped = map_event(event, run_id, sequence, kind)
+        if mapped is None:
+            db.rollback()
+            return None
+        event_type, status, index_status, payload = mapped
+        trace_id, span_id = _project_trace_span(db, tenant_id, run_id, event_type, payload)
+        db.execute(
+            "INSERT INTO run_events(id,tenant_id,run_id,sequence,event_type,payload,trace_id,span_id) "
+            "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(tenant_id,run_id,sequence) DO NOTHING",
+            (str(uuid.uuid4()), tenant_id, run_id, sequence, event_type, payload, trace_id, span_id),
+        )
+        db.execute(
+            "UPDATE execution_runs SET status=COALESCE(?,status), "
+            "started_at=CASE WHEN started_at IS NULL AND ? IN ('running','waiting_approval','waiting_input') "
+            "THEN now() ELSE started_at END, "
+            "completed_at=CASE WHEN ? IN ('succeeded','failed','cancelled') "
+            "THEN COALESCE(completed_at, now()) ELSE completed_at END "
+            "WHERE tenant_id=? AND id=?",
+            (index_status, index_status, index_status, tenant_id, run_id),
+        )
+        db.commit()
+        if index_status == "failed" and created_by:
+            try:
+                from services.api.push import notify_run_failed
+
+                notify_run_failed(
+                    db,
+                    tenant_id=str(tenant_id),
+                    user_id=str(created_by),
+                    run_id=str(run_id),
+                    error=str(event.get("error") or "") or None,
+                )
+            except Exception:
+                pass
+        return sequence
+    except Exception as error:  # observability must not break the run
+        logger.warning("could not persist run event type=%s run_id=%s: %s", event.get("type"), run_id, error)
+        if db is not None:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+        return None
+    finally:
+        if db is not None:
+            db.close()
+
+
+def ensure_execution_run(
+    db,
+    tenant_id: str,
+    run_id: str,
+    *,
+    status: str = "running",
+    created_by: str | None = None,
+    project_id: str | None = None,
+    task_id: str | None = None,
+    kind: str = RUN_KIND,
+    permission_mode: str = "default",
+) -> None:
+    """Create the unified index row inside the caller's transaction."""
+    db.execute(
+        "INSERT INTO execution_runs"
+        "(id,tenant_id,project_id,task_id,kind,status,subject_id,created_by,permission_mode) "
+        "VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+        "project_id=COALESCE(execution_runs.project_id, EXCLUDED.project_id), "
+        "task_id=COALESCE(execution_runs.task_id, EXCLUDED.task_id), "
+        "status=EXCLUDED.status, permission_mode=EXCLUDED.permission_mode",
+        (run_id, tenant_id, project_id, task_id, kind, status, run_id, created_by, permission_mode),
+    )
+
+
+def mark_execution_status(tenant_id: str, run_id: str, status: str) -> None:
+    """Update the index when a run fails without emitting a final event."""
+    if not tenant_id or not run_id:
+        return
+    db = None
+    try:
+        db = connect(tenant_id)
+        db.execute(
+            "UPDATE execution_runs SET status=?, "
+            "started_at=COALESCE(started_at, now()), "
+            "completed_at=CASE WHEN ? IN ('succeeded','failed','cancelled') "
+            "THEN COALESCE(completed_at, now()) ELSE completed_at END "
+            "WHERE tenant_id=? AND id=?",
+            (execution_status(status), execution_status(status), tenant_id, run_id),
+        )
+        db.commit()
+    except Exception as error:
+        logger.warning("could not update execution status run_id=%s: %s", run_id, error)
+    finally:
+        if db is not None:
+            db.close()

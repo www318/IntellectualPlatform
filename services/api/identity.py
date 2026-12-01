@@ -65,6 +65,37 @@ def refresh(refresh_token: str) -> dict:
     return _session(_call("POST", "/api/v1/auth/refresh", {"refreshToken": refresh_token}))
 
 
+def logout(access_token: str, refresh_token: str | None = None) -> None:
+    """Revoke the current refresh token; the access token authenticates the call."""
+    payload = {"refreshToken": refresh_token} if refresh_token else {}
+    _call(
+        "POST", "/api/v1/auth/logout", payload,
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+
+
+def create_pairing_code(access_token: str) -> dict:
+    """Ask the identity service for a one-time mobile pairing code.
+
+    The caller's own access token is forwarded, so the code is always bound to
+    the user who is already signed in on this device.
+    """
+    body = _call(
+        "POST", "/api/v1/auth/pairing-codes", {},
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    return {
+        "code": str(body.get("code") or ""),
+        "expires_at": body.get("expiresAt"),
+        "expires_in": body.get("expiresIn"),
+    }
+
+
+def redeem_pairing_code(code: str) -> dict:
+    """Exchange a scanned pairing code for a full token session."""
+    return _session(_call("POST", "/api/v1/auth/pairing-codes/redeem", {"code": code}))
+
+
 def service_token(tenant_id: str, user_id: str, timeout: float = 5.0) -> tuple[str, int]:
     """Access token for a worker acting as ``user_id``, plus its lifetime."""
     key = secret("IPX_INTERNAL_HMAC_SECRET")

@@ -1,4 +1,7 @@
 FROM golang:1.23-alpine AS builder
+# 模块代理可覆盖：默认走官方代理，受限网络下通过 build args 换成可达的镜像。
+ARG GOPROXY=https://proxy.golang.org,direct
+ENV GOPROXY=${GOPROXY}
 WORKDIR /src
 COPY services/feishu-connector/go.mod ./go.mod
 RUN go mod download

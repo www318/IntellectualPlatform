@@ -98,25 +98,44 @@ def score_tool(question: str, tool: dict[str, Any]) -> int:
     return len(question_tokens & tool_tokens)
 
 
+def _arguments_satisfy_schema(
+    tool: dict[str, Any], question: str, arguments: dict[str, Any]
+) -> bool:
+    """Whether every required argument is present or derivable from the question."""
+    schema = tool.get("input_schema") or tool.get("inputSchema") or {}
+    properties = schema.get("properties") or {}
+    identifier = _first_identifier(question)
+    for name in schema.get("required") or []:
+        value = arguments.get(name)
+        if isinstance(value, str) and value.strip():
+            continue
+        if value not in (None, "", {}, []):
+            continue
+        spec = properties.get(name) or {}
+        if spec.get("type") != "string":
+            return False
+        if name in {"question", "query"}:
+            continue
+        if name == "command" and extract_command(question):
+            continue
+        if name == "text" and extract_text(question):
+            continue
+        if name == "knowledge_base_id":
+            # The run's selected knowledge base is injected by the platform.
+            continue
+        if "id" in name.lower() and identifier:
+            continue
+        return False
+    return True
+
+
 def can_derive_arguments(tool: dict[str, Any], question: str) -> bool:
     """Whether the required arguments of a tool can be filled from the question.
 
     A tool that needs an argument the question does not contain would fail the
     platform side schema validation, so the selector must not choose it.
     """
-    schema = tool.get("input_schema") or tool.get("inputSchema") or {}
-    properties = schema.get("properties") or {}
-    identifier = _first_identifier(question)
-    for name in schema.get("required") or []:
-        spec = properties.get(name) or {}
-        if spec.get("type") != "string":
-            return False
-        if name in {"question", "query"}:
-            continue
-        if "id" in name.lower() and identifier:
-            continue
-        return False
-    return True
+    return _arguments_satisfy_schema(tool, question, {})
 
 
 def select_tool(
@@ -131,7 +150,11 @@ def select_tool(
     @param planner optional LLM planner; when it returns a usable choice it wins
     @return the selected tool plus arguments, or {@code None} when no tool applies
     """
-    usable = [tool for tool in tools if tool.get("enabled", True)]
+    usable = [
+        tool for tool in tools
+        if tool.get("enabled", True)
+        and (tool.get("name") != "local_run_command" or extract_command(question))
+    ]
     if not usable:
         return None
 
@@ -142,10 +165,11 @@ def select_tool(
             choice = None
         if choice and choice.get("name"):
             selected = next((tool for tool in usable if tool.get("name") == choice["name"]), None)
-            if selected is not None:
+            arguments = choice.get("arguments") or {}
+            if selected is not None and _arguments_satisfy_schema(selected, question, arguments):
                 return {
                     "tool": selected,
-                    "arguments": choice.get("arguments") or {},
+                    "arguments": arguments,
                     "mode": "planner",
                 }
 
@@ -162,8 +186,7 @@ def select_tool(
         chosen_score, _, chosen = derivable[0]
         mode = "deterministic" if chosen_score == best_score and best_score > 0 else "fallback"
         return {"tool": chosen, "arguments": {}, "mode": mode}
-    chosen = scored[0][2]
-    return {"tool": chosen, "arguments": {}, "mode": "deterministic" if best_score > 0 else "fallback"}
+    return None
 
 
 def build_arguments(tool: dict[str, Any], question: str) -> dict[str, Any]:
@@ -187,9 +210,56 @@ def build_arguments(tool: dict[str, Any], question: str) -> dict[str, Any]:
             continue
         if name in {"question", "query"}:
             arguments[name] = question
+        elif name == "command":
+            command = extract_command(question)
+            if command:
+                arguments[name] = command
+        elif name == "text":
+            literal = extract_text(question)
+            if literal:
+                arguments[name] = literal
         elif identifier and ("id" in name.lower()):
             arguments[name] = identifier
     return arguments
+
+
+_COMMAND_MARKERS = ("运行命令", "执行命令", "运行指令", "执行指令", "run command", "execute command")
+_FENCED_COMMAND = re.compile(r"`([^`]+)`")
+_QUOTED_COMMAND = re.compile(r"[“\"']([^”\"']{1,8192})[”\"']")
+_QUOTED_LITERAL = re.compile(r"`([^`]{1,4000})`|[“\"'「『]([^”\"'」』]{1,4000})[”\"'」』]")
+
+
+def extract_command(question: str) -> str:
+    """The command a natural-language request names, if it is explicit.
+
+    A command is only taken from an explicit quote or after a command marker;
+    guessing from arbitrary prose would execute the wrong thing on a real
+    computer, so an unclear request is left for the approval step to reject.
+    """
+    text = (question or "").strip()
+    quoted = _FENCED_COMMAND.search(text) or _QUOTED_COMMAND.search(text)
+    if quoted:
+        return quoted.group(1).strip()
+    for marker in _COMMAND_MARKERS:
+        index = text.find(marker)
+        if index >= 0:
+            command = text[index + len(marker):].strip(" ：:，,。.;；\n\t")
+            if command:
+                return command
+    return ""
+
+
+def extract_text(question: str) -> str:
+    """要输入到界面上的字面文本，只取显式引号或反引号包裹的内容。
+
+    输入类工具（``computer_type``）一旦猜错就会往用户正在用的窗口里写错内容，
+    所以自然语言里的"把这句话打进去"不参与猜测；没有明确引用时留空，交给
+    审批环节拒绝或由用户重述。
+    """
+    match = _QUOTED_LITERAL.search((question or "").strip())
+    if not match:
+        return ""
+    return (match.group(1) or match.group(2) or "").strip()
 
 
 def _first_identifier(text: str) -> str:

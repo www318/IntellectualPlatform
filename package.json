@@ -1,0 +1,13 @@
+{
+  "name": "ipx-ui-tooling",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Dev-only UI audit and snapshot tooling for IPX.",
+  "devDependencies": {
+    "playwright-core": "1.65.1"
+  },
+  "scripts": {
+    "ui:snapshot": "node scripts/ui_snapshot.mjs"
+  }
+}

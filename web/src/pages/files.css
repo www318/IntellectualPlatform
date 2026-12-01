@@ -1,0 +1,423 @@
+/* ============================================================
+   文件页（工作区 / 交付产物）内容区样式
+   设计稿：docs/ui/content-v4/agent-workspaces.svg、artifacts.svg
+   通用零件来自 content.css，这里只写两页共用的三栏文件页专属部分。
+   ============================================================ */
+
+.cx-files {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+}
+
+.cx-files > .cx-page-head {
+  margin-bottom: 0;
+}
+
+/* ---------------------------------------------------------- 三栏布局 */
+
+/* 窄栏 330 / 中栏自适应 / 侧栏 304，与设计稿一致。 */
+.cx-files-grid {
+  display: grid;
+  grid-template-columns: 330px minmax(0, 1fr) 304px;
+  gap: 19px;
+  align-items: start;
+}
+
+.cx-files-grid > * {
+  min-width: 0;
+}
+
+/* ---------------------------------------------------------- 目录（窄栏） */
+
+.cx-files-nav {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cx-files-nav > li + li {
+  margin-top: 9px;
+}
+
+.cx-files-nav-item {
+  display: block;
+  width: 100%;
+  padding: 11px 14px;
+  border: 1px solid var(--cx-line);
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.cx-files-nav-item:hover {
+  border-color: var(--cx-line-strong);
+}
+
+/* 选中项：浅蓝底 + 蓝字。 */
+.cx-files-nav-item.is-active {
+  border-color: var(--cx-brand-line);
+  background: var(--cx-brand-soft);
+}
+
+.cx-files-nav-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.cx-files-nav-item.is-active .cx-files-nav-name {
+  color: var(--cx-brand-deep);
+}
+
+.cx-files-nav-meta {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--cx-muted);
+}
+
+/* ---------------------------------------------------------- 列表（中栏） */
+
+.cx-files-breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--cx-muted);
+}
+
+.cx-files-breadcrumb button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--cx-brand);
+  cursor: pointer;
+}
+
+.cx-files-breadcrumb button:hover {
+  color: var(--cx-brand-deep);
+  text-decoration: underline;
+}
+
+.cx-files-breadcrumb-sep {
+  color: var(--cx-muted);
+}
+
+/* 中栏的记录列表。 */
+.cx-files-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cx-files-list > li + li {
+  margin-top: 9px;
+}
+
+/* 面板右上角的计数。 */
+.cx-files-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cx-muted);
+  white-space: nowrap;
+}
+
+/* 面板头部的一排次要动作。 */
+.cx-files-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cx-files-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+}
+
+.cx-files-button:hover:not(:disabled) {
+  border-color: #93c5fd;
+  color: var(--cx-brand-deep);
+}
+
+.cx-files-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* 行尾的小动作按钮（下载等）。 */
+.cx-files-row-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border: 1px solid var(--cx-line);
+  border-radius: 6px;
+  background: #fff;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+}
+
+.cx-files-row-action:hover:not(:disabled) {
+  border-color: #93c5fd;
+  color: var(--cx-brand-deep);
+}
+
+/* ---------------------------------------------------------- 预览（侧栏） */
+
+.cx-files-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 189px;
+  padding: 14px;
+  border: 1px solid var(--cx-line);
+  border-radius: 6px;
+  background: #f3f6fa;
+}
+
+.cx-files-preview-empty {
+  align-items: center;
+  justify-content: center;
+  color: #94a3b8;
+  font-size: 15px;
+  text-align: center;
+}
+
+.cx-files-preview-file {
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #94a3b8;
+  font-size: 13px;
+  text-align: center;
+}
+
+.cx-files-preview-file strong {
+  display: block;
+  font-size: 13px;
+  color: var(--cx-ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.cx-files-preview-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--cx-muted);
+}
+
+.cx-files-preview-head strong {
+  font-size: 12px;
+  color: var(--cx-ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.cx-files-preview pre {
+  margin: 0;
+  max-height: 260px;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--cx-ink-soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cx-files-aside-action {
+  margin-top: 14px;
+}
+
+.cx-files-aside-action .cx-primary-button {
+  width: 100%;
+}
+
+/* ---------------------------------------------------------- 表单 */
+
+.cx-files-form {
+  display: grid;
+  gap: 9px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--cx-line-soft);
+}
+
+.cx-files-field {
+  display: grid;
+  gap: 5px;
+}
+
+.cx-files-field > span {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cx-ink-soft);
+}
+
+.cx-files-field small {
+  font-size: 11px;
+  color: var(--cx-muted);
+}
+
+.cx-files-input,
+.cx-files-textarea {
+  width: 100%;
+  padding: 0 11px;
+  border: 1px solid #cad6e5;
+  border-radius: 6px;
+  background: #fff;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--cx-ink);
+}
+
+.cx-files-input {
+  height: 36px;
+}
+
+.cx-files-textarea {
+  min-height: 96px;
+  padding: 9px 11px;
+  font-size: 12.5px;
+  resize: vertical;
+}
+
+.cx-files-file {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px dashed var(--cx-line-strong);
+  border-radius: 6px;
+  background: var(--cx-soft);
+  font-size: 12.5px;
+  color: var(--cx-ink-soft);
+  cursor: pointer;
+}
+
+.cx-files-file span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cx-files-file input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* ---------------------------------------------------------- 详情区（通栏） */
+
+.cx-files-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.cx-files-detail-grid > * {
+  min-width: 0;
+}
+
+.cx-files-section-title {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--cx-title);
+}
+
+.cx-files-section-title-spaced {
+  margin-top: 18px;
+}
+
+.cx-files-versions,
+.cx-files-events {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cx-files-version {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--cx-line-soft);
+  border-radius: 6px;
+  background: #fff;
+  font-size: 12px;
+  color: var(--cx-ink-soft);
+}
+
+.cx-files-version > span:first-child {
+  font-weight: 700;
+  color: var(--cx-brand);
+}
+
+.cx-files-event {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--cx-line-soft);
+  border-radius: 6px;
+  background: #fff;
+  font-size: 12px;
+  color: var(--cx-ink-soft);
+}
+
+.cx-files-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 12px;
+  font-size: 11.5px;
+  color: var(--cx-muted);
+}
+
+/* ---------------------------------------------------------- 窄屏堆叠 */
+
+@media (max-width: 1180px) {
+  .cx-files-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cx-files-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

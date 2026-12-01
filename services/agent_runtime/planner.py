@@ -32,6 +32,7 @@ from services.agent_runtime.tool_selector import (
     build_arguments,
     build_function_schema,
     can_derive_arguments,
+    extract_command,
     score_tool,
 )
 
@@ -156,6 +157,15 @@ def _match_threshold(tool: dict[str, Any]) -> int:
     return 1 if _required_of(tool) else 2
 
 
+def _is_ask_user(tool: dict[str, Any]) -> bool:
+    """Whether the tool pauses the run to ask the user a question.
+
+    Asking is a deliberate LLM decision, never a lexical fallback: otherwise a
+    question with no keyword match would be answered with another question.
+    """
+    return str(tool.get("name") or "") == "ask_user"
+
+
 def deterministic_plan(question: str, tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Select the tools and derive their dependencies without a model."""
     usable = [tool for tool in tools if tool.get("enabled", True)]
@@ -166,14 +176,17 @@ def deterministic_plan(question: str, tools: list[dict[str, Any]]) -> list[dict[
         ((score_tool(question, tool), index, tool) for index, tool in enumerate(usable)),
         key=lambda item: (-item[0], item[1]),
     )
-    matched = [item for item in scored if item[0] >= _match_threshold(item[2])]
+    # ask_user 只作为最后手段（例如该 Agent 只绑定了提问工具），
+    # 不参与关键词匹配，也不抢占普通问答的兜底。
+    non_ask = [item for item in scored if not _is_ask_user(item[2])]
+    matched = [item for item in non_ask if item[0] >= _match_threshold(item[2])]
     if not matched:
         # Nothing matched lexically: prefer a tool that can actually answer a
         # question. Falling back to the first row would hand every unclassified
         # question to whichever tool happens to sort first.
-        preferred = [item for item in scored if _accepts_question(item[2])]
-        matched = (preferred or [item for item in scored if can_derive_arguments(item[2], question)]
-                   or scored)[:1]
+        preferred = [item for item in non_ask if _accepts_question(item[2])]
+        matched = (preferred or [item for item in non_ask if can_derive_arguments(item[2], question)]
+                   or non_ask[:1])[:1]
 
     selected = [item[2] for item in matched[:MAX_PLAN_STEPS]]
     # A tool whose required arguments the question can supply runs first: the
@@ -182,9 +195,12 @@ def deterministic_plan(question: str, tools: list[dict[str, Any]]) -> list[dict[
     # be hoisted here: otherwise a zero-argument tool could hijack every plan.
     derivable = [
         item[2] for item in scored
-        if _required_of(item[2]) and can_derive_arguments(item[2], question)
+        if not _is_ask_user(item[2]) and _required_of(item[2]) and can_derive_arguments(item[2], question)
     ]
-    if derivable and not any(tool in derivable for tool in selected):
+    needs_producer = any(
+        _required_of(tool) and not can_derive_arguments(tool, question) for tool in selected
+    )
+    if needs_producer and derivable and not any(tool in derivable for tool in selected):
         producer = derivable[0]
         if producer not in selected:
             selected = [producer] + selected[: max(0, MAX_PLAN_STEPS - 1)]
@@ -193,6 +209,13 @@ def deterministic_plan(question: str, tools: list[dict[str, Any]]) -> list[dict[
     steps: list[dict[str, Any]] = []
     previous_step_id = ""
     for index, tool in enumerate(ordered):
+        # The deterministic path can only fill arguments it can derive from the
+        # question, unless an earlier step produces the missing value. Tools such
+        # as workspace_write need path/content from a model and are never safely
+        # guessed here.
+        if not can_derive_arguments(tool, question):
+            if tool.get("name") == "workspace_write" or not previous_step_id:
+                continue
         step_id = f"step{index + 1}"
         arguments = build_arguments(tool, question)
         depends_on: list[str] = []
@@ -220,6 +243,10 @@ def build_plan(question: str, tools: list[dict[str, Any]], planner: Planner | No
     @param tools the tools bound to the Agent
     @param planner optional LLM planner; its steps win when they are executable
     """
+    # 命令必须由用户在当前问题里显式给出。只提到“命令结果”之类上下文时，
+    # 不把命令工具交给模型，避免模型自行补一条命令去执行。
+    if not extract_command(question):
+        tools = [tool for tool in tools if tool.get("name") != "local_run_command"]
     raw: list[dict[str, Any]] = []
     if planner is not None:
         try:

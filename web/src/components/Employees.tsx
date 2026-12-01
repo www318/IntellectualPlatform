@@ -3,13 +3,56 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api } from "../api";
 import { formatDateTime } from "../lib/format";
 import type { AgentDirectoryEntry, ToolDefinition } from "../types";
+import {
+  AsideCard,
+  ContentPanel,
+  DataRow,
+  EmptyHint,
+  FilterTabs,
+  InsightBanner,
+  PageHeader,
+  PrimaryButton,
+  SearchField,
+} from "./content";
+import type { Tone } from "./content";
 import { Icon } from "./Icon";
 import type { Notify } from "./Toast";
+import "../pages/directory.css";
 
 interface Props {
   isAdmin: boolean;
   notify: Notify;
   onUseAgent: (agentId: string) => void;
+}
+
+type AgentFilter = "all" | "available" | "running" | "attention";
+type AgentStatus = Exclude<AgentFilter, "all">;
+
+/** 设计稿的筛选标签：全部 / 可用 / 运行中 / 需处理。 */
+const FILTERS: { id: AgentFilter; label: string }[] = [
+  { id: "all", label: "全部" },
+  { id: "available", label: "可用" },
+  { id: "running", label: "运行中" },
+  { id: "attention", label: "需处理" },
+];
+
+const STATUS: Record<AgentStatus, { label: string; tone: Tone }> = {
+  available: { label: "可用", tone: "ok" },
+  running: { label: "运行中", tone: "warn" },
+  attention: { label: "需处理", tone: "bad" },
+};
+
+/** 运行中优先；没有授权工具的数字员工需要处理（补授权）。 */
+function agentStatus(agent: AgentDirectoryEntry): AgentStatus {
+  if (agent.last_run_status === "running") return "running";
+  if (agent.tool_count === 0) return "attention";
+  return "available";
+}
+
+/** 行内说明：职责 · 工具。 */
+function agentDetail(agent: AgentDirectoryEntry): string {
+  const tools = agent.tools.slice(0, 3).join(" / ");
+  return `${agent.description || "暂无职责说明"} · ${tools || "未绑定工具"}`;
 }
 
 export function Employees({ isAdmin, notify, onUseAgent }: Props) {
@@ -18,6 +61,19 @@ export function Employees({ isAdmin, notify, onUseAgent }: Props) {
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [selectedTools, setSelectedTools] = useState<string[]>([]);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<AgentFilter>("all");
+  const [selectedId, setSelectedId] = useState("");
+
+  const visibleAgents = agents.filter((agent) => {
+    const keyword = query.trim().toLocaleLowerCase();
+    const matchesQuery = keyword.length === 0
+      || `${agent.name} ${agent.description} ${agent.tools.join(" ")}`.toLocaleLowerCase().includes(keyword);
+    return matchesQuery && (filter === "all" || agentStatus(agent) === filter);
+  });
+
+  /** 右侧栏展示的员工：优先用户选中的，否则取列表第一个。 */
+  const selectedAgent = agents.find((agent) => agent.id === selectedId) ?? visibleAgents[0] ?? null;
 
   const load = useCallback(async () => {
     try {
@@ -70,72 +126,104 @@ export function Employees({ isAdmin, notify, onUseAgent }: Props) {
       : [...previous, toolId]);
   }
 
-  return (
-    <section id="employees">
-      <div className="workspace-hero employees-hero">
-        <div className="hero-copy">
-          <span className="hero-kicker">数字员工</span>
-          <h2>把任务交给最合适的 Agent。</h2>
-          <p>每个数字员工有自己的工具、技能与执行预算；发起任务后可以查看每一步的调用记录。</p>
-          <div className="hero-actions">
-            {isAdmin && (
-              <button className="button hero-primary" type="button" onClick={() => setOpen(true)}>
-                <Icon name="plus" size={15} />
-                创建数字员工
-              </button>
-            )}
-            {agents[0] && (
-              <button className="button hero-secondary" type="button" onClick={() => onUseAgent(agents[0].id)}>
-                <Icon name="spark" size={15} />
-                让 {agents[0].name} 开始工作
-              </button>
-            )}
-          </div>
-        </div>
-        <div className="hero-evidence">
-          <span className="evidence-label">团队规模</span>
-          <strong>{agents.length} 位数字员工</strong>
-          <small>{agents.reduce((sum, agent) => sum + agent.tool_count, 0)} 个工具绑定</small>
-        </div>
-      </div>
+  const sideFacts = selectedAgent
+    ? [
+      `职责：${selectedAgent.description || "暂无职责说明"}`,
+      `授权工具：${selectedAgent.tool_count} 个`,
+      `最近运行：${formatDateTime(selectedAgent.last_run_at)}`,
+    ]
+    : [];
 
-      <div className="employee-grid">
-        {agents.map((agent) => (
-          <article key={agent.id} className="employee-card">
-            <header>
-              <span className="employee-avatar">{agent.name.slice(0, 2).toUpperCase()}</span>
-              <div>
-                <h3>{agent.name}</h3>
-                <small>{agent.description || "暂无职责说明"}</small>
+  return (
+    <section id="employees" className="cx-directory">
+      <PageHeader
+        title="数字员工"
+        subtitle="按职责、工具授权和运行状态管理企业 Agent。"
+        actions={isAdmin ? (
+          <PrimaryButton onClick={() => setOpen(true)}>
+            <Icon name="plus" size={15} />
+            创建数字员工
+          </PrimaryButton>
+        ) : undefined}
+      />
+      <InsightBanner
+        heading="智能推荐"
+        body="根据当前任务和权限，为你推荐合适的数字员工。"
+        action="查看规则"
+        onAction={() => notify("推荐规则：按职责匹配度、工具授权范围和最近运行状态排序。")}
+      />
+
+      <div className="cx-layout">
+        <div className="cx-stack">
+          <ContentPanel
+            title="数字员工目录"
+            detail="按职责与授权查找执行者；选择后直接派发任务。"
+            actions={<span className="cx-directory-count">显示 {visibleAgents.length} / {agents.length} 位</span>}
+          >
+            <SearchField value={query} onChange={setQuery} placeholder="搜索员工、职责或工具" />
+            <FilterTabs tabs={FILTERS} active={filter} onChange={setFilter} />
+            {visibleAgents.length > 0 ? (
+              <ul className="cx-directory-list">
+                {visibleAgents.map((agent) => {
+                  const status = STATUS[agentStatus(agent)];
+                  const active = selectedAgent?.id === agent.id;
+                  return (
+                    <li key={agent.id} className={active ? "cx-directory-item-active" : undefined}>
+                      <DataRow
+                        name={agent.name}
+                        detail={agentDetail(agent)}
+                        state={status.label}
+                        tone={status.tone}
+                        action="选择"
+                        onAction={() => setSelectedId(agent.id)}
+                      />
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <div className="cx-directory-empty">
+                <EmptyHint>
+                  {agents.length === 0
+                    ? "还没有数字员工，创建并绑定工具后即可派发任务。"
+                    : "没有符合条件的数字员工，试试其他名称或切换筛选。"}
+                </EmptyHint>
+                {agents.length === 0 && isAdmin && (
+                  <PrimaryButton onClick={() => setOpen(true)}>创建第一个数字员工</PrimaryButton>
+                )}
               </div>
-              <span className={`run-status ${agent.last_run_status ?? "pending"}`}>
-                {agent.last_run_status ? "运行中" : "待命"}
-              </span>
-            </header>
-            <div className="employee-tools">
-              {agent.tools.slice(0, 4).map((tool) => <span key={tool} className="chip">{tool}</span>)}
-              {agent.tools.length === 0 && <span className="chip muted">未绑定工具</span>}
-              {agent.tools.length > 4 && <span className="chip muted">+{agent.tools.length - 4}</span>}
-            </div>
-            <dl className="employee-meta">
-              <div><dt>技能</dt><dd>{agent.skill_count}</dd></div>
-              <div><dt>定时任务</dt><dd>{agent.schedule_count}</dd></div>
-              <div><dt>累计运行</dt><dd>{agent.run_count}</dd></div>
-              <div><dt>最近运行</dt><dd>{formatDateTime(agent.last_run_at)}</dd></div>
-            </dl>
-            <button className="button primary full" type="button" onClick={() => onUseAgent(agent.id)}>
-              <Icon name="spark" size={14} />
-              派任务给 {agent.name}
+            )}
+          </ContentPanel>
+        </div>
+
+        <AsideCard
+          title="选中员工"
+          detail="先查看能力与边界，再启动操作。"
+          facts={sideFacts}
+          action={selectedAgent ? (
+            <button type="button" className="cx-directory-action" onClick={() => onUseAgent(selectedAgent.id)}>
+              <span>派发任务</span>
+              <span aria-hidden="true">→</span>
             </button>
-          </article>
-        ))}
-        {agents.length === 0 && (
-          <div className="empty-state">
-            <div className="empty-icon"><Icon name="user" size={22} /></div>
-            <h3>还没有数字员工</h3>
-            <p>创建第一个 Agent，给它绑定工具后即可派发任务。</p>
-          </div>
-        )}
+          ) : undefined}
+        >
+          {selectedAgent ? (
+            <>
+              <div className="cx-directory-meta">
+                <span>技能 {selectedAgent.skill_count}</span>
+                <span>定时任务 {selectedAgent.schedule_count}</span>
+                <span>累计运行 {selectedAgent.run_count}</span>
+              </div>
+              <ul className="cx-directory-tags">
+                {selectedAgent.tools.length === 0
+                  ? <li className="cx-directory-tag-muted">未绑定工具</li>
+                  : selectedAgent.tools.map((tool) => <li key={tool}>{tool}</li>)}
+              </ul>
+            </>
+          ) : (
+            <EmptyHint>在左侧选择一位数字员工，查看职责、授权工具和运行情况。</EmptyHint>
+          )}
+        </AsideCard>
       </div>
 
       {open && (

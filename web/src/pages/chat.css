@@ -1,0 +1,250 @@
+/* AI 对话（content-v4 chat 原型） */
+
+.cx-chat {
+  display: block;
+}
+
+.cx-chat-layout {
+  grid-template-columns: minmax(0, 1fr) 392px;
+  align-items: start;
+}
+
+/* 主卡片 */
+
+.cx-chat-main .cx-panel-body {
+  padding-bottom: 16px;
+}
+
+.cx-chat-scope {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cx-chat-scope label {
+  display: grid;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--cx-muted);
+}
+
+.cx-chat-scope select {
+  min-width: 150px;
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--cx-line);
+  border-radius: var(--cx-radius-sm);
+  background: #fff;
+  font-size: 12px;
+  color: var(--cx-ink);
+}
+
+/* 消息流 */
+
+.cx-chat-thread {
+  display: grid;
+  gap: 14px;
+  margin: 14px 0;
+  padding: 0;
+  max-height: 520px;
+  overflow-y: auto;
+}
+
+.cx-chat-thread .conversation-message {
+  max-width: 86%;
+  padding: 14px 18px;
+  border: 1px solid var(--cx-line);
+  border-radius: var(--cx-radius);
+  background: #fff;
+}
+
+.cx-chat-thread .conversation-message.user {
+  justify-self: end;
+  background: var(--cx-info-bg);
+  border-color: #d5e2fb;
+  color: #2b4670;
+}
+
+.cx-chat-thread .conversation-message.assistant {
+  justify-self: start;
+  background: var(--cx-soft);
+}
+
+.cx-chat-thread .conversation-message > p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--cx-ink-soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cx-chat-thread .conversation-message.user > p {
+  color: #2b4670;
+}
+
+.cx-chat-answer-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 8px;
+}
+
+.cx-chat-answer-head strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--cx-brand);
+}
+
+/* 引用区 */
+
+.cx-chat-citations {
+  display: grid;
+  gap: 7px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--cx-radius-sm);
+  background: var(--cx-info-bg);
+}
+
+.cx-chat-citation {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cx-chat-citation-index {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--cx-brand-deep);
+}
+
+.cx-chat-citation-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cx-brand-deep);
+  overflow-wrap: anywhere;
+}
+
+/* 输入区 */
+
+.cx-chat-composer {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--cx-line-strong);
+  border-radius: var(--cx-radius);
+  background: #fff;
+}
+
+.cx-chat-composer textarea {
+  width: 100%;
+  min-height: 76px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--cx-ink);
+  resize: vertical;
+}
+
+.cx-chat-composer textarea:focus {
+  outline: none;
+}
+
+.cx-chat-composer textarea::placeholder {
+  color: #94a3b8;
+}
+
+.cx-chat-composer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cx-chat-composer-foot small {
+  font-size: 11px;
+  color: var(--cx-muted);
+}
+
+/* 示例问题 */
+
+.cx-chat-examples {
+  margin-top: 14px;
+}
+
+.cx-chat-examples > strong {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--cx-muted);
+}
+
+/* 右栏 */
+
+.cx-chat-rail {
+  max-height: calc(100vh - 190px);
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.cx-chat-scroll {
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+/* 会话 / 任务条目 */
+
+.cx-chat-run {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid var(--cx-line);
+  border-radius: var(--cx-radius-sm);
+  background: #fff;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cx-chat-run:hover {
+  border-color: var(--cx-line-strong);
+  box-shadow: 0 4px 14px -10px rgba(15, 26, 20, 0.4);
+}
+
+.cx-chat-run-title {
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.5;
+  color: var(--cx-ink);
+  overflow-wrap: anywhere;
+}
+
+.cx-chat-run-meta {
+  font-size: 11px;
+  color: var(--cx-muted);
+}
+
+@media (max-width: 1180px) {
+  .cx-chat-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cx-chat-rail {
+    max-height: none;
+  }
+
+  .cx-chat-thread .conversation-message {
+    max-width: 100%;
+  }
+}

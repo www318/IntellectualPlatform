@@ -1,0 +1,117 @@
+/* Shared page rhythm for the IPX workspace. Keep page-specific structure in
+   pages/*.css; this file owns the common canvas, gutters and panel language. */
+
+:root {
+  --ipx-content-max: var(--ipx-page-max);
+  --ipx-page-gutter: 28px;
+  --ipx-layout-gap: var(--ipx-space-6);
+  --ipx-stack-gap: var(--ipx-space-4);
+  --ipx-panel-radius: var(--ipx-radius-md);
+}
+
+.main {
+  min-width: 0;
+  padding: var(--ipx-space-6) var(--ipx-page-gutter) var(--ipx-space-10);
+}
+
+.main > * {
+  width: 100%;
+  max-width: var(--ipx-content-max);
+  margin-inline: auto;
+}
+
+.main > header,
+.main > .cx-page-head {
+  align-items: flex-start;
+  gap: var(--ipx-space-6);
+  margin-bottom: var(--ipx-space-6);
+}
+
+.main > header h1,
+.main > .cx-page-head h1 {
+  font-size: var(--ipx-text-20);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+
+.main > header p,
+.main > .cx-page-head p {
+  margin-top: 5px;
+  line-height: 1.55;
+}
+
+.cx-layout {
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+  gap: var(--ipx-layout-gap);
+}
+
+.cx-stack {
+  gap: var(--ipx-stack-gap);
+}
+
+.cx-panel,
+.panel,
+.home-side-card {
+  border-radius: var(--ipx-radius-md);
+  box-shadow: none;
+}
+
+.cx-panel-head {
+  gap: var(--ipx-space-3);
+  padding: var(--ipx-space-3) var(--ipx-space-4);
+}
+
+.cx-panel-head h3 {
+  font-size: var(--ipx-text-15);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.cx-panel-body {
+  padding: var(--ipx-space-4);
+}
+
+.cx-insight {
+  margin-bottom: 16px;
+  padding: 14px 16px;
+}
+
+@media (max-width: 1180px) {
+  .cx-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 900px) {
+  .main {
+    padding: var(--ipx-space-5) var(--ipx-space-4) var(--ipx-space-8);
+  }
+}
+
+@media (max-width: 640px) {
+  .main {
+    padding: var(--ipx-space-4) var(--ipx-space-4) var(--ipx-space-8);
+  }
+
+  .main > header,
+  .main > .cx-page-head {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .main > header h1,
+  .main > .cx-page-head h1 {
+    font-size: var(--ipx-text-20);
+  }
+
+  .cx-panel-head {
+    padding: 14px 14px 11px;
+  }
+
+  .cx-panel-body {
+    padding: 12px 14px 14px;
+  }
+}

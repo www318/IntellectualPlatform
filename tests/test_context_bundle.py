@@ -237,15 +237,16 @@ def test_bundle_endpoint_exposes_sections_and_sources(account):
 def test_knowledge_answer_uses_the_bundle(account, monkeypatch):
     """问答链路与规划链路使用同一份上下文，事实只走检索参数，不重复注入。"""
     from services.api.routers import common
+    from services.harness_plugins import rag_knowledge
 
     captured: dict = {}
-    monkeypatch.setattr(common, "hybrid_retrieve", lambda *args, **kwargs: [])
+    monkeypatch.setattr(rag_knowledge, "hybrid_retrieve", lambda *args, **kwargs: [])
 
     def fake_answer(db_, tenant_, question_, hits, **kwargs):
         captured.update(kwargs)
         return {"answer": "ok", "citations": [], "mode": "test"}
 
-    monkeypatch.setattr(common, "generate_answer", fake_answer)
+    monkeypatch.setattr(rag_knowledge, "generate_answer", fake_answer)
     with TestClient(app) as client:
         assert _create(client, account).status_code == 201
     db = database.connect(_tenant(account))

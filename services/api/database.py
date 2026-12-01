@@ -22,7 +22,7 @@ from fastapi import Request
 
 #: Minimum Flyway version this code understands. ``initialize`` refuses to run
 #: against an older schema instead of failing later on a missing column.
-REQUIRED_SCHEMA_VERSION = 45
+REQUIRED_SCHEMA_VERSION = 63
 
 
 def database_url() -> str:
@@ -264,6 +264,150 @@ def seed_agent_platform(db, tenant_id: str, user_id: str) -> str:
                 "VALUES(?,?,?,'1.0.0',?,?,'builtin','LOW') ON CONFLICT (tenant_id,name,version) DO NOTHING",
                 (str(uuid.uuid4()), tenant_id, name, description, json.dumps(schema)),
             )
+    # 本地工具：读工具定义常驻但不绑定到任何 Agent——设备离线时把普通问答路由到
+    # "打开用户电脑上的文件"既跑不通也不该发生。受控命令执行是显式例外：定义并
+    # 绑定到知识助手，但只有在有设备授权了该能力且在线时才会出现在工具列表里，
+    # 且每次调用都必须经过审批。与 V046 / V064 迁移保持一致。
+    device_tools = (
+        ("local_read_file", "Read a text file from the user's authorised local workspace on their own computer",
+         {"type": "object", "properties": {"path": {"type": "string", "minLength": 1}},
+          "required": ["path"], "additionalProperties": False}, "LOW"),
+        ("local_list_dir", "List files and directories inside the user's authorised local workspace",
+         {"type": "object", "properties": {"path": {"type": "string"}},
+          "additionalProperties": False}, "LOW"),
+        ("local_run_command",
+         "Run a shell command inside the user's authorised workspace on their own computer. "
+         "The command runs with the user's OS permissions and must be approved for every call. "
+         "在用户电脑上运行命令：工作区内执行，逐次审批",
+         {"type": "object", "properties": {"command": {"type": "string", "minLength": 1, "maxLength": 8192},
+                                           "timeout_ms": {"type": "integer", "minimum": 1000, "maximum": 300000}},
+          "required": ["command"], "additionalProperties": False}, "HIGH"),
+        ("computer_list_windows",
+         "List on-screen windows on the user's desktop (macOS, Windows, Linux) with app name, title, pid and bounds. "
+         "Read-only observation, no input is delivered. 列出电脑上的窗口",
+         {"type": "object", "properties": {"include_system": {"type": "boolean"},
+                                           "limit": {"type": "integer", "minimum": 1, "maximum": 500}},
+          "additionalProperties": False}, "LOW"),
+        ("computer_ui_tree",
+         "Read the Accessibility tree of a desktop window as structured text, including qualified element refs, role, title, value, bounds and actions. "
+         "Available on macOS natively and Windows/Linux when agent-desktop is installed. Call before acting so refs are fresh. "
+         "读取界面控件树",
+         {"type": "object", "properties": {"pid": {"type": "integer", "minimum": 1},
+                                           "window_index": {"type": "integer", "minimum": 0},
+                                           "max_depth": {"type": "integer", "minimum": 1, "maximum": 10},
+                                           "max_nodes": {"type": "integer", "minimum": 1, "maximum": 600}},
+          "additionalProperties": False}, "MEDIUM"),
+        ("computer_click",
+         "Click on the user's desktop. macOS accepts a unique role/title or coordinates; Windows/Linux use a fresh Accessibility ref from computer_ui_tree, or coordinates. Coordinate and multi-click actions use visible input. 点击屏幕坐标或界面元素",
+         {"type": "object", "properties": {"ref": {"type": "string", "minLength": 4}, "x": {"type": "number"}, "y": {"type": "number"},
+                                           "button": {"type": "string", "enum": ["left", "right"]},
+                                           "click_count": {"type": "integer", "minimum": 1, "maximum": 3},
+                                           "pid": {"type": "integer", "minimum": 1},
+                                           "window_index": {"type": "integer", "minimum": 0},
+                                           "role": {"type": "string"}, "title": {"type": "string"},
+                                           "description": {"type": "string"},
+                                           "occurrence": {"type": "integer", "minimum": 0}},
+          "additionalProperties": False}, "HIGH"),
+        ("computer_type",
+         "Type text into a focused control on macOS. On Windows/Linux pass a fresh ref from computer_ui_tree. Set replace=true to overwrite through Accessibility. 输入文本",
+         {"type": "object", "properties": {"ref": {"type": "string", "minLength": 4}, "text": {"type": "string", "minLength": 1, "maxLength": 4000},
+                                           "replace": {"type": "boolean"}},
+          "required": ["text"], "additionalProperties": False}, "HIGH"),
+        ("computer_key",
+         "Press a key combination on the user's macOS desktop, e.g. keys=[\"cmd\",\"shift\",\"t\"]. "
+         "按下快捷键",
+         {"type": "object", "properties": {"keys": {"type": "array", "minItems": 1, "maxItems": 5,
+                                                     "items": {"type": "string"}}},
+          "required": ["keys"], "additionalProperties": False}, "HIGH"),
+        ("computer_scroll",
+         "Scroll on macOS at desktop coordinates. On Windows/Linux use a fresh Accessibility scroll-area ref or desktop coordinates. Positive dy scrolls up, negative down. 滚动界面",
+         {"type": "object", "properties": {"ref": {"type": "string", "minLength": 4}, "x": {"type": "number"}, "y": {"type": "number"},
+                                           "dx": {"type": "integer", "minimum": -200, "maximum": 200},
+                                           "dy": {"type": "integer", "minimum": -200, "maximum": 200}},
+          "additionalProperties": False}, "HIGH"),
+        ("computer_focus_app",
+         "Bring the window for a process to the foreground before interacting with it. This changes the user's active window and always requires approval. 聚焦应用窗口（会切换前台，逐次审批）",
+         {"type": "object", "properties": {"pid": {"type": "integer", "minimum": 1}},
+          "required": ["pid"], "additionalProperties": False}, "HIGH"),
+    )
+    for name, description, schema, risk in device_tools:
+        # 迁移只给当时已存在的租户补了定义；之后注册的租户在这里补齐，
+        # 否则执行器会按 tool not_found 直接拒绝本地调用。
+        db.execute(
+            "INSERT INTO tool_definitions(id,tenant_id,name,version,description,input_schema_json,transport,risk_level) "
+            "VALUES(?,?,?,'1.0.0',?,?,'device',?) ON CONFLICT (tenant_id,name,version) DO NOTHING",
+            (str(uuid.uuid4()), tenant_id, name, description, json.dumps(schema), risk),
+        )
+    run_command = db.execute(
+        "SELECT id FROM tool_definitions WHERE tenant_id=? AND name='local_run_command' AND version='1.0.0'",
+        (tenant_id,),
+    ).fetchone()
+    if run_command is not None:
+        # 命令执行是高风险管理工具：即使租户把权限模式调成 auto，也必须逐次确认。
+        db.execute(
+            "INSERT INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,enabled,requires_approval) "
+            "VALUES(?,?,?,?,TRUE,TRUE) ON CONFLICT (agent_id,tool_id) "
+            "DO UPDATE SET enabled=TRUE, requires_approval=TRUE",
+            (str(uuid.uuid4()), tenant_id, agent_id, run_command["id"]),
+        )
+    # Computer Use：读窗口/控件树不打断流程；所有可能改变用户界面或前台状态的动作逐次审批。
+    for name, requires_approval in (
+        ("computer_list_windows", False),
+        ("computer_ui_tree", False),
+        ("computer_click", True),
+        ("computer_type", True),
+        ("computer_key", True),
+        ("computer_scroll", True),
+        ("computer_focus_app", True),
+    ):
+        computer_tool = db.execute(
+            "SELECT id FROM tool_definitions WHERE tenant_id=? AND name=? AND version='1.0.0'",
+            (tenant_id, name),
+        ).fetchone()
+        if computer_tool is None:
+            continue
+        db.execute(
+            "INSERT INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,enabled,requires_approval) "
+            "VALUES(?,?,?,?,TRUE,?) ON CONFLICT (agent_id,tool_id) "
+            "DO UPDATE SET enabled=TRUE, requires_approval=EXCLUDED.requires_approval",
+            (str(uuid.uuid4()), tenant_id, agent_id, computer_tool["id"], requires_approval),
+        )
+    # ask_user：运行暂停等待用户回答的内置工具。与 V063 迁移保持一致；
+    # 默认绑定到知识助手，由规划器在信息不足时决定是否主动提问。
+    ask_schema = {
+        "type": "object",
+        "properties": {
+            "question": {"type": "string", "minLength": 2, "maxLength": 500},
+            "options": {
+                "type": "array",
+                "items": {"type": "string", "minLength": 1, "maxLength": 120},
+                "minItems": 2, "maxItems": 4,
+            },
+        },
+        "required": ["question"],
+        "additionalProperties": False,
+    }
+    ask = db.execute(
+        "SELECT id FROM tool_definitions WHERE tenant_id=? AND name='ask_user' AND version='1.0.0'",
+        (tenant_id,),
+    ).fetchone()
+    if ask is None:
+        ask_id = str(uuid.uuid4())
+        db.execute(
+            "INSERT INTO tool_definitions(id,tenant_id,name,version,description,input_schema_json,transport,risk_level) "
+            "VALUES(?,?,'ask_user','1.0.0',"
+            "'Ask the user a clarifying question and pause the run until they answer. "
+            "Use only when a required choice cannot be inferred from the request. "
+            "向用户提问：缺少关键信息或需要用户选择时先问清楚，运行会暂停等待回答',?,'builtin','LOW') "
+            "ON CONFLICT (tenant_id,name,version) DO NOTHING",
+            (ask_id, tenant_id, json.dumps(ask_schema)),
+        )
+    else:
+        ask_id = ask["id"]
+    db.execute(
+        "INSERT INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,enabled) VALUES(?,?,?,?,TRUE) ON CONFLICT DO NOTHING",
+        (str(uuid.uuid4()), tenant_id, agent_id, ask_id),
+    )
     return agent_id
 
 

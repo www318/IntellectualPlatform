@@ -5,13 +5,15 @@ HTTP 只做校验与视图组装；分解、受限子运行、预算与聚合都
 """
 from __future__ import annotations
 
+import json
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from services.agent_runtime import team as team_runtime
 from services.api.database import get_db
-from services.api.routers.common import audit, owned_kb, require_admin
+from services.api.execution_events import append_run_event
+from services.api.routers.common import audit, is_admin, owned_kb, require_admin
 from services.api.routers.models import TeamCreateRequest, TeamRunRequest
 from services.api.security import current_user
 
@@ -121,6 +123,14 @@ async def run_team(team_id: str, body: TeamRunRequest,
     if not members:
         raise HTTPException(409, "团队没有可用成员")
     team = dict(row)
+    team_run_id = str(uuid.uuid4())
+
+    def emit(event: dict) -> None:
+        append_run_event(
+            auth["tenant"], team_run_id, event,
+            kind="team", created_by=auth["sub"],
+        )
+
     try:
         result = await team_runtime.execute_team_run(
             db,
@@ -132,6 +142,8 @@ async def run_team(team_id: str, body: TeamRunRequest,
             members=members,
             max_tasks=body.max_tasks,
             max_parallel=body.max_parallel,
+            run_id=team_run_id,
+            emit=emit,
         )
     except team_runtime.TeamPlanError as error:
         raise HTTPException(422, str(error)) from error
@@ -160,3 +172,88 @@ def get_team_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
         return team_runtime.load_team_run(db, auth["tenant"], run_id)
     except KeyError as error:
         raise HTTPException(404, "团队运行不存在") from error
+
+
+BOARD_COLUMNS = {
+    "PENDING": "pending",
+    "RUNNING": "running",
+    "SUCCEEDED": "succeeded",
+    "FAILED": "failed",
+    "BUDGET_EXCEEDED": "failed",
+}
+
+
+@router.get("/api/team-runs/{run_id}/board")
+def get_team_board(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    """看板四列 + 完整任务明细；Replay 复用 /api/runs/{id}/events。"""
+    run = db.execute(
+        "SELECT r.id,r.team_id,r.objective,r.status,r.error,r.created_by,r.created_at,r.completed_at,"
+        "t.name AS team_name "
+        "FROM agent_team_runs r "
+        "LEFT JOIN agent_teams t ON t.id=r.team_id AND t.tenant_id=r.tenant_id "
+        "WHERE r.id=? AND r.tenant_id=?",
+        (run_id, auth["tenant"]),
+    ).fetchone()
+    if not run:
+        raise HTTPException(404, "团队运行不存在")
+    if str(run["created_by"] or "") != str(auth["sub"]) and not is_admin(db, auth):
+        raise HTTPException(403, "无权查看该团队运行")
+
+    rows = db.execute(
+        "SELECT x.id,x.task_key,x.title,x.instruction,x.agent_id,x.status,x.depends_on,"
+        "x.child_run_id,x.result_summary,x.error,x.started_at,x.completed_at,"
+        "a.name AS agent_name "
+        "FROM agent_team_tasks x "
+        "LEFT JOIN agent_definitions a ON a.id=x.agent_id AND a.tenant_id=x.tenant_id "
+        "WHERE x.team_run_id=? AND x.tenant_id=? ORDER BY x.task_key",
+        (run_id, auth["tenant"]),
+    ).fetchall()
+
+    columns = {"pending": [], "running": [], "succeeded": [], "failed": []}
+    stats = {"total": 0, "pending": 0, "running": 0, "succeeded": 0, "failed": 0}
+    tasks = []
+    for row in rows:
+        raw_status = str(row["status"] or "").upper()
+        column = BOARD_COLUMNS.get(raw_status, "pending")
+        depends_on = row["depends_on"]
+        if isinstance(depends_on, str):
+            try:
+                depends_on = json.loads(depends_on)
+            except ValueError:
+                depends_on = []
+        task = {
+            "id": str(row["id"]),
+            "task_key": row["task_key"],
+            "title": row["title"],
+            "instruction": row["instruction"],
+            "agent_id": str(row["agent_id"]) if row["agent_id"] else None,
+            "agent_name": row["agent_name"],
+            "status": row["status"],
+            "column": column,
+            "depends_on": list(depends_on or []),
+            "child_run_id": str(row["child_run_id"]) if row["child_run_id"] else None,
+            "result_summary": row["result_summary"],
+            "error": row["error"],
+            "started_at": row["started_at"],
+            "completed_at": row["completed_at"],
+        }
+        tasks.append(task)
+        columns[column].append(task["task_key"])
+        stats[column] += 1
+        stats["total"] += 1
+
+    return {
+        "run": {
+            "id": str(run["id"]),
+            "team_id": str(run["team_id"]),
+            "team_name": run["team_name"],
+            "objective": run["objective"],
+            "status": run["status"],
+            "error": run["error"],
+            "created_at": run["created_at"],
+            "completed_at": run["completed_at"],
+        },
+        "columns": columns,
+        "stats": stats,
+        "tasks": tasks,
+    }

@@ -1,0 +1,378 @@
+/* ============================================================
+   管理页（审批 / 数据源 / 市场 / 记忆 / 技能 / 工作流 / 设备 /
+   监控 / 设置）内容区样式
+   设计稿：docs/ui/content-v4/ 中对应的 9 张 SVG
+   通用零件来自 content.css，这里只补管理页专属的排版。
+   ============================================================ */
+
+.cx-admin {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+}
+
+.cx-admin > .cx-page-head {
+  margin-bottom: 0;
+}
+
+/* ---------------------------------------------------------- 列表 */
+
+.cx-admin-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cx-admin-list > li + li {
+  margin-top: 9px;
+}
+
+.cx-admin-list > li.is-active > .cx-row {
+  border-color: var(--cx-brand-line);
+  background: var(--cx-brand-soft);
+}
+
+.cx-admin-scroll {
+  max-height: 430px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.cx-admin-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cx-muted);
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------- 筛选 */
+
+.cx-admin-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.cx-admin-filters label {
+  display: grid;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cx-muted);
+}
+
+.cx-admin-filter-actions {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+/* ---------------------------------------------------------- 当前选择 / 流水线 */
+
+.cx-admin-current {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 14px 0 2px;
+  padding: 11px 14px;
+  border: 1px solid var(--cx-line);
+  border-radius: var(--cx-radius-sm);
+  background: var(--cx-soft);
+  font-size: 12px;
+  color: var(--cx-muted);
+}
+
+.cx-admin-current strong {
+  color: var(--cx-ink);
+  font-weight: 600;
+}
+
+.cx-admin-pipeline {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+  margin-top: 14px;
+}
+
+.cx-step-interactive {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cx-step-interactive:hover,
+.cx-step-interactive.is-selected {
+  border-color: var(--cx-brand-line);
+  box-shadow: 0 4px 14px -10px rgba(15, 26, 20, 0.4);
+}
+
+/* ---------------------------------------------------------- 指标 */
+
+.cx-admin-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.cx-admin-stat {
+  padding: 16px 18px;
+  border: 1px solid var(--cx-line);
+  border-radius: var(--cx-radius);
+  background: var(--cx-panel);
+  box-shadow: 0 1px 2px rgba(15, 26, 20, 0.04);
+}
+
+.cx-admin-stat span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--cx-muted);
+}
+
+.cx-admin-stat strong {
+  display: block;
+  margin-top: 6px;
+  font-size: 25px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--cx-title);
+}
+
+.cx-admin-stat em {
+  display: block;
+  margin-top: 5px;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--cx-muted);
+}
+
+/* ---------------------------------------------------------- 用量条 */
+
+.cx-admin-chart {
+  display: grid;
+  gap: 11px;
+}
+
+.cx-admin-chart-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 180px) minmax(0, 1fr) 82px;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--cx-ink-soft);
+}
+
+.cx-admin-chart-row > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cx-admin-chart-track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--cx-soft);
+}
+
+.cx-admin-chart-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #60a5fa, var(--cx-brand));
+}
+
+.cx-admin-chart-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--cx-muted);
+}
+
+/* ---------------------------------------------------------- 服务健康 */
+
+.cx-admin-health {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.cx-admin-health-card {
+  padding: 14px;
+  border: 1px solid var(--cx-line);
+  border-radius: var(--cx-radius-sm);
+  background: var(--cx-soft);
+}
+
+.cx-admin-health-card strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--cx-ink);
+}
+
+.cx-admin-health-card small {
+  display: block;
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--cx-muted);
+}
+
+.cx-admin-health-card .cx-pill {
+  margin-top: 10px;
+}
+
+/* ---------------------------------------------------------- 卡片 / 动作 */
+
+.cx-admin-card {
+  padding: 14px 16px;
+  border: 1px solid var(--cx-line);
+  border-radius: var(--cx-radius-sm);
+  background: #fff;
+}
+
+.cx-admin-card > strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--cx-ink);
+}
+
+.cx-admin-card > small {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--cx-muted);
+}
+
+.cx-admin-note {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--cx-line);
+  border-radius: var(--cx-radius-sm);
+  background: var(--cx-soft);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--cx-muted);
+}
+
+.cx-admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.cx-admin-actions .cx-primary-button,
+.cx-admin-actions .cx-secondary-button {
+  min-height: 34px;
+  padding: 0 14px;
+  font-size: 12.5px;
+}
+
+.cx-admin-actions .cx-link {
+  font-size: 12px;
+}
+
+/* ---------------------------------------------------------- 证据 */
+
+.cx-admin-evidence {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.cx-admin-evidence li {
+  padding: 10px 12px;
+  border: 1px solid var(--cx-line);
+  border-radius: var(--cx-radius-sm);
+  background: var(--cx-soft);
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--cx-ink-soft);
+}
+
+.cx-admin-evidence small {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--cx-brand-deep);
+}
+
+/* ---------------------------------------------------------- 弹窗 */
+
+.cx-admin-dialog {
+  width: min(760px, 96vw);
+  max-height: 90vh;
+  overflow: auto;
+}
+
+.cx-admin-dialog-wide {
+  width: min(1120px, 96vw);
+}
+
+.cx-admin-pairing pre {
+  margin: 10px 0;
+  padding: 12px;
+  border: 1px solid var(--cx-line);
+  border-radius: var(--cx-radius-sm);
+  background: var(--cx-soft);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  overflow-x: auto;
+}
+
+.cx-admin-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 500;
+}
+
+.cx-admin-check input {
+  width: auto;
+  margin: 0;
+}
+
+/* ---------------------------------------------------------- 窄屏 */
+
+@media (max-width: 1180px) {
+  .cx-admin-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cx-admin-health,
+  .cx-admin-pipeline {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cx-admin-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 700px) {
+  .cx-admin-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cx-admin-chart-row {
+    grid-template-columns: minmax(0, 1fr) 76px;
+  }
+
+  .cx-admin-chart-row .cx-admin-chart-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}

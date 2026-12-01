@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ipx.local/contracts/harness-plugin-manifest.v1.json",
+  "title": "Harness Plugin Manifest v1",
+  "description": "A plugin contributes capabilities. Entrypoints never appear here for tenant plugins: builtin code is registered by the kernel, tenant plugins stay declarative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["key", "name", "version", "trust", "capabilities"],
+  "properties": {
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.\\-]{1,127}$"
+    },
+    "name": { "type": "string", "minLength": 1 },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "trust": {
+      "type": "string",
+      "enum": ["declarative", "builtin", "subprocess"]
+    },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "id"],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["model", "tool", "retriever", "agent", "answer", "context"]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_.\\-]{1,127}$"
+          }
+        }
+      }
+    },
+    "config_schema": { "type": "object" },
+    "permissions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*:[a-z][a-z0-9_*]*$"
+      }
+    },
+    "hooks": {
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "description": { "type": "string" }
+  }
+}

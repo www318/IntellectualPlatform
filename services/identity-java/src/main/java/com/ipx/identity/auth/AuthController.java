@@ -23,6 +23,14 @@ public class AuthController {
     public TokenResponse refresh(@Valid @RequestBody RefreshRequest request){return auth.refresh(request.refreshToken());}
     @PostMapping("/logout") @ResponseStatus(HttpStatus.NO_CONTENT)
     public void logout(@AuthenticationPrincipal Jwt jwt,@RequestBody(required=false) RefreshRequest request){auth.logout(tenants.tenantId(jwt),tenants.userId(jwt),request==null?null:request.refreshToken());}
+    @PostMapping("/pairing-codes")
+    public PairingCodeResponse createPairingCode(@AuthenticationPrincipal Jwt jwt,WebRequest web){
+        return auth.createPairing(tenants.tenantId(jwt),tenants.userId(jwt),web.getHeader("X-Forwarded-For"));
+    }
+    @PostMapping("/pairing-codes/redeem")
+    public TokenResponse redeemPairingCode(@Valid @RequestBody PairingRedeemRequest request,WebRequest web){
+        return auth.redeemPairing(request.code(),web.getHeader("X-Forwarded-For"));
+    }
     @GetMapping("/me")
     public UserView me(@AuthenticationPrincipal Jwt jwt){return auth.me(tenants.tenantId(jwt),tenants.userId(jwt));}
 }

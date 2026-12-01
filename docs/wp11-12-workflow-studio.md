@@ -1,16 +1,20 @@
 # Workflow Studio: backend connected
 
-The tenant admin console now connects to the workflow API instead of remaining a standalone editor.
+The tenant admin console connects to the workflow API instead of remaining a standalone editor.
 
 ## Available from the UI
 
-1. Edit a DAG definition in JSON.
+1. Edit a DAG definition on a visual canvas: nodes are added from a type palette and dragged
+   into position; the definition is still edited as JSON underneath.
 2. Validate JSON locally; server-side validation checks node types, dependencies, cycles, conditions, retry limits, and compensation declarations.
 3. Create a workflow and publish a new immutable version.
 4. Start the active version through Temporal.
 5. Poll a newly started run and inspect its status, nodes, output, errors, and recent run history.
 
-The API supports `DATA_SET`, `DATA_COPY`, `DATA_MERGE`, and `DATA_SUM` nodes. The UI does not offer a drag-and-drop graph editor, editing or deletion of existing workflow metadata, pause/resume/cancel, or arbitrary MCP/Agent side-effect nodes.
+The API supports `DATA_SET`, `DATA_COPY`, `DATA_MERGE`, and `DATA_SUM` nodes. The canvas
+additionally offers `AGENT_QUERY` (knowledge question) nodes. The UI still does not offer
+editing or deletion of existing workflow metadata, pause/resume/cancel, or arbitrary
+MCP/Agent side-effect nodes.
 
 ## Routes
 
@@ -29,4 +33,8 @@ Start API + Temporal + workflow worker using the existing Compose `core` and `wo
 
 ## Limits
 
-Workflow definitions and execution state in the current Python API/worker are stored in SQLite. Java Identity and Flyway use PostgreSQL separately. Production deployment requires moving these workflow repositories and worker activities to the shared PostgreSQL/RLS data path and re-running tenant isolation and Temporal recovery tests against that path.
+Workflow definitions and execution state live in the shared PostgreSQL database
+(`workflow_definitions`, `workflow_definition_versions`, `workflow_runs`, `workflow_node_runs`
+— V016) with RLS, alongside the Java Identity service; there is no separate SQLite path.
+Remaining gaps are the ones listed above: no metadata edit/delete, no run
+pause/resume/cancel, and no arbitrary MCP/Agent side-effect nodes.

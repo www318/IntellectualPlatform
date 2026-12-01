@@ -1,0 +1,263 @@
+/* ============================================================
+   知识库（workspace）内容区样式
+   设计稿：docs/ui/content-v4/workspace.svg（企业知识检索 + AI 综合回答）
+   通用零件来自 content.css，这里只写本页面专属的部分。
+   ============================================================ */
+
+.cx-knowledge {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+}
+
+/* ---------------------------------------------------------- 顶部检索卡 */
+
+.cx-knowledge-search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cx-knowledge-search-row .cx-search {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+}
+
+.cx-knowledge-scope {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.cx-knowledge-scope .cx-tabs {
+  margin: 0;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+
+.cx-knowledge-scope-label {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cx-muted);
+}
+
+/* ---------------------------------------------------------- 命中结果 */
+
+.cx-knowledge-detail-split {
+  margin-left: 14px;
+}
+
+.cx-knowledge-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cx-muted);
+  white-space: nowrap;
+}
+
+.cx-knowledge-hits {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cx-knowledge-hit {
+  padding: 15px 16px 13px;
+  border: 1px solid var(--cx-line);
+  border-radius: var(--cx-radius-sm);
+  background: #fff;
+}
+
+.cx-knowledge-hit-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--cx-brand-deep);
+  overflow-wrap: anywhere;
+}
+
+.cx-knowledge-hit-excerpt {
+  margin: 9px 0 0;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: #475569;
+  overflow-wrap: anywhere;
+}
+
+.cx-knowledge-hit-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 13px;
+}
+
+.cx-knowledge-hit-source {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--cx-muted);
+  overflow-wrap: anywhere;
+}
+
+.cx-knowledge-hit-open {
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cx-brand);
+  cursor: pointer;
+}
+
+.cx-knowledge-hit-open:hover:not(:disabled) {
+  color: var(--cx-brand-deep);
+  text-decoration: underline;
+}
+
+.cx-knowledge-hit-open:disabled {
+  color: var(--cx-muted);
+  cursor: default;
+}
+
+/* ---------------------------------------------------------- AI 综合回答 */
+
+.cx-knowledge-aside-body {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.cx-knowledge-points-heading {
+  margin: 0 0 11px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--cx-brand-deep);
+}
+
+.cx-knowledge-points {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 10px;
+}
+
+.cx-knowledge-points li {
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--cx-ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.cx-knowledge-cite-box {
+  margin-top: 16px;
+  padding: 13px 14px;
+  border-radius: var(--cx-radius-sm);
+  background: var(--cx-info-bg);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cx-brand-deep);
+}
+
+.cx-knowledge-cite-list {
+  margin: 9px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 5px;
+}
+
+.cx-knowledge-cite-list button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cx-brand-deep);
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.cx-knowledge-cite-list button:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.cx-knowledge-cite-list button:disabled {
+  color: var(--cx-muted);
+  cursor: default;
+}
+
+.cx-knowledge-continue {
+  width: 100%;
+  margin-top: 16px;
+}
+
+/* ---------------------------------------------------------- 管理区 */
+
+.cx-knowledge-toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cx-brand);
+  cursor: pointer;
+}
+
+.cx-knowledge-toggle:hover {
+  color: var(--cx-brand-deep);
+  text-decoration: underline;
+}
+
+.cx-knowledge-manage {
+  display: grid;
+  gap: 16px;
+}
+
+.cx-knowledge-manage .workspace-summary {
+  margin-bottom: 0;
+}
+
+.cx-knowledge-manage .workspace-toolbar {
+  margin-bottom: 0;
+}
+
+.cx-knowledge-manage .recent-section {
+  margin-top: 0;
+}
+
+/* ---------------------------------------------------------- 详情弹窗（沿用 content-v4 配色） */
+
+.cx-knowledge-detail .panel-head h3 {
+  font-size: 15px;
+  color: var(--cx-title);
+}
+
+.cx-knowledge-detail .citation {
+  border-color: var(--cx-brand-line);
+  border-left-color: var(--cx-brand);
+  background: var(--cx-brand-soft);
+}
+
+.cx-knowledge-detail .conversation-message.assistant {
+  border-color: var(--cx-brand-line);
+}
+
+/* ---------------------------------------------------------- 窄屏 */
+
+@media (max-width: 1180px) {
+  .cx-knowledge-search-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cx-knowledge-search-row .cx-primary-button {
+    width: 100%;
+  }
+}

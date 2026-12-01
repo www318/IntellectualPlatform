@@ -1,6 +1,6 @@
 # API 概览
 
-所有 `/api` 业务路由除注册、登录和健康检查外均需 `Authorization: Bearer <access_token>`。
+所有 `/api` 业务路由除注册、登录、配对码兑换和健康检查外均需 `Authorization: Bearer <access_token>`。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -9,9 +9,13 @@
 | GET | `/api/model-usage` | 租户 LLM 用量报表（管理员，按用途/模型聚合 Token 与延迟） |
 | POST | `/api/auth/register` | 创建租户和首位用户 |
 | POST | `/api/auth/login` | 登录并获取 24 小时令牌 |
+| POST | `/api/auth/pairing-codes` | 已登录端签发一次性手机扫码配对码（120 秒有效） |
+| POST | `/api/auth/pairing-codes/redeem` | 手机凭配对码兑换令牌；匿名、单次使用 |
 | GET | `/api/auth/me` | 当前用户 |
 | POST | `/api/v1/auth/register` | Java Identity 注册企业管理员并返回 Access/Refresh Token |
 | POST | `/api/v1/auth/login` | 按企业 slug、邮箱、密码登录 |
+| POST | `/api/v1/auth/pairing-codes` | 已登录用户签发一次性手机配对码 |
+| POST | `/api/v1/auth/pairing-codes/redeem` | 凭配对码换取完整会话（单次使用） |
 | POST | `/api/v1/auth/refresh` | 轮换 Refresh Token；检测重放并撤销整个会话族 |
 | POST | `/api/v1/auth/logout` | 撤销 Refresh Token |
 | GET | `/api/v1/auth/me` | 以 JWT 租户上下文读取当前用户、角色和权限 |
@@ -35,6 +39,7 @@
 | POST | `/api/knowledge-bases/{id}/query` | BM25 + 字符重合度检索，返回答案及引用片段 |
 | GET | `/api/agent/tools` | 列出当前可用的显式注册工具 |
 | POST | `/api/knowledge-bases/{id}/agent` | 运行带计划和工具调用轨迹的知识 Agent |
+| POST | `/api/knowledge-bases/{id}/agent/stream` | 同上，但以 SSE 边跑边推：`run → plan → step_started → step_finished → delta… → answer → done`，失败为 `error`。`delta` 携带答案片段（`text`），`answer` 携带完整答案与引用 |
 | POST | `/api/agent/runs` | 启动 Agent Run，可延续用户自己的会话 |
 | GET | `/api/agent/runs/{runId}` | 查询持久化运行状态与步骤检查点 |
 | GET | `/api/agent/conversations/{conversationId}` | 读取当前用户会话记忆与消息引用 |
@@ -47,6 +52,11 @@
 | GET | `/api/tool-executions` | 查询当前租户工具执行审计（管理员） |
 | GET | `/api/tool-approvals` | 查询审批记录（管理员） |
 | POST | `/api/tool-approvals/{approvalId}/decision` | 批准/拒绝；必须由不同于请求人的租户管理员处理 |
+| GET/POST | `/api/devices` | 列出/注册本地设备（管理员）；注册同时授权能力并返回设备令牌 |
+| PATCH/DELETE | `/api/devices/{id}` | 改名、改平台/工作区/状态；删除即软吊销并断开在线连接 |
+| PUT | `/api/devices/{id}/capabilities` | 用完整集合覆盖本地工具授权（需重新握手） |
+| POST | `/api/devices/{id}/token` | 重新配对，取回确定性派生的设备令牌 |
+| GET | `/api/devices/{id}/requests` | 设备调用明细：下发审计（参数、状态、错误、耗时），支持 `status`/`limit` |
 | GET/POST/DELETE | `/api/feishu/user-mappings` | 管理 Feishu `open_id` 与 IPX 用户、默认知识库映射（管理员） |
 | GET/POST/DELETE | `/api/feishu/chat-bindings` | 管理群聊 `chat_id` 与同租户知识库绑定（管理员） |
 

@@ -4,6 +4,8 @@ services:
     build:
       context: ../..
       dockerfile: deployments/docker/api.Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     environment:
       IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_SECRET_KEY: ${IPX_SECRET_KEY:-local-compose-change-this-secret}
@@ -11,6 +13,11 @@ services:
       # The API verifies tokens; it does not issue them.
       IPX_IDENTITY_URL: http://identity:8081
       IPX_MAX_UPLOAD_MB: ${IPX_MAX_UPLOAD_MB:-20}
+      # 桌面端（Tauri）从本机 webview 直接调 API：dev 是 localhost:1420，
+      # 打包后是 tauri 自定义协议来源，需要显式放进 CORS 白名单。
+      IPX_CORS_ORIGINS: ${IPX_CORS_ORIGINS:-http://localhost:8000,http://localhost:1420,http://tauri.localhost,https://tauri.localhost,tauri://localhost}
+      # 托管预览（Figma Make 等）的来源域名随部署变化，用正则补充白名单。
+      IPX_CORS_ORIGIN_REGEX: ${IPX_CORS_ORIGIN_REGEX:-}
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-ipx-local}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-local-development-only-change-me}
       IPX_S3_INTERNAL_ENDPOINT: http://rustfs:9000
@@ -19,6 +26,8 @@ services:
       IPX_S3_REGION: ${IPX_S3_REGION:-us-east-1}
       IPX_S3_CORS_ORIGINS: ${IPX_S3_CORS_ORIGINS:-http://localhost:8000}
       IPX_MCP_SERVER_URL: http://mcp-server:8104/mcp
+      # transport='device' 的本地工具经设备网关下发到用户自己的机器。
+      IPX_DEVICE_GATEWAY_URL: http://device-gateway:8110
       IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
       IPX_TEMPORAL_ADDRESS: temporal:7233
       IPX_TEMPORAL_TASK_QUEUE: ipx-approvals
@@ -145,6 +154,31 @@ services:
       timeout: 3s
       retries: 10
     profiles: [core]
+  # 设备网关：桌面端 / 本地运行时出站长连接，服务端把本地工具调用转交过去。
+  # 连接只存在于进程内，因此必须单实例部署（不做 --scale），设备侧用粘性路由
+  # 也只能指向同一个副本。不要给它加 host 端口：入口只有 edge。
+  device-gateway:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/device-gateway.Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    command: ["python", "-m", "services.device_gateway.server"]
+    restart: unless-stopped
+    environment:
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
+      IPX_DEVICE_GATEWAY_PORT: "8110"
+      IPX_LOG_LEVEL: ${IPX_LOG_LEVEL:-INFO}
+    expose: ["8110"]
+    depends_on:
+      db-migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8110/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    profiles: [core]
   # Public entrance. Balances across every API replica and retries the next one
   # when a replica is restarting. `make edge-reload` re-resolves DNS after a
   # scaling change.
@@ -154,6 +188,8 @@ services:
     ports: ["${IPX_API_PORT:-18000}:80"]
     depends_on:
       api: { condition: service_healthy }
+      # nginx 在启动时解析 upstream，网关还没起会直接退出。
+      device-gateway: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1/nginx-health"]
       interval: 10s
@@ -186,6 +222,8 @@ services:
     build:
       context: ../..
       dockerfile: deployments/docker/gateway.Dockerfile
+      args:
+        GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
     environment:
       IPX_GATEWAY_ADDR: :8080
       IPX_IDENTITY_URL: http://identity:8081
@@ -300,6 +338,8 @@ services:
     build:
       context: ../..
       dockerfile: deployments/docker/mcp-server.Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     environment:
       IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
@@ -456,6 +496,8 @@ services:
     build:
       context: ../..
       dockerfile: deployments/docker/feishu-connector.Dockerfile
+      args:
+        GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
     environment:
       FEISHU_CONNECTOR_ADDR: :8085
       FEISHU_EVENT_MODE: ${FEISHU_EVENT_MODE:-websocket}
@@ -478,6 +520,8 @@ services:
     build:
       context: ../..
       dockerfile: deployments/docker/api.Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     command: ["python", "-m", "services.feishu_connector.worker"]
     environment:
       IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
@@ -508,6 +552,8 @@ services:
     build:
       context: ../..
       dockerfile: deployments/docker/api.Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     command: ["python", "-m", "services.ingestion_worker.worker"]
     environment:
       IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
@@ -563,6 +609,8 @@ services:
     build:
       context: ../..
       dockerfile: deployments/docker/api.Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     command: ["python", "-m", "services.outbox_relay.relay"]
     environment:
       IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
@@ -592,6 +640,8 @@ services:
     build:
       context: ../..
       dockerfile: deployments/docker/api.Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     command: ["python", "-m", "services.ingestion_worker.reconcile"]
     environment:
       IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
@@ -707,6 +757,8 @@ services:
     build:
       context: ../..
       dockerfile: deployments/docker/api.Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     command: ["python", "-m", "services.approval_workflow.worker"]
     restart: unless-stopped
     environment:
@@ -715,6 +767,7 @@ services:
       IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_MCP_ALLOWED_HOSTS: ${IPX_MCP_ALLOWED_HOSTS:-mcp-server,localhost}
       IPX_MCP_TOKEN_DEMO: ${IPX_MCP_TOKEN_DEMO:-}
+      IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
     volumes: ["ipx-data:/app/data"]
     depends_on:
       temporal: { condition: service_started }
@@ -723,6 +776,8 @@ services:
     build:
       context: ../..
       dockerfile: deployments/docker/api.Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     command: ["python", "-m", "services.approval_workflow.agent_worker"]
     restart: unless-stopped
     environment:
@@ -752,6 +807,8 @@ services:
     build:
       context: ../..
       dockerfile: deployments/docker/api.Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     command: ["python", "-m", "services.autonomy.worker"]
     restart: unless-stopped
     environment:
@@ -770,6 +827,8 @@ services:
     build:
       context: ../..
       dockerfile: deployments/docker/api.Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     command: ["python", "-m", "services.workflow_engine.worker"]
     restart: unless-stopped
     environment:
@@ -785,6 +844,8 @@ services:
     build:
       context: ../..
       dockerfile: deployments/docker/api.Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     command: ["python", "-m", "services.team.worker"]
     restart: unless-stopped
     environment:
@@ -800,6 +861,8 @@ services:
     build:
       context: ../..
       dockerfile: deployments/docker/api.Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     command: ["python", "-m", "services.connector_hub.worker"]
     restart: unless-stopped
     environment:

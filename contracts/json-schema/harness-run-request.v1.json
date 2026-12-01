@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ipx.local/contracts/harness-run-request.v1.json",
+  "title": "Harness Run Request v1",
+  "description": "One kernel run. It intentionally carries plugin configuration instead of agent_id/kb_id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tenant_id", "user_id", "question", "harness"],
+  "properties": {
+    "tenant_id": { "type": "string", "minLength": 1 },
+    "user_id": { "type": "string", "minLength": 1 },
+    "question": { "type": "string", "minLength": 1 },
+    "harness": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.\\-]{1,127}$"
+    },
+    "conversation_id": { "type": ["string", "null"], "minLength": 1 },
+    "plugin_config": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_.\\-]{1,127}$" },
+      "additionalProperties": { "type": "object" }
+    },
+    "permission_mode": {
+      "type": "string",
+      "enum": ["auto", "default", "read_only"]
+    },
+    "metadata": { "type": "object" }
+  }
+}

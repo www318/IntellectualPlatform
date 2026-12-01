@@ -36,3 +36,6 @@ deployments/nginx/certs/
 # Local assistant/IDE state and demo source documents
 .trae/
 docs/pdf/
+
+# generated UI audit screenshots
+docs/design/audit/*/

@@ -6,11 +6,10 @@ from datetime import UTC, datetime
 from fastapi import HTTPException
 
 from services.api.audit_log import record_event
-from services.api.hybrid_retrieval import retrieve as hybrid_retrieve
 from services.api.ingestion_events import build_uploaded_event, ingestion_mode, publish_uploaded
+from services.harness_plugins.rag_knowledge import answer as knowledge_answer
+from services.harness_plugins.rag_knowledge import answer_streaming as knowledge_answer_streaming
 from services.ingestion_worker.pipeline import index_document
-from services.model_gateway.answer import generate_answer
-from services.observability import record_exception, span
 
 
 def audit(db, auth, action: str, resource_type: str, resource_id: str, details: dict | None = None):
@@ -64,45 +63,6 @@ def owned_kb(db, tenant_id: str, kb_id: str):
     if not row:
         raise HTTPException(404, "Knowledge base not found")
     return dict(row)
-
-
-def knowledge_answer(
-    db,
-    tenant_id: str,
-    kb_id: str,
-    question: str,
-    limit: int,
-    user_id: str | None = None,
-    agent_id: str | None = None,
-) -> dict:
-    """Retrieve then answer, traced as one operation with its retrieval shape."""
-    from services.api.document_acl import filter_visible_hits
-
-    with span("ipx.knowledge.answer", {
-        "ipx.tenant_id": tenant_id, "ipx.knowledge_base_id": kb_id, "ipx.limit": limit,
-    }) as current:
-        try:
-            hits = hybrid_retrieve(db, tenant_id, kb_id, question, limit)
-            hits = filter_visible_hits(db, tenant_id, user_id, hits)
-            if current is not None:
-                current.set_attribute("ipx.hit_count", len(hits))
-                current.set_attribute("ipx.top_score", float(hits[0].get("score", 0)) if hits else 0.0)
-            # 规范、偏好、事实与技能由 Context Engine 统一组装并标注来源，
-            # 调用点不再各自拼接提示词。
-            from services.context_engine.bundle import build_context
-
-            bundle = build_context(db, tenant_id, question, user_id, agent_id)
-            result = generate_answer(
-                db, tenant_id, question, hits,
-                facts=bundle.facts_lines, instructions=bundle.instructions,
-            )
-            if current is not None:
-                current.set_attribute("ipx.answer_mode", result.get("mode", ""))
-                current.set_attribute("ipx.context_items", len(bundle.items))
-            return result
-        except Exception as error:
-            record_exception(current, error)
-            raise
 
 
 def dispatch_ingestion(db, tenant_id: str, row) -> str:

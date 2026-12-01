@@ -32,3 +32,9 @@ export function formatDate(value?: string | null): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
 }
+
+/** 金额统一按 4 位小数展示；币种来自服务端，不在界面换算。 */
+export function formatMoney(value: number, currency = "USD"): string {
+  if (!Number.isFinite(value)) return "-";
+  return `${value.toFixed(4)} ${currency}`;
+}

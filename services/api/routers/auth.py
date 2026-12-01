@@ -10,13 +10,21 @@ import logging
 import io
 import uuid
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from services.api import identity, object_storage
 from services.api.database import get_db, seed_agent_platform, set_tenant_context
 from services.api.routers.common import audit, require_admin, user_row
-from services.api.routers.models import LoginRequest, OrganizationRequest, ProfileUpdateRequest, RefreshRequest, RegisterRequest
+from services.api.routers.models import (
+    LoginRequest,
+    LogoutRequest,
+    OrganizationRequest,
+    PairingRedeemRequest,
+    ProfileUpdateRequest,
+    RefreshRequest,
+    RegisterRequest,
+)
 from services.api.security import current_user
 
 logger = logging.getLogger("ipx.api.auth")
@@ -59,6 +67,29 @@ def login(body: LoginRequest):
 @router.post("/api/auth/refresh")
 def refresh(body: RefreshRequest):
     return _forward(lambda: identity.refresh(body.refresh_token))
+
+
+@router.post("/api/auth/logout", status_code=204)
+def logout(request: Request, body: LogoutRequest | None = None, auth=Depends(current_user)):
+    """吊销当前 refresh token；本地状态由客户端清理。"""
+    header = request.headers.get("authorization", "")
+    token = header[7:].strip() if header.lower().startswith("bearer ") else ""
+    _forward(lambda: identity.logout(token, body.refresh_token if body else None))
+    return Response(status_code=204)
+
+
+@router.post("/api/auth/pairing-codes")
+def create_pairing_code(request: Request, auth=Depends(current_user)):
+    """已登录的桌面端生成一次性手机配对码。"""
+    header = request.headers.get("authorization", "")
+    token = header[7:].strip() if header.lower().startswith("bearer ") else ""
+    return _forward(lambda: identity.create_pairing_code(token))
+
+
+@router.post("/api/auth/pairing-codes/redeem")
+def redeem_pairing_code(body: PairingRedeemRequest):
+    """手机扫码后凭配对码换取令牌；接口匿名，码本身即凭证。"""
+    return _forward(lambda: identity.redeem_pairing_code(body.code))
 
 
 def _profile(db, auth):

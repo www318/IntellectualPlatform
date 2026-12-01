@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from typing import Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -19,7 +19,7 @@ from starlette.routing import Mount, Route
 
 from services.api.database import connect, is_integrity_error
 from services.api.hybrid_retrieval import retrieve
-from services.model_gateway.answer import generate_answer
+from services.model_gateway.answer import generate_answer, stream_answer
 from services.mcp_server.auth import (
     HEADER_VERSION,
     SIGNATURE_VERSION,
@@ -161,6 +161,42 @@ def _principal() -> Principal:
     return principal
 
 
+async def _report_delta(ctx: Context | None, progress: int, text: str) -> None:
+    """Send one piece of the answer as a progress notification.
+
+    The notification is tied to the request that asked for the answer, so it
+    arrives on that very request's event stream. The usual
+    ``ctx.report_progress`` would put it on the session's standalone
+    notification stream, which does not exist here: the MCP server runs in
+    stateless mode and closes every session when the request ends.
+
+    A client that did not ask for progress gets nothing: the notification
+    needs a progress token, and the token only exists when the request
+    carried one.
+    """
+    if ctx is None:
+        return
+    meta = ctx.request_context.meta
+    token = meta.progressToken if meta else None
+    if token is None:
+        return
+    from mcp import types
+
+    await ctx.request_context.session.send_notification(
+        types.ServerNotification(
+            types.ProgressNotification(
+                params=types.ProgressNotificationParams(
+                    progressToken=token,
+                    progress=float(progress),
+                    total=None,
+                    message=text,
+                )
+            )
+        ),
+        related_request_id=ctx.request_id,
+    )
+
+
 def _assert_signed_agent(principal: Principal, agent_id: str) -> str:
     """Reject an Agent argument that differs from the signed Agent identity."""
     signed = principal.get("agent_id", "")
@@ -188,8 +224,19 @@ def _binding(db, agent_id: str, tenant_id: str, tool_name: str):
 
 
 @mcp.tool()
-def knowledge_search(agent_id: str, knowledge_base_id: str, query: str, limit: int = 5) -> dict[str, Any]:
-    """Search indexed enterprise knowledge accessible to the authenticated tenant."""
+async def knowledge_search(
+    agent_id: str,
+    knowledge_base_id: str,
+    query: str,
+    limit: int = 5,
+    ctx: Context = None,
+) -> dict[str, Any]:
+    """Search indexed enterprise knowledge accessible to the authenticated tenant.
+
+    The answer is written out while it is generated: every chunk is reported
+    as an MCP progress notification. Clients that do not send a progress token
+    simply get the whole answer at the end, exactly as before.
+    """
     principal = _principal()
     if not 1 <= limit <= 20 or len(query.strip()) < 2:
         raise ValueError("query must contain at least two characters and limit must be 1..20")
@@ -213,11 +260,19 @@ def knowledge_search(agent_id: str, knowledge_base_id: str, query: str, limit: i
         from services.context_engine.bundle import build_context
 
         bundle = build_context(db, principal["tenant"], query, principal.get("sub"), agent_id)
-        result = {
-            "query": query,
-            **generate_answer(db, principal["tenant"], query, citations,
-                              facts=bundle.facts_lines, instructions=bundle.instructions),
-        }
+        progress = 0
+
+        async def publish(text: str) -> None:
+            nonlocal progress
+            progress += 1
+            await _report_delta(ctx, progress, text)
+
+        answer = await stream_answer(
+            db, principal["tenant"], query, citations,
+            facts=bundle.facts_lines, instructions=bundle.instructions,
+            on_delta=publish,
+        )
+        result = {"query": query, **answer}
         elapsed = int((time.monotonic() - started) * 1000)
         db.execute("UPDATE tool_executions SET status='completed',result_json=?,duration_ms=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (json.dumps(result, ensure_ascii=False, default=str), elapsed, execution_id))
         db.commit()

@@ -33,12 +33,19 @@ STATUS_COMPLETED = "completed"
 STATUS_FAILED = "failed"
 STATUS_SKIPPED = "skipped"
 STATUS_WAITING_APPROVAL = "waiting_approval"
+STATUS_WAITING_INPUT = "waiting_input"
 
 #: Failures that must not be retried: a decision was made, not a hiccup.
 NON_RETRYABLE = {
     "approval_required", "circuit_open", "unauthorized", "forbidden", "uncertain",
+    # 提问是等待用户输入，不是瞬时故障；重试只会生成重复的问题。
+    "question_required",
     # Sandbox limits are deterministic: retrying would only burn more budget.
     "budget_exceeded", "result_too_large",
+    # 设备离线或超时不会因为立刻重试就好转，重试只会把同一次本地调用发三遍。
+    "device_unavailable",
+    # 插件声明式拒绝是确定性决策，重试不会改变结论。
+    "plugin_denied",
 }
 
 
@@ -108,6 +115,8 @@ class StepOutcome:
     #: Set when the step stopped on the approval gate, so callers can hand the
     #: approval back to the user instead of only reporting a pause.
     approval_id: str | None = None
+    #: Set when the step stopped waiting for the user's answer to a question.
+    question_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -119,16 +128,24 @@ class StepOutcome:
             "duration_ms": self.duration_ms,
             "attempts": self.attempts,
             "approval_id": self.approval_id,
+            "question_id": self.question_id,
         }
 
 
 class TransientToolError(RuntimeError):
     """A failure that is worth retrying."""
 
-    def __init__(self, message: str, reason: str = "transient", approval_id: str | None = None):
+    def __init__(
+        self,
+        message: str,
+        reason: str = "transient",
+        approval_id: str | None = None,
+        question_id: str | None = None,
+    ):
         super().__init__(message)
         self.reason = reason
         self.approval_id = approval_id
+        self.question_id = question_id
 
 
 #: The executor receives the resolved arguments and returns the tool result.
@@ -269,8 +286,12 @@ async def _run_step(step: PlanStep, arguments: dict[str, Any], executor: StepExe
             await asyncio.sleep(min(0.05 * (2 ** (attempt - 1)), 1.0))
     message = str(last_error) if last_error else "unknown failure"
     reason = getattr(last_error, "reason", "")
-    status = STATUS_WAITING_APPROVAL if reason in {"approval_required", "circuit_open"} else STATUS_FAILED
+    if reason == "question_required":
+        status = STATUS_WAITING_INPUT
+    else:
+        status = STATUS_WAITING_APPROVAL if reason in {"approval_required", "circuit_open"} else STATUS_FAILED
     approval_id = getattr(last_error, "approval_id", None)
+    question_id = getattr(last_error, "question_id", None)
     return StepOutcome(
         step_id=step.step_id,
         tool=step.tool,
@@ -279,6 +300,7 @@ async def _run_step(step: PlanStep, arguments: dict[str, Any], executor: StepExe
         duration_ms=int((time.monotonic() - started) * 1000),
         attempts=attempts,
         approval_id=approval_id,
+        question_id=question_id,
     )
 
 
@@ -286,18 +308,29 @@ async def execute_plan(
     plan: Plan,
     executor: StepExecutor,
     results: dict[str, Any] | None = None,
+    on_event: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+    should_cancel: Callable[[], bool] | None = None,
 ) -> list[StepOutcome]:
     """Execute a plan, running independent steps in parallel.
 
     @param plan the steps to run
     @param executor the callable that performs one tool call
     @param results results of earlier steps, used to fill dependencies
+    @param on_event optional sink notified as each step starts and finishes.
+        It is awaited, so a sink that writes to a queue stays ordered per step
+        and never blocks the orchestration on a slow consumer.
+    @param should_cancel checked between dependency levels. A tool already in
+        flight cannot be interrupted, but no new step starts after a cancel.
     @return one outcome per step, in plan order
     """
     collected: dict[str, Any] = dict(results or {})
     outcomes: dict[str, StepOutcome] = {}
+    cancelled = False
 
     for level in topological_levels(plan):
+        if should_cancel is not None and should_cancel():
+            cancelled = True
+            break
         # A step whose dependency failed is skipped rather than called.
         runnable: list[PlanStep] = []
         for step in level:
@@ -324,7 +357,24 @@ async def execute_plan(
 
         async def run(step: PlanStep) -> StepOutcome:
             arguments = resolve_arguments(step, collected)
-            return await _run_step(step, arguments, executor)
+            if on_event is not None:
+                await on_event({
+                    "type": "step_started",
+                    "step_id": step.step_id,
+                    "tool": step.tool,
+                })
+            outcome = await _run_step(step, arguments, executor)
+            if on_event is not None:
+                await on_event({
+                    "type": "step_finished",
+                    "step_id": step.step_id,
+                    "tool": step.tool,
+                    "status": outcome.status,
+                    "duration_ms": outcome.duration_ms,
+                    "attempts": outcome.attempts,
+                    "error": outcome.error,
+                })
+            return outcome
 
         level_outcomes = await asyncio.gather(*(run(step) for step in runnable))
         for step, outcome in zip(runnable, level_outcomes):
@@ -332,7 +382,16 @@ async def execute_plan(
             if outcome.status == STATUS_COMPLETED:
                 collected[step.step_id] = outcome.result
 
-    return [outcomes.get(step.step_id, StepOutcome(step.step_id, step.tool, STATUS_SKIPPED)) for step in plan.steps]
+    return [
+        outcomes.get(
+            step.step_id,
+            StepOutcome(
+                step.step_id, step.tool, STATUS_SKIPPED,
+                error="run cancelled" if cancelled else "",
+            ),
+        )
+        for step in plan.steps
+    ]
 
 
 def summarize(outcomes: list[StepOutcome]) -> str:
@@ -345,6 +404,8 @@ def summarize(outcomes: list[StepOutcome]) -> str:
             lines.append(f"✅ {outcome.tool}（{outcome.duration_ms}ms）")
         elif outcome.status == STATUS_WAITING_APPROVAL:
             lines.append(f"⏸ {outcome.tool}：等待审批 — {outcome.error}")
+        elif outcome.status == STATUS_WAITING_INPUT:
+            lines.append(f"{outcome.tool}：等待回答 — {outcome.error}")
         elif outcome.status == STATUS_SKIPPED:
             lines.append(f"⏭ {outcome.tool}：已跳过 — {outcome.error}")
         else:

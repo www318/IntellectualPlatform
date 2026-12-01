@@ -4,7 +4,7 @@ import logging
 import os
 import re
 import time
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 from services.api.retrieval import answer as extractive_answer
 from services.model_gateway.client import ChatClient, get_chat_client
@@ -98,10 +98,23 @@ def _replacement_policy_answer(db, tenant_id: str, question: str, hits: list[dic
     return None
 
 
-def _log_usage(db, tenant_id: str, model: str, prompt_tokens: int, completion_tokens: int, latency_ms: int, status: str) -> None:
+def _log_usage(
+    db,
+    tenant_id: str,
+    model: str,
+    prompt_tokens: int,
+    completion_tokens: int,
+    latency_ms: int,
+    status: str,
+    run_id: str | None = None,
+    cached_input_tokens: int = 0,
+    reasoning_tokens: int = 0,
+) -> None:
     record_usage(
         db, tenant_id, "answer", model=model, prompt_tokens=prompt_tokens,
-        completion_tokens=completion_tokens, latency_ms=latency_ms, status=status,
+        completion_tokens=completion_tokens, cached_input_tokens=cached_input_tokens,
+        reasoning_tokens=reasoning_tokens, latency_ms=latency_ms, status=status,
+        run_id=run_id,
     )
 
 
@@ -114,6 +127,7 @@ def generate_answer(
     client: ChatClient | None = None,
     facts: list[str] | None = None,
     instructions: str = "",
+    run_id: str | None = None,
 ) -> dict[str, Any]:
     """Answer from retrieved chunks, falling back to the extractive template."""
     citations = []
@@ -145,17 +159,19 @@ def generate_answer(
         except Exception as error:
             record_exception(current, error)
             logger.warning("model gateway failed; using extractive answer: %s", error)
-            _log_usage(db, tenant_id, getattr(client, "model", ""), 0, 0, int((time.monotonic() - started) * 1000), "error")
+            _log_usage(db, tenant_id, getattr(client, "model", ""), 0, 0, int((time.monotonic() - started) * 1000), "error", run_id)
             return fallback
         if not result.text:
-            _log_usage(db, tenant_id, result.model, result.prompt_tokens, result.completion_tokens, result.latency_ms, "fallback")
+            _log_usage(db, tenant_id, result.model, result.prompt_tokens, result.completion_tokens, result.latency_ms, "fallback", run_id, result.cached_input_tokens, result.reasoning_tokens)
             return fallback
-        _log_usage(db, tenant_id, result.model, result.prompt_tokens, result.completion_tokens, result.latency_ms, "ok")
+        _log_usage(db, tenant_id, result.model, result.prompt_tokens, result.completion_tokens, result.latency_ms, "ok", run_id, result.cached_input_tokens, result.reasoning_tokens)
         if current is not None:
             current.set_attribute("ipx.answer_mode", "llm")
             current.set_attribute("ipx.model", result.model)
             current.set_attribute("ipx.prompt_tokens", result.prompt_tokens)
             current.set_attribute("ipx.completion_tokens", result.completion_tokens)
+            current.set_attribute("ipx.cached_input_tokens", result.cached_input_tokens)
+            current.set_attribute("ipx.reasoning_tokens", result.reasoning_tokens)
             current.set_attribute("ipx.latency_ms", result.latency_ms)
         return {
         "answer": result.text,
@@ -165,6 +181,122 @@ def generate_answer(
             "model": result.model,
             "prompt_tokens": result.prompt_tokens,
             "completion_tokens": result.completion_tokens,
+            "cached_input_tokens": result.cached_input_tokens,
+            "reasoning_tokens": result.reasoning_tokens,
             "latency_ms": result.latency_ms,
+        },
+    }
+
+
+async def stream_answer(
+    db,
+    tenant_id: str,
+    question: str,
+    hits: list[dict],
+    *,
+    client: ChatClient | None = None,
+    facts: list[str] | None = None,
+    instructions: str = "",
+    on_delta: Callable[[str], Awaitable[None]] | None = None,
+    run_id: str | None = None,
+) -> dict[str, Any]:
+    """Answer from retrieved chunks, publishing the text while it is written.
+
+    The blocking ``generate_answer`` stays the default; this path exists for
+    the streaming workbench, where the user should watch the answer appear
+    instead of waiting for a spinner. The returned dict has the same shape as
+    the blocking one, so callers do not need two code paths afterwards.
+
+    ``on_delta`` is awaited for every chunk, which is what lets the caller
+    push the text straight to the client.
+    """
+    citations = []
+    for index, hit in enumerate(hits, start=1):
+        citations.append({**hit, "citation_index": index})
+    structured = _replacement_policy_answer(db, tenant_id, question, hits)
+    fallback = {"answer": structured or extractive_answer(question, hits), "citations": citations, "mode": "extractive", "usage": None}
+    mode = os.getenv("IPX_ANSWER_MODE", "auto").strip().lower()
+
+    async def publish(text: str) -> None:
+        if on_delta is not None and text:
+            await on_delta(text)
+
+    if mode == "extractive" or not hits:
+        await publish(fallback["answer"])
+        return fallback
+    client = client or get_chat_client()
+    if client is None:
+        await publish(fallback["answer"])
+        return fallback
+
+    started = time.monotonic()
+    system = SYSTEM_PROMPT if not instructions else f"{SYSTEM_PROMPT}\n\n{instructions}"
+    messages = [
+        {"role": "system", "content": system},
+        {"role": "user", "content": f"资料：\n{_context(hits, facts=facts)}\n\n问题：{question}"},
+    ]
+    stats: dict[str, Any] = {}
+    parts: list[str] = []
+    with span("ipx.llm.answer.stream", {
+        "ipx.tenant_id": tenant_id,
+        "ipx.answer_mode": mode,
+        "ipx.model": getattr(client, "model", ""),
+        "ipx.hit_count": len(hits),
+    }) as current:
+        try:
+            async for delta in client.stream(messages, stats=stats):
+                parts.append(delta)
+                await publish(delta)
+        except Exception as error:
+            record_exception(current, error)
+            logger.warning("model gateway stream failed: %s", error)
+            produced = "".join(parts)
+            elapsed = int((time.monotonic() - started) * 1000)
+            model = str(stats.get("model") or getattr(client, "model", ""))
+            if not produced:
+                # 还没送出任何内容，可以安全地退回摘录答案。
+                await publish(fallback["answer"])
+                _log_usage(db, tenant_id, model, 0, 0, elapsed, "error", run_id)
+                return fallback
+            # 已经送出一半：不再补发兜底答案，否则用户会看到两段答案叠在一起。
+            _log_usage(db, tenant_id, model, 0, 0, elapsed, "error", run_id)
+            return {
+                "answer": produced,
+                "citations": citations,
+                "mode": "llm",
+                "usage": {"model": model, "prompt_tokens": 0, "completion_tokens": 0, "latency_ms": elapsed},
+            }
+
+    text = "".join(parts).strip()
+    model = str(stats.get("model") or getattr(client, "model", ""))
+    if not text:
+        await publish(fallback["answer"])
+        _log_usage(db, tenant_id, model, 0, 0, int((time.monotonic() - started) * 1000), "fallback", run_id)
+        return fallback
+    _log_usage(
+        db, tenant_id, model,
+        int(stats.get("prompt_tokens") or 0), int(stats.get("completion_tokens") or 0),
+        int(stats.get("latency_ms") or 0), "ok", run_id,
+        int(stats.get("cached_input_tokens") or 0), int(stats.get("reasoning_tokens") or 0),
+    )
+    if current is not None:
+        current.set_attribute("ipx.answer_mode", "llm")
+        current.set_attribute("ipx.model", model)
+        current.set_attribute("ipx.prompt_tokens", int(stats.get("prompt_tokens") or 0))
+        current.set_attribute("ipx.completion_tokens", int(stats.get("completion_tokens") or 0))
+        current.set_attribute("ipx.cached_input_tokens", int(stats.get("cached_input_tokens") or 0))
+        current.set_attribute("ipx.reasoning_tokens", int(stats.get("reasoning_tokens") or 0))
+        current.set_attribute("ipx.latency_ms", int(stats.get("latency_ms") or 0))
+    return {
+        "answer": text,
+        "citations": citations,
+        "mode": "llm",
+        "usage": {
+            "model": model,
+            "prompt_tokens": int(stats.get("prompt_tokens") or 0),
+            "completion_tokens": int(stats.get("completion_tokens") or 0),
+            "cached_input_tokens": int(stats.get("cached_input_tokens") or 0),
+            "reasoning_tokens": int(stats.get("reasoning_tokens") or 0),
+            "latency_ms": int(stats.get("latency_ms") or 0),
         },
     }

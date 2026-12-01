@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import uuid
 
+from services.agent_runtime.planner import build_plan
 from services.agent_runtime.tool_selector import (
     build_arguments,
     build_function_schema,
@@ -33,6 +34,48 @@ SEARCH_TOOL = {
         "type": "object",
         "properties": {"question": {"type": "string"}},
         "required": ["question"],
+        "additionalProperties": False,
+    },
+    "enabled": True,
+}
+COMPUTER_TYPE_TOOL = {
+    "id": "tool-type",
+    "name": "computer_type",
+    "description": "Type text into the focused control on the user's macOS desktop. 输入文本",
+    "input_schema": {
+        "type": "object",
+        "properties": {"text": {"type": "string"}},
+        "required": ["text"],
+        "additionalProperties": False,
+    },
+    "enabled": True,
+}
+COMMAND_TOOL = {
+    "id": "tool-command",
+    "name": "local_run_command",
+    "description": "Run a shell command on the user's computer. 运行命令",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "command": {"type": "string"},
+            "timeout_ms": {"type": "integer"},
+        },
+        "required": ["command"],
+        "additionalProperties": False,
+    },
+    "enabled": True,
+}
+WORKSPACE_WRITE_TOOL = {
+    "id": "tool-write",
+    "name": "workspace_write",
+    "description": "Write a file inside the Agent workspace. 工作区写入",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "path": {"type": "string"},
+            "content": {"type": "string"},
+        },
+        "required": ["path", "content"],
         "additionalProperties": False,
     },
     "enabled": True,
@@ -111,10 +154,73 @@ def test_a_failing_planner_falls_back_to_the_deterministic_path():
     assert choice["mode"] == "deterministic"
 
 
+def test_command_tool_requires_an_explicit_command():
+    assert can_derive_arguments(COMMAND_TOOL, "运行命令 printf hello") is True
+    assert can_derive_arguments(COMMAND_TOOL, "用一句话总结刚才的命令结果") is False
+
+    choice = select_tool("用一句话总结刚才的命令结果", [COMMAND_TOOL, SEARCH_TOOL])
+    assert choice["tool"]["name"] == "knowledge_search"
+    assert choice["mode"] == "fallback"
+
+
+def test_planner_cannot_select_a_command_tool_without_arguments():
+    def planner(question, schema):
+        return {"name": "local_run_command", "arguments": {}}
+
+    assert select_tool("总结刚才的结果", [COMMAND_TOOL], planner=planner) is None
+    choice = select_tool("总结刚才的结果", [COMMAND_TOOL, SEARCH_TOOL], planner=planner)
+    assert choice["tool"]["name"] == "knowledge_search"
+
+
+def test_planner_can_supply_an_explicit_command_argument():
+    def planner(question, schema):
+        return {"name": "local_run_command", "arguments": {"command": "printf hello"}}
+
+    choice = select_tool("运行命令 printf hello", [COMMAND_TOOL], planner=planner)
+    assert choice["tool"]["name"] == "local_run_command"
+    assert choice["arguments"] == {"command": "printf hello"}
+
+
+def test_plan_hides_the_command_tool_without_an_explicit_request():
+    plan = build_plan("用一句话总结刚才的命令结果", [COMMAND_TOOL, SEARCH_TOOL])
+    assert "local_run_command" not in [step.tool for step in plan.steps]
+    assert plan.steps[0].tool == "knowledge_search"
+
+    def planner(question, schema):
+        names = [entry["function"]["name"] for entry in schema]
+        assert "local_run_command" not in names
+        return []
+
+    build_plan("总结刚才的命令结果", [COMMAND_TOOL, SEARCH_TOOL], planner=planner)
+
+
+def test_plan_keeps_the_command_tool_for_an_explicit_request():
+    plan = build_plan("运行命令 printf hello", [COMMAND_TOOL, SEARCH_TOOL])
+    assert plan.steps[0].tool == "local_run_command"
+    assert plan.steps[0].arguments["command"] == "printf hello"
+
+
+def test_deterministic_plan_skips_tools_with_underivable_arguments():
+    from services.agent_runtime.planner import deterministic_plan
+
+    steps = deterministic_plan("把 hello 写入工作区文件 demo.txt", [WORKSPACE_WRITE_TOOL, SEARCH_TOOL])
+    assert steps
+    assert all(step["tool"] != "workspace_write" for step in steps)
+
+
 def test_arguments_only_use_declared_string_properties():
     arguments = build_arguments(SEARCH_TOOL, "How do we deploy?")
     assert arguments == {"question": "How do we deploy?"}
     assert build_arguments(CRM_TOOL, "查询客户") == {}
+
+
+def test_explicitly_quoted_text_supplies_computer_type_arguments():
+    """输入类工具只接受显式引用的字面文本，不猜自然语言。"""
+    assert build_arguments(COMPUTER_TYPE_TOOL, '在 TextEdit 中输入 "IPX 测试"') == {"text": "IPX 测试"}
+    assert build_arguments(COMPUTER_TYPE_TOOL, "输入 “你好”") == {"text": "你好"}
+    assert build_arguments(COMPUTER_TYPE_TOOL, "把这句话打进去") == {}
+    assert can_derive_arguments(COMPUTER_TYPE_TOOL, '输入 "abc"') is True
+    assert can_derive_arguments(COMPUTER_TYPE_TOOL, "输入一些文字") is False
 
 
 def test_agent_run_dispatches_a_bound_remote_tool_through_the_gateway(tmp_path, monkeypatch):

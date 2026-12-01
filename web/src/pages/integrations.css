@@ -1,0 +1,44 @@
+/* 集成配置（content-v4 integrations 目录页原型） */
+
+.cx-integrations {
+  display: block;
+}
+
+.cx-integrations-layout {
+  grid-template-columns: minmax(0, 1fr) 400px;
+  align-items: start;
+}
+
+.cx-integrations-layout .cx-tabs {
+  margin: 0;
+}
+
+.cx-integrations-note {
+  margin: 14px 0 0;
+  padding: 12px 13px;
+  border: 1px solid var(--cx-brand-line);
+  border-radius: var(--cx-radius-sm);
+  background: var(--cx-brand-soft);
+  font-size: 12px;
+  line-height: 1.65;
+  color: #49627f;
+}
+
+/* 表单与列表的两栏：左边写，右边看 */
+
+.cx-integrations-layout .integ-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 360px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@media (max-width: 1180px) {
+  .cx-integrations-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cx-integrations-layout .integ-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
