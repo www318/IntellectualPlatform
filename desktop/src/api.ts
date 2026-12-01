@@ -6,6 +6,7 @@ import type {
   AgentRunResult,
   AgentRunSummary,
   AgentSchedule,
+  AgentStreamEvent,
   AgentSummary,
   AgentTool,
   AgentToolBinding,
@@ -60,6 +61,7 @@ import type {
   PluginItem,
   Project,
   ProjectMember,
+  RunEventItem,
   RunEventPage,
   SkillCandidate,
   SkillDefinition,
@@ -207,38 +209,13 @@ export interface RunStreamHandlers {
   onClose?: () => void;
 }
 
-export async function streamRunEvents(
-  runId: string,
-  after: number,
-  handlers: RunStreamHandlers,
-  signal: AbortSignal,
+/** Read an SSE body and hand every complete ``data:`` frame to ``onEvent``. */
+async function consumeSse<T>(
+  response: Response,
+  onEvent: (event: T) => void,
+  onClose?: () => void,
 ): Promise<void> {
-  const open = (): Promise<Response> => {
-    const token = session.token();
-    return fetch(`${BASE}/runs/${runId}/events?format=sse&after=${after}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      cache: "no-store",
-      signal,
-    });
-  };
-
-  let response = await open();
-  if (response.status === 401 && session.refreshToken()) {
-    if (await renewSession()) response = await open();
-  }
-  if (!response.ok) {
-    const payload = (await response.json().catch(() => ({}))) as { detail?: unknown };
-    const detail = payload.detail;
-    const message = typeof detail === "string"
-      ? detail
-      : detail
-        ? JSON.stringify(detail)
-        : `事件流连接失败 (${response.status})`;
-    throw new ApiError(message, response.status);
-  }
   if (!response.body) throw new ApiError("当前环境不支持流式响应", 0);
-  handlers.onOpen?.();
-
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -259,7 +236,7 @@ export async function streamRunEvents(
           .join("");
         if (data) {
           try {
-            handlers.onEvent(JSON.parse(data) as import("./types").RunEventItem);
+            onEvent(JSON.parse(data) as T);
           } catch {
             // 半帧或非 JSON 帧直接忽略，下一帧继续。
           }
@@ -268,9 +245,79 @@ export async function streamRunEvents(
       }
     }
   } finally {
-    handlers.onClose?.();
+    onClose?.();
     reader.releaseLock();
   }
+}
+
+async function sseFailure(response: Response, label: string): Promise<ApiError> {
+  const payload = (await response.json().catch(() => ({}))) as { detail?: unknown };
+  const detail = payload.detail;
+  const message = typeof detail === "string"
+    ? detail
+    : detail
+      ? JSON.stringify(detail)
+      : `${label} (${response.status})`;
+  return new ApiError(message, response.status);
+}
+
+export async function streamRunEvents(
+  runId: string,
+  after: number,
+  handlers: RunStreamHandlers,
+  signal: AbortSignal,
+): Promise<void> {
+  const open = (): Promise<Response> => {
+    const token = session.token();
+    return fetch(`${BASE}/runs/${runId}/events?format=sse&after=${after}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      cache: "no-store",
+      signal,
+    });
+  };
+
+  let response = await open();
+  if (response.status === 401 && session.refreshToken()) {
+    if (await renewSession()) response = await open();
+  }
+  if (!response.ok) throw await sseFailure(response, "事件流连接失败");
+  handlers.onOpen?.();
+  await consumeSse<RunEventItem>(response, handlers.onEvent, handlers.onClose);
+}
+
+export interface AgentStreamHandlers {
+  onEvent(event: AgentStreamEvent): void;
+  onOpen?: () => void;
+  onClose?: () => void;
+}
+
+/** Stream one Agent turn (plan/steps/tools/answer) over SSE. */
+export async function streamAgentAnswer(
+  kbId: string,
+  body: unknown,
+  handlers: AgentStreamHandlers,
+  signal: AbortSignal,
+): Promise<void> {
+  const open = (): Promise<Response> => {
+    const headers = new Headers({ "Content-Type": "application/json" });
+    const token = session.token();
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    return fetch(`${BASE}/knowledge-bases/${encodeURIComponent(kbId)}/agent/stream`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      cache: "no-store",
+      signal,
+    });
+  };
+
+  let response = await open();
+  if (response.status === 401 && session.refreshToken()) {
+    if (await renewSession()) response = await open();
+  }
+  if (!response.ok) throw await sseFailure(response, "Agent 流式连接失败");
+  handlers.onOpen?.();
+  await consumeSse<AgentStreamEvent>(response, handlers.onEvent, handlers.onClose);
 }
 
 export const api = {

@@ -1,6 +1,7 @@
 import { API_ORIGIN, session } from "./api";
 import { renderMarkdown } from "./markdown";
 import { renderModelPicker } from "./model-picker";
+import { renderProcess } from "./process";
 import type {
   AgentDirectoryEntry,
   AgentRunDetail,
@@ -129,8 +130,23 @@ function workspaceMessage(message: ChatMessageView, index: number): string {
     message.pendingAnswer && message.questionOptions?.length === 0
       ? `<div class="ws-question-hint">在输入框回复后发送，运行会继续。</div>`
       : "";
-  const stateLabel = message.error ? "执行失败" : message.pendingAnswer ? "待确认" : "已回复";
-  const actions = `<div class="msg-footer">
+  const stateLabel = message.error ? "执行失败" : message.pendingAnswer ? "待确认" : message.streaming ? "执行中" : "已回复";
+  const process = renderProcess(message.process, {
+    streaming: message.streaming,
+    usage: message.usage,
+    agentLabel: message.agentLabel,
+    modelLabel: message.modelLabel,
+  });
+  const elapsed = message.streaming ? `<span class="msg-elapsed" id="chat-elapsed">0s</span>` : "";
+  const answer =
+    message.streaming && !message.content
+      ? `<div class="answer thinking-line">正在思考<span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>`
+      : `<div class="answer markdown-body${message.error ? " danger" : ""}">${
+          message.error ? chatParagraphs(message.content) : renderMarkdown(message.content)
+        }</div>`;
+  const actions = message.streaming
+    ? ""
+    : `<div class="msg-footer">
     <button class="msg-action" type="button" data-copy-answer="${index}" title="复制这条回答">复制</button>
     ${
       message.runId
@@ -141,10 +157,9 @@ function workspaceMessage(message: ChatMessageView, index: number): string {
   return `<div class="msg-agent">
     <span class="ava">IP</span>
     <div class="msg-body">
-      <div class="msg-meta"><strong>IPX Agent</strong><span>${stateLabel}</span></div>
-      <div class="answer markdown-body${message.error ? " danger" : ""}">${
-        message.error ? chatParagraphs(message.content) : renderMarkdown(message.content)
-      }</div>
+      <div class="msg-meta"><strong>IPX Agent</strong><span>${stateLabel}</span>${elapsed}</div>
+      ${process}
+      ${answer}
       ${options}
       ${hint}
       ${cites}
@@ -187,15 +202,6 @@ function workspaceChatBody(input: InspectorInput): string {
   const messages = chat.messages
     .map((message, index) => workspaceMessage(message, index))
     .join("");
-  const pending = chat.sending
-    ? `<div class="msg-agent">
-        <span class="ava">IP</span>
-        <div class="msg-body">
-          <div class="msg-meta"><strong>IPX Agent</strong><span>执行中…</span></div>
-          <div class="steps"><div class="step"><span class="tick">·</span>正在规划并执行<span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span></div></div>
-        </div>
-      </div>`
-    : "";
   return `<div class="insp-body ws-chat-body">
     <div class="ws-chat-log${chat.messages.length === 0 && !chat.sending ? " is-empty" : ""}" id="ws-chat-log">
       ${
@@ -229,7 +235,7 @@ function workspaceChatBody(input: InspectorInput): string {
                   .join("")}
               </div>
             </div>`
-          : `${messages}${pending}`
+          : `${messages}`
       }
     </div>
     ${

@@ -215,6 +215,8 @@ export interface AgentStreamEvent {
   question_id?: string;
   options?: string[];
   answer?: string;
+  /** 流式增量文本（``type=delta``）。 */
+  text?: string;
   citations?: Citation[];
   approval_id?: string | null;
   summary?: string;

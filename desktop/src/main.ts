@@ -3,8 +3,9 @@ import "./style.css";
 import "./herdr.css";
 import "./enterprise.css";
 import "./first-session.css";
-import { ApiError, API_ORIGIN, api, onUnauthorized, session, streamRunEvents } from "./api";
+import { ApiError, API_ORIGIN, api, onUnauthorized, session, streamAgentAnswer, streamRunEvents } from "./api";
 import { renderInspector } from "./inspector";
+import { processFromRunEvents, processUsage, reduceAgentEvent, usageFromEvent } from "./process";
 import { closePairModal, openPairModal, pairModalOpen } from "./pair";
 import {
   gatewayFromApiOrigin,
@@ -18,7 +19,9 @@ import type {
   AgentConfig,
   AgentDirectoryEntry,
   AgentRunDetail,
+  AgentRunResult,
   AgentRunSummary,
+  AgentStreamEvent,
   AgentSummary,
   AgentTool,
   AgentToolBinding,
@@ -92,7 +95,7 @@ import {
   type ViewName,
 } from "./router";
 import { PRIMARY_GROUPS, PRIMARY_VIEWS, navItems } from "./modes";
-import { fileSearchResults, renderWorkspace } from "./views/workspace";
+import { renderWorkspace } from "./views/workspace";
 import {
   chooseWorkspaceDirectory,
   nativeWorkspace,
@@ -323,10 +326,6 @@ const state = {
     toolbarPosition: readToolbarPosition(),
     toolbarDockMenuOpen: false,
     filePanelSide: readFilePanelSide(),
-    filePaletteOpen: false,
-    filePaletteQuery: "",
-    filePaletteResults: null as SearchHit[] | null,
-    filePaletteLoading: false,
     creating: null as "file" | "dir" | null,
     renaming: false,
     renameDraft: "",
@@ -796,10 +795,6 @@ function panelHtml(panel: string): string {
               ? state.workspace.filePanelSide
               : "left",
         inspectorSide: state.inspectorSide,
-        filePaletteOpen: state.workspace.filePaletteOpen,
-        filePaletteQuery: state.workspace.filePaletteQuery,
-        filePaletteResults: state.workspace.filePaletteResults,
-        filePaletteLoading: state.workspace.filePaletteLoading,
         creating: state.workspace.creating,
         renaming: state.workspace.renaming,
         renameDraft: state.workspace.renameDraft,
@@ -1017,13 +1012,13 @@ function paint(reuse = false, force = false): void {
   });
 
   // 工具栏停靠：底部进状态栏、顶部进菜单栏、右侧进窗口最右列，左侧留在工作区最左。
+  // 只要打开了工作区，停靠在全局位置的工具栏就跨页面保留；左侧位置仍属于工作区内部。
   const appBody = byId("app-body");
   const statusDock = byId("statusbar-dock");
   const titleDock = byId("titlebar-dock");
   const bodyDock = byId("app-dock");
   const dockHosts = [statusDock, titleDock, bodyDock];
-  const workspaceDocked =
-    panel === "workspace" && state.workspace.info !== null;
+  const workspaceDocked = state.workspace.info !== null;
   const toolbarPos = state.workspace.toolbarPosition;
   const dockTarget = !workspaceDocked
     ? null
@@ -1823,57 +1818,182 @@ async function submitChatQuestion(question: string, contexts: ChatFileContext[])
       ? `\n\n（已附带 ${contexts.length} 个工作区文件：${contexts.map((item) => item.path).join("、")}）`
       : "";
   state.chat.messages.push({ role: "user", content: `${question}${note}` });
+  const assistant = newStreamingMessage();
+  state.chat.messages.push(assistant);
   state.chat.sending = true;
   state.chat.startedAt = Date.now();
   paint();
   startElapsed();
 
+  const payload = {
+    question: composeChatQuestion(question, contexts),
+    conversation_id: state.chat.conversationId,
+    agent_id: state.chat.agentId || null,
+    permission_mode: state.chat.permissionMode,
+    // Auto 交给 Agent 绑定与 Harness 默认；否则用对话框里选定的模型。
+    model_profile_id: state.chat.modelAuto ? null : state.chat.modelProfileId || null,
+  };
+
   try {
-    const payload = {
-      question: composeChatQuestion(question, contexts),
-      conversation_id: state.chat.conversationId,
-      agent_id: state.chat.agentId || null,
-      permission_mode: state.chat.permissionMode,
-      // Auto 交给 Agent 绑定与 Harness 默认；否则用对话框里选定的模型。
-      model_profile_id: state.chat.modelAuto ? null : state.chat.modelProfileId || null,
-    };
-    // 没有知识库时走 /agent/chat：检索类工具会被服务端过滤，本地工具照常执行。
-    const result = state.chat.kbId
-      ? await api.ask(state.chat.kbId, payload)
-      : await api.askAgent(payload);
-    state.chat.conversationId = result.conversation_id;
-    if (result.status === "waiting_input" && result.question_id) {
-      // Agent 想先问清楚：把追问与选项渲染出来，等用户回答后再继续。
-      state.chat.pendingQuestion = { id: result.question_id, runId: result.run_id };
-      state.chat.messages.push({
-        role: "assistant",
-        content: result.question || "（Agent 想确认一件事）",
-        questionOptions: result.question_options ?? [],
-        questionId: result.question_id,
-        pendingAnswer: true,
-        runId: result.run_id,
-      });
+    if (state.chat.kbId) {
+      // 带知识库时用 SSE：计划、步骤、工具、用量在回答过程中实时出现。
+      await streamAgentAnswer(
+        state.chat.kbId,
+        payload,
+        { onEvent: (event) => handleChatStreamEvent(event, assistant) },
+        new AbortController().signal,
+      );
     } else {
-      state.chat.pendingQuestion = null;
-      state.chat.messages.push({
-        role: "assistant",
-        content:
-          result.answer ||
-          (result.status === "waiting_approval" ? "该操作需要审批，通过后运行会自动继续。" : "（没有返回答案）"),
-        citations: result.citations,
-        runId: result.run_id,
-      });
+      // 无知识库的本地工具对话没有流式端点，完成后再回放 run_events。
+      const result = await api.askAgent(payload);
+      await applyChatResult(result, assistant);
     }
     markFirstSession("message");
     if (state.view === "first-session") paint();
     void loadData(false);
   } catch (error) {
     state.chat.pendingQuestion = null;
-    state.chat.messages.push({ role: "assistant", content: errorMessage(error), error: true });
+    assistant.streaming = false;
+    assistant.error = true;
+    assistant.content = errorMessage(error);
   } finally {
+    if (assistant.streaming) {
+      assistant.streaming = false;
+      if (!assistant.content) {
+        assistant.error = true;
+        assistant.content = "连接中断，未收到完整结果。";
+      }
+    }
     state.chat.sending = false;
     stopElapsed();
     paint();
+  }
+}
+
+function newStreamingMessage(): ChatMessageView {
+  const agent = state.agents.find((item) => item.id === state.chat.agentId);
+  const model = state.chat.models.find((item) => item.id === state.chat.modelProfileId);
+  return {
+    role: "assistant",
+    content: "",
+    streaming: true,
+    process: [],
+    agentLabel: agent?.name ?? "自动路由",
+    modelLabel: state.chat.modelAuto ? "自动选择模型" : model?.name ?? "",
+  };
+}
+
+let streamPaintTimer: number | null = null;
+
+/** Token deltas arrive frequently; repaint at most once per 80ms. */
+function scheduleStreamPaint(): void {
+  if (streamPaintTimer !== null) return;
+  streamPaintTimer = window.setTimeout(() => {
+    streamPaintTimer = null;
+    paint();
+  }, 80);
+}
+
+/** Apply one live SSE event to the streaming answer bubble. */
+function handleChatStreamEvent(event: AgentStreamEvent, message: ChatMessageView): void {
+  if (event.type === "question") {
+    message.process = reduceAgentEvent(message.process, event);
+    message.streaming = false;
+    message.pendingAnswer = true;
+    message.questionId = event.question_id;
+    message.questionOptions = event.options ?? [];
+    message.content = event.question || "（Agent 想确认一件事）";
+    message.runId = event.run_id ?? message.runId;
+    if (event.question_id && event.run_id) {
+      state.chat.pendingQuestion = { id: event.question_id, runId: event.run_id };
+    }
+    paint();
+    return;
+  }
+  if (event.type === "plan" || event.type === "step_started" || event.type === "step_finished") {
+    message.process = reduceAgentEvent(message.process, event);
+  } else if (event.type === "delta") {
+    if (event.text) {
+      message.content += event.text;
+      scheduleStreamPaint();
+    }
+    return;
+  } else if (event.type === "usage") {
+    message.usage = usageFromEvent(event) ?? message.usage;
+  } else if (event.type === "answer") {
+    message.content = event.answer || message.content;
+    message.citations = event.citations ?? [];
+    message.runId = event.run_id ?? message.runId;
+  } else if (event.type === "done") {
+    finishStreamingMessage(message, event);
+  } else if (event.type === "error") {
+    state.chat.pendingQuestion = null;
+    message.streaming = false;
+    message.error = true;
+    message.content = event.detail || "运行失败";
+    message.runId = event.run_id ?? message.runId;
+  }
+  paint();
+}
+
+function finishStreamingMessage(message: ChatMessageView, event: AgentStreamEvent): void {
+  message.runId = event.run_id ?? message.runId;
+  if (event.conversation_id) state.chat.conversationId = event.conversation_id;
+  const status = event.status ?? "";
+  if (status === "waiting_input") {
+    // 追问内容已由 question 事件写入；这里只结束流式态。
+    message.streaming = false;
+    message.pendingAnswer = true;
+    return;
+  }
+  message.streaming = false;
+  if (status === "waiting_approval") {
+    state.chat.pendingQuestion = null;
+    message.pendingAnswer = false;
+    message.content = message.content || "该操作需要审批，通过后运行会自动继续。";
+    return;
+  }
+  if (status === "cancelled") {
+    state.chat.pendingQuestion = null;
+    message.content = "运行已取消";
+    return;
+  }
+  if (status === "failed") {
+    state.chat.pendingQuestion = null;
+    message.error = true;
+    message.content = message.content || event.summary || "运行失败";
+    return;
+  }
+  state.chat.pendingQuestion = null;
+  if (!message.content) message.content = "（没有返回答案）";
+}
+
+/** Fill the placeholder from a blocking agent call, then replay its events. */
+async function applyChatResult(result: AgentRunResult, message: ChatMessageView): Promise<void> {
+  state.chat.conversationId = result.conversation_id;
+  message.runId = result.run_id;
+  message.streaming = false;
+  if (result.status === "waiting_input" && result.question_id) {
+    state.chat.pendingQuestion = { id: result.question_id, runId: result.run_id };
+    message.pendingAnswer = true;
+    message.questionId = result.question_id;
+    message.questionOptions = result.question_options ?? [];
+    message.content = result.question || "（Agent 想确认一件事）";
+  } else {
+    state.chat.pendingQuestion = null;
+    message.content =
+      result.answer ||
+      (result.status === "waiting_approval" ? "该操作需要审批，通过后运行会自动继续。" : "（没有返回答案）");
+    message.citations = result.citations;
+  }
+  if (result.run_id) {
+    try {
+      const page = await api.runEvents(result.run_id);
+      message.process = processFromRunEvents(page.events);
+      message.usage = processUsage(page.events);
+    } catch {
+      // 过程回放是增量能力，失败不影响最终答案。
+    }
   }
 }
 
@@ -1887,18 +2007,30 @@ async function answerPendingQuestion(answer: string): Promise<void> {
     return;
   }
   state.chat.messages.push({ role: "user", content: trimmed });
+  const assistant = newStreamingMessage();
+  assistant.runId = pending.runId;
+  state.chat.messages.push(assistant);
   state.chat.sending = true;
   state.chat.startedAt = Date.now();
   paint();
   startElapsed();
   try {
     await api.answerQuestion(pending.id, trimmed);
-    // 续跑在后台执行：轮询 run 直到结束（可能再次追问或直接给出答案）。
-    await pollRunCompletion(pending.runId);
-  } catch (error) {
     state.chat.pendingQuestion = null;
-    state.chat.messages.push({ role: "assistant", content: errorMessage(error), error: true });
+    // 续跑在后台执行：轮询事件与 run 直到结束（可能再次追问或直接给出答案）。
+    await pollRunCompletion(pending.runId, assistant);
+  } catch (error) {
+    assistant.streaming = false;
+    assistant.error = true;
+    assistant.content = errorMessage(error);
   } finally {
+    if (assistant.streaming) {
+      assistant.streaming = false;
+      if (!assistant.content) {
+        assistant.error = true;
+        assistant.content = "连接中断，未收到完整结果。";
+      }
+    }
     state.chat.sending = false;
     stopElapsed();
     paint();
@@ -1906,72 +2038,76 @@ async function answerPendingQuestion(answer: string): Promise<void> {
   }
 }
 
-/** 轮询一次暂停运行，直到它完成、失败、再次追问或进入审批。 */
-async function pollRunCompletion(runId: string): Promise<void> {
+/** 轮询一次暂停运行的事件与状态，直到它完成、失败、再次追问或进入审批。 */
+async function pollRunCompletion(runId: string, message: ChatMessageView): Promise<void> {
+  let after = 0;
+  const collected: RunEventItem[] = [];
   for (let attempt = 0; attempt < 60; attempt++) {
     await new Promise((resolve) => setTimeout(resolve, 1500));
+    try {
+      const page = await api.runEvents(runId, after);
+      if (page.events.length > 0) {
+        collected.push(...page.events);
+        after = page.next_after ?? page.events[page.events.length - 1]?.aggregate_version ?? after;
+        message.process = processFromRunEvents(collected);
+        message.usage = processUsage(collected) ?? message.usage;
+        message.runId = runId;
+        paint();
+      }
+    } catch {
+      // 事件只是过程信息，轮询状态仍然继续。
+    }
+
     const detail = await api.run(runId);
     const status = detail.status;
+    message.runId = runId;
     if (status === "completed") {
       state.chat.pendingQuestion = null;
-      state.chat.messages.push({
-        role: "assistant",
-        content: detail.answer || "（没有返回答案）",
-        runId,
-      });
+      message.streaming = false;
+      message.content = detail.answer || "（没有返回答案）";
       markFirstSession("message");
       return;
     }
     if (status === "failed") {
       state.chat.pendingQuestion = null;
-      state.chat.messages.push({
-        role: "assistant",
-        content: detail.error || "运行失败",
-        error: true,
-        runId,
-      });
+      message.streaming = false;
+      message.error = true;
+      message.content = detail.error || "运行失败";
       return;
     }
     if (status === "cancelled") {
       state.chat.pendingQuestion = null;
-      state.chat.messages.push({ role: "assistant", content: "运行已取消", runId });
+      message.streaming = false;
+      message.content = "运行已取消";
       return;
     }
     if (status === "waiting_input") {
       // 续跑后又提了新的追问。
       const q = await api.runQuestion(runId);
+      message.streaming = false;
       if (q.question) {
         state.chat.pendingQuestion = { id: q.question.id, runId };
-        state.chat.messages.push({
-          role: "assistant",
-          content: q.question.question,
-          questionOptions: q.question.options,
-          questionId: q.question.id,
-          pendingAnswer: true,
-          runId,
-        });
+        message.pendingAnswer = true;
+        message.questionId = q.question.id;
+        message.questionOptions = q.question.options;
+        message.content = q.question.question;
       } else {
         state.chat.pendingQuestion = null;
+        message.pendingAnswer = false;
       }
       return;
     }
     if (status === "waiting_approval") {
       state.chat.pendingQuestion = null;
-      state.chat.messages.push({
-        role: "assistant",
-        content: "该操作需要审批，通过后运行会自动继续。",
-        runId,
-      });
+      message.streaming = false;
+      message.content = "该操作需要审批，通过后运行会自动继续。";
       return;
     }
     // running / queued：继续等。
   }
   state.chat.pendingQuestion = null;
-  state.chat.messages.push({
-    role: "assistant",
-    content: "运行仍在继续，稍后可在「任务」里查看结果。",
-    runId,
-  });
+  message.streaming = false;
+  message.content = "运行仍在继续，稍后可在「任务」里查看结果。";
 }
 
 function goChatWith(question: string, autoSend = false): void {
@@ -3604,10 +3740,6 @@ async function openLocalWorkspace(path: string, silent = false): Promise<void> {
     workspace.searchQuery = "";
     workspace.results = null;
     workspace.filePanelOpen = true;
-    workspace.filePaletteOpen = false;
-    workspace.filePaletteQuery = "";
-    workspace.filePaletteResults = null;
-    workspace.filePaletteLoading = false;
     workspace.creating = null;
     workspace.renaming = false;
     workspace.renameDraft = "";
@@ -3714,8 +3846,6 @@ async function loadWorkspaceGit(): Promise<void> {
   paint();
 }
 
-let paletteTimer: number | undefined;
-
 async function toggleFilePanel(): Promise<void> {
   const workspace = state.workspace;
   if (workspace.filePanelOpen) {
@@ -3759,69 +3889,6 @@ async function closeActiveEditor(): Promise<void> {
   workspace.fileError = null;
   workspace.fileLoading = false;
   paint();
-}
-
-function openFileSearch(): void {
-  const workspace = state.workspace;
-  if (workspace.filePaletteOpen) {
-    closeFilePalette();
-    return;
-  }
-  workspace.filePaletteOpen = true;
-  workspace.filePaletteQuery = "";
-  workspace.filePaletteResults = null;
-  workspace.filePaletteLoading = false;
-  paint();
-  const input = document.getElementById("ws-file-search-input") as HTMLInputElement | null;
-  input?.focus();
-}
-
-function closeFilePalette(): void {
-  window.clearTimeout(paletteTimer);
-  state.workspace.filePaletteOpen = false;
-  state.workspace.filePaletteQuery = "";
-  state.workspace.filePaletteResults = null;
-  state.workspace.filePaletteLoading = false;
-  paint();
-}
-
-function refreshFileSearchResults(): void {
-  const list = document.getElementById("ws-file-search-results");
-  if (list) {
-    list.innerHTML = fileSearchResults({
-      ...state.workspace,
-      inspectorSide: state.inspectorSide,
-    });
-  }
-}
-
-function searchFilePalette(query: string): void {
-  const workspace = state.workspace;
-  workspace.filePaletteQuery = query;
-  window.clearTimeout(paletteTimer);
-  if (!query.trim()) {
-    workspace.filePaletteResults = null;
-    workspace.filePaletteLoading = false;
-    refreshFileSearchResults();
-    return;
-  }
-  workspace.filePaletteLoading = true;
-  refreshFileSearchResults();
-  paletteTimer = window.setTimeout(async () => {
-    if (!state.workspace.filePaletteOpen) return;
-    try {
-      const hits = await workspaceApi.search(query);
-      if (state.workspace.filePaletteQuery !== query) return;
-      state.workspace.filePaletteResults = hits;
-    } catch {
-      state.workspace.filePaletteResults = [];
-    } finally {
-      if (state.workspace.filePaletteQuery === query) {
-        state.workspace.filePaletteLoading = false;
-        refreshFileSearchResults();
-      }
-    }
-  }, 160);
 }
 
 async function toggleWorkspaceDir(path: string): Promise<void> {  const workspace = state.workspace;
@@ -4711,8 +4778,7 @@ function normalizeBrowserUrl(raw: string): BrowserUrlResult {
 async function mountWorkspaceBrowser(): Promise<void> {
   const ws = state.workspace;
   // 原生子 WebView 永远盖在主 WebView 之上，浮层打开时先隐藏它。
-  const overlayOpen =
-    ws.filePaletteOpen || document.getElementById("palette-mask")?.classList.contains("open") === true;
+  const overlayOpen = document.getElementById("palette-mask")?.classList.contains("open") === true;
   if (state.view !== "workspace" || !ws.browserOpen || !ws.browserUrl || ws.browserError || overlayOpen) {
     void ensureBrowserModule()
       .then((module) => module.hideBrowser())
@@ -4961,6 +5027,9 @@ async function startApp(): Promise<void> {
 const paletteMask = byId("palette-mask");
 const paletteInput = byId<HTMLInputElement>("palette-input");
 let paletteIndex = 0;
+let paletteFileHits: SearchHit[] = [];
+let paletteFileLoading = false;
+let paletteFileTimer: number | undefined;
 
 interface PaletteItem {
   key: string;
@@ -4975,6 +5044,11 @@ const PALETTE_ACTION_ICONS = {
   chat: `<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/>`,
   inspector: `<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>`,
   refresh: `<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/>`,
+};
+
+const PALETTE_FILE_ICONS = {
+  file: `<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>`,
+  dir: `<path d="M3 6h7l2 2h9v11H3z"/>`,
 };
 
 function refreshCurrentView(): void {
@@ -5032,9 +5106,39 @@ function paletteActions(): PaletteItem[] {
   ];
 }
 
+function paletteFileItems(): PaletteItem[] {
+  if (!state.workspace.info) return [];
+  if (paletteFileLoading) {
+    return [{
+      key: "file:loading",
+      label: "搜索中…",
+      hint: "工作区文件",
+      group: "文件",
+      icon: PALETTE_FILE_ICONS.file,
+      run: () => {},
+    }];
+  }
+  return paletteFileHits.map((hit) => {
+    const isDir = hit.kind === "dir";
+    const parent = hit.path.includes("/") ? hit.path.slice(0, hit.path.lastIndexOf("/")) : "";
+    return {
+      key: `file:${hit.path}`,
+      label: hit.name,
+      hint: parent || "工作区根目录",
+      group: "文件",
+      icon: isDir ? PALETTE_FILE_ICONS.dir : PALETTE_FILE_ICONS.file,
+      run: () => {
+        if (isDir) void toggleWorkspaceDir(hit.path);
+        else void openLocalFile(hit.path);
+      },
+    };
+  });
+}
+
 function paletteItems(): PaletteItem[] {
   const query = paletteInput.value.trim().toLowerCase();
   const items: PaletteItem[] = [
+    ...paletteFileItems(),
     ...palettePages().map<PaletteItem>((page) => ({
       key: `page:${page.view}`,
       label: page.label,
@@ -5046,8 +5150,9 @@ function paletteItems(): PaletteItem[] {
     ...paletteActions(),
   ];
   if (!query) return items;
+  // 文件结果已由工作区搜索按关键词精确匹配，不再按 label/hint 二次过滤。
   return items.filter((item) =>
-    `${item.label} ${item.hint} ${item.group}`.toLowerCase().includes(query),
+    item.group === "文件" || `${item.label} ${item.hint} ${item.group}`.toLowerCase().includes(query),
   );
 }
 
@@ -5080,20 +5185,58 @@ function paintPalette(): void {
   if (items.length === 0) {
     html = `<div class="palette-empty">没有匹配「${esc(paletteInput.value)}」的结果</div>`;
   }
-  byId("palette-list").innerHTML = html;
+  const list = byId("palette-list");
+  const keepScroll = list.scrollTop;
+  list.innerHTML = html;
+  list.scrollTop = keepScroll;
+  // 重绘会重置滚动位置，必须把选中项重新带回视野，否则翻到长列表下方就看不见高亮。
+  list.querySelector(".palette-item.hover")?.scrollIntoView({ block: "nearest" });
 }
 
 function openPalette(): void {
   paletteInput.value = "";
   paletteIndex = 0;
+  paletteFileHits = [];
+  paletteFileLoading = false;
+  window.clearTimeout(paletteFileTimer);
   paletteMask.classList.add("open");
   paintPalette();
   paletteInput.focus();
 }
 
 function closePalette(): void {
+  window.clearTimeout(paletteFileTimer);
+  paletteFileLoading = false;
   paletteMask.classList.remove("open");
   void mountWorkspaceBrowser();
+}
+
+// 工作区文件搜索走本地运行时（异步），与页面/命令的同步过滤并行。
+function schedulePaletteFileSearch(query: string): void {
+  window.clearTimeout(paletteFileTimer);
+  const q = query.trim();
+  paletteFileHits = [];
+  if (!q || !state.workspace.info) {
+    paletteFileLoading = false;
+    paintPalette();
+    return;
+  }
+  paletteFileLoading = true;
+  paintPalette();
+  paletteFileTimer = window.setTimeout(async () => {
+    try {
+      const hits = await workspaceApi.search(q);
+      if (paletteInput.value.trim() !== q) return;
+      paletteFileHits = hits;
+    } catch {
+      paletteFileHits = [];
+    } finally {
+      if (paletteInput.value.trim() === q) {
+        paletteFileLoading = false;
+        paintPalette();
+      }
+    }
+  }, 160);
 }
 
 function runPalette(): void {
@@ -5369,11 +5512,6 @@ document.addEventListener("click", (event) => {
     item?.run();
     return;
   }
-  if (target.closest("[data-palette]")) {
-    openPalette();
-    return;
-  }
-
   const filter = target.closest<HTMLElement>("[data-filter]");
   if (filter?.dataset.filter) {
     state.filter = filter.dataset.filter;
@@ -5545,6 +5683,11 @@ document.addEventListener("click", (event) => {
     return;
   }
   if (target.closest("[data-ws-browser]")) {
+    if (state.view !== "workspace") {
+      navigate("workspace");
+      if (!state.workspace.browserOpen) toggleBrowser();
+      return;
+    }
     toggleBrowser();
     return;
   }
@@ -5584,6 +5727,11 @@ document.addEventListener("click", (event) => {
     return;
   }
   if (target.closest("[data-ws-terminal]")) {
+    if (state.view !== "workspace") {
+      navigate("workspace");
+      if (!state.workspace.terminalOpen) toggleTerminal();
+      return;
+    }
     toggleTerminal();
     return;
   }
@@ -5592,19 +5740,16 @@ document.addEventListener("click", (event) => {
     return;
   }
   if (target.closest("[data-ws-file-panel]")) {
+    if (state.view !== "workspace") {
+      navigate("workspace");
+      if (!state.workspace.filePanelOpen) void toggleFilePanel();
+      return;
+    }
     void toggleFilePanel();
     return;
   }
   if (target.closest("[data-ws-file-search]")) {
-    openFileSearch();
-    return;
-  }
-  if (target.closest("[data-ws-file-search-close]")) {
-    closeFilePalette();
-    return;
-  }
-  if (target.classList.contains("ws-palette-mask")) {
-    closeFilePalette();
+    openPalette();
     return;
   }
   if (target.closest("[data-ws-file-panel-close]")) {
@@ -5627,20 +5772,7 @@ document.addEventListener("click", (event) => {
   }
   const paletteFile = target.closest<HTMLElement>("[data-ws-palette-file]");
   if (paletteFile?.dataset.wsPaletteFile) {
-    const path = paletteFile.dataset.wsPaletteFile;
-    closeFilePalette();
-    void openLocalFile(path);
-    return;
-  }
-  const paletteDir = target.closest<HTMLElement>("[data-ws-palette-dir]");
-  if (paletteDir?.dataset.wsPaletteDir) {
-    const input = document.getElementById("ws-file-search-input") as HTMLInputElement | null;
-    const next = `${paletteDir.dataset.wsPaletteDir}/`;
-    if (input) {
-      input.value = next;
-      input.focus();
-    }
-    searchFilePalette(next);
+    void openLocalFile(paletteFile.dataset.wsPaletteFile);
     return;
   }
   if (target.closest("[data-ws-open-folder]") || target.closest("[data-ws-choose]")) {
@@ -6432,7 +6564,6 @@ document.addEventListener("input", (event) => {
   if (target.id === "ws-chat-input") state.workspace.chatDraft = target.value;
   if (target.id === "ws-path") state.workspace.pathDraft = target.value;
   if (target.id === "ws-search") state.workspace.searchQuery = target.value;
-  if (target.id === "ws-file-search-input") searchFilePalette(target.value);
   if (target.id === "ws-rename-path") state.workspace.renameDraft = target.value;
   if (target.id === "ws-commit-input") state.workspace.commitMessage = target.value;
   if (target.id === "mcp-search") state.admin.mcp.query = target.value;
@@ -6443,7 +6574,7 @@ document.addEventListener("input", (event) => {
 
 paletteInput.addEventListener("input", () => {
   paletteIndex = 0;
-  paintPalette();
+  schedulePaletteFileSearch(paletteInput.value);
 });
 
 paletteMask.addEventListener("click", (event) => {
@@ -6459,29 +6590,9 @@ document.addEventListener("keydown", (event) => {
     syncModelMenuDom();
     return;
   }
-  if (state.workspace.filePaletteOpen) {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      closeFilePalette();
-      return;
-    }
-    if (event.key === "Enter" && targetId === "ws-file-search-input") {
-      event.preventDefault();
-      const first = document.querySelector<HTMLElement>(
-        "#ws-file-search-results [data-ws-palette-file], #ws-file-search-results [data-ws-palette-dir]",
-      );
-      first?.click();
-      return;
-    }
-  }
   // 终端有自己的隐藏输入框：不要让全局快捷键抢走 Ctrl/Cmd 组合键。
   if ((event.target as HTMLElement | null)?.closest(".xterm")) return;
 
-  if (meta && event.key.toLowerCase() === "k") {
-    event.preventDefault();
-    paletteMask.classList.contains("open") ? closePalette() : openPalette();
-    return;
-  }
   if (event.key === "Enter" && targetId === "knowledge-query") {
     event.preventDefault();
     void runKnowledgeSearch();

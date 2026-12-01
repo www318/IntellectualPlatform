@@ -34,10 +34,6 @@ export interface WorkspaceInput {
   toolbarDockMenuOpen: boolean;
   filePanelSide: "left" | "right";
   inspectorSide: "left" | "center" | "right";
-  filePaletteOpen: boolean;
-  filePaletteQuery: string;
-  filePaletteResults: SearchHit[] | null;
-  filePaletteLoading: boolean;
   creating: "file" | "dir" | null;
   renaming: boolean;
   renameDraft: string;
@@ -139,7 +135,7 @@ export function workspaceToolbar(input: WorkspaceInput): string {
       <button class="ws-main-icon" type="button" data-ws-file-panel title="文件目录">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 13h6M9 17h4"/></svg>
       </button>
-      <button class="ws-main-icon" type="button" data-ws-file-search title="搜索文件">
+      <button class="ws-main-icon" type="button" data-ws-file-search title="搜索文件、页面或命令">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
       </button>
       <button class="ws-main-icon${input.terminalOpen ? " on" : ""}" type="button" data-ws-terminal title="终端">
@@ -189,27 +185,6 @@ function filePanel(input: WorkspaceInput): string {
   </aside>`;
 }
 
-function fileSearchPalette(input: WorkspaceInput): string {
-  return `<div class="ws-palette-mask">
-    <div class="ws-palette" role="dialog" aria-label="搜索文件">
-      <div class="ws-palette-head">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
-        <input id="ws-file-search-input" value="${esc(input.filePaletteQuery)}" placeholder="输入文件名或路径关键词…" autocomplete="off" spellcheck="false">
-        <button class="ws-palette-close" type="button" data-ws-file-search-close>Esc</button>
-      </div>
-      <div class="ws-palette-list" id="ws-file-search-results">${fileSearchResults(input)}</div>
-    </div>
-  </div>`;
-}
-
-export function fileSearchResults(input: WorkspaceInput): string {
-  if (input.filePaletteLoading) return `<div class="ws-palette-empty">搜索中…</div>`;
-  if (!input.filePaletteQuery.trim()) return `<div class="ws-palette-empty">输入关键词开始搜索</div>`;
-  const hits = input.filePaletteResults ?? [];
-  if (hits.length === 0) return `<div class="ws-palette-empty">没有匹配的文件</div>`;
-  return hits.map((hit) => paletteRow(hit.path, hit.name, hit.kind === "dir")).join("");
-}
-
 export function filePanelList(input: WorkspaceInput): string {
   if (!input.tree[""]) return `<div class="ws-file-panel-empty">正在加载目录…</div>`;
   return fileTreeRows(input, "", 0) || `<div class="ws-file-panel-empty">目录为空</div>`;
@@ -239,18 +214,6 @@ function fileTreeRows(input: WorkspaceInput, dir: string, depth: number): string
       return row + children;
     })
     .join("");
-}
-
-function paletteRow(path: string, name: string, dir: boolean): string {
-  const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
-  const icon = dir
-    ? '<path d="M3 6h7l2 2h9v11H3z"/>'
-    : '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>';
-  return `<button class="ws-palette-row" type="button" ${dir ? `data-ws-palette-dir="${esc(path)}"` : `data-ws-palette-file="${esc(path)}"`}>
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">${icon}</svg>
-    <span class="ws-palette-name">${esc(name)}</span>
-    ${parent ? `<span class="ws-palette-path">${esc(parent)}</span>` : ""}
-  </button>`;
 }
 
 function editorPanel(input: WorkspaceInput): string {
@@ -506,6 +469,5 @@ export function renderWorkspace(input: WorkspaceInput): string {
   return `<div class="ws-page ws-ide toolbar-pos-${input.toolbarPosition}">
     ${workspaceToolbar(input)}
     <div class="ws-body${input.filePanelOpen ? " with-files" : ""}${input.filePanelSide === "right" ? " dir-right" : ""}${input.inspectorSide === "center" ? " chat-center" : ""}">${input.filePanelOpen ? filePanel(input) : ""}<div class="ws-main">${input.browserOpen ? browserPanel(input) : editorPanel(input)}${input.terminalOpen ? terminalPanel(input) : ""}</div></div>
-    ${input.filePaletteOpen ? fileSearchPalette(input) : ""}
   </div>`;
 }
