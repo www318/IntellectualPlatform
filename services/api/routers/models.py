@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -626,6 +626,18 @@ class ToolApprovalDecisionRequest(BaseModel):
 
 class AgentQuestionAnswerRequest(BaseModel):
     answer: str = Field(min_length=1, max_length=4000)
+
+
+class ToolReconciliationRequest(BaseModel):
+    """人工核对一次结果不确定的工具调用。
+
+    ``note`` 是核对依据，必须写；它和核对人、时间一起进入审计，用来解释
+    为什么这次外部副作用被判定为已发生或未发生。
+    """
+
+    outcome: Literal["succeeded", "no_side_effect"]
+    note: str = Field(min_length=4, max_length=1000)
+    result: Any | None = None
 
 
 class FeishuUserMappingRequest(BaseModel):

@@ -1,7 +1,8 @@
-"""运行控制：取消、重试与执行器的协作式取消。"""
+"""运行控制：取消、重试、工具执行核对与执行器的协作式取消。"""
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from datetime import UTC, datetime
 
@@ -212,6 +213,225 @@ def test_retry_restarts_a_failed_run_and_reopens_its_question(monkeypatch):
     assert question["answer"] == ""
     assert execution["status"] == "running"
     assert execution["completed_at"] is None
+
+
+def _seed_tool_execution(
+    account: dict,
+    run_id: str,
+    *,
+    status: str = "UNCERTAIN",
+    arguments: dict | None = None,
+    error: str = "connection reset",
+) -> str:
+    execution_id = str(uuid.uuid4())
+    db = connect(account["user"]["tenant_id"])
+    try:
+        db.execute(
+            "INSERT INTO agent_tool_executions(id,tenant_id,run_id,idempotency_key,tool_call_id,"
+            "tool_name,arguments_sha256,status,arguments_json,error) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (
+                execution_id, account["user"]["tenant_id"], run_id, uuid.uuid4().hex * 2,
+                "step1", "knowledge_search", "0" * 64, status,
+                json.dumps(arguments or {"query": "季度报告"}, ensure_ascii=False), error,
+            ),
+        )
+        db.commit()
+    finally:
+        db.close()
+    return execution_id
+
+
+def test_tool_ledger_shows_uncertain_evidence_to_the_owner_only():
+    from fastapi.testclient import TestClient
+
+    from conftest import register_account
+    from services.api.main import app
+
+    owner = register_account("Run Ledger Owner")
+    stranger = register_account("Run Ledger Stranger")
+    seeded = _seed_run(owner, "failed")
+    _seed_tool_execution(owner, seeded["run_id"])
+
+    with TestClient(app) as client:
+        hidden = client.get(
+            f"/api/agent/runs/{seeded['run_id']}/tool-executions", headers=_headers(stranger),
+        )
+        assert hidden.status_code == 404
+
+        response = client.get(
+            f"/api/agent/runs/{seeded['run_id']}/tool-executions", headers=_headers(owner),
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+
+    assert body["uncertain_count"] == 1
+    execution = body["executions"][0]
+    assert execution["status"] == "UNCERTAIN"
+    assert execution["tool_name"] == "knowledge_search"
+    assert execution["arguments"]["query"] == "季度报告"
+    assert execution["idempotency_key"]
+    assert execution["arguments_sha256"] == "0" * 64
+    assert execution["error"] == "connection reset"
+    assert execution["reconciliation"] is None
+
+
+def test_reconcile_requires_evidence_and_a_settled_run():
+    from fastapi.testclient import TestClient
+
+    from conftest import register_account
+    from services.api.main import app
+
+    account = register_account("Run Reconcile Guards")
+    failed = _seed_run(account, "failed")
+    running = _seed_run(account, "running")
+    failed_execution = _seed_tool_execution(account, failed["run_id"])
+    running_execution = _seed_tool_execution(account, running["run_id"], status="STARTED")
+
+    with TestClient(app) as client:
+        empty_note = client.post(
+            f"/api/agent/runs/{failed['run_id']}/tool-executions/{failed_execution}/reconcile",
+            headers=_headers(account),
+            json={"outcome": "succeeded", "note": "   "},
+        )
+        assert empty_note.status_code == 422
+
+        active = client.post(
+            f"/api/agent/runs/{running['run_id']}/tool-executions/{running_execution}/reconcile",
+            headers=_headers(account),
+            json={"outcome": "no_side_effect", "note": "检查过远端没有这次调用"},
+        )
+        assert active.status_code == 409
+        assert "仍在进行" in active.text
+
+        missing = client.post(
+            f"/api/agent/runs/{failed['run_id']}/tool-executions/{uuid.uuid4()}/reconcile",
+            headers=_headers(account),
+            json={"outcome": "no_side_effect", "note": "检查过远端没有这次调用"},
+        )
+        assert missing.status_code == 404
+
+
+def test_reconcile_succeeded_unblocks_retry_and_is_audited(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from conftest import register_account
+    from services.api.main import app
+    from services.api.routers import agent as agent_router
+
+    async def noop(tenant_id: str, user_id: str, run_id: str) -> None:
+        return None
+
+    monkeypatch.setattr(agent_router, "resume_run_in_background", noop)
+    account = register_account("Run Reconcile Success")
+    seeded = _seed_run(account, "failed")
+    execution_id = _seed_tool_execution(account, seeded["run_id"])
+
+    with TestClient(app) as client:
+        response = client.post(
+            f"/api/agent/runs/{seeded['run_id']}/tool-executions/{execution_id}/reconcile",
+            headers=_headers(account),
+            json={
+                "outcome": "succeeded",
+                "note": "在飞书消息回执中确认消息已送达",
+                "result": {"delivered": True},
+            },
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == "SUCCEEDED"
+        assert response.json()["uncertain_remaining"] == 0
+
+        again = client.post(
+            f"/api/agent/runs/{seeded['run_id']}/tool-executions/{execution_id}/reconcile",
+            headers=_headers(account),
+            json={"outcome": "no_side_effect", "note": "再次核对"},
+        )
+        assert again.status_code == 409
+
+        retried = client.post(
+            f"/api/agent/runs/{seeded['run_id']}/retry", headers=_headers(account),
+        )
+        assert retried.status_code == 200, retried.text
+
+    db = connect(account["user"]["tenant_id"])
+    try:
+        execution = db.execute(
+            "SELECT status,result_json,reconciliation_outcome,reconciliation_note,reconciled_by "
+            "FROM agent_tool_executions WHERE id=?",
+            (execution_id,),
+        ).fetchone()
+        audit_row = db.execute(
+            "SELECT action,details FROM audit_logs WHERE resource_id=? "
+            "AND action='agent.tool.reconciled' ORDER BY created_at DESC LIMIT 1",
+            (execution_id,),
+        ).fetchone()
+    finally:
+        db.close()
+    assert execution["status"] == "SUCCEEDED"
+    assert json.loads(execution["result_json"]) == {"delivered": True}
+    assert execution["reconciliation_outcome"] == "succeeded"
+    assert "飞书消息回执" in execution["reconciliation_note"]
+    assert execution["reconciled_by"] == account["user"]["id"]
+    assert audit_row is not None
+    details = json.loads(audit_row["details"])
+    assert details["outcome"] == "succeeded"
+    assert details["previous_status"] == "UNCERTAIN"
+    assert details["idempotency_key"]
+
+
+def test_reconcile_no_side_effect_releases_the_claim_and_keeps_the_audit(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from conftest import register_account
+    from services.api.main import app
+    from services.api.routers import agent as agent_router
+
+    async def noop(tenant_id: str, user_id: str, run_id: str) -> None:
+        return None
+
+    monkeypatch.setattr(agent_router, "resume_run_in_background", noop)
+    account = register_account("Run Reconcile Release")
+    seeded = _seed_run(account, "failed")
+    execution_id = _seed_tool_execution(account, seeded["run_id"])
+
+    with TestClient(app) as client:
+        response = client.post(
+            f"/api/agent/runs/{seeded['run_id']}/tool-executions/{execution_id}/reconcile",
+            headers=_headers(account),
+            json={"outcome": "no_side_effect", "note": "远端日志没有任何该消息的请求记录"},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == "RELEASED"
+
+        ledger = client.get(
+            f"/api/agent/runs/{seeded['run_id']}/tool-executions", headers=_headers(account),
+        )
+        assert ledger.json()["uncertain_count"] == 0
+        assert ledger.json()["executions"] == []
+
+        retried = client.post(
+            f"/api/agent/runs/{seeded['run_id']}/retry", headers=_headers(account),
+        )
+        assert retried.status_code == 200, retried.text
+
+    db = connect(account["user"]["tenant_id"])
+    try:
+        remaining = db.execute(
+            "SELECT count(*) AS n FROM agent_tool_executions WHERE run_id=?",
+            (seeded["run_id"],),
+        ).fetchone()
+        audit_row = db.execute(
+            "SELECT details FROM audit_logs WHERE resource_id=? "
+            "AND action='agent.tool.reconciled' ORDER BY created_at DESC LIMIT 1",
+            (execution_id,),
+        ).fetchone()
+    finally:
+        db.close()
+    assert int(remaining["n"]) == 0
+    details = json.loads(audit_row["details"])
+    assert details["outcome"] == "no_side_effect"
+    assert details["previous_status"] == "UNCERTAIN"
+    assert details["note"] == "远端日志没有任何该消息的请求记录"
 
 
 def test_execute_plan_cancels_between_levels():

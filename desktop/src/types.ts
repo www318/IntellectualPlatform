@@ -116,6 +116,34 @@ export interface AgentRunDetail {
   steps: AgentRunStep[];
 }
 
+/** 工具执行账本中的一条记录（``GET /api/agent/runs/{id}/tool-executions``）。 */
+export interface AgentToolExecution {
+  id: string;
+  tool_call_id: string;
+  tool_name: string;
+  status: string;
+  arguments: Record<string, string>;
+  arguments_sha256: string;
+  idempotency_key: string;
+  attempt_count: number;
+  error: string;
+  result_summary: string;
+  reconciliation: {
+    outcome: "succeeded" | "no_side_effect";
+    note: string;
+    by: string;
+    at: string;
+  } | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AgentToolLedger {
+  run_id: string;
+  executions: AgentToolExecution[];
+  uncertain_count: number;
+}
+
 export interface KnowledgeDocument {
   id: string;
   filename: string;

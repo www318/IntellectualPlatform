@@ -53,6 +53,10 @@ const STATUS: Record<string, { label: string; tone: string }> = {
   failed: { label: "失败", tone: "danger" },
   canceled: { label: "已取消", tone: "" },
   cancelled: { label: "已取消", tone: "" },
+  // 工具执行账本的状态：STARTED/UNCERTAIN 表示调用可能已发出但没有确定回执。
+  STARTED: { label: "已发出", tone: "warn" },
+  UNCERTAIN: { label: "结果不确定", tone: "danger" },
+  SUCCEEDED: { label: "已成功", tone: "ok" },
 };
 
 export function statusMeta(status: string): { label: string; tone: string } {

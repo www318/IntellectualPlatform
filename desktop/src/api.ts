@@ -5,6 +5,7 @@ import type {
   AgentRunDetail,
   AgentRunResult,
   AgentRunSummary,
+  AgentToolLedger,
   AgentSchedule,
   AgentStreamEvent,
   AgentSummary,
@@ -370,6 +371,33 @@ export const api = {
   cancelRun(runId: string) {
     return request<{ run_id: string; status: string }>(
       `/agent/runs/${runId}/cancel`,
+      { method: "POST" },
+    );
+  },
+  /** 工具执行账本：UNCERTAIN 调用的参数、幂等键与已有回执。 */
+  runToolExecutions(runId: string) {
+    return request<AgentToolLedger>(`/agent/runs/${runId}/tool-executions`);
+  },
+  /** 人工核对一次结果不确定的工具调用，写审计后才能恢复运行。 */
+  reconcileToolExecution(
+    runId: string,
+    executionId: string,
+    input: { outcome: "succeeded" | "no_side_effect"; note: string },
+  ) {
+    return request<{
+      run_id: string;
+      execution_id: string;
+      status: string;
+      outcome: string;
+      uncertain_remaining: number;
+    }>(`/agent/runs/${runId}/tool-executions/${executionId}/reconcile`, {
+      method: "POST",
+      body: input,
+    });
+  },
+  retryRun(runId: string) {
+    return request<{ run_id: string; status: string }>(
+      `/agent/runs/${runId}/retry`,
       { method: "POST" },
     );
   },

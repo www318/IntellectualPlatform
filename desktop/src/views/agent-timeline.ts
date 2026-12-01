@@ -1,4 +1,11 @@
-import type { AgentRunDetail, AgentRunSummary, CostEntry, RunEventItem } from "../types";
+import type {
+  AgentRunDetail,
+  AgentRunSummary,
+  AgentToolExecution,
+  AgentToolLedger,
+  CostEntry,
+  RunEventItem,
+} from "../types";
 import { emptyState, esc, fmtDuration, fmtTime, statusChip, statusMeta } from "../ui";
 import {
   costByRun,
@@ -15,6 +22,7 @@ export interface AgentTimelineInput {
   runs: AgentRunSummary[];
   runId: string | null;
   detail: AgentRunDetail | null;
+  ledger: AgentToolLedger | null;
   events: RunEventItem[];
   terminal: boolean;
   costs: CostEntry[];
@@ -113,6 +121,71 @@ function stepsPanel(detail: AgentRunDetail | null): string {
   </table>`;
 }
 
+function argumentSummary(execution: AgentToolExecution): string {
+  return Object.entries(execution.arguments)
+    .map(([key, value]) => `${key}=${value}`)
+    .join(" · ");
+}
+
+function reconcileForm(runId: string, execution: AgentToolExecution): string {
+  return `<form class="admin-form tool-reconcile" data-form="tool-reconcile" data-run-id="${esc(runId)}" data-execution-id="${esc(execution.id)}">
+    <label class="span-2">核对依据
+      <textarea name="note" rows="2" required minlength="4" maxlength="1000" placeholder="例如：飞书回执显示消息已送达；或远端日志没有这次请求"></textarea>
+    </label>
+    <label class="span-2">核对结论
+      <select name="outcome">
+        <option value="succeeded">确认已成功（远端已生效，重放这条回执）</option>
+        <option value="no_side_effect">确认无副作用（可安全重试这次调用）</option>
+      </select>
+    </label>
+    <div class="admin-form-actions">
+      <button class="btn primary" type="submit">提交核对</button>
+    </div>
+    <p class="admin-hint">核对会写入审计；确认无副作用后删除调用声明，让重试可以重新执行这一步。</p>
+  </form>`;
+}
+
+function ledgerItem(runId: string, execution: AgentToolExecution): string {
+  const uncertain = execution.status === "STARTED" || execution.status === "UNCERTAIN";
+  const args = argumentSummary(execution);
+  const reconciliation = execution.reconciliation;
+  return `<li class="tool-ledger-item${uncertain ? " uncertain" : ""}">
+    <div class="tool-ledger-head">
+      <span class="tool-ledger-step mono">${esc(execution.tool_call_id || execution.tool_name)}</span>
+      <b class="mono">${esc(execution.tool_name)}</b>
+      ${statusChip(execution.status)}
+      <span class="tool-ledger-time">${esc(fmtTime(execution.updated_at || execution.created_at))}</span>
+    </div>
+    <div class="tool-ledger-meta">
+      <span>幂等键 <code>${esc(execution.idempotency_key.slice(0, 16))}…</code></span>
+      <span>参数指纹 <code>${esc(execution.arguments_sha256.slice(0, 12))}…</code></span>
+      <span>尝试 ${execution.attempt_count} 次</span>
+    </div>
+    ${args ? `<div class="tool-ledger-line">参数 <code>${esc(args.slice(0, 300))}${args.length > 300 ? "…" : ""}</code></div>` : ""}
+    ${execution.error ? `<div class="tool-ledger-line danger">${esc(execution.error.slice(0, 240))}</div>` : ""}
+    ${execution.result_summary ? `<div class="tool-ledger-line">回执 <code>${esc(execution.result_summary)}</code></div>` : ""}
+    ${
+      reconciliation
+        ? `<div class="tool-ledger-line">人工核对 · ${
+            reconciliation.outcome === "succeeded" ? "确认已成功" : "确认无副作用"
+          } · ${esc(reconciliation.note)} · ${esc(fmtTime(reconciliation.at))}</div>`
+        : ""
+    }
+    ${uncertain ? reconcileForm(runId, execution) : ""}
+  </li>`;
+}
+
+function ledgerPanel(ledger: AgentToolLedger | null, runId: string | null): string {
+  const executions = ledger?.executions ?? [];
+  if (!runId) return `<div class="muted-box">选择运行后查看工具执行账本。</div>`;
+  if (executions.length === 0) {
+    return `<div class="muted-box">没有待核对或已记录的工具调用。</div>`;
+  }
+  return `<ul class="tool-ledger">${executions
+    .map((execution) => ledgerItem(runId, execution))
+    .join("")}</ul>`;
+}
+
 function detailPanel(input: AgentTimelineInput, summary: AgentRunSummary | undefined): string {
   const detail = input.detail;
   const title = summary?.question?.trim() || detail?.question?.trim() || "（无问题描述）";
@@ -122,6 +195,8 @@ function detailPanel(input: AgentTimelineInput, summary: AgentRunSummary | undef
   const cost = input.runId ? costByRun(input.costs).get(input.runId) : undefined;
   const steps = detail?.steps.length ?? summary?.step_count ?? 0;
   const duration = formatRunDuration(summary?.created_at, active ? null : summary?.updated_at);
+  const uncertain = input.ledger?.uncertain_count ?? 0;
+  const retryable = ["failed", "cancelled", "canceled", "dispatch_failed"].includes(status);
 
   return `<div class="agent-timeline-main">
     <div class="agent-timeline-head">
@@ -133,6 +208,13 @@ function detailPanel(input: AgentTimelineInput, summary: AgentRunSummary | undef
       </div>
       <div class="agent-timeline-actions">
         ${status ? statusChip(status) : ""}
+        ${
+          retryable && input.runId
+            ? `<button class="btn sm" type="button" data-timeline-retry="${esc(input.runId)}" ${
+                uncertain > 0 ? "disabled" : ""
+              } title="${uncertain > 0 ? "先核对结果不确定的工具调用" : "从计划检查点继续"}">重试运行</button>`
+            : ""
+        }
         <button class="btn sm" type="button" data-timeline-detail>任务详情</button>
       </div>
     </div>
@@ -165,6 +247,14 @@ function detailPanel(input: AgentTimelineInput, summary: AgentRunSummary | undef
           <section class="panel">
             <div class="panel-head"><h2>步骤</h2><span class="more">${steps} 步</span></div>
             <div class="panel-body admin-table-wrap">${stepsPanel(detail)}</div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2>工具执行账本</h2>
+              <span class="more">${uncertain > 0 ? `${uncertain} 条待核对` : "无待核对调用"}</span>
+            </div>
+            <div class="panel-body">${ledgerPanel(input.ledger, input.runId)}</div>
           </section>
 
           ${renderGuidanceVerify(input.events)}

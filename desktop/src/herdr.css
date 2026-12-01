@@ -5402,6 +5402,75 @@ body.resizing-terminal * {
   overflow-wrap: anywhere;
 }
 
+/* ---------------- 工具执行账本 ---------------- */
+
+.tool-ledger {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tool-ledger-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  border: 1px solid var(--ipx-line);
+  border-radius: var(--ipx-radius-md);
+  background: var(--ipx-surface);
+}
+
+.tool-ledger-item.uncertain {
+  border-color: var(--ipx-warn);
+  background: var(--ipx-warn-soft);
+}
+
+.tool-ledger-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--ipx-text-12);
+}
+
+.tool-ledger-step {
+  color: var(--ipx-muted);
+  font-size: var(--ipx-text-11);
+}
+
+.tool-ledger-time {
+  margin-left: auto;
+  color: var(--ipx-muted);
+  font-size: var(--ipx-text-11);
+}
+
+.tool-ledger-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: var(--ipx-muted);
+  font-size: var(--ipx-text-11);
+}
+
+.tool-ledger-line {
+  color: var(--ipx-ink-3);
+  font-size: var(--ipx-text-12);
+  overflow-wrap: anywhere;
+}
+
+.tool-ledger-line.danger {
+  color: var(--ipx-danger);
+}
+
+.tool-ledger .tool-reconcile {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--ipx-line);
+}
+
 /* ---------------- 现代 Web 规范 ---------------- */
 
 .guidance-release.is-effective {

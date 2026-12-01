@@ -15,7 +15,12 @@ from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Qu
 from services.agent_runtime.approval_gate import is_self_approvable_device_tool, snapshot_digest
 from services.agent_runtime.core import RunState, ToolRegistry
 from services.agent_runtime.device_tools import call_device_tool, online_device_ids
-from services.agent_runtime.durable import durable_executor, load_checkpoint, save_checkpoint
+from services.agent_runtime.durable import (
+    canonical_json,
+    durable_executor,
+    load_checkpoint,
+    save_checkpoint,
+)
 from services.agent_runtime.execution import make_executor, result_to_answer, result_to_citations
 from services.agent_runtime.harness import NATIVE_KIND, HarnessUnavailable, adapter_for, resolve_harness
 from services.agent_runtime.mcp_client import call_ipx_tool
@@ -35,6 +40,7 @@ from services.api.routers.models import (
     AgentUpdateRequest,
     QueryRequest,
     ToolApprovalDecisionRequest,
+    ToolReconciliationRequest,
 )
 from services.api.security import current_user
 from services.api.secrets import secret
@@ -59,6 +65,10 @@ HARNESS_ENGINE = HarnessEngine()
 WEB_TOOL_NAMES = {"web_search", "web_fetch", "web_research"}
 WEB_GUIDANCE_TOOL_NAMES = {"web_guidance_search", "web_guidance_retrieve", "web_guidance_verify"}
 WORKSPACE_TOOL_NAMES = {"workspace_write", "workspace_read", "workspace_list", "publish_artifact"}
+
+#: Run states in which a tool call may still be in flight. Reconciling one of
+#: those rows would race a live executor, so the endpoint refuses them.
+ACTIVE_RUN_STATUSES = {"queued", "running", "waiting_approval", "waiting_input", "in_progress"}
 
 
 @router.get("/api/agent/tools")
@@ -2240,6 +2250,170 @@ async def retry_agent_run(
     db.commit()
     background_tasks.add_task(resume_run_in_background, auth["tenant"], str(row["user_id"]), run_id)
     return {"run_id": run_id, "status": "running"}
+
+
+def _run_for_tool_ledger(db, auth, run_id: str):
+    """The run, visible to its owner or a tenant administrator, else 404."""
+    row = db.execute(
+        "SELECT id,user_id,status FROM agent_runs WHERE id=? AND tenant_id=?",
+        (run_id, auth["tenant"]),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Run not found")
+    if str(row["user_id"] or "") != str(auth["sub"]) and not is_admin(db, auth):
+        raise HTTPException(404, "Run not found")
+    return row
+
+
+def _tool_execution_item(row) -> dict:
+    """One ledger row with the evidence an operator needs to reconcile it."""
+    raw_arguments = row["arguments_json"]
+    if isinstance(raw_arguments, dict):
+        arguments = raw_arguments
+    else:
+        try:
+            arguments = json.loads(raw_arguments or "{}")
+        except (TypeError, ValueError):
+            arguments = {}
+    result_summary = ""
+    if row["result_json"]:
+        text = (
+            row["result_json"]
+            if isinstance(row["result_json"], str)
+            else canonical_json(row["result_json"])
+        )
+        result_summary = text if len(text) <= 400 else f"{text[:400]}…"
+    reconciliation = None
+    if row["reconciliation_outcome"]:
+        reconciliation = {
+            "outcome": row["reconciliation_outcome"],
+            "note": row["reconciliation_note"],
+            "by": str(row["reconciled_by"] or ""),
+            "at": row["reconciled_at"],
+        }
+    return {
+        "id": str(row["id"]),
+        "tool_call_id": row["tool_call_id"],
+        "tool_name": row["tool_name"],
+        "status": row["status"],
+        "arguments": arguments if isinstance(arguments, dict) else {},
+        "arguments_sha256": row["arguments_sha256"],
+        "idempotency_key": row["idempotency_key"],
+        "attempt_count": int(row["attempt_count"] or 0),
+        "error": row["error"] or "",
+        "result_summary": result_summary,
+        "reconciliation": reconciliation,
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+@router.get("/api/agent/runs/{run_id}/tool-executions")
+def list_agent_run_tool_executions(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    """Execution ledger for one run: what was called, with what, and how it ended.
+
+    An ``UNCERTAIN`` row is the evidence behind a refused retry, so the run
+    owner (or an administrator reconciling on their behalf) can inspect it
+    instead of only learning that manual reconciliation is required.
+    """
+    _run_for_tool_ledger(db, auth, run_id)
+    rows = db.execute(
+        "SELECT id,tool_call_id,tool_name,status,arguments_json,arguments_sha256,idempotency_key,"
+        "attempt_count,error,result_json,reconciliation_outcome,reconciliation_note,"
+        "reconciled_by,reconciled_at,created_at,updated_at "
+        "FROM agent_tool_executions WHERE tenant_id=? AND run_id=? "
+        "ORDER BY created_at,tool_call_id",
+        (auth["tenant"], run_id),
+    ).fetchall()
+    items = [_tool_execution_item(row) for row in rows]
+    return {
+        "run_id": run_id,
+        "executions": items,
+        "uncertain_count": sum(1 for item in items if item["status"] in {"STARTED", "UNCERTAIN"}),
+    }
+
+
+@router.post("/api/agent/runs/{run_id}/tool-executions/{execution_id}/reconcile")
+def reconcile_agent_tool_execution(
+    run_id: str,
+    execution_id: str,
+    body: ToolReconciliationRequest,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """Resolve a tool call whose outcome is unknown.
+
+    ``succeeded`` stores the operator's verified result, so resuming the run
+    replays it instead of calling the tool a second time. ``no_side_effect``
+    releases the claim, so resuming calls the tool again. Both require the
+    operator's evidence and write it to the audit log. While the run may still
+    be executing, a call could legitimately be in flight, so both are refused.
+    """
+    run = _run_for_tool_ledger(db, auth, run_id)
+    if str(run["status"]) in ACTIVE_RUN_STATUSES:
+        raise HTTPException(409, "运行仍在进行，工具调用可能仍在执行，结束后再核对")
+    row = db.execute(
+        "SELECT id,tool_call_id,tool_name,status,idempotency_key,error "
+        "FROM agent_tool_executions WHERE id=? AND tenant_id=? AND run_id=?",
+        (execution_id, auth["tenant"], run_id),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Tool execution not found")
+    previous = str(row["status"])
+    if previous not in {"STARTED", "UNCERTAIN"}:
+        raise HTTPException(409, "工具调用已有确定结果，无需核对")
+    note = body.note.strip()
+    if len(note) < 4:
+        raise HTTPException(422, "请填写核对依据")
+    if body.outcome == "succeeded":
+        result = body.result if body.result is not None else {
+            "reconciled": True,
+            "outcome": "succeeded",
+            "note": note,
+        }
+        changed = db.execute(
+            "UPDATE agent_tool_executions SET status='SUCCEEDED',result_json=?,error='',"
+            "reconciliation_outcome='succeeded',reconciliation_note=?,reconciled_by=?,"
+            "reconciled_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP "
+            "WHERE id=? AND tenant_id=? AND run_id=? AND status IN ('STARTED','UNCERTAIN')",
+            (canonical_json(result), note, auth["sub"], execution_id, auth["tenant"], run_id),
+        ).rowcount
+        resolved_status = "SUCCEEDED"
+    else:
+        changed = db.execute(
+            "DELETE FROM agent_tool_executions "
+            "WHERE id=? AND tenant_id=? AND run_id=? AND status IN ('STARTED','UNCERTAIN')",
+            (execution_id, auth["tenant"], run_id),
+        ).rowcount
+        resolved_status = "RELEASED"
+    if changed != 1:
+        db.rollback()
+        raise HTTPException(409, "工具调用状态已变化，请刷新后重试")
+    remaining = db.execute(
+        "SELECT count(*) AS n FROM agent_tool_executions "
+        "WHERE tenant_id=? AND run_id=? AND status IN ('STARTED','UNCERTAIN')",
+        (auth["tenant"], run_id),
+    ).fetchone()
+    # ``no_side_effect`` deletes the row, so the audit entry is the durable
+    # record of who decided the call never left the process.
+    audit(db, auth, "agent.tool.reconciled", "agent_tool_execution", execution_id, {
+        "run_id": run_id,
+        "tool_call_id": row["tool_call_id"],
+        "tool_name": row["tool_name"],
+        "idempotency_key": row["idempotency_key"],
+        "outcome": body.outcome,
+        "note": note,
+        "previous_status": previous,
+        "previous_error": str(row["error"] or "")[:1000],
+    })
+    db.commit()
+    return {
+        "run_id": run_id,
+        "execution_id": execution_id,
+        "status": resolved_status,
+        "outcome": body.outcome,
+        "uncertain_remaining": int(remaining["n"]),
+    }
 
 
 async def resume_run_in_background(tenant_id: str, user_id: str, run_id: str) -> None:

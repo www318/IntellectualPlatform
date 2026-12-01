@@ -9,14 +9,38 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from typing import Any
 
 from services.agent_runtime.orchestrator import PlanStep, StepExecutor, TransientToolError
 
+#: Argument names that must never be copied into the ledger.
+_SENSITIVE_ARGUMENT = re.compile(
+    r"(token|secret|password|passwd|api[_-]?key|authorization|credential|cookie)", re.IGNORECASE
+)
+
 
 def canonical_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
+
+
+def argument_snapshot(arguments: dict[str, Any], limit: int = 512) -> dict[str, str]:
+    """A bounded snapshot of the arguments a tool call was made with.
+
+    The ledger exists so an operator can reconcile an uncertain call; a hash
+    alone shows nothing. Values are canonicalised and cut at ``limit``
+    characters, and credential-shaped argument names are redacted rather than
+    copied into the database.
+    """
+    snapshot: dict[str, str] = {}
+    for name, value in arguments.items():
+        if _SENSITIVE_ARGUMENT.search(str(name)):
+            snapshot[str(name)] = "[redacted]"
+            continue
+        text = canonical_json(value)
+        snapshot[str(name)] = text if len(text) <= limit else f"{text[:limit]}…"
+    return snapshot
 
 
 def digest(value: Any) -> str:
@@ -56,9 +80,13 @@ def durable_executor(db, tenant_id: str, run_id: str, delegate: StepExecutor) ->
         args_hash = digest(arguments)
         inserted = db.execute(
             "INSERT INTO agent_tool_executions"
-            "(id,tenant_id,run_id,idempotency_key,tool_call_id,tool_name,arguments_sha256,status) "
-            "VALUES(?,?,?,?,?,?,?,'STARTED') ON CONFLICT DO NOTHING",
-            (str(uuid.uuid4()), tenant_id, run_id, key, call_id, step.tool, args_hash),
+            "(id,tenant_id,run_id,idempotency_key,tool_call_id,tool_name,arguments_sha256,"
+            "arguments_json,status) "
+            "VALUES(?,?,?,?,?,?,?,?,'STARTED') ON CONFLICT DO NOTHING",
+            (
+                str(uuid.uuid4()), tenant_id, run_id, key, call_id, step.tool, args_hash,
+                argument_snapshot(arguments),
+            ),
         ).rowcount
         db.commit()  # The claim must survive a crash before any external call.
         row = db.execute(

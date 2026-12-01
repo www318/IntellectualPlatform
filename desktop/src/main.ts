@@ -24,6 +24,7 @@ import type {
   AgentSummary,
   AgentTool,
   AgentToolBinding,
+  AgentToolLedger,
   DataSourceItem,
   Department,
   DeviceItem,
@@ -286,6 +287,7 @@ const state = {
     runs: [] as AgentRunSummary[],
     runId: null as string | null,
     detail: null as AgentRunDetail | null,
+    ledger: null as AgentToolLedger | null,
     events: [] as RunEventItem[],
     eventsTerminal: false,
     costs: [] as CostEntry[],
@@ -1170,6 +1172,7 @@ function panelHtml(panel: string): string {
         runs: state.timeline.runs,
         runId: state.timeline.runId,
         detail: state.timeline.detail,
+        ledger: state.timeline.ledger,
         events: state.timeline.events,
         terminal: state.timeline.eventsTerminal,
         costs: state.timeline.costs,
@@ -3778,6 +3781,7 @@ function resetAdminState(): void {
   state.timeline.runs = [];
   state.timeline.runId = null;
   state.timeline.detail = null;
+  state.timeline.ledger = null;
   state.timeline.events = [];
   state.timeline.eventsTerminal = false;
   state.timeline.costs = [];
@@ -4762,6 +4766,7 @@ async function loadAgentTimeline(
 
   if (!selected) {
     timeline.detail = null;
+    timeline.ledger = null;
     timeline.events = [];
     timeline.eventsTerminal = true;
     timeline.error = failures[0] ?? null;
@@ -4772,8 +4777,9 @@ async function loadAgentTimeline(
   }
 
   const previousRunId = timeline.detail?.id ?? null;
-  const [detailResult, eventsResult, costsResult] = await Promise.allSettled([
+  const [detailResult, ledgerResult, eventsResult, costsResult] = await Promise.allSettled([
     api.run(selected),
+    api.runToolExecutions(selected),
     api.runEvents(selected, 0, 200),
     options.quiet ? Promise.resolve(timeline.costs) : api.costs({ limit: 300 }),
   ]);
@@ -4783,6 +4789,12 @@ async function loadAgentTimeline(
   } else {
     failures.push(errorMessage(detailResult.reason));
     if (previousRunId !== selected) timeline.detail = null;
+  }
+  if (ledgerResult.status === "fulfilled") {
+    timeline.ledger = ledgerResult.value;
+  } else {
+    failures.push(errorMessage(ledgerResult.reason));
+    if (previousRunId !== selected) timeline.ledger = null;
   }
   if (eventsResult.status === "fulfilled") {
     timeline.events = eventsResult.value.events;
@@ -4808,6 +4820,19 @@ async function loadAgentTimeline(
   }
 }
 
+async function retryRunFromTimeline(runId: string): Promise<void> {
+  if (!window.confirm("重试会从计划检查点继续：已成功的工具调用直接重放，其余步骤重新执行。继续？")) {
+    return;
+  }
+  try {
+    await api.retryRun(runId);
+    toast("运行已重新开始", "ok");
+    await loadAgentTimeline(runId);
+  } catch (error) {
+    toast(errorMessage(error), "error");
+  }
+}
+
 /* ---------- 表单提交 ---------- */
 
 function parseJsonObject(raw: string, label: string): Record<string, unknown> | null {
@@ -4828,6 +4853,34 @@ function parseJsonObject(raw: string, label: string): Record<string, unknown> | 
 async function submitAdminForm(form: HTMLFormElement): Promise<void> {
   const data = new FormData(form);
   switch (form.dataset.form) {
+    case "tool-reconcile": {
+      const runId = String(form.dataset.runId ?? "");
+      const executionId = String(form.dataset.executionId ?? "");
+      const outcome = String(data.get("outcome") ?? "");
+      const note = String(data.get("note") ?? "").trim();
+      if (!runId || !executionId) return;
+      if (outcome !== "succeeded" && outcome !== "no_side_effect") {
+        toast("请选择核对结论", "warn");
+        return;
+      }
+      if (note.length < 4) {
+        toast("请填写核对依据（至少 4 个字符）", "warn");
+        return;
+      }
+      try {
+        await api.reconcileToolExecution(runId, executionId, { outcome, note });
+        toast(
+          outcome === "succeeded"
+            ? "已记录：调用确认成功，可重试运行"
+            : "已确认无副作用，可重试运行",
+          "ok",
+        );
+        await loadAgentTimeline(runId);
+      } catch (error) {
+        toast(errorMessage(error), "error");
+      }
+      return;
+    }
     case "agent-config": {
       const agentId = String(data.get("agent_id") ?? "");
       if (!agentId) return;
@@ -9788,6 +9841,7 @@ document.addEventListener("click", (event) => {
   if (boardRun?.dataset.boardRun) {
     if (state.timeline.runId !== boardRun.dataset.boardRun) {
       state.timeline.detail = null;
+      state.timeline.ledger = null;
       state.timeline.events = [];
     }
     state.timeline.runId = boardRun.dataset.boardRun;
@@ -9806,7 +9860,17 @@ document.addEventListener("click", (event) => {
   }
   const timelineRun = target.closest<HTMLElement>("[data-timeline-run]");
   if (timelineRun?.dataset.timelineRun) {
+    if (state.timeline.runId !== timelineRun.dataset.timelineRun) {
+      state.timeline.detail = null;
+      state.timeline.ledger = null;
+      state.timeline.events = [];
+    }
     void loadAgentTimeline(timelineRun.dataset.timelineRun);
+    return;
+  }
+  const timelineRetry = target.closest<HTMLElement>("[data-timeline-retry]");
+  if (timelineRetry?.dataset.timelineRetry) {
+    void retryRunFromTimeline(timelineRetry.dataset.timelineRetry);
     return;
   }
   if (target.closest("[data-timeline-detail]") && state.timeline.runId) {
