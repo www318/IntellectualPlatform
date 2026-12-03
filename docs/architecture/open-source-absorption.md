@@ -71,6 +71,14 @@
 研究与设计：[项目研究](../research/connector-projects-study.md)、
 [Connector Hub 设计](connector-hub.md)。
 
+### 3.2 Agent Harness 插件组合机制（2026-12-03）
+
+| 研究对象 | 吸收内容 | IPX 原生实现 | 状态 |
+|---|---|---|---|
+| DeepSeek Harness / Cordis | 声明式依赖、服务契约、配置 Profile、可逆插件生命周期、类型化扩展点、开发者诊断 | `services/harness_kernel` 的 Registry、Profile、Lifecycle、Hooks、Diagnostics；不引入上游运行时依赖或源码 | 核心机制已实现；继续核验产品入口接线与运行边界 |
+
+专项分析：[DeepSeek Harness 对 IPX 的借鉴建议](../research/deepseek-harness-ipx-adoption.md)。遵循本策略：只研究架构和机制，由 IPX 原生实现；不部署 DeepSeek Harness/Cordis，不复制上游实现。
+
 ## 4. 与 WP13 的关系
 
 WP13 从「部署九个开源项目」调整为「长期技术吸收计划」：

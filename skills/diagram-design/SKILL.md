@@ -32,6 +32,28 @@ Create a standalone `.html` file containing inline SVG. Keep it easy to open loc
 - Keep diagram output self-contained: inline SVG and CSS, no remote scripts, fonts, image assets, or runtime dependencies. Use a local horizontal scroll wrapper for wide diagrams and include print-friendly styling.
 - For Chinese labels, use a CJK-capable system font stack and leave extra room for text; never force Chinese text into a monospace font.
 
+## IPX brand profile
+
+Read `assets/ipx-brand.json` before generating a diagram and use it as the source of truth for typography, palette, node geometry and size limits. Do not invent a new palette per diagram.
+
+- Use the `semantic` colors for architecture layers: `client`, `api`, `worker`, `storage`, `external`; use `risk` and `approval` for risk and approval states.
+- Keep the background light (`background`), text dark (`text`), borders muted (`border`), and reserve `accent` for the focal path.
+- Respect `limits.max_nodes` (9) and `limits.max_connectors` (12). Split larger systems into an overview plus detail views instead of shrinking text.
+- Use the `sans` stack for labels, including CJK text; never force Chinese labels into `mono`.
+- Inline all SVG and CSS. No remote fonts, scripts, images or stylesheets.
+
+## Validate before publishing
+
+Generate the HTML, then run:
+
+```bash
+python3 scripts/validate_diagram_html.py <diagram>.html
+```
+
+Only publish an artifact after the validator reports zero errors. The validator rejects scripts, iframes, external `src`/`href`, event-handler attributes, `javascript:` links and external CSS `url()`. Warnings for missing `<svg>`/`<title>`/`<desc>` should be fixed before delivery.
+
+A generated diagram is not a visual check. Never claim the HTML was rendered or looked correct unless it was actually opened and inspected.
+
 ## Existing diagram imports
 
 When asked to redraw a Mermaid, PlantUML, draw.io, or Excalidraw diagram, preserve its meaning and report any omitted details. Do not copy a poor automatic layout as the final design. If the source file is available, inspect it first and make fidelity assumptions explicit.

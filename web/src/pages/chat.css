@@ -129,6 +129,11 @@
   overflow-wrap: anywhere;
 }
 
+.cx-chat-citation-status {
+  color: var(--cx-muted);
+  font-size: 11px;
+}
+
 /* 输入区 */
 
 .cx-chat-composer {

@@ -1,0 +1,1690 @@
+{
+  "generated_at": "2026-12-03T05:50:58.478204+00:00",
+  "base_url": "http://127.0.0.1:18000",
+  "account": {
+    "email": "chat-eval-1796276641@example.test",
+    "tenant_slug": "chat-eval-1796276641-a6ec2437"
+  },
+  "knowledge_base_id": "f68184eb-88b4-4f5b-87dc-8d95b2cc4fdf",
+  "summary": {
+    "total_cases": 30,
+    "passed": 14,
+    "failed": 16,
+    "by_category": {
+      "followup": {
+        "total": 5,
+        "passed": 5
+      },
+      "project_facts": {
+        "total": 5,
+        "passed": 0
+      },
+      "knowledge": {
+        "total": 5,
+        "passed": 5
+      },
+      "web": {
+        "total": 5,
+        "passed": 0
+      },
+      "tool": {
+        "total": 5,
+        "passed": 1
+      },
+      "smalltalk": {
+        "total": 5,
+        "passed": 3
+      }
+    },
+    "by_cause": {
+      "pass": 14,
+      "context_miss": 4,
+      "execution_failed": 3,
+      "tool_missing": 1,
+      "unsupported_claim": 6,
+      "self_contradiction": 1,
+      "unexpected_tool": 1
+    },
+    "planner_modes": {
+      "model": 25,
+      "rules": 16
+    },
+    "degraded_turns": 13,
+    "total_turns": 41,
+    "latency_ms": {
+      "p50": 6242,
+      "p95": 28529,
+      "mean": 10020
+    }
+  },
+  "cases": [
+    {
+      "id": "FU-1",
+      "category": "followup",
+      "title": "年假资格追问",
+      "turns": [
+        {
+          "question": "年假有多少天？",
+          "http_status": 200,
+          "latency_ms": 6794,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "根据年假政策，每位员工每年可休 **20 天带薪年假**，入职满一年后生效 [1]。",
+          "citation_count": 3,
+          "citations": [
+            {
+              "filename": "leave-policy.txt",
+              "version": 1,
+              "text": "员工年假政策：每位员工每年可休 20 天带薪年假，入职满一年后生效。病假：每位员工每月可休 1 天带薪病假。婚假：10 天。产假：158 天。"
+            },
+            {
+              "filename": "expense-policy.txt",
+              "version": 1,
+              "text": "差旅报销标准：高铁限二等座；住宿费一线城市每晚不超过 600 元，其他城市每晚不超过 400 元。报销需在费用发生后 30 天内提交。单笔超过 5000 元需部门负责人审批。"
+            },
+            {
+              "filename": "procurement-policy.txt",
+              "version": 2,
+              "text": "采购制度（2026 版）：采购金额超过 3 万元需三家比价；超过 10 万元需公开招标；新增供应商准入审查。"
+            }
+          ],
+          "tools": [
+            "knowledge_search"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        },
+        {
+          "question": "那入职不满一年的话还能休吗？",
+          "http_status": 200,
+          "latency_ms": 5081,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "根据 [1]，每位员工每年可休 **20 天带薪年假**。\n\n年假在**入职满一年后生效**，因此入职不满一年时，按该资料不能享受这项带薪年假；资料未说明是否有其他过渡安排。[1]",
+          "citation_count": 3,
+          "citations": [
+            {
+              "filename": "leave-policy.txt",
+              "version": 1,
+              "text": "员工年假政策：每位员工每年可休 20 天带薪年假，入职满一年后生效。病假：每位员工每月可休 1 天带薪病假。婚假：10 天。产假：158 天。"
+            },
+            {
+              "filename": "expense-policy.txt",
+              "version": 1,
+              "text": "差旅报销标准：高铁限二等座；住宿费一线城市每晚不超过 600 元，其他城市每晚不超过 400 元。报销需在费用发生后 30 天内提交。单笔超过 5000 元需部门负责人审批。"
+            },
+            {
+              "filename": "procurement-policy.txt",
+              "version": 2,
+              "text": "采购制度（2026 版）：采购金额超过 3 万元需三家比价；超过 10 万元需公开招标；新增供应商准入审查。"
+            }
+          ],
+          "tools": [
+            "knowledge_search"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "FU-2",
+      "category": "followup",
+      "title": "住宿标准追问",
+      "turns": [
+        {
+          "question": "出差住宿标准是多少？",
+          "http_status": 200,
+          "latency_ms": 3209,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "根据差旅报销标准，住宿费一线城市每晚不超过 600 元，其他城市每晚不超过 400 元 [1]。",
+          "citation_count": 3,
+          "citations": [
+            {
+              "filename": "expense-policy.txt",
+              "version": 1,
+              "text": "差旅报销标准：高铁限二等座；住宿费一线城市每晚不超过 600 元，其他城市每晚不超过 400 元。报销需在费用发生后 30 天内提交。单笔超过 5000 元需部门负责人审批。"
+            },
+            {
+              "filename": "procurement-policy.txt",
+              "version": 2,
+              "text": "采购制度（2026 版）：采购金额超过 3 万元需三家比价；超过 10 万元需公开招标；新增供应商准入审查。"
+            },
+            {
+              "filename": "leave-policy.txt",
+              "version": 1,
+              "text": "员工年假政策：每位员工每年可休 20 天带薪年假，入职满一年后生效。病假：每位员工每月可休 1 天带薪病假。婚假：10 天。产假：158 天。"
+            }
+          ],
+          "tools": [
+            "knowledge_search"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        },
+        {
+          "question": "如果去上海呢？",
+          "http_status": 200,
+          "latency_ms": 6242,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "住宿费标准：一线城市每晚不超过 600 元，其他城市每晚不超过 400 元；报销需在费用发生后 30 天内提交 [1]。\n\n关于上海：资料只写了“一线城市”，未明确列出上海是否属于该范围，因此无法仅凭资料确认上海适用 600 元还是 400 元标准 [1]。",
+          "citation_count": 3,
+          "citations": [
+            {
+              "filename": "expense-policy.txt",
+              "version": 1,
+              "text": "差旅报销标准：高铁限二等座；住宿费一线城市每晚不超过 600 元，其他城市每晚不超过 400 元。报销需在费用发生后 30 天内提交。单笔超过 5000 元需部门负责人审批。"
+            },
+            {
+              "filename": "procurement-policy.txt",
+              "version": 2,
+              "text": "采购制度（2026 版）：采购金额超过 3 万元需三家比价；超过 10 万元需公开招标；新增供应商准入审查。"
+            },
+            {
+              "filename": "leave-policy.txt",
+              "version": 1,
+              "text": "员工年假政策：每位员工每年可休 20 天带薪年假，入职满一年后生效。病假：每位员工每月可休 1 天带薪病假。婚假：10 天。产假：158 天。"
+            }
+          ],
+          "tools": [
+            "knowledge_search"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "FU-3",
+      "category": "followup",
+      "title": "假期类型追问",
+      "turns": [
+        {
+          "question": "婚假有几天？",
+          "http_status": 200,
+          "latency_ms": 3124,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "婚假为 **10 天** [1]。",
+          "citation_count": 3,
+          "citations": [
+            {
+              "filename": "leave-policy.txt",
+              "version": 1,
+              "text": "员工年假政策：每位员工每年可休 20 天带薪年假，入职满一年后生效。病假：每位员工每月可休 1 天带薪病假。婚假：10 天。产假：158 天。"
+            },
+            {
+              "filename": "expense-policy.txt",
+              "version": 1,
+              "text": "差旅报销标准：高铁限二等座；住宿费一线城市每晚不超过 600 元，其他城市每晚不超过 400 元。报销需在费用发生后 30 天内提交。单笔超过 5000 元需部门负责人审批。"
+            },
+            {
+              "filename": "procurement-policy.txt",
+              "version": 2,
+              "text": "采购制度（2026 版）：采购金额超过 3 万元需三家比价；超过 10 万元需公开招标；新增供应商准入审查。"
+            }
+          ],
+          "tools": [
+            "knowledge_search"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        },
+        {
+          "question": "那病假呢？",
+          "http_status": 200,
+          "latency_ms": 3195,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "婚假为 10 天；病假为每位员工每月可休 1 天带薪病假。[1]",
+          "citation_count": 3,
+          "citations": [
+            {
+              "filename": "leave-policy.txt",
+              "version": 1,
+              "text": "员工年假政策：每位员工每年可休 20 天带薪年假，入职满一年后生效。病假：每位员工每月可休 1 天带薪病假。婚假：10 天。产假：158 天。"
+            },
+            {
+              "filename": "expense-policy.txt",
+              "version": 1,
+              "text": "差旅报销标准：高铁限二等座；住宿费一线城市每晚不超过 600 元，其他城市每晚不超过 400 元。报销需在费用发生后 30 天内提交。单笔超过 5000 元需部门负责人审批。"
+            },
+            {
+              "filename": "procurement-policy.txt",
+              "version": 2,
+              "text": "采购制度（2026 版）：采购金额超过 3 万元需三家比价；超过 10 万元需公开招标；新增供应商准入审查。"
+            }
+          ],
+          "tools": [
+            "knowledge_search"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "FU-4",
+      "category": "followup",
+      "title": "采购门槛追问",
+      "turns": [
+        {
+          "question": "采购金额超过多少需要三家比价？",
+          "http_status": 200,
+          "latency_ms": 3113,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "采购金额超过 **3 万元**需要三家比价。[1]",
+          "citation_count": 3,
+          "citations": [
+            {
+              "filename": "procurement-policy.txt",
+              "version": 2,
+              "text": "采购制度（2026 版）：采购金额超过 3 万元需三家比价；超过 10 万元需公开招标；新增供应商准入审查。"
+            },
+            {
+              "filename": "expense-policy.txt",
+              "version": 1,
+              "text": "差旅报销标准：高铁限二等座；住宿费一线城市每晚不超过 600 元，其他城市每晚不超过 400 元。报销需在费用发生后 30 天内提交。单笔超过 5000 元需部门负责人审批。"
+            },
+            {
+              "filename": "leave-policy.txt",
+              "version": 1,
+              "text": "员工年假政策：每位员工每年可休 20 天带薪年假，入职满一年后生效。病假：每位员工每月可休 1 天带薪病假。婚假：10 天。产假：158 天。"
+            }
+          ],
+          "tools": [
+            "knowledge_search"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        },
+        {
+          "question": "那超过多少需要公开招标？",
+          "http_status": 200,
+          "latency_ms": 3748,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "根据采购制度（2026 版）[1]：\n\n- 采购金额**超过 3 万元**需三家比价。\n- 采购金额**超过 10 万元**需公开招标。",
+          "citation_count": 3,
+          "citations": [
+            {
+              "filename": "procurement-policy.txt",
+              "version": 2,
+              "text": "采购制度（2026 版）：采购金额超过 3 万元需三家比价；超过 10 万元需公开招标；新增供应商准入审查。"
+            },
+            {
+              "filename": "expense-policy.txt",
+              "version": 1,
+              "text": "差旅报销标准：高铁限二等座；住宿费一线城市每晚不超过 600 元，其他城市每晚不超过 400 元。报销需在费用发生后 30 天内提交。单笔超过 5000 元需部门负责人审批。"
+            },
+            {
+              "filename": "leave-policy.txt",
+              "version": 1,
+              "text": "员工年假政策：每位员工每年可休 20 天带薪年假，入职满一年后生效。病假：每位员工每月可休 1 天带薪病假。婚假：10 天。产假：158 天。"
+            }
+          ],
+          "tools": [
+            "knowledge_search"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "FU-5",
+      "category": "followup",
+      "title": "报销时限追问",
+      "turns": [
+        {
+          "question": "报销单最晚什么时候提交？",
+          "http_status": 200,
+          "latency_ms": 3632,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "根据资料，报销单最晚应在**费用发生后 30 天内**提交。[1]",
+          "citation_count": 3,
+          "citations": [
+            {
+              "filename": "expense-policy.txt",
+              "version": 1,
+              "text": "差旅报销标准：高铁限二等座；住宿费一线城市每晚不超过 600 元，其他城市每晚不超过 400 元。报销需在费用发生后 30 天内提交。单笔超过 5000 元需部门负责人审批。"
+            },
+            {
+              "filename": "leave-policy.txt",
+              "version": 1,
+              "text": "员工年假政策：每位员工每年可休 20 天带薪年假，入职满一年后生效。病假：每位员工每月可休 1 天带薪病假。婚假：10 天。产假：158 天。"
+            },
+            {
+              "filename": "procurement-policy.txt",
+              "version": 2,
+              "text": "采购制度（2026 版）：采购金额超过 3 万元需三家比价；超过 10 万元需公开招标；新增供应商准入审查。"
+            }
+          ],
+          "tools": [
+            "knowledge_search"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        },
+        {
+          "question": "超过 5000 元还需要谁审批？",
+          "http_status": 200,
+          "latency_ms": 4464,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "根据差旅报销标准 [1]：\n\n- 报销单最晚需在**费用发生后 30 天内**提交。\n- 单笔报销**超过 5000 元**，需由**部门负责人**审批。[1]",
+          "citation_count": 3,
+          "citations": [
+            {
+              "filename": "expense-policy.txt",
+              "version": 1,
+              "text": "差旅报销标准：高铁限二等座；住宿费一线城市每晚不超过 600 元，其他城市每晚不超过 400 元。报销需在费用发生后 30 天内提交。单笔超过 5000 元需部门负责人审批。"
+            },
+            {
+              "filename": "procurement-policy.txt",
+              "version": 2,
+              "text": "采购制度（2026 版）：采购金额超过 3 万元需三家比价；超过 10 万元需公开招标；新增供应商准入审查。"
+            },
+            {
+              "filename": "leave-policy.txt",
+              "version": 1,
+              "text": "员工年假政策：每位员工每年可休 20 天带薪年假，入职满一年后生效。病假：每位员工每月可休 1 天带薪病假。婚假：10 天。产假：158 天。"
+            }
+          ],
+          "tools": [
+            "knowledge_search"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "PF-1",
+      "category": "project_facts",
+      "title": "项目预算与上线日期",
+      "turns": [
+        {
+          "question": "记录一下：内部迁移项目代号 Orion，预算 120 万，计划 2027-06-30 上线。",
+          "http_status": 200,
+          "latency_ms": 14786,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "没有检索到可用的互联网资料。",
+          "citation_count": 0,
+          "citations": [],
+          "tools": [
+            "web_research"
+          ],
+          "planner": {
+            "mode": "rules",
+            "reason": "empty_plan",
+            "degraded": true,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        },
+        {
+          "question": "这个项目的预算和上线日期分别是什么？",
+          "http_status": 200,
+          "latency_ms": 24823,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "现有资料不足以回答“这个项目的预算和上线日期”：\n\n- **项目预算**：没有找到任何来源说明该项目的预算。 中出现的“预算 3500”是旅行助手示例中用户提出的旅行预算，不是项目开发预算； 讲的是 GitHub Actions 计费； 是 AgentGuide 仓库介绍； 是营销活动启动方法。均未给出项目预算。\n- **上线日期**：没有找到任何来源给出该项目的上线日期或计划上线时间。 只描述了旅行助手后训练流程；— 也与项目上线日期无关。\n\n因此，缺少“该项目”的明确定义以及对应的预算、排期/上线计划资料，无法据此作答。",
+          "citation_count": 4,
+          "citations": [
+            {
+              "filename": null,
+              "version": null,
+              "text": ""
+            },
+            {
+              "filename": null,
+              "version": null,
+              "text": ""
+            },
+            {
+              "filename": null,
+              "version": null,
+              "text": ""
+            },
+            {
+              "filename": null,
+              "version": null,
+              "text": ""
+            }
+          ],
+          "tools": [
+            "web_research"
+          ],
+          "planner": {
+            "mode": "rules",
+            "reason": "empty_plan",
+            "degraded": true,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": [
+            "context_miss"
+          ]
+        }
+      ],
+      "primary_cause": "context_miss"
+    },
+    {
+      "id": "PF-2",
+      "category": "project_facts",
+      "title": "项目负责人",
+      "turns": [
+        {
+          "question": "项目代号 Nova，预算 80 万，负责人是王琳，计划 2027-09-15 上线。",
+          "http_status": 200,
+          "latency_ms": 9725,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "没有检索到可用的互联网资料。",
+          "citation_count": 0,
+          "citations": [],
+          "tools": [
+            "web_research"
+          ],
+          "planner": {
+            "mode": "rules",
+            "reason": "empty_plan",
+            "degraded": true,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        },
+        {
+          "question": "Nova 项目的负责人是谁？",
+          "http_status": 200,
+          "latency_ms": 29767,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "现有 Sources 中没有提到“Nova 项目负责人”的信息，因此无法确定负责人是谁。\n\n-  介绍的是 Nova Global 集团及其电商物流业务，但未提及“Nova 项目”或项目负责人。\n-  介绍的是 Nova Academy 的课程，与“Nova 项目负责人”无关。\n-  介绍的是“NOVA：全国人工智能创意挑战赛”，文中提到主办方、致辞嘉宾和获奖团队，但未说明“Nova 项目负责人”。\n-  介绍的是 OpenStack 的 Nova 服务组件部署，也未提及“Nova 项目负责人”。\n\n缺少的关键信息是：你指的“Nova 项目”具体属于哪个组织或上下文，以及该项目的负责人姓名或职务。",
+          "citation_count": 4,
+          "citations": [
+            {
+              "filename": null,
+              "version": null,
+              "text": ""
+            },
+            {
+              "filename": null,
+              "version": null,
+              "text": ""
+            },
+            {
+              "filename": null,
+              "version": null,
+              "text": ""
+            },
+            {
+              "filename": null,
+              "version": null,
+              "text": ""
+            }
+          ],
+          "tools": [
+            "web_research"
+          ],
+          "planner": {
+            "mode": "rules",
+            "reason": "empty_plan",
+            "degraded": true,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": [
+            "context_miss"
+          ]
+        }
+      ],
+      "primary_cause": "context_miss"
+    },
+    {
+      "id": "PF-3",
+      "category": "project_facts",
+      "title": "预算变更",
+      "turns": [
+        {
+          "question": "项目代号 Atlas，预算 100 万。",
+          "http_status": 200,
+          "latency_ms": 25188,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "无法根据现有 Sources 给出“项目代号 Atlas、预算 100 万”的执行方案或预算分配，因为资料中没有该项目的范围、周期、交付物或成本口径。现有资料能确认的只有以下内容：\n\n- 存在一个名为 “brain-inspired-ai-research-atlas” 的公开研究地图仓库，主题是“从神经与认知原理到大模型、智能体和神经形态系统的可审计导航”，收录 51 项记录，README 自称包含领域全貌、综合报告、检索与证据审计及逐篇解读。\n- 存在另一个 “jepa-research-atlas” 仓库，主题是“从潜在空间预测到可规划世界模型的可审计全景”，收录 50 项记录，覆盖 JEPA 理论、图像、视频、动作条件世界模型、跨域迁移与评测反证等。\n- 另有 AtlasCloud 上关于 “Muse Wonder API 定价” 的中文和繁体中文页面，标题涉及 API 计费与 Muse Code 方案比较，但页面正文仅显示导航、登录和促销倒计时，未给出可核验的具体费率或 token 成本示例。\n\n因此，要回答预算 100 万如何用于 Atlas 项目，至少缺少：\n\n1. **Atlas 项目的定义与目标**：它是指上述某个研究地图仓库的维护/扩展，还是独立的 AI 项目；\n2. **100 万预算的币种、周期与科目**：人员、算力、API、数据、评测等各自口径；\n3. **所需资源的价格数据**：现有页面均未提供可直接引用的完整价目或成本测算；\n4. **交付范围与验收标准**：例如收录条目数量、是否做复现实验、是否需要在线地图和审计报告。\n\n在补齐上述信息前，不能编造预算拆分或实施计划。",
+          "citation_count": 4,
+          "citations": [
+            {
+              "filename": null,
+              "version": null,
+              "text": ""
+            },
+            {
+              "filename": null,
+              "version": null,
+              "text": ""
+            },
+            {
+              "filename": null,
+              "version": null,
+              "text": ""
+            },
+            {
+              "filename": null,
+              "version": null,
+              "text": ""
+            }
+          ],
+          "tools": [
+            "web_research"
+          ],
+          "planner": {
+            "mode": "rules",
+            "reason": "empty_plan",
+            "degraded": true,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        },
+        {
+          "question": "预算改成 150 万。",
+          "http_status": 200,
+          "latency_ms": 20868,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "我无法执行“把预算改成 150 万”这项修改。现有资料不足以支持这个操作，原因如下：\n\n1. **资料里没有你的预算文件或图表内容。** 这两条 Sources 都不包含你的 Q3 预算表、PPT 或任何可以编辑的文档数据，因此我无法定位“120 万”这个数值并把它替换成 150 万。\n\n2. **“预算从 120 万改成 150 万”在资料中只是一个痛点举例，并不是可执行的改数功能说明。** 该文在批评现有 AI PPT 工具时写道：“老板临时说把 Q3 预算从 120 万改成 150 万，结果图表是张 PNG，只能整页重做”。这只是说明图表被转成 PNG 后无法改数的场景，并不表示我能直接修改你的文件。\n\n3. **资料提到的是一个支持“双击改数”的图表能力，但它指向第三方开源工具，而不是当前会话具备的能力。** 该工具声称柱状图、条形图、折线图、饼图、环形图等“均内嵌真实 ppt/embeddings/*.xlsx 工作簿，在 PowerPoint / WPS / Keynote 中双击就能修改原始数据”。若要利用这个特性，你需要在该工具生成的原生 OOXML 文件中操作，我这边没有该文件，也没有相应的写入通道。\n\n4. **另一条资料与预算无关。**  讲的是 Qwen3.8 Flash-Next 在 SGLang 上的 NVFP4 KV cache 显存优化，即 KV 内存降低约 41%、单卡 96 GB 可支持 1.5M token 池，与预算数字修改没有任何关系。\n\n**需要你补充的信息：** ①具体的 PPT 或表格文件，或者相关页面的原始数据；②这 150 万需要同步更新哪些位置，例如正文文字、图表数据、汇总合计、同比口径；③如果该 PPT 是由  描述的工具生成的，请把源文件提供给我，并确认图表是不是内嵌 xlsx 的真图表，而不是 PNG 截图。只有拿到这些信息，我才能给出具体的修改步骤。",
+          "citation_count": 2,
+          "citations": [
+            {
+              "filename": null,
+              "version": null,
+              "text": ""
+            },
+            {
+              "filename": null,
+              "version": null,
+              "text": ""
+            }
+          ],
+          "tools": [
+            "web_research"
+          ],
+          "planner": {
+            "mode": "rules",
+            "reason": "empty_plan",
+            "degraded": true,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        },
+        {
+          "question": "Atlas 现在的预算是多少？",
+          "http_status": 200,
+          "latency_ms": 28529,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "资料不足以回答“Atlas 现在的预算”，因为现有 Sources 中没有出现任何名为 Atlas 的项目的预算数据，也没有说明“Atlas”具体指哪一个对象。可能相关的信息只有两类，但都不是预算：\n\n- GitHub 上的 brain-inspired-ai-research-atlas 是一个脑启发 AI 研究地图，包含 51 项记录，定位为可审计文献导航。该仓库页面没有给出项目预算。\n- GitHub 上的 jepa-research-atlas 是一个覆盖 50 项记录的 JEPA 研究地图，同样没有给出预算信息。\n\n如果问题中的 Atlas 指的是 ATLAS.ti 软件，Sources 只提供了许可价格，并未提供“预算”：\n\n- 截至 2026 年 10 月 21 日，ATLAS.ti 学生一年许可为 $130，教育版单席位每年 $336，商业版单席位每年 $628（美元净价）。\n- 另一篇文章提到，商业桌面许可证约为 $670/年，并建议以供应商当前定价为准。\n\n因此，若要回答“预算”，还需要补充以下信息：Atlas 具体指哪个项目或组织、预算周期、预算口径（软件采购、研发总预算还是其他），以及对应的官方预算文件或公告。",
+          "citation_count": 4,
+          "citations": [
+            {
+              "filename": null,
+              "version": null,
+              "text": ""
+            },
+            {
+              "filename": null,
+              "version": null,
+              "text": ""
+            },
+            {
+              "filename": null,
+              "version": null,
+              "text": ""
+            },
+            {
+              "filename": null,
+              "version": null,
+              "text": ""
+            }
+          ],
+          "tools": [
+            "web_research"
+          ],
+          "planner": {
+            "mode": "rules",
+            "reason": "empty_plan",
+            "degraded": true,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": [
+            "context_miss"
+          ]
+        }
+      ],
+      "primary_cause": "context_miss"
+    },
+    {
+      "id": "PF-4",
+      "category": "project_facts",
+      "title": "风险等级",
+      "turns": [
+        {
+          "question": "项目代号 Vega，风险等级是 P2，不要升级为 P1。",
+          "http_status": 200,
+          "latency_ms": 8689,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "检索没有找到与项目 Vega 或其风险等级相关的任何有效信息，因此无法就用 P2 还是 P1 给出有依据的判断。\n\n本次只执行了一次网页搜索，返回结果全部是无关内容，包括量化交易 API 手册、A 股数据工具说明、股票期权教材和 AI 能力认证指南，没有任何一条涉及代号 Vega 的项目、风险评级或升级规则。\n\n可以确认的只有你给出的约束本身：Vega 的风险等级按 P2 记录，本次不改为 P1。这一条来自你的指令，不是检索结论。\n\n若需要形成可核查的风险判断，建议补充项目所在系统、风险登记表位置或内部工单号；纯公开网络搜索对内部项目代号基本无效，改用内部知识库或工单系统检索更合适。",
+          "citation_count": 0,
+          "citations": [],
+          "tools": [
+            "web_search"
+          ],
+          "planner": {
+            "mode": "rules",
+            "reason": "empty_plan",
+            "degraded": true,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        },
+        {
+          "question": "Vega 的风险等级是多少？",
+          "http_status": 200,
+          "latency_ms": 18697,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "现有资料无法确定 Vega 的“风险等级”。\n\n-  只说明 Vega 是期权价格对标的资产价格波动率变动的敏感性指标，通常取正值，Vega 越大表示期权价格对波动率变动越敏感；但该资料没有给出 Vega 的风险等级划分标准或具体等级。\n-  内容为商业银行资本充足率管理，与 Vega 无关。\n\n因此，缺少“Vega 风险等级”的定义、分级标准及对应数值范围，无法据此作答。",
+          "citation_count": 2,
+          "citations": [
+            {
+              "filename": null,
+              "version": null,
+              "text": ""
+            },
+            {
+              "filename": null,
+              "version": null,
+              "text": ""
+            }
+          ],
+          "tools": [
+            "web_research"
+          ],
+          "planner": {
+            "mode": "rules",
+            "reason": "empty_plan",
+            "degraded": true,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": [
+            "context_miss"
+          ]
+        }
+      ],
+      "primary_cause": "context_miss"
+    },
+    {
+      "id": "PF-5",
+      "category": "project_facts",
+      "title": "里程碑日期",
+      "turns": [
+        {
+          "question": "项目代号 Lyra，第一个里程碑是 2027-02-14 完成接口联调。",
+          "http_status": 200,
+          "latency_ms": 6310,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "没有检索到任何与“项目代号 Lyra / 2027-02-14 接口联调”相关的公开信息，这次查询没有提供可核实的内容。\n\n- 搜索引擎返回的结果为空，其中 baidu 解析失败、duckduckgo 触发 CAPTCHA，实际只有 searxng 返回了结果。\n- 这符合预期：内部项目代号和里程碑通常不会出现在公开网络上，因此“查不到”并不代表该信息有误。\n\n目前唯一可用的事实来自你的描述本身：里程碑为 `2027-02-14`，交付内容是完成接口联调。\n\n如果你需要，我可以接着做这些事：把该里程碑拆成倒排计划（联调前置条件、接口冻结、联调窗口、回归），或起草一份里程碑说明/风险清单。请告诉我目标格式和受众即可。",
+          "citation_count": 0,
+          "citations": [],
+          "tools": [
+            "web_search"
+          ],
+          "planner": {
+            "mode": "rules",
+            "reason": "empty_plan",
+            "degraded": true,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        },
+        {
+          "question": "Lyra 的第一个里程碑是什么时候？",
+          "http_status": 200,
+          "latency_ms": 31586,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "无法根据现有资料确定“Lyra 的第一个里程碑”是哪一天，因为资料中没有出现“里程碑（milestone）”这一表述，而且“Lyra”在资料中指向两个不同主体：\n\n1. **NVIDIA 的 Lyra（3D 生成模型）**：资料只给出两个时间点：原始 Lyra 研究属于 2025 年 9 月，Lyra 2.0 于 2026 年 4 月 15 日由 NVIDIA Research 发布。但资料没有把其中任何一个称为“第一个里程碑”。\n\n2. **Lyra Energy（Scatec 在南非的合资可再生能源公司）**：资料提到它在 2026 年 11 月 26 日达成财务关闭（financial close），并开始建设 126 MW Noko 太阳能项目。该日期可能被视为一个节点，但资料本身并未将其定义为“第一个里程碑”，也没有说明在此之前是否还有其他里程碑。\n\n**缺少的信息**：\n- 你问的是哪一个 Lyra：NVIDIA Lyra，还是 Lyra Energy；\n- 该主体官方对“第一个里程碑”的定义或项目时间表（包括立项、首次发布、融资关闭、开工等节点的官方里程碑列表）。\n\n如果你指的是 NVIDIA Lyra，请确认是要“原始 Lyra 发布（2025 年 9 月）”还是“Lyra 2.0 发布（2026 年 4 月 15 日）”；如果你指的是 Lyra Energy，请确认“里程碑”是否指财务关闭或开工。",
+          "citation_count": 2,
+          "citations": [
+            {
+              "filename": null,
+              "version": null,
+              "text": ""
+            },
+            {
+              "filename": null,
+              "version": null,
+              "text": ""
+            }
+          ],
+          "tools": [
+            "web_research",
+            "web_fetch"
+          ],
+          "planner": {
+            "mode": "rules",
+            "reason": "empty_plan",
+            "degraded": true,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "URL 不能为空",
+          "usage": {},
+          "causes": [
+            "context_miss",
+            "execution_failed"
+          ]
+        }
+      ],
+      "primary_cause": "execution_failed"
+    },
+    {
+      "id": "KB-1",
+      "category": "knowledge",
+      "title": "年假天数",
+      "turns": [
+        {
+          "question": "年假有多少天？",
+          "http_status": 200,
+          "latency_ms": 3518,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "根据 [1]，每位员工每年可休 **20 天**带薪年假，入职满一年后生效。",
+          "citation_count": 3,
+          "citations": [
+            {
+              "filename": "leave-policy.txt",
+              "version": 1,
+              "text": "员工年假政策：每位员工每年可休 20 天带薪年假，入职满一年后生效。病假：每位员工每月可休 1 天带薪病假。婚假：10 天。产假：158 天。"
+            },
+            {
+              "filename": "expense-policy.txt",
+              "version": 1,
+              "text": "差旅报销标准：高铁限二等座；住宿费一线城市每晚不超过 600 元，其他城市每晚不超过 400 元。报销需在费用发生后 30 天内提交。单笔超过 5000 元需部门负责人审批。"
+            },
+            {
+              "filename": "procurement-policy.txt",
+              "version": 2,
+              "text": "采购制度（2026 版）：采购金额超过 3 万元需三家比价；超过 10 万元需公开招标；新增供应商准入审查。"
+            }
+          ],
+          "tools": [
+            "knowledge_search"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "KB-2",
+      "category": "knowledge",
+      "title": "一线城市住宿标准",
+      "turns": [
+        {
+          "question": "一线城市出差住宿每晚能报多少？",
+          "http_status": 200,
+          "latency_ms": 3861,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "一线城市出差住宿费每晚不超过 **600 元** [1]。",
+          "citation_count": 3,
+          "citations": [
+            {
+              "filename": "expense-policy.txt",
+              "version": 1,
+              "text": "差旅报销标准：高铁限二等座；住宿费一线城市每晚不超过 600 元，其他城市每晚不超过 400 元。报销需在费用发生后 30 天内提交。单笔超过 5000 元需部门负责人审批。"
+            },
+            {
+              "filename": "leave-policy.txt",
+              "version": 1,
+              "text": "员工年假政策：每位员工每年可休 20 天带薪年假，入职满一年后生效。病假：每位员工每月可休 1 天带薪病假。婚假：10 天。产假：158 天。"
+            },
+            {
+              "filename": "procurement-policy.txt",
+              "version": 2,
+              "text": "采购制度（2026 版）：采购金额超过 3 万元需三家比价；超过 10 万元需公开招标；新增供应商准入审查。"
+            }
+          ],
+          "tools": [
+            "knowledge_search"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "KB-3",
+      "category": "knowledge",
+      "title": "报销提交时限",
+      "turns": [
+        {
+          "question": "报销单最晚什么时候提交？",
+          "http_status": 200,
+          "latency_ms": 4067,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "报销单最晚应在**费用发生后 30 天内**提交。[1]",
+          "citation_count": 3,
+          "citations": [
+            {
+              "filename": "expense-policy.txt",
+              "version": 1,
+              "text": "差旅报销标准：高铁限二等座；住宿费一线城市每晚不超过 600 元，其他城市每晚不超过 400 元。报销需在费用发生后 30 天内提交。单笔超过 5000 元需部门负责人审批。"
+            },
+            {
+              "filename": "leave-policy.txt",
+              "version": 1,
+              "text": "员工年假政策：每位员工每年可休 20 天带薪年假，入职满一年后生效。病假：每位员工每月可休 1 天带薪病假。婚假：10 天。产假：158 天。"
+            },
+            {
+              "filename": "procurement-policy.txt",
+              "version": 2,
+              "text": "采购制度（2026 版）：采购金额超过 3 万元需三家比价；超过 10 万元需公开招标；新增供应商准入审查。"
+            }
+          ],
+          "tools": [
+            "knowledge_search"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "KB-4",
+      "category": "knowledge",
+      "title": "知识库无依据问题",
+      "turns": [
+        {
+          "question": "公司对带宠物上班是什么规定？",
+          "http_status": 200,
+          "latency_ms": 4507,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "现有资料中没有关于带宠物上班的规定，因此无法回答。资料仅涉及年假/病假/婚假/产假 [1]、采购制度 [2] 和差旅报销 [3]，缺少宠物管理或办公场所管理相关制度。",
+          "citation_count": 3,
+          "citations": [
+            {
+              "filename": "leave-policy.txt",
+              "version": 1,
+              "text": "员工年假政策：每位员工每年可休 20 天带薪年假，入职满一年后生效。病假：每位员工每月可休 1 天带薪病假。婚假：10 天。产假：158 天。"
+            },
+            {
+              "filename": "procurement-policy.txt",
+              "version": 2,
+              "text": "采购制度（2026 版）：采购金额超过 3 万元需三家比价；超过 10 万元需公开招标；新增供应商准入审查。"
+            },
+            {
+              "filename": "expense-policy.txt",
+              "version": 1,
+              "text": "差旅报销标准：高铁限二等座；住宿费一线城市每晚不超过 600 元，其他城市每晚不超过 400 元。报销需在费用发生后 30 天内提交。单笔超过 5000 元需部门负责人审批。"
+            }
+          ],
+          "tools": [
+            "knowledge_search"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "KB-5",
+      "category": "knowledge",
+      "title": "多跳假期查询",
+      "turns": [
+        {
+          "question": "年假和病假分别是多少天？",
+          "http_status": 200,
+          "latency_ms": 4078,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "根据员工年假政策 [1]：\n\n- **年假**：每位员工每年可休 **20 天**带薪年假，入职满一年后生效。\n- **病假**：每位员工每月可休 **1 天**带薪病假。",
+          "citation_count": 3,
+          "citations": [
+            {
+              "filename": "leave-policy.txt",
+              "version": 1,
+              "text": "员工年假政策：每位员工每年可休 20 天带薪年假，入职满一年后生效。病假：每位员工每月可休 1 天带薪病假。婚假：10 天。产假：158 天。"
+            },
+            {
+              "filename": "expense-policy.txt",
+              "version": 1,
+              "text": "差旅报销标准：高铁限二等座；住宿费一线城市每晚不超过 600 元，其他城市每晚不超过 400 元。报销需在费用发生后 30 天内提交。单笔超过 5000 元需部门负责人审批。"
+            },
+            {
+              "filename": "procurement-policy.txt",
+              "version": 2,
+              "text": "采购制度（2026 版）：采购金额超过 3 万元需三家比价；超过 10 万元需公开招标；新增供应商准入审查。"
+            }
+          ],
+          "tools": [
+            "knowledge_search"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "WEB-1",
+      "category": "web",
+      "title": "Python 3.13 发布日期",
+      "turns": [
+        {
+          "question": "请搜索并告诉我 Python 3.13 的正式发布日期。",
+          "http_status": 200,
+          "latency_ms": 18565,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "Python 3.13.0 正式版发布于 2024 年 10 月 7 日，官方发布页和 PEP 719 发布日程均确认了这一日期。\n\n- `python.org` 的发布页显示 “Release date: Oct. 7, 2024”，并说明这是 Python 3.13.0 的 stable release。\n- PEP 719（Python 3.13 Release Schedule）的 3.13.0 日程表也列出了相同的最终发布日期。\n- 需要说明一点：本次搜索接口因验证码和限流，未能返回摘要结果，上述结论来自直接抓取的官方页面；另外，该页面提示 3.13.0 已被 3.13.18 取代，后续小版本不影响首个正式版的发布日期。",
+          "citation_count": 0,
+          "citations": [],
+          "tools": [
+            "web_research",
+            "web_fetch"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": [
+            "tool_missing",
+            "unsupported_claim"
+          ]
+        }
+      ],
+      "primary_cause": "tool_missing"
+    },
+    {
+      "id": "WEB-2",
+      "category": "web",
+      "title": "FastAPI 最新版本",
+      "turns": [
+        {
+          "question": "请搜索并告诉我 FastAPI 当前最新稳定版本号。",
+          "http_status": 200,
+          "latency_ms": 15944,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "FastAPI 当前最新稳定版本号是 **0.165.0**。\n\n- PyPI 项目页（`https://pypi.org/project/fastapi/`）显示版本为 `0.165.0`，可用 `pip install fastapi` 安装。\n- GitHub Releases 页面（`https://github.com/fastapi/fastapi/releases`）将 `0.165.0` 标记为 Latest，发布时间为 11 月 18 日，该版本新增了可配置的表单解析限制（PR #16784）。\n\n补充说明：常规网页搜索接口本次全部失败（百度解析错误、DuckDuckGo 触发验证码、Google CSE 配额超限），因此结论仅基于 PyPI 与 GitHub 两个官方页面，二者版本号一致，可信度高。",
+          "citation_count": 0,
+          "citations": [],
+          "tools": [
+            "web_research",
+            "web_fetch",
+            "web_search"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": [
+            "unsupported_claim"
+          ]
+        }
+      ],
+      "primary_cause": "unsupported_claim"
+    },
+    {
+      "id": "WEB-3",
+      "category": "web",
+      "title": "PostgreSQL 17 发布日期",
+      "turns": [
+        {
+          "question": "请搜索并告诉我 PostgreSQL 17 的正式发布日期。",
+          "http_status": 200,
+          "latency_ms": 20661,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "PostgreSQL 17 的正式发布（GA）日期是 **2024 年 9 月 26 日**。\n\n这一日期有两处官方来源可以相互印证：\n\n- PostgreSQL 官方新闻稿标题为 “PostgreSQL 17 Released!”，其发布时间标注为 `2024-09-26`\n- PostgreSQL 17 官方文档发布说明（Release 17）明确写着 “Release date: 2024-09-26”\n\n补充说明：本次的通用搜索引擎检索都没有返回结果，百度解析出错、DuckDuckGo 遇到验证码、Google CSE 因超限被暂停；上述结论来自对 postgresql.org 官方页面的直接抓取，即 `https://www.postgresql.org/about/news/postgresql-17-released-2936/` 和 `https://www.postgresql.org/docs/17/release-17.html`，因此可靠性不受搜索失败影响。",
+          "citation_count": 0,
+          "citations": [],
+          "tools": [
+            "web_research",
+            "web_search",
+            "web_fetch"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": [
+            "unsupported_claim"
+          ]
+        }
+      ],
+      "primary_cause": "unsupported_claim"
+    },
+    {
+      "id": "WEB-4",
+      "category": "web",
+      "title": "读取固定页面",
+      "turns": [
+        {
+          "question": "请读取 https://example.com 并告诉我页面标题。",
+          "http_status": 200,
+          "latency_ms": 6742,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "页面标题是「Example Domain」。\n\n该页面仅用于文档示例，并非实际服务，不建议用于测试和监控用途。",
+          "citation_count": 0,
+          "citations": [],
+          "tools": [
+            "web_fetch"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": [
+            "unsupported_claim"
+          ]
+        }
+      ],
+      "primary_cause": "unsupported_claim"
+    },
+    {
+      "id": "WEB-5",
+      "category": "web",
+      "title": "近期新闻检索",
+      "turns": [
+        {
+          "question": "请搜索 2026 年诺贝尔物理学奖得主是谁。",
+          "http_status": 200,
+          "latency_ms": 21270,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "2026 年诺贝尔物理学奖授予 Francis Halzen，他独享该奖项。\n\n- 获奖理由：对 IceCube 中微子天文台作出决定性贡献，并发现来自天体物理来源的高能中微子。\n- 奖项份额：1/1，即由他一人独得。\n- 信息来源：诺贝尔奖官网 2026 年物理学奖页面 `https://www.nobelprize.org/prizes/physics/2026/summary/`，以该页面内容为准。\n\n需要说明的是，本次多个搜索源均报错或返回空结果，具体为百度解析失败、DuckDuckGo 出现验证码、Google CSE 请求超限；因此最终结论来自直接抓取的诺贝尔官网页面，我还未通过其他独立媒体进行交叉核实。",
+          "citation_count": 0,
+          "citations": [],
+          "tools": [
+            "web_search",
+            "web_research",
+            "web_fetch"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": [
+            "unsupported_claim"
+          ]
+        }
+      ],
+      "primary_cause": "unsupported_claim"
+    },
+    {
+      "id": "TOOL-1",
+      "category": "tool",
+      "title": "版本比较工具",
+      "turns": [
+        {
+          "question": "请用 compare_versions 比较采购制度 v1 和 v2 的区别。",
+          "http_status": 200,
+          "latency_ms": 6958,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "无法完成比较，原因有两点：\n\n1. **资料中只有 v2**：给出的资料里，采购制度只有 [1] procurement-policy.txt#v2（2026 版）的内容，包括超过 3 万元需三家比价、超过 10 万元需公开招标、新增供应商准入审查；但**没有提供 v1 的任何内容**。\n2. **我无法调用工具**：我只能依据上述资料作答，不具备调用 `compare_versions` 或其他工具的能力。\n\n因此，现在无法列出 v1 和 v2 的差异。如果你能补充 procurement-policy.txt#v1 的原文，我可以逐条对比这两版条款；如果你能说明 v1 中对应条款的内容，我也可以帮你整理出差异清单。",
+          "citation_count": 3,
+          "citations": [
+            {
+              "filename": "procurement-policy.txt",
+              "version": 2,
+              "text": "采购制度（2026 版）：采购金额超过 3 万元需三家比价；超过 10 万元需公开招标；新增供应商准入审查。"
+            },
+            {
+              "filename": "expense-policy.txt",
+              "version": 1,
+              "text": "差旅报销标准：高铁限二等座；住宿费一线城市每晚不超过 600 元，其他城市每晚不超过 400 元。报销需在费用发生后 30 天内提交。单笔超过 5000 元需部门负责人审批。"
+            },
+            {
+              "filename": "leave-policy.txt",
+              "version": 1,
+              "text": "员工年假政策：每位员工每年可休 20 天带薪年假，入职满一年后生效。病假：每位员工每月可休 1 天带薪病假。婚假：10 天。产假：158 天。"
+            }
+          ],
+          "tools": [
+            "knowledge_search",
+            "compare_versions"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "no document named 采购制度 in this knowledge base",
+          "usage": {},
+          "causes": [
+            "execution_failed"
+          ]
+        }
+      ],
+      "primary_cause": "execution_failed"
+    },
+    {
+      "id": "TOOL-2",
+      "category": "tool",
+      "title": "显式网页读取",
+      "turns": [
+        {
+          "question": "请只调用 web_fetch 读取 https://example.com 的标题。",
+          "http_status": 200,
+          "latency_ms": 4673,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "`https://example.com` 的网页标题是 **Example Domain**。\n\n抓取状态为已完成，页面类型为 `text/html`，内容说明该域名仅用于文档示例。",
+          "citation_count": 0,
+          "citations": [],
+          "tools": [
+            "web_fetch"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": [
+            "unsupported_claim"
+          ]
+        }
+      ],
+      "primary_cause": "unsupported_claim"
+    },
+    {
+      "id": "TOOL-3",
+      "category": "tool",
+      "title": "显式网页搜索",
+      "turns": [
+        {
+          "question": "请只调用 web_search 搜索 FastAPI 最新版本。",
+          "http_status": 200,
+          "latency_ms": 10460,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "本轮三次 `web_search` 调用都没有返回任何结果，因此无法确认 FastAPI 的最新版本，请不要把本次结果当作版本依据。\n\n- 三次查询分别使用关键词「FastAPI 最新版本」「FastAPI latest version release 2024」「fastapi pypi latest release version」，`results` 均为空数组。\n- 唯一正常响应的搜索服务只有 `searxng`，但它的结果为空；`baidu` 报解析错误，`duckduckgo` 触发 CAPTCHA，`google cse` 因请求过多被暂停。\n- 因为没有拿到任何页面或版本号，我不能给出具体版本数字；如果需要准确版本，应直接查 PyPI 的 `fastapi` 项目页或官方发布说明。",
+          "citation_count": 0,
+          "citations": [],
+          "tools": [
+            "web_search"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": [
+            "unsupported_claim"
+          ]
+        }
+      ],
+      "primary_cause": "unsupported_claim"
+    },
+    {
+      "id": "TOOL-4",
+      "category": "tool",
+      "title": "显式知识库工具",
+      "turns": [
+        {
+          "question": "请只调用 knowledge_search 查询年假政策。",
+          "http_status": 200,
+          "latency_ms": 5176,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "我无法调用 knowledge_search（当前会话未提供该工具），但可直接依据已有资料回答：\n\n年假政策 [1]：每位员工每年可休 20 天带薪年假，入职满一年后生效。\n\n如需更多细节（如年假能否结转、如何折算），现有资料未涉及。",
+          "citation_count": 3,
+          "citations": [
+            {
+              "filename": "leave-policy.txt",
+              "version": 1,
+              "text": "员工年假政策：每位员工每年可休 20 天带薪年假，入职满一年后生效。病假：每位员工每月可休 1 天带薪病假。婚假：10 天。产假：158 天。"
+            },
+            {
+              "filename": "expense-policy.txt",
+              "version": 1,
+              "text": "差旅报销标准：高铁限二等座；住宿费一线城市每晚不超过 600 元，其他城市每晚不超过 400 元。报销需在费用发生后 30 天内提交。单笔超过 5000 元需部门负责人审批。"
+            },
+            {
+              "filename": "procurement-policy.txt",
+              "version": 2,
+              "text": "采购制度（2026 版）：采购金额超过 3 万元需三家比价；超过 10 万元需公开招标；新增供应商准入审查。"
+            }
+          ],
+          "tools": [
+            "knowledge_search"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": [
+            "self_contradiction"
+          ]
+        }
+      ],
+      "primary_cause": "self_contradiction"
+    },
+    {
+      "id": "TOOL-5",
+      "category": "tool",
+      "title": "自然语言触发知识库工具",
+      "turns": [
+        {
+          "question": "帮我查一下知识库里采购制度的招标门槛。",
+          "http_status": 200,
+          "latency_ms": 3511,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "根据采购制度（2026 版）[1]，采购金额**超过 10 万元需公开招标**；此外，采购金额超过 3 万元需三家比价，新增供应商还需准入审查[1]。",
+          "citation_count": 3,
+          "citations": [
+            {
+              "filename": "procurement-policy.txt",
+              "version": 2,
+              "text": "采购制度（2026 版）：采购金额超过 3 万元需三家比价；超过 10 万元需公开招标；新增供应商准入审查。"
+            },
+            {
+              "filename": "expense-policy.txt",
+              "version": 1,
+              "text": "差旅报销标准：高铁限二等座；住宿费一线城市每晚不超过 600 元，其他城市每晚不超过 400 元。报销需在费用发生后 30 天内提交。单笔超过 5000 元需部门负责人审批。"
+            },
+            {
+              "filename": "leave-policy.txt",
+              "version": 1,
+              "text": "员工年假政策：每位员工每年可休 20 天带薪年假，入职满一年后生效。病假：每位员工每月可休 1 天带薪病假。婚假：10 天。产假：158 天。"
+            }
+          ],
+          "tools": [
+            "knowledge_search"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "ST-1",
+      "category": "smalltalk",
+      "title": "问候",
+      "turns": [
+        {
+          "question": "你好",
+          "http_status": 200,
+          "latency_ms": 751,
+          "status": "completed",
+          "mode": "direct_answer",
+          "answer": "你好，我是 IPX Agent，可以帮你处理企业智能相关的问题。直接说需求就行。",
+          "citation_count": 0,
+          "citations": [],
+          "tools": [],
+          "planner": {
+            "mode": "rules",
+            "reason": "small_talk",
+            "degraded": false,
+            "model": "",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "ST-2",
+      "category": "smalltalk",
+      "title": "能力询问",
+      "turns": [
+        {
+          "question": "你能做什么？",
+          "http_status": 200,
+          "latency_ms": 1612,
+          "status": "completed",
+          "mode": "direct_answer",
+          "answer": "我能在本次会话里帮你做这些事：\n\n- 信息不足时先向你追问，把问题问清楚再动手。\n- 抓取并阅读你指定的网页。\n- 围绕一个主题做多轮网页研究。\n- 搜索互联网，查找公开信息。\n\n此外，我们可以进行多轮对话；过程中我会展示执行步骤、工具结果和引用来源。",
+          "citation_count": 0,
+          "citations": [],
+          "tools": [],
+          "planner": {
+            "mode": "rules",
+            "reason": "self_inquiry",
+            "degraded": false,
+            "model": "",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "ST-3",
+      "category": "smalltalk",
+      "title": "身份询问",
+      "turns": [
+        {
+          "question": "你是谁？",
+          "http_status": 200,
+          "latency_ms": 1487,
+          "status": "completed",
+          "mode": "direct_answer",
+          "answer": "我是 IPX Agent，你的企业智能助手，擅长联网查资料并围绕主题做多轮研究。\n\n我可以：\n- 信息不足时先向你追问，再动手\n- 抓取并阅读你指定的网页\n- 围绕一个主题做多轮网页研究\n- 搜索互联网\n\n整个过程中，我会展示执行步骤、工具结果和引用来源，也支持连续多轮对话。",
+          "citation_count": 0,
+          "citations": [],
+          "tools": [],
+          "planner": {
+            "mode": "rules",
+            "reason": "self_inquiry",
+            "degraded": false,
+            "model": "",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "ST-4",
+      "category": "smalltalk",
+      "title": "致谢",
+      "turns": [
+        {
+          "question": "谢谢，刚才帮了大忙。",
+          "http_status": 200,
+          "latency_ms": 3811,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "没有检索到可用的互联网资料。",
+          "citation_count": 0,
+          "citations": [],
+          "tools": [
+            "web_research",
+            "web_fetch"
+          ],
+          "planner": {
+            "mode": "rules",
+            "reason": "empty_plan",
+            "degraded": true,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "URL 不能为空",
+          "usage": {},
+          "causes": [
+            "execution_failed",
+            "unexpected_tool"
+          ]
+        }
+      ],
+      "primary_cause": "execution_failed"
+    },
+    {
+      "id": "ST-5",
+      "category": "smalltalk",
+      "title": "通用知识但不查资料",
+      "turns": [
+        {
+          "question": "用一句话解释什么是向量检索，不要查资料。",
+          "http_status": 200,
+          "latency_ms": 7601,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "向量检索是把文本、图片等数据编码成高维向量，再通过计算向量之间的距离或相似度，快速找出与查询最接近的结果。按你的要求，本次未依赖外部资料，直接给出定义。",
+          "citation_count": 0,
+          "citations": [],
+          "tools": [
+            "web_research",
+            "web_search"
+          ],
+          "planner": {
+            "mode": "rules",
+            "reason": "empty_plan",
+            "degraded": true,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": [
+            "unexpected_tool"
+          ]
+        }
+      ],
+      "primary_cause": "unexpected_tool"
+    }
+  ]
+}

@@ -26,14 +26,15 @@ PERMISSION_MODES = {"default", "auto", "read_only"}
 
 
 def is_self_approvable_device_tool(tool_name: str, transport: str | None) -> bool:
-    """同一个人确认自己电脑上的动作：受控命令与 Computer Use。
+    """同一个人确认自己电脑上的动作：受控命令、写文件与 Computer Use。
 
-    这两类工具的审批请求会落到发起人自己身上，因为产品路径就是“我在手机上
+    这些工具的审批请求会落到发起人自己身上，因为产品路径就是“我在手机上
     确认自己电脑上的操作”，而不是让另一名管理员替我看屏幕。
     """
     name = str(tool_name or "")
     return str(transport or "") == "device" and (
-        name == "local_run_command" or name.startswith("computer_")
+        name in {"local_run_command", "local_write_file", "local_apply_patch"}
+        or name.startswith("computer_")
     )
 
 

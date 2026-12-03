@@ -8,7 +8,7 @@
 //! UI Automation / AT-SPI CLI 后端。未安装后端的平台不会向服务端声明这些工具。
 
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Condvar, Mutex, OnceLock};
 
 use serde_json::Value;
 
@@ -54,12 +54,60 @@ pub fn capabilities() -> Vec<&'static str> {
 
 /// 一次只允许一条电脑操作会话：多 Agent 并发时按到达顺序排队，
 /// 避免两条输入序列交错写进同一个前台应用。
-static SESSION_LOCK: Mutex<()> = Mutex::new(());
+///
+/// 排队必须可取消：会话结束后还留在队列里的点击属于已经消失的那次运行，
+/// 重连后补投出去只会点到用户面前另一个界面。取消只影响排队中的动作，
+/// 正在执行的动作继续做完并返回它自己的可知状态。
+#[derive(Default)]
+struct SessionState {
+    busy: bool,
+    /// 取消代次。排队时记下代次，醒来发现变了就直接放弃。
+    epoch: u64,
+}
+
+fn session_state() -> &'static (Mutex<SessionState>, Condvar) {
+    static STATE: OnceLock<(Mutex<SessionState>, Condvar)> = OnceLock::new();
+    STATE.get_or_init(|| (Mutex::new(SessionState::default()), Condvar::new()))
+}
+
+/// 队列位置。Drop 时释放会话并唤醒下一个等待者。
+struct SessionSlot;
+
+impl Drop for SessionSlot {
+    fn drop(&mut self) {
+        let (lock, cvar) = session_state();
+        let mut state = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.busy = false;
+        cvar.notify_all();
+    }
+}
+
+fn acquire_session() -> Result<SessionSlot, ToolError> {
+    let (lock, cvar) = session_state();
+    let mut state = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let epoch = state.epoch;
+    while state.busy {
+        state = cvar.wait(state).unwrap_or_else(|poisoned| poisoned.into_inner());
+        if state.epoch != epoch {
+            return Err(ToolError::Computer(
+                "cancelled: 会话已取消，排队中的桌面操作不再投递".into(),
+            ));
+        }
+    }
+    state.busy = true;
+    Ok(SessionSlot)
+}
+
+/// 取消所有排队中的桌面动作；正在执行的那一条不受影响。
+pub fn cancel_pending() {
+    let (lock, cvar) = session_state();
+    let mut state = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    state.epoch = state.epoch.wrapping_add(1);
+    cvar.notify_all();
+}
 
 pub fn execute(tool: &str, arguments: &Value) -> Result<Value, ToolError> {
-    let _session = SESSION_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _session = acquire_session()?;
     #[cfg(target_os = "macos")]
     {
         imp::execute(tool, arguments)
@@ -1056,6 +1104,94 @@ mod imp {
         out
     }
 
+    // ------------------------------------------------------------ 观察快照
+
+    /// 一次观察的代次。动作可以带上 `snapshot_id`：如果界面在观察之后变过，
+    /// 代次就对不上，动作必须先重新观察再投递，而不是拿旧目标盲目重放。
+    const SNAPSHOT_TTL: std::time::Duration = std::time::Duration::from_secs(120);
+
+    #[derive(Clone, Debug)]
+    struct Snapshot {
+        id: String,
+        generation: u64,
+        observed_at: std::time::Instant,
+    }
+
+    static SNAPSHOTS: OnceLock<Mutex<std::collections::HashMap<i32, Snapshot>>> = OnceLock::new();
+    static SNAPSHOT_SEQ: AtomicI64 = AtomicI64::new(0);
+
+    fn snapshots() -> &'static Mutex<std::collections::HashMap<i32, Snapshot>> {
+        SNAPSHOTS.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+    }
+
+    fn issue_snapshot(pid: i32) -> Snapshot {
+        let generation = SNAPSHOT_SEQ.fetch_add(1, Ordering::Relaxed) as u64 + 1;
+        let snapshot = Snapshot {
+            id: format!("{pid}:{generation}"),
+            generation,
+            observed_at: std::time::Instant::now(),
+        };
+        if let Ok(mut map) = snapshots().lock() {
+            map.insert(pid, snapshot.clone());
+        }
+        snapshot
+    }
+
+    /// 动作已经投递：这条观察作废。下一次带快照的动作必须先重新观察，
+    /// 否则就是把「操作前的界面」当成「操作后的界面」。
+    fn invalidate_snapshot(pid: i32) {
+        if let Ok(mut map) = snapshots().lock() {
+            map.remove(&pid);
+        }
+    }
+
+    /// 校验动作携带的快照；`Err` 表示快照失效，调用方必须要求重新观察。
+    fn require_fresh_snapshot(
+        map: &Map<String, Value>,
+        pid: i32,
+    ) -> Result<Option<Snapshot>, ToolError> {
+        let Some(raw) = optional_string(map, "snapshot_id") else {
+            return Ok(None);
+        };
+        let raw = raw.trim().to_string();
+        if raw.is_empty() {
+            return Ok(None);
+        }
+        let current = snapshots()
+            .lock()
+            .ok()
+            .and_then(|map| map.get(&pid).cloned());
+        let Some(current) = current else {
+            return Err(ToolError::Computer(format!(
+                "stale_target: 没有可用于 pid={pid} 的观察，请先调用 computer_ui_tree 重新观察（snapshot_id={raw}）"
+            )));
+        };
+        if current.id != raw {
+            return Err(ToolError::Computer(format!(
+                "stale_target: 界面在观察后已变化，快照 {raw} 已失效，请重新观察后再操作"
+            )));
+        }
+        if current.observed_at.elapsed() > SNAPSHOT_TTL {
+            return Err(ToolError::Computer(format!(
+                "stale_target: 快照 {raw} 已超过 {}s，请重新观察后再操作",
+                SNAPSHOT_TTL.as_secs()
+            )));
+        }
+        Ok(Some(current))
+    }
+
+    /// 一次动作的回执：`dispatched_unverified` 表示"已投递、未核验"。
+    /// 运行时不会自己重放，也不会声称已经确认了界面结果。
+    fn receipt(pid: i32, snapshot: Option<&Snapshot>, mut payload: Map<String, Value>) -> Value {
+        payload.insert("status".into(), json!("dispatched_unverified"));
+        payload.insert("pid".into(), json!(pid));
+        if let Some(snapshot) = snapshot {
+            payload.insert("snapshot_id".into(), json!(snapshot.id));
+            payload.insert("snapshot_generation".into(), json!(snapshot.generation));
+        }
+        Value::Object(payload)
+    }
+
     struct TreeOptions {
         max_depth: usize,
         max_nodes: usize,
@@ -1138,11 +1274,18 @@ mod imp {
             budget: 0,
         };
         let root = node_value(window.0, &mut options, 0);
+        let pid = pid_of(app.0)
+            .ok_or_else(|| ToolError::Computer("无法读取目标应用的进程 ID".to_string()))?;
+        // 每次观察都发一个新代次：动作带上它，才能在界面变化后拒绝执行。
+        let snapshot = issue_snapshot(pid);
         Ok(json!({
-            "pid": pid_of(app.0),
+            "pid": pid,
             "window_index": index,
             "window_title": title,
             "node_count": options.budget,
+            "snapshot_id": snapshot.id,
+            "snapshot_generation": snapshot.generation,
+            "snapshot_ttl_ms": SNAPSHOT_TTL.as_millis() as u64,
             "tree": root,
         }))
     }
@@ -1563,6 +1706,24 @@ mod imp {
         None
     }
 
+    /// 候选数量：0 表示没找到，>1 表示目标歧义。歧义不能靠"取第 0 个"消化。
+    fn count_matches(element: AXUIElementRef, query: &Match, budget: &mut usize) -> usize {
+        if *budget == 0 {
+            return 0;
+        }
+        *budget -= 1;
+        let mut count = usize::from(matches(element, query));
+        if let Some(children) = ax_attr(element, "AXChildren") {
+            for child in array_items(children.0) {
+                if *budget == 0 {
+                    break;
+                }
+                count += count_matches(child, query, budget);
+            }
+        }
+        count
+    }
+
     fn click(map: &Map<String, Value>) -> Result<Value, ToolError> {
         if map.contains_key("x") || map.contains_key("y") {
             let x = require_f64(map, "x")?;
@@ -1582,6 +1743,8 @@ mod imp {
                         "该坐标上没有可定向投递的窗口，请先调用 computer_list_windows".to_string(),
                     )
                 })?;
+            // 带了快照就必须是这条观察的最新代次；界面变过就拒绝，让调用方重新观察。
+            let snapshot = require_fresh_snapshot(map, pid)?;
             // 目标窗口必须在当前 Space 上可见才允许 AX 命中：跨 Space 时
             // AX 命中测试会返回应用菜单栏，点下去就成了菜单操作。
             let target = explicit
@@ -1600,17 +1763,32 @@ mod imp {
                             AXUIElementPerformAction(element.0, action.as_concrete_TypeRef())
                         };
                         if status == 0 {
-                            return Ok(
-                                json!({"mode": "coordinates", "via": "ax-press", "x": x, "y": y, "pid": pid, "button": "left", "click_count": 1}),
-                            );
+                            invalidate_snapshot(pid);
+                            let mut payload = Map::new();
+                            payload.insert("mode".into(), json!("coordinates"));
+                            payload.insert("via".into(), json!("ax-press"));
+                            payload.insert("x".into(), json!(x));
+                            payload.insert("y".into(), json!(y));
+                            payload.insert("button".into(), json!("left"));
+                            payload.insert("click_count".into(), json!(1));
+                            return Ok(receipt(pid, snapshot.as_ref(), payload));
                         }
                     }
                 }
             }
             click_at(x, y, right, count, pid, target)?;
-            return Ok(
-                json!({"mode": "coordinates", "x": x, "y": y, "pid": pid, "window_id": target.map(|window| window.id).unwrap_or(0), "button": if right {"right"} else {"left"}, "click_count": count}),
+            invalidate_snapshot(pid);
+            let mut payload = Map::new();
+            payload.insert("mode".into(), json!("coordinates"));
+            payload.insert("x".into(), json!(x));
+            payload.insert("y".into(), json!(y));
+            payload.insert(
+                "window_id".into(),
+                json!(target.map(|window| window.id).unwrap_or(0)),
             );
+            payload.insert("button".into(), json!(if right { "right" } else { "left" }));
+            payload.insert("click_count".into(), json!(count));
+            return Ok(receipt(pid, snapshot.as_ref(), payload));
         }
 
         let role = optional_string(map, "role").ok_or_else(|| {
@@ -1631,11 +1809,28 @@ mod imp {
             description: description.as_deref(),
             occurrence: optional_i64(map, "occurrence").unwrap_or(0).max(0) as usize,
         };
+        let pid = pid_of(app.0)
+            .ok_or_else(|| ToolError::Computer("无法读取目标应用的进程 ID".to_string()))?;
+        let snapshot = require_fresh_snapshot(map, pid)?;
+        // 目标歧义先行判定：多个同名控件时不能默认点第一个，那等于替用户猜。
+        let mut scan_budget = 4_000usize;
+        let total = count_matches(window.0, &query, &mut scan_budget);
+        if total == 0 {
+            return Err(ToolError::Computer(format!(
+                "没有找到 role={role} 的元素；请先调用 computer_ui_tree 查看当前界面"
+            )));
+        }
+        if total > 1 && !map.contains_key("occurrence") {
+            return Err(ToolError::Computer(format!(
+                "ambiguous_target: 有 {total} 个元素匹配 role={role}，请补充 title/description 或指定 occurrence 后再操作"
+            )));
+        }
         let mut seen = 0;
         let mut budget = 4_000usize;
         let found = find_element(window.0, &query, &mut seen, &mut budget).ok_or_else(|| {
             ToolError::Computer(format!(
-                "没有找到 role={role} 的元素；请先调用 computer_ui_tree 查看当前界面"
+                "没有找到第 {} 个 role={role} 的元素；请重新观察界面后重试",
+                query.occurrence + 1
             ))
         })?;
         let actions = ax_actions(found.0);
@@ -1644,13 +1839,18 @@ mod imp {
             let action = cf_string("AXPress");
             let status = unsafe { AXUIElementPerformAction(found.0, action.as_concrete_TypeRef()) };
             if status != 0 {
+                // AXPress 明确失败：动作没有投递，调用方可以安全重试。
                 return Err(ToolError::Computer(format!(
                     "AXPress 失败，错误码 {status}"
                 )));
             }
-            return Ok(
-                json!({"mode": "element", "role": role, "title": element_title, "action": "AXPress"}),
-            );
+            invalidate_snapshot(pid);
+            let mut payload = Map::new();
+            payload.insert("mode".into(), json!("element"));
+            payload.insert("role".into(), json!(role));
+            payload.insert("title".into(), json!(element_title));
+            payload.insert("action".into(), json!("AXPress"));
+            return Ok(receipt(pid, snapshot.as_ref(), payload));
         }
         let point = ax_point(found.0, "AXPosition");
         let size = ax_size(found.0, "AXSize");
@@ -1661,12 +1861,16 @@ mod imp {
         };
         let x = point.x + size.width / 2.0;
         let y = point.y + size.height / 2.0;
-        let pid = pid_of(app.0)
-            .ok_or_else(|| ToolError::Computer("无法读取目标应用的进程 ID".to_string()))?;
         click_at(x, y, false, 1, pid, window_for_pid_at(pid, x, y))?;
-        Ok(
-            json!({"mode": "element", "role": role, "title": element_title, "action": "click", "pid": pid, "x": x.round(), "y": y.round()}),
-        )
+        invalidate_snapshot(pid);
+        let mut payload = Map::new();
+        payload.insert("mode".into(), json!("element"));
+        payload.insert("role".into(), json!(role));
+        payload.insert("title".into(), json!(element_title));
+        payload.insert("action".into(), json!("click"));
+        payload.insert("x".into(), json!(x.round()));
+        payload.insert("y".into(), json!(y.round()));
+        Ok(receipt(pid, snapshot.as_ref(), payload))
     }
 
     // ---------------------------------------------------------------- 输入
@@ -1686,6 +1890,8 @@ mod imp {
                 "text is longer than {MAX_TEXT_CHARS} characters"
             )));
         }
+        let pid = keyboard_target()?;
+        let snapshot = require_fresh_snapshot(map, pid)?;
         let replace = map.get("replace").and_then(Value::as_bool).unwrap_or(false);
         if replace {
             let system = unsafe { AXUIElementCreateSystemWide() };
@@ -1706,11 +1912,14 @@ mod imp {
                 )
             };
             if status == 0 {
-                return Ok(json!({"mode": "ax-value", "chars": text.chars().count()}));
+                invalidate_snapshot(pid);
+                let mut payload = Map::new();
+                payload.insert("mode".into(), json!("ax-value"));
+                payload.insert("chars".into(), json!(text.chars().count()));
+                return Ok(receipt(pid, snapshot.as_ref(), payload));
             }
         }
         let utf16: Vec<u16> = text.encode_utf16().collect();
-        let pid = keyboard_target()?;
         for chunk in utf16.chunks(20) {
             unsafe {
                 let down = CGEventCreateKeyboardEvent(ptr::null(), 0, true);
@@ -1733,7 +1942,11 @@ mod imp {
                 CFRelease(up);
             }
         }
-        Ok(json!({"mode": "keyboard", "chars": text.chars().count(), "pid": pid}))
+        invalidate_snapshot(pid);
+        let mut payload = Map::new();
+        payload.insert("mode".into(), json!("keyboard"));
+        payload.insert("chars".into(), json!(text.chars().count()));
+        Ok(receipt(pid, snapshot.as_ref(), payload))
     }
 
     fn keycode(name: &str) -> Option<(u16, u64)> {
@@ -1853,6 +2066,7 @@ mod imp {
             })
             .ok_or_else(|| ToolError::InvalidArgument(format!("unknown key '{key}'")))?;
         let pid = keyboard_target()?;
+        let snapshot = require_fresh_snapshot(map, pid)?;
         unsafe {
             let down = CGEventCreateKeyboardEvent(ptr::null(), code, true);
             if down.is_null() {
@@ -1877,7 +2091,11 @@ mod imp {
             post_to(up, pid);
             CFRelease(up);
         }
-        Ok(json!({"keys": keys, "flags": flags, "pid": pid}))
+        invalidate_snapshot(pid);
+        let mut payload = Map::new();
+        payload.insert("keys".into(), json!(keys));
+        payload.insert("flags".into(), json!(flags));
+        Ok(receipt(pid, snapshot.as_ref(), payload))
     }
 
     fn scroll(map: &Map<String, Value>) -> Result<Value, ToolError> {
@@ -1899,6 +2117,7 @@ mod imp {
             })
             .map(Ok)
             .unwrap_or_else(keyboard_target)?;
+        let snapshot = require_fresh_snapshot(map, pid)?;
         let window = match (x, y) {
             (Some(px), Some(py)) => window_for_pid_at(pid, px, py)
                 .or_else(|| window_at(px, py).filter(|window| window.pid == pid)),
@@ -1949,7 +2168,15 @@ mod imp {
                 CGWarpMouseCursorPosition(previous);
             }
         }
-        Ok(json!({"dx": dx, "dy": dy, "pid": pid, "window_id": window.map(|w| w.id).unwrap_or(0)}))
+        invalidate_snapshot(pid);
+        let mut payload = Map::new();
+        payload.insert("dx".into(), json!(dx));
+        payload.insert("dy".into(), json!(dy));
+        payload.insert(
+            "window_id".into(),
+            json!(window.map(|w| w.id).unwrap_or(0)),
+        );
+        Ok(receipt(pid, snapshot.as_ref(), payload))
     }
 
     fn focus_app(map: &Map<String, Value>) -> Result<Value, ToolError> {
@@ -1980,6 +2207,55 @@ mod imp {
             assert_eq!(modifier("unknown"), None);
             assert_eq!(keycode("return").map(|(code, _)| code), Some(36));
             assert_eq!(keycode("T").map(|(code, _)| code), Some(17));
+        }
+
+        #[test]
+        fn a_queued_action_is_dropped_when_the_session_is_cancelled() {
+            use super::super::{acquire_session, cancel_pending};
+
+            let held = acquire_session().expect("first slot");
+            let waiter = std::thread::spawn(|| {
+                acquire_session()
+                    .map(|_| ())
+                    .map_err(|error| error.to_string())
+            });
+            // 让等待线程先进入队列，再取消它。
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            cancel_pending();
+            let outcome = waiter.join().expect("waiter thread");
+            assert!(outcome.is_err());
+            assert!(outcome.unwrap_err().contains("cancelled"));
+
+            drop(held);
+            // 取消只作废旧队列：取消之后新到达的动作属于新的一次运行，照常执行。
+            assert!(acquire_session().is_ok());
+        }
+
+        #[test]
+        fn a_snapshot_is_only_valid_for_the_observation_that_produced_it() {
+            // 独立 pid，避免并行测试共享快照表时互相覆盖。
+            let snapshot = issue_snapshot(4242);
+            let mut map = Map::new();
+            map.insert("snapshot_id".into(), json!(snapshot.id));
+            assert!(require_fresh_snapshot(&map, 4242).is_ok());
+            // 动作一旦投递，这条观察就作废：必须重新观察才能再次操作。
+            invalidate_snapshot(4242);
+            let error = require_fresh_snapshot(&map, 4242).unwrap_err();
+            assert!(error.to_string().contains("stale_target"));
+        }
+
+        #[test]
+        fn a_snapshot_from_another_process_is_stale() {
+            let snapshot = issue_snapshot(5001);
+            let mut map = Map::new();
+            map.insert("snapshot_id".into(), json!(snapshot.id));
+            assert!(require_fresh_snapshot(&map, 5002).is_err());
+        }
+
+        #[test]
+        fn an_action_without_a_snapshot_stays_compatible() {
+            let map = Map::new();
+            assert!(require_fresh_snapshot(&map, 6001).unwrap().is_none());
         }
 
         #[test]

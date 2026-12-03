@@ -121,13 +121,23 @@ def rank_memories(memories: list[dict], query: str, limit: int = MAX_RECALL_MEMO
     relevant = [item for item in ranked if score(item)[0] >= 0.16]
     stable = [item for item in ranked if item.get("kind") in {"user", "feedback", "preference", "instruction"}]
     chosen = list(dict.fromkeys(item["id"] for item in relevant[:limit]))
+    matched_ids = set(chosen)
     for item in stable:
         if len(chosen) >= limit:
             break
         if item["id"] not in chosen:
             chosen.append(item["id"])
     by_id = {item["id"]: item for item in memories}
-    return [by_id[memory_id] for memory_id in chosen if memory_id in by_id]
+    selected = [by_id[memory_id] for memory_id in chosen if memory_id in by_id]
+    for item in selected:
+        # 命中理由：用户要能问"为什么这条记忆进了上下文"。
+        terms = _terms(f"{item.get('kind', '')} {item.get('content', '')}")
+        item["selection"] = {
+            "score": round(score(item)[0], 3),
+            "matched": sorted(query_terms & terms)[:6],
+            "reason": "matched" if item.get("id") in matched_ids else "pinned_kind",
+        }
+    return selected
 
 
 def _term_overlap(left: str, right: str) -> float:

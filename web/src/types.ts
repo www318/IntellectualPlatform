@@ -191,6 +191,14 @@ export interface Citation {
   version?: number;
   filename: string;
   text: string;
+  source_type?: "document" | "web" | string;
+  evidence_id?: string;
+  url?: string;
+  source_url?: string;
+  fetched_at?: string | null;
+  published_at?: string | null;
+  citation_status?: "cited" | "retrieved" | "fetched" | string;
+  providers?: string[];
   chunk_index?: number;
   page_start?: number | null;
   page_end?: number | null;
@@ -424,6 +432,8 @@ export interface AgentSummary {
   description: string;
   status: string;
   max_steps: number;
+  /** 平台内置角色预设，只读；租户复制后自定义。 */
+  is_builtin: boolean;
   created_at: string;
 }
 

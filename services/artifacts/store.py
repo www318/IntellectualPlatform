@@ -159,7 +159,8 @@ def publish(db, tenant_id: str, user_id: str | None, *, name: str, filename: str
 
 def add_version(db, tenant_id: str, user_id: str | None, artifact_id: str, *, payload: bytes,
                 filename: str = "", media_type: str = "", name: str = "",
-                can_read_all: bool = False, metadata: dict | None = None) -> dict:
+                can_read_all: bool = False, metadata: dict | None = None,
+                run_id: str | None = None) -> dict:
     parent = _load(db, tenant_id, artifact_id, user_id, can_read_all)
     return publish(
         db, tenant_id, user_id,
@@ -170,6 +171,7 @@ def add_version(db, tenant_id: str, user_id: str | None, artifact_id: str, *, pa
         artifact_key=parent["artifact_key"],
         agent_id=str(parent["agent_id"]) if parent["agent_id"] else None,
         workspace_id=str(parent["workspace_id"]) if parent["workspace_id"] else None,
+        run_id=run_id or (str(parent["run_id"]) if parent["run_id"] else None),
         parent_id=str(parent["id"]),
         metadata=metadata,
         can_read_all=can_read_all,
@@ -177,7 +179,7 @@ def add_version(db, tenant_id: str, user_id: str | None, artifact_id: str, *, pa
 
 
 def list_artifacts(db, tenant_id: str, user_id: str | None, *, can_read_all: bool = False,
-                   artifact_key: str = "", limit: int = 100) -> list[dict]:
+                   artifact_key: str = "", run_id: str = "", limit: int = 100) -> list[dict]:
     clauses = ["tenant_id=?", "status='ready'"]
     parameters: list = [tenant_id]
     if not can_read_all:
@@ -186,6 +188,9 @@ def list_artifacts(db, tenant_id: str, user_id: str | None, *, can_read_all: boo
     if artifact_key:
         clauses.append("artifact_key=?")
         parameters.append(artifact_key)
+    if run_id:
+        clauses.append("run_id=?")
+        parameters.append(run_id)
     parameters.append(max(1, min(int(limit), 500)))
     rows = db.execute(
         f"SELECT * FROM artifacts WHERE {' AND '.join(clauses)} ORDER BY created_at DESC LIMIT ?",

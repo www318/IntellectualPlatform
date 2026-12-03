@@ -1,0 +1,209 @@
+/**
+ * The one HTTP + SSE client both front ends use.
+ *
+ * Responsibilities kept here, and nowhere else:
+ *   * bearer injection (except for login/refresh);
+ *   * a single concurrent 401 retry — six parallel panel loads must trigger one
+ *     refresh, not six;
+ *   * turning a non-2xx body into an ``ApiError`` with the server's detail;
+ *   * reading a ``text/event-stream`` with a real parser instead of splitting on
+ *     newlines at the transport layer.
+ *
+ * Deliberately not here: endpoint catalogue, DTO types, storage of tokens.
+ */
+import type { SessionStore } from "./session";
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+export interface RequestOptions {
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  /** JSON body; ignored when ``form`` is set. */
+  body?: unknown;
+  /** multipart body. The browser must add its own boundary. */
+  form?: FormData;
+  headers?: Record<string, string>;
+  signal?: AbortSignal;
+  /** Login and refresh must not carry a stale bearer. */
+  anonymous?: boolean;
+  /** Return the parsed body (default) or the raw ``Response``. */
+  raw?: boolean;
+}
+
+export interface StreamEvent {
+  id: string | null;
+  event: string | null;
+  data: string;
+}
+
+export interface ApiClientOptions {
+  /** Origin including the API prefix, e.g. ``http://localhost:18000/api``. */
+  baseUrl: string;
+  session: SessionStore;
+  fetchImpl?: typeof fetch;
+  /** Called once when a retry still returns 401: the shell returns to login. */
+  onUnauthorized?: () => void;
+}
+
+export interface ApiClient {
+  readonly origin: string;
+  request<T>(path: string, options?: RequestOptions): Promise<T>;
+  /** Yields one item per SSE frame; caller decides when to break. */
+  stream(path: string, options?: RequestOptions): AsyncGenerator<StreamEvent, void, void>;
+  setUnauthorizedHandler(handler: (() => void) | null): void;
+}
+
+const ANONYMOUS_PATHS = new Set(["/auth/login", "/auth/refresh"]);
+
+export function createApiClient(options: ApiClientOptions): ApiClient {
+  const base = options.baseUrl.replace(/\/+$/, "");
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
+  let renewal: Promise<boolean> | null = null;
+  let unauthorizedHandler = options.onUnauthorized ?? null;
+
+  function isAnonymous(path: string, explicit?: boolean): boolean {
+    return explicit ?? ANONYMOUS_PATHS.has(path);
+  }
+
+  function buildBody(payload: RequestOptions): { body: BodyInit | undefined; headers: Headers } {
+    const headers = new Headers(payload.headers);
+    if (payload.form) return { body: payload.form, headers };
+    if (payload.body === undefined) return { body: undefined, headers };
+    headers.set("Content-Type", "application/json");
+    return { body: JSON.stringify(payload.body), headers };
+  }
+
+  function send(path: string, payload: RequestOptions): Promise<Response> {
+    const { body, headers } = buildBody(payload);
+    const anonymous = isAnonymous(path, payload.anonymous);
+    const token = anonymous ? null : options.session.token();
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    return fetchImpl(`${base}${path}`, {
+      method: payload.method ?? (body ? "POST" : "GET"),
+      headers,
+      body,
+      signal: payload.signal,
+    });
+  }
+
+  /** One refresh at a time; a failed refresh logs the shell out exactly once. */
+  async function renew(): Promise<boolean> {
+    const refreshToken = options.session.refreshToken();
+    if (!refreshToken) return false;
+    renewal ??= (async () => {
+      try {
+        const response = await fetchImpl(`${base}/auth/refresh`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ refresh_token: refreshToken }),
+        });
+        if (!response.ok) return false;
+        const result = (await response.json()) as { access_token?: string; refresh_token?: string };
+        if (!result.access_token) return false;
+        await options.session.set(result.access_token, result.refresh_token);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        renewal = null;
+      }
+    })();
+    return renewal;
+  }
+
+  async function fail(response: Response): Promise<never> {
+    const payload = (await response.json().catch(() => ({}))) as { detail?: unknown };
+    const detail = payload.detail;
+    const message =
+      typeof detail === "string"
+        ? detail
+        : detail !== undefined
+          ? JSON.stringify(detail)
+          : `请求失败 (${response.status})`;
+    throw new ApiError(message, response.status);
+  }
+
+  async function request<T>(path: string, payload: RequestOptions = {}): Promise<T> {
+    let response: Response;
+    try {
+      response = await send(path, payload);
+      if (response.status === 401 && !isAnonymous(path, payload.anonymous)) {
+        if (await renew()) response = await send(path, payload);
+        if (response.status === 401) unauthorizedHandler?.();
+      }
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(`无法连接服务 ${base}`, 0);
+    }
+    if (!response.ok) await fail(response);
+    if (payload.raw) return response as unknown as T;
+    if (response.status === 204) return null as T;
+    return (await response.json()) as T;
+  }
+
+  async function* stream(path: string, payload: RequestOptions = {}): AsyncGenerator<StreamEvent, void, void> {
+    const response = await send(path, {
+      ...payload,
+      method: payload.method ?? "GET",
+      headers: { ...payload.headers, Accept: "text/event-stream" },
+    });
+    if (!response.ok) await fail(response);
+    if (!response.body) return;
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        // Frames end with a blank line; CRLF is normalised by the servers we run.
+        let boundary = buffer.search(/\r?\n\r?\n/);
+        while (boundary !== -1) {
+          const frame = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + (buffer[boundary] === "\r" ? 4 : 2));
+          const parsed = parseFrame(frame);
+          if (parsed) yield parsed;
+          boundary = buffer.search(/\r?\n\r?\n/);
+        }
+      }
+      const tail = parseFrame(buffer);
+      if (tail) yield tail;
+    } finally {
+      reader.cancel().catch(() => undefined);
+    }
+  }
+
+  return {
+    origin: base,
+    request,
+    stream,
+    setUnauthorizedHandler(handler) {
+      unauthorizedHandler = handler;
+    },
+  };
+}
+
+/** Minimal SSE frame parser: comments and unknown fields are ignored. */
+export function parseFrame(frame: string): StreamEvent | null {
+  if (!frame.trim()) return null;
+  let id: string | null = null;
+  let event: string | null = null;
+  const data: string[] = [];
+  for (const rawLine of frame.split(/\r?\n/)) {
+    if (!rawLine || rawLine.startsWith(":")) continue;
+    const separator = rawLine.indexOf(":");
+    const field = separator === -1 ? rawLine : rawLine.slice(0, separator);
+    const value = separator === -1 ? "" : rawLine.slice(separator + 1).replace(/^ /, "");
+    if (field === "id") id = value;
+    else if (field === "event") event = value;
+    else if (field === "data") data.push(value);
+  }
+  if (!data.length) return null;
+  return { id, event, data: data.join("\n") };
+}

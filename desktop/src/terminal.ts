@@ -29,6 +29,40 @@ const sessions = new Map<string, Session>();
 let unlisteners: UnlistenFn[] = [];
 let listenersReady = false;
 let focusOnAttach: string | null = null;
+
+/** xterm 不会继承 CSS 变量：按当前解析出的主题给出两套配色。 */
+function terminalTheme() {
+  if (document.documentElement.dataset.theme !== "dark") {
+    return {
+      background: "#ffffff", foreground: "#1f2937", cursor: "#2563eb", cursorAccent: "#ffffff",
+      selectionBackground: "rgba(37, 99, 235, 0.18)", black: "#1f2937", red: "#dc2626",
+      green: "#15803d", yellow: "#b45309", blue: "#2563eb", magenta: "#7c3aed", cyan: "#0e7490",
+      white: "#e5e7eb", brightBlack: "#6b7280", brightRed: "#ef4444", brightGreen: "#16a34a",
+      brightYellow: "#d97706", brightBlue: "#3b82f6", brightMagenta: "#8b5cf6",
+      brightCyan: "#0891b2", brightWhite: "#111827",
+    };
+  }
+  return {
+    background: "#141821", foreground: "#e6e9ef", cursor: "#7aa2ff", cursorAccent: "#141821",
+    selectionBackground: "rgba(122, 162, 255, 0.25)", black: "#2a3140", red: "#f87171",
+    green: "#4ade80", yellow: "#fbbf24", blue: "#60a5fa", magenta: "#c084fc", cyan: "#22d3ee",
+    white: "#e5e7eb", brightBlack: "#8b94a7", brightRed: "#fca5a5", brightGreen: "#86efac",
+    brightYellow: "#fde68a", brightBlue: "#93c5fd", brightMagenta: "#d8b4fe",
+    brightCyan: "#67e8f9", brightWhite: "#ffffff",
+  };
+}
+
+/** 主题切换后同步已存在的终端会话，避免深色界面里留一块白底。 */
+export function refreshTerminalTheme(): void {
+  for (const session of sessions.values()) {
+    session.term.options.theme = terminalTheme();
+  }
+}
+
+new MutationObserver(() => refreshTerminalTheme()).observe(document.documentElement, {
+  attributes: true,
+  attributeFilter: ["data-theme"],
+});
 const pendingOutputById = new Map<string, OutputPayload[]>();
 
 function bytesFromBase64(data: string): Uint8Array {
@@ -128,14 +162,7 @@ function createSessionView(host: HTMLElement | null, id: string, handlers: Termi
     cursorStyle: "block",
     scrollback: 10000,
     rightClickSelectsWord: true,
-    theme: {
-      background: "#ffffff", foreground: "#1f2937", cursor: "#2563eb", cursorAccent: "#ffffff",
-      selectionBackground: "rgba(37, 99, 235, 0.18)", black: "#1f2937", red: "#dc2626",
-      green: "#15803d", yellow: "#b45309", blue: "#2563eb", magenta: "#7c3aed", cyan: "#0e7490",
-      white: "#e5e7eb", brightBlack: "#6b7280", brightRed: "#ef4444", brightGreen: "#16a34a",
-      brightYellow: "#d97706", brightBlue: "#3b82f6", brightMagenta: "#8b5cf6",
-      brightCyan: "#0891b2", brightWhite: "#111827",
-    },
+    theme: terminalTheme(),
   });
   const fit = new FitAddon();
   term.loadAddon(fit);

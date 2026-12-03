@@ -12,6 +12,7 @@
 pub mod client;
 pub mod computer_use;
 pub mod protocol;
+mod sandbox;
 pub mod tools;
 pub mod workspace;
 

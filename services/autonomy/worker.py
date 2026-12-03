@@ -86,6 +86,9 @@ def dispatch(db, row: dict, poster=None) -> dict:
                 "question": row["question"],
                 "allowed_tools": row.get("allowed_tools") or [],
                 "max_risk_level": row.get("max_risk_level") or "CRITICAL",
+                # 统一任务控制面按 schedule_id 查历史；认领时已推进 next_run_at，
+                # 所以一次触发只会产生一个 Run。
+                "schedule_id": row["id"],
             },
         )
         run_id = body.get("run_id") if isinstance(body, dict) else None

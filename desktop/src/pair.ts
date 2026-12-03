@@ -102,10 +102,13 @@ async function refresh(): Promise<void> {
   }
 }
 
-export function openPairModal(): void {
-  byId<HTMLElement>(MASK_ID).classList.add("open");
+export function openPairModal(): boolean {
+  const mask = document.getElementById(MASK_ID);
+  if (!mask) return false;
+  mask.classList.add("open");
   byId<HTMLButtonElement>("pair-close").focus();
   void refresh();
+  return true;
 }
 
 export function closePairModal(): void {
@@ -117,15 +120,27 @@ export function closePairModal(): void {
   byId<HTMLElement>(EXPIRY_ID).textContent = "";
 }
 
-byId<HTMLButtonElement>(COPY_ID).addEventListener("click", () => {
-  if (!currentCode) return;
-  navigator.clipboard.writeText(currentCode)
-    .then(() => setStatus("配对码已复制"))
-    .catch(() => setStatus("复制失败，请手动选择配对码", "error"));
-});
+/**
+ * 绑定配对弹窗的按钮。
+ *
+ * 必须显式调用，不能在模块顶层执行：React 入口里不存在这段静态骨架
+ * （`#pair-mask` 等），模块加载时绑定会直接抛 "null is not an object"。
+ * 弹窗宿主存在时（经典布局或未来的 React 弹窗）调用一次即可。
+ */
+export function initPairBindings(): void {
+  const copy = document.getElementById(COPY_ID);
+  copy?.addEventListener("click", () => {
+    if (!currentCode) return;
+    navigator.clipboard.writeText(currentCode)
+      .then(() => setStatus("配对码已复制"))
+      .catch(() => setStatus("复制失败，请手动选择配对码", "error"));
+  });
 
-byId<HTMLButtonElement>("pair-close").addEventListener("click", closePairModal);
-byId<HTMLButtonElement>(REFRESH_ID).addEventListener("click", () => void refresh());
-byId<HTMLElement>(MASK_ID).addEventListener("click", (event) => {
-  if (event.target === byId(MASK_ID)) closePairModal();
-});
+  document.getElementById("pair-close")?.addEventListener("click", closePairModal);
+  document.getElementById(REFRESH_ID)?.addEventListener("click", () => void refresh());
+
+  const mask = document.getElementById(MASK_ID);
+  mask?.addEventListener("click", (event) => {
+    if (event.target === mask) closePairModal();
+  });
+}

@@ -571,6 +571,18 @@ code {
   color: var(--muted);
 }
 
+/* 面板标题右侧的操作组：计数 + 批量按钮 */
+.panel-head .panel-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.panel-head .panel-actions .more {
+  margin-left: 0;
+}
+
 .panel-head .more:hover {
   color: var(--brand-deep);
 }
@@ -923,6 +935,8 @@ code {
   gap: 8px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--line-2);
+  /* 历史对话与消息大纲弹层以头部为定位基准。 */
+  position: relative;
 }
 
 .chat-select {
@@ -1264,11 +1278,17 @@ code {
 .code-block pre {
   margin: 0;
   padding: 12px 12px;
+  border: 0;
   overflow-x: auto;
+  /* 全局 pre/code 的浅色底会盖住代码卡的深色底，这里让卡片底色透出来。 */
+  background: transparent;
 }
 
 .code-block pre code {
   display: block;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--ipx-line);
   font-size: 12px;
   line-height: 1.65;
@@ -1670,6 +1690,90 @@ code {
   color: var(--danger);
 }
 
+/* 补丁差异：默认折叠，点开后在步骤下内联展示。 */
+.proc-diff {
+  margin-top: 4px;
+  font-size: 10.5px;
+}
+
+.proc-diff > summary {
+  cursor: pointer;
+  color: var(--muted);
+  list-style: none;
+}
+
+.proc-diff > summary::-webkit-details-marker {
+  display: none;
+}
+
+.proc-hunks {
+  margin-top: 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: auto;
+  max-height: 240px;
+  font-family: var(--mono, ui-monospace, SFMono-Regular, monospace);
+  line-height: 1.45;
+}
+
+.proc-hunk {
+  padding: 4px 0;
+}
+
+.proc-diff-del {
+  padding: 0 8px;
+  color: var(--danger);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.proc-diff-add {
+  padding: 0 8px;
+  color: var(--ok);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* 验证结果：绿色/红色徽标 + 输出尾部 10 行。 */
+.proc-verify {
+  margin-top: 4px;
+  font-size: 10.5px;
+}
+
+.proc-verify-badge {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-weight: 600;
+}
+
+.proc-verify.passed .proc-verify-badge {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
+}
+
+.proc-verify.failed .proc-verify-badge {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.proc-verify code {
+  color: var(--muted);
+}
+
+.proc-verify pre {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  max-height: 180px;
+  overflow: auto;
+  background: var(--panel-soft);
+  border-radius: 4px;
+  font-size: 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .proc-foot {
   padding: 0 11px 8px;
   color: var(--muted);
@@ -1862,6 +1966,16 @@ code {
 
 .proc-state.waiting {
   color: var(--ipx-warn);
+}
+
+/* 重试是过程态，会自己往前走；结果未知是停手态，需要人来核实。 */
+.proc-state.retrying {
+  color: var(--brand);
+}
+
+.proc-state.uncertain {
+  color: var(--ipx-warn);
+  font-weight: 600;
 }
 
 .proc-tool {
@@ -2278,6 +2392,12 @@ code {
 .tl-item.failed::before {
   background: var(--danger);
   border-color: var(--danger);
+}
+
+/* 结果未知：动作可能已生效，既不是成功也不是失败，用警告色单独成态。 */
+.tl-item.uncertain::before {
+  background: var(--warn);
+  border-color: var(--warn);
 }
 
 .tl-item strong {
@@ -2756,10 +2876,137 @@ button.cite-card:hover {
 
 .ws-body {
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: var(--files-width, 248px) minmax(0, 1fr);
   gap: 12px;
   flex: 1;
   min-height: 0;
+}
+
+/* 目录 + 编辑区 + 对话同屏。对话列宽度可拖动（280–900），折叠时整列移除。 */
+/* 加上 .with-files 提高优先级：herdr.css 里的 `.ws-body.with-files` 会把列数
+   改回两列，若只写 `.ws-body.with-chat` 会让对话落到隐式零宽列。 */
+.ws-body.with-files.with-chat {
+  grid-template-columns: var(--files-width, 248px) minmax(0, 1fr) min(var(--chat-width, 380px), 46vw);
+  grid-template-areas: "files main chat";
+}
+
+/* 对话在左：目录与编辑区依次右移。 */
+.ws-body.with-files.with-chat.chat-left {
+  grid-template-columns: min(var(--chat-width, 380px), 46vw) var(--files-width, 248px) minmax(0, 1fr);
+  grid-template-areas: "chat files main";
+}
+
+/* 对话居中：目录 | 对话 | 编辑区。 */
+.ws-body.with-files.with-chat.chat-center {
+  grid-template-columns: var(--files-width, 248px) min(var(--chat-width, 380px), 46vw) minmax(0, 1fr);
+  grid-template-areas: "files chat main";
+}
+
+/* 没有打开文件时主区不渲染，只剩目录与对话两列。 */
+.ws-body.with-files.with-chat.no-main {
+  grid-template-columns: var(--files-width, 248px) minmax(0, 1fr);
+  grid-template-areas: "files chat";
+}
+
+.ws-body.with-files.with-chat.chat-left.no-main {
+  grid-template-columns: min(var(--chat-width, 380px), 46vw) minmax(0, 1fr);
+  grid-template-areas: "chat files";
+}
+
+.ws-body.with-files.with-chat.chat-center.no-main {
+  grid-template-columns: var(--files-width, 248px) minmax(0, 1fr);
+  grid-template-areas: "files chat";
+}
+
+.ws-body.with-chat .ws-file-panel {
+  grid-area: files;
+}
+
+.ws-body.with-chat .ws-main {
+  grid-area: main;
+}
+
+.ws-body.with-chat .ws-chat {
+  grid-area: chat;
+}
+
+.ws-chat {
+  position: relative;
+  container-type: inline-size;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--ipx-surface);
+}
+
+/* 对话宽度拖拽手柄：贴在面向编辑区的一侧，完全落在面板内，避免被 overflow 裁掉。 */
+.ws-chat-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 6;
+  width: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.ws-chat-resize.edge-left {
+  left: 0;
+}
+
+.ws-chat-resize.edge-right {
+  right: 0;
+}
+
+.ws-chat-resize:hover,
+.layout-resizing .ws-chat-resize {
+  background: var(--ipx-brand-soft);
+}
+
+.chat-top .spacer {
+  flex: 1;
+}
+
+/* 还没打开目录时的空状态：左边是「打开本地工作区」，右边仍然可以对话。 */
+.ws-open-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-height: 0;
+}
+
+.ws-open-cols.with-chat {
+  grid-template-columns: minmax(0, 1fr) 380px;
+}
+
+.ws-chat .ws-chat-title {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ink-2);
+}
+
+.ws-chat .chat-hint {
+  margin-left: auto;
+}
+
+.ws-chat .chat-scroll {
+  padding: 14px 14px 6px;
+}
+
+.ws-chat .chat-input {
+  margin: 6px 10px 10px;
+}
+
+.ws-chat .msg-user .bubble {
+  max-width: 88%;
+}
+
+.ws-chat .chat-intro {
+  padding: 32px 12px;
 }
 
 .ws-main {
@@ -3203,11 +3450,47 @@ button.ws-result:hover {
 .ws-git-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
+  gap: 4px 6px;
   flex: none;
   padding: 8px 10px;
   border-bottom: 1px solid var(--line-2);
   font-size: 11px;
+}
+
+.ws-git-head .ws-git-branch,
+.ws-git-head .ws-branch {
+  min-width: 0;
+}
+
+.ws-git-head-btn {
+  flex: none;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.ws-git-head-btn:hover:not(:disabled) {
+  border-color: var(--brand-line);
+  color: var(--brand-deep);
+}
+
+.ws-git-head-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ws-git-branch-state {
+  flex: none;
+  color: var(--muted-2);
+  font-size: 10px;
+  white-space: nowrap;
 }
 
 .ws-git-files {
@@ -3678,7 +3961,7 @@ button.ws-result:hover {
   gap: 4px;
   flex: none;
   padding: 6px 10px;
-  border-bottom: 1px solid var(--line-2);
+  border-top: 1px solid var(--line-2);
 }
 
 .ws-git-track {
@@ -3740,11 +4023,24 @@ button.ws-result:hover {
 
 .ws-git-tools {
   display: flex;
+  flex-wrap: wrap;
   flex: none;
-  gap: 2px;
-  padding: 4px 6px;
-  overflow-x: auto;
+  gap: 4px 10px;
+  padding: 5px 8px;
   border-bottom: 1px solid var(--line-2);
+}
+
+.ws-git-tool-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ws-git-tool-group-label {
+  color: var(--muted-2);
+  font-size: 9px;
+  white-space: nowrap;
 }
 
 .ws-git-tool {
@@ -3778,13 +4074,322 @@ button.ws-result:hover {
   color: var(--brand-deep);
 }
 
-.ws-git-tool-panel {
+.ws-git-tool-view {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.ws-git-tool-view-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   flex: none;
-  max-height: 260px;
-  padding: 6px 10px 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line-2);
+  font-size: 11px;
+}
+
+.ws-git-tool-view-head strong {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.ws-git-back {
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--ipx-surface);
+  color: var(--muted);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.ws-git-back:hover {
+  border-color: var(--brand-line);
+  color: var(--brand-deep);
+}
+
+.ws-git-tool-status,
+.ws-git-tool-error {
+  flex: none;
+  padding: 4px 10px;
+  font-size: 10px;
+}
+
+.ws-git-tool-status {
+  color: var(--muted-2);
+}
+
+.ws-git-tool-error {
+  border-bottom: 1px solid var(--line-2);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.ws-git-tool-panel {
+  flex: 1;
+  min-height: 0;
+  padding: 8px 10px;
   overflow: auto;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 0;
   background: var(--ipx-surface-2);
+}
+
+.ws-git-review.active {
+  border-color: var(--brand-line);
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+}
+
+.ws-review {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ws-review-scope {
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--ipx-surface);
+}
+
+.ws-review-scope-head {
+  margin-bottom: 3px;
+  color: var(--muted-2);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.ws-review-scope-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  color: var(--ink-2);
+  font-size: 10.5px;
+}
+
+.ws-review .add {
+  color: var(--ok);
+}
+
+.ws-review .del {
+  color: var(--danger);
+}
+
+.ws-review-filter {
+  margin-top: 3px;
+  color: var(--muted-2);
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+
+.ws-review-model {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ws-review-model-label {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.ws-review-model-select {
+  width: 100%;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--ipx-surface);
+  color: var(--ink);
+  font-size: 11px;
+  outline: 0;
+}
+
+.ws-review-model-select:focus {
+  border-color: var(--brand-line);
+}
+
+.ws-review-inline-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--danger);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.ws-review-inline-error span {
+  flex: 1;
+  min-width: 0;
+}
+
+.ws-review-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ws-review-running {
+  color: var(--muted-2);
+  font-size: 10px;
+}
+
+.ws-review-error,
+.ws-review-stale {
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--ipx-surface);
+}
+
+.ws-review-error {
+  border-color: color-mix(in srgb, var(--danger) 35%, var(--line));
+  background: var(--danger-soft);
+}
+
+.ws-review-error strong,
+.ws-review-stale strong {
+  display: block;
+  color: var(--danger);
+  font-size: 11px;
+}
+
+.ws-review-stale strong {
+  color: var(--warn, #b8860b);
+}
+
+.ws-review-error p,
+.ws-review-stale p {
+  margin: 3px 0 6px;
+  color: var(--ink-2);
+  font-size: 10px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.ws-review-result {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ws-review-result-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.ws-review-result-head strong {
+  color: var(--ink-2);
+  font-size: 11px;
+}
+
+.ws-review-meta {
+  margin-left: auto;
+  color: var(--muted-2);
+  font: 9.5px var(--mono, monospace);
+  text-align: right;
+}
+
+.ws-review-note {
+  margin: 0;
+  padding: 5px 7px;
+  border-left: 2px solid var(--brand-line);
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.ws-review-group {
+  padding: 6px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--ipx-surface);
+}
+
+.ws-review-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.ws-review-group-title {
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ws-review-group-stat {
+  margin-left: auto;
+  color: var(--muted-2);
+  font: 9.5px var(--mono, monospace);
+  white-space: nowrap;
+}
+
+.ws-review-group-stat .add {
+  margin-right: 4px;
+}
+
+.ws-review-summary {
+  margin: 3px 0 5px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.ws-review-files {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ws-review-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ws-review-file:hover {
+  background: var(--surface);
+}
+
+.ws-review-file-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font: 10px var(--mono, monospace);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-review-file-stat {
+  flex: none;
+  color: var(--muted-2);
+  font: 9.5px var(--mono, monospace);
+  white-space: nowrap;
+}
+
+.ws-review-file-stat .add {
+  margin-right: 4px;
 }
 
 .ws-git-conflicts {
@@ -3833,6 +4438,23 @@ button.ws-result:hover {
 }
 
 .ws-git-form input:focus {
+  border-color: var(--brand-line);
+}
+
+.ws-git-form select {
+  flex: 1 1 100%;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--ipx-surface);
+  color: var(--ink);
+  font-size: 11px;
+  outline: 0;
+}
+
+.ws-git-form select:focus {
   border-color: var(--brand-line);
 }
 
@@ -4158,6 +4780,36 @@ button.ws-result:hover {
   padding: 6px;
 }
 
+.ws-file-history .ws-editor-body,
+.ws-blame-panel .ws-editor-body {
+  overflow: auto;
+}
+
+.ws-commit-root-note,
+.ws-diff-note {
+  margin: 6px 12px;
+  color: var(--muted-2);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.ws-commit-file-note {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted-2);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-diff-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
 .ws-blame-note {
   flex: none;
   padding: 4px 10px;
@@ -4400,6 +5052,7 @@ button.ws-result:hover {
   min-height: 32px;
   padding: 4px 10px;
   border-bottom: 1px solid var(--ipx-line, var(--ipx-line));
+  background: var(--ipx-surface);
 }
 
 .ws-crumbs {
@@ -4728,6 +5381,29 @@ button.ws-result:hover {
   margin-bottom: 16px;
 }
 
+.insp-status {
+  display: flex;
+  align-items: center;
+  gap: var(--ipx-space-2);
+  flex-wrap: wrap;
+  min-height: 24px;
+}
+
+.insp-status-name {
+  color: var(--ipx-ink-2);
+  font-size: var(--ipx-text-12);
+  font-weight: 600;
+}
+
+.insp-status-url {
+  display: block;
+  margin-top: var(--ipx-space-1);
+  color: var(--ipx-muted);
+  font-family: var(--ipx-mono);
+  font-size: var(--ipx-text-11);
+  overflow-wrap: anywhere;
+}
+
 .insp-section > h3 {
   display: flex;
   align-items: center;
@@ -4848,22 +5524,22 @@ button.ws-result:hover {
   width: 38px;
   height: 38px;
   margin: 0 auto 12px;
-  border-radius: 11px;
+  border-radius: var(--ipx-radius-md);
   display: grid;
   place-items: center;
-  background: var(--brand-soft);
-  color: var(--brand-deep);
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand-active);
 }
 
 .empty strong {
-  font-size: 13px;
+  font-size: var(--ipx-text-13);
   font-weight: 650;
 }
 
 .empty p {
   margin-top: 4px;
-  font-size: 12px;
-  color: var(--muted);
+  font-size: var(--ipx-text-12);
+  color: var(--ipx-muted);
 }
 
 .toast-stack {
@@ -5184,6 +5860,42 @@ button.ws-result:hover {
 
 .palette-mask { background: var(--ipx-scrim); backdrop-filter: none; -webkit-backdrop-filter: none; padding-top: 96px; }
 .palette { width: 560px; border-radius: var(--ipx-radius-lg); border-color: var(--ipx-line); box-shadow: var(--ipx-shadow-overlay); }
+
+/* 应用内确认框：替代在 WKWebView 下会提前返回 true 的 window.confirm */
+.confirm-mask {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--ipx-space-6);
+  background: var(--ipx-scrim);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  z-index: 95;
+}
+.confirm-card {
+  width: 420px;
+  max-width: calc(100vw - 40px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ipx-space-3);
+  padding: var(--ipx-space-5);
+  background: var(--ipx-surface);
+  border: 1px solid var(--ipx-line);
+  border-radius: var(--ipx-radius-lg);
+  box-shadow: var(--ipx-shadow-overlay);
+  outline: none;
+}
+.confirm-title { font-size: var(--ipx-text-15); font-weight: 600; color: var(--ipx-ink); }
+.confirm-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--ipx-text-13);
+  line-height: 1.6;
+  color: var(--ipx-ink-2);
+}
+.confirm-actions { display: flex; justify-content: flex-end; gap: var(--ipx-space-2); }
+
 .palette input { height: 36px; padding: 0 var(--ipx-space-4); border-bottom-color: var(--ipx-line); font-size: var(--ipx-text-13); }
 .palette-list { padding: var(--ipx-space-1); max-height: 400px; }
 .palette-group { padding: var(--ipx-space-2) 10px var(--ipx-space-1); font-size: var(--ipx-text-11); font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--ipx-muted); }
@@ -5481,6 +6193,21 @@ button.ws-result:hover {
   .ws-body {
     grid-template-columns: 220px minmax(0, 1fr);
   }
+  .ws-body.with-files.with-chat {
+    grid-template-columns: 200px minmax(0, 1fr) min(var(--chat-width, 380px), 46vw);
+  }
+  .ws-body.with-files.with-chat.chat-left {
+    grid-template-columns: min(var(--chat-width, 380px), 46vw) 200px minmax(0, 1fr);
+  }
+  .ws-body.with-files.with-chat.chat-center {
+    grid-template-columns: 200px min(var(--chat-width, 380px), 46vw) minmax(0, 1fr);
+  }
+  .ws-body.with-files.with-chat.no-main {
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+  .ws-body.with-files.with-chat.chat-left.no-main {
+    grid-template-columns: min(var(--chat-width, 380px), 46vw) minmax(0, 1fr);
+  }
   .ws-terminal {
     height: 220px;
   }
@@ -5521,6 +6248,22 @@ button.ws-result:hover {
   }
   .ws-body {
     grid-template-columns: 190px minmax(0, 1fr);
+  }
+  /* 窄窗口里对话列保持可用，只压缩宽度：目录与对话同屏是工作区的核心布局。 */
+  .ws-body.with-files.with-chat {
+    grid-template-columns: 170px minmax(0, 1fr) min(var(--chat-width, 380px), 46vw);
+  }
+  .ws-body.with-files.with-chat.chat-left {
+    grid-template-columns: min(var(--chat-width, 380px), 46vw) 170px minmax(0, 1fr);
+  }
+  .ws-body.with-files.with-chat.chat-center {
+    grid-template-columns: 170px min(var(--chat-width, 380px), 46vw) minmax(0, 1fr);
+  }
+  .ws-body.with-files.with-chat.no-main {
+    grid-template-columns: 170px minmax(0, 1fr);
+  }
+  .ws-body.with-files.with-chat.chat-left.no-main {
+    grid-template-columns: min(var(--chat-width, 380px), 46vw) minmax(0, 1fr);
   }
   .ws-toolbar .ws-hint {
     display: none;

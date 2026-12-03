@@ -93,6 +93,15 @@ const OPTIONS: monaco.editor.IStandaloneEditorConstructionOptions = {
   fixedOverflowWidgets: true,
 };
 
+/** Monaco 不读取 CSS 变量，主题要显式跟随 html[data-theme]。 */
+function monacoTheme(): "vs" | "vs-dark" {
+  return document.documentElement.dataset.theme === "dark" ? "vs-dark" : "vs";
+}
+
+new MutationObserver(() => {
+  monaco.editor.setTheme(monacoTheme());
+}).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
 let editor: monaco.editor.IStandaloneCodeEditor | null = null;
 let diffEditor: monaco.editor.IStandaloneDiffEditor | null = null;
 let patchEditor: monaco.editor.IStandaloneCodeEditor | null = null;
@@ -112,7 +121,7 @@ export function mountEditor(
     ...OPTIONS,
     value,
     language,
-    theme: "vs",
+    theme: monacoTheme(),
   });
   if (lastViewPath === path && lastViewState) {
     editor.restoreViewState(lastViewState);
@@ -138,7 +147,7 @@ export function mountDiff(
   onStats?: (stats: DiffStats) => void,
 ): void {
   disposeEditors();
-  diffEditor = monaco.editor.createDiffEditor(host, {
+  const diffOptions: monaco.editor.IDiffEditorOptions = {
     automaticLayout: true,
     fontFamily: OPTIONS.fontFamily,
     fontSize: OPTIONS.fontSize,
@@ -150,7 +159,12 @@ export function mountDiff(
     scrollBeyondLastLine: false,
     scrollbar: { verticalScrollbarSize: 8, horizontalScrollbarSize: 8 },
     fixedOverflowWidgets: true,
-  });
+  };
+  // 内联视图下 Monaco 会同时显示原始/修改两列行号，看起来像编号重复；
+  // 该选项 0.58 已支持但未写进公开类型，这里补上断言，仅影响内联视图。
+  (diffOptions as monaco.editor.IDiffEditorOptions & { hideOriginalLineNumbers?: boolean })
+    .hideOriginalLineNumbers = true;
+  diffEditor = monaco.editor.createDiffEditor(host, diffOptions);
   diffModels = [
     monaco.editor.createModel(original, language),
     monaco.editor.createModel(modified, language),
@@ -184,7 +198,7 @@ export function mountPatch(host: HTMLElement, value: string): void {
     ...OPTIONS,
     value,
     language: "plaintext",
-    theme: "vs",
+    theme: monacoTheme(),
     readOnly: true,
     wordWrap: "on",
   });

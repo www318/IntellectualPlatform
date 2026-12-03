@@ -8,7 +8,7 @@ from temporalio import workflow
 from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
-    from services.approval_workflow.activities import finish_approval
+    from services.approval_workflow.activities import finish_approval, resume_agent_run
 
 
 @dataclass
@@ -35,12 +35,21 @@ class ApprovalWorkflow:
             await workflow.wait_condition(lambda: self._decision is not None, timeout=request.timeout_seconds)
         except asyncio.TimeoutError:
             self._decision = "EXPIRED"
-        return await workflow.execute_activity(
+        result = await workflow.execute_activity(
             finish_approval,
             args=[request.__dict__, self._decision or "EXPIRED", self._approver_user_id, self._reason],
             start_to_close_timeout=timedelta(seconds=60),
             retry_policy=RetryPolicy(maximum_attempts=1),
         )
+        if result == "COMPLETED":
+            # 审批只放行被卡住的那一步；续跑交给运行循环，逐步骤重新过审批门。
+            await workflow.execute_activity(
+                resume_agent_run,
+                args=[request.__dict__],
+                start_to_close_timeout=timedelta(seconds=60),
+                retry_policy=RetryPolicy(maximum_attempts=1),
+            )
+        return result
 
     @workflow.signal
     def decide(self, decision: str, arguments_sha256: str, approver_user_id: str, reason: str = "") -> None:

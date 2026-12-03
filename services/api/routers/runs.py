@@ -15,6 +15,7 @@ from typing import AsyncIterator
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 
 from services.api.database import get_db
 from services.api.routers.common import require_admin
@@ -137,12 +138,13 @@ def get_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
     view = _run_view(row)
     detail = db.execute(
         "SELECT question,answer,error,agent_id,knowledge_base_id,conversation_id,"
-        "permission_mode,created_at,updated_at FROM agent_runs WHERE id=? AND tenant_id=?",
+        "permission_mode,approval_count,resume_count,created_at,updated_at "
+        "FROM agent_runs WHERE id=? AND tenant_id=?",
         (run_id, auth["tenant"]),
     ).fetchone()
     if detail:
         for key in ("question", "answer", "error", "agent_id", "knowledge_base_id",
-                    "conversation_id", "permission_mode"):
+                    "conversation_id", "permission_mode", "approval_count", "resume_count"):
             view[key] = detail[key]
         view["updated_at"] = detail["updated_at"]
         # The run snapshot records the Profile actually selected for this run.
@@ -190,6 +192,15 @@ def get_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
         }
     else:
         view["pending_question"] = None
+    # 一次运行可以多次进出审批门：详情里带上“当前”待批的那一张，前端据此在
+    # 续跑再次暂停时就地渲染新的审批卡片。
+    pending_approval = db.execute(
+        "SELECT a.id FROM tool_approvals a JOIN tool_executions e ON e.id=a.execution_id "
+        "WHERE e.run_id=? AND a.tenant_id=? AND a.status='pending' "
+        "ORDER BY a.created_at DESC LIMIT 1",
+        (run_id, auth["tenant"]),
+    ).fetchone()
+    view["pending_approval_id"] = str(pending_approval["id"]) if pending_approval else None
     # 引用随 Run 详情一起返回，供通用 Harness CLI 的 final 事件原样透传；
     # 旧客户端忽略这个新增字段即可。
     message = db.execute(
@@ -271,3 +282,61 @@ async def get_run_events(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+class ChangeDecisionRequest(BaseModel):
+    decision: str
+    note: str = ""
+
+
+@router.get("/api/runs/{run_id}/changes")
+def get_run_changes(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    """这一轮 Agent 写过的文件与人工审阅结论。"""
+    _authorized_run(db, auth, run_id)
+    from services.agent_runtime.changes import load_change_set
+
+    return load_change_set(db, auth["tenant"], run_id)
+
+
+@router.post("/api/runs/{run_id}/changes/decision")
+def decide_run_changes(
+    run_id: str,
+    body: ChangeDecisionRequest,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """本轮全部文件一次保留或一次撤销；撤销的内容还原由设备端完成。"""
+    _authorized_run(db, auth, run_id)
+    decision = body.decision.strip().lower()
+    if decision not in {"accepted", "rejected"}:
+        raise HTTPException(400, "decision must be accepted or rejected")
+    from services.agent_runtime.changes import decide_all, load_change_set
+
+    if not decide_all(db, auth["tenant"], run_id, auth["sub"], decision, body.note):
+        raise HTTPException(404, "This run has no file changes to review")
+    return {
+        "status": "ok",
+        "decision": decision,
+        "change_set": load_change_set(db, auth["tenant"], run_id),
+    }
+
+
+@router.post("/api/change-set-files/{file_id}/decision")
+def decide_change_set_file(
+    file_id: str,
+    body: ChangeDecisionRequest,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """接受或拒绝单个文件；拒绝只记录结论，内容还原仍由设备端完成。"""
+    decision = body.decision.strip().lower()
+    if decision not in {"accepted", "rejected"}:
+        raise HTTPException(400, "decision must be accepted or rejected")
+    from services.agent_runtime.changes import change_set_file_run, decide_file, load_change_set
+
+    run_id = change_set_file_run(db, auth["tenant"], file_id)
+    if not run_id:
+        raise HTTPException(404, "Change set file not found")
+    _authorized_run(db, auth, run_id)
+    decide_file(db, auth["tenant"], file_id, auth["sub"], decision, body.note)
+    return {"status": "ok", "change_set": load_change_set(db, auth["tenant"], run_id)}

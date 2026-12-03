@@ -43,7 +43,13 @@
         "execution.team.task.failed",
         "execution.team.succeeded",
         "execution.team.failed",
-        "execution.team.cancelled"
+        "execution.team.cancelled",
+        "execution.route.hinted",
+        "execution.step.diff",
+        "execution.step.verification",
+        "execution.verification.candidates",
+        "execution.step.uncertain",
+        "execution.step.recovery"
       ]
     },
     "aggregate_id": {
@@ -73,7 +79,8 @@
             "succeeded",
             "failed",
             "cancelled",
-            "skipped"
+            "skipped",
+            "uncertain"
           ]
         },
         "project_id": { "type": "string" },
@@ -115,6 +122,36 @@
           }
         },
         "attempts": { "type": "integer", "minimum": 0 },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "execution.step.recovery：这是第几次尝试。"
+        },
+        "next_attempt": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "execution.step.recovery：下一次尝试序号；停止重试时为 null。"
+        },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "execution.step.recovery：本次允许的最大尝试次数。"
+        },
+        "delay_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "execution.step.recovery：下一次尝试前的退避时间。"
+        },
+        "requires_observation": {
+          "type": "boolean",
+          "description": "true 表示动作可能已投递，恢复前必须先重新观察目标，禁止自动重放。"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "恢复原因：retry（可安全重放）或 observe_before_retry（结果未知，先观察）。"
+        },
+        "detail": { "type": "string", "maxLength": 500 },
         "answer_chars": { "type": "integer", "minimum": 0 },
         "citation_count": { "type": "integer", "minimum": 0 },
         "approval_id": { "type": "string" },

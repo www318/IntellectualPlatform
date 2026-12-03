@@ -18,6 +18,7 @@ Both modes return the same shape, so the caller does not care which one ran.
 """
 from __future__ import annotations
 
+import os
 import re
 from typing import Any, Callable, Protocol
 
@@ -81,6 +82,96 @@ def build_function_schema(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
             }
         )
     return schema
+
+
+#: 常用核心工具：无论工具池多大都常驻完整 schema，否则模型连"先检索再提问"
+#: 这类最基本的两步计划都拼不出来。
+CORE_TOOL_NAMES = frozenset({
+    "knowledge_search", "ask_user", "web_search", "web_fetch",
+    "local_read_file", "local_list_dir", "local_search_files",
+})
+
+#: 目录里每个工具的简述长度：只够模型判断"是不是这个"，不足以当 schema 用。
+CATALOG_DESCRIPTION_CHARS = 90
+#: 目录最多列多少个名额，避免目录本身又变成一份巨型提示词。
+CATALOG_MAX_TOOLS = 60
+
+
+def defer_limit() -> int:
+    """完整 schema 的常驻名额。0 表示关闭延迟加载，全量下发。"""
+    raw = os.getenv("IPX_TOOL_DEFER_LIMIT", "20").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return 20
+    return max(0, min(value, 200))
+
+
+def split_tool_pool(
+    tools: list[dict[str, Any]],
+    question: str,
+    limit: int | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    """把工具池拆成「常驻完整 schema」与「延迟加载目录」。
+
+    延迟只影响模型第一轮看到的 schema 体积，不改变授权、风险或租户绑定：
+    执行前仍由服务端按完整 schema 校验参数。工具池不大时不做拆分，避免为了
+    省几百 token 引入一次额外的规划往返。
+
+    @return ``(常驻工具, 延迟工具, 说明)``；说明里带名额、命中依据与省略数。
+    """
+    limit = defer_limit() if limit is None else limit
+    trace: dict[str, Any] = {"limit": limit, "enabled": bool(limit), "deferred": 0, "catalog": 0}
+    if limit <= 0 or len(tools) <= limit:
+        trace["reason"] = "pool_below_limit" if limit > 0 else "disabled"
+        return tools, [], trace
+
+    by_name = {str(tool.get("name") or ""): tool for tool in tools}
+    # 按池子原顺序取核心工具，避免 frozenset 的迭代顺序让提示词每次都变。
+    core: list[dict[str, Any]] = [
+        tool for tool in tools if str(tool.get("name") or "") in CORE_TOOL_NAMES
+    ]
+    # 剩余名额按与问题的相关度补满，剩下的进目录。相关度只用于排序，不用于过滤：
+    # 进目录的工具仍然可以被模型选中。
+    rest = [tool for tool in tools if tool not in core]
+    rest.sort(key=lambda tool: -score_tool(question, tool))
+    room = max(0, limit - len(core))
+    core.extend(rest[:room])
+    deferred = rest[room:]
+
+    trace.update({
+        "deferred": len(deferred),
+        "catalog": min(len(deferred), CATALOG_MAX_TOOLS),
+        "core": [str(tool.get("name") or "") for tool in core],
+        "omitted": max(0, len(deferred) - CATALOG_MAX_TOOLS),
+        "reason": "pool_above_limit",
+    })
+    return core, deferred, trace
+
+
+def render_tool_catalog(
+    deferred: list[dict[str, Any]], catalog_limit: int = CATALOG_MAX_TOOLS,
+) -> str:
+    """延迟工具的目录：只给名称与一句简述，外加获取完整参数的方式。
+
+    没有这一层，模型只会看到少数常驻工具，永远想不到池子里还有别的东西。
+    """
+    if not deferred:
+        return ""
+    lines = [
+        "## 其余可用工具（仅目录）",
+        "下列工具同样已授权，但为节省上下文未下发完整参数。"
+        "需要其中一个时，在计划里直接写出它的工具名与已知参数，平台会补全并校验剩余参数。",
+    ]
+    for tool in deferred[:catalog_limit]:
+        name = str(tool.get("name") or "")
+        description = str(tool.get("description") or "").strip().replace("\n", " ")
+        if len(description) > CATALOG_DESCRIPTION_CHARS:
+            description = description[:CATALOG_DESCRIPTION_CHARS] + "…"
+        lines.append(f"- {name}：{description or '（无说明）'}")
+    if len(deferred) > catalog_limit:
+        lines.append(f"（另有 {len(deferred) - catalog_limit} 个工具未列出）")
+    return "\n".join(lines)
 
 
 def score_tool(question: str, tool: dict[str, Any]) -> int:
@@ -224,6 +315,12 @@ def build_arguments(tool: dict[str, Any], question: str) -> dict[str, Any]:
 
 
 _COMMAND_MARKERS = ("运行命令", "执行命令", "运行指令", "执行指令", "run command", "execute command")
+#: "调用 local_run_command 执行：<命令>"。点名工具时冒号后的整段就是命令；
+#: 只认工具名，避免把普通的"执行："误判成一条可执行命令。
+_TOOL_COMMAND = re.compile(
+    r"local_run_command\s*(?:(?:执行|运行|run|execute)\s*)?[：:]\s*(.+)",
+    re.IGNORECASE | re.DOTALL,
+)
 _FENCED_COMMAND = re.compile(r"`([^`]+)`")
 _QUOTED_COMMAND = re.compile(r"[“\"']([^”\"']{1,8192})[”\"']")
 _QUOTED_LITERAL = re.compile(r"`([^`]{1,4000})`|[“\"'「『]([^”\"'」』]{1,4000})[”\"'」』]")
@@ -237,6 +334,11 @@ def extract_command(question: str) -> str:
     computer, so an unclear request is left for the approval step to reject.
     """
     text = (question or "").strip()
+    named = _TOOL_COMMAND.search(text)
+    if named:
+        command = named.group(1).strip()
+        if command:
+            return command
     quoted = _FENCED_COMMAND.search(text) or _QUOTED_COMMAND.search(text)
     if quoted:
         return quoted.group(1).strip()

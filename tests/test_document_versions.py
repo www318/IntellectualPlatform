@@ -207,6 +207,48 @@ def test_tool_locates_the_document_without_an_id(seeded_kb):
     assert "v1 → v2" in payload["answer"]
 
 
+def _add_title_document(db, tenant: str, kb_id: str, user_id: str, filename: str, title: str) -> str:
+    document_id = str(uuid.uuid4())
+    db.execute(
+        "INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,object_key,"
+        "current_version,status,created_by,version,checksum,byte_size,chunk_count) "
+        "VALUES(?,?,?,?,'text/plain',?,1,'indexed',?,1,?,128,1)",
+        (document_id, tenant, kb_id, filename, f"docs/{document_id}.txt", user_id, "a" * 64),
+    )
+    db.execute(
+        "INSERT INTO document_chunks(id,tenant_id,knowledge_base_id,document_id,version,"
+        "chunk_index,text) VALUES(?,?,?,?,1,0,?)",
+        (str(uuid.uuid4()), tenant, kb_id, document_id, f"{title}（2026 版）：采购金额变更。"),
+    )
+    db.commit()
+    return document_id
+
+
+def test_tool_resolves_a_unique_title_inside_the_document(seeded_kb):
+    db, tenant, kb_id = seeded_kb["db"], seeded_kb["tenant"], seeded_kb["kb_id"]
+    user_id = seeded_kb["account"]["user"]["id"]
+    expected = _add_title_document(
+        db, tenant, kb_id, user_id, "procurement-policy.txt", "采购制度",
+    )
+
+    by_title = document_versions.resolve_target(db, tenant, kb_id, filename="采购制度")
+    mistaken_id = document_versions.resolve_target(db, tenant, kb_id, document_id="采购制度")
+
+    assert str(by_title["id"]) == expected
+    assert str(mistaken_id["id"]) == expected
+    assert by_title["filename"] == "procurement-policy.txt"
+
+
+def test_tool_rejects_ambiguous_document_titles(seeded_kb):
+    db, tenant, kb_id = seeded_kb["db"], seeded_kb["tenant"], seeded_kb["kb_id"]
+    user_id = seeded_kb["account"]["user"]["id"]
+    _add_title_document(db, tenant, kb_id, user_id, "procurement-policy.txt", "采购制度")
+    _add_title_document(db, tenant, kb_id, user_id, "purchase-guide.txt", "采购制度")
+
+    with pytest.raises(document_versions.VersionNotFound, match="multiple files"):
+        document_versions.resolve_target(db, tenant, kb_id, filename="采购制度")
+
+
 def test_tool_reports_when_a_document_has_a_single_version(seeded_kb):
     db, tenant, kb_id, user_id = (seeded_kb["db"], seeded_kb["tenant"], seeded_kb["kb_id"],
                                   seeded_kb["account"]["user"]["id"])

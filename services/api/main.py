@@ -7,6 +7,8 @@ that other services and tests rely on.
 """
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import os
 import time
 from contextlib import asynccontextmanager
@@ -24,7 +26,7 @@ from services.api.secrets import validate_startup
 from services.observability import setup_tracing
 
 # Re-exported: callers outside the API module import these names from here.
-from services.api.routers.agent import execute_agent_run  # noqa: F401
+from services.api.routers.agent import execute_agent_run, resume_lease_watchdog  # noqa: F401
 from services.api.routers.common import (  # noqa: F401
     audit,
     db_datetime,
@@ -49,7 +51,15 @@ async def lifespan(_: FastAPI):
         import logging
 
         logging.getLogger("ipx.api").exception("external source bootstrap failed")
-    yield
+    # 审批恢复的租约看门狗：抢占成功后进程崩溃的运行由它补偿，否则审批会从
+    # “等待决定”变成“已批准但卡死”。
+    watchdog = asyncio.create_task(resume_lease_watchdog())
+    try:
+        yield
+    finally:
+        watchdog.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await watchdog
 
 
 app = FastAPI(title="IPX API", version="0.1.0", description="Enterprise Knowledge & Agent Platform", lifespan=lifespan)

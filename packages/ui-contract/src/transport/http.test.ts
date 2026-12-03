@@ -1,0 +1,133 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { createApiClient, parseFrame } from "./http";
+import { SessionStore, type TokenPair } from "./session";
+
+function memoryStorage(initial: TokenPair = { access: null, refresh: null }) {
+  let pair = { ...initial };
+  return {
+    async load() {
+      return { ...pair };
+    },
+    async save(next: TokenPair) {
+      pair = { ...next };
+    },
+    async clear() {
+      pair = { access: null, refresh: null };
+    },
+    peek: () => pair,
+  };
+}
+
+function sseResponse(body: string, status = 200): Response {
+  const encoder = new TextEncoder();
+  return new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode(body));
+        controller.close();
+      },
+    }),
+    { status, headers: { "Content-Type": "text/event-stream" } },
+  );
+}
+
+describe("parseFrame", () => {
+  it("joins multi-line data and keeps id and event", () => {
+    const frame = "id: 7\nevent: step_finished\ndata: {\"a\":1}\ndata: {\"b\":2}";
+    expect(parseFrame(frame)).toEqual({
+      id: "7",
+      event: "step_finished",
+      data: '{"a":1}\n{"b":2}',
+    });
+  });
+
+  it("ignores heartbeat comments and empty frames", () => {
+    expect(parseFrame(": keep-alive")).toBeNull();
+    expect(parseFrame("   ")).toBeNull();
+  });
+});
+
+describe("createApiClient", () => {
+  it("injects the bearer token except on login", async () => {
+    const storage = memoryStorage({ access: "access-1", refresh: "refresh-1" });
+    const session = new SessionStore(storage);
+    await session.hydrate();
+    const calls: Array<{ url: string; auth: string | null }> = [];
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      calls.push({ url, auth: headers.get("Authorization") });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+
+    const client = createApiClient({
+      baseUrl: "http://localhost:18000/api",
+      session,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await client.request("/runs");
+    await client.request("/auth/login", { method: "POST", body: { email: "a@b.c" } });
+
+    expect(calls[0]).toEqual({ url: "http://localhost:18000/api/runs", auth: "Bearer access-1" });
+    expect(calls[1].auth).toBeNull();
+  });
+
+  it("refreshes once for concurrent 401s", async () => {
+    const storage = memoryStorage({ access: "stale", refresh: "refresh-1" });
+    const session = new SessionStore(storage);
+    await session.hydrate();
+
+    let refreshCalls = 0;
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/auth/refresh")) {
+        refreshCalls += 1;
+        return new Response(JSON.stringify({ access_token: "fresh" }), { status: 200 });
+      }
+      const auth = new Headers(init?.headers).get("Authorization");
+      return new Response("{}", { status: auth === "Bearer stale" ? 401 : 200 });
+    }) as unknown as typeof fetch;
+
+    const client = createApiClient({ baseUrl: "http://api/api", session, fetchImpl });
+
+    // Four parallel requests share one renewal.
+    await Promise.all([
+      client.request("/a"),
+      client.request("/b"),
+      client.request("/c"),
+      client.request("/d"),
+    ]);
+
+    expect(refreshCalls).toBe(1);
+    expect(session.token()).toBe("fresh");
+  });
+
+  it("turns a non-2xx detail into ApiError", async () => {
+    const session = new SessionStore(memoryStorage({ access: "t", refresh: null }));
+    const fetchImpl = async () =>
+      new Response(JSON.stringify({ detail: "文档不存在" }), { status: 404 });
+    const client = createApiClient({
+      baseUrl: "http://api/api",
+      session,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await expect(client.request("/documents/x")).rejects.toMatchObject({
+      message: "文档不存在",
+      status: 404,
+    });
+  });
+
+  it("reads SSE frames across chunk boundaries", async () => {
+    const session = new SessionStore(memoryStorage({ access: "t", refresh: null }));
+    const fetchImpl = async () => sseResponse("id: 1\nevent: plan\ndata: {\"n\":1}\n\nid: 2\ndata: {\"n\":2}\n\n");
+    const client = createApiClient({
+      baseUrl: "http://api/api",
+      session,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    const seen: string[] = [];
+    for await (const event of client.stream("/runs/1/events")) seen.push(event.data);
+    expect(seen).toEqual(['{"n":1}', '{"n":2}']);
+  });
+});

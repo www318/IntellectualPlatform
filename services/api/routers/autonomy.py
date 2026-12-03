@@ -5,12 +5,12 @@ import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from services.agent_runtime.tool_policy import filter_tools, normalize_policy, validate_allowlist
 from services.api.database import get_db, is_integrity_error
 from services.api.routers.agent import create_agent_run, load_bound_tools
-from services.api.routers.common import audit, require_admin
+from services.api.routers.common import audit, is_admin, require_admin
 from services.api.routers.models import (
     AgentRunRequest,
     AgentScheduleCreateRequest,
@@ -204,6 +204,50 @@ def delete_schedule(schedule_id: str, auth=Depends(current_user), db=Depends(get
     db.commit()
 
 
+@router.get("/api/autonomy/schedules/{schedule_id}/runs")
+def list_schedule_runs(
+    schedule_id: str,
+    limit: int = Query(default=50, ge=1, le=200),
+    before: str | None = Query(default=None, max_length=64),
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """每次触发都保留独立 Run；按计划查历史，用于排查漏跑与费用。"""
+    schedule = _load(db, auth["tenant"], schedule_id)
+    if not is_admin(db, auth) and str(schedule["user_id"]) != str(auth["sub"]):
+        raise HTTPException(403, "Schedule is not visible to this user")
+    clauses = ["er.tenant_id=?", "er.schedule_id=?"]
+    values: list[object] = [auth["tenant"], schedule_id]
+    if before:
+        try:
+            values.append(datetime.fromisoformat(before.replace("Z", "+00:00")))
+        except ValueError as error:
+            raise HTTPException(422, "before must be an ISO timestamp") from error
+        clauses.append("er.created_at < ?")
+    values.append(limit)
+    rows = db.execute(
+        "SELECT er.id,er.status,er.created_at,er.started_at,er.completed_at,er.total_cost_usd,"
+        "ar.error,ar.status AS agent_status "
+        "FROM execution_runs er LEFT JOIN agent_runs ar "
+        "ON ar.id=er.id AND ar.tenant_id=er.tenant_id "
+        "WHERE " + " AND ".join(clauses) + " ORDER BY er.created_at DESC LIMIT ?",
+        tuple(values),
+    ).fetchall()
+    return [
+        {
+            "id": str(row["id"]),
+            "status": row["status"],
+            "agent_status": row["agent_status"],
+            "created_at": row["created_at"],
+            "started_at": row["started_at"],
+            "completed_at": row["completed_at"],
+            "error": row["error"] or "",
+            "cost_usd": float(row["total_cost_usd"] or 0),
+        }
+        for row in rows
+    ]
+
+
 @router.post("/api/autonomy/schedules/{schedule_id}/run")
 async def run_schedule_now(schedule_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """Run once through the normal Agent run path; does not change the cadence."""
@@ -219,6 +263,7 @@ async def run_schedule_now(schedule_id: str, auth=Depends(current_user), db=Depe
             question=schedule["question"],
             allowed_tools=allowed_tools,
             max_risk_level=schedule["max_risk_level"],
+            schedule_id=schedule_id,
         ),
         auth,
         db,

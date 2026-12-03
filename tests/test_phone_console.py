@@ -42,7 +42,11 @@ def _register_device(client: TestClient, account: dict,
         },
     )
     assert response.status_code == 201, response.text
-    return response.json()
+    device = response.json()
+    # 注册只产生待批准的配对请求；手机端只列 active 设备，这里直接批准。
+    approved = client.post(f"/api/devices/{device['id']}/approve", headers=_headers(account))
+    assert approved.status_code == 200, approved.text
+    return {**device, **approved.json()}
 
 
 def _audits(tenant_id: str, device_id: str):

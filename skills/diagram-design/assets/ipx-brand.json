@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "font": {
+    "sans": "Inter, 'PingFang SC', 'Noto Sans CJK SC', sans-serif",
+    "mono": "'JetBrains Mono', 'SFMono-Regular', Consolas, monospace"
+  },
+  "palette": {
+    "background": "#f7f7f5",
+    "surface": "#ffffff",
+    "text": "#1f2328",
+    "muted": "#6b7280",
+    "border": "#d0d7de",
+    "accent": "#2563eb",
+    "success": "#1a7f37",
+    "warning": "#9a6700",
+    "danger": "#cf222e",
+    "info": "#0969da"
+  },
+  "semantic": {
+    "client": "#0969da",
+    "api": "#2563eb",
+    "worker": "#8250df",
+    "storage": "#1a7f37",
+    "external": "#6b7280",
+    "risk": "#cf222e",
+    "approval": "#9a6700"
+  },
+  "node": {
+    "radius": 8,
+    "stroke": 1.5,
+    "padding": 12
+  },
+  "limits": {
+    "max_nodes": 9,
+    "max_connectors": 12
+  }
+}

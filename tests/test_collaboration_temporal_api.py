@@ -10,6 +10,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from services.api.routers import collaboration_temporal
+from services.api import collaboration_store
+from services.api.database import get_db
 from services.api.security import current_user
 
 AUTH = {"tenant": "tenant-temporal", "sub": "user-temporal"}
@@ -45,6 +47,22 @@ class _FakeTemporal:
         self.snapshot: dict | None = None
         self.next_result = {"ok": True, "kind": "ok", "message": "", "result": None}
 
+
+class _FakeDB:
+    def commit(self) -> None:
+        pass
+
+    def rollback(self) -> None:
+        pass
+
+    def execute(self, *_args, **_kwargs):
+        return _FakeRow()
+
+
+class _FakeRow:
+    def fetchone(self):
+        return None
+
     CollaborationWorkflowMissing = _WorkflowMissing
 
     async def start_collaboration(self, run: dict, *, actor: str = "") -> str:
@@ -79,9 +97,12 @@ class _FakeTemporal:
 def fixture_fake(monkeypatch):
     fake = _FakeTemporal()
     monkeypatch.setattr(collaboration_temporal, "temporal", fake)
+    monkeypatch.setattr(collaboration_store, "register_temporal_workflow", lambda *_a, **_k: None)
+    monkeypatch.setattr(collaboration_store, "set_temporal_lifecycle", lambda *_a, **_k: True)
     app = FastAPI()
     app.include_router(collaboration_temporal.router)
     app.dependency_overrides[current_user] = lambda: AUTH
+    app.dependency_overrides[get_db] = lambda: _FakeDB()
     with TestClient(app) as client:
         yield fake, client
 

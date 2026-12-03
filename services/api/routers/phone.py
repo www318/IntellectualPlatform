@@ -73,6 +73,14 @@ def _validate_arguments(tool: str, arguments: dict) -> None:
     if tool == "local_list_dir" and "path" in arguments:
         if not isinstance(arguments.get("path"), str):
             raise HTTPException(400, "local_list_dir path must be a string")
+    if tool == "local_search_files":
+        query = arguments.get("query")
+        if not isinstance(query, str) or not query.strip():
+            raise HTTPException(400, "local_search_files requires a non-empty query")
+        if "path" in arguments and not isinstance(arguments.get("path"), str):
+            raise HTTPException(400, "local_search_files path must be a string")
+        if "max_results" in arguments and not isinstance(arguments.get("max_results"), int):
+            raise HTTPException(400, "local_search_files max_results must be an integer")
 
 
 def _iso(value) -> str | None:

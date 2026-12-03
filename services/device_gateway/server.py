@@ -151,8 +151,13 @@ async def device_socket(websocket: WebSocket) -> None:
 
     row, granted = await asyncio.to_thread(_load_device, tenant_id, device_id)
     if row is None or row["status"] != "active":
-        await send({"type": protocol.HELLO_REJECTED,
-                    "reason": "device is not registered or has been revoked"})
+        # pending 是"已注册、等管理员批准"：令牌已经发出，但还不允许执行任何工具。
+        reason = (
+            "device is waiting for pairing approval"
+            if row is not None and row["status"] == "pending"
+            else "device is not registered or has been revoked"
+        )
+        await send({"type": protocol.HELLO_REJECTED, "reason": reason})
         await websocket.close(code=4403)
         return
 

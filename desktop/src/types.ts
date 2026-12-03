@@ -38,6 +38,7 @@ export interface AgentDirectoryEntry {
   description: string;
   status: string;
   max_steps: number;
+  is_builtin: boolean;
   tool_count: number;
   skill_count: number;
   schedule_count: number;
@@ -98,6 +99,14 @@ export interface AgentRunStep {
   error: string | null;
   created_at: string;
   completed_at: string | null;
+  purpose?: "edit" | "verification" | null;
+  verification_status?: "passed" | "failed" | "not_run" | null;
+  changed_files?: Array<{
+    path: string;
+    backup_id: string;
+    undo_basis: "backup" | "git" | "none";
+    diff_ref: string;
+  }> | null;
 }
 
 export interface AgentRunDetail {
@@ -114,6 +123,32 @@ export interface AgentRunDetail {
   model?: string | null;
   model_provider_name?: string | null;
   steps: AgentRunStep[];
+  pending_approval_id?: string | null;
+  approval_count?: number;
+  resume_count?: number;
+}
+
+/** 一轮运行中被 Agent 写过的本地文件与人工审阅结论。 */
+export interface ChangeSetFile {
+  id: string;
+  path: string;
+  created: boolean;
+  bytes: number;
+  backup: string;
+  /** 撤销依据：有备份、可回退到 Git，或没有恢复依据。 */
+  undo_basis?: "backup" | "git" | "none";
+  decision: "pending" | "accepted" | "rejected";
+  note: string;
+  decided_at: string | null;
+}
+
+export interface ChangeSet {
+  id?: string;
+  run_id: string;
+  status: "none" | "pending" | "accepted" | "rejected" | "partial";
+  created_at?: string;
+  decided_at?: string | null;
+  files: ChangeSetFile[];
 }
 
 /** 工具执行账本中的一条记录（``GET /api/agent/runs/{id}/tool-executions``）。 */
@@ -189,8 +224,20 @@ export interface Citation {
 }
 
 /** 桌面端工作区对话里展示的单条消息。 */
-export type ChatProcessKind = "tool" | "retrieval" | "mcp" | "agent" | "workspace" | "web";
-export type ChatProcessStatus = "pending" | "running" | "completed" | "failed" | "skipped" | "waiting";
+export type ChatProcessKind = "tool" | "retrieval" | "mcp" | "agent" | "workspace" | "web" | "plan";
+/**
+ * `retrying` 是"可安全重放、正在退避"，`uncertain` 是"可能已生效但无法确认"。
+ * 两者必须分开：前者等一会儿会自己变，后者需要人重新观察或对账。
+ */
+export type ChatProcessStatus =
+  | "pending"
+  | "running"
+  | "retrying"
+  | "uncertain"
+  | "completed"
+  | "failed"
+  | "skipped"
+  | "waiting";
 
 /** One observable step of an Agent run (plan entry, tool call, retrieval...). */
 export interface ChatProcessStep {
@@ -201,6 +248,20 @@ export interface ChatProcessStep {
   status: ChatProcessStatus;
   durationMs?: number;
   detail?: string;
+  /** 停在等待态时区分"等审批"与"等用户回答"，文案不同。 */
+  waitingFor?: "approval" | "input";
+  /** 补丁步骤的内联差异；默认折叠，点开查看。 */
+  diff?: {
+    path: string;
+    hunks: Array<{ start_line?: number; before?: string; after?: string }>;
+    undo_basis?: "backup" | "git" | "none";
+  };
+  /** 验证命令的结果；没有验证步骤时为空。 */
+  verification?: {
+    command: string;
+    status: "passed" | "failed" | "not_run" | string;
+    output?: string;
+  };
 }
 
 /** Token usage reported by the model gateway during a run. */
@@ -214,6 +275,29 @@ export interface ChatAttachment {
   path: string;
   content: string;
   truncated: boolean;
+  /** 展示用文件名；旧数据没有时从 path 推断。 */
+  name?: string;
+  kind?: "text" | "image";
+  mediaType?: string;
+  /** 图片的 data URL 预览。 */
+  preview?: string | null;
+  bytes?: number;
+  /** 内容来自图片 OCR 而不是原文件文本。 */
+  ocr?: boolean;
+}
+
+/** 对话框里待发送的附件：导入时已复制进工作区并完成 OCR/文本提取。 */
+export interface ChatAttachmentDraft {
+  id: string;
+  name: string;
+  path: string;
+  size: number;
+  kind: "text" | "image";
+  mediaType: string;
+  text: string;
+  truncated: boolean;
+  preview: string | null;
+  ocrError: string | null;
 }
 
 export interface ChatMessageView {
@@ -230,6 +314,15 @@ export interface ChatMessageView {
   answered?: boolean;
   /** 回答仍在流式执行：显示过程与思考态，隐藏复制等收尾操作。 */
   streaming?: boolean;
+  /** 运行停在工具审批上：不是完成，批准后才会继续。 */
+  waitingApproval?: boolean;
+  /** 待处理的审批单；对话框里就地展示，不必跳去审批页。 */
+  approvalId?: string;
+  approval?: ToolApproval;
+  /** 审批详情读取失败（过期、已处理或权限不足）时的提示。 */
+  approvalError?: string;
+  /** 模型返回的思考过程（仅本次连接可见，不落库）。 */
+  reasoning?: string;
   process?: ChatProcessStep[];
   usage?: ChatUsage;
   agentLabel?: string;
@@ -238,6 +331,10 @@ export interface ChatMessageView {
   durationMs?: number;
   prompt?: string;
   attachments?: ChatAttachment[];
+  /** 从服务端会话记录恢复的消息：不再提示“未调用工具”，也不提供重试。 */
+  fromHistory?: boolean;
+  /** 本轮 Agent 改动的文件与审阅结论；对话框里可直接全部保留/撤销。 */
+  changes?: ChangeSet | null;
 }
 
 /** ``POST /api/knowledge-bases/{id}/agent/stream`` 的 SSE 事件。 */
@@ -250,9 +347,26 @@ export interface AgentStreamEvent {
   step_id?: string;
   tool?: string;
   agent_name?: string;
-  steps?: { step_id: string; tool: string; agent_name?: string }[];
+  steps?: { step_id: string; tool: string; agent_name?: string; description?: string }[];
+  iteration?: number;
+  decision?: string;
+  result_summary?: string;
+  /** 规划来源诊断（``type=planner``）。 */
+  mode?: string;
+  reason?: string;
+  fallback?: boolean;
+  degraded?: boolean;
+  candidates?: string[];
+  planned_steps?: string[];
+  attributes?: { iteration?: number; replan?: boolean; decision?: string; result_summary?: string; [key: string]: unknown };
   duration_ms?: number;
   attempts?: number;
+  /** 恢复事件（``type=step_recovery``）的字段。 */
+  attempt?: number;
+  next_attempt?: number | null;
+  max_attempts?: number;
+  delay_ms?: number;
+  requires_observation?: boolean;
   error?: string;
   detail?: string;
   question?: string;
@@ -287,7 +401,7 @@ export interface AgentRunResult {
 export interface ConversationSummary {
   id: string;
   title: string;
-  knowledge_base_id: string;
+  knowledge_base_id: string | null;
   knowledge_base_name: string | null;
   last_message: string | null;
   last_role: "user" | "assistant" | null;
@@ -297,9 +411,11 @@ export interface ConversationSummary {
 }
 
 export interface ConversationMessage {
+  id?: string;
   role: "user" | "assistant";
   content: string;
   citations: Citation[];
+  run_id?: string | null;
   created_at?: string;
 }
 
@@ -832,6 +948,7 @@ export interface AgentConfig {
   model_profile_id: string | null;
   model_profile_name: string | null;
   system_prompt: string;
+  is_builtin: boolean;
   agent_version_id: string | null;
   agent_version: number;
   version_created_at: string | null;
@@ -968,6 +1085,25 @@ export interface CollaborationRunSummary {
   updated_at: string;
 }
 
+export interface CollaborationTaskExecution {
+  id: string;
+  run_id: string;
+  task_id: string;
+  attempt: number;
+  status: string;
+  child_run_id: string | null;
+  result: unknown;
+  error: string;
+  reconcile_version: number;
+  reconciled_by: string | null;
+  reconciled_at: string | null;
+  reconcile_note: string;
+  last_checked_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string;
+}
+
 export interface CollaborationRun {
   run_id: string;
   tenant_id: string;
@@ -982,6 +1118,7 @@ export interface CollaborationRun {
   ready_tasks: string[];
   terminal: boolean;
   assignments?: Record<string, string>;
+  executions?: CollaborationTaskExecution[];
 }
 
 /* ---------------- Web 对齐：上下文与数据源 ---------------- */

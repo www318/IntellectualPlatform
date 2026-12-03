@@ -19,10 +19,14 @@ and without a model.
 from __future__ import annotations
 
 import asyncio
+import json
+import os
 import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
+
+from services.agent_runtime.tool_policy import ResourceScheduler, ToolPolicy, policy_for
 
 #: ``{{step_id.field}}`` or ``{{step_id.nested.field}}``. A planner that emits
 #: the single braced form is accepted too: the reference is unambiguous, and
@@ -34,6 +38,29 @@ STATUS_FAILED = "failed"
 STATUS_SKIPPED = "skipped"
 STATUS_WAITING_APPROVAL = "waiting_approval"
 STATUS_WAITING_INPUT = "waiting_input"
+#: 动作可能已经生效，但平台无法确认结果。它既不是「失败」（会诱发重试），
+#: 也不是「成功」（会误导后续步骤直接依赖结果），必须单独成态。
+STATUS_UNCERTAIN = "uncertain"
+
+#: 同层并行的默认上限，可用 IPX_RUN_MAX_PARALLEL 覆盖。
+DEFAULT_MAX_PARALLEL = 8
+
+_RESULT_SECRET = re.compile(
+    r'(?i)("?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|secret|password|authorization|cookie)"?\s*[:=]\s*)'
+    r'("[^"\n]*"|[^,\s}]+)'
+)
+_BEARER_SECRET = re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/-]+=*")
+
+
+def tool_result_summary(value: Any, limit: int = 480) -> str:
+    """Bound and redact a tool receipt before exposing it in run events."""
+    try:
+        text = json.dumps(value, ensure_ascii=False, default=str)
+    except Exception:
+        text = str(value)
+    text = _RESULT_SECRET.sub(r"\1[已隐藏]", text)
+    text = _BEARER_SECRET.sub(r"\1[已隐藏]", text)
+    return text[:limit] + ("…" if len(text) > limit else "")
 
 #: Failures that must not be retried: a decision was made, not a hiccup.
 NON_RETRYABLE = {
@@ -44,8 +71,11 @@ NON_RETRYABLE = {
     "budget_exceeded", "result_too_large",
     # 设备离线或超时不会因为立刻重试就好转，重试只会把同一次本地调用发三遍。
     "device_unavailable",
+    # 补丁拒绝是确定性的匹配结果，重复提交同一份 patch 只会得到同一个结论。
+    "tool_rejected",
     # 插件声明式拒绝是确定性决策，重试不会改变结论。
     "plugin_denied",
+    "policy_denied", "not_found", "stale_observation",
 }
 
 
@@ -81,6 +111,9 @@ class Plan:
 
     steps: list[PlanStep] = field(default_factory=list)
     question: str = ""
+    #: 工具目录延迟加载的可解释信息：名额、延迟数量、命中依据与省略数。
+    #: 只含工具名与计数，不含参数，因此可以安全写入运行事件。
+    tool_search: dict[str, Any] = field(default_factory=dict)
 
     def by_id(self) -> dict[str, PlanStep]:
         return {step.step_id: step for step in self.steps}
@@ -259,15 +292,42 @@ def _is_retryable(error: BaseException) -> bool:
     return True
 
 
-async def _run_step(step: PlanStep, arguments: dict[str, Any], executor: StepExecutor) -> StepOutcome:
+def default_max_parallel() -> int:
+    """How many tools may run at once, unless the caller asks for another cap.
+
+    A plan can be wide (many independent reads); the host still needs a ceiling
+    so one run cannot take every connection. Configurable, but clamped: a zero
+    or absurd value would either deadlock the scheduler or defeat the limit.
+    """
+    raw = os.getenv("IPX_RUN_MAX_PARALLEL", "")
+    try:
+        value = int(raw) if raw.strip() else DEFAULT_MAX_PARALLEL
+    except ValueError:
+        return DEFAULT_MAX_PARALLEL
+    return max(1, min(value, 32))
+
+
+async def _run_step(
+    step: PlanStep, arguments: dict[str, Any], executor: StepExecutor,
+    policy: ToolPolicy | None = None,
+    on_event: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+    should_cancel: Callable[[], bool] | None = None,
+) -> StepOutcome:
     """Execute one step with a bounded retry and a timeout."""
     started = time.monotonic()
     attempts = 0
     last_error: BaseException | None = None
-    for attempt in range(1, max(1, step.max_attempts) + 1):
+    policy = policy or policy_for(step.tool, arguments)
+    max_attempts = min(3, max(1, step.max_attempts)) if policy.retry_safe else 1
+    for attempt in range(1, max_attempts + 1):
+        if should_cancel is not None and should_cancel():
+            return StepOutcome(step.step_id, step.tool, STATUS_SKIPPED, error="run cancelled", attempts=attempts)
         attempts = attempt
         try:
             result = await asyncio.wait_for(executor(step, arguments), timeout=step.timeout_seconds)
+            receipt = result.get("_ipx_execution") if isinstance(result, dict) else None
+            if isinstance(receipt, dict) and receipt.get("outcome") == "unknown":
+                raise TransientToolError("操作结果未知，请重新观察目标状态后再决定是否继续", "uncertain")
             return StepOutcome(
                 step_id=step.step_id,
                 tool=step.tool,
@@ -278,18 +338,48 @@ async def _run_step(step: PlanStep, arguments: dict[str, Any], executor: StepExe
             )
         except asyncio.TimeoutError as error:
             last_error = TransientToolError(f"tool call timed out after {step.timeout_seconds}s", "timeout")
-        except BaseException as error:  # noqa: BLE001 - the executor may raise anything
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
             last_error = error
             if not _is_retryable(error):
                 break
-        if attempt < max(1, step.max_attempts):
-            await asyncio.sleep(min(0.05 * (2 ** (attempt - 1)), 1.0))
+        if attempt < max_attempts:
+            delay = min(0.05 * (2 ** (attempt - 1)), 1.0)
+            if on_event is not None:
+                await on_event({
+                    "type": "step_recovery", "step_id": step.step_id, "tool": step.tool,
+                    "reason": "retry", "attempt": attempt, "next_attempt": attempt + 1,
+                    "max_attempts": max_attempts, "delay_ms": int(delay * 1000),
+                    # 只有可安全重放的调用才走到这里，重试前无需重新观察；
+                    # 写操作与桌面动作根本不会进入重试分支。
+                    "requires_observation": False,
+                    "detail": "只读工具暂时失败，正在重试",
+                })
+            await asyncio.sleep(delay)
     message = str(last_error) if last_error else "unknown failure"
     reason = getattr(last_error, "reason", "")
+    # 写操作、桌面动作或结果未知的调用停手：动作可能已经生效，重放等于做第二次。
+    # 这一条同时决定步骤状态——它不能记成普通失败，否则界面会显示「重试即可」。
+    needs_observation = reason == "uncertain" or (
+        not policy.retry_safe and reason not in NON_RETRYABLE
+    )
+    if on_event is not None and needs_observation:
+        await on_event({
+            "type": "step_recovery", "step_id": step.step_id, "tool": step.tool,
+            "reason": "observe_before_retry", "attempt": attempts, "next_attempt": None,
+            "max_attempts": max_attempts, "delay_ms": 0,
+            "requires_observation": True,
+            "detail": "操作可能已生效，已停止自动重试；请先核实目标状态",
+        })
     if reason == "question_required":
         status = STATUS_WAITING_INPUT
+    elif reason in {"approval_required", "circuit_open"}:
+        status = STATUS_WAITING_APPROVAL
+    elif needs_observation:
+        status = STATUS_UNCERTAIN
     else:
-        status = STATUS_WAITING_APPROVAL if reason in {"approval_required", "circuit_open"} else STATUS_FAILED
+        status = STATUS_FAILED
     approval_id = getattr(last_error, "approval_id", None)
     question_id = getattr(last_error, "question_id", None)
     return StepOutcome(
@@ -310,6 +400,8 @@ async def execute_plan(
     results: dict[str, Any] | None = None,
     on_event: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     should_cancel: Callable[[], bool] | None = None,
+    replayed: dict[str, Any] | None = None,
+    max_parallel: int | None = None,
 ) -> list[StepOutcome]:
     """Execute a plan, running independent steps in parallel.
 
@@ -321,11 +413,32 @@ async def execute_plan(
         and never blocks the orchestration on a slow consumer.
     @param should_cancel checked between dependency levels. A tool already in
         flight cannot be interrupted, but no new step starts after a cancel.
+    @param replayed results of steps this run already completed, keyed by
+        step id. A resumed run (after an approval) replays them instead of
+        calling the tool again, so an approved or already executed step never
+        runs twice. No events are emitted for replayed steps: their original
+        events are already in ``run_events``.
+    @param max_parallel how many tools may run at once; ``None`` uses
+        ``IPX_RUN_MAX_PARALLEL``, which defaults to 8.
     @return one outcome per step, in plan order
     """
     collected: dict[str, Any] = dict(results or {})
     outcomes: dict[str, StepOutcome] = {}
     cancelled = False
+    scheduler = ResourceScheduler(max_parallel or default_max_parallel())
+
+    # A resumed plan starts with the steps that already completed in this run:
+    # their results are reused, and a dependent step still receives the value it
+    # expects through ``collected``.
+    for step in plan.steps:
+        if replayed and step.step_id in replayed:
+            outcomes[step.step_id] = StepOutcome(
+                step_id=step.step_id,
+                tool=step.tool,
+                status=STATUS_COMPLETED,
+                result=replayed[step.step_id],
+            )
+            collected[step.step_id] = replayed[step.step_id]
 
     for level in topological_levels(plan):
         if should_cancel is not None and should_cancel():
@@ -334,6 +447,9 @@ async def execute_plan(
         # A step whose dependency failed is skipped rather than called.
         runnable: list[PlanStep] = []
         for step in level:
+            if step.step_id in outcomes:
+                # Replayed from a completed call: nothing to execute.
+                continue
             failed_dependency = next(
                 (
                     dependency
@@ -355,8 +471,10 @@ async def execute_plan(
         if not runnable:
             continue
 
-        async def run(step: PlanStep) -> StepOutcome:
+        async def run_admitted(step: PlanStep, policy: ToolPolicy) -> StepOutcome:
             arguments = resolve_arguments(step, collected)
+            if should_cancel is not None and should_cancel():
+                return StepOutcome(step.step_id, step.tool, STATUS_SKIPPED, error="run cancelled")
             if on_event is not None:
                 await on_event({
                     "type": "step_started",
@@ -364,7 +482,7 @@ async def execute_plan(
                     "tool": step.tool,
                     "agent_name": step.arguments.get("agent_name") if step.tool.startswith(("delegate", "spawn_agent")) else None,
                 })
-            outcome = await _run_step(step, arguments, executor)
+            outcome = await _run_step(step, arguments, executor, policy, on_event, should_cancel)
             if on_event is not None:
                 await on_event({
                     "type": "step_finished",
@@ -374,11 +492,26 @@ async def execute_plan(
                     "duration_ms": outcome.duration_ms,
                     "attempts": outcome.attempts,
                     "error": outcome.error,
+                    "result_summary": tool_result_summary(outcome.result) if outcome.status == STATUS_COMPLETED else "",
                     "agent_name": step.arguments.get("agent_name") if step.tool.startswith(("delegate", "spawn_agent")) else None,
                 })
             return outcome
 
-        level_outcomes = await asyncio.gather(*(run(step) for step in runnable))
+        async def run(step: PlanStep) -> StepOutcome:
+            policy = policy_for(step.tool, resolve_arguments(step, collected))
+            async with scheduler.acquire(policy):
+                return await run_admitted(step, policy)
+
+        tasks = [asyncio.create_task(run(step)) for step in runnable]
+        try:
+            level_outcomes = await asyncio.gather(*tasks)
+        except BaseException:
+            # A failed event sink or caller cancellation must not leave siblings
+            # running after the run has already returned to its owner.
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise
         for step, outcome in zip(runnable, level_outcomes):
             outcomes[step.step_id] = outcome
             if outcome.status == STATUS_COMPLETED:

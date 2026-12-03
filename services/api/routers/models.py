@@ -289,8 +289,32 @@ class AgentRunRequest(BaseModel):
     max_risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"] = "CRITICAL"
     project_id: str | None = None
     task_id: str | None = None
+    schedule_id: str | None = Field(default=None, max_length=64)
     permission_mode: Literal["default", "auto", "read_only"] = "default"
     model_profile_id: str | None = Field(default=None, max_length=64)
+
+
+class TaskPreviewRequest(BaseModel):
+    """预览一次即将创建的 Agent Run，不产生任何写操作。"""
+
+    kind: str = Field(default="agent", max_length=24)
+    question: str = Field(min_length=2, max_length=2000)
+    agent_id: str | None = None
+    knowledge_base_id: str | None = None
+    project_id: str | None = None
+    model_profile_id: str | None = Field(default=None, max_length=64)
+    permission_mode: Literal["default", "auto", "read_only"] = "default"
+    allowed_tools: list[str] = Field(default_factory=list, max_length=50)
+    max_risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"] = "CRITICAL"
+
+
+class TaskInputRequest(BaseModel):
+    answer: str = Field(default="", max_length=4000)
+    instruction: str = Field(default="", max_length=2000)
+
+
+class TaskWaitRequest(BaseModel):
+    timeout_seconds: int = Field(default=30, ge=1, le=300)
 
 
 class HarnessRunRequest(BaseModel):

@@ -1,0 +1,10 @@
+/*
+ * React 挂载点。只有一条规则：让 #root 不参与布局。
+ *
+ * 经典 index.html 里 .window 是 body 的直接子元素，.window 自己承担 100vh 栅格。
+ * React 需要在中间加一层容器，用 display: contents 让它不生成盒子，.window 的
+ * 父级、尺寸、栅格轨道与切换前完全一致——这是零视觉改动的前提。
+ */
+#root {
+  display: contents;
+}

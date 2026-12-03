@@ -9,6 +9,32 @@ use std::process::ExitCode;
 use clap::Parser;
 use ipx_local_runtime::client::RuntimeEvent;
 use ipx_local_runtime::{capabilities, spawn_runtime, DeviceConfig};
+use serde::Deserialize;
+
+/// 常驻模式（launchd / systemd）下的配置文件。
+///
+/// launchd 的 plist 会被 `launchctl print` 和系统日志暴露，所以令牌不放进
+/// ProgramArguments，而是放在权限 0600 的独立文件里；plist 只引用这个路径。
+#[derive(Debug, Default, Deserialize)]
+struct FileConfig {
+    gateway: Option<String>,
+    tenant: Option<String>,
+    device_id: Option<String>,
+    token: Option<String>,
+    workspace: Option<PathBuf>,
+    capabilities: Option<Vec<String>>,
+    platform: Option<String>,
+    max_bytes: Option<u64>,
+}
+
+impl FileConfig {
+    fn load(path: &PathBuf) -> Result<Self, String> {
+        let raw = std::fs::read_to_string(path)
+            .map_err(|error| format!("cannot read config {}: {error}", path.display()))?;
+        serde_json::from_str(&raw)
+            .map_err(|error| format!("invalid config {}: {error}", path.display()))
+    }
+}
 
 #[derive(Debug, Parser)]
 #[command(
@@ -16,46 +42,41 @@ use ipx_local_runtime::{capabilities, spawn_runtime, DeviceConfig};
     about = "维持到 IPX 设备网关的出站长连接，并执行已授权的本地与 macOS Computer Use 工具"
 )]
 struct Args {
+    /// 从 JSON 读取连接参数；命令行与环境变量优先。常驻模式用。
+    #[arg(long, env = "IPX_DEVICE_CONFIG")]
+    config: Option<PathBuf>,
+
     /// 设备网关地址；经 edge 时用 wss://。
-    #[arg(
-        long,
-        env = "IPX_DEVICE_GATEWAY_URL",
-        default_value = "ws://127.0.0.1:8110/device/ws"
-    )]
-    gateway: String,
+    #[arg(long, env = "IPX_DEVICE_GATEWAY_URL")]
+    gateway: Option<String>,
 
     /// 设备所属租户。
     #[arg(long, env = "IPX_TENANT_ID")]
-    tenant: String,
+    tenant: Option<String>,
 
     /// 设备 ID（由服务端注册设备时分配）。
     #[arg(long, env = "IPX_DEVICE_ID")]
-    device_id: String,
+    device_id: Option<String>,
 
     /// 设备令牌；由服务端用 IPX_INTERNAL_HMAC_SECRET 派生，不是把密钥交给设备。
     #[arg(long, env = "IPX_DEVICE_TOKEN")]
-    token: String,
+    token: Option<String>,
 
     /// 用户授权的目录。运行时的所有文件访问都被限制在这里。
     #[arg(long, env = "IPX_WORKSPACE")]
-    workspace: PathBuf,
+    workspace: Option<PathBuf>,
 
     /// 要声明给服务端的能力；本运行时只会保留自己真正实现的那些。
-    #[arg(
-        long,
-        env = "IPX_DEVICE_CAPABILITIES",
-        value_delimiter = ',',
-        default_value = "local_read_file,local_list_dir"
-    )]
+    #[arg(long, env = "IPX_DEVICE_CAPABILITIES", value_delimiter = ',')]
     capabilities: Vec<String>,
 
     /// 上报的平台标识。
-    #[arg(long, env = "IPX_DEVICE_PLATFORM", default_value_t = std::env::consts::OS.to_string())]
-    platform: String,
+    #[arg(long, env = "IPX_DEVICE_PLATFORM")]
+    platform: Option<String>,
 
     /// 单次读取的字节上限。
-    #[arg(long, env = "IPX_DEVICE_MAX_BYTES", default_value_t = 256 * 1024)]
-    max_bytes: u64,
+    #[arg(long, env = "IPX_DEVICE_MAX_BYTES")]
+    max_bytes: Option<u64>,
 }
 
 #[tokio::main]
@@ -68,9 +89,63 @@ async fn main() -> ExitCode {
         .init();
 
     let args = Args::parse();
+    let file = match args.config.as_ref().map(FileConfig::load).transpose() {
+        Ok(config) => config.unwrap_or_default(),
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::from(2);
+        }
+    };
+
+    let gateway = args
+        .gateway
+        .or(file.gateway)
+        .unwrap_or_else(|| "ws://127.0.0.1:8110/device/ws".to_string());
+    let tenant = match args.tenant.or(file.tenant) {
+        Some(value) => value,
+        None => {
+            eprintln!("missing --tenant (or tenant in --config)");
+            return ExitCode::from(2);
+        }
+    };
+    let device_id = match args.device_id.or(file.device_id) {
+        Some(value) => value,
+        None => {
+            eprintln!("missing --device-id (or device_id in --config)");
+            return ExitCode::from(2);
+        }
+    };
+    let token = match args.token.or(file.token) {
+        Some(value) => value,
+        None => {
+            eprintln!("missing --token (or token in --config)");
+            return ExitCode::from(2);
+        }
+    };
+    let workspace = match args.workspace.or(file.workspace) {
+        Some(value) => value,
+        None => {
+            eprintln!("missing --workspace (or workspace in --config)");
+            return ExitCode::from(2);
+        }
+    };
+    let requested = if args.capabilities.is_empty() {
+        file.capabilities
+            .unwrap_or_else(|| vec!["local_read_file".into(), "local_list_dir".into()])
+    } else {
+        args.capabilities
+    };
+    let platform = args
+        .platform
+        .or(file.platform)
+        .unwrap_or_else(|| std::env::consts::OS.to_string());
+    let max_bytes = args
+        .max_bytes
+        .or(file.max_bytes)
+        .unwrap_or(256 * 1024);
+
     let supported = capabilities();
-    let announced: Vec<String> = args
-        .capabilities
+    let announced: Vec<String> = requested
         .iter()
         .filter(|name| supported.contains(&name.as_str()))
         .cloned()
@@ -84,15 +159,15 @@ async fn main() -> ExitCode {
     }
 
     let mut config = DeviceConfig::new(
-        args.gateway,
-        args.tenant,
-        args.device_id,
-        args.token,
-        args.workspace,
+        gateway,
+        tenant,
+        device_id,
+        token,
+        workspace,
         announced,
-        args.platform,
+        platform,
     );
-    config.limits.max_bytes = args.max_bytes;
+    config.limits.max_bytes = max_bytes;
 
     let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
     let runtime = spawn_runtime(config, sender);
@@ -136,6 +211,15 @@ fn describe(event: &RuntimeEvent) -> String {
             Some(message) => format!("{tool} failed in {elapsed_ms}ms: {message}"),
             None => format!("{tool} ok={ok} in {elapsed_ms}ms"),
         },
+        RuntimeEvent::FileWritten {
+            path,
+            created,
+            bytes,
+            backup,
+        } => format!(
+            "wrote {path} ({bytes} bytes, created={created}, backup={})",
+            backup.as_deref().unwrap_or("-")
+        ),
         RuntimeEvent::Failed { message } => format!("failed: {message}"),
     }
 }

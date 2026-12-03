@@ -16,9 +16,10 @@ import asyncio
 import inspect
 import json
 import os
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Iterable
 
 from packages.plugin_runtime import PluginRuntime
 from services.agent_runtime.approval_gate import (
@@ -29,6 +30,13 @@ from services.agent_runtime.approval_gate import (
 from services.agent_runtime.orchestrator import PlanStep, StepExecutor, TransientToolError
 from services.agent_runtime.remote_mcp import RemoteMcpError
 from services.agent_runtime.durable import idempotency_key
+from services.harness_kernel import (
+    HookExecutionError,
+    HookRunner,
+    StepOutcome,
+    ToolCallPayload,
+    ToolResultPayload,
+)
 
 #: How long a paused run may wait for a decision before the approval expires.
 APPROVAL_TTL = timedelta(minutes=10)
@@ -55,7 +63,7 @@ def payload_size(result: Any) -> int:
         return len(str(result).encode("utf-8"))
 
 
-def open_tool_approval(db, tenant_id: str, identity: dict[str, str], row, arguments: dict, run_id: str | None = None) -> str | None:
+def open_tool_approval(db, tenant_id: str, identity: dict[str, str], row, arguments: dict, run_id: str | None = None, step_id: str | None = None) -> str | None:
     """Record the approval a paused step is waiting for.
 
     Returns the approval id, or ``None`` when no administrator can decide it.
@@ -88,11 +96,18 @@ def open_tool_approval(db, tenant_id: str, identity: dict[str, str], row, argume
     agent_id = identity.get("agent_id", "")
     expires_at = (datetime.now(UTC) + APPROVAL_TTL).isoformat()
     db.execute(
-        "INSERT INTO tool_executions(id,tenant_id,agent_id,tool_id,requested_by,run_id,tool_name,status,arguments_json) "
-        "VALUES(?,?,?,?,?,?,?,'waiting_approval',?)",
-        (execution_id, tenant_id, agent_id, row["id"], requested_by, run_id, row["name"],
+        "INSERT INTO tool_executions(id,tenant_id,agent_id,tool_id,requested_by,run_id,step_id,tool_name,status,arguments_json) "
+        "VALUES(?,?,?,?,?,?,?,?,'waiting_approval',?)",
+        (execution_id, tenant_id, agent_id, row["id"], requested_by, run_id, step_id, row["name"],
          json.dumps(arguments, ensure_ascii=False, default=str)),
     )
+    if run_id:
+        # 一次运行可以多次进出审批门；计数是运营侧观察审批摩擦的入口。
+        db.execute(
+            "UPDATE agent_runs SET approval_count=approval_count+1, updated_at=CURRENT_TIMESTAMP "
+            "WHERE id=? AND tenant_id=?",
+            (run_id, tenant_id),
+        )
     db.execute(
         "INSERT INTO tool_approvals(id,tenant_id,execution_id,requested_by,approver_user_id,expires_at,arguments_sha256) "
         "VALUES(?,?,?,?,?,?,?)",
@@ -159,6 +174,8 @@ def make_executor(
     permission_mode: str = "default",
     plugins: PluginRuntime | None = None,
     question_handler=None,
+    hooks: HookRunner | None = None,
+    call_counter: dict[str, int] | None = None,
 ) -> StepExecutor:
     """Build the executor used by the orchestrator.
 
@@ -176,20 +193,22 @@ def make_executor(
     @param question_handler optional callable for ``ask_user``; it either
         returns the answer recorded for this step or raises
         ``TransientToolError(..., "question_required")`` to pause the run
+    @param hooks kernel extension points; a decision there can only deny, and
+        transformers run before the approval gate so the approved arguments
+        are the ones that actually execute
     """
     mode = (permission_mode or "default").strip().lower()
     if mode not in {"default", "auto", "read_only"}:
         raise ValueError(f"Unknown permission mode: {permission_mode}")
     max_calls = _env_int("IPX_RUN_MAX_TOOL_CALLS", DEFAULT_MAX_TOOL_CALLS)
     max_result_bytes = _env_int("IPX_TOOL_MAX_RESULT_BYTES", DEFAULT_MAX_RESULT_BYTES, minimum=1024)
-    calls = 0
+    budget_state = call_counter if call_counter is not None else {"calls": 0}
 
     async def execute(step: PlanStep, arguments: dict[str, Any]) -> Any:
-        nonlocal calls
         from services.agent_runtime.mcp_gateway import call_remote_tool as call_endpoint_tool
 
-        calls += 1
-        if calls > max_calls:
+        budget_state["calls"] = int(budget_state.get("calls", 0)) + 1
+        if budget_state["calls"] > max_calls:
             raise TransientToolError(
                 f"tool call budget of {max_calls} is exhausted", "budget_exceeded",
             )
@@ -210,10 +229,34 @@ def make_executor(
         ):
             # 只读运行只允许低风险工具；在执行器层拒绝，避免上游过滤被绕过。
             raise TransientToolError("tool not allowed in read-only mode", "policy_denied")
+        if hooks is not None:
+            # Kernel hook 位于审批门之前：decision 只能进一步拒绝；transformer
+            # 改写后的参数才是随后被审批、被分派的参数，不会出现“批 A 跑 B”。
+            try:
+                decided = await hooks.tool_before_execute(ToolCallPayload(
+                    run_id=run_id or "", step_id=step.step_id, tool=step.tool,
+                    arguments=arguments,
+                ))
+            except HookExecutionError as error:
+                # fail-closed 扩展点出错时按确定性拒绝处理，避免重复重试。
+                raise TransientToolError(
+                    f"tool {step.tool} blocked by a failing hook: {error}",
+                    "policy_denied",
+                ) from error
+            if not decided.allowed:
+                reasons = "; ".join(
+                    denial.reason or denial.hook for denial in decided.denials
+                )
+                raise TransientToolError(
+                    f"tool {step.tool} denied by hook: {reasons}", "policy_denied",
+                )
+            if isinstance(decided.payload, ToolCallPayload):
+                arguments = dict(decided.payload.arguments)
+                step.arguments = dict(arguments)
         if needs_approval(row["risk_level"], requires_approval, mode):
             # The approval gate is not bypassable: the run pauses, and the
             # pending approval is recorded so a human can act on it.
-            approval_id = open_tool_approval(db, tenant_id, identity, row, arguments, run_id)
+            approval_id = open_tool_approval(db, tenant_id, identity, row, arguments, run_id, step.step_id)
             raise TransientToolError(
                 f"tool {step.tool} requires an approved execution grant",
                 "approval_required",
@@ -230,7 +273,7 @@ def make_executor(
                 reasons = "; ".join(denial.message or denial.plugin_key for denial in pre.denials)
                 raise TransientToolError(f"tool {step.tool} denied by plugin: {reasons}", "plugin_denied")
             if "human_approval_required" in pre.obligations:
-                approval_id = open_tool_approval(db, tenant_id, identity, row, arguments, run_id)
+                approval_id = open_tool_approval(db, tenant_id, identity, row, arguments, run_id, step.step_id)
                 raise TransientToolError(
                     f"tool {step.tool} requires an approved execution grant (plugin)",
                     "approval_required",
@@ -245,7 +288,15 @@ def make_executor(
             # ``question_required`` while no answer exists yet.
             if question_handler is None:
                 raise TransientToolError("question handler is not configured", "not_found")
-            result = await question_handler(step, arguments)
+            parameters = inspect.signature(question_handler).parameters
+            if "db" in parameters or any(
+                item.kind == inspect.Parameter.VAR_KEYWORD for item in parameters.values()
+            ):
+                result = await question_handler(step, arguments, db=db)
+            else:
+                # Preserve the original two-argument callback contract for
+                # integrations that do not need the step-scoped connection.
+                result = await question_handler(step, arguments)
         elif row["transport"] == "mcp" and row["server_id"]:
             outcome = call_endpoint_tool(
                 db, tenant_id, row["id"], arguments,
@@ -266,14 +317,60 @@ def make_executor(
                     call_device_tool, tenant_id, row["name"], arguments, timeout_ms, run_id,
                 )
             except DeviceError as error:
-                raise TransientToolError(str(error), "device_unavailable") from error
+                message = str(error)
+                # 补丁匹配失败是工具给出的确定性结论（没有产生任何写入）：
+                # 用独立 reason 让编排器不重试、让 durable 账本记录 REJECTED。
+                if "patch_rejected" in message[:160]:
+                    raise TransientToolError(message, "tool_rejected") from error
+                raise TransientToolError(message, "device_unavailable") from error
+            if isinstance(result, dict):
+                # 文件已经写进用户磁盘 / 命令已经执行；审阅记录失败不能反过来
+                # 把这次调用判成失败。
+                try:
+                    from services.agent_runtime.changes import record_device_result
+
+                    changes = record_device_result(
+                        db, tenant_id, run_id, identity.get("user_id"), row["name"], result,
+                    )
+                    if changes:
+                        # 保留在结果里供步骤记录写 changed_files，而不是丢进模型观察。
+                        result["changed_files"] = changes
+                except Exception:
+                    import logging
+
+                    logging.getLogger("ipx.agent").warning(
+                        "could not record device change set", exc_info=True,
+                    )
         elif builtin_handler is not None:
-            result = builtin_handler(step.tool, arguments)
+            parameters = inspect.signature(builtin_handler).parameters
+            if "db" in parameters or any(
+                item.kind == inspect.Parameter.VAR_KEYWORD for item in parameters.values()
+            ):
+                result = builtin_handler(step.tool, arguments, db=db)
+            else:
+                result = builtin_handler(step.tool, arguments)
             if inspect.isawaitable(result):
                 result = await result
         else:
             raise TransientToolError(f"tool {step.tool} has no executable transport", "not_found")
 
+        if payload_size(result) > max_result_bytes:
+            raise TransientToolError(
+                f"tool result exceeds the {max_result_bytes} byte budget", "result_too_large",
+            )
+        if hooks is not None:
+            settled = await hooks.tool_after_execute(ToolResultPayload(
+                run_id=run_id or "", step_id=step.step_id, tool=step.tool,
+                arguments=arguments,
+                outcome=StepOutcome(
+                    step_id=step.step_id, tool=step.tool,
+                    status="completed", result=result,
+                ),
+            ))
+            if isinstance(settled.payload, ToolResultPayload):
+                if settled.payload.outcome is not None:
+                    result = settled.payload.outcome.result
+        # Hook 可能改写结果，预算必须按最终要落库/回显的内容再校验一次。
         if payload_size(result) > max_result_bytes:
             raise TransientToolError(
                 f"tool result exceeds the {max_result_bytes} byte budget", "result_too_large",
@@ -285,6 +382,63 @@ def make_executor(
         return result
 
     return execute
+
+
+_INLINE_CITATION = re.compile(
+    r"[\[【]\s*(?:web|doc|source|file|citation|ref)[-_ ]?\d+\s*[\]】]",
+    re.IGNORECASE,
+)
+
+
+def strip_citation_markers(text: str) -> str:
+    """Remove raw citation ids such as ``[web-001]`` from answer text.
+
+    Citations are delivered as structured objects and rendered as chips by the
+    UI. When the model also writes them inline they read as noise and break
+    paragraph flow, so the raw marker is dropped (the reference itself stays).
+    """
+    if not text:
+        return text
+    cleaned = _INLINE_CITATION.sub("", text)
+    cleaned = re.sub(r"[ \t]+([，。；：、,.!?！？])", r"\1", cleaned)
+    return cleaned
+
+
+_TOOL_AVAILABILITY_DENIAL = re.compile(
+    r"(?:"
+    r"无法.{0,4}(?:调用|发起|使用|访问)(?:.{0,24}(?:工具|检索))?|"
+    r"不能.{0,4}(?:调用|发起|使用|访问)(?:.{0,24}(?:工具|检索))?|"
+    r"没有可(?:用|调用)的?.{0,24}工具|"
+    r"当前(?:环境|会话).{0,16}(?:未提供|没有).{0,16}(?:工具|检索)|"
+    r"未提供(?:了)?(?:该|此)?工具"
+    r")"
+)
+
+
+def mentions_tool_availability_denial(text: str) -> bool:
+    """Whether ``text`` claims a tool is unavailable (used to force re-synthesis)."""
+    return bool(text) and bool(_TOOL_AVAILABILITY_DENIAL.search(text))
+
+
+def strip_successful_tool_denials(text: str, executed_tools: Iterable[str]) -> str:
+    """Remove sentences claiming tools are unavailable after successful execution.
+
+    Tool-generated prose occasionally carries a stale disclaimer even though the
+    execution receipt proves the tool ran. Keep this cleanup narrow to that
+    contradictory availability language; other limitations remain untouched.
+    """
+    if not text or not executed_tools:
+        return text
+    lines: list[str] = []
+    for line in text.splitlines():
+        kept = [
+            segment for segment in re.split(r"(?<=[。！？!?])", line)
+            if segment.strip() and not _TOOL_AVAILABILITY_DENIAL.search(segment)
+        ]
+        cleaned = "".join(kept).strip()
+        if cleaned:
+            lines.append(cleaned)
+    return "\n".join(lines).strip()
 
 
 def result_to_answer(result: Any) -> str:
@@ -312,6 +466,20 @@ def result_to_answer(result: Any) -> str:
             if stderr:
                 output = f"{output}\n{stderr}".strip()
             return output or f"命令退出码 {result.get('exit_code')}"
+        # 网页搜索结果是结构化的命中列表：逐条摊平成可读文本，
+        # 而不是把整段 JSON 直接当作回答展示。
+        hits = result.get("results")
+        if isinstance(hits, list) and hits:
+            lines: list[str] = []
+            for index, hit in enumerate(hits[:5], start=1):
+                if not isinstance(hit, dict):
+                    continue
+                title = str(hit.get("title") or "").strip()
+                url = str(hit.get("url") or "").strip()
+                snippet = str(hit.get("snippet") or hit.get("content") or "").strip()
+                lines.append(f"{index}. {title}\n{url}\n{snippet[:200]}".strip())
+            if lines:
+                return f"搜索到 {len(hits)} 条结果：\n\n" + "\n\n".join(lines)
         return json.dumps(result, ensure_ascii=False, default=str)
     return str(result)
 
@@ -321,3 +489,51 @@ def result_to_citations(result: Any) -> list[Any]:
     if isinstance(result, dict) and isinstance(result.get("citations"), list):
         return result["citations"]
     return []
+
+
+def cited_step_results(steps, outcomes) -> list[tuple[PlanStep, StepOutcome, list[dict[str, Any]]]]:
+    """Return successful tool receipts that contain structured citations."""
+    cited: list[tuple[PlanStep, StepOutcome, list[dict[str, Any]]]] = []
+    for step, outcome in zip(steps, outcomes):
+        if outcome.status != "completed":
+            continue
+        citations = [item for item in result_to_citations(outcome.result) if isinstance(item, dict)]
+        if citations:
+            cited.append((step, outcome, citations))
+    return cited
+
+
+def citations_from_steps(steps, outcomes) -> list[dict[str, Any]]:
+    """Merge citations from every successful step, preserving plan order."""
+    merged: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for _, _, citations in cited_step_results(steps, outcomes):
+        for citation in citations:
+            document_id = citation.get("document_id")
+            url = citation.get("url") or citation.get("source_url")
+            if document_id:
+                identity = json.dumps([
+                    "document", document_id,
+                    citation.get("chunk_index")
+                    if citation.get("chunk_index") is not None
+                    else citation.get("citation_index"),
+                    citation.get("version_id"),
+                ], ensure_ascii=False, default=str)
+            elif url:
+                identity = json.dumps(["url", str(url).strip()], ensure_ascii=False)
+            else:
+                identity = json.dumps(citation, ensure_ascii=False, sort_keys=True, default=str)
+            if identity in seen:
+                continue
+            seen.add(identity)
+            merged.append(citation)
+    return merged
+
+
+def preferred_answer_result(steps, outcomes) -> Any:
+    """Prefer a successful cited receipt over later uncited/empty tool output."""
+    cited = cited_step_results(steps, outcomes)
+    if cited:
+        return cited[-1][1].result
+    completed = [outcome for outcome in outcomes if outcome.status == "completed"]
+    return completed[-1].result if completed else None

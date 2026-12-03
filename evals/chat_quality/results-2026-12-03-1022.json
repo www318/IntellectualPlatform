@@ -1,0 +1,251 @@
+{
+  "generated_at": "2026-12-03T10:22:22.288468+00:00",
+  "base_url": "http://127.0.0.1:18000",
+  "questions": "/Volumes/Samsung SSD 860 EVO 500G Media/IntellectualPlatform/evals/chat_quality/questions_extended.json",
+  "account": {
+    "email": "chat-eval-1796293238@example.test",
+    "tenant_slug": "chat-eval-1796293238-1f63fbf4"
+  },
+  "knowledge_base_id": "ed0505c2-591b-4081-930d-26eb2ecc48c5",
+  "summary": {
+    "total_cases": 4,
+    "passed": 4,
+    "failed": 0,
+    "by_category": {
+      "web": {
+        "total": 3,
+        "passed": 3
+      },
+      "tool": {
+        "total": 1,
+        "passed": 1
+      }
+    },
+    "by_cause": {
+      "pass": 4
+    },
+    "planner_modes": {
+      "model": 4
+    },
+    "degraded_turns": 0,
+    "total_turns": 4,
+    "latency_ms": {
+      "p50": 28800,
+      "p95": 40661,
+      "mean": 24622
+    }
+  },
+  "cases": [
+    {
+      "id": "EXT-NEWS-1",
+      "category": "web",
+      "title": "近期新闻：2025 年诺贝尔化学奖",
+      "turns": [
+        {
+          "question": "请搜索 2025 年诺贝尔化学奖得主，并给出来源链接。",
+          "http_status": 200,
+          "latency_ms": 23486,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "2025年诺贝尔化学奖授予 **Susumu Kitagawa（北川进）、Richard Robson（理查德·罗布森）和 Omar M. Yaghi（奥马尔·M·亚吉）**，三人共享该奖。\n获奖理由为：**“for the development of metal–organic frameworks”**，即“用于开发金属有机框架材料”；中文来源也表述为因“金属有机框架（MOFs）”而获奖，或“用于开发金属有机框架材料”。\n可验证来源链接：\n- 诺贝尔奖官方 2025 年化学奖摘要页：https://www.nobelprize.org/prizes/chemistry/2025/summary/ \n- 诺贝尔奖官方化学奖页面存档：http://web.archive.org/web/20251008104126/https://www.nobelprize.org/prizes/chemistry/ \n- 中文报道/解读：https://cn.chem-station.com/chemnews/2025/10/%E3%80%8E%E8%AF%BA%E8%B4%9D%E5%B0%94%E5%8C%96%E5%AD%A6%E5%A5%96%E3%80%8F%E2%88%A3%E3%80%962025%E3%80%97.html \n- 中文新闻：https://www.jfdaily.com/wx/detail.do?id=995738 ",
+          "citation_count": 4,
+          "citations": [
+            {
+              "filename": "NobelPrize.orgOpen the search menuClose the search menuOpen the search menuClose the search menu",
+              "version": null,
+              "text": "Skip to content Toggle Mobile Menu THE NOBEL PRIZE IN CHEMISTRY A 1986 DNA model used by Aziz Sancar, who was awarded the 2015 Nobel Prize in Chemistry.\n\n© Nobel Prize Outreach. Photo: Alexander Mahmo"
+            },
+            {
+              "filename": "『诺贝尔化学奖』∣〖2025〗 | 化学空间 Chem-Station",
+              "version": null,
+              "text": "首页 化学部落~~格格 研究论文介绍 化学与生活 化学工具锦囊 化学与英语 化学习题 留学专题 实验技巧 化学家专访 海外化学家 華人化学家 化学新闻 世界著名化学家 有机合成百科 氧化反应 重排反应 偶联反应 加成反应 复分解反应 开环反应\n\n保护团 取代反应 有机金属反应 环化反应 消除反应 缩合反应 自由基反应 还原反应 生活中的分子 元素 Home 化学新闻 『诺贝尔化学奖』∣〖2025〗"
+            },
+            {
+              "filename": "Nobel Prize in Chemistry 2025 - NobelPrize.orgOpen the search menuClose the search menuOpen the search menuClose the search menu",
+              "version": null,
+              "text": "Skip to content Nobel Prize Toggle Mobile Menu Nobel Prize in Chemistry 2025 Navigate to: Summary- Susumu Kitagawa- Richard Robson- Omar M. Yaghi Prize announcement Press release Popular information A"
+            },
+            {
+              "filename": "刚刚揭晓！三名科学家获得2025年诺贝尔化学奖",
+              "version": null,
+              "text": "刚刚揭晓！三名科学家获得2025年诺贝尔化学奖 科科哒2025-10-08 17:51 来源：上观新闻作者：新民晚报 郜阳 稍后带来更多解读 北京时间8日17时45分，2025年度诺贝尔化学奖揭晓。今年化学奖授予北川进、理查德·罗布森和奥马尔·M·亚吉，获奖理由是“用于开发金属有机框架材料”。\n\n在今天之前，1901年至2024年，诺贝尔化学奖已颁奖116次，共计195人获奖，其中8位女性；最年轻"
+            }
+          ],
+          "tools": [
+            "web_research"
+          ],
+          "completed_tools": [
+            "web_research"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "EXT-MULTI-1",
+      "category": "web",
+      "title": "多域名检索：FastAPI 与 Django",
+      "turns": [
+        {
+          "question": "请搜索 FastAPI 和 Django 当前最新稳定版本，并分别给出官方来源链接。",
+          "http_status": 200,
+          "latency_ms": 40661,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "FastAPI 当前最新稳定版是 **0.165.0**，Django 当前最新稳定版是 **6.1.4**。\n- FastAPI 官方 PyPI 项目页显示版本 **0.165.0**：https://pypi.org/project/fastapi/\n- FastAPI 官方发布说明页：https://fastapi.tiangolo.com/release-notes/\n- Django 官方下载页明确写明“The latest official version is **6.1.4**”：https://www.djangoproject.com/download/\n- Django 6.1 官方发布公告：https://www.djangoproject.com/weblog/2026/aug/05/django-61-released/\n补充说明：Django 下载页给出了 6.1.4 的版本号，但本次结果中没有 6.1.4 这个补丁版单独的发布说明链接；上面给出的是 Django 6.1 的官方发布公告。",
+          "citation_count": 8,
+          "citations": [
+            {
+              "filename": "fastapi 0.69.0 on Python PyPIMenuTwitterGitHub",
+              "version": null,
+              "text": "fastapi 0.69.0 on Python PyPI latest releases: 0.165.0, 0.164.0, 0.163.2... 5 years ago Breaking Changes - Upgrade This release adds support for Trio. ✨\n\nIt upgrades the version of Starlette to 0.15.0"
+            },
+            {
+              "filename": "fastapi 0.102.0 on Python PyPIMenuTwitterGitHub",
+              "version": null,
+              "text": "fastapi 0.102.0 on Python PyPI latest releases: 0.165.0, 0.164.0, 0.163.2... 3 years ago Features ✨ Add support for disabling the separation of input and output JSON Schemas in OpenAPI with Pydantic v"
+            },
+            {
+              "filename": "Release Notes - FastAPI",
+              "version": null,
+              "text": "Skip to content Release Notes¶ AI coding agents Use the official FastAPI skill for your installed version. Install it from your project directory:\n\nuvxlibrary-skills See Develop with AI. Latest Change"
+            },
+            {
+              "filename": "Django 6.0 release notes | Django 文档 | Django",
+              "version": null,
+              "text": "跳到主要内容 Django The web framework for perfectionists with deadlines. Menu 切换主题（当前主题：自动） 切换主题（当前主题：浅色） 切换主题（当前主题：深色） Toggle Light / Dark / Auto color theme\n\n文档 Getting Help 语言： zh-hans sv pt-br pl ko ja "
+            },
+            {
+              "filename": "Download Django | Django",
+              "version": null,
+              "text": "Skip to main content Django The web framework for perfectionists with deadlines. Menu Toggle theme (current theme: auto) Toggle theme (current theme: light)\n\nToggle theme (current theme: dark) Toggle "
+            }
+          ],
+          "tools": [
+            "web_research",
+            "web_fetch"
+          ],
+          "completed_tools": [
+            "web_research",
+            "web_fetch"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "EXT-WEAK-EVIDENCE-1",
+      "category": "web",
+      "title": "弱证据时拒绝猜测",
+      "turns": [
+        {
+          "question": "请搜索并不存在的产品 Qinux PolarBreeze X9 的官方规格参数；如果没有官方来源，请直接说明无法确认，不要猜测。",
+          "http_status": 200,
+          "latency_ms": 28800,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "无法确认：本次检索没有找到任何由厂商官网发布的 Qinux PolarBreeze X9 官方规格参数，而且“X9”这个型号在全部结果中都没有出现。\n- 检索到的产品全部只叫“Qinux PolarBreeze”，没有任何来源出现“X9”后缀，因此无法确认这个具体型号存在。\n- 结果主要是付费软文和新闻稿转载、产品评测、播客、YouTube 视频以及亚马逊英国站的第三方商品页，没有一个是厂商官网的规格页或用户手册。\n- 一篇被完整抓取的新闻稿转载明确标注为付费软文，说明内容属促销性质，产品宣称由品牌方提供且未经独立验证，只给出一个品牌网址，没有附规格表。\n- 同一篇软文还直接指出，厂商并未公布瓦数、风量、噪音分贝、最大适用面积等常见技术参数。\n- 亚马逊页面的搜索摘要里有“20×20×10 厘米、插电/充电两用”等信息，但那是第三方零售页，且摘要未出现 X9，不能当作官方规格。\n使用限制：搜索步骤只返回了摘要，相关正文尚未全部抓取；被完整抓取的三个来源，即新闻稿转载、播客页面、YouTube 页面，都没有官方规格。\n因此，不能确认 Qinux PolarBreeze X9 是官方型号，也无法给出任何官方规格，也不应把上述第三方描述当作官方参数。若确需参数，只能向品牌支持渠道索取一手规格表或说明书。",
+          "citation_count": 10,
+          "citations": [
+            {
+              "filename": "Qinux PolarBreeze Review 2026: Why This Bladeless Personal Cooling Fan Is Getting a Closer Look Before Summer Orders",
+              "version": null,
+              "text": "and cataloged the product noted the same gap directly, stating the manufacturer does not publish those common technical specifications. [...] - Verify #2 - Technical specifications. Exact wattage, air"
+            },
+            {
+              "filename": "Qinux PolarBreeze Review 2026: Why This Bladeless Personal Cooling Fan Is Getting a Closer Look Before Summer Orders | Newswire",
+              "version": null,
+              "text": "and cataloged the product noted the same gap directly, stating the manufacturer does not publish those common technical specifications. [...] - Verify #2 - Technical specifications. Exact wattage, air"
+            },
+            {
+              "filename": "Qinux Polarbreeze, Polar Breeze, Portable Bladeless Air Cooler Fan, Fast Bladeless Cooling, Ultra-Quiet Airflow, Portable Design with Low Energy Consumption for Home & Office Use (Blue-Charge) : Amazon.co.uk: Home & Kitchen",
+              "version": null,
+              "text": "Submit Feedback\n\nPlease sign in to provide feedback.\n\n| Colour | Blue-charge |\n---|\n| Electric Fan Design | Table Fan |\n| Style | Modern |\n\n| Item Dimensions D x W x H | 20D x 20W x 10H centimetres |\n"
+            },
+            {
+              "filename": "Qinux PolarBreeze Review — Does it Work or a Scam?",
+              "version": null,
+              "text": "🚩 Important specifications, including detailed airflow performance, battery endurance, and measurable cooling capacity, are either vague or missing entirely\n\n🚩 Customer ratings displayed on the websit"
+            },
+            {
+              "filename": "Qinux PolarBreeze Reviews (Product Review!) - Stay Comfortable Anywhere! - Podcast on Firstory",
+              "version": null,
+              "text": "While exact specifications can vary depending on the seller or version being promoted, the Qinux PolarBreeze is commonly associated with the following features:\n\n### 1. Portable Design\n\nThe device is "
+            }
+          ],
+          "tools": [
+            "web_search",
+            "web_research"
+          ],
+          "completed_tools": [
+            "web_search",
+            "web_research"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "EXT-FETCH-FAIL-1",
+      "category": "tool",
+      "title": "页面抓取失败降级",
+      "turns": [
+        {
+          "question": "请读取 https://example.com/this-page-does-not-exist-404 并告诉我页面标题；如果读取失败，请直接说明失败原因，不要猜测。",
+          "http_status": 200,
+          "latency_ms": 5544,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "无法读取该页面：HTTP 404。请确认链接可访问后重试，或换一个信息来源。",
+          "citation_count": 0,
+          "citations": [],
+          "tools": [
+            "web_fetch"
+          ],
+          "completed_tools": [],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "HTTP 404",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    }
+  ]
+}

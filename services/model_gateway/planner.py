@@ -29,6 +29,20 @@ from services.model_gateway.usage import record_usage
 
 logger = logging.getLogger("ipx.model_gateway.planner")
 
+
+class PlannerSteps(list[dict[str, Any]]):
+    """List-compatible planner output carrying the decision behind the list.
+
+    An empty list is a valid model decision when the user needs no tool. The
+    metadata lets the runtime distinguish it from empty output caused by a
+    planner failure without changing the injected Planner callback contract.
+    """
+
+    def __init__(self, steps=(), *, mode: str = "rules", reason: str = ""):
+        super().__init__(steps)
+        self.mode = mode
+        self.reason = reason
+
 SYSTEM_PROMPT = (
     "你是企业智能体的任务规划器。根据用户问题和可用工具，输出一个 JSON 计划。\n"
     "规则：\n"
@@ -40,7 +54,11 @@ SYSTEM_PROMPT = (
     "5. 只有用户请求确实缺少执行所必需的信息、且无法从上下文推导时，才调用 ask_user；"
     "不要为了普通问答、问候、询问模型身份或工具无法回答的问题而追问。\n"
     "6. 如果请求是直接问答且不需要任何工具，返回空 steps。\n"
-    "7. 只输出 JSON，不要解释，不要 Markdown 代码块。\n"
+    "7. 用户要求查找、列出或读取本机/当前工作区文件时，只能使用 local_search_files（按文件名递归搜索）、local_list_dir 或 local_read_file；"
+    "不得改用 web_search、web_research 或 web_fetch。若本地工具不在清单中，返回空 steps。\n"
+    "8. 修改已有文件内容时优先使用 local_apply_patch（按 old→new 精确替换）；local_write_file 仅用于新建文件或整文件重写。\n"
+    "9. 如果上下文给出了本工作区的验证命令，编码任务完成后应运行至少一条并在最终答复中报告结果。\n"
+    "10. 只输出 JSON，不要解释，不要 Markdown 代码块。\n"
     '输出格式：{{"steps":[{{"step_id":"step1","tool":"工具名","arguments":{{}},"depends_on":[],"description":"意图"}}]}}'
 )
 
@@ -123,17 +141,32 @@ def make_llm_planner(
     client: ChatClient | None = None,
     max_steps: int = 6,
     run_id: str | None = None,
+    on_reasoning: Callable[[str], None] | None = None,
+    system_prompt: str = "",
+    on_diagnostic: Callable[[dict[str, Any]], None] | None = None,
 ) -> Callable[[str, list[dict[str, Any]]], list[dict[str, Any]]]:
     """Build the planner callback injected into ``build_plan``.
 
-    The returned callable never raises: a failure yields ``[]`` so the caller
-    falls back to the deterministic planner.
+    ``on_reasoning`` receives the planner model's own thinking text (when the
+    provider returns one) so the UI can show why a plan was chosen.
+    The returned callable never raises. Failure metadata tells the caller to
+    use deterministic planning; a valid empty model plan means direct answer.
     """
+
+    def report(payload: dict[str, Any]) -> None:
+        """Diagnostics are best-effort: never break planning because of logging."""
+        if on_diagnostic is None:
+            return
+        try:
+            on_diagnostic(payload)
+        except Exception:
+            logger.warning("planner diagnostic callback failed", exc_info=True)
 
     def planner(question: str, schemas: list[dict[str, Any]]) -> list[dict[str, Any]]:
         chat = client or get_chat_client()
         if chat is None:
-            return []
+            report({"mode": "rules", "reason": "no_model", "model": ""})
+            return PlannerSteps(mode="rules", reason="no_model")
         # Checked before the planning call: callers swallow planner failures
         # and fall back to the deterministic plan, but an exhausted budget must
         # not silently keep spending on the planner.
@@ -148,8 +181,13 @@ def make_llm_planner(
                     "parameters": function.get("parameters") or {},
                 }
             )
+        system_content = SYSTEM_PROMPT.format(max_steps=max_steps)
+        if system_prompt.strip():
+            # The Agent's own role prompt sits *under* the platform contract:
+            # it can narrow behaviour, never widen tools or permissions.
+            system_content += "\n\n【Agent 角色】\n" + system_prompt.strip()[:4000]
         messages = [
-            {"role": "system", "content": SYSTEM_PROMPT.format(max_steps=max_steps)},
+            {"role": "system", "content": system_content},
             {
                 "role": "user",
                 "content": "可用工具：\n" + json.dumps(catalog, ensure_ascii=False)
@@ -172,18 +210,47 @@ def make_llm_planner(
                 run_id=run_id,
             )
             logger.warning("LLM planner failed; using deterministic plan: %s", error)
-            return []
-        steps = normalize_steps(_strip_json(result.text), schemas, max_steps)
+            report({
+                "mode": "rules", "reason": "model_error",
+                "error": type(error).__name__,
+                "model": str(getattr(chat, "model", "") or ""),
+            })
+            return PlannerSteps(mode="rules", reason="model_error")
+        payload = _strip_json(result.text)
+        steps = normalize_steps(payload, schemas, max_steps)
+        if on_reasoning is not None and (result.reasoning or "").strip():
+            on_reasoning(result.reasoning.strip())
+        valid_empty_plan = (
+            isinstance(payload, dict)
+            and isinstance(payload.get("steps"), list)
+            and not payload["steps"]
+        )
+        if not steps and not valid_empty_plan:
+            reason = "invalid_plan"
+            mode = "rules"
+        elif not steps:
+            reason = "no_steps"
+            mode = "model"
+        else:
+            reason = "planned"
+            mode = "model"
         record_usage(
             db, tenant_id, "planner", model=result.model,
             prompt_tokens=result.prompt_tokens, completion_tokens=result.completion_tokens,
             cached_input_tokens=result.cached_input_tokens, reasoning_tokens=result.reasoning_tokens,
-            latency_ms=result.latency_ms, status="ok" if steps else "fallback",
+            latency_ms=result.latency_ms,
+            status="ok" if steps or valid_empty_plan else "fallback",
             run_id=run_id,
         )
-        if not steps:
+        if reason == "invalid_plan":
             logger.info("LLM planner returned no usable step; using deterministic plan")
-        return steps
+        report({
+            "mode": mode,
+            "reason": reason,
+            "model": str(result.model or ""),
+            "planned_steps": len(steps),
+        })
+        return PlannerSteps(steps, mode=mode, reason=reason)
 
     return planner
 
@@ -195,6 +262,9 @@ def planner_for(
     max_steps: int = 6,
     run_id: str | None = None,
     client: ChatClient | None = None,
+    on_reasoning: Callable[[str], None] | None = None,
+    system_prompt: str = "",
+    on_diagnostic: Callable[[dict[str, Any]], None] | None = None,
 ):
     """Planner to hand to ``build_plan``, or ``None`` for deterministic mode.
 
@@ -203,11 +273,21 @@ def planner_for(
     """
     mode = planner_mode()
     if mode == "deterministic":
+        if on_diagnostic is not None:
+            on_diagnostic({"mode": "rules", "reason": "planner_disabled", "model": ""})
         return None
     chat = client or get_chat_client()
     if mode == "llm" and chat is None:
         logger.warning("IPX_PLANNER_MODE=llm but no chat model is configured; using deterministic plan")
+        if on_diagnostic is not None:
+            on_diagnostic({"mode": "rules", "reason": "no_model", "model": ""})
         return None
     if chat is None:
+        if on_diagnostic is not None:
+            on_diagnostic({"mode": "rules", "reason": "no_model", "model": ""})
         return None
-    return make_llm_planner(db, tenant_id, client=chat, max_steps=max_steps, run_id=run_id)
+    return make_llm_planner(
+        db, tenant_id, client=chat, max_steps=max_steps, run_id=run_id,
+        on_reasoning=on_reasoning, system_prompt=system_prompt,
+        on_diagnostic=on_diagnostic,
+    )

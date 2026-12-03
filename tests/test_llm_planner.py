@@ -124,6 +124,31 @@ def test_unparsable_answer_falls_back_to_the_deterministic_plan(tmp_path, monkey
     assert db.execute("SELECT status FROM model_usage").fetchone()["status"] == "fallback"
 
 
+def test_valid_empty_plan_is_a_model_decision_and_skips_rule_fallback(monkeypatch):
+    from services.model_gateway import planner as planner_module
+
+    monkeypatch.setattr(planner_module, "check_budget", lambda *args, **kwargs: None)
+    monkeypatch.setattr(planner_module, "record_usage", lambda *args, **kwargs: None)
+    diagnostics: list[dict] = []
+    client = JsonClient('{"steps": []}')
+    planner = make_llm_planner(
+        object(), TENANT, client=client, on_diagnostic=diagnostics.append,
+    )
+    tools = [{
+        "name": "web_research", "version": "1.0.0", "enabled": True,
+        "description": "Research a question on the public web",
+        "input_schema": {"type": "object", "properties": {"question": {"type": "string"}},
+                          "required": ["question"]},
+    }]
+
+    plan = build_plan("记录一下项目事实，谢谢，不要查资料", tools, planner)
+
+    assert plan.steps == []
+    assert client.calls == 1
+    assert diagnostics[-1]["mode"] == "model"
+    assert diagnostics[-1]["reason"] == "no_steps"
+
+
 def test_planner_failure_never_breaks_the_run(tmp_path, monkeypatch):
     db = _db(tmp_path, monkeypatch)
     plan = build_plan("年假政策", _tools(), make_llm_planner(db, TENANT, client=BrokenClient()))
@@ -247,3 +272,88 @@ def test_a_reference_without_a_dependency_falls_back_to_the_deterministic_plan()
     )
 
     assert [step.tool for step in plan.steps] == ["crm_customer_lookup", "crm_customer_report"]
+
+
+def test_greetings_skip_tool_planning():
+    from services.agent_runtime.planner import build_plan, is_small_talk
+
+    assert is_small_talk("hello")
+    assert is_small_talk("你好！")
+    assert not is_small_talk("hello，帮我查一下最新政策")
+    assert not is_small_talk("帮我总结这个文件")
+
+    tools = [{
+        "name": "web_search",
+        "description": "搜索网页",
+        "enabled": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {"query": {"type": "string"}},
+            "required": ["query"],
+        },
+    }]
+    calls: list[str] = []
+    plan = build_plan("hello", tools, planner=lambda question, schemas: calls.append(question) or [])
+    assert plan.steps == []
+    assert calls == []
+
+
+def test_capability_questions_answer_without_tools():
+    from services.agent_runtime.planner import build_plan, is_self_inquiry
+
+    assert is_self_inquiry("你能干什么")
+    assert is_self_inquiry("你有哪些能力？")
+    assert is_self_inquiry("你都能做些什么")
+    assert is_self_inquiry("介绍一下你自己")
+    assert is_self_inquiry("what can you do?")
+    assert not is_self_inquiry("你能帮我查一下最新政策")
+    assert not is_self_inquiry("帮我总结这个文件")
+
+    tools = [{
+        "name": "web_search",
+        "description": "搜索网页",
+        "enabled": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {"query": {"type": "string"}},
+            "required": ["query"],
+        },
+    }]
+    calls: list[str] = []
+    for question in ("你能干什么", "你支持哪些功能", "who are you"):
+        plan = build_plan(question, tools, planner=lambda q, s: calls.append(q) or [])
+        assert plan.steps == []
+    assert calls == []
+
+
+def test_planner_reports_fallback_diagnostics(tmp_path, monkeypatch):
+    from services.model_gateway.planner import make_llm_planner
+
+    db = _db(tmp_path, monkeypatch)
+    diagnostics: list[dict] = []
+
+    planner = make_llm_planner(
+        db, TENANT, client=BrokenClient(), on_diagnostic=diagnostics.append,
+    )
+    assert planner("年假", _tools()) == []
+    assert diagnostics[-1]["mode"] == "rules"
+    assert diagnostics[-1]["reason"] == "model_error"
+    assert diagnostics[-1]["error"] == "RuntimeError"
+
+    diagnostics.clear()
+    planner = make_llm_planner(
+        db, TENANT, client=JsonClient('{"steps": []}'), on_diagnostic=diagnostics.append,
+    )
+    assert planner("年假", _tools()) == []
+    assert diagnostics[-1]["mode"] == "model"
+    assert diagnostics[-1]["reason"] == "no_steps"
+
+    diagnostics.clear()
+    planner = make_llm_planner(
+        db, TENANT, client=JsonClient(json.dumps({
+            "steps": [{"tool": "knowledge_search", "arguments": {"query": "年假"}}],
+        })),
+        on_diagnostic=diagnostics.append,
+    )
+    assert len(planner("年假", _tools())) == 1
+    assert diagnostics[-1]["mode"] == "model"

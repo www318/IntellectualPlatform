@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit, urlunsplit
 
 from services.web_search.models import SearchRequest, SearchResult
 from services.web_search.providers import ProviderError, SearchProvider
+from services import metrics
 
 logger = logging.getLogger("ipx.web_search")
 
@@ -66,15 +68,40 @@ async def search(query: str, *, providers: list[SearchProvider], limit: int,
     if not providers:
         raise ProviderError("没有可用的搜索供应商（配置 SEARXNG_URL 或某个 API Key）")
     request = SearchRequest(query=query, limit=limit, language=language, time_range=time_range)
+    async def call_provider(provider: SearchProvider):
+        started = time.monotonic()
+        status = "error"
+        try:
+            response = await asyncio.wait_for(provider.search(request, timeout=timeout), timeout=timeout)
+            status = "success" if response else "empty"
+            return response
+        except (asyncio.TimeoutError, TimeoutError) as error:
+            status = "timeout"
+            raise error
+        except Exception as error:
+            message = str(error).lower()
+            status = "timeout" if "timeout" in message or "timed out" in message else "error"
+            raise
+        finally:
+            metrics.inc("ipx_web_search_provider_requests_total", {
+                "provider": provider.name, "status": status,
+            })
+            metrics.observe("ipx_web_search_provider_seconds", time.monotonic() - started, {
+                "provider": provider.name,
+            })
+
     responses = await asyncio.gather(
-        *(provider.search(request, timeout=timeout) for provider in providers),
+        *(call_provider(provider) for provider in providers),
         return_exceptions=True,
     )
     outcome = SearchOutcome()
     rankings: list[list[SearchResult]] = []
     for provider, response in zip(providers, responses):
         if isinstance(response, BaseException):
-            outcome.failures[provider.name] = str(response)[:300]
+            outcome.failures[provider.name] = (
+                "timeout" if isinstance(response, (asyncio.TimeoutError, TimeoutError))
+                else str(response)[:300] or type(response).__name__
+            )
             logger.warning("web search provider %s failed: %s", provider.name, response)
             continue
         rankings.append(response)

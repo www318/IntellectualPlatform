@@ -11,7 +11,7 @@ them: without a knowledge base the plugin is simply not assembled.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from services.api.document_acl import filter_visible_hits
@@ -20,6 +20,7 @@ from services.context_engine.bundle import build_context
 from services.harness_kernel.contracts import (
     Capability,
     CapabilityType,
+    LifecycleScope,
     PluginManifest,
     PluginTrust,
 )
@@ -51,6 +52,7 @@ MANIFEST = PluginManifest(
     },
     permissions=("knowledge:read", "tool:execute"),
     description="Retrieval over one knowledge base with grounded answers.",
+    lifecycle_scope=LifecycleScope.RUN,
 )
 
 
@@ -70,22 +72,26 @@ class KnowledgeRag:
     agent_id: str | None = None
     run_id: str | None = None
     client: Any = None
+    history: list[dict[str, str]] = field(default_factory=list)
 
-    def answer(self, question: str, limit: int) -> dict:
+    def answer(
+        self, question: str, limit: int, *, retrieval_query: str | None = None, db=None,
+    ) -> dict:
         """Retrieve then answer, traced as one operation with its retrieval shape."""
+        database = db or self.db
         with span("ipx.knowledge.answer", {
             "ipx.tenant_id": self.tenant_id, "ipx.knowledge_base_id": self.kb_id,
             "ipx.limit": limit,
         }) as current:
             try:
-                hits = self._retrieve(question, limit, current)
+                hits = self._retrieve(retrieval_query or question, limit, current, db=database)
                 # 规范、偏好、事实与技能由 Context Engine 统一组装并标注来源，
                 # 调用点不再各自拼接提示词。
-                bundle = build_context(self.db, self.tenant_id, question, self.user_id, self.agent_id)
+                bundle = build_context(database, self.tenant_id, question, self.user_id, self.agent_id)
                 result = generate_answer(
-                    self.db, self.tenant_id, question, hits,
+                    database, self.tenant_id, question, hits,
                     facts=bundle.facts_lines, instructions=bundle.instructions,
-                    run_id=self.run_id, client=self.client,
+                    run_id=self.run_id, client=self.client, history=self.history,
                 )
                 if current is not None:
                     current.set_attribute("ipx.answer_mode", result.get("mode", ""))
@@ -95,24 +101,28 @@ class KnowledgeRag:
                 record_exception(current, error)
                 raise
 
-    async def answer_streaming(self, question: str, limit: int, on_delta=None) -> dict:
+    async def answer_streaming(
+        self, question: str, limit: int, on_delta=None, *, retrieval_query: str | None = None, db=None,
+    ) -> dict:
         """Retrieve then answer, publishing the answer while it is written.
 
         The retrieval half is shared with :meth:`answer`; only the answering
         half differs, so the two paths cannot drift apart on what gets
         retrieved or which context is attached.
         """
+        database = db or self.db
         with span("ipx.knowledge.answer.stream", {
             "ipx.tenant_id": self.tenant_id, "ipx.knowledge_base_id": self.kb_id,
             "ipx.limit": limit,
         }) as current:
             try:
-                hits = self._retrieve(question, limit, current)
-                bundle = build_context(self.db, self.tenant_id, question, self.user_id, self.agent_id)
+                hits = self._retrieve(retrieval_query or question, limit, current, db=database)
+                bundle = build_context(database, self.tenant_id, question, self.user_id, self.agent_id)
                 result = await stream_answer(
-                    self.db, self.tenant_id, question, hits,
+                    database, self.tenant_id, question, hits,
                     facts=bundle.facts_lines, instructions=bundle.instructions,
                     on_delta=on_delta, run_id=self.run_id, client=self.client,
+                    history=self.history,
                 )
                 if current is not None:
                     current.set_attribute("ipx.answer_mode", result.get("mode", ""))
@@ -133,9 +143,10 @@ class KnowledgeRag:
             if step.tool == KNOWLEDGE_SEARCH:
                 step.arguments["knowledge_base_id"] = self.kb_id
 
-    def _retrieve(self, question: str, limit: int, current) -> list[dict]:
-        hits = hybrid_retrieve(self.db, self.tenant_id, self.kb_id, question, limit)
-        hits = filter_visible_hits(self.db, self.tenant_id, self.user_id, hits)
+    def _retrieve(self, question: str, limit: int, current, *, db=None) -> list[dict]:
+        database = db or self.db
+        hits = hybrid_retrieve(database, self.tenant_id, self.kb_id, question, limit)
+        hits = filter_visible_hits(database, self.tenant_id, self.user_id, hits)
         if current is not None:
             current.set_attribute("ipx.hit_count", len(hits))
             current.set_attribute(

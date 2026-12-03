@@ -47,6 +47,12 @@ def _register(client: TestClient, account: dict, **body) -> dict:
     return response.json()
 
 
+def _approve(client: TestClient, account: dict, device_id: str) -> dict:
+    response = client.post(f"/api/devices/{device_id}/approve", headers=_headers(account))
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 def _db_row(tenant_id: str, sql: str, parameters=()):
     from services.api import database
 
@@ -76,32 +82,44 @@ def _hello(tenant_id: str, device_id: str, capabilities=("local_read_file",)) ->
     }
 
 
-def test_register_returns_a_token_that_verifies():
+def test_register_creates_a_pending_pairing_request():
+    """注册只表达"这台机器想接入"：状态是 pending，令牌已经可以派生。"""
     account = register_account()
     tenant_id = account["user"]["tenant_id"]
 
     with TestClient(app) as client:
         body = _register(client, account)
 
-    assert body["status"] == "active"
+    assert body["status"] == "pending"
     assert body["capabilities"] == ["local_read_file"]
     assert body["online"] is False
     assert protocol.verify_device_token(tenant_id, body["id"], body["token"])
 
     row = _db_row(tenant_id, "SELECT status,workspace,created_by FROM devices WHERE id=?",
                   (body["id"],))
-    assert row["status"] == "active"
+    assert row["status"] == "pending"
     assert row["workspace"] == "/Users/me/project"
     assert str(row["created_by"]) == account["user"]["id"]
 
 
-def test_a_registered_device_can_complete_the_handshake():
-    """注册接口交出来的令牌，必须能直接连上网关——这是"自助接入"的定义。"""
+def test_approval_activates_the_device_and_allows_the_handshake():
+    """批准之前网关拒绝握手；批准之后同一个令牌就能连上——这是配对确认的定义。"""
     account = register_account()
     tenant_id = account["user"]["tenant_id"]
 
     with TestClient(app) as client:
         device = _register(client, account, capabilities=["local_read_file"])
+
+        with TestClient(gateway_server.app) as gateway:
+            with gateway.websocket_connect("/device/ws") as ws:
+                ws.send_json(_hello(tenant_id, device["id"]))
+                rejected = ws.receive_json()
+                assert rejected["type"] == protocol.HELLO_REJECTED
+                assert "pairing approval" in rejected["reason"]
+
+        approved = _approve(client, account, device["id"])
+        assert approved["status"] == "active"
+        assert approved["capabilities"] == ["local_read_file"]
 
     # 设备自报两个能力，但只授权了 read_file：握手后拿到的应当是交集。
     with TestClient(gateway_server.app) as gateway:
@@ -117,6 +135,24 @@ def test_a_registered_device_can_complete_the_handshake():
         assert listed == {"devices": []}
 
     assert gateway_server.registry.online_all() == []
+
+
+def test_a_pending_device_cannot_be_activated_through_patch():
+    """把 pending 改成 active 必须走批准接口，补丁接口不能绕过配对确认。"""
+    account = register_account()
+
+    with TestClient(app) as client:
+        device = _register(client, account)
+        bypass = client.patch(f"/api/devices/{device['id']}", headers=_headers(account),
+                              json={"status": "active"})
+        assert bypass.status_code == 400
+        assert "approve" in bypass.json()["detail"]
+
+        rejected = client.post(f"/api/devices/{device['id']}/reject", headers=_headers(account))
+        assert rejected.json() == {"id": device["id"], "status": "revoked"}
+
+        again = client.post(f"/api/devices/{device['id']}/approve", headers=_headers(account))
+        assert again.status_code == 409
 
 
 def test_unknown_capability_is_refused_and_leaves_no_device():
@@ -160,6 +196,8 @@ def test_list_reports_online_flags_and_gateway_health(monkeypatch):
     with TestClient(app) as client:
         first = _register(client, account)
         second = _register(client, account, name="Office PC")
+        _approve(client, account, first["id"])
+        _approve(client, account, second["id"])
 
         monkeypatch.setattr(devices_router, "online_device_ids",
                             lambda tenant_id, timeout=2.0: {first["id"]})
@@ -207,6 +245,7 @@ def test_patch_updates_fields_and_can_revoke():
 
     with TestClient(app) as client:
         device = _register(client, account)
+        _approve(client, account, device["id"])
         updated = client.patch(
             f"/api/devices/{device['id']}", headers=_headers(account),
             json={"name": "Renamed", "workspace": "/Users/me/other"},

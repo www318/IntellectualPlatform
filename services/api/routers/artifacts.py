@@ -39,10 +39,11 @@ async def _payload(file: UploadFile) -> bytes:
 
 @router.get("/api/artifacts")
 def list_artifacts(artifact_key: str = Query(default="", max_length=160),
+                   run_id: str = Query(default="", max_length=64),
                    limit: int = Query(default=100, ge=1, le=500),
                    auth=Depends(current_user), db=Depends(get_db)):
     return store.list_artifacts(db, auth["tenant"], auth["sub"], can_read_all=is_admin(db, auth),
-                                artifact_key=artifact_key, limit=limit)
+                                artifact_key=artifact_key, run_id=run_id, limit=limit)
 
 
 @router.get("/api/artifacts/{artifact_id}")
@@ -69,19 +70,26 @@ def download_artifact(artifact_id: str, inline: bool = Query(default=False),
 @router.post("/api/artifacts", status_code=201)
 async def publish_artifact(file: UploadFile = File(...), name: str = Form(default=""),
                            artifact_key: str = Form(default=""), media_type: str = Form(default=""),
+                           run_id: str = Form(default=""),
                            auth=Depends(current_user), db=Depends(get_db)):
     payload = await _payload(file)
     filename = file.filename or "artifact"
     declared = media_type or magic.media_type_for_filename(filename, file.content_type or "")
+    if run_id:
+        from services.api.routers import runs
+
+        runs._authorized_run(db, auth, run_id)
     try:
         result = store.publish(db, auth["tenant"], auth["sub"], name=name, filename=filename,
-                               media_type=declared, payload=payload, artifact_key=artifact_key)
+                               media_type=declared, payload=payload, artifact_key=artifact_key,
+                               run_id=run_id or None)
     except store.ArtifactError as error:
         raise _fail(error) from error
     except magic.ArtifactRejected as error:
         raise _fail(error) from error
     audit(db, auth, "artifact.publish", "artifact", result["id"],
-          {"name": result["name"], "version": result["version"], "sha256": result["sha256"]})
+          {"name": result["name"], "version": result["version"], "sha256": result["sha256"],
+           "run_id": run_id or None})
     db.commit()
     return result
 
@@ -89,18 +97,24 @@ async def publish_artifact(file: UploadFile = File(...), name: str = Form(defaul
 @router.post("/api/artifacts/{artifact_id}/versions", status_code=201)
 async def publish_artifact_version(artifact_id: str, file: UploadFile = File(...),
                                    name: str = Form(default=""), media_type: str = Form(default=""),
+                                   run_id: str = Form(default=""),
                                    auth=Depends(current_user), db=Depends(get_db)):
     payload = await _payload(file)
     filename = file.filename or "artifact"
     declared = media_type or magic.media_type_for_filename(filename, file.content_type or "")
+    if run_id:
+        from services.api.routers import runs
+
+        runs._authorized_run(db, auth, run_id)
     try:
         result = store.add_version(db, auth["tenant"], auth["sub"], artifact_id, payload=payload,
                                    filename=filename, media_type=declared, name=name,
-                                   can_read_all=is_admin(db, auth))
+                                   can_read_all=is_admin(db, auth), run_id=run_id or None)
     except store.ArtifactError as error:
         raise _fail(error) from error
     except magic.ArtifactRejected as error:
         raise _fail(error) from error
-    audit(db, auth, "artifact.version", "artifact", result["id"], {"version": result["version"]})
+    audit(db, auth, "artifact.version", "artifact", result["id"],
+          {"version": result["version"], "run_id": run_id or None})
     db.commit()
     return result

@@ -28,8 +28,8 @@ from services.device_gateway import protocol
 
 router = APIRouter()
 
-#: 只有两种状态：active 才能连接，revoked 立即失效。
-DEVICE_STATUSES = {"active", "revoked"}
+#: active 才能连网关；pending 是注册后的待批准态；revoked 立即失效。
+DEVICE_STATUSES = {"active", "pending", "revoked"}
 
 #: 与 ``device_requests.status`` 的 CHECK 约束一致，用于查询过滤与报错文案。
 REQUEST_STATUSES = {"pending", "ok", "failed", "timeout", "offline"}
@@ -105,12 +105,17 @@ def _describe(row, capabilities: list[str], online: bool | None) -> dict:
 
 @router.post("/api/devices", status_code=201)
 def register_device(body: DeviceCreateRequest, auth=Depends(current_user), db=Depends(get_db)):
+    """注册本机设备，产生一条待批准的配对请求。
+
+    令牌会立即返回，但设备在管理员批准之前无法完成握手：注册表达的是"这台机器
+    想接入"，批准才是"允许它执行"。
+    """
     require_admin(db, auth)
     capabilities = _validate_capabilities(db, auth["tenant"], body.capabilities)
     device_id = str(uuid.uuid4())
     db.execute(
         "INSERT INTO devices(id,tenant_id,name,platform,status,workspace,fingerprint,created_by) "
-        "VALUES(?,?,?,?,'active',?,'',?)",
+        "VALUES(?,?,?,?,'pending',?,'',?)",
         (device_id, auth["tenant"], body.name.strip(), body.platform.strip(),
          body.workspace.strip(), auth["sub"]),
     )
@@ -120,7 +125,7 @@ def register_device(body: DeviceCreateRequest, auth=Depends(current_user), db=De
             "VALUES(?,?,?,TRUE) ON CONFLICT (device_id,tool_name) DO UPDATE SET granted=TRUE",
             (auth["tenant"], device_id, tool),
         )
-    audit(db, auth, "device.register", "device", device_id,
+    audit(db, auth, "device.pair.request", "device", device_id,
           {"name": body.name, "capabilities": capabilities})
     db.commit()
     row = _device(db, auth["tenant"], device_id)
@@ -129,6 +134,45 @@ def register_device(body: DeviceCreateRequest, auth=Depends(current_user), db=De
         # 令牌只在这里和"重新配对"接口返回；数据库里只有派生规则，没有副本。
         "token": _token(auth["tenant"], device_id),
     }
+
+
+@router.post("/api/devices/{device_id}/approve")
+def approve_device_pairing(device_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    """批准配对请求：之后设备才能连上网关并执行已授权能力。"""
+    require_admin(db, auth)
+    row = _device(db, auth["tenant"], device_id)
+    if row["status"] == "revoked":
+        raise HTTPException(409, "Device is revoked; register it again instead")
+    if row["status"] == "active":
+        raise HTTPException(409, "Device is already approved")
+    changed = db.execute(
+        "UPDATE devices SET status='active' WHERE id=? AND tenant_id=? AND status='pending'",
+        (device_id, auth["tenant"]),
+    ).rowcount
+    if changed != 1:
+        db.rollback()
+        raise HTTPException(409, "Device status changed; refresh and retry")
+    capabilities = _granted(db, auth["tenant"], device_id)
+    audit(db, auth, "device.pair.approve", "device", device_id,
+          {"capabilities": capabilities})
+    db.commit()
+    return _describe(_device(db, auth["tenant"], device_id), capabilities, None)
+
+
+@router.post("/api/devices/{device_id}/reject")
+def reject_device_pairing(device_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    """拒绝配对请求：设备转为 revoked，保留行与审计，不在列表里反复出现。"""
+    require_admin(db, auth)
+    row = _device(db, auth["tenant"], device_id)
+    if row["status"] != "pending":
+        raise HTTPException(409, "Only a pending device can be rejected")
+    db.execute(
+        "UPDATE devices SET status='revoked' WHERE id=? AND tenant_id=? AND status='pending'",
+        (device_id, auth["tenant"]),
+    )
+    audit(db, auth, "device.pair.reject", "device", device_id)
+    db.commit()
+    return {"id": device_id, "status": "revoked"}
 
 
 @router.get("/api/devices")
@@ -141,12 +185,16 @@ def list_devices(auth=Depends(current_user), db=Depends(get_db)):
     ).fetchall()
     # 网关不可达时给 None 而不是 False：界面要能区分"没设备在线"和"问不到"。
     online = online_device_ids(auth["tenant"])
+    devices = []
+    for row in rows:
+        # 待批准与已吊销的设备不可能在线，即使网关里还留着上一轮会话也不算。
+        connected = (
+            None if online is None
+            else row["status"] == "active" and str(row["id"]) in online
+        )
+        devices.append(_describe(row, _granted(db, auth["tenant"], str(row["id"])), connected))
     return {
-        "devices": [
-            _describe(row, _granted(db, auth["tenant"], str(row["id"])),
-                      None if online is None else str(row["id"]) in online)
-            for row in rows
-        ],
+        "devices": devices,
         "gateway": "unreachable" if online is None else "ok",
     }
 
@@ -167,8 +215,12 @@ def update_device(device_id: str, body: DeviceUpdateRequest,
     ):
         if value is None:
             continue
-        if column == "status" and value not in DEVICE_STATUSES:
-            raise HTTPException(400, "status must be active or revoked")
+        if column == "status":
+            if value not in DEVICE_STATUSES - {"pending"}:
+                raise HTTPException(400, "status must be active or revoked")
+            # pending → active 只能走批准接口，否则"注册"和"批准"合并成一步。
+            if value == "active" and row["status"] == "pending":
+                raise HTTPException(400, "Use the approve endpoint to activate a pending device")
         fields.append(f"{column}=?")
         values.append(value)
     if not fields:
@@ -215,6 +267,8 @@ def issue_device_token(device_id: str, auth=Depends(current_user), db=Depends(ge
     """重新配对：把派生令牌再给一次（重装客户端时用，不需要新建设备）。"""
     require_admin(db, auth)
     row = _device(db, auth["tenant"], device_id)
+    if row["status"] == "pending":
+        raise HTTPException(409, "Device is waiting for pairing approval")
     if row["status"] != "active":
         raise HTTPException(409, "Device is revoked; reactivate it before pairing again")
     audit(db, auth, "device.token.issue", "device", device_id)

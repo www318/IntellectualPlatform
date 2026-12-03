@@ -262,3 +262,49 @@ def test_knowledge_answer_uses_the_bundle(account, monkeypatch):
         assert captured["facts"] == []
     finally:
         db.close()
+
+
+def test_estimate_tokens_counts_cjk_per_character_and_latin_by_ratio():
+    from services.context_engine.bundle import estimate_tokens, tokens_for_chars
+
+    # 中日韩按字计：四个汉字就是四个 token，不受模型影响。
+    assert estimate_tokens("数据库迁移") == 5
+    assert estimate_tokens("") == 0
+    # 拉丁文按字符折算，已知模型比未知模型折算得更细。
+    latin = "abcdefghijklmnopqrstuvwxyz" * 4
+    assert estimate_tokens(latin, "gpt-4o") == 26
+    assert estimate_tokens(latin, "qwen-max") > estimate_tokens(latin, "gpt-4o")
+    assert tokens_for_chars(4000, "gpt-4o") == 1000
+
+
+def test_the_bill_reports_every_section_even_when_empty(account):
+    bundle = build_context(database.connect(_tenant(account)), _tenant(account), "迁移流程", _user(account))
+    bill = bundle.bill()
+
+    names = [section["section"] for section in bill["sections"]]
+    # 空段也要出现：账单缺行会让人以为那段根本没参与组装。
+    assert names[:5] == ["conventions", "experience", "preferences", "facts", "skills"]
+    assert bill["budget_tokens"] > 0
+    assert bill["tokens"] <= bill["budget_tokens"]
+    for section in bill["sections"]:
+        assert section["budget_tokens"] > 0
+        assert section["truncated"] is False
+
+
+def test_the_bill_records_truncation_and_hit_reasons(account):
+    client = TestClient(app)
+    big = "所有数据库修改必须使用 Flyway 迁移，并且需要在评审中说明回滚方案。" * 90
+    assert _create(client, account, title="迁移规范", content=big).status_code in (200, 201)
+
+    db = database.connect(_tenant(account))
+    try:
+        bundle = build_context(db, _tenant(account), "迁移流程", _user(account))
+        bill = bundle.bill()
+        conventions = next(s for s in bill["sections"] if s["section"] == "conventions")
+        assert conventions["items"] == 1
+        assert conventions["truncated"] is True
+        # 命中理由只解释来源，不复制正文。
+        assert conventions["reasons"] and "常驻注入" in conventions["reasons"][0]
+        assert big[:40] not in str(bill)
+    finally:
+        db.close()

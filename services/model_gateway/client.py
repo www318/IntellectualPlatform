@@ -21,6 +21,8 @@ class ChatResult:
     cached_input_tokens: int = 0
     reasoning_tokens: int = 0
     latency_ms: int = 0
+    #: 模型返回的思考过程（DeepSeek 的 ``reasoning_content``）；不支持时为空。
+    reasoning: str = ""
 
 
 class ChatClient(Protocol):
@@ -96,7 +98,9 @@ class OpenAIChatClient:
                     )
                 payload = response.json()
                 choice = (payload.get("choices") or [{}])[0]
-                text = ((choice.get("message") or {}).get("content") or "").strip()
+                message = choice.get("message") or {}
+                text = (message.get("content") or "").strip()
+                reasoning = str(message.get("reasoning_content") or "").strip()
                 usage = payload.get("usage") or {}
                 prompt_details = usage.get("prompt_tokens_details") or {}
                 completion_details = usage.get("completion_tokens_details") or {}
@@ -108,6 +112,7 @@ class OpenAIChatClient:
                     cached_input_tokens=int(prompt_details.get("cached_tokens") or 0),
                     reasoning_tokens=int(completion_details.get("reasoning_tokens") or 0),
                     latency_ms=int((time.monotonic() - started) * 1000),
+                    reasoning=reasoning,
                 )
             except Exception as error:
                 last_error = error

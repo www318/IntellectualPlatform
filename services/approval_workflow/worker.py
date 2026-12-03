@@ -8,7 +8,7 @@ from temporalio.client import Client
 from temporalio.worker import Worker
 
 from services.approval_workflow.workflow import ApprovalWorkflow
-from services.approval_workflow.activities import finish_approval
+from services.approval_workflow.activities import finish_approval, resume_agent_run
 
 
 async def main() -> None:
@@ -22,7 +22,7 @@ async def main() -> None:
             await asyncio.sleep(2)
     if client is None:
         raise RuntimeError("Temporal did not become ready within two minutes")
-    worker = Worker(client, task_queue=os.getenv("IPX_TEMPORAL_TASK_QUEUE", "ipx-approvals"), workflows=[ApprovalWorkflow], activities=[finish_approval])
+    worker = Worker(client, task_queue=os.getenv("IPX_TEMPORAL_TASK_QUEUE", "ipx-approvals"), workflows=[ApprovalWorkflow], activities=[finish_approval, resume_agent_run])
     await worker.run()
 
 

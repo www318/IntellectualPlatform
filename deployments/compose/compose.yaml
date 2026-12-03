@@ -752,7 +752,17 @@ services:
       POSTGRES_USER: temporal
       POSTGRES_PWD: ${TEMPORAL_POSTGRES_PASSWORD:-local-temporal-password}
       POSTGRES_SEEDS: temporal-postgres
+      # 默认只绑定容器网卡 IP，容器内 127.0.0.1 连不上；显式监听所有网卡，
+      # 健康检查才能用回环地址，端口映射也不受影响。
+      BIND_ON_IP: 0.0.0.0
     ports: ["7233:7233"]
+    healthcheck:
+      # 用 Temporal CLI 查集群健康，比单纯探测端口更能确认 server 已可服务。
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
     depends_on:
       temporal-postgres: { condition: service_healthy }
     profiles: [workflow]
@@ -762,7 +772,7 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
     ports: ["8233:8080"]
     depends_on:
-      temporal: { condition: service_started }
+      temporal: { condition: service_healthy }
     profiles: [workflow]
   approval-worker:
     build:
@@ -883,7 +893,7 @@ services:
       IPX_LLM_FALLBACK_MODELS: ${IPX_LLM_FALLBACK_MODELS:-}
     volumes: ["ipx-data:/app/data"]
     depends_on:
-      temporal: { condition: service_started }
+      temporal: { condition: service_healthy }
     profiles: [workflow]
   # 数据库模式的协作执行 Worker：从 collaboration_task_executions 认领任务，
   # 调用 Agent 并推进依赖。与 API 共用镜像，不依赖 Temporal。

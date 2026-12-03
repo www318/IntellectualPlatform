@@ -193,3 +193,40 @@ def test_extracted_memory_never_replaces_an_explicit_one():
         }
     finally:
         db.close()
+
+
+def test_recall_explains_why_a_memory_was_chosen():
+    """召回要能回答「为什么这条进了上下文」：命中词、分数与常驻理由。"""
+    from datetime import UTC, datetime, timedelta
+
+    from services.agent_runtime.memory import rank_memories
+
+    now = datetime.now(UTC)
+    memories = [
+        {"id": "m1", "kind": "preference", "content": "每周五下午做版本回归", "confidence": 0.9, "created_at": now},
+        {"id": "m2", "kind": "project", "content": "CRM 系统使用 PostgreSQL 16", "confidence": 0.5, "created_at": now},
+    ]
+
+    chosen = rank_memories(memories, "周五的版本回归怎么安排", limit=2)
+    assert chosen
+    matched = [item for item in chosen if item["id"] == "m1"][0]
+    assert matched["selection"]["reason"] == "matched"
+    assert matched["selection"]["score"] > 0
+    assert "周五" in matched["selection"]["matched"] or "回归" in matched["selection"]["matched"]
+
+    # 与问题无关的项目记忆不进入召回，也就不需要解释。
+    assert all(item["id"] != "m2" for item in chosen)
+
+
+def test_a_pinned_memory_without_term_overlap_is_marked_as_pinned():
+    from datetime import UTC, datetime, timedelta
+
+    from services.agent_runtime.memory import rank_memories
+
+    # 置信度低且较旧：相关性分数不足以入选，只有「稳定偏好常驻」规则能救它。
+    old = datetime.now(UTC) - timedelta(days=400)
+    memories = [
+        {"id": "m1", "kind": "user", "content": "回复请用中文", "confidence": 0.0, "created_at": old},
+    ]
+    chosen = rank_memories(memories, "如何配置对象存储", limit=3)
+    assert chosen[0]["selection"]["reason"] == "pinned_kind"

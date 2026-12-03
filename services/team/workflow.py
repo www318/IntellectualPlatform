@@ -21,7 +21,10 @@ from temporalio import workflow
 from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
-    from services.team.activities import persist_collaboration_snapshot
+    from services.team.activities import (
+        mark_collaboration_workflow_failed,
+        persist_collaboration_snapshot,
+    )
     from services.team.orchestrator import (
         CollaborationRun,
         NoCapableAgent,
@@ -206,35 +209,48 @@ class CollaborationWorkflow:
     @workflow.run
     async def run(self, request: CollaborationRequest) -> dict[str, Any]:
         self._unsent_audit.append(create_audit_event(self._session.run, request.actor))
-        await self._persist()
-        deadline = workflow.now().timestamp() + request.max_duration_seconds
-
-        while not self._session.terminal and not self._closed:
-            timeout = max(0.0, deadline - workflow.now().timestamp())
-            for started in self._running_since.values():
-                timeout = min(timeout, max(0.0, started + request.task_timeout_seconds
-                                           - workflow.now().timestamp()))
-            try:
-                await workflow.wait_condition(
-                    lambda: bool(self._session.pending) or self._closed, timeout=timeout)
-            except asyncio.TimeoutError:
-                pass
-
-            if self._session.pending:
-                self._apply(self._session.apply_pending())
-                self._track_running()
-                await self._persist()
-                continue
-
-            if workflow.now().timestamp() >= deadline:
-                self._session.run.cancel("collaboration deadline exceeded")
-                await self._persist()
-                break
-
-            self._expire_stalled_tasks()
+        try:
             await self._persist()
+            deadline = workflow.now().timestamp() + request.max_duration_seconds
 
-        return self._session.snapshot()
+            while not self._session.terminal and not self._closed:
+                timeout = max(0.0, deadline - workflow.now().timestamp())
+                for started in self._running_since.values():
+                    timeout = min(timeout, max(0.0, started + request.task_timeout_seconds
+                                               - workflow.now().timestamp()))
+                try:
+                    await workflow.wait_condition(
+                        lambda: bool(self._session.pending) or self._closed, timeout=timeout)
+                except asyncio.TimeoutError:
+                    pass
+
+                if self._session.pending:
+                    self._apply(self._session.apply_pending())
+                    self._track_running()
+                    await self._persist()
+                    continue
+
+                if workflow.now().timestamp() >= deadline:
+                    self._session.run.cancel("collaboration deadline exceeded")
+                    await self._persist()
+                    break
+
+                self._expire_stalled_tasks()
+                await self._persist()
+
+            return self._session.snapshot()
+        except Exception as error:
+            # Temporal retries workflow tasks from history. This best-effort
+            # activity makes a terminal failure visible even if the workflow
+            # cannot continue; it never alters the collaboration aggregate.
+            await workflow.execute_activity(
+                mark_collaboration_workflow_failed,
+                args=[self._session.run.tenant_id, self._session.run.run_id,
+                      workflow_id_for(self._session.run.run_id), str(error)],
+                start_to_close_timeout=timedelta(seconds=30),
+                retry_policy=RetryPolicy(maximum_attempts=5),
+            )
+            raise
 
     # --- signals -----------------------------------------------------------
     @workflow.signal
@@ -297,10 +313,20 @@ class CollaborationWorkflow:
                 self._running_since.pop(task_id, None)
 
     async def _persist(self) -> None:
+        status = self._session.run.status.value
+        if status == "ACCEPTED":
+            lifecycle_status = "COMPLETED"
+        elif status == "FAILED":
+            lifecycle_status = "FAILED"
+        elif status == "CANCELLED":
+            lifecycle_status = "CANCELLED"
+        else:
+            lifecycle_status = "RUNNING"
         await workflow.execute_activity(
             persist_collaboration_snapshot,
             args=[self._session.run.tenant_id, self._session.run.to_dict(),
-                  self._session.version, self._unsent_audit],
+                  self._session.version, self._unsent_audit,
+                  workflow_id_for(self._session.run.run_id), lifecycle_status],
             start_to_close_timeout=timedelta(seconds=30),
             retry_policy=RetryPolicy(maximum_attempts=5),
         )

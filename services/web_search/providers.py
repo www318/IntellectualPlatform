@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 
 import httpx
 
+from services import metrics
 from services.web_search.models import SearchRequest, SearchResult
 
 
@@ -69,9 +70,17 @@ class SearXNGProvider(SearchProvider):
         except ValueError as error:
             raise ProviderError("searxng 返回了非 JSON 响应（检查 settings.yml 是否允许 json 格式）") from error
         results: list[SearchResult] = []
-        self.warnings = [
-            f"{name}: {reason}" for name, reason in (payload.get("unresponsive_engines") or [])
-        ]
+        unresponsive = payload.get("unresponsive_engines") or []
+        self.warnings = [f"{name}: {reason}" for name, reason in unresponsive]
+        for name, _reason in unresponsive:
+            engine = "".join(
+                char for char in str(name).lower()
+                if char.isalnum() or char in {"_", "-"}
+            )[:50] or "unknown"
+            metrics.inc("ipx_web_search_engine_failures_total", {
+                "provider": self.name,
+                "engine": engine,
+            })
         for index, item in enumerate(payload.get("results") or []):
             url = str(item.get("url") or "").strip()
             if not url:

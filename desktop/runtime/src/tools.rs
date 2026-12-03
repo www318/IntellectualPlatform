@@ -5,34 +5,58 @@
 //! 且每次调用都要经过用户的工具审批；运行时负责工作目录、超时、输出上限和
 //! 环境变量清理，审批本身不在这里做。
 //!
-//! 所有文件路径都必须经过 [`Workspace::resolve`]；命令的起始目录固定为工作区，
-//! 但命令本身以用户的操作系统权限运行，这一点会在审批界面明确提示。
+//! 所有文件路径都必须经过 [`Workspace::resolve`]；命令的起始目录固定为工作区。
+//! macOS 上命令还会被放进 Seatbelt 沙箱（见 [`crate::sandbox`]）：写操作只允许
+//! 落在工作区与临时目录，其它平台仍以用户的操作系统权限运行，审批界面会提示。
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::process::Stdio;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 use tokio::time::timeout;
 
 use crate::computer_use;
+use crate::sandbox;
 use crate::workspace::{Workspace, WorkspaceError};
 
 pub const LOCAL_READ_FILE: &str = "local_read_file";
 pub const LOCAL_LIST_DIR: &str = "local_list_dir";
+pub const LOCAL_WRITE_FILE: &str = "local_write_file";
+pub const LOCAL_APPLY_PATCH: &str = "local_apply_patch";
 pub const LOCAL_RUN_COMMAND: &str = "local_run_command";
+pub const LOCAL_SEARCH_FILES: &str = "local_search_files";
 
 /// 命令文本的硬上限，避免把超大脚本塞进一帧。
 const MAX_COMMAND_BYTES: usize = 8 * 1024;
 
+/// 文件名搜索的边界：深度、访问条目、返回条数都要有上限。
+const MAX_SEARCH_DEPTH: usize = 12;
+const MAX_SEARCH_VISITS: usize = 5_000;
+const MAX_SEARCH_RESULTS: usize = 100;
+/// 依赖/构建目录里的文件对“找项目文件”没有价值，直接跳过。
+const SKIP_SEARCH_DIRS: &[&str] = &[
+    ".git", ".hg", ".svn", "node_modules", "target", "dist", "build", ".next", ".nuxt",
+    ".output", "__pycache__", ".venv", "venv", ".idea", ".cache", "vendor",
+];
+
 /// 本运行时对服务端声明的能力。握手时只报这些，服务端还会与已授权能力取交集。
 /// Computer Use 只在真正实现的平台上出现，避免把不可用的工具报给服务端。
 pub fn capabilities() -> Vec<&'static str> {
-    let mut names = vec![LOCAL_READ_FILE, LOCAL_LIST_DIR, LOCAL_RUN_COMMAND];
+    let mut names = vec![
+        LOCAL_READ_FILE,
+        LOCAL_LIST_DIR,
+        LOCAL_SEARCH_FILES,
+        LOCAL_WRITE_FILE,
+        LOCAL_APPLY_PATCH,
+        LOCAL_RUN_COMMAND,
+    ];
     names.extend(computer_use::capabilities());
     names
 }
@@ -66,6 +90,8 @@ pub enum ToolError {
     UnsupportedTool(String),
     #[error("argument 'path' is required")]
     MissingPath,
+    #[error("argument 'content' is required")]
+    MissingContent,
     #[error("argument 'command' is required")]
     MissingCommand,
     #[error("command is longer than {MAX_COMMAND_BYTES} bytes")]
@@ -80,8 +106,14 @@ pub enum ToolError {
     NotText(String),
     #[error("argument is invalid: {0}")]
     InvalidArgument(String),
+    /// 补丁匹配失败。设备通道把错误序列化成字符串交给模型，所以这里在消息里
+    /// 保留机器可读的 `patch_rejected:` 前缀与失败代码，供服务端识别并短路。
+    #[error("{0}")]
+    Patch(String),
     #[error("computer use is not available on this platform")]
     UnsupportedPlatform,
+    /// 桌面动作失败。设备通道只把错误序列化成字符串，所以消息保留机器可读前缀：
+    /// `stale_target:`（快照已失效，必须重新观察）、`ambiguous_target:`（目标不唯一）。
     #[error("{0}")]
     Computer(String),
     #[error("could not run the command: {0}")]
@@ -107,6 +139,9 @@ pub fn execute(
     match tool {
         LOCAL_READ_FILE => read_file(workspace, arguments, limits),
         LOCAL_LIST_DIR => list_dir(workspace, arguments, limits),
+        LOCAL_SEARCH_FILES => search_files(workspace, arguments, limits),
+        LOCAL_WRITE_FILE => write_file(workspace, arguments, limits),
+        LOCAL_APPLY_PATCH => apply_patch(workspace, arguments, limits),
         _ if computer_use::is_computer_tool(tool) => computer_use::execute(tool, arguments),
         other => Err(ToolError::UnsupportedTool(other.to_string())),
     }
@@ -238,6 +273,993 @@ fn list_dir(workspace: &Workspace, arguments: &Value, limits: &Limits) -> Result
     }))
 }
 
+/// 按文件名递归搜索工作区。只匹配名称，不读取文件内容；依赖/构建目录跳过，
+/// 深度、访问条目与返回条数都有上限。
+fn search_files(
+    workspace: &Workspace,
+    arguments: &Value,
+    limits: &Limits,
+) -> Result<Value, ToolError> {
+    let query = arguments
+        .get("query")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| ToolError::InvalidArgument("argument 'query' is required".to_string()))?;
+    if query.len() > 200 {
+        return Err(ToolError::InvalidArgument(
+            "query is longer than 200 bytes".to_string(),
+        ));
+    }
+    let requested = arguments
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default();
+    let root = workspace.resolve(requested)?;
+    let metadata = fs::metadata(&root).map_err(|source| io_error(&root, source))?;
+    if !metadata.is_dir() {
+        return Err(ToolError::NotADirectory(requested.to_string()));
+    }
+    let max_results = arguments
+        .get("max_results")
+        .and_then(Value::as_u64)
+        .unwrap_or(30)
+        .clamp(1, MAX_SEARCH_RESULTS as u64) as usize;
+    let max_results = max_results.min(limits.max_entries.max(1));
+    let needle = query.to_lowercase();
+    let mut results: Vec<Value> = Vec::new();
+    let mut visited = 0usize;
+    let mut truncated = false;
+    walk_files(
+        workspace,
+        &root,
+        &needle,
+        0,
+        &mut visited,
+        &mut results,
+        max_results,
+        &mut truncated,
+    );
+    Ok(json!({
+        "query": query,
+        "path": workspace.display_path(&root),
+        "count": results.len(),
+        "truncated": truncated,
+        "results": results,
+    }))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn walk_files(
+    workspace: &Workspace,
+    directory: &Path,
+    needle: &str,
+    depth: usize,
+    visited: &mut usize,
+    results: &mut Vec<Value>,
+    max_results: usize,
+    truncated: &mut bool,
+) {
+    if results.len() >= max_results {
+        *truncated = true;
+        return;
+    }
+    let Ok(reader) = fs::read_dir(directory) else {
+        return;
+    };
+    let mut items = reader.filter_map(Result::ok).collect::<Vec<_>>();
+    items.sort_by_key(|item| item.file_name());
+    for item in items {
+        if results.len() >= max_results || *visited >= MAX_SEARCH_VISITS {
+            *truncated = true;
+            return;
+        }
+        *visited += 1;
+        let name = item.file_name().to_string_lossy().to_string();
+        let Ok(file_type) = item.file_type() else {
+            continue;
+        };
+        // 不跟随符号链接：搜索不能越出工作区。
+        if file_type.is_symlink() {
+            continue;
+        }
+        if file_type.is_dir() {
+            if depth >= MAX_SEARCH_DEPTH || SKIP_SEARCH_DIRS.contains(&name.as_str()) {
+                continue;
+            }
+            walk_files(
+                workspace,
+                &item.path(),
+                needle,
+                depth + 1,
+                visited,
+                results,
+                max_results,
+                truncated,
+            );
+        } else if file_type.is_file() && name.to_lowercase().contains(needle) {
+            results.push(json!({
+                "path": workspace.display_path(&item.path()),
+                "name": name,
+                "bytes": item.metadata().ok().map(|meta| meta.len()),
+            }));
+        }
+    }
+}
+
+/// 写入（或覆盖）工作区内的一个文本文件。
+///
+/// `Workspace::resolve` 要求目标已经存在，而新建文件允许不存在：这里改为
+/// 解析父目录（必须真实存在且在工作区内），再拼上文件名。写入走同目录临时
+/// 文件 + rename，避免写到一半的半个文件被编辑器或 git 看到。
+///
+/// 覆盖已有文件前会把它备份到操作系统临时目录（不污染用户仓库），返回值里的
+/// `backup` 是恢复凭证，桌面端据此展示差异并支持撤销。
+fn write_file(
+    workspace: &Workspace,
+    arguments: &Value,
+    limits: &Limits,
+) -> Result<Value, ToolError> {
+    let requested = arguments
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .ok_or(ToolError::MissingPath)?;
+    let content = arguments
+        .get("content")
+        .and_then(Value::as_str)
+        .ok_or(ToolError::MissingContent)?;
+    let size = content.len() as u64;
+    if size > limits.max_bytes {
+        return Err(ToolError::TooLarge {
+            path: requested.to_string(),
+            size,
+            limit: limits.max_bytes,
+        });
+    }
+
+    let path = resolve_target(workspace, requested)?;
+    let created = !path.exists();
+    let backup = write_with_backup(workspace, &path, requested, content.as_bytes(), limits)?;
+
+    let mut payload = json!({
+        "path": workspace.display_path(&path),
+        "bytes": size,
+        "created": created,
+        "backup": backup,
+    });
+    let candidates = detect_verification_commands(workspace.root());
+    if !candidates.is_empty() {
+        payload["verification_candidates"] = Value::Array(candidates);
+    }
+    Ok(payload)
+}
+
+/// 设备侧唯一写入口：先备份、再原子写入。
+///
+/// `local_write_file` 与 `local_apply_patch` 都走这里，保证撤销依据来自同一层；
+/// shell 的写操作无法在调用点拦截，由 `run_command` 的前后快照检测兜底。
+fn write_with_backup(
+    workspace: &Workspace,
+    path: &Path,
+    requested: &str,
+    bytes: &[u8],
+    limits: &Limits,
+) -> Result<Option<String>, ToolError> {
+    let backup = backup_existing(workspace, path, requested, limits)?;
+    write_atomically(path, bytes)?;
+    Ok(backup)
+}
+
+/// 按工作区根目录的构建文件探测可用的验证命令。
+///
+/// 探测只读根目录里的少量文件，不遍历项目；返回的命令由服务端在下一轮规划时
+/// 提示给模型，模型仍需自己决定跑哪一条（无测试工作区不会被硬性要求）。
+fn detect_verification_commands(root: &Path) -> Vec<Value> {
+    let mut commands = Vec::new();
+    if let Ok(text) = fs::read_to_string(root.join("package.json")) {
+        if let Ok(value) = serde_json::from_str::<Value>(&text) {
+            if let Some(scripts) = value.get("scripts").and_then(Value::as_object) {
+                for (task, command) in [
+                    ("test", "npm test"),
+                    ("lint", "npm run lint"),
+                    ("typecheck", "npm run typecheck"),
+                ] {
+                    if scripts.contains_key(task) {
+                        commands.push(json!({
+                            "command": command,
+                            "source": "package.json",
+                            "task": task,
+                        }));
+                    }
+                }
+            }
+        }
+    }
+    if ["pyproject.toml", "pytest.ini", "setup.cfg"]
+        .iter()
+        .any(|name| root.join(name).exists())
+    {
+        commands.push(json!({"command": "pytest -q", "source": "python", "task": "test"}));
+    }
+    if root.join("Cargo.toml").exists() {
+        commands.push(json!({"command": "cargo test --quiet", "source": "Cargo.toml", "task": "test"}));
+    }
+    if root.join("go.mod").exists() {
+        commands.push(json!({"command": "go test ./...", "source": "go.mod", "task": "test"}));
+    }
+    commands.truncate(4);
+    commands
+}
+
+/// 一次补丁编辑：把文件里的 `old` 换成 `new`。
+struct PatchEdit {
+    old: String,
+    new: String,
+    replace_all: bool,
+}
+
+struct AppliedEdit {
+    old_text: String,
+    new_text: String,
+    start_line: usize,
+}
+
+enum PatchFailure {
+    Ambiguous { matches: usize, lines: Vec<usize> },
+    NoMatch { candidates: Vec<(usize, f64, String)>, head: String },
+}
+
+impl PatchFailure {
+    fn render(&self, path: &str, edit_number: usize, content: &str) -> String {
+        const HINT: &str = "提示：old 未匹配。请先调用 local_read_file 读取当前内容，确认要替换的原文，再重新构造 patch。不要重复提交相同 patch。";
+        match self {
+            PatchFailure::Ambiguous { matches, lines } => {
+                let numbers = lines
+                    .iter()
+                    .take(10)
+                    .map(|line| line.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!(
+                    "patch_rejected: AMBIGUOUS_MATCH\npath: {path}\nedit: {edit_number}\nmatches: {matches}\nlines: {numbers}\nhint: old 在文件中出现多次。请提供更长的唯一上下文，或显式设置 replace_all=true。"
+                )
+            }
+            PatchFailure::NoMatch { candidates, head } => {
+                let mut nearest = String::new();
+                for (line, score, text) in candidates {
+                    nearest.push_str(&format!("\n  line {line} similarity {score:.2}: {text}"));
+                }
+                if nearest.is_empty() {
+                    nearest.push_str("\n  (no line above 0.35 similarity)");
+                }
+                format!(
+                    "patch_rejected: NO_MATCH\npath: {path}\nedit: {edit_number}\n{HINT}\nnearest:{nearest}\nfile_head (first 200 lines):\n{head}\nfile_bytes: {}",
+                    content.len()
+                )
+            }
+        }
+    }
+}
+
+/// 补丁式编辑：有序应用多条 `old -> new`，全成或全不成。
+///
+/// 匹配顺序：唯一精确匹配 → 多次精确匹配（按 replace_all 决定）→ 行级空白/
+/// 空行归一化匹配。归一化只吸收缩进与空行差异，不做语义猜测；仍不命中就失败，
+/// 让模型重新读取文件，而不是让它反复猜同一段原文。
+fn apply_patch(
+    workspace: &Workspace,
+    arguments: &Value,
+    limits: &Limits,
+) -> Result<Value, ToolError> {
+    let requested = arguments
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .ok_or(ToolError::MissingPath)?;
+    let edits = parse_patch_edits(arguments)?;
+    let path = resolve_target(workspace, requested)?;
+    if !path.exists() {
+        return Err(ToolError::Patch(format!(
+            "patch_rejected: MISSING_FILE\npath: {requested}\nhint: 目标文件不存在。新建文件请使用 local_write_file；补丁只修改已有文件。"
+        )));
+    }
+    let metadata = fs::metadata(&path).map_err(|source| io_error(&path, source))?;
+    if !metadata.is_file() {
+        return Err(ToolError::NotAFile(requested.to_string()));
+    }
+    if metadata.len() > limits.max_bytes {
+        return Err(ToolError::TooLarge {
+            path: requested.to_string(),
+            size: metadata.len(),
+            limit: limits.max_bytes,
+        });
+    }
+    let bytes = fs::read(&path).map_err(|source| io_error(&path, source))?;
+    if bytes.len() as u64 > limits.max_bytes {
+        return Err(ToolError::TooLarge {
+            path: requested.to_string(),
+            size: bytes.len() as u64,
+            limit: limits.max_bytes,
+        });
+    }
+    let content = String::from_utf8(bytes).map_err(|_| ToolError::NotText(requested.to_string()))?;
+
+    if let Some(expected) = arguments.get("expected_sha256").and_then(Value::as_str) {
+        let expected = expected.trim();
+        let actual = sha256_hex(content.as_bytes());
+        if !expected.eq_ignore_ascii_case(&actual) {
+            return Err(ToolError::Patch(format!(
+                "patch_rejected: EXPECTED_SHA256_MISMATCH\npath: {requested}\nexpected: {expected}\nactual: {actual}\nhint: 文件已被修改。请先调用 local_read_file 读取当前内容，再基于最新内容重新构造 patch。"
+            )));
+        }
+    }
+
+    let mut current = content.clone();
+    let mut applied: Vec<AppliedEdit> = Vec::with_capacity(edits.len());
+    for (index, edit) in edits.iter().enumerate() {
+        match apply_one(&current, edit) {
+            Ok((next, detail)) => {
+                current = next;
+                applied.push(detail);
+            }
+            Err(failure) => {
+                return Err(ToolError::Patch(failure.render(requested, index + 1, &current)));
+            }
+        }
+    }
+    if current == content {
+        return Err(ToolError::Patch(format!(
+            "patch_rejected: NO_CHANGE\npath: {requested}\nhint: old 与 new 相同，文件未修改。"
+        )));
+    }
+    if current.len() as u64 > limits.max_bytes {
+        return Err(ToolError::TooLarge {
+            path: requested.to_string(),
+            size: current.len() as u64,
+            limit: limits.max_bytes,
+        });
+    }
+
+    // 备份粒度是"一次 patch 调用一个条目"，与 local_write_file 共用同一层。
+    let backup = write_with_backup(workspace, &path, requested, current.as_bytes(), limits)?;
+
+    let (added, removed) = changed_line_count(&applied);
+    let hunks: Vec<Value> = applied
+        .iter()
+        .map(|item| {
+            json!({
+                "start_line": item.start_line,
+                "before": item.old_text,
+                "after": item.new_text,
+            })
+        })
+        .collect();
+    let mut payload = json!({
+        "path": workspace.display_path(&path),
+        "bytes": current.len(),
+        "bytes_before": content.len(),
+        "bytes_after": current.len(),
+        "created": false,
+        "applied": applied.len(),
+        "backup": backup.clone(),
+        "backup_id": backup,
+        "diff_summary": {
+            "added_lines": added,
+            "removed_lines": removed,
+            "hunks": hunks,
+        },
+    });
+    let candidates = detect_verification_commands(workspace.root());
+    if !candidates.is_empty() {
+        payload["verification_candidates"] = Value::Array(candidates);
+    }
+    Ok(payload)
+}
+
+fn parse_patch_edits(arguments: &Value) -> Result<Vec<PatchEdit>, ToolError> {
+    let items = arguments
+        .get("edits")
+        .and_then(Value::as_array)
+        .ok_or_else(|| ToolError::InvalidArgument("argument 'edits' is required".to_string()))?;
+    if items.is_empty() {
+        return Err(ToolError::InvalidArgument(
+            "argument 'edits' must not be empty".to_string(),
+        ));
+    }
+    let mut edits = Vec::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        let old = item
+            .get("old")
+            .and_then(Value::as_str)
+            .ok_or_else(|| ToolError::InvalidArgument(format!("edits[{index}].old is required")))?;
+        let new = item
+            .get("new")
+            .and_then(Value::as_str)
+            .ok_or_else(|| ToolError::InvalidArgument(format!("edits[{index}].new is required")))?;
+        if old.is_empty() {
+            return Err(ToolError::InvalidArgument(format!(
+                "edits[{index}].old must not be empty"
+            )));
+        }
+        let replace_all = item
+            .get("replace_all")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        edits.push(PatchEdit {
+            old: old.to_string(),
+            new: new.to_string(),
+            replace_all,
+        });
+    }
+    Ok(edits)
+}
+
+fn apply_one(content: &str, edit: &PatchEdit) -> Result<(String, AppliedEdit), PatchFailure> {
+    let positions: Vec<usize> = content
+        .match_indices(edit.old.as_str())
+        .map(|(index, _)| index)
+        .collect();
+    if positions.len() == 1 {
+        let index = positions[0];
+        let mut next = String::with_capacity(content.len() + edit.new.len());
+        next.push_str(&content[..index]);
+        next.push_str(&edit.new);
+        next.push_str(&content[index + edit.old.len()..]);
+        return Ok((
+            next,
+            AppliedEdit {
+                old_text: truncate_text(&edit.old, 4_000),
+                new_text: truncate_text(&edit.new, 4_000),
+                start_line: line_number(content, index),
+            },
+        ));
+    }
+    if positions.len() > 1 {
+        if edit.replace_all {
+            let next = content.replace(edit.old.as_str(), edit.new.as_str());
+            return Ok((
+                next,
+                AppliedEdit {
+                    old_text: truncate_text(&edit.old, 4_000),
+                    new_text: truncate_text(&edit.new, 4_000),
+                    start_line: line_number(content, positions[0]),
+                },
+            ));
+        }
+        return Err(PatchFailure::Ambiguous {
+            matches: positions.len(),
+            lines: positions
+                .iter()
+                .map(|index| line_number(content, *index))
+                .collect(),
+        });
+    }
+    apply_normalized(content, edit)
+}
+
+/// 行级空白归一化：忽略行首尾空白与空行差异，按行序列定位。命中后按原始
+/// 行号区间整体替换，文件其余部分（含 CRLF 风格与末尾换行）保持原样。
+fn apply_normalized(content: &str, edit: &PatchEdit) -> Result<(String, AppliedEdit), PatchFailure> {
+    let old_lines = normalized_lines(&edit.old);
+    if old_lines.is_empty() {
+        return Err(no_match_failure(content, edit));
+    }
+    let content_lines = normalized_lines(content);
+    let mut starts = Vec::new();
+    if content_lines.len() >= old_lines.len() {
+        for start in 0..=content_lines.len() - old_lines.len() {
+            let matched = content_lines[start..start + old_lines.len()]
+                .iter()
+                .zip(old_lines.iter())
+                .all(|((_, left), (_, right))| left == right);
+            if matched {
+                starts.push(start);
+            }
+        }
+    }
+    if starts.len() > 1 {
+        return Err(PatchFailure::Ambiguous {
+            matches: starts.len(),
+            lines: starts.iter().map(|start| content_lines[*start].0 + 1).collect(),
+        });
+    }
+    let Some(start) = starts.first().copied() else {
+        return Err(no_match_failure(content, edit));
+    };
+    let first_line = content_lines[start].0;
+    let last_line = content_lines[start + old_lines.len() - 1].0;
+    let newline = if content.contains("\r\n") { "\r\n" } else { "\n" };
+    let ends_with_newline = content.ends_with('\n');
+    let mut rebuilt: Vec<String> = content
+        .lines()
+        .enumerate()
+        .filter(|(index, _)| *index < first_line || *index > last_line)
+        .map(|(_, line)| line.to_string())
+        .collect();
+    for (offset, line) in edit.new.lines().enumerate() {
+        rebuilt.insert(first_line + offset, line.to_string());
+    }
+    let mut next = rebuilt.join(newline);
+    if ends_with_newline {
+        next.push_str(newline);
+    }
+    let old_text = content
+        .lines()
+        .enumerate()
+        .filter(|(index, _)| *index >= first_line && *index <= last_line)
+        .map(|(_, line)| line.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    Ok((
+        next,
+        AppliedEdit {
+            old_text: truncate_text(&old_text, 4_000),
+            new_text: truncate_text(&edit.new, 4_000),
+            start_line: first_line + 1,
+        },
+    ))
+}
+
+fn no_match_failure(content: &str, edit: &PatchEdit) -> PatchFailure {
+    let needle = edit
+        .old
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("");
+    let mut candidates: Vec<(usize, f64, String)> = content
+        .lines()
+        .enumerate()
+        .map(|(index, line)| {
+            let trimmed = line.trim();
+            (
+                index + 1,
+                similarity(needle, trimmed),
+                truncated(trimmed, 120),
+            )
+        })
+        .filter(|(_, score, _)| *score >= 0.35)
+        .collect();
+    candidates.sort_by(|left, right| {
+        right
+            .1
+            .partial_cmp(&left.1)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    candidates.truncate(3);
+    let head = content.lines().take(200).collect::<Vec<_>>().join("\n");
+    PatchFailure::NoMatch {
+        candidates,
+        head: truncate_text(&head, 12_000),
+    }
+}
+
+fn normalized_lines(text: &str) -> Vec<(usize, String)> {
+    text.lines()
+        .enumerate()
+        .filter_map(|(index, line)| {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some((index, trimmed.to_string()))
+            }
+        })
+        .collect()
+}
+
+fn line_number(content: &str, index: usize) -> usize {
+    content[..index.min(content.len())]
+        .bytes()
+        .filter(|byte| *byte == b'\n')
+        .count()
+        + 1
+}
+
+fn changed_line_count(applied: &[AppliedEdit]) -> (usize, usize) {
+    let mut added = 0;
+    let mut removed = 0;
+    for item in applied {
+        removed += item.old_text.lines().count().max(1);
+        added += item.new_text.lines().count();
+    }
+    (added, removed)
+}
+
+fn truncate_text(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        return text.to_string();
+    }
+    let cut: String = text.chars().take(limit).collect();
+    format!("{cut}…")
+}
+
+fn truncated(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        return text.to_string();
+    }
+    text.chars().take(limit).collect()
+}
+
+fn similarity(left: &str, right: &str) -> f64 {
+    let left: Vec<char> = left.chars().take(400).collect();
+    let right: Vec<char> = right.chars().take(400).collect();
+    let longest = left.len().max(right.len());
+    if longest == 0 {
+        return 1.0;
+    }
+    1.0 - levenshtein(&left, &right) as f64 / longest as f64
+}
+
+fn levenshtein(left: &[char], right: &[char]) -> usize {
+    let mut previous: Vec<usize> = (0..=right.len()).collect();
+    let mut current = vec![0usize; right.len() + 1];
+    for (row, left_char) in left.iter().enumerate() {
+        current[0] = row + 1;
+        for (column, right_char) in right.iter().enumerate() {
+            let cost = usize::from(left_char != right_char);
+            current[column + 1] = (previous[column + 1] + 1)
+                .min(current[column] + 1)
+                .min(previous[column] + cost);
+        }
+        std::mem::swap(&mut previous, &mut current);
+    }
+    previous[right.len()]
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// 把设备收到的相对路径解析成"允许写入"的目标路径。
+///
+/// 目标可以尚不存在，但父目录必须存在、且解析后仍在工作区内；文件名不能是
+/// `..` 或空值。这样 `a/../../x`、绝对路径和指向工作区外的符号链接都会被拒绝。
+fn resolve_target(workspace: &Workspace, requested: &str) -> Result<std::path::PathBuf, ToolError> {
+    let relative = Path::new(requested);
+    let parent_requested = relative
+        .parent()
+        .map(|path| path.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let parent = workspace.resolve(&parent_requested)?;
+    let name = relative
+        .file_name()
+        .filter(|name| !name.is_empty())
+        .ok_or(ToolError::MissingPath)?;
+    let path = parent.join(name);
+    if let Ok(metadata) = fs::metadata(&path) {
+        if metadata.is_dir() {
+            return Err(ToolError::NotAFile(requested.to_string()));
+        }
+    }
+    Ok(path)
+}
+
+/// 同目录临时文件 + rename：进程中途退出也不会留下被截断的目标文件。
+fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), ToolError> {
+    let parent = path.parent().ok_or(ToolError::MissingPath)?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.as_nanos())
+        .unwrap_or_default();
+    let temporary = parent.join(format!(".ipx-write-{}-{stamp}.tmp", std::process::id()));
+    if let Err(source) = fs::write(&temporary, bytes) {
+        let _ = fs::remove_file(&temporary);
+        return Err(io_error(&temporary, source));
+    }
+    if let Err(source) = fs::rename(&temporary, path) {
+        let _ = fs::remove_file(&temporary);
+        return Err(io_error(path, source));
+    }
+    Ok(())
+}
+
+/// 文件历史目录：按工作区根路径分桶，放在系统临时目录，不进入用户的仓库。
+pub fn history_dir(workspace: &Workspace) -> std::path::PathBuf {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+
+    let mut hasher = DefaultHasher::new();
+    workspace.root().hash(&mut hasher);
+    std::env::temp_dir()
+        .join("ipx-file-history")
+        .join(format!("{:016x}", hasher.finish()))
+}
+
+/// 覆盖前备份旧内容；二进制或超大文件不备份（无法安全回滚时明确返回 None）。
+fn backup_existing(
+    workspace: &Workspace,
+    path: &Path,
+    requested: &str,
+    limits: &Limits,
+) -> Result<Option<String>, ToolError> {
+    let metadata = match fs::metadata(path) {
+        Ok(metadata) => metadata,
+        Err(source) if source.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(source) => return Err(io_error(path, source)),
+    };
+    if !metadata.is_file() || metadata.len() > limits.max_bytes {
+        return Ok(None);
+    }
+    let bytes = fs::read(path).map_err(|source| io_error(path, source))?;
+    if std::str::from_utf8(&bytes).is_err() {
+        return Ok(None);
+    }
+
+    let directory = history_dir(workspace);
+    fs::create_dir_all(&directory).map_err(|source| io_error(&directory, source))?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.as_millis())
+        .unwrap_or_default();
+    let base = Path::new(requested)
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| "file".to_string());
+    let token = format!("{stamp}-{base}.bak");
+    let backup = directory.join(&token);
+    fs::write(&backup, &bytes).map_err(|source| io_error(&backup, source))?;
+    prune_history(&directory);
+    Ok(Some(token))
+}
+
+/// 每个工作区只保留最近 50 份历史，避免临时目录无限增长。
+fn prune_history(directory: &Path) {
+    let Ok(reader) = fs::read_dir(directory) else { return };
+    let mut names: Vec<String> = reader
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().to_string())
+        .collect();
+    if names.len() <= 50 {
+        return;
+    }
+    names.sort();
+    for name in &names[..names.len() - 50] {
+        let _ = fs::remove_file(directory.join(name));
+    }
+}
+
+/// 备份凭证只允许是一个文件名：拒绝子目录与 `..`，防止读到别的路径。
+fn backup_path(workspace: &Workspace, token: &str) -> Result<std::path::PathBuf, ToolError> {
+    let token = token.trim();
+    if token.is_empty()
+        || token.contains('/')
+        || token.contains('\\')
+        || token == ".."
+        || token == "."
+    {
+        return Err(ToolError::InvalidArgument("backup token is invalid".to_string()));
+    }
+    Ok(history_dir(workspace).join(token))
+}
+
+/// 读取一份历史备份，供桌面端渲染修改前后的差异。
+pub fn read_backup(workspace: &Workspace, token: &str) -> Result<Value, ToolError> {
+    let path = backup_path(workspace, token)?;
+    let bytes = fs::read(&path).map_err(|source| io_error(&path, source))?;
+    let text = String::from_utf8(bytes).map_err(|_| ToolError::NotText(token.to_string()))?;
+    Ok(json!({"path": token, "content": text, "bytes": text.len()}))
+}
+
+/// 用一份备份恢复目标文件（撤销一次 Agent 写入）。
+pub fn revert_file(workspace: &Workspace, token: &str, target: &str) -> Result<Value, ToolError> {
+    let backup = backup_path(workspace, token)?;
+    let bytes = fs::read(&backup).map_err(|source| io_error(&backup, source))?;
+    let path = resolve_target(workspace, target)?;
+    write_atomically(&path, &bytes)?;
+    Ok(json!({
+        "path": workspace.display_path(&path),
+        "bytes": bytes.len(),
+        "reverted": true,
+    }))
+}
+
+/// 单次命令最多上报的变更文件数，避免一条命令把变更清单撑爆。
+const MAX_GIT_CHANGE_ENTRIES: usize = 50;
+/// 非 Git 工作区快照最多记录的条目数；只读元数据，成本可控。
+const MAX_SNAPSHOT_ENTRIES: usize = 4_000;
+
+/// 无 Git 时的轻量快照：path -> (mtime 纳秒, 字节数)。不读文件内容，
+/// 所以无法为命令写入生成备份——只能诚实地标记 undo_basis=none。
+type WorkspaceSnapshot = BTreeMap<String, (u128, u64)>;
+
+fn workspace_snapshot(root: &Path) -> WorkspaceSnapshot {
+    let mut entries = WorkspaceSnapshot::new();
+    let mut visited = 0usize;
+    snapshot_walk(root, root, 0, &mut visited, &mut entries);
+    entries
+}
+
+fn snapshot_walk(
+    root: &Path,
+    directory: &Path,
+    depth: usize,
+    visited: &mut usize,
+    out: &mut WorkspaceSnapshot,
+) {
+    if depth > MAX_SEARCH_DEPTH || *visited >= MAX_SNAPSHOT_ENTRIES {
+        return;
+    }
+    let Ok(reader) = fs::read_dir(directory) else { return };
+    for entry in reader.flatten() {
+        if *visited >= MAX_SNAPSHOT_ENTRIES {
+            return;
+        }
+        // file_type() 基于 symlink_metadata：符号链接按链接本身处理，不跟随。
+        let Ok(file_type) = entry.file_type() else { continue };
+        let name = entry.file_name().to_string_lossy().to_string();
+        if file_type.is_dir() {
+            if SKIP_SEARCH_DIRS.contains(&name.as_str()) {
+                continue;
+            }
+            snapshot_walk(root, &entry.path(), depth + 1, visited, out);
+        } else if file_type.is_file() {
+            let Ok(metadata) = entry.metadata() else { continue };
+            let entry_path = entry.path();
+            let Ok(relative) = entry_path.strip_prefix(root) else { continue };
+            let mtime = metadata
+                .modified()
+                .ok()
+                .and_then(|value| value.duration_since(UNIX_EPOCH).ok())
+                .map(|value| value.as_nanos())
+                .unwrap_or(0);
+            out.insert(
+                relative.to_string_lossy().to_string(),
+                (mtime, metadata.len()),
+            );
+            *visited += 1;
+        }
+    }
+}
+
+fn workspace_changes_since(
+    before: &WorkspaceSnapshot,
+    after: &WorkspaceSnapshot,
+) -> Vec<Value> {
+    let mut changes = Vec::new();
+    for (path, entry) in after {
+        if before.get(path) == Some(entry) {
+            continue;
+        }
+        let created = !before.contains_key(path);
+        changes.push(json!({
+            "path": path,
+            "status": if created { "created" } else { "modified" },
+            "created": created,
+            "undo_basis": "none",
+        }));
+        if changes.len() >= MAX_GIT_CHANGE_ENTRIES {
+            return changes;
+        }
+    }
+    for path in before.keys() {
+        if after.contains_key(path) {
+            continue;
+        }
+        changes.push(json!({
+            "path": path,
+            "status": "deleted",
+            "created": false,
+            "undo_basis": "none",
+        }));
+        if changes.len() >= MAX_GIT_CHANGE_ENTRIES {
+            break;
+        }
+    }
+    changes
+}
+
+/// 路径 -> (归一化状态, 修改时间纳秒, 字节数)。
+/// 只比状态码会漏掉“文件本来就有未暂存改动、命令又改了内容”的情况，
+/// 所以同时记录大小与 mtime。
+type GitSnapshot = BTreeMap<String, (String, u128, u64)>;
+
+/// 命令执行前后的 git 工作区快照。非 Git 仓库或 git 不可用时返回 None。
+fn git_snapshot(workspace: &Workspace) -> Option<GitSnapshot> {
+    // status 的路径相对仓库根；先取工作区相对仓库根的前缀，输出统一成
+    // 工作区相对路径，顺便丢掉工作区之外的仓库改动。
+    let prefix_output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(workspace.root())
+        .args(["rev-parse", "--show-prefix"])
+        .output()
+        .ok()?;
+    if !prefix_output.status.success() {
+        return None;
+    }
+    let prefix = String::from_utf8_lossy(&prefix_output.stdout)
+        .trim()
+        .trim_end_matches('/')
+        .to_string();
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(workspace.root())
+        // -z：路径不做 C 风格转义，中文/空格文件名也能原样对应到磁盘。
+        .args(["status", "--porcelain", "-z", "--untracked-files=all"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let mut entries = BTreeMap::new();
+    let mut fields = output.stdout.split(|byte| *byte == 0);
+    while let Some(field) = fields.next() {
+        if entries.len() >= MAX_GIT_CHANGE_ENTRIES {
+            break;
+        }
+        if field.len() < 4 {
+            continue;
+        }
+        let code = String::from_utf8_lossy(&field[..2]).trim().to_string();
+        let raw = String::from_utf8_lossy(&field[3..]).to_string();
+        // 重命名/复制在 -z 里后面还跟着旧路径字段，必须先消费掉。
+        if code.starts_with('R') || code.starts_with('C') {
+            let _ = fields.next();
+        }
+        let path = if prefix.is_empty() {
+            raw
+        } else {
+            match raw.strip_prefix(&format!("{prefix}/")) {
+                Some(stripped) => stripped.to_string(),
+                None => continue,
+            }
+        };
+        if path.is_empty() {
+            continue;
+        }
+        let meta = fs::metadata(workspace.root().join(&path)).ok();
+        let mtime = meta
+            .as_ref()
+            .and_then(|item| item.modified().ok())
+            .and_then(|value| value.duration_since(UNIX_EPOCH).ok())
+            .map(|value| value.as_nanos())
+            .unwrap_or(0);
+        let bytes = meta.map(|item| item.len()).unwrap_or(0);
+        entries.insert(path, (normalize_git_status(&code), mtime, bytes));
+    }
+    Some(entries)
+}
+
+fn normalize_git_status(code: &str) -> String {
+    let mut chars = code.chars();
+    let index = chars.next().unwrap_or(' ');
+    let worktree = chars.next().unwrap_or(' ');
+    let picked = if index != ' ' && index != '?' { index } else { worktree };
+    match picked {
+        '?' => "untracked",
+        'A' => "added",
+        'D' => "deleted",
+        'R' => "renamed",
+        'C' => "copied",
+        'U' => "conflicted",
+        _ => "modified",
+    }
+    .to_string()
+}
+
+/// 命令前不存在的变更（状态、大小或 mtime 变化）才归给这次命令。
+fn git_changes_since(before: &GitSnapshot, after: &GitSnapshot) -> Vec<Value> {
+    after
+        .iter()
+        .filter(|(path, entry)| before.get(*path) != Some(entry))
+        .take(MAX_GIT_CHANGE_ENTRIES)
+        .map(|(path, (status, _, _))| {
+            json!({
+                "path": path,
+                "status": status,
+                "created": status == "untracked" || status == "added",
+                // Git 仓库里可用 checkout/clean 恢复，撤销依据明确为 git。
+                "undo_basis": "git",
+            })
+        })
+        .collect()
+}
+
 async fn run_command(
     workspace: &Workspace,
     arguments: &Value,
@@ -262,15 +1284,21 @@ async fn run_command(
         .unwrap_or(ceiling);
     let timeout_ms = requested.clamp(1_000, ceiling);
 
-    let cwd = workspace.root().to_path_buf();
-    let mut process = if cfg!(windows) {
-        let mut process = Command::new("cmd");
-        process.arg("/C").arg(command);
-        process
+    // 命令可能通过 shell 写文件（不走 local_write_file），执行前后各拍一次
+    // 快照：Git 仓库用 status+mtime，非 Git 工作区用 path+mtime+size。
+    let git_before = git_snapshot(workspace);
+    let files_before = if git_before.is_none() {
+        Some(workspace_snapshot(workspace.root()))
     } else {
-        let mut process = Command::new("sh");
-        process.arg("-c").arg(command);
-        process
+        None
+    };
+
+    let cwd = workspace.root().to_path_buf();
+    // 批准之后仍然要有内核级边界：沙箱只放开工作区与临时目录的写权限。
+    let mut process = if cfg!(windows) {
+        sandbox::wrap("cmd", &["/C", command], workspace.root())
+    } else {
+        sandbox::wrap("sh", &["-c", command], workspace.root())
     };
     process
         .current_dir(&cwd)
@@ -312,9 +1340,11 @@ async fn run_command(
     let (stderr_bytes, stderr_truncated) = join_reader(stderr_task).await?;
     let duration_ms = started.elapsed().as_millis() as u64;
     let display_cwd = workspace.display_path(workspace.root());
-    Ok(json!({
+    let mut result = json!({
         "command": command,
         "cwd": if display_cwd.is_empty() { ".".to_string() } else { display_cwd },
+        // 让调用方（以及审批记录）能看到这次执行到底受没受内核约束。
+        "sandbox": sandbox::kind(),
         "exit_code": status.and_then(|status| status.code()),
         "ok": status.map(|status| status.success()).unwrap_or(false),
         "timed_out": timed_out,
@@ -324,7 +1354,22 @@ async fn run_command(
         "stderr": String::from_utf8_lossy(&stderr_bytes),
         "stdout_truncated": stdout_truncated,
         "stderr_truncated": stderr_truncated,
-    }))
+    });
+    if let Some(before) = git_before {
+        if let Some(after) = git_snapshot(workspace) {
+            let changes = git_changes_since(&before, &after);
+            if !changes.is_empty() {
+                result["git_changes"] = Value::Array(changes);
+            }
+        }
+    } else if let Some(before) = files_before {
+        // 没有 Git 就没有恢复依据：如实上报 undo_basis=none，由界面禁用撤销。
+        let changes = workspace_changes_since(&before, &workspace_snapshot(workspace.root()));
+        if !changes.is_empty() {
+            result["workspace_changes"] = Value::Array(changes);
+        }
+    }
+    Ok(result)
 }
 
 async fn read_capped<R>(mut reader: R, cap: usize) -> std::io::Result<(Vec<u8>, bool)>
@@ -447,6 +1492,123 @@ mod tests {
     }
 
     #[test]
+    fn writes_a_new_file_inside_the_workspace() {
+        let (dir, workspace) = setup();
+        let result = execute(
+            &workspace,
+            LOCAL_WRITE_FILE,
+            &json!({"path": "src/new.py", "content": "print('hi')\n"}),
+            &Limits::default(),
+        );
+        // 父目录不存在：拒绝而不是擅自建目录。
+        assert!(matches!(result.unwrap_err(), ToolError::Workspace(_)));
+
+        fs::create_dir(dir.path().join("src")).unwrap();
+        let created = execute(
+            &workspace,
+            LOCAL_WRITE_FILE,
+            &json!({"path": "src/new.py", "content": "print('hi')\n"}),
+            &Limits::default(),
+        )
+        .unwrap();
+        assert_eq!(created["created"], json!(true));
+        assert_eq!(created["bytes"], json!(12));
+        assert_eq!(
+            fs::read_to_string(dir.path().join("src/new.py")).unwrap(),
+            "print('hi')\n"
+        );
+    }
+
+    #[test]
+    fn overwrites_an_existing_file_without_leaving_temp_files() {
+        let (dir, workspace) = setup();
+        let result = execute(
+            &workspace,
+            LOCAL_WRITE_FILE,
+            &json!({"path": "notes.md", "content": "rewritten"}),
+            &Limits::default(),
+        )
+        .unwrap();
+        assert_eq!(result["created"], json!(false));
+        assert_eq!(fs::read_to_string(dir.path().join("notes.md")).unwrap(), "rewritten");
+        let leftovers: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with(".ipx-write-"))
+            .collect();
+        assert!(leftovers.is_empty(), "temporary files were left behind");
+    }
+
+    #[test]
+    fn keeps_a_backup_and_allows_reverting_overwrites() {
+        let (dir, workspace) = setup();
+        let result = execute(
+            &workspace,
+            LOCAL_WRITE_FILE,
+            &json!({"path": "notes.md", "content": "agent version"}),
+            &Limits::default(),
+        )
+        .unwrap();
+        let token = result["backup"].as_str().expect("overwrite should produce a backup");
+        let backup = read_backup(&workspace, token).unwrap();
+        assert_eq!(backup["content"], json!("# 周报\n完成度 80%"));
+
+        revert_file(&workspace, token, "notes.md").unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.path().join("notes.md")).unwrap(),
+            "# 周报\n完成度 80%"
+        );
+    }
+
+    #[test]
+    fn a_new_file_has_no_backup_to_revert() {
+        let (dir, workspace) = setup();
+        let result = execute(
+            &workspace,
+            LOCAL_WRITE_FILE,
+            &json!({"path": "fresh.md", "content": "new"}),
+            &Limits::default(),
+        )
+        .unwrap();
+        assert_eq!(result["backup"], Value::Null);
+        assert!(dir.path().join("fresh.md").exists());
+    }
+
+    #[test]
+    fn refuses_to_write_outside_the_workspace() {
+        let (_dir, workspace) = setup();
+        for path in ["../escape.txt", "/tmp/escape.txt"] {
+            let error = execute(
+                &workspace,
+                LOCAL_WRITE_FILE,
+                &json!({"path": path, "content": "x"}),
+                &Limits::default(),
+            )
+            .unwrap_err();
+            assert!(
+                matches!(error, ToolError::Workspace(_)),
+                "{path} produced {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn enforces_the_byte_budget_for_writes() {
+        let (_dir, workspace) = setup();
+        let limits = Limits { max_bytes: 4, ..Limits::default() };
+        assert!(matches!(
+            execute(
+                &workspace,
+                LOCAL_WRITE_FILE,
+                &json!({"path": "notes.md", "content": "12345"}),
+                &limits
+            )
+            .unwrap_err(),
+            ToolError::TooLarge { .. }
+        ));
+    }
+
+    #[test]
     fn reports_a_directory_as_not_a_file() {
         let (_dir, workspace) = setup();
         assert!(matches!(
@@ -545,12 +1707,207 @@ mod tests {
     }
 
     #[test]
+    fn patches_an_exact_match_and_reports_the_diff() {
+        let (dir, workspace) = setup();
+        let result = execute(
+            &workspace,
+            LOCAL_APPLY_PATCH,
+            &json!({
+                "path": "notes.md",
+                "edits": [{"old": "完成度 80%", "new": "完成度 95%"}]
+            }),
+            &Limits::default(),
+        )
+        .unwrap();
+        assert_eq!(result["applied"], json!(1));
+        assert_eq!(result["bytes_before"], json!("# 周报\n完成度 80%".len()));
+        assert_eq!(result["bytes_after"], json!("# 周报\n完成度 95%".len()));
+        assert_eq!(result["diff_summary"]["hunks"][0]["start_line"], json!(2));
+        assert_eq!(
+            fs::read_to_string(dir.path().join("notes.md")).unwrap(),
+            "# 周报\n完成度 95%"
+        );
+
+        // 撤销依据与 local_write_file 共用同一份备份。
+        let token = result["backup"].as_str().unwrap();
+        revert_file(&workspace, token, "notes.md").unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.path().join("notes.md")).unwrap(),
+            "# 周报\n完成度 80%"
+        );
+    }
+
+    #[test]
+    fn refuses_an_ambiguous_match_without_replace_all() {
+        let (dir, workspace) = setup();
+        fs::write(dir.path().join("dup.txt"), "x\nx\n").unwrap();
+        let arguments = json!({
+            "path": "dup.txt",
+            "edits": [{"old": "x", "new": "y"}]
+        });
+        let error = execute(&workspace, LOCAL_APPLY_PATCH, &arguments, &Limits::default())
+            .unwrap_err();
+        assert!(error.to_string().contains("AMBIGUOUS_MATCH"), "{error}");
+        assert_eq!(fs::read_to_string(dir.path().join("dup.txt")).unwrap(), "x\nx\n");
+
+        let result = execute(
+            &workspace,
+            LOCAL_APPLY_PATCH,
+            &json!({"path": "dup.txt", "edits": [{"old": "x", "new": "y", "replace_all": true}]}),
+            &Limits::default(),
+        )
+        .unwrap();
+        assert_eq!(result["applied"], json!(1));
+        assert_eq!(fs::read_to_string(dir.path().join("dup.txt")).unwrap(), "y\ny\n");
+    }
+
+    #[test]
+    fn matches_through_indentation_and_blank_line_differences() {
+        let (dir, workspace) = setup();
+        fs::write(dir.path().join("code.py"), "def f():\n    return 1\n").unwrap();
+        let result = execute(
+            &workspace,
+            LOCAL_APPLY_PATCH,
+            &json!({
+                "path": "code.py",
+                "edits": [{"old": "def f():\n\n  return 1", "new": "def f():\n    return 2"}]
+            }),
+            &Limits::default(),
+        )
+        .unwrap();
+        assert_eq!(result["applied"], json!(1));
+        assert_eq!(
+            fs::read_to_string(dir.path().join("code.py")).unwrap(),
+            "def f():\n    return 2\n"
+        );
+    }
+
+    #[test]
+    fn reports_no_match_with_nearest_lines_and_file_head() {
+        let (_dir, workspace) = setup();
+        let error = execute(
+            &workspace,
+            LOCAL_APPLY_PATCH,
+            &json!({
+                "path": "notes.md",
+                "edits": [{"old": "完全不存在的原文", "new": "x"}]
+            }),
+            &Limits::default(),
+        )
+        .unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("NO_MATCH"), "{message}");
+        assert!(message.contains("local_read_file"), "{message}");
+        assert!(message.contains("file_head"), "{message}");
+    }
+
+    #[test]
+    fn applies_no_edit_when_a_later_edit_fails() {
+        let (dir, workspace) = setup();
+        let error = execute(
+            &workspace,
+            LOCAL_APPLY_PATCH,
+            &json!({
+                "path": "notes.md",
+                "edits": [
+                    {"old": "完成度 80%", "new": "完成度 95%"},
+                    {"old": "不存在", "new": "x"}
+                ]
+            }),
+            &Limits::default(),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("NO_MATCH"), "{error}");
+        assert_eq!(
+            fs::read_to_string(dir.path().join("notes.md")).unwrap(),
+            "# 周报\n完成度 80%"
+        );
+    }
+
+    #[test]
+    fn rejects_a_stale_expected_sha256() {
+        let (dir, workspace) = setup();
+        let error = execute(
+            &workspace,
+            LOCAL_APPLY_PATCH,
+            &json!({
+                "path": "notes.md",
+                "expected_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                "edits": [{"old": "完成度 80%", "new": "完成度 95%"}]
+            }),
+            &Limits::default(),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("EXPECTED_SHA256_MISMATCH"), "{error}");
+        assert_eq!(
+            fs::read_to_string(dir.path().join("notes.md")).unwrap(),
+            "# 周报\n完成度 80%"
+        );
+    }
+
+    #[test]
+    fn refuses_to_patch_a_missing_file() {
+        let (_dir, workspace) = setup();
+        let error = execute(
+            &workspace,
+            LOCAL_APPLY_PATCH,
+            &json!({"path": "missing.txt", "edits": [{"old": "a", "new": "b"}]}),
+            &Limits::default(),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("MISSING_FILE"), "{error}");
+    }
+
+    #[test]
+    fn preserves_crlf_line_endings() {
+        let (dir, workspace) = setup();
+        fs::write(dir.path().join("win.txt"), "a\r\nb\r\n").unwrap();
+        execute(
+            &workspace,
+            LOCAL_APPLY_PATCH,
+            &json!({"path": "win.txt", "edits": [{"old": "b", "new": "c"}]}),
+            &Limits::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.path().join("win.txt")).unwrap(),
+            "a\r\nc\r\n"
+        );
+    }
+
+    #[test]
+    fn detects_verification_commands_from_root_manifests() {
+        let (dir, workspace) = setup();
+        fs::write(
+            dir.path().join("package.json"),
+            r#"{"scripts":{"test":"vitest","lint":"eslint ."}}"#,
+        )
+        .unwrap();
+        let result = execute(
+            &workspace,
+            LOCAL_WRITE_FILE,
+            &json!({"path": "a.txt", "content": "x"}),
+            &Limits::default(),
+        )
+        .unwrap();
+        let commands: Vec<&str> = result["verification_candidates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["command"].as_str())
+            .collect();
+        assert!(commands.contains(&"npm test"), "{commands:?}");
+        assert!(commands.contains(&"npm run lint"), "{commands:?}");
+        assert!(!commands.contains(&"npm run typecheck"), "{commands:?}");
+    }
+
+    #[test]
     fn refuses_an_unknown_tool() {
         let (_dir, workspace) = setup();
         assert!(matches!(
             execute(
                 &workspace,
-                "local_write_file",
+                "local_delete_file",
                 &json!({}),
                 &Limits::default()
             )
@@ -560,16 +1917,23 @@ mod tests {
     }
 
     #[test]
-    fn declares_read_and_opt_in_command_capabilities() {
+    fn declares_read_write_and_opt_in_command_capabilities() {
         let names = capabilities();
         assert_eq!(
-            &names[..3],
-            &[LOCAL_READ_FILE, LOCAL_LIST_DIR, LOCAL_RUN_COMMAND]
+            &names[..6],
+            &[
+                LOCAL_READ_FILE,
+                LOCAL_LIST_DIR,
+                LOCAL_SEARCH_FILES,
+                LOCAL_WRITE_FILE,
+                LOCAL_APPLY_PATCH,
+                LOCAL_RUN_COMMAND,
+            ]
         );
         #[cfg(not(target_os = "macos"))]
-        assert_eq!(names.len(), 3);
+        assert_eq!(names.len(), 6);
         #[cfg(target_os = "macos")]
-        assert_eq!(names.len(), 10);
+        assert_eq!(names.len(), 13);
     }
 
     #[tokio::test]
@@ -605,6 +1969,35 @@ mod tests {
         assert_eq!(result["ok"], json!(true));
         assert_eq!(result["timed_out"], json!(false));
         assert_eq!(result["cwd"], json!("."));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn command_cannot_write_outside_the_workspace() {
+        let (dir, workspace) = setup();
+        // 逃逸目标不能放在临时目录里：沙箱允许写 TMPDIR，测不出边界。
+        let outside = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("ipx-sandbox-escape-{}.txt", std::process::id()));
+        let _ = fs::remove_file(&outside);
+        let command = format!(
+            "printf ok > inside.txt; printf no > '{}'",
+            outside.display()
+        );
+
+        let result = execute_async(
+            &workspace,
+            LOCAL_RUN_COMMAND,
+            &json!({ "command": command }),
+            &Limits::default(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(result["sandbox"], json!("seatbelt"));
+        assert!(dir.path().join("inside.txt").exists(), "工作区内写入应成功");
+        assert!(!outside.exists(), "工作区外写入应被内核拒绝");
+        let _ = fs::remove_file(&outside);
     }
 
     #[cfg(unix)]
@@ -675,5 +2068,193 @@ mod tests {
         .unwrap();
         std::env::remove_var("IPX_TEST_SECRET");
         assert_eq!(result["stdout"], json!(""));
+    }
+
+    #[test]
+    fn searches_file_names_recursively_and_skips_dependency_dirs() {
+        let (dir, workspace) = setup();
+        fs::create_dir_all(dir.path().join("src/components")).unwrap();
+        fs::write(dir.path().join("src/components/ReportCard.tsx"), "x").unwrap();
+        fs::create_dir_all(dir.path().join("node_modules/pkg")).unwrap();
+        fs::write(dir.path().join("node_modules/pkg/report.js"), "x").unwrap();
+        let result = execute(
+            &workspace,
+            LOCAL_SEARCH_FILES,
+            &json!({"query": "report"}),
+            &Limits::default(),
+        )
+        .unwrap();
+        let paths: Vec<String> = result["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["path"].as_str().unwrap_or_default().to_string())
+            .collect();
+        assert!(paths.iter().any(|path| path == "src/components/ReportCard.tsx"));
+        assert!(!paths.iter().any(|path| path.starts_with("node_modules/")));
+    }
+
+    #[test]
+    fn search_respects_scope_and_result_limit() {
+        let (dir, workspace) = setup();
+        fs::create_dir_all(dir.path().join("docs")).unwrap();
+        fs::write(dir.path().join("docs/a.md"), "").unwrap();
+        fs::write(dir.path().join("docs/b.md"), "").unwrap();
+        fs::write(dir.path().join("root.md"), "").unwrap();
+        let result = execute(
+            &workspace,
+            LOCAL_SEARCH_FILES,
+            &json!({"query": ".md", "path": "docs", "max_results": 1}),
+            &Limits::default(),
+        )
+        .unwrap();
+        assert_eq!(result["count"], json!(1));
+        assert_eq!(result["results"][0]["path"], json!("docs/a.md"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn search_does_not_follow_symlinks_outside_the_workspace() {
+        let (dir, workspace) = setup();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("secret-report.md"), "secret").unwrap();
+        std::os::unix::fs::symlink(outside.path(), dir.path().join("linked")).unwrap();
+        let result = execute(
+            &workspace,
+            LOCAL_SEARCH_FILES,
+            &json!({"query": "secret"}),
+            &Limits::default(),
+        )
+        .unwrap();
+        assert_eq!(result["count"], json!(0));
+    }
+
+    #[test]
+    fn normalizes_git_status_codes() {
+        assert_eq!(normalize_git_status("??"), "untracked");
+        assert_eq!(normalize_git_status(" M"), "modified");
+        assert_eq!(normalize_git_status("M "), "modified");
+        assert_eq!(normalize_git_status("A "), "added");
+        assert_eq!(normalize_git_status("R "), "renamed");
+    }
+
+    #[test]
+    fn only_new_or_changed_paths_belong_to_the_command() {
+        let before = BTreeMap::from([("a.ts".to_string(), ("modified".to_string(), 1, 10))]);
+        let after = BTreeMap::from([
+            ("a.ts".to_string(), ("modified".to_string(), 1, 10)),
+            ("b.ts".to_string(), ("untracked".to_string(), 2, 20)),
+        ]);
+        let changes = git_changes_since(&before, &after);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0]["path"], json!("b.ts"));
+        assert_eq!(changes[0]["created"], json!(true));
+
+        // 状态没变但内容被命令改写（大小或 mtime 变化）也要算进来。
+        let rewritten = BTreeMap::from([("a.ts".to_string(), ("modified".to_string(), 1, 12))]);
+        let changes = git_changes_since(&before, &rewritten);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0]["path"], json!("a.ts"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn reports_shell_writes_without_git_as_unrecoverable() {
+        let (_dir, workspace) = setup();
+        let result = execute_async(
+            &workspace,
+            LOCAL_RUN_COMMAND,
+            &json!({"command": "printf hi > made.txt"}),
+            &Limits::default(),
+        )
+        .await
+        .unwrap();
+        let changes = result["workspace_changes"].as_array().unwrap();
+        assert_eq!(changes.len(), 1, "{changes:?}");
+        assert_eq!(changes[0]["path"], json!("made.txt"));
+        assert_eq!(changes[0]["created"], json!(true));
+        assert_eq!(changes[0]["undo_basis"], json!("none"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn reports_files_created_by_a_command() {
+        let (dir, workspace) = setup();
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(dir.path())
+                .args(args)
+                .env("GIT_AUTHOR_NAME", "test")
+                .env("GIT_AUTHOR_EMAIL", "test@example.com")
+                .env("GIT_COMMITTER_NAME", "test")
+                .env("GIT_COMMITTER_EMAIL", "test@example.com")
+                .status()
+                .expect("git runs")
+        };
+        assert!(git(&["init", "-q"]).success());
+        assert!(git(&["add", "."]).success());
+        assert!(git(&["commit", "-qm", "init"]).success());
+
+        let result = execute_async(
+            &workspace,
+            LOCAL_RUN_COMMAND,
+            &json!({"command": "printf hi > added.txt && printf '报告' > '报告.md'"}),
+            &Limits::default(),
+        )
+        .await
+        .unwrap();
+        let changes = result["git_changes"].as_array().cloned().unwrap_or_default();
+        let added = changes
+            .iter()
+            .find(|item| item["path"] == json!("added.txt"))
+            .cloned()
+            .expect("new file is reported");
+        assert_eq!(added["created"], json!(true));
+        // -z 解析保证中文文件名不会被 C 风格转义破坏。
+        assert!(
+            changes.iter().any(|item| item["path"] == json!("报告.md")),
+            "changes={changes:?}",
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn reports_workspace_relative_paths_inside_a_larger_repository() {
+        let base = tempfile::tempdir().unwrap();
+        let repo = base.path().join("repo");
+        let sub = repo.join("sub");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(repo.join("root.txt"), "root").unwrap();
+        fs::write(sub.join("app.ts"), "export {}".to_string()).unwrap();
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args(args)
+                .env("GIT_AUTHOR_NAME", "test")
+                .env("GIT_AUTHOR_EMAIL", "test@example.com")
+                .env("GIT_COMMITTER_NAME", "test")
+                .env("GIT_COMMITTER_EMAIL", "test@example.com")
+                .status()
+                .expect("git runs")
+        };
+        assert!(git(&["init", "-q"]).success());
+        assert!(git(&["add", "."]).success());
+        assert!(git(&["commit", "-qm", "init"]).success());
+        fs::write(repo.join("root.txt"), "changed outside").unwrap();
+
+        let workspace = Workspace::open(&sub).unwrap();
+        let result = execute_async(
+            &workspace,
+            LOCAL_RUN_COMMAND,
+            &json!({"command": "printf '// touched' >> app.ts"}),
+            &Limits::default(),
+        )
+        .await
+        .unwrap();
+        let changes = result["git_changes"].as_array().cloned().unwrap_or_default();
+        assert_eq!(changes.len(), 1, "changes={changes:?}");
+        assert_eq!(changes[0]["path"], json!("app.ts"));
     }
 }

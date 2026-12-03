@@ -42,7 +42,6 @@ const ICONS = {
   graph: `<circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="7" r="2.2"/><circle cx="12" cy="18" r="2.2"/><path d="m8 6.6 8 .4M7 8l4 8M17 9l-4 7"/>`,
   datasource: `<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>`,
   intelligence: `<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.6"/>`,
-  agentWorkspace: `<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 9l3 3-3 3M13 15h4"/>`,
   automation: `<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/><path d="M5 5l2 2M19 5l-2 2"/>`,
   costs: `<path d="M12 3v18M16 7.5c0-1.7-1.8-3-4-3s-4 1.3-4 3 1.8 3 4 3 4 1.3 4 3-1.8 3-4 3-4-1.3-4-3"/>`,
   evaluation: `<path d="M5 4h14v16H5z"/><path d="M8 9h8M8 13h8M8 17h5"/><path d="m15 17 1.6 1.6L20 15.2"/>`,
@@ -79,7 +78,7 @@ export const PRIMARY_GROUPS: NavGroup[] = [
     label: "知识与 Agent",
     items: [
       { view: "knowledge", label: "知识库", icon: ICONS.knowledge },
-      { view: "agents", label: "Agent", icon: ICONS.agents },
+      { view: "agent-board", label: "Agent 协作看板", icon: ICONS.board },
     ],
   },
   {
@@ -112,14 +111,12 @@ export const EXTENSION_GROUPS: NavGroup[] = [
   {
     label: "Agent",
     items: [
-      { view: "agent-board", label: "Agent Board", icon: ICONS.board, desc: "Needs You、进行中与已完成" },
       { view: "agent-timeline", label: "Agent Timeline", icon: ICONS.timeline, desc: "单个运行的事件与资源消耗" },
       { view: "harnesses", label: "Harness Center", icon: ICONS.harness, desc: "执行框架与模型解耦" },
       { view: "models", label: "模型服务", icon: ICONS.models, desc: "供应商、Profile 与路由" },
       { view: "skills", label: "Skills", icon: ICONS.skills, desc: "技能版本、启停与回滚" },
       { view: "teams", label: "Agent 团队", icon: ICONS.teams, desc: "多 Agent 协作与回放" },
       { view: "agent-internals", label: "多 Agent 实现", icon: ICONS.agents, desc: "委派路径、工具池与父子运行" },
-      { view: "agent-workspaces", label: "Agent 工作区", icon: ICONS.agentWorkspace, desc: "隔离运行环境与资源" },
     ],
   },
   {

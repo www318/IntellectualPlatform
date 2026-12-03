@@ -63,6 +63,28 @@ flowchart LR
 - 插件装配：按 Harness 配置解析插件、校验能力、注入端口、记录运行快照。
 - 持久化：`agent_runs` / `agent_messages` / `agent_run_steps` / `model_usage` / `run_events` 的写入由内核完成，插件不直接写库。
 
+### 3.1.1 审批是恢复点，不是终点
+
+`waiting_approval` 是可恢复的中间态：批准只放行被卡住的那一次调用，运行随后由续跑入口继续执行已保存的计划。
+
+- **逐步骤授权**：批准只覆盖当前步骤；后续步骤若同样需要审批，会生成新的 `tool_approvals` 记录并再次暂停，不存在“一次批准、批量放行”。
+- **不新增轮次**：恢复后只继续 checkpoint 里已保存的计划，不再让规划器新增步骤，避免一次批准衍生出新的副作用调用。
+- **幂等**：批准路径把结果写回 `agent_tool_executions`；恢复时已完成步骤从账本回放，不会重复调用工具。
+- **租约**：续跑入口抢占时写 `resume_owner` / `resume_lease_expires_at` / `lease_generation`；执行期间（含长工具调用）每 45 秒续租，心跳连接是短生命周期连接。租约过期的 `running` 运行由看门狗接管，旧 owner 的写入因 generation 不匹配被拒绝。
+- **失败语义**：某一步失败时，不依赖它的步骤继续执行，依赖它的步骤跳过；恢复路径与一次跑完的行为一致（`tests/test_approval_resume.py`）。
+- **审计**：每次恢复写 `agent.run.resumed`（带 `approval_id`），运行上累计 `approval_count` / `resume_count`。旧语义（审批直接完成运行）的历史数据由 `scripts/backfill_approval_attribution.py` 补 `agent.run.attribution.backfill` 归因。
+
+#### 接管时仍有在途工具调用
+
+心跳丢失后看门狗会接管。若此时旧执行者还有一个工具调用在跑，最终状态取决于新 owner 读账本的时机：
+
+| 新 owner 读到的账本状态 | 结果 |
+| --- | --- |
+| `STARTED`（工具尚未回写） | 运行落 `failed`，提示人工核对；旧执行者稍后写入的 `COMPLETED` 成为孤立记录 |
+| `SUCCEEDED` | 回放该结果并继续，运行正常完成 |
+
+两种结果都是安全的：工具只执行一次，`failed` 不代表副作用失败。排查时看到“运行 failed 但账本里是 COMPLETED”属于这一分支，不是新问题。
+
 ### 3.2 内核端口（Port）
 
 | Port | 职责 | 现有实现 | 目标插件 |
@@ -191,6 +213,52 @@ class AnswerPort(Protocol):
 3. 校验：manifest 格式、能力类型、配置 schema、权限与租户策略的交集；失败 fail-closed，拒绝启动该 Run。
 4. 依赖解析：例如 `ipx.rag.knowledge` 依赖 `model` 能力；缺失则报明确错误，不静默降级。
 5. 运行快照落库，再进入状态机。
+
+#### 5.3.1 Profile 与依赖解析（已实现）
+
+- Manifest 新增 `requires` / `optional_requires`（`type` + `id` + 可选版本范围）、`compatibility`（内核 API 范围）、`lifecycle_scope`（`application` / `workspace` / `run`）。
+- `PluginRegistry` 注册期拒绝重复 key 与重复能力提供者；解析期按依赖闭包自动拉入提供者，依赖排在依赖方之前，循环依赖报完整链路，缺失依赖报 `owner -> requires type:id`，内核版本不兼容在 Run 创建前失败。`resolve(required=...)` 同时接受 `"retriever"` 与 `"retriever:knowledge"`。
+- [profile.py](../../../services/harness_kernel/profile.py)：`ProfileLayer` 有序叠加（IPX 默认 → 工作区/项目 → 用户选择），后层按配置键覆盖前层，`enabled: false` 移除插件；输出 `ResolvedProfile`（插件顺序、版本、配置、每项配置来源层、sha256 摘要），可直接作为 Run 的 `plugin_config` 输入。
+- Profile 只含插件 `key` 与 `config`；`entrypoint` / `module` / `command` 等代码字段在解析入口直接拒绝。
+- 验收测试：`tests/test_plugin_resolution.py`。
+
+#### 5.3.2 生命周期与作用域（已实现）
+
+- [lifecycle.py](../../../services/harness_kernel/lifecycle.py)：插件 `start(context) -> disposer`，支持同步/异步；无运行时实现的声明式插件可没有 starter。
+- 清理按启动的逆序执行（消费者先于其依赖停止）；`dispose()` 幂等，重复调用不再执行，单个 disposer 失败不会跳过其余清理，最后聚合为 `PluginDisposeError`。
+- 启动失败逆序回滚已启动插件并抛 `PluginStartError`，不留下半注册状态。
+- 每个装配只有一个 `LifecycleScope`；声明为 `run` 的插件不能挂到 `application` 装配（反之亦然），把作用域错配变成启动前失败。
+- `run_plugin_scope(...)` 是 Run 作用域的异步上下文管理器：无论完成、取消还是异常，退出时释放 listener、临时文件与订阅；恢复时重新进入即重建 Run 资源，已冻结的计划由 `HarnessEngine.plan` 的 `existing_plan` 复用。
+- `PluginHost.apply(layers)` 原子热更新：先解析并启动新装配，成功后才停止旧实例；解析或启动失败时旧实例保持运行。
+- 验收测试：`tests/test_plugin_lifecycle.py`。
+
+#### 5.3.3 类型化扩展点（已实现）
+
+[hooks.py](../../../services/harness_kernel/hooks.py) 只开放四个横切点，其余调用仍走 Port：
+
+| 扩展点 | 版本 | 允许的 kind | 默认超时 | 错误策略 | 审计事件 |
+| --- | --- | --- | --- | --- | --- |
+| `run.before_start` | v1 | observer / transformer | 2000ms | fail | `execution.hook.run.before_start` |
+| `tool.before_execute` | v1 | observer / decision / transformer | 2000ms | fail | `execution.hook.tool.before_execute` |
+| `tool.after_execute` | v1 | observer / transformer | 500ms | isolate | `execution.hook.tool.after_execute` |
+| `answer.before_emit` | v1 | observer / transformer | 500ms | isolate | `execution.hook.answer.before_emit` |
+
+- Observer 只读：返回值忽略、异常始终隔离，坏监听不会失败一次 Run。
+- Transformer 按 `(priority, 注册顺序)` 执行，后者输入取前者输出，返回值必须仍是该扩展点的 payload 类型；`fail` 点失败即中止，`isolate` 点保留上一个 payload 并记录错误。
+- Decision 只能拒绝：仅允许 `kernel=True` 的 hook 注册；任一拒绝即 `allowed=False` 并跳过全部 transformer，普通插件无法放行内核已拒绝的调用。
+- 审计事件带扩展点、hook key、kind、payload 版本、结果（ok/error/timeout/denied）、耗时与 `run_id`；审计 sink 自身失败不会影响运行。
+- 超时只作用于异步 handler；同步 handler 就地执行且应保持轻量。
+- 验收测试：`tests/test_harness_hooks.py`。
+
+#### 5.3.4 诊断与开发者工具（已实现）
+
+- [diagnostics.py](../../../services/harness_kernel/diagnostics.py)：
+  - `inspect_harness(layers, registry)`：输出插件顺序、信任级别、作用域、启用原因（`selected` / `dependency`）、来源层、提供的能力、依赖及其提供者、每项配置的覆盖层与最终摘要。
+  - `validate_manifest(payload, registry)`：不导入、不执行插件代码，静态检查契约形状、未知字段与代码字段、内核兼容范围、能力冲突、依赖可解析性（可选依赖缺失记 warning）。
+  - `render_docs(registry)`：从 `EXTENSION_POINTS`、`PluginManifest` 字段、`ports.py` 与注册表生成参考文档和示例 manifest，避免文档与契约漂移。
+- [testing.py](../../../services/harness_kernel/testing.py)：为全部 Port 提供 fake，插件作者可用 `isinstance(fake, SomePort)` 做独立契约校验。
+- CLI（`cli/ipx.py`，入口 `ipx`）：`ipx harness inspect <profile>`（`--required` 可重复、`--json`）、`ipx harness docs`、`ipx plugin validate <manifest>`（`--json`；不合法退出码 1）。三者均在本地运行，不依赖 API 服务。
+- 验收测试：`tests/test_harness_diagnostics.py`。
 
 ## 6. RAG 插件
 

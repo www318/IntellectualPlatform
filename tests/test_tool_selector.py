@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import uuid
 
-from services.agent_runtime.planner import build_plan
+from services.agent_runtime.planner import build_plan, infer_tool_bias
 from services.agent_runtime.tool_selector import (
     build_arguments,
     build_function_schema,
@@ -218,6 +218,85 @@ def test_explicitly_quoted_text_supplies_computer_type_arguments():
     """输入类工具只接受显式引用的字面文本，不猜自然语言。"""
     assert build_arguments(COMPUTER_TYPE_TOOL, '在 TextEdit 中输入 "IPX 测试"') == {"text": "IPX 测试"}
     assert build_arguments(COMPUTER_TYPE_TOOL, "输入 “你好”") == {"text": "你好"}
+
+
+LOCAL_SEARCH_TOOL = {
+    "id": "tool-local-search",
+    "name": "local_search_files",
+    "description": "Search files by name inside the user's local workspace. 在工作区按文件名搜索",
+    "input_schema": {
+        "type": "object",
+        "properties": {"query": {"type": "string"}},
+        "required": ["query"],
+        "additionalProperties": False,
+    },
+    "enabled": True,
+}
+LOCAL_READ_TOOL = {
+    "id": "tool-local-read",
+    "name": "local_read_file",
+    "description": "Read a text file from the user's local workspace. 读取本地文件",
+    "input_schema": {
+        "type": "object",
+        "properties": {"path": {"type": "string"}},
+        "required": ["path"],
+        "additionalProperties": False,
+    },
+    "enabled": True,
+}
+WEB_RESEARCH_TOOL = {
+    "id": "tool-web",
+    "name": "web_research",
+    "description": "Research the public web for external and up-to-date information. 搜索最新外部资料",
+    "input_schema": {
+        "type": "object",
+        "properties": {"query": {"type": "string"}},
+        "required": ["query"],
+        "additionalProperties": False,
+    },
+    "enabled": True,
+}
+
+
+def test_route_hint_prefills_local_search_for_a_workspace_file_request():
+    plan = build_plan(
+        "找出工作区里的 notes.txt",
+        [LOCAL_SEARCH_TOOL, LOCAL_READ_TOOL, WEB_RESEARCH_TOOL],
+    )
+    assert plan.steps
+    assert plan.steps[0].tool in {"local_search_files", "local_read_file"}
+    assert all(step.tool != "web_research" for step in plan.steps)
+
+
+def test_route_hint_instructs_the_llm_planner_for_both_directions():
+    seen: dict[str, str] = {}
+
+    def planner(question, schemas):
+        seen["question"] = question
+        return []
+
+    build_plan(
+        "找出工作区里的 notes.txt",
+        [LOCAL_SEARCH_TOOL, LOCAL_READ_TOOL, WEB_RESEARCH_TOOL],
+        planner=planner,
+    )
+    assert "local_*" in seen["question"]
+
+    build_plan("搜索一下最新的 Python 版本", [WEB_RESEARCH_TOOL], planner=planner)
+    assert "web_research" in seen["question"]
+
+
+def test_file_signals_win_over_web_signals():
+    tools = [LOCAL_SEARCH_TOOL, LOCAL_READ_TOOL, WEB_RESEARCH_TOOL]
+    hint = infer_tool_bias("把最新的 notes.txt 找出来", tools)
+    assert hint["bias"] == "local_file"
+    assert "notes.txt" in hint["keywords"]
+    assert hint["prefilled_step"]["tool"] == "local_search_files"
+
+
+def test_route_hint_falls_back_to_reading_when_search_is_unavailable():
+    hint = infer_tool_bias("找出工作区里的 notes.txt", [LOCAL_READ_TOOL])
+    assert hint["prefilled_step"] == {"tool": "local_read_file", "arguments": {"path": "notes.txt"}}
     assert build_arguments(COMPUTER_TYPE_TOOL, "把这句话打进去") == {}
     assert can_derive_arguments(COMPUTER_TYPE_TOOL, '输入 "abc"') is True
     assert can_derive_arguments(COMPUTER_TYPE_TOOL, "输入一些文字") is False

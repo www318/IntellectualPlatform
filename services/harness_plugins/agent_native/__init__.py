@@ -22,6 +22,7 @@ from services.harness_kernel import (
     Capability,
     CapabilityType,
     HarnessEngine,
+    LifecycleScope,
     PlanResult,
     PluginManifest,
     PluginTrust,
@@ -34,7 +35,10 @@ ASK_USER = "ask_user"
 
 DIRECT_ANSWER_PROMPT = (
     "你是 IPX Agent，企业智能助手。直接、简洁地回答用户的问题。"
-    "如果问题超出你的知识，明确说明不知道；不要反问，也不要把用户的问题原样复述。"
+    "如果问题超出你的知识，明确说明不知道；不要反问，也不要把用户的问题原样复述。\n"
+    "格式要求：第一句先给结论，再补充必要细节；用短段落，只有并列项才用「-」列表，"
+    "每项一句话；不要输出 [web-001] 这类原始引用编号，来源由界面单独展示；"
+    "路径、命令、字段名用行内代码；不要用空泛的开场白或结束语。"
 )
 
 MANIFEST = PluginManifest(
@@ -56,6 +60,7 @@ MANIFEST = PluginManifest(
     },
     permissions=("model:invoke", "tool:execute"),
     description="The built-in planner/executor loop, including ask_user pauses.",
+    lifecycle_scope=LifecycleScope.RUN,
 )
 
 

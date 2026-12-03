@@ -1,0 +1,10 @@
+{
+  "name": "@ipx/ui-contract",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Framework-agnostic IPX API contract: token session, HTTP client, SSE reader.",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

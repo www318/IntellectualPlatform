@@ -1,0 +1,299 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+
+import type {
+  AgentDelegation,
+  Organization,
+  SkillCandidate,
+  User,
+} from "../../types";
+import { client } from "../api";
+import { useAuth } from "../auth";
+import { fmtTime, statusMeta, toast } from "../../ui";
+
+type Tab = "organization" | "delegation" | "learning" | "account";
+
+function Panel({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="panel ep-panel">
+      <div className="panel-head"><h2>{title}</h2></div>
+      {children}
+    </section>
+  );
+}
+
+function StatusChip({ status }: { status: string }) {
+  const { label, tone } = statusMeta(status);
+  return <span className={`chip${tone ? ` ${tone}` : ""}`}>{label}</span>;
+}
+
+export function SettingsPage() {
+  const { user } = useAuth();
+  const canManage = (user?.roles ?? []).includes("admin");
+  const [tab, setTab] = useState<Tab>("organization");
+  const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [users, setUsers] = useState<User[]>([]);
+  const [delegations, setDelegations] = useState<AgentDelegation[]>([]);
+  const [candidates, setCandidates] = useState<SkillCandidate[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const requestId = useRef(0);
+
+  const load = useCallback(async () => {
+    const request = ++requestId.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const [organizationList, userList, delegationList, candidateList] = await Promise.all([
+        client.request<Organization[]>("/organizations"),
+        client.request<User[]>("/users"),
+        client.request<AgentDelegation[]>("/agent/delegations?limit=50"),
+        client.request<SkillCandidate[]>("/learning/candidates?limit=50"),
+      ]);
+      if (request !== requestId.current) return;
+      setOrganizations(organizationList);
+      setUsers(userList);
+      setDelegations(delegationList);
+      setCandidates(candidateList);
+    } catch (cause) {
+      if (request === requestId.current) setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      if (request === requestId.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!canManage) return;
+    void load();
+    return () => { requestId.current += 1; };
+  }, [canManage, load]);
+
+  async function guard(label: string, action: () => Promise<void>): Promise<boolean> {
+    if (busy) return false;
+    setBusy(label);
+    setError(null);
+    try {
+      await action();
+      return true;
+    } catch (cause) {
+      const text = cause instanceof Error ? cause.message : String(cause);
+      const message = `${label}：${text}`;
+      setError(message);
+      toast(message, "error");
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function createOrganization(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const formElement = event.currentTarget;
+    const name = String(new FormData(formElement).get("name") ?? "").trim();
+    if (!name) return;
+    const created = await guard("创建组织", async () => {
+      await client.request<Organization>("/organizations", { method: "POST", body: { name } });
+      await load();
+      toast("组织已创建", "ok");
+    });
+    if (created) formElement.reset();
+  }
+
+  async function evaluateCandidate(candidate: SkillCandidate) {
+    await guard("评估候选", async () => {
+      await client.request<SkillCandidate>(`/learning/candidates/${encodeURIComponent(candidate.id)}/evaluate`, { method: "POST" });
+      await load();
+      toast("评估完成", "ok");
+    });
+  }
+
+  async function approveCandidate(candidate: SkillCandidate) {
+    await guard("批准候选", async () => {
+      await client.request(`/learning/candidates/${encodeURIComponent(candidate.id)}/decision`, {
+        method: "POST",
+        body: { decision: "approved", reason: "桌面端批准", scope: "enterprise" },
+      });
+      await load();
+      toast("候选已批准并发布", "ok");
+    });
+  }
+
+  async function rejectCandidate(candidate: SkillCandidate) {
+    await guard("驳回候选", async () => {
+      await client.request(`/learning/candidates/${encodeURIComponent(candidate.id)}/decision`, {
+        method: "POST",
+        body: { decision: "rejected", reason: "桌面端驳回", scope: "enterprise" },
+      });
+      await load();
+      toast("候选已驳回", "ok");
+    });
+  }
+
+  async function createCandidate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const formElement = event.currentTarget;
+    const runId = String(new FormData(formElement).get("run_id") ?? "").trim();
+    if (!runId) return;
+    const created = await guard("提取候选", async () => {
+      await client.request("/learning/candidates", { method: "POST", body: { run_id: runId } });
+      await load();
+      toast("候选已提取", "ok");
+    });
+    if (created) formElement.reset();
+  }
+
+  if (!canManage) {
+    return (
+      <section className="view active" data-panel="settings">
+        <header className="page-head">
+          <div><h1>系统设置</h1><p>组织、成员、委派与经验学习的租户级配置。</p></div>
+        </header>
+        <section className="panel"><div className="panel-body">
+          <strong>仅管理员可访问</strong>
+          <p className="ep-muted">当前账户没有管理员角色。该页面包含租户级配置或全租户数据，请让管理员在 Web 或桌面端操作。</p>
+        </div></section>
+      </section>
+    );
+  }
+
+  let body: ReactNode = null;
+  if (tab === "organization") {
+    body = (
+      <>
+        <div className="ep-grid-2">
+          <Panel title="组织">
+            {organizations.length ? (
+              <div className="ep-table-wrap"><table className="ep-table">
+                <thead><tr><th>名称</th><th>部门数</th><th>ID</th></tr></thead>
+                <tbody>{organizations.map((org) => (
+                  <tr key={org.id}><td><strong>{org.name}</strong></td><td>{org.department_count}</td><td><code>{org.id}</code></td></tr>
+                ))}</tbody>
+              </table></div>
+            ) : <p className="ep-muted">还没有组织</p>}
+          </Panel>
+          <Panel title="新建组织">
+            <form className="ep-form" onSubmit={createOrganization}>
+              <label className="ep-field"><span>组织名称</span><input name="name" required /></label>
+              <div className="ep-form-actions"><button className="btn primary" type="submit" disabled={Boolean(busy)}>创建组织</button></div>
+            </form>
+          </Panel>
+        </div>
+        <Panel title="成员">
+          {users.length ? (
+            <div className="ep-table-wrap"><table className="ep-table">
+              <thead><tr><th>显示名</th><th>邮箱</th><th>角色</th></tr></thead>
+              <tbody>{users.map((item) => {
+                const roles = item.roles ?? [];
+                return (
+                  <tr key={item.id}>
+                    <td>{item.display_name || "—"}</td>
+                    <td>{item.email}</td>
+                    <td>{roles.length ? roles.map((role, index) => (
+                      <span key={`${role}-${index}`}>{index > 0 ? " " : ""}<span className="chip">{role}</span></span>
+                    )) : "—"}</td>
+                  </tr>
+                );
+              })}</tbody>
+            </table></div>
+          ) : <p className="ep-muted">暂无成员</p>}
+        </Panel>
+      </>
+    );
+  } else if (tab === "delegation") {
+    body = (
+      <>
+        <div className="ep-note">
+          <strong>沙箱边界</strong>
+          <p>子运行固定使用 restricted 沙箱：风险上限 MEDIUM、排除需审批工具，并受预算与结果大小限制。</p>
+        </div>
+        <Panel title="最近委派">
+          {delegations.length ? (
+            <div className="ep-table-wrap"><table className="ep-table">
+              <thead><tr><th>问题</th><th>状态</th><th>目标 Agent</th><th>耗时</th><th>创建</th></tr></thead>
+              <tbody>{delegations.map((item) => (
+                <tr key={item.id}>
+                  <td>{item.question}</td>
+                  <td><StatusChip status={item.status} /></td>
+                  <td><code>{item.target_agent_id.slice(0, 12)}</code></td>
+                  <td>{item.duration_ms === null ? "—" : `${item.duration_ms}ms`}</td>
+                  <td>{fmtTime(item.created_at)}</td>
+                </tr>
+              ))}</tbody>
+            </table></div>
+          ) : <p className="ep-muted">暂无委派记录</p>}
+        </Panel>
+      </>
+    );
+  } else if (tab === "learning") {
+    body = (
+      <>
+        <Panel title="候选技能">
+          {candidates.length ? (
+            <div className="ep-table-wrap"><table className="ep-table">
+              <thead><tr><th>候选</th><th>状态</th><th>得分</th><th>来源</th><th>操作</th></tr></thead>
+              <tbody>{candidates.map((candidate) => (
+                <tr key={candidate.id}>
+                  <td><strong>{candidate.name}</strong><div className="ep-muted">{candidate.description}</div></td>
+                  <td><StatusChip status={candidate.status} /></td>
+                  <td>{candidate.score.toFixed(2)}</td>
+                  <td>{candidate.agent_name || candidate.run_id.slice(0, 8)}</td>
+                  <td className="ep-actions-cell">
+                    {candidate.status === "pending" && <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void evaluateCandidate(candidate)}>评估</button>}
+                    {candidate.status !== "published" && candidate.status !== "rejected" ? (
+                      <>
+                        <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void approveCandidate(candidate)}>批准</button>
+                        <button className="btn small danger" type="button" disabled={Boolean(busy)} onClick={() => void rejectCandidate(candidate)}>驳回</button>
+                      </>
+                    ) : "—"}
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table></div>
+          ) : <p className="ep-muted">暂无候选</p>}
+        </Panel>
+        <Panel title="从运行创建候选">
+          <form className="ep-form" onSubmit={createCandidate}>
+            <label className="ep-field"><span>运行 ID</span><input name="run_id" required placeholder="已完成运行的 ID" spellCheck={false} /></label>
+            <div className="ep-form-actions"><button className="btn" type="submit" disabled={Boolean(busy)}>提取候选</button></div>
+          </form>
+        </Panel>
+      </>
+    );
+  } else {
+    body = user ? (
+      <Panel title="当前账户">
+        <div className="ep-grid-2">
+          <label className="ep-field"><span>显示名</span><input value={user.display_name} readOnly /></label>
+          <label className="ep-field"><span>邮箱</span><input value={user.email} readOnly /></label>
+          <label className="ep-field"><span>租户</span><input value={user.tenant_id} readOnly /></label>
+          <label className="ep-field"><span>角色</span><input value={(user.roles ?? []).join(", ") || "member"} readOnly /></label>
+        </div>
+        <p className="ep-muted">账户资料与密码修改请在 Web 端完成。</p>
+      </Panel>
+    ) : <p className="ep-muted">未获取到当前账户信息</p>;
+  }
+
+  return (
+    <section className="view active" data-panel="settings">
+      <header className="page-head">
+        <div><h1>系统设置</h1><p>组织、成员、委派与经验学习的租户级配置。</p></div>
+        <div className="actions"><button className="btn" type="button" onClick={() => void load()}>刷新</button></div>
+      </header>
+      {error && <div className="ep-error">{error}</div>}
+      {busy && <div className="ep-busy">正在处理：{busy}…</div>}
+      <div className="tabs ep-tabs">
+        {([
+          ["organization", "组织与成员"],
+          ["delegation", "Agent 委派"],
+          ["learning", "学习候选"],
+          ["account", "当前账户"],
+        ] as [Tab, string][]).map(([id, label]) => (
+          <button key={id} className={`tab${tab === id ? " active" : ""}`} type="button" onClick={() => setTab(id)}>{label}</button>
+        ))}
+      </div>
+      {loading ? <section className="panel"><div className="panel-body ep-loading">加载中…</div></section> : body}
+    </section>
+  );
+}

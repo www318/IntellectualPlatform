@@ -135,6 +135,7 @@ def test_claim_advances_next_run_and_worker_dispatches():
         assert results == [{"run_id": run_id, "status": "queued"}]
         assert calls[0][1] == "token-1"
         assert calls[0][2]["agent_id"] == str(agent_id)
+        assert calls[0][2]["schedule_id"] == schedule_id
         row = db.execute(
             "SELECT last_run_id,last_error FROM agent_schedules WHERE id=?", (schedule_id,)
         ).fetchone()
@@ -192,3 +193,56 @@ def test_run_now_uses_agent_run_path(monkeypatch):
         assert result.json()["run_id"] == run_id
         refreshed = client.get(f"/api/autonomy/schedules/{schedule['id']}", headers=_headers(account)).json()
         assert refreshed["last_run_id"] == run_id
+
+
+def test_schedule_run_history_is_tenant_scoped():
+    from fastapi.testclient import TestClient
+
+    from conftest import register_account
+    from services.api.main import app
+
+    account = register_account("Autonomy History Tenant")
+    other = register_account("Autonomy History Other")
+    tenant_id, user_id = account["user"]["tenant_id"], account["user"]["id"]
+    db = database.connect(tenant_id)
+    try:
+        kb_id = _kb(db, tenant_id, user_id)
+        agent_id = db.execute(
+            "SELECT id FROM agent_definitions WHERE tenant_id=? AND name='Knowledge Assistant'",
+            (tenant_id,),
+        ).fetchone()["id"]
+        schedule_id = str(uuid.uuid4())
+        db.execute(
+            "INSERT INTO agent_schedules(id,tenant_id,user_id,agent_id,knowledge_base_id,name,"
+            "question,interval_seconds,enabled,next_run_at) "
+            "VALUES(?,?,?,?,?,'history','问题',300,TRUE,now() + interval '5 minutes')",
+            (schedule_id, tenant_id, user_id, agent_id, kb_id),
+        )
+        run_ids = [str(uuid.uuid4()), str(uuid.uuid4())]
+        for index, run_id in enumerate(run_ids):
+            db.execute(
+                "INSERT INTO agent_runs(id,tenant_id,user_id,agent_id,knowledge_base_id,"
+                "question,status,answer,error,schedule_id) VALUES(?,?,?,?,?,'问题',?,?,'',?)",
+                (run_id, tenant_id, user_id, agent_id, kb_id,
+                 "completed" if index == 0 else "failed", "ok", schedule_id),
+            )
+            db.execute(
+                "INSERT INTO execution_runs(id,tenant_id,kind,status,subject_id,schedule_id,"
+                "created_by,next_sequence,permission_mode) "
+                "VALUES(?,?,'agent',?,?,?,?,0,'default')",
+                (run_id, tenant_id, "succeeded" if index == 0 else "failed", run_id,
+                 schedule_id, user_id),
+            )
+        db.commit()
+    finally:
+        db.close()
+
+    with TestClient(app) as client:
+        history = client.get(
+            f"/api/autonomy/schedules/{schedule_id}/runs", headers=_headers(account),
+        )
+        assert history.status_code == 200, history.text
+        assert {item["id"] for item in history.json()} == set(run_ids)
+        assert client.get(
+            f"/api/autonomy/schedules/{schedule_id}/runs", headers=_headers(other),
+        ).status_code == 404

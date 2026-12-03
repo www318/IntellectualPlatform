@@ -26,7 +26,7 @@ RUN_KIND = "agent"
 RUN_KINDS = {"agent", "workflow", "team", "collaboration", "autonomy"}
 TERMINAL = {"succeeded", "failed", "cancelled"}
 PERSISTED = {
-    "run", "plan", "step_started", "step_finished", "answer", "done", "error",
+    "run", "plan", "replan", "planner", "step_started", "step_finished", "answer", "done", "error",
     # Agent questions pause a run; both the question and the answer belong to
     # its replayable timeline.
     "question", "question_answered",
@@ -39,6 +39,15 @@ PERSISTED = {
     # only metadata is stored, never guide bodies.
     "guidance.trigger", "guidance.search", "guidance.retrieve", "guidance.verify",
     "guidance.error",
+    # 规则层路由与编码步骤的可视化事件：即使 SSE 断开，刷新后也能重建。
+    "route_hint", "step_diff", "step_verification", "verification_candidates",
+    # 恢复动作也是执行历史：重试、重新观察与「结果未知」必须能离线重建，
+    # 否则时间线只在 SSE 在线时才显示，刷新即丢失。
+    "step_recovery",
+    # 上下文账单：来源、估算 token 与省略条数，用于回答「模型为什么没看到某条规范」。
+    "context.bill",
+    # 知识库检索失败：只保留阶段与异常类型，供运行详情区分失败来源。
+    "knowledge.error",
 }
 
 #: Internal run/step status -> the status exposed by the execution event API.
@@ -51,10 +60,13 @@ _STATUS = {
     "completed": "succeeded",
     "succeeded": "succeeded",
     "failed": "failed",
+    "dispatch_failed": "failed",
     "partial": "failed",
     "budget_exceeded": "failed",
     "cancelled": "cancelled",
     "skipped": "skipped",
+    # 结果未知不是失败：它可以被对账解除，也可能其实已经成功。
+    "uncertain": "uncertain",
 }
 
 
@@ -140,7 +152,20 @@ def map_event(
             "completion_tokens": max(0, int(event.get("completion_tokens") or 0)),
             "model": str(event.get("model") or "")[:160],
         })
-    elif kind == "plan":
+    elif kind == "planner":
+        # 规划来源是解释“为什么这轮是规则回退”的唯一持久记录；只存决策元数据。
+        event_type = "execution.planner.selected"
+        attributes.update({
+            "mode": str(event.get("mode") or "rules")[:20],
+            "reason": str(event.get("reason") or "")[:80],
+            "model": str(event.get("model") or "")[:160],
+            "error": str(event.get("error") or "")[:80],
+            "fallback": bool(event.get("fallback")),
+            "degraded": bool(event.get("degraded")),
+            "candidates": [str(name)[:80] for name in (event.get("candidates") or [])][:20],
+            "planned_steps": [str(name)[:80] for name in (event.get("planned_steps") or [])][:20],
+        })
+    elif kind in {"plan", "replan"}:
         event_type = "execution.plan.created"
         steps = event.get("steps") or []
         attributes["steps"] = [
@@ -148,10 +173,28 @@ def map_event(
                 "step_id": str(step.get("step_id") or ""),
                 "tool": str(step.get("tool") or ""),
                 **({"agent_name": str(step.get("agent_name"))[:160]} if step.get("agent_name") else {}),
+                **({"description": str(step.get("description"))[:240]} if step.get("description") else {}),
             }
             for step in steps
             if isinstance(step, dict)
         ][:50]
+        attributes["attributes"] = {
+            "iteration": max(1, int(event.get("iteration") or 1)),
+            "replan": kind == "replan",
+            **({"decision": str(event.get("decision") or "")[:500]} if event.get("decision") else {}),
+        }
+        tool_search = event.get("tool_search")
+        if isinstance(tool_search, dict) and tool_search:
+            # 只留计数与工具名：目录正文和参数都不进事件表。
+            attributes["tool_search"] = {
+                "limit": max(0, int(tool_search.get("limit") or 0)),
+                "deferred": max(0, int(tool_search.get("deferred") or 0)),
+                "catalog": max(0, int(tool_search.get("catalog") or 0)),
+                "omitted": max(0, int(tool_search.get("omitted") or 0)),
+                "expanded": [str(name)[:80] for name in (tool_search.get("expanded") or [])][:10],
+                **({"expansion": str(tool_search.get("expansion"))[:40]} if tool_search.get("expansion") else {}),
+                **({"reason": str(tool_search.get("reason"))[:40]} if tool_search.get("reason") else {}),
+            }
     elif kind == "step_started":
         event_type = "execution.step.started"
         attributes["step_id"] = str(event.get("step_id") or "")
@@ -173,6 +216,11 @@ def map_event(
             index_status = "waiting_input"
         elif status == "cancelled":
             event_type = "execution.step.cancelled"
+        elif status == "uncertain":
+            # 动作可能已生效但没有确认结果：既不进 succeeded 也不进 failed，
+            # 否则界面会把它显示成「失败，可重试」。
+            event_type = "execution.step.uncertain"
+            index_status = "uncertain"
         else:
             event_type = "execution.step.started"
         attributes.update(
@@ -185,6 +233,10 @@ def map_event(
         )
         if event.get("error"):
             attributes["error"] = str(event["error"])[:2000]
+        attributes["attributes"] = {
+            "iteration": max(1, int(event.get("iteration") or 1)),
+            **({"result_summary": str(event.get("result_summary"))[:500]} if event.get("result_summary") else {}),
+        }
     elif kind == "question":
         event_type = "execution.question.asked"
         attributes.update({
@@ -199,6 +251,12 @@ def map_event(
         event_type = "execution.question.answered"
         attributes["question_id"] = str(event.get("question_id") or "")
         attributes["answer_chars"] = max(0, int(event.get("answer_chars") or 0))
+    elif kind == "knowledge.error":
+        event_type = "execution.knowledge.failed"
+        attributes.update({
+            "stage": str(event.get("stage") or "retrieval")[:40],
+            "error": str(event.get("error") or "")[:80],
+        })
     elif kind == "answer":
         event_type = "execution.answer.ready"
         attributes["answer_chars"] = len(str(event.get("answer") or ""))
@@ -261,6 +319,74 @@ def map_event(
                 continue
             if isinstance(value, (str, int, float, bool, list, dict)):
                 attributes[key] = value
+    elif kind == "context.bill":
+        # 账单只保留数字与命中理由，不含来源正文：正文已经在提示词里，不需要
+        # 再进事件表，也避免把规范/文档内容复制进日志。
+        event_type = "execution.context.bill"
+        attributes["tokens"] = max(0, int(event.get("tokens") or 0))
+        attributes["budget_tokens"] = max(0, int(event.get("budget_tokens") or 0))
+        attributes["truncated"] = bool(event.get("truncated"))
+        attributes["model"] = str(event.get("model") or "")[:80]
+        attributes["sections"] = [
+            {
+                "section": str(item.get("section") or "")[:40],
+                "items": max(0, int(item.get("items") or 0)),
+                "tokens": max(0, int(item.get("tokens") or 0)),
+                "budget_tokens": max(0, int(item.get("budget_tokens") or 0)),
+                "dropped": max(0, int(item.get("dropped") or 0)),
+                "truncated": bool(item.get("truncated")),
+                "reasons": [str(reason)[:120] for reason in (item.get("reasons") or [])][:6],
+            }
+            for item in (event.get("sections") or [])
+            if isinstance(item, dict) and item.get("section")
+        ][:8]
+    elif kind == "route_hint":
+        event_type = "execution.route.hinted"
+        attributes["bias"] = str(event.get("bias") or "")[:40]
+        attributes["keywords"] = [
+            str(item)[:80] for item in (event.get("keywords") or []) if isinstance(item, (str, int))
+        ][:8]
+        attributes["prefilled_step"] = bool(event.get("prefilled_step"))
+    elif kind == "verification_candidates":
+        event_type = "execution.verification.candidates"
+        attributes["candidates"] = [
+            {
+                "command": str(item.get("command") or "")[:300],
+                "source": str(item.get("source") or "")[:120],
+                "task": str(item.get("task") or "")[:40],
+            }
+            for item in (event.get("candidates") or [])
+            if isinstance(item, dict) and item.get("command")
+        ][:6]
+    elif kind == "step_diff":
+        event_type = "execution.step.diff"
+        attributes["step_id"] = str(event.get("step_id") or "")
+        attributes["path"] = str(event.get("path") or "")[:240]
+        attributes["undo_basis"] = str(event.get("undo_basis") or "none")[:20]
+        hunks = event.get("hunks")
+        attributes["hunks"] = hunks[:20] if isinstance(hunks, list) else []
+    elif kind == "step_verification":
+        event_type = "execution.step.verification"
+        attributes["step_id"] = str(event.get("step_id") or "")
+        attributes["command"] = str(event.get("command") or "")[:500]
+        attributes["verification_status"] = str(event.get("status") or "not_run")[:20]
+        attributes["output_tail"] = str(event.get("output_tail") or "")[-4000:]
+    elif kind == "step_recovery":
+        # 恢复动作只记录决策元数据：重试还是先观察、第几次、等多久。
+        # 不写凭证、不写完整工具参数，detail 是给人看的短句。
+        event_type = "execution.step.recovery"
+        attributes["step_id"] = str(event.get("step_id") or "")
+        attributes["tool"] = str(event.get("tool") or "")
+        attributes["reason"] = str(event.get("reason") or "")[:40]
+        attributes["attempt"] = max(0, int(event.get("attempt") or 0))
+        attributes["max_attempts"] = max(0, int(event.get("max_attempts") or 0))
+        attributes["delay_ms"] = max(0, int(event.get("delay_ms") or 0))
+        attributes["requires_observation"] = bool(event.get("requires_observation"))
+        # null 表示"停止自动重试、先重新观察"，与字段缺失不是一回事，必须显式写出。
+        next_attempt = event.get("next_attempt")
+        attributes["next_attempt"] = None if next_attempt is None else max(0, int(next_attempt))
+        if event.get("detail"):
+            attributes["detail"] = str(event["detail"])[:500]
     else:
         return None
 
@@ -278,6 +404,7 @@ def map_event(
 _POINT_SPAN_TYPE = {
     "execution.harness.started": "run",
     "execution.plan.created": "agent",
+    "execution.planner.selected": "agent",
     "execution.usage.reported": "model",
     "execution.message.created": "message",
     "execution.answer.ready": "message",
@@ -564,18 +691,23 @@ def ensure_execution_run(
     created_by: str | None = None,
     project_id: str | None = None,
     task_id: str | None = None,
+    schedule_id: str | None = None,
     kind: str = RUN_KIND,
     permission_mode: str = "default",
 ) -> None:
     """Create the unified index row inside the caller's transaction."""
     db.execute(
         "INSERT INTO execution_runs"
-        "(id,tenant_id,project_id,task_id,kind,status,subject_id,created_by,permission_mode) "
-        "VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+        "(id,tenant_id,project_id,task_id,schedule_id,kind,status,subject_id,created_by,permission_mode) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
         "project_id=COALESCE(execution_runs.project_id, EXCLUDED.project_id), "
         "task_id=COALESCE(execution_runs.task_id, EXCLUDED.task_id), "
+        "schedule_id=COALESCE(execution_runs.schedule_id, EXCLUDED.schedule_id), "
         "status=EXCLUDED.status, permission_mode=EXCLUDED.permission_mode",
-        (run_id, tenant_id, project_id, task_id, kind, status, run_id, created_by, permission_mode),
+        (
+            run_id, tenant_id, project_id, task_id, schedule_id, kind, status,
+            run_id, created_by, permission_mode,
+        ),
     )
 
 

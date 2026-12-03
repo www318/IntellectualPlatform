@@ -64,6 +64,7 @@ export function Employees({ isAdmin, notify, onUseAgent }: Props) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<AgentFilter>("all");
   const [selectedId, setSelectedId] = useState("");
+  const [duplicating, setDuplicating] = useState(false);
 
   const visibleAgents = agents.filter((agent) => {
     const keyword = query.trim().toLocaleLowerCase();
@@ -120,6 +121,21 @@ export function Employees({ isAdmin, notify, onUseAgent }: Props) {
     }
   }
 
+  async function duplicateAgent(agent: AgentDirectoryEntry) {
+    if (duplicating) return;
+    setDuplicating(true);
+    try {
+      const copy = await api.duplicateAgent(agent.id);
+      await load();
+      setSelectedId(copy.id);
+      notify(`已复制为自定义 Agent：${agent.name}`);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "复制失败");
+    } finally {
+      setDuplicating(false);
+    }
+  }
+
   function toggleTool(toolId: string) {
     setSelectedTools((previous) => previous.includes(toolId)
       ? previous.filter((item) => item !== toolId)
@@ -170,7 +186,12 @@ export function Employees({ isAdmin, notify, onUseAgent }: Props) {
                   return (
                     <li key={agent.id} className={active ? "cx-directory-item-active" : undefined}>
                       <DataRow
-                        name={agent.name}
+                        name={agent.is_builtin ? (
+                          <>
+                            {agent.name}
+                            <span className="cx-builtin-tag">内置</span>
+                          </>
+                        ) : agent.name}
                         detail={agentDetail(agent)}
                         state={status.label}
                         tone={status.tone}
@@ -201,10 +222,23 @@ export function Employees({ isAdmin, notify, onUseAgent }: Props) {
           detail="先查看能力与边界，再启动操作。"
           facts={sideFacts}
           action={selectedAgent ? (
-            <button type="button" className="cx-directory-action" onClick={() => onUseAgent(selectedAgent.id)}>
-              <span>派发任务</span>
-              <span aria-hidden="true">→</span>
-            </button>
+            <>
+              <button type="button" className="cx-directory-action" onClick={() => onUseAgent(selectedAgent.id)}>
+                <span>派发任务</span>
+                <span aria-hidden="true">→</span>
+              </button>
+              {selectedAgent.is_builtin ? (
+                <button
+                  type="button"
+                  className="cx-link"
+                  style={{ marginTop: 8 }}
+                  disabled={duplicating}
+                  onClick={() => void duplicateAgent(selectedAgent)}
+                >
+                  {duplicating ? "复制中…" : "复制为自定义 Agent"}
+                </button>
+              ) : null}
+            </>
           ) : undefined}
         >
           {selectedAgent ? (

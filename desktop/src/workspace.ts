@@ -182,30 +182,50 @@ export interface TerminalSessionInfo {
   agent_run_id: string | null;
 }
 
+/** 当前工作区根目录；打开后由 `workspace_open` 返回值记录。 */
+let workspaceRoot = "";
+
+/**
+ * Tauri 侧的文件与 Git 命令只接受相对工作区根的路径，
+ * 前端状态统一用绝对路径；这里在边界上折算一次。
+ */
+function relativePath(path: string): string {
+  if (!workspaceRoot) return path;
+  if (path === workspaceRoot) return "";
+  const prefix = `${workspaceRoot}/`;
+  return path.startsWith(prefix) ? path.slice(prefix.length) : path;
+}
+
 export const workspaceApi = {
-  open(path: string) {
-    return invoke<WorkspaceInfo>("workspace_open", { path });
+  async open(path: string) {
+    const info = await invoke<WorkspaceInfo>("workspace_open", { path });
+    workspaceRoot = info.root;
+    return info;
   },
-  close() {
-    return invoke<void>("workspace_close");
+  async close() {
+    await invoke<void>("workspace_close");
+    workspaceRoot = "";
   },
   list(path: string) {
-    return invoke<FsEntry[]>("workspace_list", { path });
+    return invoke<FsEntry[]>("workspace_list", { path: relativePath(path) });
   },
   read(path: string) {
-    return invoke<FileContent>("workspace_read", { path });
+    return invoke<FileContent>("workspace_read", { path: relativePath(path) });
   },
   write(path: string, content: string) {
-    return invoke<void>("workspace_write", { path, content });
+    return invoke<void>("workspace_write", { path: relativePath(path), content });
   },
   create(path: string, kind: "file" | "dir") {
-    return invoke<void>("workspace_create", { path, kind });
+    return invoke<void>("workspace_create", { path: relativePath(path), kind });
   },
   rename(from: string, to: string) {
-    return invoke<void>("workspace_rename", { from, to });
+    return invoke<void>("workspace_rename", {
+      from: relativePath(from),
+      to: relativePath(to),
+    });
   },
   remove(path: string) {
-    return invoke<void>("workspace_delete", { path });
+    return invoke<void>("workspace_delete", { path: relativePath(path) });
   },
   search(query: string) {
     return invoke<SearchHit[]>("workspace_search", { query });
@@ -214,16 +234,16 @@ export const workspaceApi = {
     return invoke<GitStatus | null>("workspace_git_status");
   },
   gitDiff(path: string, mode: "head" | "worktree" | "staged" | "commit" = "head", commit: string | null = null) {
-    return invoke<GitDiff>("workspace_git_diff", { path, mode, commit });
+    return invoke<GitDiff>("workspace_git_diff", { path: relativePath(path), mode, commit });
   },
   gitCommit(message: string) {
     return invoke<GitStatus>("workspace_git_commit", { message });
   },
   gitStage(path: string) {
-    return invoke<GitStatus>("workspace_git_stage", { path });
+    return invoke<GitStatus>("workspace_git_stage", { path: relativePath(path) });
   },
   gitUnstage(path: string) {
-    return invoke<GitStatus>("workspace_git_unstage", { path });
+    return invoke<GitStatus>("workspace_git_unstage", { path: relativePath(path) });
   },
   gitStageAll() {
     return invoke<GitStatus>("workspace_git_stage_all");
@@ -232,7 +252,7 @@ export const workspaceApi = {
     return invoke<GitStatus>("workspace_git_unstage_all");
   },
   gitDiscard(path: string) {
-    return invoke<GitStatus>("workspace_git_discard", { path });
+    return invoke<GitStatus>("workspace_git_discard", { path: relativePath(path) });
   },
   gitBranches() {
     return invoke<GitBranch[]>("workspace_git_branches");
@@ -253,10 +273,10 @@ export const workspaceApi = {
     return invoke<GitTag[]>("workspace_git_tag_delete", { name });
   },
   gitFileHistory(path: string, limit = 30) {
-    return invoke<GitCommit[]>("workspace_git_file_history", { path, limit });
+    return invoke<GitCommit[]>("workspace_git_file_history", { path: relativePath(path), limit });
   },
   gitBlame(path: string) {
-    return invoke<GitBlame>("workspace_git_blame", { path });
+    return invoke<GitBlame>("workspace_git_blame", { path: relativePath(path) });
   },
   gitRebase(onto: string) {
     return invoke<GitStatus>("workspace_git_rebase", { onto });
@@ -281,6 +301,9 @@ export const workspaceApi = {
   },
   openExternal(url: string) {
     return invoke<void>("workspace_open_external", { url });
+  },
+  reveal(path: string) {
+    return invoke<void>("workspace_reveal", { path: relativePath(path) });
   },
   gitCheckout(branch: string) {
     return invoke<GitStatus>("workspace_git_checkout", { branch });
@@ -394,4 +417,39 @@ export async function chooseWorkspaceDirectory(): Promise<string | null> {
     title: "选择工作区目录",
   });
   return typeof selected === "string" ? selected : null;
+}
+
+/** 聊天附件导入结果：文件已复制进工作区，文本或 OCR 内容已提取。 */
+export interface ChatAttachmentImport {
+  name: string;
+  path: string;
+  size: number;
+  kind: "text" | "image";
+  mediaType: string;
+  text: string | null;
+  truncated: boolean;
+  preview: string | null;
+  ocrError: string | null;
+}
+
+/** 打开原生文件选择器；支持任意本地文件，用户取消时返回空数组。 */
+export async function chooseChatAttachmentPaths(): Promise<string[]> {
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const selected = await open({
+    multiple: true,
+    title: "选择要上传的文件或图片",
+  });
+  if (Array.isArray(selected)) {
+    return selected.filter((item): item is string => typeof item === "string");
+  }
+  return typeof selected === "string" ? [selected] : [];
+}
+
+/** 把本地文件或剪贴板字节导入工作区附件目录。 */
+export function importChatAttachment(input: {
+  sourcePath?: string;
+  fileName?: string;
+  dataBase64?: string;
+}): Promise<ChatAttachmentImport> {
+  return invoke<ChatAttachmentImport>("workspace_import_attachment", input);
 }

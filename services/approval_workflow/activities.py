@@ -7,17 +7,20 @@ outcome after a worker crash; that case needs operator reconciliation.
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from datetime import UTC, datetime
 
+import httpx
 from temporalio import activity
 
 from services.api.database import connect
 from services.api.retrieval import answer, search
 from services.agent_runtime.approval_gate import is_self_approvable_device_tool, snapshot_digest
-from services.agent_runtime.execution import result_to_answer
+from services.agent_runtime.durable import record_completed_call
 from services.agent_runtime.mcp_gateway import dispatch_remote_tool
 from services.api.secrets import secret
+from services.device_gateway import protocol
 
 
 def _audit(db, tenant_id: str, actor_id: str | None, action: str, execution_id: str, details: dict) -> None:
@@ -35,7 +38,7 @@ async def finish_approval(request: dict, decision: str, approver_user_id: str, r
     db = connect(request["tenant_id"])
     try:
         row = db.execute(
-            "SELECT a.*,e.agent_id,e.tool_id,e.tool_name,e.arguments_json,e.run_id,e.tenant_id AS execution_tenant,"
+            "SELECT a.*,e.agent_id,e.tool_id,e.tool_name,e.arguments_json,e.run_id,e.step_id,e.tenant_id AS execution_tenant,"
             "t.transport,t.remote_name,t.version,t.input_schema_json,t.name AS tool_definition_name,"
             "s.endpoint_url,s.auth_env,s.protocol_version "
             "FROM tool_approvals a JOIN tool_executions e ON e.id=a.execution_id "
@@ -145,22 +148,59 @@ async def finish_approval(request: dict, decision: str, approver_user_id: str, r
                 result = {"answer": answer(args["query"], hits), "citations": hits}
             else:
                 raise RuntimeError("Tool transport is unavailable")
+            if row["transport"] == "device":
+                # 审批通过的写入/命令同样属于这一轮运行，必须进入变更审阅。
+                # 记录失败不能让已经落盘的操作回滚成失败。
+                try:
+                    from services.agent_runtime.changes import record_device_result
+
+                    record_device_result(
+                        db,
+                        str(row["tenant_id"]),
+                        str(row["run_id"]) if row["run_id"] else None,
+                        str(row["requested_by"]) if row["requested_by"] else None,
+                        str(row["tool_name"]),
+                        result,
+                    )
+                except Exception:
+                    import logging
+
+                    logging.getLogger("ipx.approval").warning(
+                        "could not record device change set", exc_info=True,
+                    )
             db.execute("UPDATE tool_executions SET status='completed',result_json=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (json.dumps(result, ensure_ascii=False, default=str), row["execution_id"]))
             # The phone timeline reads agent_run_steps, not tool_executions; keep
             # the parked step in sync with the approval it was waiting for.
-            db.execute(
-                "UPDATE agent_run_steps SET status='completed',result_json=?,error='',completed_at=CURRENT_TIMESTAMP "
-                "WHERE run_id=? AND tool_name=? AND status='waiting_approval'",
-                (json.dumps(result, ensure_ascii=False, default=str), row["run_id"], row["tool_name"]),
-            )
-            # The MCP result is an envelope; the run answer is its readable text,
-            # never the raw JSON.
-            answer_text = result_to_answer(result)
-            # The run was parked by the agent runtime; the approved execution is
-            # its continuation, so this is where it becomes completed.
-            db.execute("UPDATE agent_runs SET status='completed',answer=?,updated_at=CURRENT_TIMESTAMP "
-                       "WHERE id=? AND tenant_id=? AND status='waiting_approval'",
-                       (str(answer_text)[:4000], row["run_id"], row["tenant_id"]))
+            if row["step_id"]:
+                db.execute(
+                    "UPDATE agent_run_steps SET status='completed',result_json=?,error='',completed_at=CURRENT_TIMESTAMP "
+                    "WHERE run_id=? AND step_id=?",
+                    (json.dumps(result, ensure_ascii=False, default=str), row["run_id"], row["step_id"]),
+                )
+            else:
+                # Legacy approval rows have no step id; fall back to the tool
+                # name match the old implementation used.
+                db.execute(
+                    "UPDATE agent_run_steps SET status='completed',result_json=?,error='',completed_at=CURRENT_TIMESTAMP "
+                    "WHERE run_id=? AND tool_name=? AND status='waiting_approval'",
+                    (json.dumps(result, ensure_ascii=False, default=str), row["run_id"], row["tool_name"]),
+                )
+            # Record the completed call under the same step identity as the run
+            # ledger: the executor released its claim when it paused, so without
+            # this a resumed run would open a second approval for the same step.
+            if row["run_id"] and row["step_id"]:
+                record_completed_call(
+                    db, str(row["tenant_id"]), str(row["run_id"]), str(row["step_id"]),
+                    str(row["tool_definition_name"]), args, result,
+                )
+            # The run was parked by the agent runtime. An approval is a resume
+            # point, not the end of the run: the resume activity hands control
+            # back to the main loop, which is also the single writer that flips
+            # the run to running. Writing that here would race the resume claim.
+            _audit(db, row["tenant_id"], approver_user_id, "agent.run.resumed", row["execution_id"], {
+                "approval_id": row["id"], "run_id": str(row["run_id"] or ""),
+                "step_id": str(row["step_id"] or ""),
+            })
             _audit(db, row["tenant_id"], approver_user_id, "tool.execution.completed", row["execution_id"], {"approval_id": row["id"]})
             db.commit()
             return "COMPLETED"
@@ -169,13 +209,87 @@ async def finish_approval(request: dict, decision: str, approver_user_id: str, r
             # failure bookkeeping is lost and the execution stays "running".
             db.rollback()
             db.execute("UPDATE tool_executions SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (str(error)[:1000], row["execution_id"]))
-            db.execute("UPDATE agent_run_steps SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP "
-                       "WHERE run_id=? AND tool_name=? AND status='waiting_approval'",
-                       (str(error)[:1000], row["run_id"], row["tool_name"]))
+            if row["step_id"]:
+                db.execute("UPDATE agent_run_steps SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP "
+                           "WHERE run_id=? AND step_id=?",
+                           (str(error)[:1000], row["run_id"], row["step_id"]))
+            else:
+                db.execute("UPDATE agent_run_steps SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP "
+                           "WHERE run_id=? AND tool_name=? AND status='waiting_approval'",
+                           (str(error)[:1000], row["run_id"], row["tool_name"]))
             db.execute("UPDATE agent_runs SET status='failed',error=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='waiting_approval'",
                        (str(error)[:1000], row["run_id"], row["tenant_id"]))
             _audit(db, row["tenant_id"], approver_user_id, "tool.execution.failed", row["execution_id"], {"approval_id": row["id"]})
             db.commit()
             raise
+    finally:
+        db.close()
+
+
+@activity.defn
+async def resume_agent_run(request: dict) -> str:
+    """把已批准的运行交还给 API 的主运行循环。
+
+    这里不执行任何工具：审批链路只负责“放行一次调用”，续跑必须回到真正的
+    运行循环，逐步骤再过审批门、复用幂等账本，否则一次批准会悄悄放大成对后续
+    所有副作用步骤的批量授权。
+    """
+    run_id = ""
+    db = connect(request["tenant_id"])
+    try:
+        row = db.execute(
+            "SELECT run_id FROM tool_executions WHERE id=? AND tenant_id=?",
+            (request["execution_id"], request["tenant_id"]),
+        ).fetchone()
+        run_id = str(row["run_id"]) if row and row["run_id"] else ""
+    finally:
+        db.close()
+    if not run_id:
+        # 独立的 MCP 审批没有 Agent 运行可续跑。
+        return "NO_RUN"
+
+    base = os.getenv("IPX_API_URL", "http://api:8000").rstrip("/")
+    try:
+        headers = {"X-IPX-Internal": protocol.internal_token()}
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(connect=5.0, read=30.0, write=10.0, pool=5.0)
+        ) as client:
+            response = await client.post(
+                f"{base}/api/internal/agent/runs/{run_id}/resume",
+                params={"tenant_id": request["tenant_id"]},
+                headers=headers,
+            )
+    except (RuntimeError, httpx.HTTPError) as error:
+        _fail_unresumed_run(request["tenant_id"], run_id, f"运行恢复失败：{error}")
+        raise RuntimeError(f"resume dispatch failed: {error}") from error
+    if response.status_code >= 400:
+        detail = response.text[:300]
+        _fail_unresumed_run(request["tenant_id"], run_id, f"运行恢复被拒绝（{response.status_code}）：{detail}")
+        raise RuntimeError(f"resume dispatch failed: {response.status_code} {detail}")
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = {}
+    if isinstance(payload, dict) and payload.get("accepted") is False:
+        # 运行已经进入终态，或另一次恢复已经接管：对工作流是幂等成功，
+        # 不是可重试错误，避免重试风暴和误导性的失败日志。
+        return "SKIPPED"
+    return "RESUMING"
+
+
+def _fail_unresumed_run(tenant_id: str, run_id: str, message: str) -> None:
+    """恢复调度失败时把运行落到明确的 failed，而不是无声地停在 running。"""
+    db = connect(tenant_id)
+    try:
+        db.execute(
+            "UPDATE agent_runs SET status='failed',error=?,updated_at=CURRENT_TIMESTAMP "
+            "WHERE id=? AND tenant_id=? AND status IN ('running','waiting_approval')",
+            (message[:1000], run_id, tenant_id),
+        )
+        db.execute(
+            "UPDATE execution_runs SET status='failed',completed_at=now() WHERE id=? AND tenant_id=?",
+            (run_id, tenant_id),
+        )
+        db.commit()
     finally:
         db.close()

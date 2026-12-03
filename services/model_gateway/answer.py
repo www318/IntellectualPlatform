@@ -17,6 +17,7 @@ logger = logging.getLogger("ipx.model_gateway.answer")
 SYSTEM_PROMPT = (
     "你是企业知识库助手。只能依据用户消息中给出的资料回答，不要编造。"
     "引用资料时使用 [1]、[2] 这样的编号标注；资料不足时明确说明缺少什么。"
+    "不要提及工具、检索通道或执行方式，不要声称无法调用任何工具；直接依据资料回答。"
     "回答使用与问题相同的语言，保持简洁。"
 )
 
@@ -129,6 +130,7 @@ def generate_answer(
     facts: list[str] | None = None,
     instructions: str = "",
     run_id: str | None = None,
+    history: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Answer from retrieved chunks, falling back to the extractive template."""
     citations = []
@@ -150,6 +152,7 @@ def generate_answer(
     system = SYSTEM_PROMPT if not instructions else f"{SYSTEM_PROMPT}\n\n{instructions}"
     messages = [
         {"role": "system", "content": system},
+        *(history or []),
         {"role": "user", "content": f"资料：\n{_context(hits, facts=facts)}\n\n问题：{question}"},
     ]
     with span("ipx.llm.answer", {
@@ -203,6 +206,7 @@ async def stream_answer(
     instructions: str = "",
     on_delta: Callable[[str], Awaitable[None]] | None = None,
     run_id: str | None = None,
+    history: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Answer from retrieved chunks, publishing the text while it is written.
 
@@ -238,6 +242,7 @@ async def stream_answer(
     system = SYSTEM_PROMPT if not instructions else f"{SYSTEM_PROMPT}\n\n{instructions}"
     messages = [
         {"role": "system", "content": system},
+        *(history or []),
         {"role": "user", "content": f"资料：\n{_context(hits, facts=facts)}\n\n问题：{question}"},
     ]
     stats: dict[str, Any] = {}

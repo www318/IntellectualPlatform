@@ -1,6 +1,18 @@
 # IPX 开发进度
 
-更新日期：2026-11-30
+更新日期：2026-12-02
+
+## 统一任务控制面与图表 Skill 产品化（2026-12-02）
+
+规格：[ipx-task-control-plane](specs/ipx-task-control-plane/spec.md)。
+
+- 新增 `/api/task-control`：preview、list、get、events、pause、resume、cancel、input、wait。`task_id` 直接复用 `execution_runs.id`，事件游标复用 `run_events.sequence`；桌面、手机与 CLI 不再各自维护任务状态。
+- 能力按真实运行时返回：当前 Harness 没有暂停能力，pause 一律 409 `unsupported_action`；resume 仅 `waiting_approval`（租约原子抢占，重复调用返回 `already_resuming`）；cancel 幂等；input 仅回答 `waiting_input` 追问。
+- `V084__task_control_and_schedule_history.sql`：`agent_runs/execution_runs` 增加 `schedule_id`，定时触发按计划可查独立历史；`REQUIRED_SCHEMA_VERSION = 84`（同时修正落后于 V083 的版本门禁）。
+- 新增 `ipx task list/show/events/wait/cancel`（`cli/ipx.py`，标准库 HTTP，无新依赖）。
+- Diagram Skill 增加 IPX 品牌 Profile（`skills/diagram-design/assets/ipx-brand.json`）；新增 `scripts/validate_diagram_html.py`，拒绝脚本、外链、事件属性与 `javascript:`；Artifact 发布支持可选 `run_id` 关联运行。
+- 桌面：`RunDetailPage` 按能力矩阵渲染取消/恢复/回答追问，pause 只显示原因；`TasksPage` 增加运行任务树（父任务 + 按需展开子任务）。
+- 验证：目标 pytest（task-control、autonomy、agent questions、artifacts、run events、schema、diagram）41 passed；`scripts/export_openapi.py --check` 通过；Desktop `typecheck` 与 `build` 通过。
 
 ## Web + Desktop UI/UX 重构第一轮（2026-11-30）
 

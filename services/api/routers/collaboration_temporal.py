@@ -6,7 +6,8 @@
 * 推进：发信号 + 回查命令结果，业务拒绝仍是 400/404/409；
 * 列表：读工作流通过 Activity 维护的 PostgreSQL 读模型。
 
-HTTP 进程不写 ``collaboration_runs``，因此多副本之间不存在第二个写入者。
+HTTP 进程只在启动前登记 Workflow ID 与 ``STARTING`` 生命周期；聚合快照仍由
+Temporal Activity 单写入。数据库队列模式继续使用自己的乐观并发写路径。
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query
 from starlette.concurrency import run_in_threadpool
 
+from services.api import collaboration_store
 from services.api.collaboration_store import list_runs
 from services.api.database import get_db
 from services.api.routers.collaboration_models import (
@@ -30,6 +32,7 @@ from services.api.routers.collaboration_models import (
 from services.api.security import current_user
 from services.team import GraphError, NoCapableAgent
 from services.team import client as temporal
+from services.team.workflow import workflow_id_for
 
 router = APIRouter()
 
@@ -37,7 +40,8 @@ _ERROR_STATUS = {"not_found": 404, "conflict": 409, "invalid": 400}
 
 
 @router.post("/api/collaborations", status_code=201)
-async def create_collaboration(body: CollaborationCreate, auth=Depends(current_user)):
+async def create_collaboration(body: CollaborationCreate, auth=Depends(current_user),
+                              db=Depends(get_db)):
     try:
         graph = compile_graph(body)
     except GraphError as error:
@@ -49,9 +53,32 @@ async def create_collaboration(body: CollaborationCreate, auth=Depends(current_u
     except NoCapableAgent as error:
         raise HTTPException(409, str(error)) from error
 
-    await temporal.start_collaboration(run.to_dict(), actor=auth.get("sub") or "")
+    workflow_id = workflow_id_for(run.run_id)
+    try:
+        collaboration_store.register_temporal_workflow(
+            db, run, created_by=auth.get("sub"), workflow_id=workflow_id,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    try:
+        await temporal.start_collaboration(run.to_dict(), actor=auth.get("sub") or "")
+        collaboration_store.set_temporal_lifecycle(
+            db, auth["tenant"], run.run_id, workflow_id, "RUNNING",
+        )
+        db.commit()
+    except Exception as error:
+        db.rollback()
+        collaboration_store.set_temporal_lifecycle(
+            db, auth["tenant"], run.run_id, workflow_id, "START_UNKNOWN", error=str(error)[:2000],
+        )
+        db.commit()
+        raise HTTPException(503, f"Temporal start outcome is unknown; inspect workflow {workflow_id}: {error}") from error
     snapshot = await _state(run.run_id)
-    return _view(snapshot, assignments=assignments)
+    _require_tenant(snapshot, auth)
+    metadata = collaboration_store.temporal_metadata(db, auth["tenant"], run.run_id) or {}
+    return _view(snapshot, assignments=assignments, **metadata)
 
 
 @router.get("/api/collaborations")
@@ -62,31 +89,50 @@ async def list_collaborations(limit: int = Query(default=50, ge=1, le=200),
 
 
 @router.get("/api/collaborations/{run_id}")
-async def get_collaboration(run_id: str, auth=Depends(current_user)):
-    return _view(await _state(run_id))
+async def get_collaboration(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    try:
+        snapshot = await _state(run_id)
+    except HTTPException as error:
+        metadata = collaboration_store.temporal_metadata(db, auth["tenant"], run_id)
+        if error.status_code != 404 or not metadata or metadata.get("workflow_status") not in {
+            "START_FAILED", "START_UNKNOWN",
+        }:
+            raise
+        try:
+            run, version = collaboration_store.load_run(db, auth["tenant"], run_id)
+        except collaboration_store.CollaborationNotFound:
+            raise error
+        payload = view(run, version)
+        payload.update(metadata)
+        return payload
+    _require_tenant(snapshot, auth)
+    metadata = collaboration_store.temporal_metadata(db, auth["tenant"], run_id) or {}
+    return _view(snapshot, **metadata)
 
 
 @router.post("/api/collaborations/{run_id}/tasks/{task_id}/start")
 async def start_task(run_id: str, task_id: str, auth=Depends(current_user)):
-    return await _command(run_id, "start_task", task_id, actor=_actor(auth))
+    return await _command(run_id, "start_task", task_id, actor=_actor(auth), tenant_id=auth["tenant"])
 
 
 @router.post("/api/collaborations/{run_id}/tasks/{task_id}/complete")
 async def complete_task(run_id: str, task_id: str, body: TaskResultBody,
                         auth=Depends(current_user)):
-    return await _command(run_id, "complete_task", task_id, body.result, actor=_actor(auth))
+    return await _command(run_id, "complete_task", task_id, body.result,
+                          actor=_actor(auth), tenant_id=auth["tenant"])
 
 
 @router.post("/api/collaborations/{run_id}/tasks/{task_id}/fail")
 async def fail_task(run_id: str, task_id: str, body: TaskFailureBody,
                     auth=Depends(current_user)):
-    return await _command(run_id, "fail_task", task_id, body.error, actor=_actor(auth))
+    return await _command(run_id, "fail_task", task_id, body.error,
+                          actor=_actor(auth), tenant_id=auth["tenant"])
 
 
 @router.post("/api/collaborations/{run_id}/review")
 async def review_collaboration(run_id: str, body: ReviewBody, auth=Depends(current_user)):
     return await _command(run_id, "review", body.verdict, _actor(auth), body.feedback,
-                          actor=_actor(auth))
+                          actor=_actor(auth), tenant_id=auth["tenant"])
 
 
 def _actor(auth: dict) -> str:
@@ -101,9 +147,11 @@ async def _state(run_id: str) -> dict:
         raise HTTPException(404, str(error)) from error
 
 
-async def _command(run_id: str, signal: str, *args, actor: str = "") -> dict:
+async def _command(run_id: str, signal: str, *args, actor: str = "",
+                   tenant_id: str) -> dict:
     command_id = uuid.uuid4().hex
     try:
+        _require_tenant(await temporal.state(run_id), {"tenant": tenant_id})
         # 信号参数的尾部固定为 ``command_id``、``actor``：前者用于回查结果，
         # 后者由工作流写进审计，和数据库模式记录的 ``auth["sub"]`` 对齐。
         await temporal.send(run_id, signal, *args, command_id, actor)
@@ -128,5 +176,17 @@ def _view(snapshot: dict, **extra) -> dict:
     payload["version"] = snapshot["version"]
     payload["ready_tasks"] = list(snapshot.get("ready_tasks") or [])
     payload["terminal"] = bool(snapshot.get("terminal"))
+    payload.setdefault("workflow_id", workflow_id_for(str(payload["run_id"])))
+    status = payload.get("status")
+    payload.setdefault(
+        "workflow_status",
+        "COMPLETED" if status == "ACCEPTED" else status if status in {"FAILED", "CANCELLED"} else "RUNNING",
+    )
     payload.update(extra)
     return payload
+
+
+def _require_tenant(snapshot: dict, auth: dict) -> None:
+    if str(snapshot.get("run", {}).get("tenant_id")) != str(auth.get("tenant")):
+        # Hide whether another tenant's run id exists.
+        raise HTTPException(404, "collaboration run not found")

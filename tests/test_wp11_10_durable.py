@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 
 from services.agent_runtime.durable import durable_executor, load_checkpoint, save_checkpoint
@@ -65,6 +66,48 @@ def test_interrupted_call_never_replays_automatically(tmp_path, monkeypatch):
     assert len(calls) == 1
     assert db.execute("SELECT status FROM agent_tool_executions WHERE run_id=?", (run,)).fetchone()[0] == "UNCERTAIN"
     db.close()
+
+
+def test_every_attempt_is_counted_even_when_the_claim_is_released(tmp_path, monkeypatch):
+    """可重放调用失败时释放 claim，但尝试次数不能因此归零。
+
+    账本上的 attempt_count 是给恢复与时间线看的：如果每次重试都从 1 重新开始，
+    运维就无法判断一次调用到底被投递了几次。
+    """
+    db, tenant, run = _run_db(tmp_path, monkeypatch)
+    calls = []
+
+    async def flaky(step, arguments):
+        calls.append(arguments)
+        if len(calls) == 1:
+            raise TransientToolError("upstream hiccup", "transient")
+        return {"ok": True}
+
+    step = PlanStep("step1", "web_fetch", {"url": "https://example.test"})
+    executor = durable_executor(db, tenant, run, flaky)
+    try:
+        try:
+            asyncio.run(executor(step, {"url": "https://example.test"}))
+        except TransientToolError:
+            pass
+        else:
+            raise AssertionError("the first attempt must surface the transient failure")
+        assert asyncio.run(executor(step, {"url": "https://example.test"})) == {"ok": True}
+
+        row = db.execute(
+            "SELECT status,attempt_count FROM agent_tool_executions WHERE run_id=?", (run,)
+        ).fetchone()
+        assert row["status"] == "SUCCEEDED"
+        assert row["attempt_count"] == 2
+        counter = db.execute(
+            "SELECT state_json FROM agent_run_checkpoints "
+            "WHERE run_id=? AND checkpoint_key='attempt_count:step1'",
+            (run,),
+        ).fetchone()
+        assert counter is not None and json.loads(counter["state_json"])["count"] == 2
+    finally:
+        # 连接泄漏会锁住表，让后面的用例挂死。
+        db.close()
 
 
 def test_feishu_reply_is_not_sent_twice_after_success(tmp_path, monkeypatch):

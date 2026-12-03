@@ -1,0 +1,62 @@
+/**
+ * 迁移期样式护栏。
+ *
+ * 约束是「换框架不改 UI 样式」，所以用测试把它钉死，而不是靠约定：
+ *   1. src/app 下只允许一个 CSS 文件，且只含 #root 一条规则（挂载点胶水）；
+ *   2. 不允许出现自定义视觉类名前缀（rx- / app- 之类），页面必须复用经典类名；
+ *   3. 迁移后的页面不得直接引入新的样式表。
+ */
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { describe, expect, it } from "vitest";
+
+const APP_DIR = fileURLToPath(new URL(".", import.meta.url));
+
+function walk(directory: string): string[] {
+  return readdirSync(directory).flatMap((entry) => {
+    const full = join(directory, entry);
+    if (entry === "node_modules" || entry.startsWith(".")) return [];
+    return statSync(full).isDirectory() ? walk(full) : [full];
+  });
+}
+
+const files = walk(APP_DIR);
+const cssFiles = files.filter((file) => file.endsWith(".css")).map((file) => file.slice(APP_DIR.length));
+const sources = files.filter((file) => /\.(ts|tsx)$/.test(file) && !file.endsWith(".test.ts"));
+
+describe("style guard", () => {
+  it("只允许 mount.css 一个样式文件", () => {
+    expect(cssFiles).toEqual(["mount.css"]);
+  });
+
+  it("mount.css 不包含任何视觉规则", () => {
+    const css = readFileSync(join(APP_DIR, "mount.css"), "utf8")
+      // 去掉注释后按规则块检查
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .trim();
+    expect(css).toBe("#root {\n  display: contents;\n}");
+  });
+
+  it("源码不引入新的样式表", () => {
+    for (const file of sources) {
+      const text = readFileSync(file, "utf8");
+      const imports = text.match(/import\s+"[^"]+\.css"/g) ?? [];
+      for (const line of imports) {
+        expect(line).toMatch(/^import "(\.\.\/)+(tokens|style|herdr|enterprise|first-session)\.css"$|^import "\.\/mount\.css"$/);
+      }
+    }
+  });
+
+  it("不出现自定义视觉类名前缀", () => {
+    const offenders: string[] = [];
+    for (const file of sources) {
+      const text = readFileSync(file, "utf8");
+      for (const match of text.matchAll(/className="([^"]*)"/g)) {
+        if (/(^|\s)rx-/.test(match[1])) offenders.push(`${file.slice(APP_DIR.length)}: ${match[1]}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+});

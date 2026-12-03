@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Mapping, Sequence
 
+from .versioning import VersionError, validate_range
+
 # Plugin keys and capability ids share one identifier shape, e.g. "ipx.rag.knowledge".
 _IDENT = re.compile(r"^[a-z][a-z0-9_.\-]{1,127}$")
 _SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
@@ -63,6 +65,14 @@ class CapabilityType(str, Enum):
     AGENT = "agent"
     ANSWER = "answer"
     CONTEXT = "context"
+
+
+class LifecycleScope(str, Enum):
+    """How long a plugin instance may live; see the kernel spec, section 5.3."""
+
+    APPLICATION = "application"
+    WORKSPACE = "workspace"
+    RUN = "run"
 
 
 def _text(value: Any, name: str, *, allow_empty: bool = False) -> str:
@@ -154,6 +164,82 @@ class Capability:
 
 
 @dataclass(frozen=True, slots=True)
+class Requirement:
+    """A capability another plugin must (or may) provide.
+
+    ``version`` is an optional range matched against the *provider's* plugin
+    version, e.g. ``">=1.2.0 <2.0.0"``.
+    """
+
+    type: CapabilityType
+    id: str
+    version: str = ""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.type, CapabilityType):
+            try:
+                object.__setattr__(self, "type", CapabilityType(self.type))
+            except ValueError as error:
+                raise ContractError(
+                    f"unsupported requirement type: {self.type!r}"
+                ) from error
+        object.__setattr__(self, "id", _ident(self.id, "requirement id"))
+        version = _text(self.version, "requirement version", allow_empty=True)
+        if version:
+            _check_range(version, "requirement version")
+        object.__setattr__(self, "version", version)
+
+    @classmethod
+    def from_value(cls, value: Any) -> "Requirement":
+        """Accept a ``"retriever:knowledge"`` string or a manifest mapping."""
+        if isinstance(value, Requirement):
+            return value
+        if isinstance(value, str):
+            capability_type, _, capability_id = value.strip().partition(":")
+            if not _:
+                raise ContractError(
+                    f"requirement shorthand must be 'type:id': {value!r}"
+                )
+            return cls(type=capability_type, id=capability_id)
+        if isinstance(value, Mapping):
+            return cls(
+                type=value.get("type", ""),
+                id=value.get("id", ""),
+                version=value.get("version") or "",
+            )
+        raise ContractError(f"invalid requirement: {value!r}")
+
+    def to_dict(self) -> dict[str, str]:
+        payload = {"type": self.type.value, "id": self.id}
+        if self.version:
+            payload["version"] = self.version
+        return payload
+
+
+def _check_range(spec: str, name: str) -> str:
+    try:
+        validate_range(spec)
+    except VersionError as error:
+        raise ContractError(f"{name} must be a semver range: {error}") from error
+    return spec
+
+
+def _pair(requirement: Requirement) -> tuple[str, str]:
+    return requirement.type.value, requirement.id
+
+
+def _requirements(values: Sequence[Any], name: str) -> tuple[Requirement, ...]:
+    requirements = tuple(Requirement.from_value(item) for item in values)
+    seen: set[tuple[str, str]] = set()
+    for requirement in requirements:
+        pair = (requirement.type.value, requirement.id)
+        if pair in seen:
+            raise ContractError(f"duplicate {name} entry: {pair}")
+        seen.add(pair)
+    return requirements
+
+
+@dataclass(frozen=True, slots=True)
 class PluginManifest:
     key: str
     name: str
@@ -164,6 +250,10 @@ class PluginManifest:
     permissions: Sequence[str] = ()
     hooks: Sequence[Mapping[str, Any]] = ()
     description: str = ""
+    requires: Sequence[Requirement] = ()
+    optional_requires: Sequence[Requirement] = ()
+    compatibility: str = ">=1.0.0 <2.0.0"
+    lifecycle_scope: LifecycleScope = LifecycleScope.APPLICATION
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "key", _ident(self.key, "plugin key"))
@@ -199,6 +289,31 @@ class PluginManifest:
         object.__setattr__(self, "description", _text(
             self.description, "description", allow_empty=True,
         ))
+        requires = _requirements(self.requires, "requires")
+        optional_requires = _requirements(self.optional_requires, "optional_requires")
+        overlap = {_pair(item) for item in requires} & {
+            _pair(item) for item in optional_requires
+        }
+        if overlap:
+            raise ContractError(
+                "a requirement cannot be both required and optional: "
+                + ", ".join(f"{kind}:{ident}" for kind, ident in sorted(overlap))
+            )
+        object.__setattr__(self, "requires", requires)
+        object.__setattr__(self, "optional_requires", optional_requires)
+        object.__setattr__(
+            self, "compatibility",
+            _check_range(_text(self.compatibility, "compatibility"), "compatibility"),
+        )
+        if not isinstance(self.lifecycle_scope, LifecycleScope):
+            try:
+                object.__setattr__(
+                    self, "lifecycle_scope", LifecycleScope(self.lifecycle_scope),
+                )
+            except ValueError as error:
+                raise ContractError(
+                    f"unsupported lifecycle scope: {self.lifecycle_scope!r}"
+                ) from error
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, Any]) -> "PluginManifest":
@@ -222,6 +337,10 @@ class PluginManifest:
             permissions=tuple(payload.get("permissions") or []),
             hooks=tuple(payload.get("hooks") or []),
             description=payload.get("description") or "",
+            requires=tuple(payload.get("requires") or []),
+            optional_requires=tuple(payload.get("optional_requires") or []),
+            compatibility=payload.get("compatibility") or ">=1.0.0 <2.0.0",
+            lifecycle_scope=payload.get("lifecycle_scope") or "application",
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -235,6 +354,12 @@ class PluginManifest:
             "permissions": list(self.permissions),
             "hooks": [dict(hook) for hook in self.hooks],
             "description": self.description,
+            "requires": [requirement.to_dict() for requirement in self.requires],
+            "optional_requires": [
+                requirement.to_dict() for requirement in self.optional_requires
+            ],
+            "compatibility": self.compatibility,
+            "lifecycle_scope": self.lifecycle_scope.value,
         }
 
 

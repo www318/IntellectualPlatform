@@ -28,6 +28,9 @@ use ipx_local_runtime::{Workspace, WorkspaceError};
 
 const MAX_READ_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_WRITE_BYTES: usize = 5 * 1024 * 1024;
+const MAX_ATTACHMENT_BYTES: usize = 20 * 1024 * 1024;
+const MAX_ATTACHMENT_TEXT_CHARS: usize = 60_000;
+const MAX_ATTACHMENT_PREVIEW_BYTES: usize = 6 * 1024 * 1024;
 const MAX_SEARCH_RESULTS: usize = 80;
 const SKIP_DIRS: [&str; 8] = [
     ".git",
@@ -83,6 +86,8 @@ pub enum FsError {
     Git(String),
     #[error("could not open the link: {0}")]
     OpenLink(String),
+    #[error("could not reveal the path: {0}")]
+    Reveal(String),
     #[error("could not access '{path}': {source}")]
     Io {
         path: String,
@@ -120,6 +125,25 @@ pub struct FileContent {
     pub binary: bool,
     /// 二进制图片的 data URL；非图片或过大时为 None。
     pub preview: Option<String>,
+}
+
+/// 聊天附件导入结果：文件已经复制进工作区，文本/OCR 内容已准备好。
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatAttachmentImport {
+    pub name: String,
+    /// 相对工作区的路径，供消息附件记录与后续读取使用。
+    pub path: String,
+    pub size: u64,
+    /// `text` 或 `image`。
+    pub kind: String,
+    pub media_type: String,
+    pub text: Option<String>,
+    pub truncated: bool,
+    /// 图片的 data URL 预览；文本或无法预览时为空。
+    pub preview: Option<String>,
+    /// 图片 OCR 失败时的原因；成功或非图片时为空。
+    pub ocr_error: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -597,9 +621,14 @@ fn walk_search(
 }
 
 fn git(workspace: &Workspace, args: &[&str]) -> Result<std::process::Output, FsError> {
+    git_in(workspace.root(), args)
+}
+
+/// 在指定目录里运行 git；工作树不在工作区根下时（例如检查未提交改动）用它。
+fn git_in(path: &Path, args: &[&str]) -> Result<std::process::Output, FsError> {
     Command::new("git")
         .arg("-C")
-        .arg(workspace.root())
+        .arg(path)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()
@@ -2854,6 +2883,21 @@ pub fn git_worktree_remove(
             return Err(FsError::Git("cannot remove the main worktree".to_string()));
         }
     }
+    // 非强制移除前先给出可读的拒绝原因：UI 不提供 --force，避免误删工作内容。
+    if !force {
+        if entry.locked {
+            return Err(FsError::Git("worktree is locked".to_string()));
+        }
+        let status = git_in(Path::new(&entry.path), &["status", "--porcelain"])?;
+        if !status.status.success() {
+            return Err(FsError::Git(git_failure_message(&status)));
+        }
+        if !String::from_utf8_lossy(&status.stdout).trim().is_empty() {
+            return Err(FsError::Git(
+                "worktree has uncommitted changes".to_string(),
+            ));
+        }
+    }
     let mut args = vec!["worktree", "remove"];
     if force {
         args.push("--force");
@@ -3080,6 +3124,17 @@ where
         .await
         .map_err(|error| format!("workspace task failed: {error}"))?
         .map_err(|error| error.to_string())
+}
+
+/// 与 `blocking` 相同，但任务本身直接返回可读错误，用于不经过 `FsError` 的附件导入。
+async fn blocking_message<T, F>(task: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    tokio::task::spawn_blocking(task)
+        .await
+        .map_err(|error| format!("workspace task failed: {error}"))?
 }
 
 #[tauri::command]
@@ -3701,9 +3756,280 @@ pub async fn workspace_git_remote_remove(
     Ok(remotes)
 }
 
+/// 把用户选择的本地文件（或剪贴板字节）复制进工作区附件目录，并准备好模型可读内容。
+#[tauri::command]
+pub async fn workspace_import_attachment(
+    state: State<'_, WorkspaceState>,
+    source_path: Option<String>,
+    file_name: Option<String>,
+    data_base64: Option<String>,
+) -> Result<ChatAttachmentImport, String> {
+    let workspace = current(&state).await?;
+    blocking_message(move || -> Result<ChatAttachmentImport, String> {
+        let (name, payload) = if let Some(source) = source_path {
+            let path = PathBuf::from(&source);
+            let name = file_name.unwrap_or_else(|| {
+                path.file_name()
+                    .map(|value| value.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "附件".to_string())
+            });
+            let payload = fs::read(&path).map_err(|error| {
+                format!("读取附件失败：{}（{error}）", path.display())
+            })?;
+            (name, payload)
+        } else if let Some(data) = data_base64 {
+            let payload = BASE64
+                .decode(data)
+                .map_err(|error| format!("附件数据无效：{error}"))?;
+            (file_name.unwrap_or_else(|| "粘贴的附件".to_string()), payload)
+        } else {
+            return Err("没有提供附件来源".to_string());
+        };
+        import_chat_attachment(&workspace, &name, payload)
+    })
+    .await
+}
+
+fn import_chat_attachment(
+    workspace: &Workspace,
+    raw_name: &str,
+    payload: Vec<u8>,
+) -> Result<ChatAttachmentImport, String> {
+    if payload.is_empty() {
+        return Err("附件内容为空".to_string());
+    }
+    if payload.len() > MAX_ATTACHMENT_BYTES {
+        return Err(format!(
+            "附件超过 {} MB 限制",
+            MAX_ATTACHMENT_BYTES / (1024 * 1024)
+        ));
+    }
+    let name = sanitize_attachment_name(raw_name);
+    let (kind, media_type) = attachment_type(&name);
+    let ipx_dir = workspace.root().join(".ipx");
+    fs::create_dir_all(&ipx_dir).map_err(|error| format!("创建附件目录失败：{error}"))?;
+    // 附件属于本地临时数据，不应污染工作区 Git 状态。
+    let ignore = ipx_dir.join(".gitignore");
+    if !ignore.exists() {
+        let _ = fs::write(&ignore, "*\n!.gitignore\n");
+    }
+    let uploads = ipx_dir.join("chat-uploads");
+    fs::create_dir_all(&uploads).map_err(|error| format!("创建附件目录失败：{error}"))?;
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|value| value.as_millis())
+        .unwrap_or_default();
+    let unique = rand::random::<u16>();
+    let stored_name = format!("{stamp}-{unique:04x}-{name}");
+    let destination = uploads.join(&stored_name);
+    fs::write(&destination, &payload).map_err(|error| format!("保存附件失败：{error}"))?;
+
+    let mut text = None;
+    let mut truncated = false;
+    let mut ocr_error = None;
+    if kind == "image" {
+        match ocr_image(&destination) {
+            Ok(recognized) => {
+                let trimmed = recognized.trim().to_string();
+                if !trimmed.is_empty() {
+                    let (content, cut) = truncate_chars(&trimmed, MAX_ATTACHMENT_TEXT_CHARS);
+                    text = Some(content);
+                    truncated = cut;
+                }
+            }
+            Err(error) => ocr_error = Some(error),
+        }
+    } else {
+        match String::from_utf8(payload.clone()) {
+            Ok(content) if !content.contains('\0') => {
+                let (content, cut) = truncate_chars(&content, MAX_ATTACHMENT_TEXT_CHARS);
+                text = Some(content);
+                truncated = cut;
+            }
+            _ => {
+                return Err(format!(
+                    "「{name}」不是 UTF-8 文本，也不是支持的图片格式（PNG/JPG/WebP/GIF/HEIC 等）"
+                ));
+            }
+        }
+    }
+
+    let preview = if kind == "image" && payload.len() <= MAX_ATTACHMENT_PREVIEW_BYTES
+        && matches!(media_type, "image/png" | "image/jpeg" | "image/webp" | "image/gif")
+    {
+        Some(format!("data:{media_type};base64,{}", BASE64.encode(&payload)))
+    } else {
+        None
+    };
+
+    Ok(ChatAttachmentImport {
+        name,
+        path: format!(".ipx/chat-uploads/{stored_name}"),
+        size: payload.len() as u64,
+        kind: kind.to_string(),
+        media_type: media_type.to_string(),
+        text,
+        truncated,
+        preview,
+        ocr_error,
+    })
+}
+
+fn sanitize_attachment_name(raw: &str) -> String {
+    let base = raw
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(raw)
+        .trim()
+        .trim_start_matches('.');
+    let cleaned: String = base
+        .chars()
+        .map(|value| {
+            if value.is_control() || matches!(value, '<' | '>' | ':' | '"' | '|' | '?' | '*') {
+                '_'
+            } else {
+                value
+            }
+        })
+        .take(80)
+        .collect();
+    if cleaned.is_empty() {
+        "附件".to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn attachment_type(name: &str) -> (&'static str, &'static str) {
+    let extension = name
+        .rsplit('.')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match extension.as_str() {
+        "png" => ("image", "image/png"),
+        "jpg" | "jpeg" => ("image", "image/jpeg"),
+        "webp" => ("image", "image/webp"),
+        "gif" => ("image", "image/gif"),
+        "bmp" => ("image", "image/bmp"),
+        "tif" | "tiff" => ("image", "image/tiff"),
+        "heic" | "heif" => ("image", "image/heic"),
+        "avif" => ("image", "image/avif"),
+        "ico" => ("image", "image/x-icon"),
+        _ => ("text", "text/plain"),
+    }
+}
+
+fn truncate_chars(text: &str, limit: usize) -> (String, bool) {
+    if text.chars().count() <= limit {
+        (text.to_string(), false)
+    } else {
+        (text.chars().take(limit).collect(), true)
+    }
+}
+
+/// 使用 macOS Vision 做本地 OCR：文本只在本机提取，不依赖外部服务。
+#[cfg(target_os = "macos")]
+fn ocr_image(path: &Path) -> Result<String, String> {
+    use objc2::rc::autoreleasepool;
+    use objc2::runtime::AnyObject;
+    use objc2::AllocAnyThread;
+    use objc2_foundation::{NSArray, NSDictionary, NSString, NSURL};
+    use objc2_vision::{
+        VNImageRequestHandler, VNRecognizeTextRequest, VNRequest, VNRequestTextRecognitionLevel,
+    };
+
+    autoreleasepool(|_| {
+        let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+        let options = NSDictionary::<NSString, AnyObject>::new();
+        let handler = unsafe {
+            VNImageRequestHandler::initWithURL_options(
+                VNImageRequestHandler::alloc(),
+                &url,
+                &options,
+            )
+        };
+        let request = VNRecognizeTextRequest::new();
+        let languages = NSArray::from_retained_slice(&[
+            NSString::from_str("zh-Hans"),
+            NSString::from_str("zh-Hant"),
+            NSString::from_str("en-US"),
+        ]);
+        request.setRecognitionLanguages(&languages);
+        request.setRecognitionLevel(VNRequestTextRecognitionLevel::Accurate);
+        request.setUsesLanguageCorrection(true);
+        request.setAutomaticallyDetectsLanguage(true);
+        let super_request: objc2::rc::Retained<VNRequest> =
+            request.clone().into_super().into_super();
+        let requests = NSArray::from_retained_slice(&[super_request]);
+        handler
+            .performRequests_error(&requests)
+            .map_err(|error| error.localizedDescription().to_string())?;
+        let mut lines = Vec::new();
+        if let Some(results) = request.results() {
+            for observation in results.iter() {
+                if let Some(candidate) = observation.topCandidates(1).firstObject() {
+                    lines.push(candidate.string().to_string());
+                }
+            }
+        }
+        Ok(lines.join("\n"))
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn ocr_image(_path: &Path) -> Result<String, String> {
+    Err("当前平台暂不支持本地图片 OCR".to_string())
+}
+
+/// 用系统文件管理器定位工作区内的文件或目录。
+pub fn reveal_path(path: &Path) -> Result<(), FsError> {
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = Command::new("open");
+        command.arg("-R").arg(path);
+        command
+    };
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut command = Command::new("explorer");
+        command.arg("/select,").arg(path);
+        command
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = {
+        // Linux 文件管理器没有统一的“选中”参数，退化为打开所在目录。
+        let target = if path.is_dir() {
+            path
+        } else {
+            path.parent().unwrap_or(path)
+        };
+        let mut command = Command::new("xdg-open");
+        command.arg(target);
+        command
+    };
+    command
+        .spawn()
+        .map_err(|error| FsError::Reveal(error.to_string()))?;
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn workspace_open_external(url: String) -> Result<(), String> {
     blocking(move || open_external(&url)).await
+}
+
+#[tauri::command]
+pub async fn workspace_reveal(
+    state: State<'_, WorkspaceState>,
+    path: String,
+) -> Result<(), String> {
+    let workspace = current(&state).await?;
+    blocking(move || {
+        let target = workspace.resolve(&path)?;
+        reveal_path(&target)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -4291,8 +4617,35 @@ mod tests {
             git_worktree_create(&workspace, sibling.to_string_lossy().as_ref(), "-bad",).is_err()
         );
 
+        // 非强制移除会拒绝有未提交改动或已锁定的工作树。
+        fs::write(sibling.join("dirty.txt"), "dirty").unwrap();
+        let dirty = git_worktree_remove(&workspace, sibling.to_string_lossy().as_ref(), false)
+            .unwrap_err()
+            .to_string();
+        assert!(dirty.contains("uncommitted changes"));
+        fs::remove_file(sibling.join("dirty.txt")).unwrap();
+
+        let lock = Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["worktree", "lock", sibling.to_string_lossy().as_ref()])
+            .output()
+            .unwrap();
+        assert!(lock.status.success());
+        let locked = git_worktree_remove(&workspace, sibling.to_string_lossy().as_ref(), false)
+            .unwrap_err()
+            .to_string();
+        assert!(locked.contains("locked"));
+        let unlock = Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["worktree", "unlock", sibling.to_string_lossy().as_ref()])
+            .output()
+            .unwrap();
+        assert!(unlock.status.success());
+
         let remaining =
-            git_worktree_remove(&workspace, sibling.to_string_lossy().as_ref(), true).unwrap();
+            git_worktree_remove(&workspace, sibling.to_string_lossy().as_ref(), false).unwrap();
         assert_eq!(remaining.len(), 1);
         // 主工作树不能删除。
         assert!(git_worktree_remove(
@@ -4469,6 +4822,44 @@ mod tests {
         assert!(root_diff.original.is_empty());
         assert_eq!(root_diff.modified, "# hello");
         assert!(git_commit_detail(&workspace, "zzzz").is_err());
+    }
+
+    #[test]
+    fn commit_detail_handles_rename_delete_and_binary() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("old-name.txt"), "same text\n").unwrap();
+        fs::write(dir.path().join("removed.txt"), "remove me\n").unwrap();
+        fs::write(dir.path().join("asset.bin"), b"old\0binary").unwrap();
+        init_repo(dir.path());
+        let workspace = Workspace::open(dir.path()).unwrap();
+
+        fs::rename(dir.path().join("old-name.txt"), dir.path().join("new-name.txt")).unwrap();
+        fs::remove_file(dir.path().join("removed.txt")).unwrap();
+        fs::write(dir.path().join("asset.bin"), b"new\0binary payload").unwrap();
+        git_stage_all(&workspace).unwrap();
+        git_commit(&workspace, "rename delete binary").unwrap();
+        let commit = git_log(&workspace, 1).unwrap().remove(0);
+        let detail = git_commit_detail(&workspace, &commit.hash).unwrap();
+
+        let renamed = detail.files.iter().find(|file| file.path == "new-name.txt").unwrap();
+        assert_eq!(renamed.from.as_deref(), Some("old-name.txt"));
+        assert_eq!(renamed.status, "renamed");
+        let renamed_diff = git_commit_diff(&workspace, &commit.hash, "new-name.txt").unwrap();
+        assert_eq!(renamed_diff.original, "same text\n");
+        assert_eq!(renamed_diff.modified, "same text\n");
+
+        let deleted = detail.files.iter().find(|file| file.path == "removed.txt").unwrap();
+        assert_eq!(deleted.status, "deleted");
+        let deleted_diff = git_commit_diff(&workspace, &commit.hash, "removed.txt").unwrap();
+        assert_eq!(deleted_diff.original, "remove me\n");
+        assert!(deleted_diff.modified.is_empty());
+        assert_eq!(deleted_diff.modified_size, None);
+
+        let binary = detail.files.iter().find(|file| file.path == "asset.bin").unwrap();
+        assert!(binary.binary);
+        let binary_diff = git_commit_diff(&workspace, &commit.hash, "asset.bin").unwrap();
+        assert!(binary_diff.binary);
+        assert!(binary_diff.original_size.is_some() || binary_diff.modified_size.is_some());
     }
 
     #[test]

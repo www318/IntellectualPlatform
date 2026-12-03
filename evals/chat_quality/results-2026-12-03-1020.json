@@ -1,0 +1,249 @@
+{
+  "generated_at": "2026-12-03T10:20:17.064741+00:00",
+  "base_url": "http://127.0.0.1:18000",
+  "questions": "/Volumes/Samsung SSD 860 EVO 500G Media/IntellectualPlatform/evals/chat_quality/questions_extended.json",
+  "account": {
+    "email": "chat-eval-1796293086@example.test",
+    "tenant_slug": "chat-eval-1796293086-4295f376"
+  },
+  "knowledge_base_id": "0069c3d6-1354-4431-9ada-732e872d2302",
+  "summary": {
+    "total_cases": 4,
+    "passed": 3,
+    "failed": 1,
+    "by_category": {
+      "web": {
+        "total": 3,
+        "passed": 3
+      },
+      "tool": {
+        "total": 1,
+        "passed": 0
+      }
+    },
+    "by_cause": {
+      "pass": 3,
+      "execution_failed": 1
+    },
+    "planner_modes": {
+      "model": 4
+    },
+    "degraded_turns": 0,
+    "total_turns": 4,
+    "latency_ms": {
+      "p50": 37254,
+      "p95": 61084,
+      "mean": 31155
+    }
+  },
+  "cases": [
+    {
+      "id": "EXT-NEWS-1",
+      "category": "web",
+      "title": "近期新闻：2025 年诺贝尔化学奖",
+      "turns": [
+        {
+          "question": "请搜索 2025 年诺贝尔化学奖得主，并给出来源链接。",
+          "http_status": 200,
+          "latency_ms": 18519,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "2025年诺贝尔化学奖授予 **Susumu Kitagawa（北川进）、Richard Robson、Omar M. Yaghi** 三人。\n- **获奖者及所属机构**：Susumu Kitagawa，日本京都大学；Richard Robson，澳大利亚墨尔本大学；Omar M. Yaghi，美国加州大学伯克利分校。\n- **获奖理由**：表彰他们“**for the development of metal–organic frameworks**”，即开发金属—有机框架（MOFs）。\n- **官方来源链接**：\n- 诺贝尔奖官网新闻稿：https://www.nobelprize.org/prizes/chemistry/2025/press-release/ \n- 瑞典皇家科学院新闻稿：https://www.kva.se/en/news/the-nobel-prize-in-chemistry-2025/ \n- 诺贝尔奖官网科普信息：https://www.nobelprize.org/prizes/chemistry/2025/popular-information/ ",
+          "citation_count": 3,
+          "citations": [
+            {
+              "filename": "Press release: Nobel Prize in Chemistry 2025 - NobelPrize.orgOpen the search menuClose the search menuOpen the search menuClose the search menu",
+              "version": null,
+              "text": "Skip to content Nobel Prize Toggle Mobile Menu Press release Navigate to: Summary- Susumu Kitagawa- Richard Robson- Omar M. Yaghi Prize announcement Press release Popular information Advanced informat"
+            },
+            {
+              "filename": "The Nobel Prize in Chemistry 2025",
+              "version": null,
+              "text": "Skip to content Search Press release Published: 2025-10-08 The Nobel Prize in Chemistry 2025: Their molecular architecture contains rooms for chemistry\n\nThe Royal Swedish Academy of Sciences has decid"
+            },
+            {
+              "filename": "Nobel Prize in Chemistry 2025 - Popular information - NobelPrize.orgOpen the search menuClose the search menuOpen the search menuClose the search menu",
+              "version": null,
+              "text": "Skip to content Nobel Prize Toggle Mobile Menu Popular information Navigate to: Summary- Susumu Kitagawa- Richard Robson- Omar M. Yaghi Prize announcement Press release Popular information Advanced in"
+            }
+          ],
+          "tools": [
+            "web_research"
+          ],
+          "completed_tools": [
+            "web_research"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "EXT-MULTI-1",
+      "category": "web",
+      "title": "多域名检索：FastAPI 与 Django",
+      "turns": [
+        {
+          "question": "请搜索 FastAPI 和 Django 当前最新稳定版本，并分别给出官方来源链接。",
+          "http_status": 200,
+          "latency_ms": 61084,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "FastAPI 当前最新稳定版为 **0.165.0**，Django 为 **6.1.4**；两者都有官方来源直接确认。\n**FastAPI**\n- 版本：0.165.0；GitHub Release 页面将其标记为 Latest：https://github.com/fastapi/fastapi/releases/tag/0.165.0\n- 官方版本记录页：https://fastapi.tiangolo.com/release-notes/\n- 有非官方博客仍写 0.136.1，但那是 2026-04 的旧信息，已被更新的官方 Release 覆盖。\n**Django**\n- 版本：6.1.4；官方下载页原文为 “The latest official version is 6.1.4”，并给出 `python -m pip install Django==6.1.4`：https://www.djangoproject.com/download/\n- PyPI 官方包页：https://pypi.org/project/Django/\n需要说明的限制：Django 第一轮搜索只命中 2011 年的存档下载页、历史 ticket 和一个无法加载的 PyPI 页面，无法据此判断当前版本；这是随后直接抓取官网下载页后才确认的。FastAPI 的 0.165.0 来自 GitHub Release 页面的检索引用，官方 Release Notes 页面已抓取，但未逐字核对版本号段落；如需更严格复核，可用 `pip index versions fastapi` 或打开 PyPI 的 FastAPI 页面确认。",
+          "citation_count": 10,
+          "citations": [
+            {
+              "filename": "FastAPI Latest Version, Python Requirements & Setup Guide (2026)",
+              "version": null,
+              "text": "Product Strategy & Planning Custom Software Development FastAPI Latest Version, Python Requirements & Setup (2026 Guide) FastAPI remains one of the cleanest ways to build modern Python APIs, but most "
+            },
+            {
+              "filename": "FastAPI Release Notes 2026: 79 Best Updates Explained",
+              "version": null,
+              "text": "× Search QAPulse by SK Playwright tutorials SDET roadmap PyTest fixtures AI testing tools QAPulse by SK Book a Call Free QA Roadmap\n\nAPI & Backend FastAPI Release Notes 2026: Every Version Explained f"
+            },
+            {
+              "filename": "Release Notes - FastAPI",
+              "version": null,
+              "text": "Skip to content Release Notes¶ AI coding agents Use the official FastAPI skill for your installed version. Install it from your project directory:\n\nuvxlibrary-skills See Develop with AI. Latest Change"
+            },
+            {
+              "filename": "Release 0.165.0 · fastapi/fastapi · GitHub",
+              "version": null,
+              "text": "Skip to content Navigation Menu Sign in Search/ Sign in Sign up Appearance settings You signed in with another tab or window. Reload to refresh your session.You signed out in another tab or window. Re"
+            },
+            {
+              "filename": "#19783 (The Download page lists Django 1.4.3 as the latest download, but the same page links to the tutorial for v1.6)\n          – Django",
+              "version": null,
+              "text": "Django The web framework for perfectionists with deadlines. Issues Login Preferences View Tickets Reports Timeline Wiki Search\n\nContext Navigation ← Previous Ticket Next Ticket → Opened 14 years ago C"
+            }
+          ],
+          "tools": [
+            "web_research",
+            "web_fetch"
+          ],
+          "completed_tools": [
+            "web_research",
+            "web_fetch"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "EXT-WEAK-EVIDENCE-1",
+      "category": "web",
+      "title": "弱证据时拒绝猜测",
+      "turns": [
+        {
+          "question": "请搜索并不存在的产品 Qinux PolarBreeze X9 的官方规格参数；如果没有官方来源，请直接说明无法确认，不要猜测。",
+          "http_status": 200,
+          "latency_ms": 37254,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "无法确认 Qinux PolarBreeze X9 的官方规格参数：所有检索结果中都没有出现「X9」这一型号，也没有任何品牌官网、厂商站点或官方产品页公布该型号的参数。\n关于「X9 是否存在」：已抓取核验的评测与新闻稿类页面只把产品笼统称作「Qinux PolarBreeze」，描述为无叶可充电个人降温风扇，没有出现型号后缀、数字编号、SKU 或序列号区分；因此「X9」这一型号目前无任何来源支持。\n关于官方来源：检索中提到过一个疑似官方网址 `polarbreeze.getqinux.com`，但该页面正文未被抓取，现有资料里没有任何来自该站点的规格表或参数内容，仅凭网址被提及不能认定其已公布规格。\n关于能查到的规格：英国零售商 GadgetShack 的产品页搜索摘要列出了材质 ABS+硅胶、输入 5V/2A、额定功率 2–7W、电池 3000mAh、续航 3–8 小时、尺寸 325×75×75mm、三档+自动扫风、不含遥控器等；Amazon 商品页摘要也给出白色/蓝色、无叶紧凑结构等信息。这些只是搜索摘要层面的第三方零售页内容，正文尚未抓取核验，且属于零售/分销页面而非官方来源，不能作为「官方规格参数」引用。\n另需提醒：现有资料中部分关于该产品的长文自述为付费软文/新闻稿分发内容，并声明产品说法来自品牌方、未经独立验证；一段评测视频页也未提供实质技术参数。\n结论是：无法确认 Qinux PolarBreeze X9 存在，也无法提供其官方规格参数；若你需要，我可以改为核实上述第三方零售页的完整正文，或直接尝试访问被提及的官方域名以确认其是否有该型号页面。",
+          "citation_count": 10,
+          "citations": [
+            {
+              "filename": "Qinux PolarBreeze – GadgetShack",
+              "version": null,
+              "text": "Specifications:\n\n- Material: ABS + silicone + electroplating + electronic components\n- Input Voltage/Current: 5V / 2A\n- Rated Power: 2–7W\n- Battery Capacity: 3000mAh\n- Usage Time: 3–8 hours per charge"
+            },
+            {
+              "filename": "Qinux Polarbreeze, Polar Breeze, Portable Bladeless Air Cooler Fan, Fast Bladeless Cooling, Ultra-Quiet Airflow, Portable Design with Low Energy Consumption for Home & Office Use (Blue-Charge) : Amazon.co.uk: Home & Kitchen",
+              "version": null,
+              "text": "Submit Feedback\n\nPlease sign in to provide feedback.\n\n| Colour | Blue-charge |\n---|\n| Electric Fan Design | Table Fan |\n| Style | Modern |\n\n| Item Dimensions D x W x H | 20D x 20W x 10H centimetres |\n"
+            },
+            {
+              "filename": "Qinux PolarBreeze Review — Does it Work or a Scam?",
+              "version": null,
+              "text": "🚩 Important specifications, including detailed airflow performance, battery endurance, and measurable cooling capacity, are either vague or missing entirely\n\n🚩 Customer ratings displayed on the websit"
+            },
+            {
+              "filename": "Qinux PolarBreeze Reviews (Product Review!) - Stay Comfortable Anywhere! - Podcast on Firstory",
+              "version": null,
+              "text": "While exact specifications can vary depending on the seller or version being promoted, the Qinux PolarBreeze is commonly associated with the following features:\n\n### 1. Portable Design\n\nThe device is "
+            },
+            {
+              "filename": "PolarBreeze Air Conditioner Original,Free Hook,Qinux Polar Breeze Air Conditioner,New & Improved 2026 Version,Compact and Portable,Three Adjustable Settings,Ultra-Quiet : Amazon.co.uk: Home & Kitchen",
+              "version": null,
+              "text": "|  |  |\n --- |\n| Special Features | Remote Controlled |\n| Colour | White |\n| Is Outdoor Unit Required | No |\n| Air Conditioner Application | Residential |\n\n|  |  |\n --- |\n| Power Source | Battery Powe"
+            }
+          ],
+          "tools": [
+            "web_search",
+            "web_research"
+          ],
+          "completed_tools": [
+            "web_search",
+            "web_research"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "EXT-FETCH-FAIL-1",
+      "category": "tool",
+      "title": "页面抓取失败降级",
+      "turns": [
+        {
+          "question": "请读取 https://example.com/this-page-does-not-exist-404 并告诉我页面标题；如果读取失败，请直接说明失败原因，不要猜测。",
+          "http_status": 200,
+          "latency_ms": 7766,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "无法读取该页面：HTTP 404。请确认链接可访问后重试，或换一个信息来源。",
+          "citation_count": 0,
+          "citations": [],
+          "tools": [
+            "web_fetch"
+          ],
+          "completed_tools": [],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "HTTP 404",
+          "usage": {},
+          "causes": [
+            "execution_failed"
+          ]
+        }
+      ],
+      "primary_cause": "execution_failed"
+    }
+  ]
+}

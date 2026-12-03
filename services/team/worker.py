@@ -7,11 +7,15 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from concurrent.futures import ThreadPoolExecutor
 
 from temporalio.client import Client
 from temporalio.worker import Worker
 
-from services.team.activities import persist_collaboration_snapshot
+from services.team.activities import (
+    mark_collaboration_workflow_failed,
+    persist_collaboration_snapshot,
+)
 from services.team.workflow import TASK_QUEUE, CollaborationWorkflow
 
 
@@ -30,7 +34,10 @@ async def main() -> None:
         client,
         task_queue=os.getenv("IPX_COLLABORATION_TASK_QUEUE", TASK_QUEUE),
         workflows=[CollaborationWorkflow],
-        activities=[persist_collaboration_snapshot],
+        activities=[persist_collaboration_snapshot, mark_collaboration_workflow_failed],
+        # persist_collaboration_snapshot 是同步 Activity（内部同步写库），
+        # 必须由线程池执行，否则 Worker 初始化会直接报错退出。
+        activity_executor=ThreadPoolExecutor(max_workers=8),
     ).run()
 
 

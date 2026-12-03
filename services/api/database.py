@@ -24,7 +24,7 @@ from fastapi import Request
 #: against an older schema instead of failing later on a missing column.
 #: ``tests/test_schema_version.py`` asserts it equals the newest migration, so a
 #: new migration fails the suite until this constant is raised with it.
-REQUIRED_SCHEMA_VERSION = 74
+REQUIRED_SCHEMA_VERSION = 89
 
 #: Web Engineering Guidance 入口技能的正文。必须与 V070 迁移中的种子内容
 #: 一字不差；它只承载「何时查、怎么查、查完怎么验证」的协议。
@@ -324,10 +324,8 @@ def seed_agent_platform(db, tenant_id: str, user_id: str) -> str:
                 "VALUES(?,?,?,'1.0.0',?,?,'builtin','LOW') ON CONFLICT (tenant_id,name,version) DO NOTHING",
                 (str(uuid.uuid4()), tenant_id, name, description, json.dumps(schema)),
             )
-    # 本地工具：读工具定义常驻但不绑定到任何 Agent——设备离线时把普通问答路由到
-    # "打开用户电脑上的文件"既跑不通也不该发生。受控命令执行是显式例外：定义并
-    # 绑定到知识助手，但只有在有设备授权了该能力且在线时才会出现在工具列表里，
-    # 且每次调用都必须经过审批。与 V046 / V064 迁移保持一致。
+    # 本地只读工具绑定到默认知识助手；运行时仍要求设备在线且用户已授权对应能力，
+    # 因此离线设备工具不会交给规划器。文件写入和命令执行沿用各自的审批策略。
     device_tools = (
         ("local_read_file", "Read a text file from the user's authorised local workspace on their own computer",
          {"type": "object", "properties": {"path": {"type": "string", "minLength": 1}},
@@ -335,12 +333,48 @@ def seed_agent_platform(db, tenant_id: str, user_id: str) -> str:
         ("local_list_dir", "List files and directories inside the user's authorised local workspace",
          {"type": "object", "properties": {"path": {"type": "string"}},
           "additionalProperties": False}, "LOW"),
+        ("local_search_files",
+         "Search files by name recursively inside the user's authorised local workspace. "
+         "Dependency and build directories are skipped; depth and result count are bounded. "
+         "在用户电脑上按文件名递归搜索工作区",
+         {"type": "object", "properties": {"query": {"type": "string", "minLength": 1, "maxLength": 200},
+                                           "path": {"type": "string", "maxLength": 240},
+                                           "max_results": {"type": "integer", "minimum": 1, "maximum": 100}},
+          "required": ["query"], "additionalProperties": False}, "LOW"),
+        ("local_write_file",
+         "Create or overwrite a text file inside the user's authorised local workspace. "
+         "Every call requires approval and the previous content is backed up. "
+         "在用户电脑上写文件：工作区内写入，逐次审批",
+         {"type": "object", "properties": {"path": {"type": "string", "minLength": 1, "maxLength": 240},
+                                           "content": {"type": "string"}},
+          "required": ["path", "content"], "additionalProperties": False}, "HIGH"),
+        ("local_apply_patch",
+         "Apply ordered old/new text replacements to an existing file in the user's authorised "
+         "local workspace. All edits apply or none do; a failed match returns NO_MATCH with the "
+         "file head and nearest lines so the agent can re-read instead of guessing. "
+         "在用户电脑上按补丁修改文件：匹配失败即整体拒绝，并自动备份",
+         {"type": "object", "properties": {
+             "path": {"type": "string", "minLength": 1, "maxLength": 240},
+             "edits": {"type": "array", "minItems": 1, "maxItems": 50, "items": {
+                 "type": "object",
+                 "properties": {
+                     "old": {"type": "string", "minLength": 1},
+                     "new": {"type": "string"},
+                     "replace_all": {"type": "boolean"},
+                 },
+                 "required": ["old", "new"],
+                 "additionalProperties": False,
+             }},
+             "expected_sha256": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"},
+         },
+          "required": ["path", "edits"], "additionalProperties": False}, "HIGH"),
         ("local_run_command",
          "Run a shell command inside the user's authorised workspace on their own computer. "
          "The command runs with the user's OS permissions and must be approved for every call. "
          "在用户电脑上运行命令：工作区内执行，逐次审批",
          {"type": "object", "properties": {"command": {"type": "string", "minLength": 1, "maxLength": 8192},
-                                           "timeout_ms": {"type": "integer", "minimum": 1000, "maximum": 300000}},
+                                           "timeout_ms": {"type": "integer", "minimum": 1000, "maximum": 300000},
+                                           "purpose": {"type": "string", "enum": ["verification", "other"]}},
           "required": ["command"], "additionalProperties": False}, "HIGH"),
         ("computer_list_windows",
          "List on-screen windows on the user's desktop (macOS, Windows, Linux) with app name, title, pid and bounds. "
@@ -398,6 +432,20 @@ def seed_agent_platform(db, tenant_id: str, user_id: str) -> str:
             "VALUES(?,?,?,'1.0.0',?,?,'device',?) ON CONFLICT (tenant_id,name,version) DO NOTHING",
             (str(uuid.uuid4()), tenant_id, name, description, json.dumps(schema), risk),
         )
+    # Read access is restricted to the device's configured workspace and still
+    # requires the device capability grant before it becomes planner-visible.
+    for name in ("local_read_file", "local_list_dir", "local_search_files"):
+        local_tool = db.execute(
+            "SELECT id FROM tool_definitions WHERE tenant_id=? AND name=? AND version='1.0.0'",
+            (tenant_id, name),
+        ).fetchone()
+        if local_tool is not None:
+            db.execute(
+                "INSERT INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,enabled,requires_approval) "
+                "VALUES(?,?,?,?,TRUE,FALSE) ON CONFLICT (agent_id,tool_id) "
+                "DO UPDATE SET enabled=TRUE,requires_approval=FALSE",
+                (str(uuid.uuid4()), tenant_id, agent_id, local_tool["id"]),
+            )
     run_command = db.execute(
         "SELECT id FROM tool_definitions WHERE tenant_id=? AND name='local_run_command' AND version='1.0.0'",
         (tenant_id,),
@@ -490,7 +538,51 @@ def seed_agent_platform(db, tenant_id: str, user_id: str) -> str:
         "ON CONFLICT DO NOTHING",
         (str(uuid.uuid4()), tenant_id, skill_id, WEB_GUIDANCE_SKILL_NAME, WEB_GUIDANCE_SKILL_DESCRIPTION, WEB_GUIDANCE_SKILL_CONTENT),
     )
+    seed_builtin_agents(db, tenant_id, user_id)
     return agent_id
+
+
+def seed_builtin_agents(db, tenant_id: str, user_id: str) -> None:
+    """Seed the read-only role presets (Code Explorer / Plan Architect / Workspace Coder).
+
+    Idempotent by Agent name so a tenant can be re-seeded safely. Tools that the
+    tenant does not have are skipped: a preset never invents a tool binding.
+    """
+    from services.agent_runtime.presets import BUILTIN_AGENT_PRESETS
+
+    for preset in BUILTIN_AGENT_PRESETS:
+        row = db.execute(
+            "SELECT id FROM agent_definitions WHERE tenant_id=? AND name=?",
+            (tenant_id, preset.name),
+        ).fetchone()
+        if row is None:
+            agent_id = str(uuid.uuid4())
+            db.execute(
+                "INSERT INTO agent_definitions(id,tenant_id,created_by,name,description,max_steps,"
+                "system_prompt,is_builtin) VALUES(?,?,?,?,?,?,?,TRUE)",
+                (
+                    agent_id, tenant_id, user_id, preset.name, preset.description,
+                    preset.max_steps, preset.system_prompt,
+                ),
+            )
+        else:
+            agent_id = row["id"]
+        for name in preset.tools:
+            tool = db.execute(
+                "SELECT id FROM tool_definitions WHERE tenant_id=? AND name=? AND enabled=TRUE "
+                "ORDER BY version DESC LIMIT 1",
+                (tenant_id, name),
+            ).fetchone()
+            if tool is None:
+                continue
+            db.execute(
+                "INSERT INTO agent_tool_bindings(id,tenant_id,agent_id,tool_id,enabled,requires_approval) "
+                "VALUES(?,?,?,?,TRUE,?) ON CONFLICT (agent_id,tool_id) DO NOTHING",
+                (
+                    str(uuid.uuid4()), tenant_id, agent_id, tool["id"],
+                    name in preset.approval_tools,
+                ),
+            )
 
 
 def initialize() -> None:

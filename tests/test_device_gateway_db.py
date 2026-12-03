@@ -133,6 +133,27 @@ def test_a_revoked_device_is_refused_even_with_a_valid_token():
     assert server.registry.online_all() == []
 
 
+def test_a_pending_device_is_refused_until_pairing_is_approved():
+    """注册产生的待批准设备：令牌有效，但网关不让它上线，也不写心跳。"""
+    account = register_account()
+    tenant_id = account["user"]["tenant_id"]
+    device_id = _insert_device(tenant_id, account["user"]["id"], status="pending")
+
+    with TestClient(server.app) as client:
+        with client.websocket_connect("/device/ws") as ws:
+            ws.send_json(_hello(tenant_id, device_id))
+            rejected = ws.receive_json()
+            assert rejected["type"] == protocol.HELLO_REJECTED
+            assert "pairing approval" in rejected["reason"]
+            with pytest.raises(WebSocketDisconnect) as closed:
+                ws.receive_json()
+            assert closed.value.code == 4403
+
+    row = _fetch_one(tenant_id, "SELECT last_seen_at FROM devices WHERE id=?", (device_id,))
+    assert row["last_seen_at"] is None
+    assert server.registry.online_all() == []
+
+
 def test_a_device_without_any_granted_capability_is_refused():
     account = register_account()
     tenant_id = account["user"]["tenant_id"]
@@ -189,21 +210,28 @@ def test_a_new_tenant_gets_local_tools_and_only_command_is_bound_for_approval():
         (tenant_id,),
     )
     assert [(row["name"], row["version"], row["risk_level"]) for row in rows] == [
+        ("local_apply_patch", "1.0.0", "HIGH"),
         ("local_list_dir", "1.0.0", "LOW"),
         ("local_read_file", "1.0.0", "LOW"),
         ("local_run_command", "1.0.0", "HIGH"),
+        ("local_search_files", "1.0.0", "LOW"),
+        ("local_write_file", "1.0.0", "HIGH"),
     ]
-    # 读工具不默认绑定：设备离线时普通问答不能被规划成本地文件操作。
-    # 命令执行绑定到知识助手，但强制逐次审批，且仍需设备端显式授权能力。
+    # 三个只读工具绑定到知识助手，但不需要审批：真正的门槛是设备在线且已授权。
+    # 命令执行同样绑定，但强制逐次审批。
     bound = _fetch_all(
         tenant_id,
         "SELECT t.name,b.requires_approval FROM agent_tool_bindings b "
         "JOIN tool_definitions t ON t.id=b.tool_id "
-        "WHERE b.tenant_id=? AND t.transport='device' AND t.name LIKE 'local_%'",
+        "WHERE b.tenant_id=? AND t.transport='device' AND t.name LIKE 'local_%' "
+        "ORDER BY t.name",
         (tenant_id,),
     )
     assert [(row["name"], bool(row["requires_approval"])) for row in bound] == [
+        ("local_list_dir", False),
+        ("local_read_file", False),
         ("local_run_command", True),
+        ("local_search_files", False),
     ]
 
 

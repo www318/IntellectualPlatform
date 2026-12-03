@@ -15,7 +15,6 @@ export type ViewName =
   | "inbox"
   | "teams"
   | "models"
-  | "agents"
   | "knowledge"
   | "more"
   | "harnesses"
@@ -36,7 +35,6 @@ export type ViewName =
   | "graph"
   | "datasources"
   | "intelligence"
-  | "agent-workspaces"
   | "automations"
   | "costs"
   | "evaluations"
@@ -57,6 +55,7 @@ export interface Route {
 const APP_SLUGS: Record<string, ViewName> = {
   overview: "workspace",
   workspace: "workspace",
+  start: "first-session",
   tasks: "tasks",
   "agent-board": "agent-board",
   "agent-timeline": "agent-timeline",
@@ -64,7 +63,7 @@ const APP_SLUGS: Record<string, ViewName> = {
   inbox: "inbox",
   teams: "teams",
   models: "models",
-  agents: "agents",
+  agents: "agent-board",
   knowledge: "knowledge",
   extensions: "more",
   harnesses: "harnesses",
@@ -85,7 +84,6 @@ const APP_SLUGS: Record<string, ViewName> = {
   graph: "graph",
   datasources: "datasources",
   intelligence: "intelligence",
-  "agent-workspaces": "agent-workspaces",
   automations: "automations",
   costs: "costs",
   evaluations: "evaluations",
@@ -109,7 +107,7 @@ const LEGACY_WORKSPACE_SLUGS: Record<string, ViewName> = {
   chat: "workspace",
   tasks: "tasks",
   inbox: "inbox",
-  agents: "agents",
+  agents: "agent-board",
   knowledge: "knowledge",
   projects: "projects",
   artifacts: "artifacts",
@@ -124,7 +122,7 @@ const LEGACY_PROFESSIONAL_SLUGS: Record<string, ViewName> = {
   inbox: "inbox",
   teams: "teams",
   models: "models",
-  agents: "agents",
+  agents: "agent-board",
   harnesses: "harnesses",
   workflows: "workflows",
   tools: "mcp",
@@ -143,7 +141,6 @@ const LEGACY_PROFESSIONAL_SLUGS: Record<string, ViewName> = {
   graph: "graph",
   datasources: "datasources",
   intelligence: "intelligence",
-  "agent-workspaces": "agent-workspaces",
   automations: "automations",
   costs: "costs",
   evaluations: "evaluations",
@@ -186,5 +183,15 @@ export function routeHash(view: ViewName, id?: string | null): string {
 }
 
 export function isViewName(value: string): value is ViewName {
-  return value in APP_VIEW_SLUG;
+  return value === "task-detail" || value in APP_VIEW_SLUG;
 }
+
+/**
+ * 全部可路由视图（去重后）。
+ *
+ * 迁移期用它做覆盖率断言：新增一个视图却忘了在 React 外壳里分派时，
+ * 测试会失败，而不是悄悄落到兜底页。
+ */
+export const APP_VIEWS: readonly ViewName[] = Array.from(
+  new Set([...Object.values(APP_SLUGS), "task-detail"]),
+) as ViewName[];

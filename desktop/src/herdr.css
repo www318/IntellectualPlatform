@@ -284,6 +284,27 @@ code,
   letter-spacing: -0.02em;
 }
 
+/* 品牌马头：透明背景直接融入标题栏。 */
+.titlebar-brand {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.titlebar-brand-logo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
 .app-body {
   grid-template-columns: var(--sidebar-width) 8px minmax(0, 1fr) 8px var(--inspector-width);
   background: var(--ipx-chrome);
@@ -336,9 +357,7 @@ code,
 }
 
 .titlebar-dock .ws-main-tabs-sep {
-  width: 1px;
-  height: 16px;
-  margin: 0 4px;
+  display: none;
 }
 
 .titlebar-dock .ws-main-icon {
@@ -346,6 +365,12 @@ code,
   height: 26px;
   margin: 0 1px;
   border-radius: 6px;
+}
+
+/* 横向工具栏里的导航图标不滚动：未读角标悬在图标外侧，
+   放进滚动容器会让整排图标多出一条横向滚动条。 */
+.ws-main-tabs:not(.pos-left):not(.pos-right) .ws-main-nav {
+  overflow: visible;
 }
 
 .titlebar-dock .ws-switch-menu,
@@ -364,7 +389,8 @@ code,
   padding: 0;
   cursor: col-resize;
   touch-action: none;
-  background: transparent;
+  /* 铺成主区底色：三栏之间只留 1px 分隔线，不再露出 8px 空白。 */
+  background: var(--ipx-surface);
 }
 
 .resize-handle::after {
@@ -786,6 +812,8 @@ code,
 .inspector {
   border-left: 1px solid var(--ipx-line);
   background: var(--ipx-surface-2);
+  /* 面板宽度可拖动：工具栏按面板自身宽度收敛，不随窗口宽度变化。 */
+  container-type: inline-size;
 }
 
 .insp-head {
@@ -1164,7 +1192,6 @@ code,
 .titlebar-right {
   flex: none;
   padding-left: 10px;
-  border-left: 1px solid var(--ipx-line);
 }
 
 .titlebar .sidebar {
@@ -1176,7 +1203,6 @@ code,
   min-width: 0;
   padding: 0 0 0 12px;
   border: 0;
-  border-left: 1px solid var(--ipx-line);
   background: transparent;
   /* 顶部停靠的工具栏下拉菜单需要在标题栏下方展开，不能在这里裁掉。 */
   overflow: visible;
@@ -1275,7 +1301,6 @@ code,
   margin: 0 0 0 auto;
   padding: 0 0 0 10px;
   border-top: 0;
-  border-left: 1px solid var(--ipx-line);
 }
 
 .sidebar-foot .runtime-card {
@@ -1415,6 +1440,7 @@ code,
 /* ---------------- 工作区 AI 对话面板 ---------------- */
 
 .ws-insp-head {
+  position: relative;
   justify-content: space-between;
   gap: 8px;
 }
@@ -1536,6 +1562,160 @@ code,
 .ws-insp-expand:hover {
   border-color: var(--ipx-brand);
   color: var(--ipx-brand);
+}
+
+/* 历史对话下拉：贴着对话面板标题栏展开，宽度跟随面板，避免窄面板被裁切。 */
+.ws-chat-history-menu {
+  position: absolute;
+  top: calc(100% - 4px);
+  right: 8px;
+  left: 8px;
+  z-index: 60;
+  padding: 6px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 9px;
+  background: var(--ipx-surface);
+  box-shadow: var(--ipx-shadow-overlay);
+}
+
+.ws-chat-history-menu-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px 6px;
+  color: var(--ipx-muted-2);
+  font-size: 10px;
+}
+
+.ws-chat-history-menu-head strong {
+  color: var(--ipx-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ws-chat-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(320px, calc(100vh - 180px));
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.ws-chat-history-item {
+  display: block;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ws-chat-history-item:hover {
+  background: var(--ipx-raised);
+}
+
+.ws-chat-history-item.is-current {
+  background: var(--ipx-selected);
+}
+
+.ws-chat-history-title {
+  display: block;
+  overflow: hidden;
+  color: var(--ipx-ink);
+  font-size: 12px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-chat-history-item.is-current .ws-chat-history-title {
+  color: var(--ipx-brand);
+  font-weight: 600;
+}
+
+.ws-chat-history-meta {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--ipx-muted-2);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-chat-history-state {
+  padding: 14px 8px;
+  color: var(--ipx-muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.ws-chat-history-state.danger {
+  color: var(--ipx-danger);
+}
+
+.ws-chat-history-retry {
+  margin: 0 6px 4px;
+  padding: 4px 9px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 5px;
+  background: var(--ipx-surface);
+  color: var(--ipx-ink-2);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ws-chat-history-retry:hover {
+  border-color: var(--ipx-brand);
+  color: var(--ipx-brand);
+}
+
+/* 本会话记录：复用历史对话下拉的骨架，按轮次列出问题并标注回答状态。 */
+.ws-chat-outline-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.ws-chat-outline-no {
+  flex: none;
+  min-width: 16px;
+  padding-top: 1px;
+  color: var(--ipx-muted-2);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.ws-chat-outline-body {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ws-chat-outline-item.is-active {
+  background: var(--ipx-selected);
+}
+
+.ws-chat-outline-item.is-active .ws-chat-history-title {
+  color: var(--ipx-brand);
+  font-weight: 600;
+}
+
+.ws-chat-outline-item.is-active .ws-chat-outline-no {
+  color: var(--ipx-brand);
+}
+
+.ws-chat-outline-item.is-warn .ws-chat-history-meta {
+  color: var(--ipx-warn);
+}
+
+.ws-chat-outline-item.is-danger .ws-chat-history-meta {
+  color: var(--ipx-danger);
 }
 
 .inspector:has(.ws-chat-body) {
@@ -1701,8 +1881,22 @@ code,
   padding: 4px 4px 4px;
 }
 
-.ws-agent-bar .spacer {
-  flex: 1;
+/* 左侧：文件、权限、Agent、知识库；右侧：模型与发送。
+   宽度不足时右侧单独换行并右对齐，避免把下拉标签压成两行。 */
+.ws-agent-tools {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ws-agent-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
 }
 
 .ws-agent-btn {
@@ -1739,6 +1933,7 @@ code,
   padding: 0 2px 0 4px;
   border-radius: 6px;
   color: var(--ipx-muted);
+  white-space: nowrap;
 }
 
 .ws-agent-select:hover {
@@ -1763,9 +1958,47 @@ code,
 
 /* 未选择知识库是状态说明，不是下拉控件：去掉控件的内边距与底色。 */
 .ws-agent-select--note {
+  flex: 0 1 auto;
   max-width: none;
+  min-width: 0;
   padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--ipx-muted-2);
+}
+
+/* 知识库名称比下拉默认宽度更长，单独放宽，避免「不使用知识库」被截断。 */
+.ws-agent-select--kb {
+  max-width: 108px;
+}
+
+.ws-agent-select--kb select {
+  max-width: 86px;
+}
+
+/* 对话面板宽度可在 280–900px 之间拖动：按容器宽度而非窗口宽度收敛工具栏。
+   ≤428px 时头部 meta 已显示知识库状态，工具栏不再重复，模型与发送换到第二行；
+   ≤338px 时即使没有知识库也换行，并隐藏「自动路由」这个默认状态的 Agent 控件。 */
+@container (max-width: 428px) {
+  .ws-agent-select--note {
+    display: none;
+  }
+
+  .ws-agent-bar--kb {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+}
+
+@container (max-width: 338px) {
+  .ws-agent-bar {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .ws-agent-bar--kb .ws-agent-select--agent.is-auto {
+    display: none;
+  }
 }
 
 /* ---------------- 模型选择器 ---------------- */
@@ -2382,6 +2615,13 @@ code,
   background: var(--ipx-surface);
 }
 
+/* 没有打开文件时编辑区被隐藏；终端仍保持可拖拽的固定高度，贴在主区底部。 */
+.ws-main > .ws-terminal:only-child {
+  flex: none;
+  margin-top: auto;
+  min-height: 0;
+}
+
 .ws-main-tabs {
   display: flex;
   flex: none;
@@ -2776,8 +3016,10 @@ code,
 
 .ws-term-resizer {
   flex: none;
-  height: 6px;
-  margin-top: -1px;
+  position: relative;
+  z-index: 3;
+  height: 10px;
+  margin-top: -4px;
   cursor: ns-resize;
   background: transparent;
   touch-action: none;
@@ -2803,19 +3045,53 @@ body.resizing-terminal * {
   padding: 0 10px;
 }
 
-.ws-chat-diff {
-  display: flex;
+.ws-chat-changes {
   flex: none;
+  margin: 2px 10px 0;
+  border-top: 1px solid var(--ipx-line);
+}
+
+.ws-chat-changes-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ws-chat-changes-toggle {
+  display: flex;
+  flex: 1;
+  min-width: 0;
   align-items: center;
   gap: 7px;
-  margin: 2px 10px 0;
   padding: 6px 2px;
   border: 0;
-  border-top: 1px solid var(--ipx-line);
-  border-radius: 0;
   background: transparent;
+  color: var(--ipx-ink-2);
+  font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+.ws-chat-changes-toggle strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ipx-ink-2);
+  font-size: var(--ipx-text-11);
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-chat-changes-kept {
+  flex: none;
+  color: var(--ipx-muted-2);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.ws-chat-changes-toggle:hover strong {
+  color: var(--ipx-brand);
 }
 
 .ws-chat-diff-mark {
@@ -2826,33 +3102,186 @@ body.resizing-terminal * {
   background: var(--ipx-warn);
 }
 
-.ws-chat-diff-text {
+.ws-chat-changes-caret {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--ipx-muted-2);
+  transition: transform 120ms ease;
+}
+
+.ws-chat-changes.open .ws-chat-changes-caret {
+  transform: rotate(90deg);
+}
+
+.ws-chat-changes-review {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ipx-brand);
+  font: var(--ipx-text-11)/1.4 var(--ipx-mono);
+  cursor: pointer;
+}
+
+.ws-chat-changes-review:hover {
+  color: var(--ipx-brand-hover);
+}
+
+.ws-chat-changes-list {
+  max-height: 180px;
+  padding: 2px 0 6px;
+  overflow-y: auto;
+}
+
+.ws-chat-change {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  padding: 1px 2px 1px 0;
+  border-radius: var(--ipx-radius-xs);
+}
+
+.ws-chat-change:hover {
+  background: var(--ipx-hover);
+}
+
+.ws-chat-change-main {
   display: flex;
   flex: 1;
   min-width: 0;
   align-items: center;
-  gap: 0;
-}
-
-.ws-chat-diff-text strong {
+  gap: 6px;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--ipx-radius-xs);
+  background: transparent;
   color: var(--ipx-ink-2);
-  font-size: 10.5px;
-  font-weight: 550;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.ws-chat-diff-text small {
-  color: var(--ipx-muted-2);
-  font-size: 9.5px;
-}
-
-.ws-chat-diff-action {
+.ws-chat-change-actions {
+  display: flex;
   flex: none;
-  color: var(--ipx-brand);
-  font: 9.5px/1.4 var(--ipx-mono);
+  align-items: center;
+  gap: 2px;
+  padding-right: 2px;
+  opacity: 0;
+  transition: opacity 100ms ease;
 }
 
-.ws-chat-diff:hover .ws-chat-diff-text strong {
+.ws-chat-change:hover .ws-chat-change-actions,
+.ws-chat-change:focus-within .ws-chat-change-actions,
+.ws-chat-change.kept .ws-chat-change-actions {
+  opacity: 1;
+}
+
+.ws-chat-change-act {
+  padding: 1px 5px;
+  border: 0;
+  border-radius: var(--ipx-radius-xs);
+  background: transparent;
+  color: var(--ipx-muted);
+  font: 10px/1.4 var(--ipx-mono);
+  cursor: pointer;
+}
+
+.ws-chat-change-act:hover {
+  background: var(--ipx-surface-2);
+  color: var(--ipx-ink-2);
+}
+
+.ws-chat-change-act:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.ws-chat-change-act.revert:hover {
+  color: var(--ipx-danger);
+}
+
+.ws-chat-change.kept .ws-chat-change-name {
+  color: var(--ipx-muted);
+}
+
+.ws-chat-change-mark {
+  flex: none;
+  width: 14px;
+  color: var(--ipx-muted);
+  font: 10px/1 var(--ipx-mono);
+  text-align: center;
+}
+
+.ws-chat-change-mark.warn {
+  color: var(--ipx-warn);
+}
+
+.ws-chat-change-mark.ok {
+  color: var(--ipx-ok);
+}
+
+.ws-chat-change-mark.danger {
+  color: var(--ipx-danger);
+}
+
+.ws-chat-change-mark.brand {
   color: var(--ipx-brand);
+}
+
+.ws-chat-change-name {
+  flex: 0 1 auto;
+  overflow: hidden;
+  color: var(--ipx-ink-2);
+  font-size: var(--ipx-text-11);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-chat-change-dir {
+  flex: 1 1 auto;
+  overflow: hidden;
+  color: var(--ipx-muted-2);
+  font-size: var(--ipx-text-11);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 每个文件的审阅状态：待审 / 已保留，点一下切换。 */
+.ws-chat-change-chip {
+  flex: none;
+  height: 20px;
+  margin-left: 6px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--ipx-surface-2);
+  color: var(--ipx-muted);
+  font-size: 10px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ws-chat-change-chip:hover {
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand);
+}
+
+.ws-chat-change-chip.on {
+  background: var(--ipx-ok-soft);
+  color: var(--ipx-ok);
+}
+
+.ws-chat-changes-bulk {
+  display: flex;
+  gap: 6px;
+  padding: 7px 2px 2px;
+}
+
+.ws-chat-changes-bulk .btn {
+  height: 26px;
 }
 
 /* ---------------- VS Code 风格终端 ---------------- */
@@ -3142,6 +3571,45 @@ body.resizing-terminal * {
   display: block;
 }
 
+/* 未打开文件时编辑区不渲染：目录保持自身宽度并可拖动，不再被拉满整块主区。 */
+.ws-body.no-main {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ws-body.no-main.with-files {
+  grid-template-columns: var(--files-width, 260px) minmax(0, 1fr);
+}
+
+.ws-body.no-main.with-files.dir-right {
+  grid-template-columns: minmax(0, 1fr) var(--files-width, 260px);
+  grid-template-areas: "main files";
+}
+
+.ws-body.no-main.chat-center:not(.with-files) {
+  grid-template-columns: minmax(0, 1fr) 8px var(--inspector-width, 360px);
+  grid-template-areas: "main gap inspector";
+}
+
+/* 没有打开文件时 AI 对话保持自身宽度，不铺满整块编辑区；仍可拖动宽度。 */
+.ws-body.no-main.chat-center.with-files {
+  grid-template-columns: var(--files-width, 260px) 8px minmax(0, 1fr);
+  grid-template-areas: "files gap inspector";
+}
+
+.ws-body.no-main.chat-center.with-files.dir-right {
+  grid-template-columns: minmax(0, 1fr) 8px var(--files-width, 260px);
+  grid-template-areas: "inspector gap files";
+}
+
+/* 主区与文件目录、AI 对话都不在时的最小提示，避免整页空白。 */
+.ws-quiet-hint {
+  display: flex;
+  justify-content: center;
+  padding-top: 64px;
+  color: var(--ipx-muted);
+  font-size: 12px;
+}
+
 .ws-file-panel {
   position: relative;
   display: flex;
@@ -3307,6 +3775,60 @@ body.resizing-terminal * {
   flex: 0 0 auto;
 }
 
+/* 文件树右键菜单：固定定位，坐标由右键位置计算。 */
+.ws-ctx-menu {
+  position: fixed;
+  z-index: 200;
+  width: 216px;
+  padding: 4px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 8px;
+  background: var(--ipx-surface);
+  box-shadow: var(--ipx-shadow-overlay);
+}
+
+.ws-ctx-title {
+  padding: 6px 8px 4px;
+  overflow: hidden;
+  color: var(--ipx-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-ctx-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ipx-ink);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ws-ctx-item:hover {
+  background: var(--ipx-raised);
+}
+
+.ws-ctx-item.danger {
+  color: var(--ipx-danger);
+}
+
+.ws-ctx-item.danger:hover {
+  background: var(--ipx-danger-soft);
+}
+
+.ws-ctx-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--ipx-line);
+}
+
 .ws-file-chev {
   display: inline-flex;
   flex: 0 0 10px;
@@ -3364,10 +3886,16 @@ body.resizing-terminal * {
 }
 
 .ws-chat-body .ws-chat-log {
+  position: relative;
   padding: 14px 14px 8px;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--ipx-line) transparent;
+}
+
+/* 有历史导航时，消息区整体右移，给左侧锚点留出独立留白。 */
+.ws-chat-thread.has-history .ws-chat-log {
+  padding-left: 30px;
 }
 
 .ws-chat-body .ws-chat-log::-webkit-scrollbar {
@@ -3480,6 +4008,153 @@ body.resizing-terminal * {
   transform: translate(-50%, 4px);
 }
 
+/* 历史对话记录：左侧一列消息锚点，悬停预览内容，点击定位回该条消息。 */
+.ws-chat-history {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2px;
+  width: 24px;
+  padding: 2px 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.ws-chat-history::-webkit-scrollbar {
+  display: none;
+}
+
+.ws-chat-hist {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+
+.ws-chat-hist::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ipx-muted-2);
+  transition:
+    width var(--ipx-duration-fast) var(--ipx-ease-out),
+    height var(--ipx-duration-fast) var(--ipx-ease-out),
+    background var(--ipx-duration-fast) var(--ipx-ease-out),
+    box-shadow var(--ipx-duration-fast) var(--ipx-ease-out);
+}
+
+.ws-chat-hist.is-user::before {
+  width: 7px;
+  height: 7px;
+  background: var(--ipx-muted);
+}
+
+.ws-chat-hist.warn::before {
+  background: var(--ipx-warn);
+}
+
+.ws-chat-hist.danger::before {
+  background: var(--ipx-danger);
+}
+
+.ws-chat-hist:hover::before,
+.ws-chat-hist:focus-visible::before {
+  width: 8px;
+  height: 8px;
+  background: var(--ipx-brand);
+}
+
+.ws-chat-hist:focus-visible {
+  outline: none;
+  box-shadow: var(--ipx-focus);
+}
+
+.ws-chat-hist.is-active::before {
+  width: 8px;
+  height: 8px;
+  background: var(--ipx-brand);
+  box-shadow: 0 0 0 3px var(--ipx-brand-soft);
+}
+
+.ws-chat-hist-tip {
+  position: fixed;
+  z-index: var(--ipx-z-toast);
+  display: none;
+  width: min(280px, calc(100vw - 24px));
+  padding: 9px 10px;
+  border: 1px solid var(--ipx-line);
+  border-radius: var(--ipx-radius-md);
+  background: var(--ipx-surface);
+  box-shadow: var(--ipx-shadow-overlay);
+  pointer-events: none;
+}
+
+.ws-chat-hist-tip.open {
+  display: block;
+}
+
+.ws-chat-hist-tip-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ipx-muted-2);
+  font-size: 9.5px;
+}
+
+.ws-chat-hist-tip-head strong {
+  color: var(--ipx-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ws-chat-hist-tip p {
+  display: -webkit-box;
+  margin: 5px 0 0;
+  overflow: hidden;
+  color: var(--ipx-ink-2);
+  font-size: 11px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.ws-chat-hist-tip-foot {
+  display: block;
+  margin-top: 6px;
+  color: var(--ipx-muted-2);
+  font-size: 9.5px;
+}
+
+/* 从历史锚点定位过来时，短暂高亮目标消息。 */
+.ws-chat-log .is-located {
+  animation: ws-chat-located 1.5s var(--ipx-ease-out);
+}
+
+@keyframes ws-chat-located {
+  0%,
+  100% {
+    background-color: transparent;
+  }
+  12%,
+  72% {
+    background-color: var(--ipx-selected);
+  }
+}
+
 .ws-chat-body .msg-user {
   display: block;
   margin-bottom: 15px;
@@ -3512,6 +4187,98 @@ body.resizing-terminal * {
 
 .msg-user-text p + p {
   margin-top: 4px;
+}
+
+/* 用户消息操作：只在鼠标悬停消息时出现，移开立即隐藏。 */
+.msg-user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px;
+  margin-top: 3px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 100ms ease;
+}
+
+.ws-chat-body .msg-user:hover .msg-user-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.msg-user-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ipx-muted-2);
+  font: 10px/1 var(--ipx-mono);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.msg-user-act svg {
+  flex: none;
+}
+
+.msg-user-act:hover {
+  background: var(--ipx-surface);
+  color: var(--ipx-ink-2);
+}
+
+.msg-user-act.danger:hover {
+  color: var(--ipx-danger);
+}
+
+.msg-user-act:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+/* 行内编辑：输入框占满内容宽度，按钮在下方右对齐。 */
+.msg-user-edit {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.msg-user-edit-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  max-height: 160px;
+  padding: 5px 7px;
+  border: 1px solid var(--ipx-brand-line);
+  border-radius: 6px;
+  background: var(--ipx-surface);
+  color: var(--ipx-ink);
+  font: 12px/1.6 var(--ipx-font);
+  outline: none;
+  resize: none;
+}
+
+.msg-user-edit-input:focus {
+  border-color: var(--ipx-brand);
+  box-shadow: 0 0 0 3px var(--ipx-brand-soft);
+}
+
+.msg-user-edit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.msg-user-edit-actions .btn {
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
 }
 
 .ws-chat-body .msg-user .msg-time {
@@ -3562,6 +4329,19 @@ body.resizing-terminal * {
   font-style: normal;
 }
 
+.msg-attachment--image {
+  height: 22px;
+  padding-left: 3px;
+}
+
+.msg-attachment-thumb {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  object-fit: cover;
+}
+
 .ws-chat-body .msg-agent {
   display: block;
   margin-bottom: 18px;
@@ -3598,6 +4378,190 @@ body.resizing-terminal * {
   font-family: var(--ipx-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 思考过程：一行摘要默认收起，展开后是模型原始推理文本。 */
+
+.ws-chat-body .msg-reasoning {
+  margin: 4px 0 8px;
+  font-size: 11px;
+  color: var(--ipx-muted);
+}
+
+.msg-reasoning > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ipx-muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.msg-reasoning > summary::-webkit-details-marker {
+  display: none;
+}
+
+.msg-reasoning > summary::before {
+  content: "›";
+  display: inline-block;
+  font-size: 12px;
+  line-height: 1;
+  transition: transform .12s var(--ipx-ease-out);
+}
+
+.msg-reasoning[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.msg-reasoning > summary:hover {
+  color: var(--ipx-ink-2);
+}
+
+.msg-reasoning-meta {
+  color: var(--ipx-muted-2);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.msg-reasoning-body {
+  margin: 6px 0 0 10px;
+  padding-left: 10px;
+  border-left: 2px solid var(--ipx-line);
+  color: var(--ipx-ink-3);
+  font-size: 11.5px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 对话框里的就地审批卡片：不跳页也能批准/拒绝。 */
+.msg-approval {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ipx-warn-soft);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ipx-warn-soft) 45%, var(--ipx-surface));
+}
+
+.msg-approval-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.msg-approval-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ipx-ink);
+}
+
+.msg-approval-meta {
+  margin-top: 4px;
+  color: var(--ipx-muted-2);
+  font-size: 11px;
+}
+
+.msg-approval-args {
+  margin: 6px 0 0;
+  padding: 8px;
+  max-height: 180px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--ipx-surface-2);
+  color: var(--ipx-ink-2);
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.msg-approval-reason {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--ipx-muted-2);
+  font-size: 11px;
+}
+
+.msg-approval-reason textarea {
+  flex: 1;
+  min-width: 0;
+  resize: vertical;
+}
+
+.msg-approval-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+/* 对话框里的本轮文件改动：默认折叠成紧凑列表 + 批量审阅按钮。 */
+.msg-changes {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 10px;
+  background: var(--ipx-surface);
+}
+
+.msg-changes-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.msg-changes-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ipx-ink);
+}
+
+.msg-changes-meta {
+  color: var(--ipx-muted-2);
+  font-size: 11px;
+}
+
+.msg-changes-list {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.msg-changes-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.msg-changes-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--ipx-ink-2);
+}
+
+.msg-changes-more {
+  color: var(--ipx-muted-2);
+  font-size: 10.5px;
+}
+
+.msg-changes-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+/* 直接回答没有工具步骤时的一行说明，避免执行过程区域完全空白。 */
+.msg-direct {
+  margin: 2px 0 6px;
+  color: var(--ipx-muted-2);
+  font-size: 10.5px;
 }
 
 /* 执行过程：按运行事件平铺的工具日志，不使用卡片与编号圆点。 */
@@ -4090,9 +5054,8 @@ body.resizing-terminal * {
   line-height: 1.5;
 }
 
-.ws-chat-body .ws-chat-diff {
+.ws-chat-body .ws-chat-changes {
   margin: 4px 10px 0;
-  padding: 6px 2px;
   box-shadow: none;
 }
 
@@ -4104,6 +5067,8 @@ body.resizing-terminal * {
 
 .ws-attach-row {
   display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
   margin-bottom: 6px;
 }
 
@@ -4147,6 +5112,57 @@ body.resizing-terminal * {
 
 .ws-attach-chip button:hover {
   background: var(--ipx-surface);
+}
+
+.ws-attach-chip--file {
+  max-width: 220px;
+}
+
+.ws-attach-thumb {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  object-fit: cover;
+}
+
+.ws-attach-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+}
+
+.ws-attach-flag {
+  flex: none;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--ipx-brand-line);
+  color: var(--ipx-brand);
+  font-size: 8.5px;
+  font-style: normal;
+  line-height: 14px;
+}
+
+.ws-attach-flag.warn {
+  background: var(--ipx-warn-soft, rgba(245, 158, 11, 0.16));
+  color: var(--ipx-warn, #d97706);
+}
+
+.ws-agent-btn.is-busy svg {
+  animation: ws-attach-spin 1s linear infinite;
+}
+
+@keyframes ws-attach-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ws-chat-composer.is-drop-target .ws-agent-box {
+  border-color: var(--ipx-brand);
+  background: var(--ipx-brand-soft);
 }
 
 .ws-chat-body .ws-agent-box {
@@ -4979,6 +5995,67 @@ body.resizing-terminal * {
   align-items: start;
   margin-top: 14px;
 }
+
+/* Unified Agent workspace: directory, selected-agent controls and live run board. */
+.agent-board-page { max-width: 1680px; margin: 0 auto; }
+.agent-board-page .agent-board-agent-grid + .agent-board-detail + .agent-board { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.agent-board-page .agent-board { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.agent-board-page .agent-col { min-width: 0; }
+.agent-board-page .agent-card { min-width: 0; }
+.agent-board-page .agent-card-title { overflow-wrap: anywhere; }
+.agent-board-page .agent-card-main { min-width: 0; }
+.agent-board-page .agent-card-meta > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-board-page .agent-card-activity { overflow-wrap: anywhere; }
+.agent-board-page > .page-head { align-items: center; }
+.agent-board-directory { margin-top: 12px; overflow: hidden; }
+.agent-board-directory-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 16px 18px 12px; border-bottom: 1px solid var(--ipx-line); }
+.agent-board-directory-head h2 { margin: 3px 0; font-size: 16px; }
+.agent-board-directory-head p, .agent-board-detail-head p { margin: 0; color: var(--ipx-muted); font-size: var(--ipx-text-12); }
+.agent-board-kicker { color: var(--ipx-brand); font-size: 9px; font-weight: 750; letter-spacing: .13em; }
+.agent-board-total { padding: 5px 9px; border-radius: 999px; background: var(--ipx-surface-2); color: var(--ipx-muted); font-size: var(--ipx-text-11); }
+.agent-board-agent-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; padding: 12px 14px; }
+.agent-board-agent { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 9px; align-items: center; min-width: 0; padding: 11px; border: 1px solid var(--ipx-line); border-radius: 9px; background: var(--ipx-surface); text-align: left; transition: border-color .14s, background .14s, box-shadow .14s; }
+.agent-board-agent:hover { border-color: var(--ipx-brand); background: var(--ipx-brand-soft); }
+.agent-board-agent.is-selected { border-color: var(--ipx-brand); box-shadow: inset 0 0 0 1px var(--ipx-brand); }
+.agent-board-agent-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: #e8efff; color: #3265d6; font-weight: 750; }
+.agent-board-agent-mark.tone-1 { background: #e1f6ef; color: #16836a; }
+.agent-board-agent-mark.tone-2 { background: #f0eaff; color: #7547c7; }
+.agent-board-agent-mark.tone-3 { background: #fff0e2; color: #b76b16; }
+.agent-board-agent-copy { display: grid; min-width: 0; gap: 2px; }
+.agent-board-agent-copy strong, .agent-board-agent-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-board-agent-copy strong { font-size: var(--ipx-text-12); }
+.agent-board-agent-copy small, .agent-board-agent-last { color: var(--ipx-muted); font-size: var(--ipx-text-11); }
+.agent-board-agent-state { display: inline-flex; align-items: center; gap: 5px; color: var(--ipx-muted); font-size: 10px; white-space: nowrap; }
+.agent-board-agent-state i { width: 7px; height: 7px; border-radius: 50%; background: #aab4c2; }
+.agent-board-agent-state.is-running i { background: #17a77d; box-shadow: 0 0 0 3px #17a77d22; }
+.agent-board-agent-meta, .agent-board-agent-last { grid-column: 2 / -1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-board-agent-meta { color: var(--ipx-muted); font-size: 10px; }
+.agent-board-detail { padding: 0 18px 15px; border-top: 1px solid var(--ipx-line); }
+.agent-board-detail-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 0 10px; }
+.agent-board-detail-head h3 { margin: 2px 0; font-size: 14px; }
+.agent-board-detail-tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--ipx-line); }
+.agent-board-detail-tabs button { flex: none; padding: 8px 10px; border-bottom: 2px solid transparent; color: var(--ipx-muted); font-size: 11px; }
+.agent-board-detail-tabs button.is-active { border-color: var(--ipx-brand); color: var(--ipx-brand); font-weight: 650; }
+.agent-board-detail-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; padding-top: 12px; }
+.agent-board-detail-metrics { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--ipx-line); border-radius: 8px; }
+.agent-board-detail-metrics span { display: grid; gap: 5px; padding: 10px; border-right: 1px solid var(--ipx-line); }
+.agent-board-detail-metrics span:last-child { border: 0; }
+.agent-board-detail-metrics small { color: var(--ipx-muted); font-size: 10px; }
+.agent-board-detail-metrics strong { font-size: 13px; }
+.agent-board-detail-note { margin: 0; align-self: center; color: var(--ipx-muted); font-size: var(--ipx-text-11); line-height: 1.6; }
+.agent-board-tool-list, .agent-board-run-list { display: grid; padding-top: 8px; }
+.agent-board-tool-list > div, .agent-board-run-list > button { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 4px; border-bottom: 1px solid var(--ipx-line); text-align: left; }
+.agent-board-tool-list > div { flex-wrap: wrap; }
+.agent-board-tool-list strong, .agent-board-run-list strong { font-size: 11px; }
+.agent-board-tool-list small, .agent-board-run-list small, .agent-board-tool-list span { color: var(--ipx-muted); font-size: 10px; }
+.agent-board-run-list button > span:first-child { display: grid; min-width: 0; gap: 3px; }
+.agent-board-run-list button strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-board-config { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding-top: 12px; }
+.agent-board-config label { display: grid; gap: 4px; color: var(--ipx-muted); font-size: 10px; }
+.agent-board-config .span-2 { grid-column: span 2; }
+.agent-board-config input, .agent-board-config select, .agent-board-config textarea { width: 100%; padding: 8px; border: 1px solid var(--ipx-line); border-radius: 6px; background: var(--ipx-surface); color: var(--ipx-ink); font: inherit; font-size: 11px; }
+.agent-board { margin-top: 12px; }
+.agent-board-page .agent-board .agent-col-head h2 { font-size: 12px; }
 
 .agent-col {
   display: flex;
@@ -6116,4 +7193,232 @@ body.resizing-terminal * {
   .ws-review-hunk-head {
     padding-left: 76px;
   }
+}
+
+/* ---------------- Agent 本地写入：差异预览与撤销 ---------------- */
+
+.agent-write-notice {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 9000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(440px, calc(100vw - 36px));
+  padding: 10px 12px;
+  border: 1px solid var(--ipx-line-strong);
+  border-radius: 10px;
+  background: var(--ipx-surface);
+  box-shadow: var(--ipx-shadow-overlay);
+  animation: ipx-write-in .16s var(--ipx-ease-out);
+}
+
+.agent-write-mark {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ipx-ok);
+}
+
+.agent-write-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin-right: 4px;
+}
+
+.agent-write-copy strong {
+  color: var(--ipx-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.agent-write-copy small {
+  overflow: hidden;
+  color: var(--ipx-muted);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-diff-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+  background: var(--ipx-scrim);
+}
+
+.agent-diff {
+  display: flex;
+  flex-direction: column;
+  width: min(940px, 94vw);
+  max-height: 82vh;
+  overflow: hidden;
+  border: 1px solid var(--ipx-line-strong);
+  border-radius: 12px;
+  background: var(--ipx-surface);
+  box-shadow: var(--ipx-shadow-overlay);
+}
+
+.agent-diff > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--ipx-line);
+}
+
+.agent-diff > header strong {
+  display: block;
+  color: var(--ipx-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.agent-diff > header small {
+  color: var(--ipx-muted);
+  font-size: 10.5px;
+}
+
+.agent-diff-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 0;
+  background: var(--ipx-surface-2);
+  font: 11.5px/1.65 var(--ipx-mono);
+}
+
+.agent-diff-line {
+  display: flex;
+  gap: 10px;
+  padding: 0 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agent-diff-line.add {
+  background: var(--ipx-ok-soft);
+  color: var(--ipx-ok);
+}
+
+.agent-diff-line.del {
+  background: var(--ipx-danger-soft);
+  color: var(--ipx-danger);
+}
+
+.agent-diff-line.same {
+  color: var(--ipx-ink-3);
+}
+
+.agent-diff-mark {
+  flex: none;
+  width: 10px;
+  color: inherit;
+  text-align: center;
+  user-select: none;
+}
+
+.agent-diff > footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--ipx-line);
+  color: var(--ipx-muted);
+  font-size: 10.5px;
+}
+
+.agent-diff-actions {
+  display: flex;
+  gap: 8px;
+}
+
+@keyframes ipx-write-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* 回答正文排版：更紧的段落节奏、可读的列表、代码块与引用。 */
+.ws-chat-body .answer.markdown-body { font-size: 12.5px; line-height: 1.75; }
+.ws-chat-body .answer.markdown-body p { margin: 0 0 9px; }
+.ws-chat-body .answer.markdown-body > :last-child { margin-bottom: 0; }
+.ws-chat-body .answer.markdown-body h1,
+.ws-chat-body .answer.markdown-body h2,
+.ws-chat-body .answer.markdown-body h3,
+.ws-chat-body .answer.markdown-body h4 { margin: 14px 0 6px; line-height: 1.35; }
+.ws-chat-body .answer.markdown-body h1 { font-size: 15px; }
+.ws-chat-body .answer.markdown-body h2 { font-size: 14px; }
+.ws-chat-body .answer.markdown-body h3 { font-size: 13px; }
+.ws-chat-body .answer.markdown-body h4 { font-size: 12.5px; }
+.ws-chat-body .answer.markdown-body ul,
+.ws-chat-body .answer.markdown-body ol { margin: 4px 0 9px; padding-left: 18px; }
+.ws-chat-body .answer.markdown-body li { margin: 3px 0; }
+.ws-chat-body .answer.markdown-body li::marker { color: var(--ipx-muted-2); }
+.ws-chat-body .answer.markdown-body li > ul,
+.ws-chat-body .answer.markdown-body li > ol { margin: 3px 0; }
+.ws-chat-body .answer.markdown-body :not(pre) > code {
+  padding: 1px 4px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 5px;
+  background: var(--ipx-surface-2);
+  font-size: 11px;
+}
+.ws-chat-body .answer.markdown-body pre {
+  margin: 9px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 8px;
+  background: var(--ipx-surface-2);
+  overflow-x: auto;
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+.ws-chat-body .answer.markdown-body pre code {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+}
+.ws-chat-body .answer.markdown-body blockquote {
+  margin: 9px 0;
+  padding: 7px 11px;
+  border-left: 2px solid var(--ipx-brand);
+  border-radius: 0 6px 6px 0;
+  background: var(--ipx-surface-2);
+  color: var(--ipx-muted);
+}
+.ws-chat-body .answer.markdown-body table {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 9px 0;
+  font-size: 11.5px;
+}
+.ws-chat-body .answer.markdown-body th,
+.ws-chat-body .answer.markdown-body td {
+  padding: 5px 8px;
+  border: 1px solid var(--ipx-line);
+}
+.ws-chat-body .answer.markdown-body hr { margin: 12px 0; border-top: 1px solid var(--ipx-line); }
+
+/* 引用：编号 + 文件名，过长截断，避免把消息撑宽。 */
+.ws-chat-body .citation-list { gap: 5px; }
+.ws-chat-body .citation-label { letter-spacing: 0.02em; }
+.ws-chat-body .citation-list .chip { max-width: 260px; }
+.ws-chat-body .citation-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

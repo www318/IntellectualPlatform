@@ -19,7 +19,9 @@ Agent 的上下文来源有四处，此前在三个调用点各自拼字符串�
 from __future__ import annotations
 
 import logging
+import math
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Iterable, Mapping
@@ -54,6 +56,56 @@ SECTION_BUDGET = {
 #: 规范 / 经验的行内截断下限：低于这个长度就整条丢弃，没有信息量。
 MIN_ITEM_CHARS = 120
 
+#: 中日韩字符按字计数：主流分词器基本是 1 字 1 token。
+_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uac00-\ud7af]")
+
+#: 拉丁文每 token 的字符数。没有接入具体 tokenizer，所以这里只是估算区间；
+#: 模型差异用一个可覆盖的表表达，而不是假装精确到个位。
+_MODEL_CHARS_PER_TOKEN = {
+    "gpt": 4.0,
+    "claude": 3.8,
+    "qwen": 3.0,
+    "deepseek": 3.2,
+    "doubao": 3.2,
+    "glm": 3.2,
+}
+_DEFAULT_CHARS_PER_TOKEN = 4.0
+
+
+def chars_per_token(model: str | None = None) -> float:
+    """拉丁文的字符/token 估算比例；未知模型用保守默认值。"""
+    configured = os.getenv("IPX_TOKEN_CHARS_PER_TOKEN", "").strip()
+    if configured:
+        try:
+            return max(1.0, min(float(configured), 8.0))
+        except ValueError:
+            pass
+    name = (model or "").strip().lower()
+    for prefix, ratio in _MODEL_CHARS_PER_TOKEN.items():
+        if prefix in name:
+            return ratio
+    return _DEFAULT_CHARS_PER_TOKEN
+
+
+def estimate_tokens(text: str, model: str | None = None) -> int:
+    """估算一段文本的 token 数：CJK 按字计，拉丁文按字符数折算。
+
+    只用于预算展示和上限判断，不参与计费。宁可略微高估：低估会让提示词在
+    真实 tokenizer 上被截断，而高估只会让账单看起来保守。
+    """
+    if not text:
+        return 0
+    cjk = len(_CJK.findall(text))
+    latin = len(text) - cjk
+    return cjk + int(math.ceil(latin / chars_per_token(model)))
+
+
+def tokens_for_chars(chars: int, model: str | None = None) -> int:
+    """把字符预算折算成 token 预算，与 ``estimate_tokens`` 用同一套比例。"""
+    if chars <= 0:
+        return 0
+    return max(1, int(math.ceil(chars / chars_per_token(model))))
+
 
 def conventions_enabled() -> bool:
     """企业规范是否参与注入。
@@ -72,9 +124,17 @@ class ContextItem:
     text: str
     source: str = ""
     label: str = ""
+    #: 为什么这条被选中（命中词、常驻理由等）。只用于解释，不进入提示词正文。
+    why: str = ""
 
     def to_dict(self) -> dict[str, str]:
-        return {"section": self.section, "source": self.source, "label": self.label, "text": self.text}
+        return {
+            "section": self.section,
+            "source": self.source,
+            "label": self.label,
+            "text": self.text,
+            "why": self.why,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +146,10 @@ class ContextBundle:
     errors: Mapping[str, str] = field(default_factory=dict)
     trace: Mapping[str, Any] = field(default_factory=dict)
     generated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    #: 本次实际生效的字符预算（含按租户设置动态调整过的段），用于折算 token 上限。
+    budget: Mapping[str, int] = field(default_factory=dict)
+    #: 估算所依据的模型名，只用于展示与解释。
+    model: str = ""
 
     @property
     def empty(self) -> bool:
@@ -93,6 +157,42 @@ class ContextBundle:
 
     def section(self, name: str) -> tuple[ContextItem, ...]:
         return tuple(item for item in self.items if item.section == name)
+
+    def bill(self) -> dict[str, Any]:
+        """上下文账单：每段的条数、估算 token、预算、截断与命中理由。
+
+        这是「模型为什么没看到某条规范」唯一可核对的地方。字符预算对排查不直观，
+        所以每段同时给出 token 估算与折算后的 token 上限；``truncated`` 表示
+        这一段发生过省略或行内截断，``reasons`` 给出代表性命中依据。
+        """
+        sections: list[dict[str, Any]] = []
+        total_tokens = 0
+        total_budget_chars = 0
+        for name in SECTION_ORDER:
+            items = self.section(name)
+            tokens = sum(estimate_tokens(item.text, self.model) for item in items)
+            budget_chars = int(self.budget.get(name, SECTION_BUDGET.get(name, 0)))
+            dropped = int(self.dropped.get(name, 0))
+            total_tokens += tokens
+            total_budget_chars += budget_chars
+            sections.append({
+                "section": name,
+                "items": len(items),
+                "chars": sum(len(item.text) + len(item.source) + 4 for item in items),
+                "tokens": tokens,
+                "budget_chars": budget_chars,
+                "budget_tokens": tokens_for_chars(budget_chars, self.model),
+                "dropped": dropped,
+                "truncated": bool(dropped or any(item.text.endswith("…") for item in items)),
+                "reasons": [item.why for item in items if item.why][:6],
+            })
+        return {
+            "model": self.model,
+            "tokens": total_tokens,
+            "budget_tokens": tokens_for_chars(total_budget_chars, self.model),
+            "truncated": any(section["truncated"] for section in sections),
+            "sections": sections,
+        }
 
     @property
     def facts_lines(self) -> list[str]:
@@ -162,6 +262,7 @@ class ContextBundle:
         return {
             "generated_at": self.generated_at.isoformat(),
             "empty": self.empty,
+            "model": self.model,
             "items": [item.to_dict() for item in self.items],
             "sections": {
                 name: {
@@ -171,6 +272,7 @@ class ContextBundle:
                 }
                 for name in SECTION_ORDER
             },
+            "bill": self.bill(),
             "errors": dict(self.errors),
             "trace": dict(self.trace),
             "prompt": self.prompt_text(),
@@ -193,7 +295,7 @@ def _pack(section: str, candidates: Iterable[ContextItem], budget: int) -> tuple
         if not kept and remaining >= MIN_ITEM_CHARS:
             keep = remaining - len(item.source) - 20
             kept.append(ContextItem(section=section, text=item.text[:keep] + "…",
-                                    source=item.source, label=item.label))
+                                    source=item.source, label=item.label, why=item.why))
             used = budget
             continue
         dropped += 1
@@ -274,6 +376,7 @@ def _convention_items(rows: list[dict], kind: str) -> list[ContextItem]:
             section=section,
             text=f"{row['title']}：{row['content']}",
             source=f"{prefix}「{row['title']}」",
+            why=f"{row['scope']} 级{prefix}，常驻注入",
         ))
     return items
 
@@ -288,18 +391,27 @@ def _memory_items(
     if memory_service.ignores_memory(question):
         return []
 
-    return [
-        ContextItem(
+    items: list[ContextItem] = []
+    for item in memory_service.load_memories(db, tenant_id, user_id, agent_id, query=question):
+        created = item.get("created_at")
+        stale = bool(created and hasattr(created, "date") and (datetime.now(UTC) - created).days > 30)
+        selection = item.get("selection") or {}
+        matched = [str(term) for term in (selection.get("matched") or [])][:4]
+        if selection.get("reason") == "pinned_kind":
+            why = "常驻偏好"
+        elif matched:
+            why = "命中 " + "、".join(matched)
+        else:
+            why = "最近记忆"
+        if created and hasattr(created, "date"):
+            why = f"{why}（更新于 {created.date().isoformat()}）"
+        items.append(ContextItem(
             section="preferences",
-            text=(f"[{item['kind']}] {item['content']}" + (
-                "（较旧，引用前请复核）"
-                if item.get("created_at") and hasattr(item["created_at"], "date")
-                and (datetime.now(UTC) - item["created_at"]).days > 30 else ""
-            )),
+            text=(f"[{item['kind']}] {item['content']}" + ("（较旧，引用前请复核）" if stale else "")),
             source=f"记忆 {str(item['id'])[:8]}",
-        )
-        for item in memory_service.load_memories(db, tenant_id, user_id, agent_id, query=question)
-    ]
+            why=why,
+        ))
+    return items
 
 
 def _skill_items(db, tenant_id: str, user_id: str | None, agent_id: str | None,
@@ -308,10 +420,16 @@ def _skill_items(db, tenant_id: str, user_id: str | None, agent_id: str | None,
 
     if not skills.enabled():
         return []
-    chosen = skills.select_skills(skills.load_skills(db, tenant_id, user_id, agent_id), question)
+    ranked = skills.rank_skills(skills.load_skills(db, tenant_id, user_id, agent_id), question)
     return [
-        ContextItem(section="skills", text=skill.body, label=skill.name, source=f"技能「{skill.name}」")
-        for skill in chosen
+        ContextItem(
+            section="skills",
+            text=skill.body,
+            label=skill.name,
+            source=f"技能「{skill.name}」",
+            why=f"关键词命中 {score} 个",
+        )
+        for score, skill in ranked
     ]
 
 
@@ -320,7 +438,7 @@ def _fact_items(db, tenant_id: str, user_id: str | None, question: str) -> list[
     from services.api import context_facts
 
     return [
-        ContextItem(section="facts", text=line, source="")
+        ContextItem(section="facts", text=line, source="", why="按问题实体召回，已过文档 ACL")
         for line in context_facts.answer_facts(db, tenant_id, user_id, question)
     ]
 
@@ -389,9 +507,16 @@ def _guidance_items(
         rendered, injected = render.render_matches(result.matches, release, budget_chars=budget)
         trace["chars"] = injected
         trace["truncated"] = any(item.truncated for item in rendered)
+        slugs = ", ".join(trace.get("slugs") or [])
         return (
             [
-                ContextItem(section="guidance", label=item.label, text=item.text, source=item.source)
+                ContextItem(
+                    section="guidance",
+                    label=item.label,
+                    text=item.text,
+                    source=item.source,
+                    why=f"外部指南检索命中：{slugs}" if slugs else "外部指南检索命中",
+                )
                 for item in rendered
             ],
             trace,
@@ -411,6 +536,7 @@ def build_context(
     *,
     budget: Mapping[str, int] | None = None,
     task_hint: TaskHint | None = None,
+    model: str | None = None,
 ) -> ContextBundle:
     """组装一次任务开始时的上下文。
 
@@ -453,4 +579,11 @@ def build_context(
     if guidance_error:
         errors["guidance"] = guidance_error
 
-    return ContextBundle(items=tuple(items), dropped=dropped, errors=errors, trace=trace)
+    return ContextBundle(
+        items=tuple(items),
+        dropped=dropped,
+        errors=errors,
+        trace=trace,
+        budget=limits,
+        model=(model or "").strip(),
+    )

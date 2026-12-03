@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 from services.api.document_diff import diff_chunks, render_summary
@@ -96,6 +97,19 @@ def resolve_target(db, tenant_id: str, knowledge_base_id: str, *,
     知识库内如果只有一份文件存在多个版本，就默认用它。这样「这份文档有什么
     变化」在单文档场景下不需要任何参数。
     """
+    document_id = str(document_id or "").strip()
+    filename = str(filename or "").strip().strip("《》〈〉“”‘’\"'")
+    if document_id:
+        try:
+            uuid.UUID(document_id)
+        except (ValueError, AttributeError):
+            # Planners sometimes put a human document title in the UUID field.
+            # Treat that as a filename/title query instead of letting PostgreSQL
+            # raise an invalid-input-syntax error while casting it to UUID.
+            if filename:
+                raise VersionNotFound("document_id must be a UUID; use filename for a document name")
+            filename, document_id = document_id, ""
+
     if document_id:
         row = db.execute(
             "SELECT id,filename,knowledge_base_id FROM documents WHERE id=? AND tenant_id=?",
@@ -106,16 +120,61 @@ def resolve_target(db, tenant_id: str, knowledge_base_id: str, *,
         return dict(row)
 
     if filename:
-        for pattern, exact in ((filename, True), (f"%{filename}%", False)):
-            sql = (
+        # Exact names always win. Fuzzy filename matching must be unique; LIMIT 1
+        # previously picked an arbitrary document when several names contained
+        # the same short query.
+        exact = db.execute(
+            "SELECT id,filename,knowledge_base_id FROM documents "
+            "WHERE tenant_id=? AND knowledge_base_id=? AND filename=? "
+            "ORDER BY version DESC LIMIT 1",
+            (tenant_id, knowledge_base_id, filename),
+        ).fetchone()
+        if exact is not None:
+            return dict(exact)
+
+        partial_names = db.execute(
+            "SELECT DISTINCT filename FROM documents "
+            "WHERE tenant_id=? AND knowledge_base_id=? AND filename ILIKE ? "
+            "ORDER BY filename LIMIT 2",
+            (tenant_id, knowledge_base_id, f"%{filename}%"),
+        ).fetchall()
+        if len(partial_names) > 1:
+            raise VersionNotFound("document name matches multiple files; specify the exact filename")
+        if partial_names:
+            matched_name = str(partial_names[0]["filename"])
+            row = db.execute(
                 "SELECT id,filename,knowledge_base_id FROM documents "
-                "WHERE tenant_id=? AND knowledge_base_id=? AND filename"
-                f"{'=' if exact else ' ILIKE '}? ORDER BY version DESC LIMIT 1"
-            )
-            row = db.execute(sql, (tenant_id, knowledge_base_id, pattern)).fetchone()
+                "WHERE tenant_id=? AND knowledge_base_id=? AND filename=? "
+                "ORDER BY version DESC LIMIT 1",
+                (tenant_id, knowledge_base_id, matched_name),
+            ).fetchone()
             if row is not None:
                 return dict(row)
-        raise VersionNotFound(f"no document named {filename} in this knowledge base")
+
+        # A user's natural title may appear in the document body but not in the
+        # uploaded filename (e.g. “采购制度” inside procurement-policy.txt).
+        title_matches = db.execute(
+            "SELECT DISTINCT d.filename FROM documents d "
+            "WHERE d.tenant_id=? AND d.knowledge_base_id=? AND d.chunk_count>0 AND EXISTS ("
+            "SELECT 1 FROM document_chunks c WHERE c.tenant_id=d.tenant_id "
+            "AND c.knowledge_base_id=d.knowledge_base_id AND c.document_id=d.id "
+            "AND c.chunk_kind<>'parent' AND c.chunk_index<=5 AND c.text ILIKE ?"
+            ") ORDER BY d.filename LIMIT 2",
+            (tenant_id, knowledge_base_id, f"%{filename}%"),
+        ).fetchall()
+        if len(title_matches) > 1:
+            raise VersionNotFound("document title matches multiple files; specify the exact filename")
+        if title_matches:
+            matched_name = str(title_matches[0]["filename"])
+            row = db.execute(
+                "SELECT id,filename,knowledge_base_id FROM documents "
+                "WHERE tenant_id=? AND knowledge_base_id=? AND filename=? "
+                "ORDER BY version DESC LIMIT 1",
+                (tenant_id, knowledge_base_id, matched_name),
+            ).fetchone()
+            if row is not None:
+                return dict(row)
+        raise VersionNotFound(f"no document named or titled {filename} in this knowledge base")
 
     rows = db.execute(
         "SELECT filename, COUNT(*) AS versions, MAX(created_at) AS latest "

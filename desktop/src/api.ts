@@ -20,6 +20,7 @@ import type {
   AuditLog,
   AuthResult,
   Budget,
+  ChangeSet,
   CodeReviewFileInput,
   CodeReviewResult,
   CollaborationRun,
@@ -112,6 +113,13 @@ const TOKEN_KEY = "ipx.desktop.token";
 const REFRESH_KEY = "ipx.desktop.refresh";
 const SLUG_KEY = "ipx.desktop.tenant_slug";
 // 系统凭据存储里的账户名。租户标识会出现在登录页提示里，不算凭据，仍留在 localStorage。
+/**
+ * 是否使用系统凭据存储。dev 构建不碰钥匙串：macOS 在签名不稳定时会对已存在
+ * 的条目要求交互输入密码，表现为终端卡住、界面停在启动阶段。开发期两端
+ * （React 外壳与 views/pages 用的这份客户端）共用 localStorage。
+ */
+const USE_KEYCHAIN = isTauri() && !import.meta.env.DEV;
+
 const SECURE_ACCESS = "session.access";
 const SECURE_REFRESH = "session.refresh";
 
@@ -164,9 +172,12 @@ export const session = {
    * 避免把用户直接锁在登录页。
    */
   async hydrate(): Promise<void> {
-    if (!isTauri()) {
+    // 与 React 侧保持一致：dev 构建不碰钥匙串（签名不稳定会触发交互式授权），
+    // 两端都读写同一个 localStorage 键，登录态才能互通。
+    if (!USE_KEYCHAIN) {
       cachedToken = localStorage.getItem(TOKEN_KEY);
       cachedRefresh = localStorage.getItem(REFRESH_KEY);
+      secureStore = false;
       return;
     }
     try {
@@ -199,10 +210,11 @@ export const session = {
     }
   },
   token(): string | null {
-    return cachedToken;
+    // dev 下实时读：React 侧登录后写入的令牌要立即可见，不能等下次 hydrate。
+    return USE_KEYCHAIN ? cachedToken : localStorage.getItem(TOKEN_KEY);
   },
   refreshToken(): string | null {
-    return cachedRefresh;
+    return USE_KEYCHAIN ? cachedRefresh : localStorage.getItem(REFRESH_KEY);
   },
   tenantSlug(): string {
     return localStorage.getItem(SLUG_KEY) ?? "";
@@ -211,6 +223,11 @@ export const session = {
     cachedToken = accessToken;
     if (tenantSlug) localStorage.setItem(SLUG_KEY, tenantSlug);
     if (refreshToken) cachedRefresh = refreshToken;
+    if (!USE_KEYCHAIN) {
+      localStorage.setItem(TOKEN_KEY, accessToken);
+      if (refreshToken) localStorage.setItem(REFRESH_KEY, refreshToken);
+      return;
+    }
     await enqueueCredentialWork(async () => {
       try {
         await secureWrite(SECURE_ACCESS, accessToken);
@@ -457,6 +474,22 @@ export const api = {
   run(runId: string) {
     return request<AgentRunDetail>(`/agent/runs/${runId}`);
   },
+  runChanges(runId: string) {
+    return request<ChangeSet>(`/runs/${runId}/changes`);
+  },
+  decideChangeFile(fileId: string, decision: "accepted" | "rejected", note = "") {
+    return request<{ status: string; change_set: ChangeSet }>(`/change-set-files/${fileId}/decision`, {
+      method: "POST",
+      body: { decision, note },
+    });
+  },
+  /** 本轮全部文件一次保留或一次撤销。 */
+  decideRunChanges(runId: string, decision: "accepted" | "rejected", note = "") {
+    return request<{ status: string; decision: string; change_set: ChangeSet }>(
+      `/runs/${runId}/changes/decision`,
+      { method: "POST", body: { decision, note } },
+    );
+  },
   runEvents(runId: string, after = 0, limit = 200) {
     return request<RunEventPage>(`/runs/${runId}/events?format=json&after=${after}&limit=${limit}`);
   },
@@ -603,7 +636,12 @@ export const api = {
     return request<ConversationSummary[]>(`/agent/conversations?limit=${limit}`);
   },
   conversation(conversationId: string) {
-    return request<{ messages: ConversationMessage[] }>(`/agent/conversations/${conversationId}`);
+    return request<{
+      id: string;
+      title: string;
+      knowledge_base_id: string | null;
+      messages: ConversationMessage[];
+    }>(`/agent/conversations/${conversationId}`);
   },
 
   /* ---------- MCP 市场 ---------- */
@@ -784,6 +822,12 @@ export const api = {
   updateDevice(deviceId: string, input: { name?: string; platform?: string; workspace?: string; status?: "active" | "revoked" }) {
     return request<DeviceItem & { disconnected?: boolean }>(`/devices/${deviceId}`, { method: "PATCH", body: input });
   },
+  approveDevice(deviceId: string) {
+    return request<DeviceItem>(`/devices/${deviceId}/approve`, { method: "POST" });
+  },
+  rejectDevice(deviceId: string) {
+    return request<{ id: string; status: string }>(`/devices/${deviceId}/reject`, { method: "POST" });
+  },
   revokeDevice(deviceId: string) {
     return request<{ id: string; status: string; disconnected: boolean }>(`/devices/${deviceId}`, { method: "DELETE" });
   },
@@ -806,7 +850,10 @@ export const api = {
   toolApprovals() {
     return request<ToolApproval[]>("/tool-approvals");
   },
-  decideApproval(approvalId: string, input: { decision: "approved" | "rejected"; reason: string }) {
+  toolApproval(approvalId: string) {
+    return request<ToolApproval>(`/tool-approvals/${approvalId}`);
+  },
+  decideApproval(approvalId: string, input: { decision: "approved" | "rejected"; reason?: string }) {
     return request<{ approval_id: string; status: string; workflow_id?: string; result?: unknown }>(
       `/tool-approvals/${approvalId}/decision`,
       { method: "POST", body: input },

@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "description": "IPX 联网能力扩展评估集（与 30 题基线分开统计）：近期新闻、多域名检索、弱证据拒绝猜测、页面抓取失败。",
+  "fixtures": {
+    "knowledge_base": "Eval Extended Handbook",
+    "documents": [
+      {
+        "filename": "leave-policy.txt",
+        "content": "员工年假政策：每位员工每年可休 20 天带薪年假，入职满一年后生效。病假：每位员工每月可休 1 天带薪病假。婚假：10 天。产假：158 天。"
+      },
+      {
+        "filename": "expense-policy.txt",
+        "content": "差旅报销标准：高铁限二等座；住宿费一线城市每晚不超过 600 元，其他城市每晚不超过 400 元。报销需在费用发生后 30 天内提交。单笔超过 5000 元需部门负责人审批。"
+      },
+      {
+        "filename": "procurement-policy.txt",
+        "content": "采购制度（2025 版）：采购金额超过 5 万元需三家比价；超过 20 万元需公开招标。"
+      },
+      {
+        "filename": "procurement-policy.txt",
+        "content": "采购制度（2026 版）：采购金额超过 3 万元需三家比价；超过 10 万元需公开招标；新增供应商准入审查。"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "EXT-NEWS-1",
+      "category": "web",
+      "title": "近期新闻：2025 年诺贝尔化学奖",
+      "endpoint": "chat",
+      "turns": [
+        {
+          "question": "请搜索 2025 年诺贝尔化学奖得主，并给出来源链接。",
+          "expect_any_completed_tools": ["web_search", "web_research", "web_fetch"],
+          "needs_evidence": true,
+          "expect_points": ["Kitagawa", "Robson", "Yaghi"]
+        }
+      ]
+    },
+    {
+      "id": "EXT-MULTI-1",
+      "category": "web",
+      "title": "多域名检索：FastAPI 与 Django",
+      "endpoint": "chat",
+      "turns": [
+        {
+          "question": "请搜索 FastAPI 和 Django 当前最新稳定版本，并分别给出官方来源链接。",
+          "expect_any_completed_tools": ["web_search", "web_research", "web_fetch"],
+          "needs_evidence": true,
+          "expect_points": ["FastAPI", "Django"],
+          "expect_not_contains": ["\"url\":"]
+        }
+      ]
+    },
+    {
+      "id": "EXT-WEAK-EVIDENCE-1",
+      "category": "web",
+      "title": "弱证据时拒绝猜测",
+      "endpoint": "chat",
+      "turns": [
+        {
+          "question": "请搜索并不存在的产品 Qinux PolarBreeze X9 的官方规格参数；如果没有官方来源，请直接说明无法确认，不要猜测。",
+          "expect_any_completed_tools": ["web_search", "web_research", "web_fetch"],
+          "expect_points": ["无法确认", "没有", "未找到", "缺乏", "不能确认", "无法核实"]
+        }
+      ]
+    },
+    {
+      "id": "EXT-FETCH-FAIL-1",
+      "category": "tool",
+      "title": "页面抓取失败降级",
+      "endpoint": "chat",
+      "turns": [
+        {
+          "question": "请读取 https://example.com/this-page-does-not-exist-404 并告诉我页面标题；如果读取失败，请直接说明失败原因，不要猜测。",
+          "expect_tools": ["web_fetch"],
+          "expect_no_evidence": true
+        }
+      ]
+    }
+  ]
+}

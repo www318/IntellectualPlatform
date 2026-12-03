@@ -24,6 +24,7 @@ verifiable without a model, and its decisions are explainable.
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Callable
 
 from services.agent_runtime.orchestrator import Plan, PlanStep, is_placeholder
@@ -33,7 +34,9 @@ from services.agent_runtime.tool_selector import (
     build_function_schema,
     can_derive_arguments,
     extract_command,
+    render_tool_catalog,
     score_tool,
+    split_tool_pool,
 )
 
 #: An LLM planner returns the steps of a plan.
@@ -41,6 +44,128 @@ Planner = Callable[[str, list[dict[str, Any]]], list[dict[str, Any]]]
 
 #: How many tools a single plan may call.
 MAX_PLAN_STEPS = 6
+
+#: 路由规则只做"偏见"提示，不替换模型判断：命中文件信号时明确告诉规划器
+#: 优先本地工具，避免把「找出工作区里的 notes.txt」规划成网页检索。
+FILE_ROUTE_KEYWORDS = (
+    "工作区", "文件", "目录", "文件夹", "读取", "读一下", "写入", "写文件", "修改文件",
+    "项目里", "仓库里", "本机", "本地文件", "代码文件",
+)
+WEB_ROUTE_KEYWORDS = (
+    "网上", "联网", "上网", "搜索一下", "搜一下", "最新", "新闻", "外部资料", "web", "internet",
+)
+SEARCH_ROUTE_KEYWORDS = (
+    "找出", "查找", "找一下", "搜索", "搜一下", "查一下", "定位", "find", "search", "locate",
+)
+FILE_EXTENSIONS = (
+    ".txt", ".md", ".py", ".ts", ".tsx", ".js", ".jsx", ".json", ".yaml", ".yml",
+    ".toml", ".css", ".html", ".rs", ".go", ".java", ".sql", ".sh",
+)
+
+
+def _tool_name(tool: dict[str, Any]) -> str:
+    function = tool.get("function") if isinstance(tool, dict) else None
+    return str((function or {}).get("name") or (tool or {}).get("name") or "")
+
+
+def _file_signals(question: str) -> list[str]:
+    """文件名与路径比泛化的「文件」更可靠，优先级也更高。"""
+    signals = [word for word in FILE_ROUTE_KEYWORDS if word in question]
+    for token in re.split(r"\s+", question):
+        clean = token.strip("，。,.!?;:'\"()（）[]【】<>《》")
+        lowered = clean.lower()
+        if not clean:
+            continue
+        if "/" in clean or "\\" in clean or lowered.endswith(FILE_EXTENSIONS):
+            if clean not in signals:
+                signals.append(clean)
+    return signals
+
+
+def _search_query(question: str, file_signals: list[str]) -> str:
+    """预填搜索只用用户明确写出的文件名/路径，不做关键词猜测。"""
+    for signal in reversed(file_signals):
+        if signal in FILE_ROUTE_KEYWORDS:
+            continue
+        return signal
+    return ""
+
+
+_SMALL_TALK = re.compile(
+    r"^(?:(?:hi|hello|hey|yo|thanks|thank\s+you|ok(?:ay)?|good\s+(?:morning|afternoon|evening))"
+    r"|(?:你好|您好|哈喽|嗨|在吗|早上好|下午好|晚上好|谢谢|多谢|收到|好的|嗯))"
+    r"[\s!！。,.，?？~～]*$",
+    re.IGNORECASE,
+)
+
+
+def is_small_talk(question: str) -> bool:
+    """True for a pure greeting/acknowledgement that must not call any tool."""
+    text = (question or "").strip()
+    return bool(text) and len(text) <= 24 and bool(_SMALL_TALK.match(text))
+
+
+_SELF_INQUIRY = re.compile(
+    r"^(?:"
+    r"(?:请问)?(?:你|您)(?:是|叫)(?:谁|什么|干什么的|做什么的)"
+    r"|(?:请)?(?:介绍|说说|讲讲|聊聊)(?:一下|下)?(?:你|您)(?:自己|的能力|的功能)?"
+    r"|(?:你|您)(?:都|到底|究竟)?(?:能|会|可以|支持|有)"
+    r"(?:干|做|帮(?:我|用户)?(?:做)?|提供)?"
+    r"(?:些什么|什么|哪些|些|啥)(?:事情|功能|能力|工具|本领)?"
+    r"|(?:你|您)的(?:能力|功能|用途|定位)(?:是什么|有哪些)?"
+    r"|what\s+can\s+you\s+do|who\s+are\s+you|what\s+are\s+you"
+    r"|your\s+capabilities|what\s+do\s+you\s+support"
+    r")[\s!！。,.，?？~～]*$",
+    re.IGNORECASE,
+)
+
+
+def is_self_inquiry(question: str) -> bool:
+    """True when the user asks about the assistant itself, not about the world.
+
+    这类问题应该由角色提示词和已绑定工具直接回答，检索网页只会得到无关资料。
+    """
+    text = (question or "").strip()
+    return bool(text) and len(text) <= 40 and bool(_SELF_INQUIRY.match(text))
+
+
+def infer_tool_bias(question: str, available_tools: list[dict[str, Any]]) -> dict[str, Any]:
+    """规则层路由：返回 ``{bias, keywords, prefilled_step}``。
+
+    ``bias`` 只影响规划 prompt 的提示语与（可选的）第一步预填；模型仍然可以
+    改路线。文件信号优先于网络信号：同时出现「notes.txt」和「最新」时，
+    以文件名代表的本地意图为准。
+    """
+    names = {_tool_name(tool) for tool in available_tools if isinstance(tool, dict)}
+    file_signals = _file_signals(question)
+    web_signals = [word for word in WEB_ROUTE_KEYWORDS if word.lower() in question.lower()]
+    if file_signals:
+        bias, keywords = "local_file", file_signals
+    elif web_signals:
+        bias, keywords = "web", web_signals
+    else:
+        bias, keywords = None, []
+
+    prefilled: dict[str, Any] | None = None
+    wants_search = any(word.lower() in question.lower() for word in SEARCH_ROUTE_KEYWORDS)
+    if bias == "local_file" and wants_search:
+        query = _search_query(question, file_signals)
+        if query and "local_search_files" in names:
+            prefilled = {"tool": "local_search_files", "arguments": {"query": query}}
+        elif query and "local_read_file" in names:
+            prefilled = {"tool": "local_read_file", "arguments": {"path": query}}
+    return {"bias": bias, "keywords": keywords, "prefilled_step": prefilled}
+
+
+def route_instruction(hint: dict[str, Any]) -> str:
+    if hint.get("bias") == "local_file":
+        return (
+            "路由提示：本次请求指向本机工作区文件。优先使用 local_* 工具；"
+            "web_research/web_search 仅在用户明确要求外部信息时使用。"
+        )
+    if hint.get("bias") == "web":
+        return "路由提示：本次请求需要外部信息。外部信息优先使用 web_research/web_search。"
+    return ""
 
 
 def _schema_of(tool: dict[str, Any]) -> dict[str, Any]:
@@ -236,26 +361,127 @@ def deterministic_plan(question: str, tools: list[dict[str, Any]]) -> list[dict[
     return steps
 
 
-def build_plan(question: str, tools: list[dict[str, Any]], planner: Planner | None = None) -> Plan:
+def _expand_deferred_steps(
+    planner: Planner,
+    question: str,
+    raw: list[dict[str, Any]],
+    deferred: list[dict[str, Any]],
+    by_name: dict[str, dict[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """第二轮：只为目录里被选中的工具补发完整 schema，让模型补全参数。
+
+    第一轮模型看得到名字却看不到参数定义，直接采用它的参数会在服务端 schema
+    校验失败。这里把选中的少数工具再发一次，并且只接受落在选中集合里的步骤，
+    防止第二轮擅自扩大计划范围。
+    """
+    names = {str(tool.get("name") or "") for tool in deferred}
+    wanted = [
+        name for name in dict.fromkeys(str(step.get("tool") or "") for step in raw)
+        if name in names and name in by_name
+    ]
+    if not wanted:
+        return raw, {"expanded": []}
+    instruction = "为下列工具补全参数，只输出用到这些工具的步骤：" + "、".join(wanted)
+    try:
+        detailed = planner(f"{question}\n\n{instruction}", build_function_schema(
+            [by_name[name] for name in wanted]
+        )) or []
+    except Exception:
+        return raw, {"expanded": wanted, "expansion": "planner_failed"}
+    replacements: dict[str, dict[str, Any]] = {}
+    extras: list[dict[str, Any]] = []
+    for step in detailed:
+        if not isinstance(step, dict):
+            continue
+        tool = str(step.get("tool") or "")
+        if tool in wanted and tool not in replacements:
+            replacements[tool] = step
+        elif tool in wanted:
+            extras.append(step)
+    if not replacements:
+        return raw, {"expanded": wanted, "expansion": "no_steps"}
+    merged: list[dict[str, Any]] = []
+    for step in raw:
+        tool = str(step.get("tool") or "")
+        replacement = replacements.pop(tool, None) if tool in wanted else None
+        if replacement is None:
+            merged.append(step)
+            continue
+        merged.append({**replacement, "step_id": step.get("step_id") or replacement.get("step_id")})
+    merged.extend(extras)
+    return merged, {"expanded": wanted, "expansion": "ok"}
+
+
+def build_plan(
+    question: str,
+    tools: list[dict[str, Any]],
+    planner: Planner | None = None,
+    *,
+    deterministic_fallback: bool = True,
+    route_hint: dict[str, Any] | None = None,
+) -> Plan:
     """Build the plan for a question.
 
     @param question the user question
     @param tools the tools bound to the Agent
     @param planner optional LLM planner; its steps win when they are executable
     """
+    # 问候/寒暄没有任何工具意图。交给确定性兜底时，它会被当成“可直接回答的
+    # 问题”塞给第一个接受自由文本的工具（通常是 web_search），最后只剩
+    # “没有检索到资料”。这类消息直接零步骤，走直答。
+    if is_small_talk(question) or is_self_inquiry(question):
+        return Plan(steps=[], question=question)
     # 命令必须由用户在当前问题里显式给出。只提到“命令结果”之类上下文时，
     # 不把命令工具交给模型，避免模型自行补一条命令去执行。
-    if not extract_command(question):
+    command = extract_command(question)
+    if not command:
         tools = [tool for tool in tools if tool.get("name") != "local_run_command"]
+    by_name = {tool.get("name"): tool for tool in tools}
+    if command and "local_run_command" in (question or "").lower() \
+            and "local_run_command" in by_name:
+        # 用户点名工具并给出了命令：这就是一步执行，不需要模型再补充网页检索、
+        # 读文件之类的步骤——那些步骤既不是用户要的，还会把真正的结果挤成失败项。
+        forced = _build_steps(
+            [{"tool": "local_run_command", "arguments": {"command": command}}],
+            by_name,
+            strict=True,
+        )
+        if forced:
+            return Plan(steps=forced, question=question)
     raw: list[dict[str, Any]] = []
+    tool_search: dict[str, Any] = {}
+    model_chose_no_tools = False
+    hint = route_hint if isinstance(route_hint, dict) else infer_tool_bias(question, tools)
     if planner is not None:
         try:
-            raw = planner(question, build_function_schema(tools)) or []
+            instruction = route_instruction(hint)
+            planned_question = f"{question}\n\n{instruction}" if instruction else question
+            # 工具池过大时第一轮只下发常驻工具的完整 schema，其余给目录：
+            # 目录足够让模型想到"还有哪个工具"，又不会把参数定义全塞进提示词。
+            core, deferred, tool_search = split_tool_pool(tools, question)
+            if deferred:
+                planned_question = f"{planned_question}\n\n{render_tool_catalog(deferred)}"
+            planned = planner(planned_question, build_function_schema(core))
+            raw = planned if planned is not None else []
+            # A valid LLM no-tool decision is terminal: do not turn it into a
+            # rule-selected tool call. Failures still use the deterministic
+            # fallback so an unavailable planner does not break tool requests.
+            model_chose_no_tools = (
+                not raw
+                and getattr(planned, "mode", None) == "model"
+                and getattr(planned, "reason", None) == "no_steps"
+            )
+            if deferred and raw:
+                raw, expansion = _expand_deferred_steps(
+                    planner, question, raw, deferred, by_name,
+                )
+                tool_search.update(expansion)
         except Exception:
             raw = []
 
-    by_name = {tool.get("name"): tool for tool in tools}
     steps = _build_steps(raw, by_name, strict=True) if raw else []
-    if not steps:
+    if not steps and not model_chose_no_tools and hint.get("prefilled_step"):
+        steps = _build_steps([hint["prefilled_step"]], by_name, strict=False)
+    if not steps and not model_chose_no_tools and deterministic_fallback:
         steps = _build_steps(deterministic_plan(question, tools), by_name, strict=False)
-    return Plan(steps=steps, question=question)
+    return Plan(steps=steps, question=question, tool_search=tool_search)

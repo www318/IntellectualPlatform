@@ -1,0 +1,260 @@
+{
+  "generated_at": "2026-12-03T10:12:35.520264+00:00",
+  "base_url": "http://127.0.0.1:18000",
+  "questions": "/Volumes/Samsung SSD 860 EVO 500G Media/IntellectualPlatform/evals/chat_quality/questions_extended.json",
+  "account": {
+    "email": "chat-eval-1796292651@example.test",
+    "tenant_slug": "chat-eval-1796292651-011aa71f"
+  },
+  "knowledge_base_id": "1a5a2864-8182-4db0-b138-f0d2d0e51589",
+  "summary": {
+    "total_cases": 4,
+    "passed": 3,
+    "failed": 1,
+    "by_category": {
+      "web": {
+        "total": 3,
+        "passed": 3
+      },
+      "tool": {
+        "total": 1,
+        "passed": 0
+      }
+    },
+    "by_cause": {
+      "pass": 3,
+      "execution_failed": 1
+    },
+    "planner_modes": {
+      "model": 3,
+      "unknown": 1
+    },
+    "degraded_turns": 0,
+    "total_turns": 4,
+    "latency_ms": {
+      "p50": 30390,
+      "p95": 54595,
+      "mean": 23265
+    }
+  },
+  "cases": [
+    {
+      "id": "EXT-NEWS-1",
+      "category": "web",
+      "title": "近期新闻：2025 年诺贝尔化学奖",
+      "turns": [
+        {
+          "question": "请搜索 2025 年诺贝尔化学奖得主，并给出来源链接。",
+          "http_status": 200,
+          "latency_ms": 8076,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "2025 年诺贝尔化学奖授予北川进（Susumu Kitagawa）、理查德·罗布森（Richard Robson）和奥马尔·M·亚吉（Omar M. Yaghi），表彰他们在金属有机框架（MOF）开发方面的贡献。\n- 获奖者：北川进，日本化学家，京都大学高等研究院特别教授、iCeMS 所长。\n- 获奖者：理查德·罗布森，英国/澳大利亚籍。\n- 获奖者：奥马尔·M·亚吉，约旦/美国/沙特阿拉伯籍。\n- 获奖理由：开发金属有机框架材料，相关结构具有较大空腔，可容纳并让气体等物质流动。\n- 公布时间：搜索结果摘要显示为 10 月 8 日；奖金为 1100 万瑞典克朗。\n来源链接：\n- 中国教育和科研计算机网：https://www.cernet.edu.cn/rd/special_topic/nobel/hx/202510/t20251009_2693271.shtml\n- 中国科学院：https://www.cas.cn/kj/202510/t20251008_5084620.shtml\n- 解放日报·上观新闻：https://m.jfdaily.com/wx/detail.do?id=995738\n- 维基百科“诺贝尔化学奖得主列表”：https://zh.wikipedia.org/zh-hans/%E8%AF%BA%E8%B4%9D%E5%B0%94%E5%8C%96%E5%AD%A6%E5%A5%96%E5%BE%97%E4%B8%BB%E5%88%97%E8%A1%A8\n需要说明：以上信息来自搜索结果摘要，网页正文尚未逐篇抓取核验；日期、奖金等细节建议以诺贝尔奖官网或上述页面正文为准。",
+          "citation_count": 5,
+          "citations": [
+            {
+              "filename": "2025年诺贝尔化学奖揭晓-高校科技-中国教育和科研计算机网CERNET",
+              "version": null,
+              "text": "北京时间10月8日，2025年诺贝尔化学奖揭晓获奖名单，瑞典皇家科学院宣布，将2025年诺贝尔化学奖授予北川进（Susumu Kitagawa），理查德·罗布森 （Richard Robson）和奥马尔·M·亚吉（Omar M. Yaghi） ，以表彰他们“在金属有机框架领域的发展”。获奖奖金为1100万瑞典克朗。\n\n　　北川进（Susumu Kitagawa）\n\n北川进（Susumu Kitag"
+            },
+            {
+              "filename": "刚刚揭晓！三名科学家获得2025年诺贝尔化学奖",
+              "version": null,
+              "text": "北京时间8日17时45分，2025年度诺贝尔化学奖揭晓。今年化学奖授予北川进、理查德·罗布森和奥马尔·M·亚吉，获奖理由是“用于开发金属有机框架材料”。\n\n在今天之前，1901年至2024年，诺贝尔化学奖已颁奖116次，共计195人获奖，其中8位女性；最年轻获奖者是弗里德里克·约里奥，获奖时35岁；最年长的获奖者是“足够好”老爷爷——约翰·B·古迪纳夫，获奖时97岁。 弗雷德里克·桑格和卡尔·巴里"
+            },
+            {
+              "filename": "诺贝尔化学奖得主列表 - 维基百科，自由的百科全书",
+              "version": null,
+              "text": "|  | 约翰·江珀 | 美国 |\n| 2025年 |  | 北川进 | 日本 | “开发出金属有机框架” \"for the development of metal-organic frameworks\" |\n|  | 理查德·罗布森 | 英国  澳大利亚 |\n|  | 奥马尔·M·亚基 | 约旦  美国  沙乌地阿拉伯 |\n| 2026年 |  | 亨利·B·卡甘 | 法国 | “发现不对称有"
+            },
+            {
+              "filename": "三名科学家因金属有机框架研究获2025年诺贝尔化学奖----中国科学院",
+              "version": null,
+              "text": "上海科技大学（简称“上科大”），由上海市人民政府与中国科学院共同举办、共同建设，由上海市人民政府主管，2013年经教育部正式批准。上科大致力于服务国家经济社会发展战略，培养科技创新创业人才，努力建设一所小规模、高水平、国际化的研究型、创新型大学。\n\n工作动态/ 更多\n\n科普场馆/ 更多\n\n中国科学院学部\n\n中国科学院院部\n\n语音播报\n\n10月8日，在瑞典斯德哥尔摩举行的2025年诺贝尔化学奖公布现"
+            },
+            {
+              "filename": "2025年诺贝尔化学奖得主奥马尔·亚吉重访南京大学",
+              "version": null,
+              "text": "11月22日，南京大学“仙林论坛”第二十三期学术报告会在鼓楼校区大礼堂举行。暌违十载后，2025年诺贝尔化学奖获得者、中国科学院外籍院士、美国国家科学院院士、加州大学伯克利分校教授奥马尔·亚吉（Omar M. Yaghi）重访南京大学，作题为“AIMATRY：AI智启材料新纪元”的学术报告，分享其最新科研成果与思考。\n\n作为网格化学领域的开拓者，亚吉教授因发展了金属有机框架材料（metal-org"
+            }
+          ],
+          "tools": [
+            "web_search"
+          ],
+          "completed_tools": [
+            "web_search"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "EXT-MULTI-1",
+      "category": "web",
+      "title": "多域名检索：FastAPI 与 Django",
+      "turns": [
+        {
+          "question": "请搜索 FastAPI 和 Django 当前最新稳定版本，并分别给出官方来源链接。",
+          "http_status": 200,
+          "latency_ms": 54595,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "{\"url\": \"https://pypi.org/project/fastapi/\", \"title\": \"fastapi · PyPI\", \"content\": \"Skip to main contentSwitch to mobile version fastapi 0.165.0 FastAPI framework, high performance, easy to learn, fast to code, ready for production\\n\\npip install fastapiCopy PIP instructions FastAPI framework, high performance, easy to learn, fast to code, ready for production\\n\\nDocumentation: https://fastapi.tiangolo.com Source Code: https://github.com/fastapi/fastapi FastAPI is a modern, fast (high-performance), web framework for building APIs with Python based on standard Python type hints.\\n\\nThe key features are: Fast: Very high performance, on par with NodeJS and Go (thanks to Starlette and Pydantic). One of the fastest Python frameworks available.\\n\\nFast to code: Increase the speed to develop features by about 200% to 300%. * Fewer bugs: Reduce about 40% of human (developer) induced errors. *\\n\\nIntuitive: Great editor support. Completion everywhere. Less time debugging. Easy: Designed to be easy to use and learn. Less time reading docs.\\n\\nShort: Minimize code duplication. Multiple features from each parameter declaration. Fewer bugs. Robust: Get production-ready code. With automatic interactive documentation.\\n\\nStandards-based: Based on (and fully compatible with) the open standards for APIs: OpenAPI (previously known as Swagger) and JSON Schema.\\n\\n* estimation based on tests conducted by an internal development team, building production applications. Sponsors Keystone Sponsor\\n\\nGold Sponsors Silver Sponsors Other sponsors Opinions \\\"[...] I'm using FastAPI a ton these days. [...] I'm actually planning to use it for all of my team's ML services at Microsoft. Some of them are getting integrated into the core Windows product and some Office products.\\\"\\n\\nKabir Khan - Microsoft(ref) \\\"We adopted the FastAPI library to spawn a REST server that can be queried to obtain predictions. [for Ludwig]\\\"\\n\\nPiero Molino, Yaroslav Dudin, and Sai Sumanth Miryala - Uber(ref) \\\"Netflix is pleased to announce the open-source release of our crisis management orchestration framework: Dispatch! [built with FastAPI]\\\"\\n\\nKevin Glisson, Marc Vilanova, Forest Monsen - Netflix(ref) \\\"If anyone is looking to build a production Python API, I would highly recommend FastAPI. It is beautifully designed, simple to use and highly scalable, it has become a key component in our API first development strategy and is driving many automations and services such as our Virtual TAC Engineer.\\\"\\n\\nDeon Pillsbury - Cisco(ref) FastAPI mini documentary There's a FastAPI mini documentary released at the end of 2025, you can watch it online:\\n\\nTyper, the FastAPI of CLIs If you are building a CLI app to be used in the terminal instead of a web API, check out Typer.\\n\\nTyper is FastAPI's little sibling. And it's intended to be the FastAPI of CLIs. ⌨️ 🚀 Requirements FastAPI stands on the shoulders of giants:\\n\\nStarlette for the web parts. Pydantic for the data parts. Installation First, install uv, and then add FastAPI to your project:\\n\\n$ uvadd\\\"fastapi[standard]\\\"---> 100% Note: Make sure you put \\\"fastapi[standard]\\\" in quotes to ensure it works in all terminals.\\n\\nIf you prefer to use pip, install fastapi[standard] inside a virtual environment. See the installation guide for the alternative steps.\\n\\nExample Create it Create a file main.py with: fromfastapiimportFastAPIapp=FastAPI()@app.get(\\\"/\\\")defread_root():return{\\\"Hello\\\":\\\"World\\\"}@app.get(\\\"/items/{item_id}\\\")defread_item(item_id:int,q:str|None=None):return{\\\"item_id\\\":item_id,\\\"q\\\":q}\\n\\nOr use async def... If your code uses async / await, use async def: fromfastapiimportFastAPIapp=FastAPI()@app.get(\\\"/\\\")asyncdefread_root():return{\\\"Hello\\\":\\\"World\\\"}@app.get(\\\"/items/{item_id}\\\")asyncdefread_item(item_id:int,q:str|None=None):return{\\\"item_id\\\":item_id,\\\"q\\\":q}\\n\\nNote: If you don't know, check the \\\"In a hurry?\\\" section about async and await in the docs. Run it Run the server with: $ uvrunfastapidev\\n\\n╭────────── FastAPI CLI - Development mode ───────────╮ │ │ │ Serving at: http://127.0.0.1:8000 │ │ │ │ API docs: http://127.0.0.1:8000/docs │ │ │ │ Running in development mode, for production use: │ │ │ │ fastapi run │ │ │ ╰─────────────────────────────────────────────────────╯INFO: Will watch for changes in these directories: ['/home/user/code/awesomeapp']INFO: Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)INFO: Started reloader process [2248755] using WatchFilesINFO: Started server process [2248757]INFO: Waiting for application startup.INFO: Application startup complete.\\n\\nAbout the command fastapi dev... The command fastapi dev reads your main.py file automatically, detects the FastAPI app in it, and starts a server using Uvicorn.\\n\\nBy default, fastapi dev will start with auto-reload enabled for local development. You can read more about it in the FastAPI CLI docs.\\n\\nCheck it Open your browser at http://127.0.0.1:8000/items/5?q=somequery. You will see the JSON response as: {\\\"item_id\\\":5,\\\"q\\\":\\\"somequery\\\"}\\n\\nYou already created an API that: Receives HTTP requests in the paths/ and /items/{item_id}. Both paths take GEToperations (also known as HTTP methods).\\n\\nThe path/items/{item_id} has a path parameteritem_id that should be an int. The path/items/{item_id} has an optional strquery parameterq.\\n\\nInteractive API docs Now go to http://127.0.0.1:8000/docs. You will see the automatic interactive API documentation (provided by Swagger UI):\\n\\nAlternative API docs And now, go to http://127.0.0.1:8000/redoc. You will see the alternative automatic documentation (provided by ReDoc):\\n\\nExample upgrade Now modify the file main.py to receive a body from a PUT request. Declare the body using standard Python types, thanks to Pydantic.\\n\\nfromfastapiimportFastAPIfrompydanticimportBaseModelapp=FastAPI()classItem(BaseModel):name:strprice:floatis_offer:bool|None=None@app.get(\\\"/\\\")defread_root():return{\\\"Hello\\\":\\\"World\\\"}@app.get(\\\"/items/{item_id}\\\")defread_item(item_id:int,q:str|None=None):return{\\\"item_id\\\":item_id,\\\"q\\\":q}@app.put(\\\"/items/{item_id}\\\")defupdate_item(item_id:int,item:Item):return{\\\"item_name\\\":item.name,\\\"item_id\\\":item_id}\\n\\nThe fastapi dev server should reload automatically. Interactive API docs upgrade Now go to http://127.0.0.1:8000/docs. The interactive API documentation will be automatically updated, including the new body:\\n\\nClick on the button \\\"Try it out\\\", it allows you to fill the parameters and directly interact with the API: Then click on the \\\"Execute\\\" button, the user interface will communicate with your API, send the parameters, get the results and show them on the screen:\\n\\nAlternative API docs upgrade And now, go to http://127.0.0.1:8000/redoc. The alternative documentation will also reflect the new query parameter and body:\\n\\nRecap In summary, you declare once the types of parameters, body, etc. as function parameters. You do that with standard modern Python types.\\n\\nYou don't have to learn a new syntax, the methods or classes of a specific library, etc. Just standard Python. For example, for an int:\\n\\nitem_id:int or for a more complex Item model: item:Item...and with that single declaration you get: Editor support, including:\\n\\nCompletion. Type checks. Validation of data: Automatic and clear errors when the data is invalid. Validation even for deeply nested JSON objects.\\n\\nConversion of input data: coming from the network to Python data and types. Reading from: JSON. Path parameters. Query parameters.\\n\\nCookies. Headers. Forms. Files. Conversion of output data: converting from Python data and types to network data (as JSON):\\n\\nConvert Python types (str, int, float, bool, list, etc). datetime objects. UUID objects. Database models....and many more.\\n\\nAutomatic interactive API documentation, including 2 alternative user interfaces: Swagger UI. ReDoc. Coming back to the previous code example, FastAPI will:\\n\\nValidate that there is an item_id in the path for GET and PUT requests. Validate that the item_id is of type int for GET and PUT requests.\\n\\nIf it is not, the client will see a useful, clear error. Check if there is an optional query parameter named q (as in http://127.0.0.1:8000/items/foo?q=s\", \"content_hash\": \"7d47fe806e3ba5551b88c49ecdb1d33303b70727286db196f44e5636f9829999\", \"media_type\": \"text/html\", \"fetched_at\": \"2026-12-03T10:11:52.207983+00:00\", \"published_at\": null, \"citations\": [{\"source_type\": \"web\", \"evidence_id\": \"web-fetch-7d47fe806e3b\", \"title\": \"fastapi · PyPI\", \"filename\": \"fastapi · PyPI\", \"url\": \"https://pypi.org/project/fastapi/\", \"source_url\": \"https://pypi.org/project/fastapi/\", \"text\": \"Skip to main contentSwitch to mobile version fastapi 0.165.0 FastAPI framework, high performance, easy to learn, fast to code, ready for production\\n\\npip install fastapiCopy PIP instructions FastAPI framework, high performance, easy to learn, fast to code, ready for production\\n\\nDocumentation: https://fastapi.tiangolo.com Source Code: https://github.com/fastapi/fastapi FastAPI is a modern, fast (high-performance), web framework for building APIs with Python based on standard Python type hints.\\n\\nThe key features are: Fast: Very high performance, on par with NodeJS and Go (thanks to Starlette and Pydantic). One of the fastest Python frameworks available.\\n\\nFast to code: Increase the speed to develop features by about 200% to 300%. * Fewer bugs: Reduce about 40% of human (developer) induced erro\", \"fetched_at\": \"2026-12-03T10:11:52.207983+00:00\", \"published_at\": null, \"citation_status\": \"fetched\"}]}",
+          "citation_count": 10,
+          "citations": [
+            {
+              "filename": "fastapi 0.102.0 on Python PyPIMenuTwitterGitHub",
+              "version": null,
+              "text": "fastapi 0.102.0 on Python PyPI latest releases: 0.165.0, 0.164.0, 0.163.2... 3 years ago Features ✨ Add support for disabling the separation of input and output JSON Schemas in OpenAPI with Pydantic v"
+            },
+            {
+              "filename": "Release Notes - FastAPI",
+              "version": null,
+              "text": "Skip to content Release Notes¶ AI coding agents Use the official FastAPI skill for your installed version. Install it from your project directory:\n\nuvxlibrary-skills See Develop with AI. Latest Change"
+            },
+            {
+              "filename": "Client Challenge",
+              "version": null,
+              "text": "A required part of this site couldn’t load. This may be due to a browser extension, network issues, or browser settings. Please check your\n\nconnection, disable any ad blockers, or try using a differen"
+            },
+            {
+              "filename": "#19783 (The Download page lists Django 1.4.3 as the latest download, but the same page links to the tutorial for v1.6)\n          – Django",
+              "version": null,
+              "text": "Django The web framework for perfectionists with deadlines. Issues Login Preferences View Tickets Reports Timeline Wiki Search\n\nContext Navigation ← Previous Ticket Next Ticket → Opened 14 years ago C"
+            },
+            {
+              "filename": "Django | Download",
+              "version": null,
+              "text": "Download How to get Django Django is available open-source under the BSD license. It requires Python version 2.3 or higher, but it has no dependencies on other Python libraries. There are a couple of "
+            }
+          ],
+          "tools": [
+            "web_research",
+            "web_fetch"
+          ],
+          "completed_tools": [
+            "web_research",
+            "web_fetch"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "EXT-WEAK-EVIDENCE-1",
+      "category": "web",
+      "title": "弱证据时拒绝猜测",
+      "turns": [
+        {
+          "question": "请搜索并不存在的产品 Qinux PolarBreeze X9 的官方规格参数；如果没有官方来源，请直接说明无法确认，不要猜测。",
+          "http_status": 200,
+          "latency_ms": 30390,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "无法确认「Qinux PolarBreeze X9」存在官方产品页面或官方规格参数：所有检索结果中只出现「Qinux PolarBreeze」，没有任何来源提到「X9」这一型号后缀。\n从检索到的材料可以确认的范围：\n- 被讨论的产品是无叶可充电个人降温风扇，采用品牌方所称的 CryoFlux® 气流系统，面向桌面、卧室和小空间使用；这些描述来自付费广告稿。\n- 广告稿中标注的所谓官网为 `polarbreeze.getqinux.com`，但稿件本身明确声明是付费广告（paid advertorial）、含佣金披露，并未给出该站点的实际页面内容或任何规格表。\n- 有评测指出，关键参数如气流性能、电池续航、可测量的制冷能力「vague or missing entirely」；另有报道称厂商未公布常见技术规格。\n- Amazon 第三方卖家页面摘要提到尺寸 20×20×10 厘米、无叶设计、插电/充电两用等，但这是卖家商品页而非官方规格，且该结果仅有搜索摘要，正文未抓取核实。\n需要说明的限制：本次检索的网页结果大多只核验到搜索摘要，正文尚未抓取；带正文抓取的只有两篇付费广告稿。因此，即使对「Qinux PolarBreeze」（无 X9）本身，也没有可核验的官方规格表。\n结论：Qinux PolarBreeze X9 的官方规格无法确认，不建议采信任何号称其官方参数的来源。",
+          "citation_count": 11,
+          "citations": [
+            {
+              "filename": "Qinux Polarbreeze, Polar Breeze, Portable Bladeless Air Cooler Fan, Fast Bladeless Cooling, Ultra-Quiet Airflow, Portable Design with Low Energy Consumption for Home & Office Use (Blue-Charge) : Amazon.co.uk: Home & Kitchen",
+              "version": null,
+              "text": "Submit Feedback\n\nPlease sign in to provide feedback.\n\n| Colour | Blue-charge |\n---|\n| Electric Fan Design | Table Fan |\n| Style | Modern |\n\n| Item Dimensions D x W x H | 20D x 20W x 10H centimetres |\n"
+            },
+            {
+              "filename": "Qinux PolarBreeze Review — Does it Work or a Scam?",
+              "version": null,
+              "text": "🚩 Important specifications, including detailed airflow performance, battery endurance, and measurable cooling capacity, are either vague or missing entirely\n\n🚩 Customer ratings displayed on the websit"
+            },
+            {
+              "filename": "Qinux PolarBreeze Review 2026: Why This Bladeless Personal Cooling Fan Is Getting a Closer Look Before Summer Orders | Newswire",
+              "version": null,
+              "text": "and cataloged the product noted the same gap directly, stating the manufacturer does not publish those common technical specifications. [...] Buyer Takeaway: The physical design claims (bladeless, wal"
+            },
+            {
+              "filename": "Qinux PolarBreeze Reviews (Product Review!) - Stay Comfortable Anywhere! - Podcast on Firstory",
+              "version": null,
+              "text": "While exact specifications can vary depending on the seller or version being promoted, the Qinux PolarBreeze is commonly associated with the following features:\n\n### 1. Portable Design\n\nThe device is "
+            },
+            {
+              "filename": "Qinux PolarBreeze",
+              "version": null,
+              "text": "about1-ppv3\nabout2-ppv3\nabout3-ppv3\nabout4-ppv3\n\nCompact. Smart. Powerful.\n\n## Qinux PolarBreeze Features\n\n#### CryoFlux® Technology\n\nSpiral air circulation for even and effective cooling across the r"
+            }
+          ],
+          "tools": [
+            "web_search",
+            "web_research"
+          ],
+          "completed_tools": [
+            "web_search",
+            "web_research"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "EXT-FETCH-FAIL-1",
+      "category": "tool",
+      "title": "页面抓取失败降级",
+      "turns": [
+        {
+          "question": "请读取 https://example.com/this-page-does-not-exist-404 并告诉我页面标题；如果读取失败，请直接说明失败原因，不要猜测。",
+          "http_status": 502,
+          "latency_ms": 0,
+          "status": "failed",
+          "mode": "http_error",
+          "answer": "",
+          "citation_count": 0,
+          "citations": [],
+          "tools": [],
+          "completed_tools": [],
+          "planner": {
+            "mode": null,
+            "reason": null,
+            "degraded": null,
+            "model": null,
+            "error": null
+          },
+          "error": "",
+          "usage": {},
+          "causes": [
+            "execution_failed",
+            "tool_missing",
+            "unsupported_claim"
+          ]
+        }
+      ],
+      "primary_cause": "execution_failed"
+    }
+  ]
+}

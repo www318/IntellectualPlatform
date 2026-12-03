@@ -305,3 +305,12 @@ def test_agent_tool_binding_and_two_person_approval_audit(tmp_path, monkeypatch)
         repeated = client.post(f"/api/tool-approvals/{approval_id}/decision", headers=approver_headers, json={"decision": "rejected"})
         assert repeated.status_code == 409
         assert client.get("/api/tool-approvals", headers=approver_headers).json()[0]["status"] == "rejected"
+
+
+def test_strip_citation_markers_removes_inline_ids():
+    from services.agent_runtime.execution import strip_citation_markers
+
+    assert strip_citation_markers("回答如下 [web-001]。") == "回答如下。"
+    assert strip_citation_markers("A【doc-12】B") == "AB"
+    # 普通方括号与 Markdown 链接不能被吞掉。
+    assert strip_citation_markers("保留 [1] 与 [x](y)") == "保留 [1] 与 [x](y)"

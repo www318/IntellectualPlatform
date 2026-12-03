@@ -68,8 +68,14 @@ export function ToolsPage({ notify }: { notify: Notify }) {
   }, [load, notify]);
 
   useEffect(() => {
-    if (!selectedAgentId && agents.length > 0) setSelectedAgentId(agents[0].id);
+    if (!selectedAgentId && agents.length > 0) {
+      // 绑定编辑器默认落在可编辑的自定义 Agent 上，避免一进来就是只读预设。
+      setSelectedAgentId((agents.find((agent) => !agent.is_builtin) ?? agents[0]).id);
+    }
   }, [agents, selectedAgentId]);
+
+  const selectedAgent = agents.find((agent) => agent.id === selectedAgentId) ?? null;
+  const builtinAgent = Boolean(selectedAgent?.is_builtin);
 
   useEffect(() => {
     if (!selectedAgentId) {
@@ -253,7 +259,12 @@ export function ToolsPage({ notify }: { notify: Notify }) {
             title="Agent 工具绑定"
             detail="只有已绑定并启用的工具才会出现在 Agent 的可用工具中。"
             actions={
-              <button className="cx-link" type="button" disabled={!selectedAgentId} onClick={() => setBindOpen(true)}>
+              <button
+                className="cx-link"
+                type="button"
+                disabled={!selectedAgentId || builtinAgent}
+                onClick={() => setBindOpen(true)}
+              >
                 绑定工具
               </button>
             }
@@ -266,10 +277,17 @@ export function ToolsPage({ notify }: { notify: Notify }) {
               >
                 {agents.length === 0 ? <option value="">还没有 Agent</option> : null}
                 {agents.map((agent) => (
-                  <option key={agent.id} value={agent.id}>{agent.name}</option>
+                  <option key={agent.id} value={agent.id}>
+                    {agent.name}{agent.is_builtin ? "（内置）" : ""}
+                  </option>
                 ))}
               </select>
             </label>
+            {builtinAgent ? (
+              <p className="cx-admin-note">
+                内置 Agent 只读：请先在数字员工页复制为自定义 Agent，再修改工具绑定。
+              </p>
+            ) : null}
             <div className="cx-stack-sm">
               {selectedAgentId === "" ? (
                 <EmptyHint>先创建一个 Agent。</EmptyHint>
@@ -283,8 +301,8 @@ export function ToolsPage({ notify }: { notify: Notify }) {
                     detail={`${item.transport} · ${item.risk_level}${item.requires_approval ? " · 需审批" : ""}`}
                     state={item.enabled ? "启用" : "停用"}
                     tone={item.enabled ? "ok" : "neutral"}
-                    action={item.enabled ? "停用" : undefined}
-                    onAction={item.enabled ? () => void disableBinding(item) : undefined}
+                    action={item.enabled && !builtinAgent ? "停用" : undefined}
+                    onAction={item.enabled && !builtinAgent ? () => void disableBinding(item) : undefined}
                   />
                 ))
               )}
@@ -313,9 +331,11 @@ export function ToolsPage({ notify }: { notify: Notify }) {
                   <StatePill label={selected.risk_level} tone={riskTone(selected.risk_level)} />
                 </div>
                 <p className="cx-admin-note">{selected.description || "无描述"}</p>
-                <div className="cx-admin-actions">
-                  <PrimaryButton onClick={() => setBindOpen(true)}>绑定或测试</PrimaryButton>
-                </div>
+                {builtinAgent ? null : (
+                  <div className="cx-admin-actions">
+                    <PrimaryButton onClick={() => setBindOpen(true)}>绑定或测试</PrimaryButton>
+                  </div>
+                )}
               </>
             )}
           </ContentPanel>

@@ -19,3 +19,17 @@ server:
 
 ui:
   static_use_hash: true
+
+# 默认引擎里 Google / Google CSE / DuckDuckGo 在部分网络（如国内）不可达，会拖慢并返回空结果；
+# 显式改用可达的百度与 Bing，并关闭不可达的引擎。
+engines:
+  - name: baidu
+    disabled: false
+  - name: bing
+    disabled: false
+  - name: google
+    disabled: true
+  - name: google cse
+    disabled: true
+  - name: duckduckgo
+    disabled: true

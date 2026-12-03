@@ -42,6 +42,7 @@ class SearchConfig:
     timeout_seconds: float
     fetch_timeout_seconds: float
     max_evidence: int
+    concurrency: int
 
     @classmethod
     def from_env(cls) -> "SearchConfig":
@@ -55,6 +56,7 @@ class SearchConfig:
             timeout_seconds=float(_env_int("IPX_WEB_SEARCH_TIMEOUT_SECONDS", 25, minimum=5, maximum=120)),
             fetch_timeout_seconds=float(_env_int("IPX_WEB_SEARCH_FETCH_TIMEOUT", 15, minimum=3, maximum=60)),
             max_evidence=_env_int("IPX_WEB_SEARCH_MAX_EVIDENCE", 6, maximum=12),
+            concurrency=_env_int("IPX_WEB_SEARCH_CONCURRENCY", 4, maximum=8),
         )
 
 

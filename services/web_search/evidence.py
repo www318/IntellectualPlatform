@@ -80,9 +80,26 @@ def validate_citations(answer: str, evidence: list[Evidence]) -> tuple[list[dict
         if item is None:
             dropped.append(match)
             continue
-        cited.append({"evidence_id": item.evidence_id, "title": item.title, "url": item.url,
-                      "published_at": item.published_at.isoformat() if item.published_at else None})
+        cited.append(web_citation(item, citation_status="cited"))
     return cited, dropped
+
+
+def web_citation(item: Evidence, *, citation_status: str) -> dict:
+    """Map a fetched evidence record to the common citation shape used by chat."""
+    return {
+        "source_type": "web",
+        "evidence_id": item.evidence_id,
+        "title": item.title,
+        "filename": item.title,
+        "url": item.url,
+        "source_url": item.url,
+        "text": item.content[:800],
+        "fetched_at": item.fetched_at.isoformat(),
+        "published_at": item.published_at.isoformat() if item.published_at else None,
+        "providers": item.providers,
+        "score": item.score,
+        "citation_status": citation_status,
+    }
 
 
 def extractive_answer(question: str, evidence: list[Evidence]) -> str:

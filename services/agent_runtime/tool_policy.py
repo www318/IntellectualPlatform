@@ -1,15 +1,117 @@
-"""Tool policy shared by scheduled runs and the Agent executor.
+"""Tool policy shared by scheduled runs, the Agent executor and the orchestrator.
 
-Three layers are applied in order:
+This module owns two related but separate concerns:
 
-1. sub-run bans — a delegated child must never park its parent on a question;
-2. the run sandbox — risk ceiling and approval-required tools;
-3. the Agent's own allowlist — the tools bound to that Agent definition.
+* **Capability policy** (``normalize_policy`` / ``filter_tools`` /
+  ``apply_sandbox`` / ``validate_allowlist``) decides *which* tools a run may
+  see. Three layers are applied in order:
+
+  1. sub-run bans — a delegated child must never park its parent on a question;
+  2. the run sandbox — risk ceiling and approval-required tools;
+  3. the Agent's own allowlist — the tools bound to that Agent definition.
+
+* **Execution semantics** (``ToolPolicy`` / ``policy_for`` /
+  ``ResourceScheduler``) decides *how* one admitted call is executed.
+  Host-owned: model arguments never grant retry privileges. Unknown tools use
+  an exclusive barrier and are not automatically replayed. Resource
+  arbitration is scoped to one plan; device runtimes additionally own their
+  native desktop lock, which is not a distributed filesystem lock.
 """
 from __future__ import annotations
 
+import asyncio
 import json
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from typing import Iterable
+
+# ---------------------------------------------------------------------------
+# Execution semantics
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ToolPolicy:
+    read_only: bool = False
+    retry_safe: bool = False
+    resources: tuple[str, ...] = ("*",)
+
+
+_READS = frozenset({
+    "local_read_file", "local_list_dir", "local_search_files",
+    "computer_list_windows", "computer_ui_tree",
+    "knowledge_search", "compare_versions", "web_search", "web_fetch",
+})
+_FILE_WRITES = frozenset({"local_write_file", "local_apply_patch"})
+
+
+def policy_for(tool: str, arguments: dict) -> ToolPolicy:
+    """Conservative built-in registry, independent of LLM supplied metadata."""
+    if tool.startswith("computer_"):
+        return ToolPolicy(tool in _READS, tool in _READS, ("desktop",))
+    if tool in {"local_read_file", *_FILE_WRITES}:
+        # Symlink aliases are not known to the server, so all local files
+        # share a workspace resource instead of trusting path strings.
+        return ToolPolicy(tool in _READS, tool in _READS, ("workspace",))
+    if tool in {"local_list_dir", "local_search_files"}:
+        return ToolPolicy(True, True, ("workspace",))
+    if tool in _READS:
+        return ToolPolicy(True, True, ("retrieval",))
+    return ToolPolicy()
+
+
+class ResourceScheduler:
+    """Bounded reader/writer admission with FIFO ordering for conflicts."""
+
+    def __init__(self, max_parallel: int = 8):
+        if max_parallel < 1:
+            raise ValueError("max_parallel must be positive")
+        self.max_parallel = max_parallel
+        self.condition = asyncio.Condition()
+        self.active: dict[object, ToolPolicy] = {}
+        self.waiting: dict[object, ToolPolicy] = {}
+
+    @staticmethod
+    def conflicts(left: ToolPolicy, right: ToolPolicy) -> bool:
+        if left.read_only and right.read_only:
+            return False
+        return ("*" in left.resources or "*" in right.resources
+                or bool(set(left.resources) & set(right.resources)))
+
+    def ready(self, ticket: object, policy: ToolPolicy) -> bool:
+        if len(self.active) >= self.max_parallel:
+            return False
+        if any(self.conflicts(policy, other) for other in self.active.values()):
+            return False
+        for queued, other in self.waiting.items():
+            if queued is ticket:
+                return True
+            if self.conflicts(policy, other):
+                return False
+        return False
+
+    @asynccontextmanager
+    async def acquire(self, policy: ToolPolicy):
+        ticket = object()
+        async with self.condition:
+            self.waiting[ticket] = policy
+            try:
+                await self.condition.wait_for(lambda: self.ready(ticket, policy))
+                self.active[ticket] = policy
+            finally:
+                self.waiting.pop(ticket, None)
+                self.condition.notify_all()
+        try:
+            yield
+        finally:
+            async with self.condition:
+                self.active.pop(ticket, None)
+                self.condition.notify_all()
+
+
+# ---------------------------------------------------------------------------
+# Capability policy
+# ---------------------------------------------------------------------------
 
 RISK_ORDER = {"LOW": 0, "MEDIUM": 1, "HIGH": 2, "CRITICAL": 3}
 DEFAULT_MAX_RISK = "CRITICAL"

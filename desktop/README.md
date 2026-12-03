@@ -15,23 +15,58 @@ desktop/
 │   ├── workspace.ts # 本机工作空间命令的类型化封装（Tauri invoke）
 │   ├── terminal.ts  # xterm.js 终端与 PTY 输出事件（按需动态加载）
 │   ├── editor.ts   # Monaco 实例与 worker（按需动态加载）
-│   ├── main.ts     # 登录、路由、命令面板、响应式
-│   ├── inspector.ts
 │   ├── style.css   # 设计系统（品牌蓝 #2563EB，surface #F6F8FB）
-│   └── views/      # AI 对话、任务中心、任务详情、知识库、Agent 目录、工作空间、
-│                   # 更多（MCP 市场 / Skills / 工作流 / 本地设备 / 审批中心 / 运行监控）
+│   ├── app/        # React 外壳、路由、API client、Shell 与全部页面
+│   │   └── pages/  # 42 个原生 React 页面（业务、管理、集成、治理与静态文档）
+│   └── ui.ts       # 时间/状态/字节格式化与 toast
 └── index.html
 ```
 
+## 架构与迁移状态
+
+用户可见入口只有一个：`index.html` → `src/app/main.tsx`（React 19 外壳）。
+视图归属由 `src/app/dispatch.ts` 判定，全部可路由视图都是原生 React 页面：
+
+| 归属 | 数量 | 说明 |
+| --- | --- | --- |
+| React | 42 | 数据、交互与 JSX 都由 `src/app/pages/*.tsx` 持有 |
+| 旧 TS 界面 | 已退役 | 旧入口和字符串视图不再参与构建；说明见 [`LEGACY.md`](LEGACY.md) |
+
+**视觉约束**：迁移不改变任何既有样式。`src/app/mount.css` 只有
+`#root { display: contents }` 一条规则，由 `style-guard.test.ts` 强制；
+页面标记复用既有 `style.css` / `enterprise.css` 的类名，不新造设计 token。
+
+**workspace 页面**：三栏布局——左侧目录树（或 Git 面板）、中间编辑器/终端/内嵌浏览器、
+右侧 AI 对话面板。文件树、编辑器、终端、Git 面板与内嵌浏览器均为 React 组件，
+Monaco/xterm/浏览器宿主通过 ref 初始化并在切换或卸载时释放；文件与 Git 操作仍走
+`workspaceApi` / Tauri 命令，不绕过工作区根目录与审计边界。
+
+已删除的过渡产物：`legacy.html`、旧 `src/main.ts`、`src/pages.ts`、旧 `src/views/`、
+`LegacyPage.tsx`、`workspace-input.ts` 及其迁移测试。构建只剩 React 单入口。
+
+迁移收尾时又清掉了随页面一起废弃的字符串渲染侧模块：`inspector.ts`、`process.ts`、
+`markdown.ts`、`model-picker.ts`、`review.ts`、`select.ts`、`theme.ts`、
+`chat-history.ts`、`runtime.ts`、`workspace/layout/{index,presets,store}.ts`，
+以及未被接线的 `app/hooks/{useMonacoEditor,useTerminalPane}`。
+`workspace/layout/schema.ts` 仍保留：`types.ts` 的类型依赖它。
+
+跨页面共用的格式化与 DOM 小工具仍在 `src/ui.ts`（`fmtTime` / `fmtBytes` /
+`statusMeta` / `toast`），React 页面直接复用它。`src/api.ts`、`src/types.ts`、
+`src/router.ts`、`src/workspace.ts`、`src/editor.ts` 与 `src/terminal.ts` 也包含被 React
+界面调用的共享服务或原生宿主适配代码；它们不是旧 TS 界面，不能仅因扩展名是 `.ts` 就归档。
+
 ## 当前实现范围
 
-* **登录**：`POST /api/auth/login`，访问令牌与刷新令牌存在 webview 的 localStorage；
-  401 时自动刷新一次，失败则回到登录页。
-* **AI 对话 / 工作台**：对话页合并了原工作台概览：顶部显示运行中、可用 Agent、
-  知识库数量，左栏保留最近对话与最近任务，正文只保留一个输入框。
-  `POST /knowledge-bases/{id}/agent` 支持知识库与 Agent 选择、最近会话切换、
-  新建对话、引用片段与「查看运行详情」跳转。
-  后端目前是同步返回、没有 SSE，所以用「执行中 + 计时」占位，而不是伪流式。
+* **登录**：`POST /api/auth/login`，访问令牌与刷新令牌写入系统凭据存储
+  （macOS 钥匙串 / Windows 凭据管理器；Linux 与浏览器调试模式退回 localStorage）；
+  401 时单次刷新，失败则回到登录页。
+* **AI 对话**：工作区右侧的对话面板（工具栏对话图标可折叠），与左侧目录、中间编辑器
+  同屏。选知识库时走 `POST /knowledge-bases/{id}/agent/stream` 并展示引用；不选时走
+  `POST /agent/chat/stream`，只调用本地与设备工具、不做检索。回答按 SSE 增量渲染
+  （`run / delta / answer / question / error`），正文经 marked + DOMPurify 清洗后输出，
+  支持停止生成、清空对话与「查看运行详情」跳转。
+  打开过的目录会记在 `ipx.workspace.root`，下次启动自动恢复；目录已不存在时清掉记录
+  并回到「打开本地工作区」空状态。
 * **任务中心**：列表 + 5 个筛选 + 统计；点击行进入整页详情
   （基本信息 / 执行时间线 / 工具调用 / 输出 / 状态分布 / 持久化执行事件）。
 * **知识库**：知识库切换、文档列表（索引状态 / 分块 / 大小 / 版本）、
@@ -41,6 +76,10 @@ desktop/
   （风险等级 / 审批要求）、最近运行，一键带 Agent 进入对话。
 * **工作空间**：`workspace_open` 打开本地目录，文件树（目录 / 搜索 / 新建 / 重命名 / 删除）、
   Monaco 编辑与 `⌘S` 保存、Git 状态 / Diff / 单文件暂存与丢弃 / 分支切换 / 提交全部变更。
+  Git 面板固定展示当前分支、变更总数与刷新入口；冲突、已暂存、未暂存分组始终优先展示，
+  提交区固定在面板底部并只提交已暂存内容。获取 / 拉取 / 推送与历史、分支、标签、远端、
+  Stash、工作树、检查点按「历史与分支 / 远端 / 本地恢复」收进紧凑工具区，打开工具时
+  切换为单面板，可直接返回变更列表。
   文件与 Git 命令只由界面显式操作触发，路径锁在用户打开的工作区根目录内，
   写入、删除、重命名与 Git 操作追加到本地审计日志。
 * **终端**：xterm.js + portable-pty，在当前工作区目录启动用户 shell（`$SHELL`）；

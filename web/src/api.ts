@@ -534,6 +534,12 @@ export const api = {
   createAgent(input: { name: string; description?: string; max_steps?: number }) {
     return request<{ id: string; name: string; status: string }>("/agents", { method: "POST", body: input });
   },
+  duplicateAgent(agentId: string) {
+    return request<{ id: string; source_agent_id: string; version: number }>(
+      `/agents/${agentId}/duplicate`,
+      { method: "POST" },
+    );
+  },
   agentTools(agentId: string) {
     return request<AgentToolBinding[]>(`/agents/${agentId}/tools`);
   },

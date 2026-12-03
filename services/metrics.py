@@ -12,6 +12,9 @@ Registered series:
 * ``ipx_http_request_seconds`` — histogram, so ``histogram_quantile`` can
   compute p95 (a plain summary cannot);
 * ``ipx_llm_tokens_total{purpose,model,kind}`` and ``ipx_llm_calls_total{purpose,status}``;
+* ``ipx_web_search_provider_requests_total{provider,status}`` and
+  ``ipx_web_search_provider_seconds{provider}`` for web search health and latency;
+* ``ipx_web_search_engine_failures_total{provider,engine}`` for meta-search engine failures;
 * ``ipx_ratelimited_total``;
 * ``ipx_outbox_pending`` is added by the scrape handler because it is state,
   not an event.

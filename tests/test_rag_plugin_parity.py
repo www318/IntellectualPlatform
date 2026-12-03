@@ -44,6 +44,39 @@ class _FakeClient:
         return ChatResult(text="ok", model=self.model)
 
 
+def test_rag_answer_uses_step_scoped_database_override(monkeypatch):
+    from types import SimpleNamespace
+
+    from services.harness_plugins import rag_knowledge
+
+    run_db, step_db = object(), object()
+    seen: list[object] = []
+    rag = rag_knowledge.KnowledgeRag(
+        db=run_db, tenant_id="tenant", kb_id="kb", client=_FakeClient(),
+    )
+    monkeypatch.setattr(
+        rag_knowledge, "hybrid_retrieve",
+        lambda db, *args: seen.append(db) or [{"document_id": "doc"}],
+    )
+    monkeypatch.setattr(
+        rag_knowledge, "filter_visible_hits",
+        lambda db, _tenant, _user, hits: seen.append(db) or hits,
+    )
+    monkeypatch.setattr(
+        rag_knowledge, "build_context",
+        lambda db, *_args: seen.append(db) or SimpleNamespace(facts_lines=[], instructions="", items=[]),
+    )
+    monkeypatch.setattr(
+        rag_knowledge, "generate_answer",
+        lambda db, *_args, **_kwargs: seen.append(db) or {"answer": "grounded", "citations": []},
+    )
+
+    answer = rag.answer("question", 3, db=step_db)
+
+    assert answer["answer"] == "grounded"
+    assert seen == [step_db] * 4
+
+
 def _citations(payload: dict) -> list[tuple[str, int]]:
     return [
         (str(item.get("document_id")), int(item.get("chunk_index", 0)))

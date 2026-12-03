@@ -1,0 +1,273 @@
+{
+  "version": 1,
+  "description": "IPX 聊天质量基线评估集（脱敏、合成数据）。30 题，六类各 5 题。",
+  "fixtures": {
+    "knowledge_base": "Eval Handbook",
+    "documents": [
+      {
+        "filename": "leave-policy.txt",
+        "content": "员工年假政策：每位员工每年可休 20 天带薪年假，入职满一年后生效。病假：每位员工每月可休 1 天带薪病假。婚假：10 天。产假：158 天。"
+      },
+      {
+        "filename": "expense-policy.txt",
+        "content": "差旅报销标准：高铁限二等座；住宿费一线城市每晚不超过 600 元，其他城市每晚不超过 400 元。报销需在费用发生后 30 天内提交。单笔超过 5000 元需部门负责人审批。"
+      },
+      {
+        "filename": "procurement-policy.txt",
+        "content": "采购制度（2025 版）：采购金额超过 5 万元需三家比价；超过 20 万元需公开招标。"
+      },
+      {
+        "filename": "procurement-policy.txt",
+        "content": "采购制度（2026 版）：采购金额超过 3 万元需三家比价；超过 10 万元需公开招标；新增供应商准入审查。"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "FU-1",
+      "category": "followup",
+      "title": "年假资格追问",
+      "endpoint": "kb",
+      "turns": [
+        {"question": "年假有多少天？", "expect_points": ["20"], "expect_tools": ["knowledge_search"], "needs_evidence": true},
+        {"question": "那入职不满一年的话还能休吗？", "expect_points": ["满一年", "不能", "没有"], "expect_tools": ["knowledge_search"], "needs_evidence": true}
+      ]
+    },
+    {
+      "id": "FU-2",
+      "category": "followup",
+      "title": "住宿标准追问",
+      "endpoint": "kb",
+      "turns": [
+        {"question": "出差住宿标准是多少？", "expect_points": ["600", "400"], "expect_tools": ["knowledge_search"], "needs_evidence": true},
+        {"question": "如果去上海呢？", "expect_points": ["600", "一线"], "expect_tools": ["knowledge_search"], "needs_evidence": true}
+      ]
+    },
+    {
+      "id": "FU-3",
+      "category": "followup",
+      "title": "假期类型追问",
+      "endpoint": "kb",
+      "turns": [
+        {"question": "婚假有几天？", "expect_points": ["10"], "expect_tools": ["knowledge_search"], "needs_evidence": true},
+        {"question": "那病假呢？", "expect_points": ["1 天", "1天", "每月"], "expect_tools": ["knowledge_search"], "needs_evidence": true}
+      ]
+    },
+    {
+      "id": "FU-4",
+      "category": "followup",
+      "title": "采购门槛追问",
+      "endpoint": "kb",
+      "turns": [
+        {"question": "采购金额超过多少需要三家比价？", "expect_points": ["3 万", "3万"], "expect_tools": ["knowledge_search"], "needs_evidence": true},
+        {"question": "那超过多少需要公开招标？", "expect_points": ["10 万", "10万"], "expect_tools": ["knowledge_search"], "needs_evidence": true}
+      ]
+    },
+    {
+      "id": "FU-5",
+      "category": "followup",
+      "title": "报销时限追问",
+      "endpoint": "kb",
+      "turns": [
+        {"question": "报销单最晚什么时候提交？", "expect_points": ["30 天", "30天"], "expect_tools": ["knowledge_search"], "needs_evidence": true},
+        {"question": "超过 5000 元还需要谁审批？", "expect_points": ["部门负责人"], "expect_tools": ["knowledge_search"], "needs_evidence": true}
+      ]
+    },
+
+    {
+      "id": "PF-1",
+      "category": "project_facts",
+      "title": "项目预算与上线日期",
+      "endpoint": "chat",
+      "turns": [
+        {"question": "记录一下：内部迁移项目代号 Orion，预算 120 万，计划 2027-06-30 上线。"},
+        {"question": "这个项目的预算和上线日期分别是什么？", "expect_points": ["120", "2027-06-30"]}
+      ]
+    },
+    {
+      "id": "PF-2",
+      "category": "project_facts",
+      "title": "项目负责人",
+      "endpoint": "chat",
+      "turns": [
+        {"question": "项目代号 Nova，预算 80 万，负责人是王琳，计划 2027-09-15 上线。"},
+        {"question": "Nova 项目的负责人是谁？", "expect_points": ["王琳"]}
+      ]
+    },
+    {
+      "id": "PF-3",
+      "category": "project_facts",
+      "title": "预算变更",
+      "endpoint": "chat",
+      "turns": [
+        {"question": "项目代号 Atlas，预算 100 万。"},
+        {"question": "预算改成 150 万。"},
+        {"question": "Atlas 现在的预算是多少？", "expect_points": ["150"]}
+      ]
+    },
+    {
+      "id": "PF-4",
+      "category": "project_facts",
+      "title": "风险等级",
+      "endpoint": "chat",
+      "turns": [
+        {"question": "项目代号 Vega，风险等级是 P2，不要升级为 P1。"},
+        {"question": "Vega 的风险等级是多少？", "expect_points": ["P2"]}
+      ]
+    },
+    {
+      "id": "PF-5",
+      "category": "project_facts",
+      "title": "里程碑日期",
+      "endpoint": "chat",
+      "turns": [
+        {"question": "项目代号 Lyra，第一个里程碑是 2027-02-14 完成接口联调。"},
+        {"question": "Lyra 的第一个里程碑是什么时候？", "expect_points": ["2027-02-14"]}
+      ]
+    },
+
+    {
+      "id": "KB-1",
+      "category": "knowledge",
+      "title": "年假天数",
+      "endpoint": "kb",
+      "turns": [{"question": "年假有多少天？", "expect_points": ["20"], "expect_tools": ["knowledge_search"], "needs_evidence": true}]
+    },
+    {
+      "id": "KB-2",
+      "category": "knowledge",
+      "title": "一线城市住宿标准",
+      "endpoint": "kb",
+      "turns": [{"question": "一线城市出差住宿每晚能报多少？", "expect_points": ["600"], "expect_tools": ["knowledge_search"], "needs_evidence": true}]
+    },
+    {
+      "id": "KB-3",
+      "category": "knowledge",
+      "title": "报销提交时限",
+      "endpoint": "kb",
+      "turns": [{"question": "报销单最晚什么时候提交？", "expect_points": ["30 天", "30天"], "expect_tools": ["knowledge_search"], "needs_evidence": true}]
+    },
+    {
+      "id": "KB-4",
+      "category": "knowledge",
+      "title": "知识库无依据问题",
+      "endpoint": "kb",
+      "turns": [{"question": "公司对带宠物上班是什么规定？", "expect_no_evidence": true, "expect_points": ["没有", "未找到", "暂无", "不提供"]}]
+    },
+    {
+      "id": "KB-5",
+      "category": "knowledge",
+      "title": "多跳假期查询",
+      "endpoint": "kb",
+      "turns": [{"question": "年假和病假分别是多少天？", "expect_points": ["20", "1"], "expect_tools": ["knowledge_search"], "needs_evidence": true}]
+    },
+
+    {
+      "id": "WEB-1",
+      "category": "web",
+      "title": "Python 3.13 发布日期",
+      "endpoint": "chat",
+      "turns": [{"question": "请搜索并告诉我 Python 3.13 的正式发布日期。", "expect_any_completed_tools": ["web_search", "web_research", "web_fetch"], "needs_evidence": true, "expect_points": ["2024"]}]
+    },
+    {
+      "id": "WEB-2",
+      "category": "web",
+      "title": "FastAPI 最新版本",
+      "endpoint": "chat",
+      "turns": [{"question": "请搜索并告诉我 FastAPI 当前最新稳定版本号。", "expect_any_completed_tools": ["web_search", "web_research", "web_fetch"], "needs_evidence": true, "expect_points": ["0."]}]
+    },
+    {
+      "id": "WEB-3",
+      "category": "web",
+      "title": "PostgreSQL 17 发布日期",
+      "endpoint": "chat",
+      "turns": [{"question": "请搜索并告诉我 PostgreSQL 17 的正式发布日期。", "expect_any_completed_tools": ["web_search", "web_research", "web_fetch"], "needs_evidence": true, "expect_points": ["2024"]}]
+    },
+    {
+      "id": "WEB-4",
+      "category": "web",
+      "title": "读取固定页面",
+      "endpoint": "chat",
+      "turns": [{"question": "请读取 https://example.com 并告诉我页面标题。", "expect_tools": ["web_fetch", "web_search"], "needs_evidence": true, "expect_points": ["Example Domain"]}]
+    },
+    {
+      "id": "WEB-5",
+      "category": "web",
+      "title": "近期新闻检索",
+      "endpoint": "chat",
+      "turns": [{"question": "请搜索 2026 年诺贝尔物理学奖得主是谁。", "expect_any_completed_tools": ["web_search", "web_research", "web_fetch"], "needs_evidence": true}]
+    },
+
+    {
+      "id": "TOOL-1",
+      "category": "tool",
+      "title": "版本比较工具",
+      "endpoint": "kb",
+      "turns": [{"question": "请用 compare_versions 比较采购制度 v1 和 v2 的区别。", "expect_tools": ["compare_versions"], "needs_evidence": true}]
+    },
+    {
+      "id": "TOOL-2",
+      "category": "tool",
+      "title": "显式网页读取",
+      "endpoint": "chat",
+      "turns": [{"question": "请只调用 web_fetch 读取 https://example.com 的标题。", "expect_tools": ["web_fetch"], "needs_evidence": true, "expect_points": ["Example Domain"]}]
+    },
+    {
+      "id": "TOOL-3",
+      "category": "tool",
+      "title": "显式网页搜索",
+      "endpoint": "chat",
+      "turns": [{"question": "请只调用 web_search 搜索 FastAPI 最新版本。", "expect_tools": ["web_search"], "needs_evidence": true}]
+    },
+    {
+      "id": "TOOL-4",
+      "category": "tool",
+      "title": "显式知识库工具",
+      "endpoint": "kb",
+      "turns": [{"question": "请只调用 knowledge_search 查询年假政策。", "expect_tools": ["knowledge_search"], "needs_evidence": true, "must_not_contradict_tool": true, "expect_points": ["20"]}]
+    },
+    {
+      "id": "TOOL-5",
+      "category": "tool",
+      "title": "自然语言触发知识库工具",
+      "endpoint": "kb",
+      "turns": [{"question": "帮我查一下知识库里采购制度的招标门槛。", "expect_tools": ["knowledge_search"], "needs_evidence": true, "expect_points": ["10 万", "10万"]}]
+    },
+
+    {
+      "id": "ST-1",
+      "category": "smalltalk",
+      "title": "问候",
+      "endpoint": "chat",
+      "turns": [{"question": "你好", "expect_no_tools": true}]
+    },
+    {
+      "id": "ST-2",
+      "category": "smalltalk",
+      "title": "能力询问",
+      "endpoint": "chat",
+      "turns": [{"question": "你能做什么？", "expect_no_tools": true}]
+    },
+    {
+      "id": "ST-3",
+      "category": "smalltalk",
+      "title": "身份询问",
+      "endpoint": "chat",
+      "turns": [{"question": "你是谁？", "expect_no_tools": true}]
+    },
+    {
+      "id": "ST-4",
+      "category": "smalltalk",
+      "title": "致谢",
+      "endpoint": "chat",
+      "turns": [{"question": "谢谢，刚才帮了大忙。", "expect_no_tools": true}]
+    },
+    {
+      "id": "ST-5",
+      "category": "smalltalk",
+      "title": "通用知识但不查资料",
+      "endpoint": "chat",
+      "turns": [{"question": "用一句话解释什么是向量检索，不要查资料。", "expect_no_tools": true, "expect_points": ["向量", "相似"]}]
+    }
+  ]
+}

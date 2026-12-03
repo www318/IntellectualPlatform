@@ -16,6 +16,7 @@ use ipx_local_runtime::{
 
 mod browser;
 mod im;
+mod runtime_agent;
 mod secure_store;
 mod terminal;
 mod workspace;
@@ -59,6 +60,25 @@ async fn runtime_status(state: State<'_, RuntimeState>) -> Result<StatusPayload,
             device_id: None,
         },
     })
+}
+
+#[tauri::command]
+fn runtime_agent_status() -> runtime_agent::AgentStatus {
+    runtime_agent::status()
+}
+
+#[tauri::command]
+async fn install_runtime_agent(request: runtime_agent::InstallRequest) -> Result<runtime_agent::AgentStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || runtime_agent::install(request))
+        .await
+        .map_err(|error| format!("install task failed: {error}"))?
+}
+
+#[tauri::command]
+async fn uninstall_runtime_agent() -> Result<runtime_agent::AgentStatus, String> {
+    tauri::async_runtime::spawn_blocking(runtime_agent::uninstall)
+        .await
+        .map_err(|error| format!("uninstall task failed: {error}"))?
 }
 
 #[tauri::command]
@@ -149,6 +169,26 @@ async fn run_local_tool(workspace: String, tool: String, path: String) -> Result
 }
 
 #[tauri::command]
+async fn read_backup_text(workspace: String, backup: String) -> Result<Value, String> {
+    tokio::task::spawn_blocking(move || {
+        let workspace = Workspace::open(&workspace).map_err(|error| error.to_string())?;
+        tools::read_backup(&workspace, &backup).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| format!("tool task failed: {error}"))?
+}
+
+#[tauri::command]
+async fn revert_local_file(workspace: String, path: String, backup: String) -> Result<Value, String> {
+    tokio::task::spawn_blocking(move || {
+        let workspace = Workspace::open(&workspace).map_err(|error| error.to_string())?;
+        tools::revert_file(&workspace, &backup, &path).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| format!("tool task failed: {error}"))?
+}
+
+#[tauri::command]
 fn default_workspace() -> String {
     std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
@@ -192,6 +232,18 @@ fn event_payload(event: &RuntimeEvent) -> Value {
             "elapsed_ms": elapsed_ms,
             "error": error,
         }),
+        RuntimeEvent::FileWritten {
+            path,
+            created,
+            bytes,
+            backup,
+        } => json!({
+            "kind": "file_written",
+            "path": path,
+            "created": created,
+            "bytes": bytes,
+            "backup": backup,
+        }),
         RuntimeEvent::Failed { message } => json!({ "kind": "failed", "message": message }),
     }
 }
@@ -212,7 +264,12 @@ pub fn run() {
             runtime_status,
             start_runtime,
             stop_runtime,
+            runtime_agent_status,
+            install_runtime_agent,
+            uninstall_runtime_agent,
             run_local_tool,
+            read_backup_text,
+            revert_local_file,
             default_workspace,
             secure_store::secure_store_set,
             secure_store::secure_store_get,
@@ -263,6 +320,8 @@ pub fn run() {
             workspace::workspace_git_remote_remove,
             workspace::workspace_git_pr_preview,
             workspace::workspace_open_external,
+            workspace::workspace_reveal,
+            workspace::workspace_import_attachment,
             workspace::workspace_git_fetch,
             workspace::workspace_git_pull,
             workspace::workspace_git_push,

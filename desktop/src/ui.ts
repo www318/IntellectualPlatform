@@ -51,6 +51,10 @@ const STATUS: Record<string, { label: string; tone: string }> = {
   waiting_approval: { label: "等待审批", tone: "warn" },
   completed: { label: "已完成", tone: "ok" },
   failed: { label: "失败", tone: "danger" },
+  // Agent 步骤的恢复语义：重试是过程态，结果未知需要人工核实，都不是「失败」。
+  retrying: { label: "重试中", tone: "brand" },
+  uncertain: { label: "结果未知", tone: "warn" },
+  skipped: { label: "已跳过", tone: "" },
   canceled: { label: "已取消", tone: "" },
   cancelled: { label: "已取消", tone: "" },
   // 工具执行账本的状态：STARTED/UNCERTAIN 表示调用可能已发出但没有确定回执。

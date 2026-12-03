@@ -91,6 +91,9 @@ class HarnessAdapter:
         max_steps: int,
         run_id: str | None = None,
         client: ChatClient | None = None,
+        on_reasoning=None,
+        system_prompt: str = "",
+        on_diagnostic=None,
     ):
         """Return the planning function used by the native execution loop.
 
@@ -98,7 +101,11 @@ class HarnessAdapter:
         loop lands, stop using this method). The rest of the run lifecycle
         stays shared.
         """
-        return planner_for(db, tenant_id, tools, max_steps=max_steps, run_id=run_id, client=client)
+        return planner_for(
+            db, tenant_id, tools, max_steps=max_steps, run_id=run_id,
+            client=client, on_reasoning=on_reasoning, system_prompt=system_prompt,
+            on_diagnostic=on_diagnostic,
+        )
 
     def health_check(self, config: dict[str, Any] | None = None) -> dict[str, Any]:
         """Synchronous availability probe; never raises for an unavailable Harness."""
@@ -146,26 +153,37 @@ class ExternalHarness(HarnessAdapter):
 
 
 class AcpHarness(ExternalHarness):
-    """Standard ACP agent, spoken over the minimal JSON-RPC sequence."""
+    """Standard ACP agent, spoken over the minimal JSON-RPC sequence.
+
+    Capabilities follow what ``external.py`` actually implements, not what the
+    protocol offers on paper: ``session/request_permission`` is answered with
+    ``cancelled`` (the platform approval gate is never consulted), a run opens a
+    new session every time (nothing to resume), no checkpoint is persisted, and
+    isolation is a working directory plus an environment allowlist.
+    """
 
     kind = "acp"
     default_protocol = "acp"
     capabilities = HarnessCapabilities(
-        streaming=True, interrupt=True, resume=True, tools=True,
-        usage_reporting=True, approval=True, heartbeat=True,
-        checkpoint=True, sandbox=True,
+        streaming=True, interrupt=True, resume=False, tools=True,
+        usage_reporting=True, approval=False, heartbeat=False,
+        checkpoint=False, sandbox=False,
     )
 
 
 class ClaudeHarness(ExternalHarness):
-    """Claude Code CLI, bridged through a protocol wrapper command."""
+    """Claude Code CLI, bridged through a protocol wrapper command.
+
+    The bridge speaks ``ipx-jsonl``: one process per run, no session handshake,
+    so resume/approval/checkpoint/heartbeat must not be advertised.
+    """
 
     kind = "claude"
     default_protocol = "ipx-jsonl"
     capabilities = HarnessCapabilities(
-        streaming=True, interrupt=True, resume=True, tools=True,
-        usage_reporting=True, approval=True, heartbeat=True,
-        checkpoint=True, sandbox=True,
+        streaming=True, interrupt=True, resume=False, tools=True,
+        usage_reporting=True, approval=False, heartbeat=False,
+        checkpoint=False, sandbox=False,
     )
 
 
@@ -175,9 +193,9 @@ class CodexHarness(ExternalHarness):
     kind = "codex"
     default_protocol = "ipx-jsonl"
     capabilities = HarnessCapabilities(
-        streaming=True, interrupt=True, resume=True, tools=True,
-        usage_reporting=True, approval=True, heartbeat=True,
-        checkpoint=True, sandbox=True,
+        streaming=True, interrupt=True, resume=False, tools=True,
+        usage_reporting=True, approval=False, heartbeat=False,
+        checkpoint=False, sandbox=False,
     )
 
 
@@ -188,7 +206,7 @@ class OpenCodeHarness(ExternalHarness):
     default_protocol = "ipx-jsonl"
     capabilities = HarnessCapabilities(
         streaming=True, interrupt=True, resume=False, tools=True,
-        usage_reporting=True, approval=True, heartbeat=False,
+        usage_reporting=True, approval=False, heartbeat=False,
         checkpoint=False, sandbox=False,
     )
 

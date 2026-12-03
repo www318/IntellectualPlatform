@@ -84,6 +84,13 @@ pub enum RuntimeEvent {
         elapsed_ms: u64,
         error: Option<String>,
     },
+    /// 一次成功的本地写入：桌面端据此展示差异预览与撤销入口。
+    FileWritten {
+        path: String,
+        created: bool,
+        bytes: u64,
+        backup: Option<String>,
+    },
     Failed {
         message: String,
     },
@@ -193,6 +200,10 @@ async fn run(
             }
         }
 
+        // 连接断开意味着排队中的桌面动作已经失去发起它的那次运行：取消排队项，
+        // 避免重连后把旧点击补投到用户面前的另一个界面。正在执行的那一条不受影响。
+        crate::computer_use::cancel_pending();
+
         if *shutdown.borrow() {
             break;
         }
@@ -283,6 +294,18 @@ async fn session(
                                     handle_invoke(workspace, &tool, &arguments, &config.limits).await;
                                 let frame = match &outcome {
                                     Ok(value) => {
+                                        if tool == tools::LOCAL_WRITE_FILE {
+                                            emit(events, RuntimeEvent::FileWritten {
+                                                path: value.get("path").and_then(Value::as_str)
+                                                    .unwrap_or_default().to_string(),
+                                                created: value.get("created").and_then(Value::as_bool)
+                                                    .unwrap_or(false),
+                                                bytes: value.get("bytes").and_then(Value::as_u64)
+                                                    .unwrap_or(0),
+                                                backup: value.get("backup").and_then(Value::as_str)
+                                                    .map(str::to_string),
+                                            });
+                                        }
                                         emit(events, RuntimeEvent::ToolCalled {
                                             tool: tool.clone(), ok: true, elapsed_ms, error: None,
                                         });

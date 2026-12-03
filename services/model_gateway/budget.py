@@ -167,6 +167,10 @@ def check_budget(db, tenant_id: str, *, run_id: str | None = None) -> None:
     """
     if not tenant_id:
         return
+    if db is None:
+        # 没有数据库连接就没有预算账本可读（例如独立调用 stream_answer 的工具
+        # 或测试夹具）；预算在真实运行里总是有连接可用。
+        return
     project_id = project_for_run(db, tenant_id, run_id)
     for state in budget_states(db, tenant_id):
         if state["status"] != "active":

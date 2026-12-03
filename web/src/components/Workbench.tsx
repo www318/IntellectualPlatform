@@ -87,6 +87,16 @@ const LIVE_ANSWER_KEY = "a-live";
 /** How often the collected answer text is pushed into the thread. */
 const DELTA_FLUSH_MS = 40;
 
+function citationStatusLabel(citation: Citation): string {
+  if (citation.source_type !== "web") return "";
+  switch (citation.citation_status) {
+    case "cited": return "回答已引用";
+    case "retrieved": return "已抓取，回答未显式标注";
+    case "fetched": return "网页已抓取";
+    default: return "网页来源";
+  }
+}
+
 function stepDetail(step: ExecutedStep): string {
   if (step.error) return step.error;
   if (step.result == null) return "";
@@ -532,6 +542,20 @@ export function Workbench({
 
   /** 引用跳转：按需解析 source_url，不在列表渲染时逐条请求。 */
   async function openCitation(citation: Citation) {
+    const externalUrl = citation.source_url ?? citation.url;
+    if (citation.source_type === "web" && externalUrl) {
+      try {
+        const parsed = new URL(externalUrl);
+        if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+          window.open(parsed.href, "_blank", "noopener,noreferrer");
+          return;
+        }
+      } catch {
+        // Invalid external citation URL falls through to the standard message.
+      }
+      notify("网页来源地址无效");
+      return;
+    }
     if (!citation.document_id) {
       notify("这条引用没有可跳转的原文地址");
       return;
@@ -662,8 +686,11 @@ export function Workbench({
                             {citation.filename}
                             {pageLabel(citation.page_start, citation.page_end)}
                           </span>
+                          {citation.source_type === "web" && (
+                            <small className="cx-chat-citation-status">{citationStatusLabel(citation)}</small>
+                          )}
                           <button type="button" className="cx-link" onClick={() => void openCitation(citation)}>
-                            打开原文 ↗
+                            {citation.source_type === "web" ? "打开网页 ↗" : "打开原文 ↗"}
                           </button>
                         </div>
                       ))}
@@ -763,15 +790,17 @@ export function Workbench({
             )}
           </ContentPanel>
 
-          <ContentPanel title="来源与证据" detail="回答仅引用当前有权访问的文档。">
+          <ContentPanel title="来源与证据" detail="显示本轮回答使用的文档与网页来源。">
             {focusCitations.length > 0 ? (
               <div className="cx-stack-sm">
                 {focusCitations.map((citation, index) => (
                   <DataRow
                     key={`${focusMessage?.key ?? "cite"}-${index}`}
                     name={citation.filename}
-                    detail={`${pageLabel(citation.page_start, citation.page_end) || "片段"} · 片段 ${(citation.chunk_index ?? 0) + 1}`}
-                    action="原文"
+                    detail={citation.source_type === "web"
+                      ? `${citationStatusLabel(citation)}${citation.fetched_at ? ` · 抓取于 ${formatDateTime(citation.fetched_at)}` : ""}`
+                      : `${pageLabel(citation.page_start, citation.page_end) || "片段"} · 片段 ${(citation.chunk_index ?? 0) + 1}`}
+                    action={citation.source_type === "web" ? "网页" : "原文"}
                     onAction={() => void openCitation(citation)}
                   />
                 ))}

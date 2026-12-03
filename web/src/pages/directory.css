@@ -136,3 +136,18 @@
     margin-top: 14px;
   }
 }
+
+/* 平台内置 Agent 的只读标记；复制后才可自定义。 */
+.cx-builtin-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid #d9dee7;
+  border-radius: 999px;
+  background: #f4f6fa;
+  color: #5b6472;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  vertical-align: 1px;
+}

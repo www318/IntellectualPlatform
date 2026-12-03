@@ -4,6 +4,8 @@ Agent 与 MCP 共用这一层，保证"网页证据 + 引用校验"只有一份�
 """
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 import logging
 import time
@@ -19,11 +21,12 @@ from services.web_search.evidence import (
     extractive_answer,
     score_result,
     validate_citations,
+    web_citation,
 )
 from services.web_search.fetch import FetchError, fetch_document
 from services.web_search.gateway import normalize_url, search
 from services.web_search.models import WebDocument
-from services.web_search.providers import ProviderError, build_providers
+from services.web_search.providers import build_providers
 
 logger = logging.getLogger("ipx.web_tools")
 
@@ -89,6 +92,24 @@ async def web_search(query: str, limit: int = 8, *, transport: httpx.AsyncBaseTr
              "provider": item.provider, "rank": item.rank}
             for item in outcome.results
         ],
+        # 搜索结果本身也是证据：把每条结果映射成引用，界面才能展示来源。
+        # citation_status=search_result 表明只核验到搜索摘要，尚未抓取正文。
+        "citations": [
+            {
+                "source_type": "web",
+                "evidence_id": f"web-search-{hashlib.sha1(normalize_url(item.url).encode()).hexdigest()[:12]}",
+                "title": item.title,
+                "filename": item.title,
+                "url": item.url,
+                "source_url": item.url,
+                "text": item.snippet[:500],
+                "snippet": item.snippet[:500],
+                "providers": [item.provider],
+                "rank": item.rank,
+                "citation_status": "search_result",
+            }
+            for item in outcome.results
+        ],
         "failures": outcome.failures,
         "warnings": outcome.warnings,
         "providers": [provider.name for provider in provider_list],
@@ -104,13 +125,28 @@ async def web_fetch(url: str, *, transport: httpx.AsyncBaseTransport | None = No
         url, max_bytes=cfg.max_page_bytes, timeout=cfg.fetch_timeout_seconds,
         allow_private=provider_cfg.include_private_hosts, transport=transport,
     )
+    fetched_at = document.fetched_at.isoformat()
+    citation = {
+        "source_type": "web",
+        "evidence_id": f"web-fetch-{document.content_hash[:12]}",
+        "title": document.title,
+        "filename": document.title,
+        "url": document.url,
+        "source_url": document.url,
+        "text": document.content[:800],
+        "fetched_at": fetched_at,
+        "published_at": document.published_at.isoformat() if document.published_at else None,
+        "citation_status": "fetched",
+    }
     return {
         "url": document.url,
         "title": document.title,
         "content": document.content[:8000],
         "content_hash": document.content_hash,
         "media_type": document.media_type,
+        "fetched_at": fetched_at,
         "published_at": document.published_at.isoformat() if document.published_at else None,
+        "citations": [citation],
     }
 
 
@@ -133,15 +169,38 @@ async def web_research(question: str, *, transport: httpx.AsyncBaseTransport | N
     seen: dict[str, tuple] = {}
     failures: dict[str, str] = {}
     warnings: list[str] = []
-    for query in queries:
-        if time.monotonic() > deadline:
-            break
-        try:
-            outcome = await search(query, providers=provider_list,
-                                   limit=cfg.max_results_per_query, timeout=cfg.timeout_seconds)
-        except ProviderError as error:
-            failures["search"] = str(error)[:300]
-            break
+
+    semaphore = asyncio.Semaphore(cfg.concurrency)
+
+    async def search_query(query: str):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise asyncio.TimeoutError("research search budget exhausted")
+        async with semaphore:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise asyncio.TimeoutError("research search budget exhausted")
+            return await asyncio.wait_for(
+                search(
+                    query,
+                    providers=provider_list,
+                    limit=cfg.max_results_per_query,
+                    timeout=min(cfg.timeout_seconds, remaining),
+                ),
+                timeout=remaining,
+            )
+
+    search_outcomes = await asyncio.gather(
+        *(search_query(query) for query in queries),
+        return_exceptions=True,
+    )
+    for index, (query, outcome) in enumerate(zip(queries, search_outcomes), start=1):
+        if isinstance(outcome, BaseException):
+            failures[f"query_{index}"] = (
+                "搜索预算耗尽" if isinstance(outcome, (asyncio.TimeoutError, TimeoutError))
+                else str(outcome)[:300] or type(outcome).__name__
+            )
+            continue
         failures.update(outcome.failures)
         warnings.extend(outcome.warnings)
         for result in outcome.results:
@@ -152,21 +211,43 @@ async def web_research(question: str, *, transport: httpx.AsyncBaseTransport | N
                 seen[key] = (score, result)
 
     ranked = sorted(seen.values(), key=lambda item: item[0], reverse=True)[: cfg.max_pages_to_fetch]
-    documents: list[tuple[WebDocument, float, list[str]]] = []
-    for score, result in ranked:
-        if time.monotonic() > deadline:
-            break
-        try:
-            document = await fetch_document(
-                result.url, max_bytes=cfg.max_page_bytes, timeout=cfg.fetch_timeout_seconds,
-                allow_private=provider_cfg.include_private_hosts, transport=transport,
+
+    async def fetch_ranked(item):
+        score, result = item
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise asyncio.TimeoutError("research fetch budget exhausted")
+        async with semaphore:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise asyncio.TimeoutError("research fetch budget exhausted")
+            document = await asyncio.wait_for(
+                fetch_document(
+                    result.url,
+                    max_bytes=cfg.max_page_bytes,
+                    timeout=min(cfg.fetch_timeout_seconds, remaining),
+                    allow_private=provider_cfg.include_private_hosts,
+                    transport=transport,
+                ),
+                timeout=remaining,
             )
-        except (FetchError, ValueError) as error:
-            failures[result.url] = str(error)[:200]
-            continue
-        # 用正文回头修正排序：摘要里的关键词命中不代表页面真的回答了问题。
         final_score = round(0.5 * score + 0.5 * content_score(target, document.content), 4)
-        documents.append((document, final_score, result.provider.split("+")))
+        return document, final_score, result.provider.split("+")
+
+    fetch_outcomes = await asyncio.gather(
+        *(fetch_ranked(item) for item in ranked),
+        return_exceptions=True,
+    )
+    documents: list[tuple[WebDocument, float, list[str]]] = []
+    for item, outcome in zip(ranked, fetch_outcomes):
+        if isinstance(outcome, BaseException):
+            result = item[1]
+            failures[result.url] = (
+                "网页抓取预算耗尽" if isinstance(outcome, (asyncio.TimeoutError, TimeoutError))
+                else str(outcome)[:200] or type(outcome).__name__
+            )
+            continue
+        documents.append(outcome)
 
     # 同一篇内容被多个域名转载时只留得分最高的一条。
     deduped: dict[str, tuple] = {}
@@ -178,6 +259,13 @@ async def web_research(question: str, *, transport: httpx.AsyncBaseTransport | N
 
     evidence = build_evidence(documents, limit=cfg.max_evidence)
     answer, citations, dropped = _answer(target, evidence, client)
+    cited_ids = {item["evidence_id"] for item in citations}
+    # Publish fetched sources as structured citations even when the answer model
+    # omitted markers. citation_status makes that distinction explicit.
+    citations = [
+        web_citation(item, citation_status="cited" if item.evidence_id in cited_ids else "retrieved")
+        for item in evidence
+    ]
     return {
         "question": target,
         "answer": answer,
@@ -185,8 +273,7 @@ async def web_research(question: str, *, transport: httpx.AsyncBaseTransport | N
         "dropped_citations": dropped,
         "evidence_count": len(evidence),
         "evidence": [
-            {"evidence_id": item.evidence_id, "title": item.title, "url": item.url,
-             "score": item.score, "providers": item.providers}
+            web_citation(item, citation_status="retrieved")
             for item in evidence
         ],
         "queries": queries,
