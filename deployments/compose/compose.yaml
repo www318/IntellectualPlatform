@@ -15,7 +15,9 @@ services:
       IPX_MAX_UPLOAD_MB: ${IPX_MAX_UPLOAD_MB:-20}
       # 桌面端（Tauri）从本机 webview 直接调 API：dev 是 localhost:1420，
       # 打包后是 tauri 自定义协议来源，需要显式放进 CORS 白名单。
-      IPX_CORS_ORIGINS: ${IPX_CORS_ORIGINS:-http://localhost:8000,http://localhost:1420,http://tauri.localhost,https://tauri.localhost,tauri://localhost}
+      # 127.0.0.1 与 localhost 是两个不同的 origin：dev server 以 --host 127.0.0.1
+      # 启动时页面来源就是 127.0.0.1:1420，缺了它预检直接 400。
+      IPX_CORS_ORIGINS: ${IPX_CORS_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000,http://localhost:1420,http://127.0.0.1:1420,http://tauri.localhost,https://tauri.localhost,tauri://localhost}
       # 托管预览（Figma Make 等）的来源域名随部署变化，用正则补充白名单。
       IPX_CORS_ORIGIN_REGEX: ${IPX_CORS_ORIGIN_REGEX:-}
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-ipx-local}
@@ -29,6 +31,9 @@ services:
       # transport='device' 的本地工具经设备网关下发到用户自己的机器。
       IPX_DEVICE_GATEWAY_URL: http://device-gateway:8110
       IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
+      # Mobile push：默认 noop；设为 expo 后审批、追问与运行失败会推送到已注册设备。
+      IPX_PUSH_PROVIDER: ${IPX_PUSH_PROVIDER:-noop}
+      IPX_PUSH_ACCESS_TOKEN: ${IPX_PUSH_ACCESS_TOKEN:-}
       IPX_TEMPORAL_ADDRESS: temporal:7233
       IPX_TEMPORAL_TASK_QUEUE: ipx-approvals
       IPX_AGENT_TASK_QUEUE: ipx-agent-runs
@@ -77,6 +82,7 @@ services:
       IPX_WEB_SEARCH_MAX_RESULTS: ${IPX_WEB_SEARCH_MAX_RESULTS:-8}
       IPX_WEB_SEARCH_MAX_PAGES: ${IPX_WEB_SEARCH_MAX_PAGES:-4}
       IPX_WEB_SEARCH_MAX_PAGE_BYTES: ${IPX_WEB_SEARCH_MAX_PAGE_BYTES:-2000000}
+      IPX_WEB_SEARCH_CONCURRENCY: ${IPX_WEB_SEARCH_CONCURRENCY:-4}
       IPX_WEB_SEARCH_TIMEOUT_SECONDS: ${IPX_WEB_SEARCH_TIMEOUT_SECONDS:-25}
       IPX_WEB_SEARCH_FETCH_TIMEOUT: ${IPX_WEB_SEARCH_FETCH_TIMEOUT:-15}
       # 仅本地实验可放行内网地址；生产必须保持 false。
@@ -100,6 +106,10 @@ services:
       IPX_DELEGATION_TIMEOUT_SECONDS: ${IPX_DELEGATION_TIMEOUT_SECONDS:-120}
       IPX_RUN_MAX_TOOL_CALLS: ${IPX_RUN_MAX_TOOL_CALLS:-12}
       IPX_TOOL_MAX_RESULT_BYTES: ${IPX_TOOL_MAX_RESULT_BYTES:-262144}
+      # 计划内同层并行的全局上限（资源冲突调度器使用）。
+      IPX_RUN_MAX_PARALLEL: ${IPX_RUN_MAX_PARALLEL:-8}
+      # 工具池超过该数量时延迟下发完整 schema（0 关闭）。
+      IPX_TOOL_DEFER_LIMIT: ${IPX_TOOL_DEFER_LIMIT:-20}
       # WP13: LiteLLM 网关（profile models）；不配置时仍走 IPX_CHAT_* 直连。
       IPX_LLM_PROVIDER: ${IPX_LLM_PROVIDER:-}
       # 留空表示不用 LiteLLM。默认填 litellm:4000 会让客户端误判为启用了网关，
@@ -374,6 +384,7 @@ services:
       IPX_WEB_SEARCH_MAX_RESULTS: ${IPX_WEB_SEARCH_MAX_RESULTS:-8}
       IPX_WEB_SEARCH_MAX_PAGES: ${IPX_WEB_SEARCH_MAX_PAGES:-4}
       IPX_WEB_SEARCH_MAX_PAGE_BYTES: ${IPX_WEB_SEARCH_MAX_PAGE_BYTES:-2000000}
+      IPX_WEB_SEARCH_CONCURRENCY: ${IPX_WEB_SEARCH_CONCURRENCY:-4}
       IPX_WEB_SEARCH_TIMEOUT_SECONDS: ${IPX_WEB_SEARCH_TIMEOUT_SECONDS:-25}
       IPX_WEB_SEARCH_FETCH_TIMEOUT: ${IPX_WEB_SEARCH_FETCH_TIMEOUT:-15}
       IPX_WEB_SEARCH_ALLOW_PRIVATE_HOSTS: ${IPX_WEB_SEARCH_ALLOW_PRIVATE_HOSTS:-false}
@@ -791,6 +802,7 @@ services:
       # 工具执行预算对队列内运行同样生效。
       IPX_RUN_MAX_TOOL_CALLS: ${IPX_RUN_MAX_TOOL_CALLS:-12}
       IPX_TOOL_MAX_RESULT_BYTES: ${IPX_TOOL_MAX_RESULT_BYTES:-262144}
+      IPX_RUN_MAX_PARALLEL: ${IPX_RUN_MAX_PARALLEL:-8}
       # 队列内运行同样会调用 workspace_* / publish_artifact。
       IPX_WORKSPACE_ROOT: /var/lib/ipx/workspaces
       IPX_WORKSPACE_MAX_FILES: ${IPX_WORKSPACE_MAX_FILES:-200}
@@ -798,6 +810,15 @@ services:
       IPX_WORKSPACE_MAX_FILE_BYTES: ${IPX_WORKSPACE_MAX_FILE_BYTES:-8388608}
       IPX_WORKSPACE_TTL_HOURS: ${IPX_WORKSPACE_TTL_HOURS:-168}
       IPX_ARTIFACT_MAX_BYTES: ${IPX_ARTIFACT_MAX_BYTES:-20971520}
+      # 队列内 Agent 运行同样会调用模型：Model Profile 的 auth_ref 指向这里的
+      # 环境变量名，缺了它们请求会以空密钥发出，被模型服务以 401 拒绝。
+      IPX_CHAT_BASE_URL: ${IPX_CHAT_BASE_URL:-}
+      IPX_CHAT_API_KEY: ${IPX_CHAT_API_KEY:-}
+      IPX_CHAT_MODEL: ${IPX_CHAT_MODEL:-}
+      IPX_CHAT_TIMEOUT: ${IPX_CHAT_TIMEOUT:-60}
+      IPX_CHAT_MAX_RETRIES: ${IPX_CHAT_MAX_RETRIES:-2}
+      IPX_LLM_PROVIDER: ${IPX_LLM_PROVIDER:-}
+      IPX_LLM_FALLBACK_MODELS: ${IPX_LLM_FALLBACK_MODELS:-}
     volumes: ["ipx-data:/app/data", "workspace-data:/var/lib/ipx/workspaces"]
     depends_on:
       temporal: { condition: service_started }
@@ -852,10 +873,44 @@ services:
       IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_TEMPORAL_ADDRESS: temporal:7233
       IPX_COLLABORATION_TASK_QUEUE: ${IPX_COLLABORATION_TASK_QUEUE:-ipx-collaboration}
+      # 协作运行会调用模型汇总结果，同样需要平台默认模型配置。
+      IPX_CHAT_BASE_URL: ${IPX_CHAT_BASE_URL:-}
+      IPX_CHAT_API_KEY: ${IPX_CHAT_API_KEY:-}
+      IPX_CHAT_MODEL: ${IPX_CHAT_MODEL:-}
+      IPX_CHAT_TIMEOUT: ${IPX_CHAT_TIMEOUT:-60}
+      IPX_CHAT_MAX_RETRIES: ${IPX_CHAT_MAX_RETRIES:-2}
+      IPX_LLM_PROVIDER: ${IPX_LLM_PROVIDER:-}
+      IPX_LLM_FALLBACK_MODELS: ${IPX_LLM_FALLBACK_MODELS:-}
     volumes: ["ipx-data:/app/data"]
     depends_on:
       temporal: { condition: service_started }
     profiles: [workflow]
+  # 数据库模式的协作执行 Worker：从 collaboration_task_executions 认领任务，
+  # 调用 Agent 并推进依赖。与 API 共用镜像，不依赖 Temporal。
+  collaboration-dispatch:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/api.Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    command: ["python", "-m", "services.team.dispatch_worker"]
+    restart: unless-stopped
+    environment:
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_COLLABORATION_POLL_SECONDS: ${IPX_COLLABORATION_POLL_SECONDS:-2}
+      IPX_COLLABORATION_LEASE_SECONDS: ${IPX_COLLABORATION_LEASE_SECONDS:-120}
+      # Worker 直接调用 Agent，需要与 API 相同的平台模型配置。
+      IPX_CHAT_BASE_URL: ${IPX_CHAT_BASE_URL:-}
+      IPX_CHAT_API_KEY: ${IPX_CHAT_API_KEY:-}
+      IPX_CHAT_MODEL: ${IPX_CHAT_MODEL:-}
+      IPX_CHAT_TIMEOUT: ${IPX_CHAT_TIMEOUT:-60}
+      IPX_CHAT_MAX_RETRIES: ${IPX_CHAT_MAX_RETRIES:-2}
+      IPX_LLM_PROVIDER: ${IPX_LLM_PROVIDER:-}
+      IPX_LLM_FALLBACK_MODELS: ${IPX_LLM_FALLBACK_MODELS:-}
+    volumes: ["ipx-data:/app/data"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    profiles: [core]
   # WP13 Connector Hub：Temporal 任务队列 ipx-connector-sync。
   connector-worker:
     build:

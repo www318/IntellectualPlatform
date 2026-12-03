@@ -47,6 +47,14 @@ class ReviewBody(BaseModel):
     feedback: str = Field(default="", max_length=2000)
 
 
+class ReconcileBody(BaseModel):
+    """UNCERTAIN 执行的人工对账动作；版本用于拒绝过期页面提交。"""
+
+    action: Literal["recheck", "accept", "mark_failed", "defer"]
+    note: str = Field(default="", max_length=2000)
+    expected_version: int = Field(default=0, ge=0)
+
+
 def compile_graph(body: CollaborationCreate) -> TaskGraph:
     """构造并校验任务图；非法图抛 ``GraphError``，由路由翻译成 422。"""
     return TaskGraph(

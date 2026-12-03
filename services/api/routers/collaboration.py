@@ -5,13 +5,18 @@ Agent 执行都在服务层。任务状态由领域对象校验，路由不重�
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from functools import partial
 
-from services.api import collaboration_store
+from fastapi import APIRouter, Depends, HTTPException, Query
+from starlette.concurrency import run_in_threadpool
+
+from services.api import collaboration_executions, collaboration_store
+from services.api.collaboration_reconcile import reconcile as reconcile_execution
 from services.api.collaboration_store import CollaborationConflict, CollaborationNotFound
 from services.api.database import get_db
 from services.api.routers.collaboration_models import (
     CollaborationCreate,
+    ReconcileBody,
     ReviewBody,
     TaskFailureBody,
     TaskResultBody,
@@ -20,7 +25,7 @@ from services.api.routers.collaboration_models import (
     new_run,
     view,
 )
-from services.api.routers.common import audit
+from services.api.routers.common import audit, require_admin
 from services.api.security import current_user
 from services.team import CollaborationRun, GraphError, NoCapableAgent, ReviewLimitExceeded
 
@@ -56,17 +61,29 @@ def list_collaborations(limit: int = Query(default=50, ge=1, le=200),
 @router.get("/api/collaborations/{run_id}")
 def get_collaboration(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
     run, version = _load(db, auth, run_id)
-    return view(run, version)
+    payload = view(run, version)
+    payload["executions"] = collaboration_executions.list_for_run(db, auth["tenant"], run_id)
+    return payload
 
 
 @router.post("/api/collaborations/{run_id}/tasks/{task_id}/start")
-def start_task(run_id: str, task_id: str, auth=Depends(current_user), db=Depends(get_db)):
+async def start_task(run_id: str, task_id: str, execute: bool = Query(default=False),
+                     auth=Depends(current_user), db=Depends(get_db)):
+    if execute:
+        from services.team.engine import temporal_enabled
+
+        if temporal_enabled():
+            raise HTTPException(409, "automatic execution requires the database engine")
+        return await run_in_threadpool(_start_and_enqueue, db, auth, run_id, task_id)
+
     def mutate(run: CollaborationRun) -> dict:
         task = run.start(task_id)
         return {"task_id": task.spec.task_id, "status": task.status}
 
-    return _mutate(db, auth, run_id, "collaboration.task.start", mutate,
-                   details={"task_id": task_id})
+    return await run_in_threadpool(
+        partial(_mutate, details={"task_id": task_id}),
+        db, auth, run_id, "collaboration.task.start", mutate,
+    )
 
 
 @router.post("/api/collaborations/{run_id}/tasks/{task_id}/complete")
@@ -105,6 +122,23 @@ def review_collaboration(run_id: str, body: ReviewBody,
                    details={"verdict": body.verdict})
 
 
+@router.post("/api/collaborations/{run_id}/tasks/{task_id}/executions/{execution_id}/reconcile")
+def reconcile_task_execution(run_id: str, task_id: str, execution_id: str, body: ReconcileBody,
+                             auth=Depends(current_user), db=Depends(get_db)):
+    """管理员读取 Agent 子运行后，安全地对账 UNCERTAIN 执行。"""
+    require_admin(db, auth)
+    outcome = reconcile_execution(
+        db, tenant_id=auth["tenant"], actor=auth.get("sub"), run_id=run_id,
+        task_id=task_id, execution_id=execution_id, action=body.action,
+        note=body.note, expected_version=body.expected_version,
+    )
+    run, version = _load(db, auth, run_id)
+    payload = view(run, version)
+    payload["executions"] = collaboration_executions.list_for_run(db, auth["tenant"], run_id)
+    payload["reconciliation"] = outcome
+    return payload
+
+
 def _load(db, auth, run_id: str) -> tuple[CollaborationRun, int]:
     try:
         return collaboration_store.load_run(db, auth["tenant"], run_id)
@@ -136,4 +170,35 @@ def _mutate(db, auth, run_id: str, action: str, mutate, *, details: dict | None 
 
     audit(db, auth, action, "collaboration_run", run.run_id, details or {})
     db.commit()
-    return view(run, new_version, result=result)
+    payload = view(run, new_version, result=result)
+    payload["executions"] = collaboration_executions.list_for_run(db, auth["tenant"], run_id)
+    return payload
+
+
+def _start_and_enqueue(db, auth, run_id: str, task_id: str) -> dict:
+    """推进任务并入队；任务状态与执行记录在同一个提交里落库。"""
+    run, version = _load(db, auth, run_id)
+    try:
+        task = run.start(task_id)
+    except KeyError as error:
+        raise HTTPException(404, str(error).strip("'\"")) from error
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+
+    try:
+        new_version = collaboration_store.save_run(db, run, expected_version=version)
+    except CollaborationConflict as error:
+        raise HTTPException(409, str(error)) from error
+
+    collaboration_executions.enqueue(
+        db, auth["tenant"], run_id, task.spec.task_id, task.attempts + 1,
+        requested_by=auth.get("sub"),
+    )
+    audit(db, auth, "collaboration.task.start", "collaboration_run", run.run_id,
+          {"task_id": task.spec.task_id})
+    db.commit()
+
+    payload = view(run, new_version, result={"task_id": task.spec.task_id, "status": task.status})
+    payload["executions"] = collaboration_executions.list_for_run(db, auth["tenant"], run_id)
+    payload["executing"] = True
+    return payload
