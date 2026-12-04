@@ -5,7 +5,7 @@ import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
-import { EmptyState } from "../ui";
+import { DataTable, EmptyState } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -295,56 +295,96 @@ export function AutomationsPage() {
       ) : (
         <Panel title="调度">
           {list.length ? (
-            <div className="ep-table-wrap">
-              <table className="ep-table">
-                <thead>
-                  <tr>
-                    <th>名称</th>
-                    <th>Agent</th>
-                    <th>知识库</th>
-                    <th>间隔</th>
-                    <th>状态</th>
-                    <th>下次</th>
-                    <th>上次</th>
-                    <th>错误</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {list.map((schedule) => (
-                    <tr key={schedule.id}>
-                      <td>
-                        <strong>{schedule.name}</strong>
-                        <div className="ep-muted">{schedule.question}</div>
-                      </td>
-                      <td>{schedule.agent_name || schedule.agent_id}</td>
-                      <td>{schedule.knowledge_base_name || schedule.knowledge_base_id}</td>
-                      <td>{intervalLabel(schedule.interval_seconds)}</td>
-                      <td>
-                        {schedule.enabled
-                          ? <span className="chip ok">启用</span>
-                          : <span className="chip">停用</span>}
-                      </td>
-                      <td>{fmtTime(schedule.next_run_at)}</td>
-                      <td>{fmtTime(schedule.last_run_at)}</td>
-                      <td>
-                        {schedule.last_error
-                          ? <span className="chip danger">{schedule.last_error.slice(0, 30)}</span>
-                          : "—"}
-                      </td>
-                      <td className="ep-actions-cell">
-                        <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void runSchedule(schedule.id)}>运行</button>
-                        <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void toggleSchedule(schedule)}>
-                          {schedule.enabled ? "停用" : "启用"}
-                        </button>
-                        <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => editSchedule(schedule.id)}>编辑</button>
-                        <button className="btn small danger" type="button" disabled={Boolean(busy)} onClick={() => void deleteSchedule(schedule)}>删除</button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                        <DataTable<AgentSchedule>
+              columns={[
+                {
+                  key: "name",
+                  header: "名称",
+                  render: (schedule) => (
+                    <>
+                      <strong>{schedule.name}</strong>
+                      <div className="ep-muted">{schedule.question}</div>
+                    </>
+                  ),
+                },
+                {
+                  key: "agent",
+                  header: "Agent",
+                  render: (schedule) => schedule.agent_name || schedule.agent_id,
+                },
+                {
+                  key: "knowledge_base",
+                  header: "知识库",
+                  render: (schedule) => schedule.knowledge_base_name || schedule.knowledge_base_id,
+                },
+                {
+                  key: "interval",
+                  header: "间隔",
+                  render: (schedule) => intervalLabel(schedule.interval_seconds),
+                },
+                {
+                  key: "enabled",
+                  header: "状态",
+                  render: (schedule) =>
+                    schedule.enabled ? <span className="chip ok">启用</span> : <span className="chip">停用</span>,
+                },
+                { key: "next_run", header: "下次", render: (schedule) => fmtTime(schedule.next_run_at) },
+                { key: "last_run", header: "上次", render: (schedule) => fmtTime(schedule.last_run_at) },
+                {
+                  key: "last_error",
+                  header: "错误",
+                  render: (schedule) =>
+                    schedule.last_error ? (
+                      <span className="chip danger">{schedule.last_error.slice(0, 30)}</span>
+                    ) : (
+                      "—"
+                    ),
+                },
+                {
+                  key: "actions",
+                  header: "操作",
+                  cellClassName: "ep-actions-cell",
+                  render: (schedule) => (
+                    <>
+                      <button
+                        className="btn small"
+                        type="button"
+                        disabled={Boolean(busy)}
+                        onClick={() => void runSchedule(schedule.id)}
+                      >
+                        运行
+                      </button>
+                      <button
+                        className="btn small"
+                        type="button"
+                        disabled={Boolean(busy)}
+                        onClick={() => void toggleSchedule(schedule)}
+                      >
+                        {schedule.enabled ? "停用" : "启用"}
+                      </button>
+                      <button
+                        className="btn small"
+                        type="button"
+                        disabled={Boolean(busy)}
+                        onClick={() => editSchedule(schedule.id)}
+                      >
+                        编辑
+                      </button>
+                      <button
+                        className="btn small danger"
+                        type="button"
+                        disabled={Boolean(busy)}
+                        onClick={() => void deleteSchedule(schedule)}
+                      >
+                        删除
+                      </button>
+                    </>
+                  ),
+                },
+              ]}
+              rows={list}
+              rowKey={(schedule) => schedule.id}
+            />
           ) : (
             <div className="panel-body">
               <EmptyState title="还没有自动化" description="创建调度后 Agent 会按间隔执行" />

@@ -7,7 +7,7 @@ import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
 import { installPlugin, pollPluginJob } from "../plugins-api";
-import { EmptyState } from "../ui";
+import { EmptyState, DataTable } from "../ui";
 
 const DEFAULT_CONFIG = "{}";
 
@@ -289,79 +289,79 @@ export function PluginsPage() {
               <EmptyState title="还没有插件" description="注册插件后可以在此启停" />
             </div>
           ) : (
-            <div className="ep-table-wrap">
-              <table className="ep-table">
-                <thead>
-                  <tr>
-                    <th>名称</th>
-                    <th>Key</th>
-                    <th>类型</th>
-                    <th>版本</th>
-                    <th>状态</th>
-                    <th>更新</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {list.map((plugin) => (
-                    <tr key={plugin.id}>
-                      <td>
-                        <a href={routeHash("plugin-detail", plugin.id)}>
-                          <strong>{plugin.name}</strong>
-                        </a>
-                        <div className="ep-muted">{plugin.description}</div>
-                      </td>
-                      <td><code>{plugin.key}</code></td>
-                      <td>{plugin.kind}</td>
-                      <td>v{plugin.version}</td>
-                      <td>
-                        {plugin.state && (
-                          <span
-                            className={`chip${
-                              plugin.state === "running"
-                                ? " ok"
-                                : plugin.state === "failed"
-                                  ? " danger"
-                                  : ""
-                            }`}
-                          >
-                            {plugin.state}
-                          </span>
-                        )}{" "}
-                        {plugin.enabled ? <span className="chip ok">启用</span> : <span className="chip">停用</span>}
-                      </td>
-                      <td>{fmtTime(plugin.updated_at)}</td>
-                      <td className="ep-actions-cell">
-                        <button
-                          className="btn small"
-                          type="button"
-                          disabled={Boolean(busy)}
-                          onClick={() => void installRow(plugin)}
+                        <DataTable<PluginItem>
+              columns={[
+                {
+                  key: "name",
+                  header: "名称",
+                  render: (plugin) => (
+                    <>
+                      <a href={routeHash("plugin-detail", plugin.id)}>
+                        <strong>{plugin.name}</strong>
+                      </a>
+                      <div className="ep-muted">{plugin.description}</div>
+                    </>
+                  ),
+                },
+                { key: "key", header: "Key", render: (plugin) => <code>{plugin.key}</code> },
+                { key: "kind", header: "类型", render: (plugin) => plugin.kind },
+                { key: "version", header: "版本", render: (plugin) => `v${plugin.version}` },
+                {
+                  key: "state",
+                  header: "状态",
+                  render: (plugin) => (
+                    <>
+                      {plugin.state && (
+                        <span
+                          className={`chip${
+                            plugin.state === "running" ? " ok" : plugin.state === "failed" ? " danger" : ""
+                          }`}
                         >
-                          安装
-                        </button>
-                        <button
-                          className="btn small"
-                          type="button"
-                          disabled={Boolean(busy)}
-                          onClick={() => void togglePlugin(plugin)}
-                        >
-                          {plugin.enabled ? "停用" : "启用"}
-                        </button>
-                        <button
-                          className="btn small danger"
-                          type="button"
-                          disabled={Boolean(busy)}
-                          onClick={() => void removePlugin(plugin)}
-                        >
-                          删除
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                          {plugin.state}
+                        </span>
+                      )}{" "}
+                      {plugin.enabled ? <span className="chip ok">启用</span> : <span className="chip">停用</span>}
+                    </>
+                  ),
+                },
+                { key: "updated_at", header: "更新", render: (plugin) => fmtTime(plugin.updated_at) },
+                {
+                  key: "actions",
+                  header: "操作",
+                  cellClassName: "ep-actions-cell",
+                  render: (plugin) => (
+                    <>
+                      <button
+                        className="btn small"
+                        type="button"
+                        disabled={Boolean(busy)}
+                        onClick={() => void installRow(plugin)}
+                      >
+                        安装
+                      </button>
+                      <button
+                        className="btn small"
+                        type="button"
+                        disabled={Boolean(busy)}
+                        onClick={() => void togglePlugin(plugin)}
+                      >
+                        {plugin.enabled ? "停用" : "启用"}
+                      </button>
+                      <button
+                        className="btn small danger"
+                        type="button"
+                        disabled={Boolean(busy)}
+                        onClick={() => void removePlugin(plugin)}
+                      >
+                        删除
+                      </button>
+                    </>
+                  ),
+                },
+              ]}
+              rows={list}
+              rowKey={(plugin) => plugin.id}
+            />
           )}
         </section>
       )}

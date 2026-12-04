@@ -5,7 +5,7 @@ import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
-import { EmptyState } from "../ui";
+import { EmptyState, DataTable } from "../ui";
 
 const DEFAULT_DEFINITION = '{"steps":[]}';
 
@@ -202,42 +202,43 @@ export function TemplatesPage() {
               <EmptyState title="还没有模板" description="创建模板后可在流程中复用" />
             </div>
           ) : (
-            <div className="ep-table-wrap">
-              <table className="ep-table">
-                <thead>
-                  <tr>
-                    <th>名称</th>
-                    <th>类型</th>
-                    <th>定义</th>
-                    <th>更新</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {list.map((template) => (
-                    <tr key={template.id}>
-                      <td>
-                        <strong>{template.name}</strong>
-                        <div className="ep-muted">{template.description}</div>
-                      </td>
-                      <td><span className="chip">{template.kind}</span></td>
-                      <td><code>{preview(template.definition, 120)}</code></td>
-                      <td>{fmtTime(template.updated_at)}</td>
-                      <td>
-                        <button
-                          className="btn small danger"
-                          type="button"
-                          disabled={Boolean(busy)}
-                          onClick={() => void removeTemplate(template)}
-                        >
-                          删除
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                        <DataTable<TemplateItem>
+              columns={[
+                {
+                  key: "name",
+                  header: "名称",
+                  render: (template) => (
+                    <>
+                      <strong>{template.name}</strong>
+                      <div className="ep-muted">{template.description}</div>
+                    </>
+                  ),
+                },
+                { key: "kind", header: "类型", render: (template) => <span className="chip">{template.kind}</span> },
+                {
+                  key: "definition",
+                  header: "定义",
+                  render: (template) => <code>{preview(template.definition, 120)}</code>,
+                },
+                { key: "updated_at", header: "更新", render: (template) => fmtTime(template.updated_at) },
+                {
+                  key: "actions",
+                  header: "操作",
+                  render: (template) => (
+                    <button
+                      className="btn small danger"
+                      type="button"
+                      disabled={Boolean(busy)}
+                      onClick={() => void removeTemplate(template)}
+                    >
+                      删除
+                    </button>
+                  ),
+                },
+              ]}
+              rows={list}
+              rowKey={(template) => template.id}
+            />
           )}
         </section>
       )}

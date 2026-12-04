@@ -1,6 +1,7 @@
 import type { ViewName } from "../../router";
 import { useNavigate } from "../router";
 import { useAuth } from "../auth";
+import { DataTable } from "../ui";
 
 interface CapabilityRow {
   name: string;
@@ -101,40 +102,32 @@ export function PoliciesPage() {
         <div className="panel-head">
           <h2>现有能力</h2>
         </div>
-        <div className="ep-table-wrap">
-          <table className="ep-table">
-            <thead>
-              <tr>
-                <th>能力</th>
-                <th>当前实现</th>
-                <th>入口</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ROWS.map((row) => (
-                <tr key={row.name}>
-                  <td><strong>{row.name}</strong></td>
-                  <td>{row.detail}</td>
-                  <td>
-                    {row.view ? (
-                      <button
-                        className="ep-link"
-                        type="button"
-                        onClick={() => {
-                          if (row.view) navigate(row.view);
-                        }}
-                      >
-                        {row.entry}
-                      </button>
-                    ) : (
-                      <span className="chip ok">{row.entry}</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                <DataTable<CapabilityRow>
+          columns={[
+            { key: "name", header: "能力", render: (row) => <strong>{row.name}</strong> },
+            { key: "detail", header: "当前实现", render: (row) => row.detail },
+            {
+              key: "entry",
+              header: "入口",
+              render: (row) =>
+                row.view ? (
+                  <button
+                    className="ep-link"
+                    type="button"
+                    onClick={() => {
+                      if (row.view) navigate(row.view);
+                    }}
+                  >
+                    {row.entry}
+                  </button>
+                ) : (
+                  <span className="chip ok">{row.entry}</span>
+                ),
+            },
+          ]}
+          rows={ROWS}
+          rowKey={(row) => row.name}
+        />
       </section>
 
       <section className="panel ep-panel">

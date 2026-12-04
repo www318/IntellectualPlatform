@@ -11,7 +11,10 @@ export interface DataTableColumn<T> {
   sortable?: boolean;
   /** 排序取值；缺省时该列不可排序。 */
   sortValue?: (row: T) => string | number;
-  render?: (row: T, index: number) => ReactNode;
+  /** 渲染单元格；第三个参数是列序号，便于动态列渲染。 */
+  render?: (row: T, index: number, columnIndex: number) => ReactNode;
+  /** 单元格附加类名（例如操作列的 ep-actions-cell）。 */
+  cellClassName?: string;
 }
 
 export interface DataTableSort {
@@ -29,7 +32,7 @@ export interface DataTablePagination {
 export interface DataTableProps<T> {
   columns: DataTableColumn<T>[];
   rows: T[];
-  rowKey: (row: T) => string;
+  rowKey: (row: T, index: number) => string;
   loading?: boolean;
   error?: string | null;
   empty?: ReactNode;
@@ -133,7 +136,7 @@ export function DataTable<T>({
           <tbody>
             {sortedRows.map((row, index) => (
               <tr
-                key={rowKey(row)}
+                key={rowKey(row, index)}
                 className={onRowClick ? "ui-table-row-clickable" : undefined}
                 tabIndex={onRowClick ? 0 : undefined}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
@@ -147,9 +150,13 @@ export function DataTable<T>({
                     : undefined
                 }
               >
-                {columns.map((column) => (
-                  <td key={column.key} style={column.align ? { textAlign: column.align } : undefined}>
-                    {column.render ? column.render(row, index) : String(column.sortValue?.(row) ?? "")}
+                {columns.map((column, columnIndex) => (
+                  <td
+                    key={column.key}
+                    className={column.cellClassName}
+                    style={column.align ? { textAlign: column.align } : undefined}
+                  >
+                    {column.render ? column.render(row, index, columnIndex) : String(column.sortValue?.(row) ?? "")}
                   </td>
                 ))}
               </tr>

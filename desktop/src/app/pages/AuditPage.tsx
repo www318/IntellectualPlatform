@@ -4,7 +4,7 @@ import type { AuditLog, User } from "../../types";
 import { fmtTime } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
-import { EmptyState } from "../ui";
+import { DataTable, EmptyState } from "../ui";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -137,32 +137,22 @@ export function AuditPage() {
               />
             </div>
           ) : (
-            <div className="ep-table-wrap">
-              <table className="ep-table">
-                <thead>
-                  <tr>
-                    <th>时间</th>
-                    <th>操作</th>
-                    <th>资源类型</th>
-                    <th>资源 ID</th>
-                    <th>用户</th>
-                    <th>详情</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.map((log, index) => (
-                    <tr key={log.id ?? `${log.resource_type}-${log.resource_id}-${index}`}>
-                      <td>{fmtTime(log.created_at)}</td>
-                      <td>{log.action}</td>
-                      <td>{log.resource_type}</td>
-                      <td><code>{log.resource_id}</code></td>
-                      <td>{log.user_id ? names.get(log.user_id) ?? log.user_id : "系统"}</td>
-                      <td><code>{preview(log.details, 200)}</code></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                          <DataTable<AuditLog>
+                columns={[
+                  { key: "created_at", header: "时间", render: (log) => fmtTime(log.created_at) },
+                  { key: "action", header: "操作", render: (log) => log.action },
+                  { key: "resource_type", header: "资源类型", render: (log) => log.resource_type },
+                  { key: "resource_id", header: "资源 ID", render: (log) => <code>{log.resource_id}</code> },
+                  {
+                    key: "user_id",
+                    header: "用户",
+                    render: (log) => (log.user_id ? names.get(log.user_id) ?? log.user_id : "系统"),
+                  },
+                  { key: "details", header: "详情", render: (log) => <code>{preview(log.details, 200)}</code> },
+                ]}
+                rows={filtered}
+                rowKey={(log, index) => log.id ?? `${log.resource_type}-${log.resource_id}-${index}`}
+              />
           )}
         </section>
       )}

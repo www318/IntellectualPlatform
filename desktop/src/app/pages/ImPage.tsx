@@ -5,6 +5,7 @@ import type { AgentDirectoryEntry, KnowledgeBase } from "../../types";
 import { client } from "../api";
 import { toast } from "../../ui";
 import { PairingDialog } from "./PairingDialog";
+import { DataTable } from "../ui";
 
 interface PlatformMeta {
   id: string;
@@ -313,19 +314,47 @@ export function ImPage() {
             <span className="ep-muted">把 6 位码发给你自己的机器人私聊即可完成配对。</span>
           </div>
           {config.paired_users.length ? (
-            <div className="ep-table-wrap"><table className="ep-table">
-              <thead><tr><th>平台</th><th>账号</th><th>配对时间</th><th>操作</th></tr></thead>
-              <tbody>{config.paired_users.map((user) => (
-                <tr key={`${user.platform}-${user.user_id}`}>
-                  <td>{PLATFORM_LABELS[user.platform] ?? user.platform}</td>
-                  <td><strong>{user.display_name || user.user_id}</strong><div className="ep-muted">{user.user_id}</div></td>
-                  <td>{new Date(user.paired_at * 1000).toLocaleString()}</td>
-                  <td className="ep-actions-cell">
-                    <button className="btn small danger" type="button" disabled={Boolean(busy)} onClick={() => void revoke(user.platform, user.user_id)}>解绑</button>
-                  </td>
-                </tr>
-              ))}</tbody>
-            </table></div>
+                        <DataTable<ImConfig["paired_users"][number]>
+              columns={[
+                {
+                  key: "platform",
+                  header: "平台",
+                  render: (user) => PLATFORM_LABELS[user.platform] ?? user.platform,
+                },
+                {
+                  key: "account",
+                  header: "账号",
+                  render: (user) => (
+                    <>
+                      <strong>{user.display_name || user.user_id}</strong>
+                      <div className="ep-muted">{user.user_id}</div>
+                    </>
+                  ),
+                },
+                {
+                  key: "paired_at",
+                  header: "配对时间",
+                  render: (user) => new Date(user.paired_at * 1000).toLocaleString(),
+                },
+                {
+                  key: "actions",
+                  header: "操作",
+                  cellClassName: "ep-actions-cell",
+                  render: (user) => (
+                    <button
+                      className="btn small danger"
+                      type="button"
+                      disabled={Boolean(busy)}
+                      onClick={() => void revoke(user.platform, user.user_id)}
+                    >
+                      解绑
+                    </button>
+                  ),
+                },
+              ]}
+              rows={config.paired_users}
+              rowKey={(user) => `${user.platform}-${user.user_id}`}
+            />
           ) : <p className="ep-muted">还没有已配对账号。</p>}
         </Panel>
       )}

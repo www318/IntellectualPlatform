@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { DataTable } from "../ui";
 
 function DocSection({ index, id, title, children }: { index: number; id: string; title: string; children: ReactNode }) {
   return (
@@ -11,18 +12,15 @@ function DocSection({ index, id, title, children }: { index: number; id: string;
 
 function DocTable({ headers, rows }: { headers: string[]; rows: ReactNode[][] }) {
   return (
-    <div className="ep-table-wrap">
-      <table className="ep-table">
-        <thead>
-          <tr>{headers.map((head) => <th key={head}>{head}</th>)}</tr>
-        </thead>
-        <tbody>
-          {rows.map((row, rowIndex) => (
-            <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+        <DataTable
+      columns={headers.map((head) => ({
+        key: head,
+        header: head,
+        render: (row: ReactNode[], _rowIndex: number, columnIndex: number) => row[columnIndex],
+      }))}
+      rows={rows}
+      rowKey={(_row, index) => String(index)}
+    />
   );
 }
 
