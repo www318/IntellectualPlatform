@@ -45,4 +45,20 @@ describe("API client 收敛守卫", () => {
     );
     expect(owners.map((file) => relative(SRC, file))).toEqual(["app/api.ts"]);
   });
+
+  it("业务代码不直接使用 fetch / XHR / EventSource", () => {
+    const offenders = sourceFiles(SRC).filter((file) =>
+      /\b(fetch|XMLHttpRequest|EventSource)\s*\(|new\s+(XMLHttpRequest|EventSource)\b/.test(
+        readFileSync(file, "utf8"),
+      ),
+    );
+    expect(offenders.map((file) => relative(SRC, file))).toEqual([]);
+  });
+
+  it("令牌只由 app/api.ts 持久化", () => {
+    const owners = sourceFiles(SRC).filter((file) =>
+      /ipx\.desktop\.(token|refresh)/.test(readFileSync(file, "utf8")),
+    );
+    expect(owners.map((file) => relative(SRC, file))).toEqual(["app/api.ts"]);
+  });
 });
