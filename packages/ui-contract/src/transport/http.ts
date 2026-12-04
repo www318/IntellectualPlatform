@@ -14,11 +14,18 @@
 import type { SessionStore } from "./session";
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly requestId?: string,
+  ) {
     super(message);
     this.name = "ApiError";
   }
 }
+
+/** 普通请求的默认超时；SSE 不套用该值，由调用方用 signal/服务端 timeout 控制。 */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 
 export interface RequestOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -32,6 +39,10 @@ export interface RequestOptions {
   anonymous?: boolean;
   /** Return the parsed body (default) or the raw ``Response``. */
   raw?: boolean;
+  /** 覆盖默认 30s；仅作用于普通请求，不影响 SSE 流的生命周期。 */
+  timeoutMs?: number;
+  /** 调用方已有追踪 id 时透传；默认自动生成。 */
+  requestId?: string;
 }
 
 export interface StreamEvent {
@@ -65,6 +76,37 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   let renewal: Promise<boolean> | null = null;
   let unauthorizedHandler = options.onUnauthorized ?? null;
 
+  function newRequestId(): string {
+    const uuid = globalThis.crypto?.randomUUID?.();
+    return uuid ?? `ipx-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+
+  /**
+   * 合并调用方 signal 与单次请求超时。
+   * 超时与主动取消都通过同一个 AbortController 传给 fetch，避免两套取消路径。
+   */
+  function guardSignal(external: AbortSignal | undefined, timeoutMs: number) {
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    const onAbort = () => controller.abort();
+    if (external) {
+      if (external.aborted) controller.abort();
+      else external.addEventListener("abort", onAbort, { once: true });
+    }
+    return {
+      signal: controller.signal,
+      timedOut: () => timedOut,
+      dispose() {
+        clearTimeout(timer);
+        external?.removeEventListener("abort", onAbort);
+      },
+    };
+  }
+
   function isAnonymous(path: string, explicit?: boolean): boolean {
     return explicit ?? ANONYMOUS_PATHS.has(path);
   }
@@ -77,11 +119,12 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     return { body: JSON.stringify(payload.body), headers };
   }
 
-  function send(path: string, payload: RequestOptions): Promise<Response> {
+  function send(path: string, payload: RequestOptions, requestId: string): Promise<Response> {
     const { body, headers } = buildBody(payload);
     const anonymous = isAnonymous(path, payload.anonymous);
     const token = anonymous ? null : options.session.token();
     if (token) headers.set("Authorization", `Bearer ${token}`);
+    if (!headers.has("X-Request-Id")) headers.set("X-Request-Id", requestId);
     return fetchImpl(`${base}${path}`, {
       method: payload.method ?? (body ? "POST" : "GET"),
       headers,
@@ -96,11 +139,18 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     if (!refreshToken) return false;
     renewal ??= (async () => {
       try {
-        const response = await fetchImpl(`${base}/auth/refresh`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ refresh_token: refreshToken }),
-        });
+        const guard = guardSignal(undefined, DEFAULT_REQUEST_TIMEOUT_MS);
+        let response: Response;
+        try {
+          response = await fetchImpl(`${base}/auth/refresh`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ refresh_token: refreshToken }),
+            signal: guard.signal,
+          });
+        } finally {
+          guard.dispose();
+        }
         if (!response.ok) return false;
         const result = (await response.json()) as { access_token?: string; refresh_token?: string };
         if (!result.access_token) return false;
@@ -115,7 +165,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     return renewal;
   }
 
-  async function fail(response: Response): Promise<never> {
+  async function fail(response: Response, requestId: string): Promise<never> {
     const payload = (await response.json().catch(() => ({}))) as { detail?: unknown };
     const detail = payload.detail;
     const message =
@@ -124,34 +174,59 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         : detail !== undefined
           ? JSON.stringify(detail)
           : `请求失败 (${response.status})`;
-    throw new ApiError(message, response.status);
+    throw new ApiError(message, response.status, requestId);
   }
 
   async function request<T>(path: string, payload: RequestOptions = {}): Promise<T> {
+    const requestId = payload.requestId ?? newRequestId();
+    const timeoutMs = payload.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    const timeoutLabel =
+      timeoutMs >= 1000 ? `${Math.round(timeoutMs / 1000)} 秒` : `${timeoutMs} 毫秒`;
+
+    const attempt = async (): Promise<Response> => {
+      const guard = guardSignal(payload.signal, timeoutMs);
+      try {
+        return await send(path, { ...payload, signal: guard.signal }, requestId);
+      } catch (error) {
+        if (guard.timedOut()) {
+          throw new ApiError(`请求超时（${timeoutLabel}）`, 0, requestId);
+        }
+        throw error;
+      } finally {
+        guard.dispose();
+      }
+    };
+
     let response: Response;
     try {
-      response = await send(path, payload);
+      response = await attempt();
       if (response.status === 401 && !isAnonymous(path, payload.anonymous)) {
-        if (await renew()) response = await send(path, payload);
+        if (await renew()) response = await attempt();
         if (response.status === 401) unauthorizedHandler?.();
       }
     } catch (error) {
       if (error instanceof ApiError) throw error;
-      throw new ApiError(`无法连接服务 ${base}`, 0);
+      throw new ApiError(`无法连接服务 ${base}`, 0, requestId);
     }
-    if (!response.ok) await fail(response);
+    if (!response.ok) await fail(response, requestId);
     if (payload.raw) return response as unknown as T;
     if (response.status === 204) return null as T;
     return (await response.json()) as T;
   }
 
   async function* stream(path: string, payload: RequestOptions = {}): AsyncGenerator<StreamEvent, void, void> {
+    const requestId = payload.requestId ?? newRequestId();
+    // 流不套用默认超时：SSE 生命周期由调用方 signal 和服务端 timeout 控制。
     const open = () =>
-      send(path, {
-        ...payload,
-        method: payload.method ?? "GET",
-        headers: { ...payload.headers, Accept: "text/event-stream" },
-      });
+      send(
+        path,
+        {
+          ...payload,
+          method: payload.method ?? "GET",
+          headers: { ...payload.headers, Accept: "text/event-stream" },
+        },
+        requestId,
+      );
     let response = await open();
     // 访问令牌 15 分钟过期：SSE 与普通请求必须共享同一条刷新路径，
     // 否则面板里发的第一条流式请求会在过期瞬间直接 401。
@@ -159,7 +234,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       if (await renew()) response = await open();
       if (response.status === 401) unauthorizedHandler?.();
     }
-    if (!response.ok) await fail(response);
+    if (!response.ok) await fail(response, requestId);
     if (!response.body) return;
 
     const reader = response.body.getReader();

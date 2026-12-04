@@ -316,14 +316,26 @@ def main() -> int:
         except Exception as exc:
             errors.append(f"{path.relative_to(ROOT)}: {exc}")
 
-    api_files = sorted((ROOT / "contracts/openapi").glob("*.yaml"))
+    api_files = sorted(
+        list((ROOT / "contracts/openapi").glob("*.yaml"))
+        + list((ROOT / "contracts/openapi").glob("*.json"))
+    )
     for path in api_files:
         try:
-            document = yaml.safe_load(path.read_text())
+            document = (
+                json.loads(path.read_text())
+                if path.suffix == ".json"
+                else yaml.safe_load(path.read_text())
+            )
             if not isinstance(document, dict) or not str(document.get("openapi", "")).startswith("3."):
                 raise ValueError("expected an OpenAPI 3.x document")
             if not isinstance(document.get("paths"), dict) or not document["paths"]:
                 raise ValueError("paths must contain at least one operation")
+            if path.suffix == ".json":
+                # FastAPI 导出的 JSON 快照只校验结构；与运行代码的一致性由
+                # scripts/export_openapi.py --check 在 CI 中单独校验。
+                print(f"VALID OpenAPI JSON  {path.relative_to(ROOT)} ({len(document['paths'])} paths)")
+                continue
             problems = compare_java_to_openapi(path, document)
             if problems:
                 errors.extend(f"{path.relative_to(ROOT)}: {problem}" for problem in problems)

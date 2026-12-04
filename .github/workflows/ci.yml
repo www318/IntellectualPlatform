@@ -37,6 +37,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y postgresql-client
       - run: ./scripts/generate_proto.sh
       - run: python scripts/validate_contracts.py
+      # OpenAPI JSON 快照必须与 FastAPI 路由一致；--check 只读，不写入。
+      - run: python scripts/export_openapi.py --check
       # 迁移完整性：版本唯一、双目录一致、REQUIRED_SCHEMA_VERSION、Git 纳入与
       # 历史不可修改。任何一项不通过都必须在跑测试之前失败。
       - run: python scripts/check_migration_integrity.py

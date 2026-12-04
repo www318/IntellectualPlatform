@@ -117,6 +117,69 @@ describe("createApiClient", () => {
     });
   });
 
+  it("aborts a slow request with a timeout ApiError", async () => {
+    vi.useFakeTimers();
+    try {
+      const session = new SessionStore(memoryStorage({ access: "t", refresh: null }));
+      const fetchImpl = vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+          }),
+      ) as unknown as typeof fetch;
+      const client = createApiClient({ baseUrl: "http://api/api", session, fetchImpl });
+
+      const pending = client.request("/slow", { timeoutMs: 20 });
+      const assertion = expect(pending).rejects.toMatchObject({
+        status: 0,
+        message: "请求超时（20 毫秒）",
+      });
+      await vi.advanceTimersByTimeAsync(25);
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("attaches one request id across a 401 retry", async () => {
+    const storage = memoryStorage({ access: "stale", refresh: "refresh-1" });
+    const session = new SessionStore(storage);
+    await session.hydrate();
+
+    const ids: string[] = [];
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/auth/refresh")) {
+        return new Response(JSON.stringify({ access_token: "fresh" }), { status: 200 });
+      }
+      ids.push(new Headers(init?.headers).get("X-Request-Id") ?? "");
+      const auth = new Headers(init?.headers).get("Authorization");
+      return new Response("{}", { status: auth === "Bearer stale" ? 401 : 200 });
+    }) as unknown as typeof fetch;
+
+    const client = createApiClient({ baseUrl: "http://api/api", session, fetchImpl });
+    await client.request("/runs");
+
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toBeTruthy();
+    expect(ids[0]).toBe(ids[1]);
+  });
+
+  it("keeps a caller supplied request id", async () => {
+    const session = new SessionStore(memoryStorage({ access: "t", refresh: null }));
+    let seen: string | null = null;
+    const fetchImpl = async (_url: string, init?: RequestInit) => {
+      seen = new Headers(init?.headers).get("X-Request-Id");
+      return new Response("{}", { status: 200 });
+    };
+    const client = createApiClient({
+      baseUrl: "http://api/api",
+      session,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await client.request("/runs", { requestId: "req-fixed" });
+    expect(seen).toBe("req-fixed");
+  });
+
   it("refreshes the token on a 401 from a stream and retries once", async () => {
     const storage = memoryStorage({ access: "stale", refresh: "refresh-1" });
     const session = new SessionStore(storage);
