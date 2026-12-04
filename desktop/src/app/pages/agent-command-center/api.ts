@@ -5,6 +5,7 @@
  * 新增字段优先在后端 `/api/runs/...` 上扩展，避免前端自造一套查询语义。
  */
 
+import { client } from "../../api";
 import type { AgentNode, AgentTree, TimelineEntry } from "./types";
 
 const BASE = "/runs";
@@ -13,22 +14,11 @@ interface RequestOptions {
   signal?: AbortSignal;
 }
 
-async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const response = await fetch(path, {
-    headers: { Accept: "application/json" },
-    signal: options.signal,
-    credentials: "include",
-  });
-  if (!response.ok) {
-    const detail = await response.text().catch(() => "");
-    throw new Error(detail || `请求失败（${response.status}）`);
-  }
-  return (await response.json()) as T;
-}
-
 /** 整棵任务树：根运行 + 全部子运行，按拓扑层排序。 */
 export function fetchRunTree(runId: string, options: RequestOptions = {}): Promise<AgentTree> {
-  return request<AgentTree>(`${BASE}/${encodeURIComponent(runId)}/tree`, options);
+  return client.request<AgentTree>(`${BASE}/${encodeURIComponent(runId)}/tree`, {
+    signal: options.signal,
+  });
 }
 
 /** 单个运行的直接子运行，按 child_sequence 升序。 */
@@ -36,12 +26,14 @@ export function fetchRunChildren(
   runId: string,
   options: RequestOptions = {},
 ): Promise<AgentNode[]> {
-  return request<AgentNode[]>(`${BASE}/${encodeURIComponent(runId)}/children`, options);
+  return client.request<AgentNode[]>(`${BASE}/${encodeURIComponent(runId)}/children`, {
+    signal: options.signal,
+  });
 }
 
 /** 正在执行的根运行，作为指挥中心的任务入口列表。 */
 export async function fetchActiveRootRuns(limit = 20): Promise<AgentNode[]> {
-  const raw = await request<Record<string, unknown>[]>(`/agent/runs?limit=${limit}`);
+  const raw = await client.request<Record<string, unknown>[]>(`/agent/runs?limit=${limit}`);
   return (raw ?? []).map(normalizeRun).filter((run) => !run.parent_run_id);
 }
 
@@ -97,10 +89,12 @@ export async function fetchRunEvents(
   limit = 200,
   options: RequestOptions = {},
 ): Promise<{ entries: TimelineEntry[]; nextAfter: number | null }> {
-  const page = await request<{ events: Record<string, unknown>[]; next_after?: number | null }>(
-    `${BASE}/${encodeURIComponent(runId)}/events?format=json&after=${after}&limit=${limit}`,
-    options,
-  );
+  const page = await client.request<{
+    events: Record<string, unknown>[];
+    next_after?: number | null;
+  }>(`${BASE}/${encodeURIComponent(runId)}/events?format=json&after=${after}&limit=${limit}`, {
+    signal: options.signal,
+  });
   const entries = (page.events ?? []).map(toTimelineEntry).filter((e): e is TimelineEntry => e !== null);
   const nextAfter = page.next_after ?? (entries.length ? entries[entries.length - 1].sequence : null);
   return { entries, nextAfter };
