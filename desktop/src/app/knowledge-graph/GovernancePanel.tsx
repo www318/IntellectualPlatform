@@ -15,6 +15,7 @@ import {
   undoMerge,
 } from "./api";
 import type { EntityAlias, GraphRelationship, MergeCandidate, MergeEvent } from "./types";
+import { DataTable } from "../ui";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -112,31 +113,33 @@ export function GovernancePanel() {
         {candidates.length === 0 ? (
           <div className="panel-body ep-muted">没有待审候选。点击「重新检测」按规范化包含关系生成。</div>
         ) : (
-          <div className="ep-table-wrap">
-            <table className="ep-table">
-              <thead><tr><th>源实体</th><th>目标实体</th><th>依据</th><th>分数</th><th>操作</th></tr></thead>
-              <tbody>
-                {candidates.map((item) => (
-                  <tr key={item.id}>
-                    <td>{item.source_name}</td>
-                    <td>{item.target_name}</td>
-                    <td className="ep-muted">{item.reason}</td>
-                    <td>{item.score.toFixed(2)}</td>
-                    <td className="ep-actions-cell">
-                      <button className="btn small primary" type="button" disabled={Boolean(busy)}
-                        onClick={() => void run("批准合并", () => decideMergeCandidate(item.id, true, reason))}>
-                        批准
-                      </button>
-                      <button className="btn small" type="button" disabled={Boolean(busy)}
-                        onClick={() => void run("拒绝合并", () => decideMergeCandidate(item.id, false, reason))}>
-                        拒绝
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable<MergeCandidate>
+            columns={[
+              { key: "source_name", header: "源实体", render: (item) => item.source_name },
+              { key: "target_name", header: "目标实体", render: (item) => item.target_name },
+              { key: "reason", header: "依据", cellClassName: "ep-muted", render: (item) => item.reason },
+              { key: "score", header: "分数", render: (item) => item.score.toFixed(2) },
+              {
+                key: "actions",
+                header: "操作",
+                cellClassName: "ep-actions-cell",
+                render: (item) => (
+                  <>
+                    <button className="btn small primary" type="button" disabled={Boolean(busy)}
+                      onClick={() => void run("批准合并", () => decideMergeCandidate(item.id, true, reason))}>
+                      批准
+                    </button>
+                    <button className="btn small" type="button" disabled={Boolean(busy)}
+                      onClick={() => void run("拒绝合并", () => decideMergeCandidate(item.id, false, reason))}>
+                      拒绝
+                    </button>
+                  </>
+                ),
+              },
+            ]}
+            rows={candidates}
+            rowKey={(item) => item.id}
+          />
         )}
         <div className="panel-body kg-form-body">
           <label className="ep-field">
@@ -173,29 +176,28 @@ export function GovernancePanel() {
         {events.length === 0 ? (
           <div className="panel-body ep-muted">还没有合并记录。</div>
         ) : (
-          <div className="ep-table-wrap">
-            <table className="ep-table">
-              <thead><tr><th>动作</th><th>源 → 目标</th><th>原因</th><th>时间</th><th>操作</th></tr></thead>
-              <tbody>
-                {events.map((event) => (
-                  <tr key={event.id}>
-                    <td><span className="chip">{event.action}</span></td>
-                    <td>{event.source_name} → {event.target_name}</td>
-                    <td className="ep-muted">{event.reason || "—"}</td>
-                    <td>{event.created_at ?? "—"}</td>
-                    <td>
-                      {event.action === "MERGE" && !event.undone_at && (
-                        <button className="btn small danger" type="button" disabled={Boolean(busy)}
-                          onClick={() => void run("撤销合并", () => undoMerge(event.id, reason))}>
-                          撤销
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable<MergeEvent>
+            columns={[
+              { key: "action", header: "动作", render: (event) => <span className="chip">{event.action}</span> },
+              { key: "route", header: "源 → 目标", render: (event) => `${event.source_name} → ${event.target_name}` },
+              { key: "reason", header: "原因", cellClassName: "ep-muted", render: (event) => event.reason || "—" },
+              { key: "created_at", header: "时间", render: (event) => event.created_at ?? "—" },
+              {
+                key: "actions",
+                header: "操作",
+                render: (event) => (
+                  event.action === "MERGE" && !event.undone_at ? (
+                    <button className="btn small danger" type="button" disabled={Boolean(busy)}
+                      onClick={() => void run("撤销合并", () => undoMerge(event.id, reason))}>
+                      撤销
+                    </button>
+                  ) : null
+                ),
+              },
+            ]}
+            rows={events}
+            rowKey={(event) => event.id}
+          />
         )}
       </section>
 
@@ -211,27 +213,32 @@ export function GovernancePanel() {
               onClick={() => void loadAliases(aliasEntity)}>加载别名</button>
           </div>
           {aliases.length > 0 && (
-            <table className="ep-table">
-              <thead><tr><th>别名</th><th>状态</th><th>来源文档</th><th>操作</th></tr></thead>
-              <tbody>
-                {aliases.map((item) => (
-                  <tr key={item.alias}>
-                    <td>{item.alias}</td>
-                    <td><span className="chip">{item.status}</span></td>
-                    <td>{item.documents.map((doc) => doc.filename).join("、") || "无来源"}</td>
-                    <td>
-                      <button className="btn small danger" type="button" disabled={Boolean(busy)}
-                        onClick={() => void run("移除别名", async () => {
-                          await removeEntityAlias(aliasEntity, item.alias);
-                          await loadAliases(aliasEntity);
-                        })}>
-                        移除
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <DataTable<EntityAlias>
+              columns={[
+                { key: "alias", header: "别名", render: (item) => item.alias },
+                { key: "status", header: "状态", render: (item) => <span className="chip">{item.status}</span> },
+                {
+                  key: "documents",
+                  header: "来源文档",
+                  render: (item) => item.documents.map((doc) => doc.filename).join("、") || "无来源",
+                },
+                {
+                  key: "actions",
+                  header: "操作",
+                  render: (item) => (
+                    <button className="btn small danger" type="button" disabled={Boolean(busy)}
+                      onClick={() => void run("移除别名", async () => {
+                        await removeEntityAlias(aliasEntity, item.alias);
+                        await loadAliases(aliasEntity);
+                      })}>
+                      移除
+                    </button>
+                  ),
+                },
+              ]}
+              rows={aliases}
+              rowKey={(item) => item.alias}
+            />
           )}
           <div className="ep-inline-form">
             <label className="ep-field">

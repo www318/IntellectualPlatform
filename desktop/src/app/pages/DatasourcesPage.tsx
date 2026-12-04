@@ -5,7 +5,7 @@ import { fmtTime, statusMeta, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
-import { EmptyState } from "../ui";
+import { DataTable, EmptyState } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -329,46 +329,47 @@ export function DatasourcesPage() {
       ) : (
         <Panel title="连接器">
           {list.length ? (
-            <div className="ep-table-wrap">
-              <table className="ep-table">
-                <thead>
-                  <tr>
-                    <th>名称</th>
-                    <th>状态</th>
-                    <th>资源数</th>
-                    <th>上次同步</th>
-                    <th>错误</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {list.map((source) => (
-                    <tr key={source.id} className={source.id === selectedId ? "is-active" : ""}>
-                      <td>
-                        <button className="ep-link" type="button" onClick={() => void openRuns(source.id)}>
-                          {source.name}
-                        </button>
-                        <div className="ep-muted">{source.kind} · {source.sync_mode}</div>
-                      </td>
-                      <td><StatusChip status={source.status} /></td>
-                      <td>{source.resource_count}</td>
-                      <td>{fmtTime(source.last_sync_at)}</td>
-                      <td>
-                        {source.last_error
-                          ? <span className="chip danger">{source.last_error.slice(0, 30)}</span>
-                          : "—"}
-                      </td>
-                      <td className="ep-actions-cell">
-                        <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void syncSource(source.id)}>同步</button>
-                        <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void queueSource(source.id)}>排队</button>
-                        <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => editSource(source.id)}>编辑</button>
-                        <button className="btn small danger" type="button" disabled={Boolean(busy)} onClick={() => void deleteSource(source)}>删除</button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable<DataSource>
+              columns={[
+                {
+                  key: "name",
+                  header: "名称",
+                  render: (source) => (
+                    <>
+                      <button className="ep-link" type="button" onClick={() => void openRuns(source.id)}>
+                        {source.name}
+                      </button>
+                      <div className="ep-muted">{source.kind} · {source.sync_mode}</div>
+                    </>
+                  ),
+                },
+                { key: "status", header: "状态", render: (source) => <StatusChip status={source.status} /> },
+                { key: "resource_count", header: "资源数", render: (source) => source.resource_count },
+                { key: "last_sync_at", header: "上次同步", render: (source) => fmtTime(source.last_sync_at) },
+                {
+                  key: "last_error",
+                  header: "错误",
+                  render: (source) =>
+                    source.last_error ? <span className="chip danger">{source.last_error.slice(0, 30)}</span> : "—",
+                },
+                {
+                  key: "actions",
+                  header: "操作",
+                  cellClassName: "ep-actions-cell",
+                  render: (source) => (
+                    <>
+                      <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void syncSource(source.id)}>同步</button>
+                      <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void queueSource(source.id)}>排队</button>
+                      <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => editSource(source.id)}>编辑</button>
+                      <button className="btn small danger" type="button" disabled={Boolean(busy)} onClick={() => void deleteSource(source)}>删除</button>
+                    </>
+                  ),
+                },
+              ]}
+              rows={list}
+              rowKey={(source) => source.id}
+              rowClassName={(source) => (source.id === selectedId ? "is-active" : undefined)}
+            />
           ) : (
             <div className="panel-body">
               <EmptyState title="还没有数据源" description="新建连接器后即可同步企业数据" />
@@ -380,42 +381,25 @@ export function DatasourcesPage() {
       {selectedId && (
         <Panel title="最近同步">
           {runs.length ? (
-            <div className="ep-table-wrap">
-              <table className="ep-table">
-                <thead>
-                  <tr>
-                    <th>状态</th>
-                    <th>发现</th>
-                    <th>新增</th>
-                    <th>修改</th>
-                    <th>删除</th>
-                    <th>失败</th>
-                    <th>耗时</th>
-                    <th>开始</th>
-                    <th>错误</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {runs.map((run) => (
-                    <tr key={run.id}>
-                      <td><StatusChip status={run.status} /></td>
-                      <td>{run.discovered}</td>
-                      <td>{run.added}</td>
-                      <td>{run.modified}</td>
-                      <td>{run.deleted}</td>
-                      <td>{run.failed}</td>
-                      <td>{run.duration_ms}ms</td>
-                      <td>{fmtTime(run.started_at)}</td>
-                      <td>
-                        {run.error
-                          ? <span className="chip danger">{run.error.slice(0, 40)}</span>
-                          : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable<DataSourceRun>
+              columns={[
+                { key: "status", header: "状态", render: (run) => <StatusChip status={run.status} /> },
+                { key: "discovered", header: "发现", render: (run) => run.discovered },
+                { key: "added", header: "新增", render: (run) => run.added },
+                { key: "modified", header: "修改", render: (run) => run.modified },
+                { key: "deleted", header: "删除", render: (run) => run.deleted },
+                { key: "failed", header: "失败", render: (run) => run.failed },
+                { key: "duration_ms", header: "耗时", render: (run) => `${run.duration_ms}ms` },
+                { key: "started_at", header: "开始", render: (run) => fmtTime(run.started_at) },
+                {
+                  key: "error",
+                  header: "错误",
+                  render: (run) => (run.error ? <span className="chip danger">{run.error.slice(0, 40)}</span> : "—"),
+                },
+              ]}
+              rows={runs}
+              rowKey={(run) => run.id}
+            />
           ) : (
             <p className="ep-muted">暂无同步记录</p>
           )}

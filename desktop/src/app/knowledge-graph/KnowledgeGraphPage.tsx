@@ -39,7 +39,7 @@ import type {
   GraphRelationship,
   GraphSubgraph,
 } from "./types";
-import { EmptyState } from "../ui";
+import { DataTable, EmptyState } from "../ui";
 
 type Tab = "explore" | "ontology" | "governance" | "builds" | "audit";
 
@@ -652,25 +652,18 @@ function BuildsPanel() {
       ) : items.length === 0 ? (
         <div className="panel-body"><EmptyState title="没有构建任务" description="文档索引完成后会自动写入构建请求。" icon={GRAPH_EMPTY_ICON} /></div>
       ) : (
-        <div className="ep-table-wrap">
-          <table className="ep-table">
-            <thead>
-              <tr><th>文档</th><th>版本</th><th>状态</th><th>处理 / 错误</th><th>创建</th><th>完成</th></tr>
-            </thead>
-            <tbody>
-              {items.map((item) => (
-                <tr key={item.id}>
-                  <td><code>{item.document_id.slice(0, 8)}</code></td>
-                  <td>{item.document_version ?? "—"}</td>
-                  <td><span className="chip">{item.status}</span></td>
-                  <td>{item.processed_count} / {item.error_count}</td>
-                  <td>{fmtTime(item.created_at)}</td>
-                  <td>{fmtTime(item.completed_at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable<GraphBuildJob>
+          columns={[
+            { key: "document_id", header: "文档", render: (item) => <code>{item.document_id.slice(0, 8)}</code> },
+            { key: "document_version", header: "版本", render: (item) => item.document_version ?? "—" },
+            { key: "status", header: "状态", render: (item) => <span className="chip">{item.status}</span> },
+            { key: "processed", header: "处理 / 错误", render: (item) => `${item.processed_count} / ${item.error_count}` },
+            { key: "created_at", header: "创建", render: (item) => fmtTime(item.created_at) },
+            { key: "completed_at", header: "完成", render: (item) => fmtTime(item.completed_at) },
+          ]}
+          rows={items}
+          rowKey={(item) => item.id}
+        />
       )}
     </section>
   );
@@ -715,23 +708,24 @@ function AuditPanel() {
       ) : items.length === 0 ? (
         <div className="panel-body"><EmptyState title="没有审计记录" description="本体变更、实体合并与 ACL 重算会写入这里。" icon={GRAPH_EMPTY_ICON} /></div>
       ) : (
-        <div className="ep-table-wrap">
-          <table className="ep-table">
-            <thead>
-              <tr><th>动作</th><th>目标</th><th>原因</th><th>时间</th></tr>
-            </thead>
-            <tbody>
-              {items.map((item) => (
-                <tr key={item.id}>
-                  <td><code>{item.action}</code></td>
-                  <td>{item.target_type} · <code>{item.target_id.slice(0, 8)}</code></td>
-                  <td>{item.reason || "—"}</td>
-                  <td>{fmtTime(item.created_at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable<GraphAuditEntry>
+          columns={[
+            { key: "action", header: "动作", render: (item) => <code>{item.action}</code> },
+            {
+              key: "target",
+              header: "目标",
+              render: (item) => (
+                <>
+                  {item.target_type} · <code>{item.target_id.slice(0, 8)}</code>
+                </>
+              ),
+            },
+            { key: "reason", header: "原因", render: (item) => item.reason || "—" },
+            { key: "created_at", header: "时间", render: (item) => fmtTime(item.created_at) },
+          ]}
+          rows={items}
+          rowKey={(item) => item.id}
+        />
       )}
     </section>
   );

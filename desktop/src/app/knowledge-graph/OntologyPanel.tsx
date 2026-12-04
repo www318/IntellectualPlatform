@@ -10,6 +10,7 @@ import {
   retireOntology,
 } from "./api";
 import type { OntologyDetail, OntologyDiff, OntologySummary } from "./types";
+import { DataTable } from "../ui";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -135,33 +136,21 @@ export function OntologyPanel({ canManage }: { canManage: boolean }) {
         {list.length === 0 ? (
           <div className="panel-body ep-muted">还没有本体。管理员可创建第一个版本。</div>
         ) : (
-          <div className="ep-table-wrap">
-            <table className="ep-table">
-              <thead>
-                <tr>
-                  <th>名称</th><th>激活</th><th>最新</th><th>版本数</th>
-                  <th>实体类型</th><th>关系类型</th><th>更新</th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.map((item) => (
-                  <tr
-                    key={item.name}
-                    className={item.name === selected ? "kg-selected-row" : ""}
-                    onClick={() => setSelected(item.name)}
-                  >
-                    <td><strong>{item.name}</strong></td>
-                    <td>{item.active_version ?? "—"}</td>
-                    <td>{item.latest_version}</td>
-                    <td>{item.versions}</td>
-                    <td>{item.entity_types}</td>
-                    <td>{item.relation_types}</td>
-                    <td>{item.updated_at ?? "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable<OntologySummary>
+            columns={[
+              { key: "name", header: "名称", render: (item) => <strong>{item.name}</strong> },
+              { key: "active_version", header: "激活", render: (item) => item.active_version ?? "—" },
+              { key: "latest_version", header: "最新", render: (item) => item.latest_version },
+              { key: "versions", header: "版本数", render: (item) => item.versions },
+              { key: "entity_types", header: "实体类型", render: (item) => item.entity_types },
+              { key: "relation_types", header: "关系类型", render: (item) => item.relation_types },
+              { key: "updated_at", header: "更新", render: (item) => item.updated_at ?? "—" },
+            ]}
+            rows={list}
+            rowKey={(item) => item.name}
+            rowClassName={(item) => (item.name === selected ? "kg-selected-row" : undefined)}
+            onRowClick={(item) => setSelected(item.name)}
+          />
         )}
       </section>
 
@@ -202,34 +191,35 @@ export function OntologyPanel({ canManage }: { canManage: boolean }) {
             <h2>{detail.name} · 版本</h2>
             <span className="chip">激活 {detail.active_version ?? "无"}</span>
           </div>
-          <div className="ep-table-wrap">
-            <table className="ep-table">
-              <thead><tr><th>版本</th><th>状态</th><th>创建</th><th>操作</th></tr></thead>
-              <tbody>
-                {detail.versions.map((version) => (
-                  <tr key={version.id}>
-                    <td>v{version.version}</td>
-                    <td><span className="chip">{version.status}</span></td>
-                    <td>{version.created_at ?? "—"}</td>
-                    <td>
-                      {canManage && version.status !== "ACTIVE" && (
-                        <button className="btn small" type="button" disabled={Boolean(busy)}
-                          onClick={() => void run(`激活 v${version.version}`, () => activateOntology(detail.name, version.version, reason))}>
-                          激活
-                        </button>
-                      )}
-                      {canManage && version.status === "ACTIVE" && (
-                        <button className="btn small danger" type="button" disabled={Boolean(busy)}
-                          onClick={() => void run(`退役 v${version.version}`, () => retireOntology(detail.name, version.version, reason))}>
-                          退役
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable<OntologyDetail["versions"][number]>
+            columns={[
+              { key: "version", header: "版本", render: (version) => `v${version.version}` },
+              { key: "status", header: "状态", render: (version) => <span className="chip">{version.status}</span> },
+              { key: "created_at", header: "创建", render: (version) => version.created_at ?? "—" },
+              {
+                key: "actions",
+                header: "操作",
+                render: (version) => (
+                  <>
+                    {canManage && version.status !== "ACTIVE" && (
+                      <button className="btn small" type="button" disabled={Boolean(busy)}
+                        onClick={() => void run(`激活 v${version.version}`, () => activateOntology(detail.name, version.version, reason))}>
+                        激活
+                      </button>
+                    )}
+                    {canManage && version.status === "ACTIVE" && (
+                      <button className="btn small danger" type="button" disabled={Boolean(busy)}
+                        onClick={() => void run(`退役 v${version.version}`, () => retireOntology(detail.name, version.version, reason))}>
+                        退役
+                      </button>
+                    )}
+                  </>
+                ),
+              },
+            ]}
+            rows={detail.versions}
+            rowKey={(version) => version.id}
+          />
           <div className="panel-body kg-form-body">
             <label className="ep-field">
               <span>操作原因</span>

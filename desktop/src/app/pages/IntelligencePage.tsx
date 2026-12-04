@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import type { DailyIntelligence } from "../../types";
 import { fmtTime } from "../../ui";
 import { client } from "../api";
+import { DataTable } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -133,16 +134,14 @@ export function IntelligencePage() {
               {(report.top_agents ?? []).length === 0 ? (
                 <p className="ep-muted">当日暂无运行</p>
               ) : (
-                <div className="ep-table-wrap">
-                  <table className="ep-table">
-                    <thead><tr><th>Agent</th><th>运行数</th></tr></thead>
-                    <tbody>
-                      {(report.top_agents ?? []).map((agent) => (
-                        <tr key={agent.name}><td>{agent.name}</td><td>{agent.runs}</td></tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <DataTable<DailyIntelligence["top_agents"][number]>
+                  columns={[
+                    { key: "name", header: "Agent", render: (agent) => agent.name },
+                    { key: "runs", header: "运行数", render: (agent) => agent.runs },
+                  ]}
+                  rows={report.top_agents ?? []}
+                  rowKey={(agent) => agent.name}
+                />
               )}
             </section>
             <section className="panel ep-panel">
@@ -150,21 +149,16 @@ export function IntelligencePage() {
               {(report.decisions ?? []).length === 0 ? (
                 <p className="ep-muted">当日暂无决策记录</p>
               ) : (
-                <div className="ep-table-wrap">
-                  <table className="ep-table">
-                    <thead><tr><th>动作</th><th>资源</th><th>ID</th><th>时间</th></tr></thead>
-                    <tbody>
-                      {(report.decisions ?? []).map((decision, index) => (
-                        <tr key={`${decision.resource_id}-${index}`}>
-                          <td>{decision.action}</td>
-                          <td>{decision.resource_type}</td>
-                          <td><code>{decision.resource_id}</code></td>
-                          <td>{fmtTime(decision.created_at)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <DataTable<DailyIntelligence["decisions"][number]>
+                  columns={[
+                    { key: "action", header: "动作", render: (decision) => decision.action },
+                    { key: "resource_type", header: "资源", render: (decision) => decision.resource_type },
+                    { key: "resource_id", header: "ID", render: (decision) => <code>{decision.resource_id}</code> },
+                    { key: "created_at", header: "时间", render: (decision) => fmtTime(decision.created_at) },
+                  ]}
+                  rows={report.decisions ?? []}
+                  rowKey={(decision, index) => `${decision.resource_id}-${index}`}
+                />
               )}
             </section>
           </div>

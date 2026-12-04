@@ -4,10 +4,12 @@ import type {
   AgentDirectoryEntry,
   CollaborationRun,
   CollaborationRunSummary,
+  CollaborationTask,
   CollaborationTaskExecution,
 } from "../../types";
 import { fmtTime, statusMeta, toast } from "../../ui";
 import { client } from "../api";
+import { DataTable } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -615,67 +617,88 @@ export function CollaborationsPage() {
                     {tasks.length === 0 ? (
                       <p className="ep-muted">暂无任务</p>
                     ) : (
-                      <div className="ep-table-wrap">
-                        <table className="ep-table">
-                          <thead><tr><th>任务</th><th>依赖</th><th>状态</th><th>执行者</th><th>尝试</th><th>操作</th></tr></thead>
-                          <tbody>
-                            {tasks.map((task) => {
+                      <DataTable<CollaborationTask>
+                        columns={[
+                          {
+                            key: "task",
+                            header: "任务",
+                            render: (task) => (
+                              <>
+                                <strong>{task.spec.title || task.spec.task_id}</strong>
+                                <div className="ep-muted">
+                                  {task.spec.task_id} · 预算 {task.spec.budget_tokens} tokens
+                                </div>
+                              </>
+                            ),
+                          },
+                          {
+                            key: "depends_on",
+                            header: "依赖",
+                            render: (task) => (
+                              task.spec.depends_on?.length ? task.spec.depends_on.map((dependency) => {
+                                const dependencyTask = run.tasks[dependency];
+                                return <span className="ep-dependency-chip" key={dependency}>{dependencyTask?.spec.title || dependency}</span>;
+                              }) : <span className="ep-muted">无</span>
+                            ),
+                          },
+                          {
+                            key: "status",
+                            header: "状态",
+                            render: (task) => {
+                              const meta = statusMeta(task.status);
+                              const execution = latestExecution(run.executions, task.spec.task_id);
+                              return (
+                                <>
+                                  <span className={"chip" + (meta.tone ? " " + meta.tone : "")}>{meta.label}</span>
+                                  {execution ? (
+                                    <div className="ep-muted">
+                                      {executionLabel(execution.status)}
+                                      {execution.error ? ` · ${execution.error}` : ""}
+                                    </div>
+                                  ) : null}
+                                  {execution?.status === "UNCERTAIN" ? (
+                                    <div>
+                                      <div className="ep-muted">
+                                        子运行 {execution.child_run_id ?? "—"} · 最后检查 {execution.last_checked_at ? fmtTime(execution.last_checked_at) : "未检查"}
+                                        {execution.reconcile_note ? ` · ${execution.reconcile_note}` : ""}
+                                      </div>
+                                      <div style={{ display: "flex", gap: 6, marginTop: 4, flexWrap: "wrap" }}>
+                                        <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void reconcileExecution(task.spec.task_id, execution, "recheck")}>重查</button>
+                                        {reconcileChecks[execution.id] === "completed" ? (
+                                          <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void reconcileExecution(task.spec.task_id, execution, "accept")}>接受结果</button>
+                                        ) : null}
+                                        {reconcileChecks[execution.id] === "failed" ? (
+                                          <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void reconcileExecution(task.spec.task_id, execution, "mark_failed")}>标记失败</button>
+                                        ) : null}
+                                        <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void reconcileExecution(task.spec.task_id, execution, "defer")}>稍后处理</button>
+                                      </div>
+                                    </div>
+                                  ) : null}
+                                </>
+                              );
+                            },
+                          },
+                          { key: "assignee", header: "执行者", render: (task) => task.assignee || "—" },
+                          {
+                            key: "attempts",
+                            header: "尝试",
+                            render: (task) => latestExecution(run.executions, task.spec.task_id)?.attempt ?? task.attempts,
+                          },
+                          {
+                            key: "actions",
+                            header: "操作",
+                            render: (task) => {
                               const id = task.spec.task_id;
                               const startable = (task.status === "pending" || task.status === "ASSIGNED") && ready.includes(id);
-                              const meta = statusMeta(task.status);
-                              const execution = latestExecution(run.executions, id);
-                              return (
-                                <tr key={id}>
-                                  <td>
-                                    <strong>{task.spec.title || id}</strong>
-                                    <div className="ep-muted">{id} · 预算 {task.spec.budget_tokens} tokens</div>
-                                  </td>
-                                  <td>
-                                    {task.spec.depends_on?.length ? task.spec.depends_on.map((dependency) => {
-                                      const dependencyTask = run.tasks[dependency];
-                                      return <span className="ep-dependency-chip" key={dependency}>{dependencyTask?.spec.title || dependency}</span>;
-                                    }) : <span className="ep-muted">无</span>}
-                                  </td>
-                                  <td>
-                                    <span className={"chip" + (meta.tone ? " " + meta.tone : "")}>{meta.label}</span>
-                                    {execution ? (
-                                      <div className="ep-muted">
-                                        {executionLabel(execution.status)}
-                                        {execution.error ? ` · ${execution.error}` : ""}
-                                      </div>
-                                    ) : null}
-                                    {execution?.status === "UNCERTAIN" ? (
-                                      <div>
-                                        <div className="ep-muted">
-                                          子运行 {execution.child_run_id ?? "—"} · 最后检查 {execution.last_checked_at ? fmtTime(execution.last_checked_at) : "未检查"}
-                                          {execution.reconcile_note ? ` · ${execution.reconcile_note}` : ""}
-                                        </div>
-                                        <div style={{ display: "flex", gap: 6, marginTop: 4, flexWrap: "wrap" }}>
-                                          <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void reconcileExecution(id, execution, "recheck")}>重查</button>
-                                          {reconcileChecks[execution.id] === "completed" ? (
-                                            <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void reconcileExecution(id, execution, "accept")}>接受结果</button>
-                                          ) : null}
-                                          {reconcileChecks[execution.id] === "failed" ? (
-                                            <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void reconcileExecution(id, execution, "mark_failed")}>标记失败</button>
-                                          ) : null}
-                                          <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void reconcileExecution(id, execution, "defer")}>稍后处理</button>
-                                        </div>
-                                      </div>
-                                    ) : null}
-                                  </td>
-                                  <td>{task.assignee || "—"}</td>
-                                  <td>{execution?.attempt ?? task.attempts}</td>
-                                  <td>
-                                    {startable ? (
-                                      <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void startTask(run.run_id, id)}>开始执行</button>
-                                    ) : "—"}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
+                              return startable ? (
+                                <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void startTask(run.run_id, id)}>开始执行</button>
+                              ) : "—";
+                            },
+                          },
+                        ]}
+                        rows={tasks}
+                        rowKey={(task) => task.spec.task_id}
+                      />
                     )}
                   </section>
 

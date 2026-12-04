@@ -10,6 +10,7 @@ import type {
 import { fmtTime, toast } from "../../ui";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
+import { DataTable } from "../ui";
 import {
   createMarketplaceSubmission,
   decideMarketplaceSubmission,
@@ -330,51 +331,53 @@ export function PluginMarketPage() {
               </div>
             </div>
           ) : (
-            <div className="ep-table-wrap">
-              <table className="ep-table">
-                <thead>
-                  <tr>
-                    <th>名称</th>
-                    <th>分类</th>
-                    <th>版本</th>
-                    <th>发布方</th>
-                    <th>可见性</th>
-                    <th>更新</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.map((listing) => (
-                    <tr key={listing.id}>
-                      <td>
-                        <strong>{listing.title}</strong>
-                        <div className="ep-muted">{listing.summary}</div>
-                      </td>
-                      <td>{listing.category || "—"}</td>
-                      <td>{listing.latest_version ? `v${listing.latest_version}` : "—"}</td>
-                      <td>{listing.publisher || "—"}</td>
-                      <td>
-                        <span className="chip">{listing.visibility}</span>{" "}
-                        {listing.published
-                          ? <span className="chip ok">已发布</span>
-                          : <span className="chip">未发布</span>}
-                      </td>
-                      <td>{fmtTime(listing.updated_at)}</td>
-                      <td className="ep-actions-cell">
-                        <button
-                          className="btn small primary"
-                          type="button"
-                          disabled={Boolean(busy) || !canManage}
-                          onClick={() => void runInstall(listing)}
-                        >
-                          安装
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable<PluginMarketListing>
+              columns={[
+                {
+                  key: "title",
+                  header: "名称",
+                  render: (listing) => (
+                    <>
+                      <strong>{listing.title}</strong>
+                      <div className="ep-muted">{listing.summary}</div>
+                    </>
+                  ),
+                },
+                { key: "category", header: "分类", render: (listing) => listing.category || "—" },
+                { key: "latest_version", header: "版本", render: (listing) => (listing.latest_version ? `v${listing.latest_version}` : "—") },
+                { key: "publisher", header: "发布方", render: (listing) => listing.publisher || "—" },
+                {
+                  key: "visibility",
+                  header: "可见性",
+                  render: (listing) => (
+                    <>
+                      <span className="chip">{listing.visibility}</span>{" "}
+                      {listing.published
+                        ? <span className="chip ok">已发布</span>
+                        : <span className="chip">未发布</span>}
+                    </>
+                  ),
+                },
+                { key: "updated_at", header: "更新", render: (listing) => fmtTime(listing.updated_at) },
+                {
+                  key: "actions",
+                  header: "操作",
+                  cellClassName: "ep-actions-cell",
+                  render: (listing) => (
+                    <button
+                      className="btn small primary"
+                      type="button"
+                      disabled={Boolean(busy) || !canManage}
+                      onClick={() => void runInstall(listing)}
+                    >
+                      安装
+                    </button>
+                  ),
+                },
+              ]}
+              rows={visible}
+              rowKey={(listing) => listing.id}
+            />
           )}
         </section>
       )}
