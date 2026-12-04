@@ -5,7 +5,7 @@ import type { AgentDirectoryEntry, KnowledgeBase } from "../../types";
 import { client } from "../api";
 import { toast } from "../../ui";
 import { PairingDialog } from "./PairingDialog";
-import { DataTable } from "../ui";
+import { DataTable, PageHead } from "../ui";
 
 interface PlatformMeta {
   id: string;
@@ -238,9 +238,10 @@ export function ImPage() {
   if (!available) {
     return (
       <section className="view active" data-panel="im">
-        <header className="page-head">
-          <div><h1>手机与 IM</h1><p>手机扫码接入桌面端，或用 IM 私聊继续同一条会话。</p></div>
-        </header>
+        <PageHead
+          title="手机与 IM"
+          description="手机扫码接入桌面端，或用 IM 私聊继续同一条会话。"
+        />
         <section className="panel"><div className="panel-body">
           <strong>仅在桌面端应用内可用</strong>
           <p className="ep-muted">手机配对与 IM 适配器都运行在本机进程里，浏览器预览模式没有本地运行时，无法完成配对或接收平台消息。</p>
@@ -268,13 +269,14 @@ export function ImPage() {
 
   return (
     <section className="view active" data-panel="im">
-      <header className="page-head">
-        <div><h1>手机与 IM</h1><p>手机扫码接入桌面端；也可以把飞书、Telegram 等私聊接到同一条会话。</p></div>
-        <div className="actions">
+      <PageHead
+        title="手机与 IM"
+        description="手机扫码接入桌面端；也可以把飞书、Telegram 等私聊接到同一条会话。"
+        actions={<>
           <button className="btn" type="button" disabled={Boolean(busy)} onClick={() => void startAll()}>启动已启用平台</button>
           <button className="btn" type="button" disabled={Boolean(busy)} onClick={() => void load()}>刷新</button>
-        </div>
-      </header>
+        </>}
+      />
       {error && <div className="ep-error" role="alert">{error}</div>}
       {busy && <div className="ep-busy"><span className="spinner"></span>{busy}</div>}
       {loading && <section className="panel"><div className="panel-body">加载 IM 配置…</div></section>}

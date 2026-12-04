@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import type { AgentRunSummary, KnowledgeBase, PermissionMode } from "../../types";
 import { client } from "../api";
 import { useNavigate } from "../router";
+import { PageHead } from "../ui";
 import { currentWorkspaceRoot } from "../workspace-root";
 
 const FIRST_SESSION_KEY = "ipx.desktop.firstsession";
@@ -378,20 +379,18 @@ export function FirstSessionPage() {
   return (
     <section className="view active" data-panel="first-session">
       <div className="fs-page">
-        <div className="page-head">
-          <div>
-            <h1>跑通第一条会话</h1>
-            <p>从选目录到审阅 diff，五步走完一次完整的 Agent 协作。</p>
-          </div>
-          <div className="actions">
+        <PageHead
+          title="跑通第一条会话"
+          description="从选目录到审阅 diff，五步走完一次完整的 Agent 协作。"
+          actions={<>
             <span className="chip">
               {doneCount}/{STEP_ORDER.length} 步
             </span>
             <button className="btn" type="button" onClick={skip}>
               跳过引导
             </button>
-          </div>
-        </div>
+          </>}
+        />
 
         <div className="fs-layout">
           <div className="fs-main">

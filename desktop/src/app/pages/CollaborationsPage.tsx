@@ -9,7 +9,7 @@ import type {
 } from "../../types";
 import { fmtTime, statusMeta, toast } from "../../ui";
 import { client } from "../api";
-import { DataTable } from "../ui";
+import { DataTable, PageHead } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -410,15 +410,16 @@ export function CollaborationsPage() {
 
   return (
     <section className="view active" data-panel="collaborations">
-      <header className="page-head">
-        <div><h1>协作运行</h1><p>多 Agent 协作的任务图、共享区与修订评审。</p></div>
-        <div className="actions">
+      <PageHead
+        title="协作运行"
+        description="多 Agent 协作的任务图、共享区与修订评审。"
+        actions={<>
           <button className="btn" type="button" onClick={() => setRefreshKey((current) => current + 1)}>刷新</button>
           <button className="btn primary" type="button" onClick={() => setFormOpen((current) => !current)}>
             {formOpen ? "取消创建" : "＋ 新建协作"}
           </button>
-        </div>
-      </header>
+        </>}
+      />
 
       {error && <div className="ep-error" role="alert">{error}</div>}
       {busy && <div className="ep-busy" role="status">正在处理：{busy}…</div>}

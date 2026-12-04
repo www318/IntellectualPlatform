@@ -4,7 +4,7 @@ import type { AuditLog, User } from "../../types";
 import { fmtTime } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
-import { DataTable, EmptyState } from "../ui";
+import { DataTable, EmptyState, PageHead } from "../ui";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -66,12 +66,10 @@ export function AuditPage() {
   if (!canManage) {
     return (
       <section className="view active" data-panel="audit">
-        <div className="page-head">
-          <div>
-            <h1>审计日志</h1>
-            <p>谁在何时对什么资源做了什么。</p>
-          </div>
-        </div>
+        <PageHead
+          title="审计日志"
+          description="谁在何时对什么资源做了什么。"
+        />
         <section className="panel">
           <div className="panel-body">
             <strong>仅管理员可访问</strong>
@@ -97,15 +95,13 @@ export function AuditPage() {
 
   return (
     <section className="view active" data-panel="audit">
-      <div className="page-head">
-        <div>
-          <h1>审计日志</h1>
-          <p>关键写操作的只读记录，用于追溯配置、权限与执行变更。</p>
-        </div>
-        <div className="actions">
+      <PageHead
+        title="审计日志"
+        description="关键写操作的只读记录，用于追溯配置、权限与执行变更。"
+        actions={<>
           <button className="btn" type="button" onClick={() => void load()}>刷新</button>
-        </div>
-      </div>
+        </>}
+      />
 
       <div className="ep-note">
         <strong>当前可用范围</strong>

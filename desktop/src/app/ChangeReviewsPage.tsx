@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { fmtTime, statusMeta, toast } from "../ui";
+import { PageHead } from "./ui";
 import { useNavigate } from "./router";
 import { useChangeReviewSessions } from "./hooks/useChangeReviews";
 
@@ -47,12 +48,10 @@ export function ChangeReviewsPage() {
 
   return (
     <section className="view active" data-panel="change-reviews">
-      <div className="page-head">
-        <div>
-          <h1>变更审查</h1>
-          <p>多 Agent 审查会话：先看一次审查的整体执行，再深入单个决策的证据与验证。</p>
-        </div>
-        <div>
+      <PageHead
+        title="变更审查"
+        description="多 Agent 审查会话：先看一次审查的整体执行，再深入单个决策的证据与验证。"
+        actions={<>
           <button className="btn primary" type="button" onClick={() => navigate("change-review-new")}>
             + 新建代码审查
           </button>{" "}
@@ -66,8 +65,8 @@ export function ChangeReviewsPage() {
           <button className="btn" type="button" onClick={() => void onReload()} disabled={loading}>
             {loading ? "加载中…" : "刷新"}
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       <div className="ep-note">
         <strong>当前可用范围</strong>

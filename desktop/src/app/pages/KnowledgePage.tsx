@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { KnowledgeBase, KnowledgeDocument, KnowledgeQueryResult } from "../../types";
 import { documentStatusMeta, fmtBytes, fmtTime } from "../../ui";
 import { client } from "../api";
-import { EmptyState } from "../ui";
+import { EmptyState, PageHead } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -226,12 +226,10 @@ export function KnowledgePage() {
 
   return (
     <section className="view active" data-panel="knowledge">
-      <div className="page-head">
-        <div>
-          <h1>知识库</h1>
-          <p>浏览文档、查看索引状态，并在当前知识库中做带引用的混合检索。</p>
-        </div>
-        <div className="actions">
+      <PageHead
+        title="知识库"
+        description="浏览文档、查看索引状态，并在当前知识库中做带引用的混合检索。"
+        actions={<>
           <button
             className="btn"
             type="button"
@@ -242,8 +240,8 @@ export function KnowledgePage() {
           >
             刷新
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {kbs.length === 0 ? (
         <section className="panel">

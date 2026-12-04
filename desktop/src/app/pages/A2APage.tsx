@@ -1,10 +1,15 @@
+import { PageHead } from "../ui";
+
 export function A2APage() {
   return (
     <section className="view active" data-panel="a2a">
-      <div className="page-head">
-        <div><h1>A2A</h1><p>Agent 之间的标准协议发现、委派与结果交换。</p></div>
-        <div className="actions"><span className="chip">规划中</span></div>
-      </div>
+      <PageHead
+        title="A2A"
+        description="Agent 之间的标准协议发现、委派与结果交换。"
+        actions={<>
+          <span className="chip">规划中</span>
+        </>}
+      />
       <div className="ep-note">
         <strong>当前不可用</strong>
         <p>该能力尚未提供后端路由与数据结构，本页只说明规划边界，不包含可提交或可执行的操作。</p>

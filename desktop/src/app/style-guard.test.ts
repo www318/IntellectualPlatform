@@ -88,6 +88,17 @@ describe("ui kit guard", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("页面标题统一使用 PageHead 组件", () => {
+    const offenders: string[] = [];
+    for (const file of sources) {
+      const relative = file.slice(APP_DIR.length);
+      if (relative === "ui/PageHead.tsx") continue;
+      const text = readFileSync(file, "utf8");
+      if (/className="page-head"/.test(text)) offenders.push(relative);
+    }
+    expect(offenders).toEqual([]);
+  });
+
   it("app/ui 之外不得再私自定义 EmptyState / Empty", () => {
     const offenders: string[] = [];
     for (const file of files) {

@@ -9,6 +9,7 @@ import {
 
 import type { DeviceItem, DeviceListResponse } from "../../types";
 import { toast } from "../../ui";
+import { PageHead } from "../ui";
 import {
   defaultWorkspace,
   localMcp,
@@ -576,17 +577,15 @@ export function LocalMcpPage() {
   if (!localMcpAvailable) {
     return (
       <section className="view active" data-panel="local-mcp">
-        <div className="page-head">
-          <div>
-            <h1>本地 MCP</h1>
-            <p>配置本机 MCP 子进程，并把工具目录发布给服务端。</p>
-          </div>
-          <div className="actions">
+        <PageHead
+          title="本地 MCP"
+          description="配置本机 MCP 子进程，并把工具目录发布给服务端。"
+          actions={<>
             <button className="btn ghost" type="button" onClick={() => goBack("more")}>
               ← 返回
             </button>
-          </div>
-        </div>
+          </>}
+        />
         <section className="panel admin-form-panel">
           <div className="panel-head">
             <h2>仅桌面端可用</h2>

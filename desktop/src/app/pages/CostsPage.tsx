@@ -11,7 +11,7 @@ import type {
 import { fmtTime, statusMeta, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
-import { DataTable } from "../ui";
+import { DataTable, PageHead } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -120,12 +120,10 @@ export function CostsPage() {
   if (!canManage) {
     return (
       <section className="view active" data-panel="costs">
-        <header className="page-head">
-          <div>
-            <h1>Token 与成本</h1>
-            <p>按模型、项目与运行查看 Token 成本，维护预算与价格。</p>
-          </div>
-        </header>
+        <PageHead
+          title="Token 与成本"
+          description="按模型、项目与运行查看 Token 成本，维护预算与价格。"
+        />
         <section className="panel">
           <div className="panel-body">
             <strong>仅管理员可访问</strong>
@@ -167,15 +165,13 @@ export function CostsPage() {
 
   return (
     <section className="view active" data-panel="costs">
-      <header className="page-head">
-        <div>
-          <h1>Token 与成本</h1>
-          <p>按模型、项目与运行查看用量成本，核对预算与价格版本。</p>
-        </div>
-        <div className="actions">
+      <PageHead
+        title="Token 与成本"
+        description="按模型、项目与运行查看用量成本，核对预算与价格版本。"
+        actions={<>
           <button className="btn" type="button" onClick={() => void load()}>刷新</button>
-        </div>
-      </header>
+        </>}
+      />
 
       {error && <div className="ep-error" role="alert">{error}</div>}
 

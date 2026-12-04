@@ -14,6 +14,7 @@ const GRAPH_EMPTY_ICON = (
 );
 
 import { useAuth } from "../auth";
+import { PageHead } from "../ui";
 import {
   findPaths,
   loadAudit,
@@ -233,17 +234,15 @@ export function KnowledgeGraphPage() {
 
   return (
     <section className="view active" data-panel="graph">
-      <div className="page-head">
-        <div>
-          <h1>知识图谱</h1>
-          <p>按权限浏览企业实体、关系与来源证据；所有查询在后台完成 ACL 过滤。</p>
-        </div>
-        <div className="actions">
+      <PageHead
+        title="知识图谱"
+        description="按权限浏览企业实体、关系与来源证据；所有查询在后台完成 ACL 过滤。"
+        actions={<>
           <span className="chip">{overview?.entities.total ?? 0} 实体</span>
           <span className="chip">{overview?.relationships.total ?? 0} 关系</span>
           <span className="chip">{overview?.documents.evidence_sources ?? 0} 证据来源</span>
-        </div>
-      </div>
+        </>}
+      />
 
       <div className="kg-tabs" role="tablist">
         <button

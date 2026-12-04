@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { DataTable } from "../ui";
+import { DataTable, PageHead } from "../ui";
 
 function DocSection({ index, id, title, children }: { index: number; id: string; title: string; children: ReactNode }) {
   return (
@@ -37,13 +37,13 @@ const CHAPTERS = [
 export function MemoryInternalsPage() {
   return (
     <section className="view active" data-panel="memory-internals">
-      <div className="page-head">
-        <div>
-          <h1>记忆系统实现原理</h1>
-          <p>从规则提取到后台归纳，拆解长期记忆的写入、去重、检索、注入与过期。</p>
-        </div>
-        <div className="actions"><a className="btn" href="#/app/memory">上下文与记忆</a></div>
-      </div>
+      <PageHead
+        title="记忆系统实现原理"
+        description="从规则提取到后台归纳，拆解长期记忆的写入、去重、检索、注入与过期。"
+        actions={<>
+          <a className="btn" href="#/app/memory">上下文与记忆</a>
+        </>}
+      />
       <div className="doc-layout">
         <nav className="doc-index" aria-label="章节">
           <span>章节</span>

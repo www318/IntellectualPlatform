@@ -5,7 +5,7 @@ import { fmtTime, statusMeta } from "../../ui";
 import { cancelControlTask, client, listControlTasks } from "../api";
 import type { TaskControlSnapshot } from "../api";
 import { useNavigate } from "../router";
-import { EmptyState } from "../ui";
+import { EmptyState, PageHead } from "../ui";
 
 /**
  * 任务中心。
@@ -145,18 +145,16 @@ export function TasksPage() {
     <section className="view active" data-panel="tasks" aria-busy={loading}>
       {error ? <p className="form-error" role="alert">{error}</p> : null}
 
-      <div className="page-head">
-        <div>
-          <h1>任务中心</h1>
-          <p>集中查看对话、Agent 与工作流的运行进度、结果和失败原因。</p>
-        </div>
-        <div className="actions">
+      <PageHead
+        title="任务中心"
+        description="集中查看对话、Agent 与工作流的运行进度、结果和失败原因。"
+        actions={<>
           <button className="btn" type="button" data-refresh onClick={refresh}>刷新</button>
           <button className="btn primary" type="button" data-new-chat onClick={() => navigate("workspace")}>
             ＋ 新建任务
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {runs.length > 0 ? (
         <div className="stat-row">

@@ -7,7 +7,7 @@ import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
 import { installPlugin, pollPluginJob } from "../plugins-api";
-import { EmptyState, DataTable } from "../ui";
+import { EmptyState, DataTable, PageHead } from "../ui";
 
 const DEFAULT_CONFIG = "{}";
 
@@ -187,12 +187,10 @@ export function PluginsPage() {
   if (!canManage) {
     return (
       <section className="view active" data-panel="plugins">
-        <div className="page-head">
-          <div>
-            <h1>插件管理</h1>
-            <p>注册与启停租户级扩展，配置以 JSON 保存。</p>
-          </div>
-        </div>
+        <PageHead
+          title="插件管理"
+          description="注册与启停租户级扩展，配置以 JSON 保存。"
+        />
         <section className="panel">
           <div className="panel-body">
             <strong>仅管理员可访问</strong>
@@ -207,18 +205,16 @@ export function PluginsPage() {
 
   return (
     <section className="view active" data-panel="plugins">
-      <div className="page-head">
-        <div>
-          <h1>插件管理</h1>
-          <p>注册与启停租户级扩展，配置以 JSON 保存。</p>
-        </div>
-        <div className="actions">
+      <PageHead
+        title="插件管理"
+        description="注册与启停租户级扩展，配置以 JSON 保存。"
+        actions={<>
           <button className="btn" type="button" onClick={() => void load()}>刷新</button>
           <button className="btn primary" type="button" onClick={() => setFormOpen((value) => !value)}>
             {formOpen ? "取消" : "＋ 注册插件"}
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {error && <div className="ep-error" role="alert">{error}</div>}
       {busy && <div className="ep-busy" role="status">正在处理：{busy}…</div>}

@@ -5,7 +5,7 @@ import { fmtTime, statusMeta, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
-import { DataTable, EmptyState } from "../ui";
+import { DataTable, EmptyState, PageHead } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -242,12 +242,10 @@ export function DatasourcesPage() {
   if (!canManage) {
     return (
       <section className="view active" data-panel="datasources">
-        <header className="page-head">
-          <div>
-            <h1>数据源</h1>
-            <p>连接文件系统、对象存储、数据库与飞书知识库，持续同步到企业知识库。</p>
-          </div>
-        </header>
+        <PageHead
+          title="数据源"
+          description="连接文件系统、对象存储、数据库与飞书知识库，持续同步到企业知识库。"
+        />
         <section className="panel">
           <div className="panel-body">
             <strong>仅管理员可访问</strong>
@@ -262,18 +260,16 @@ export function DatasourcesPage() {
 
   return (
     <section className="view active" data-panel="datasources">
-      <header className="page-head">
-        <div>
-          <h1>数据源</h1>
-          <p>连接企业数据并持续同步到知识库，保留每次同步的发现、变更与失败明细。</p>
-        </div>
-        <div className="actions">
+      <PageHead
+        title="数据源"
+        description="连接企业数据并持续同步到知识库，保留每次同步的发现、变更与失败明细。"
+        actions={<>
           <button className="btn" type="button" onClick={() => void load()}>刷新</button>
           <button className="btn primary" type="button" onClick={toggleForm}>
             {formOpen ? "取消" : "＋ 新建数据源"}
           </button>
-        </div>
-      </header>
+        </>}
+      />
 
       {error && <div className="ep-error" role="alert">{error}</div>}
       {busy && <div className="ep-busy" role="status">正在处理：{busy}…</div>}

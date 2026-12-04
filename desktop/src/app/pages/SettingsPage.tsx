@@ -9,7 +9,7 @@ import type {
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { fmtTime, statusMeta, toast } from "../../ui";
-import { DataTable } from "../ui";
+import { DataTable, PageHead } from "../ui";
 
 type Tab = "organization" | "delegation" | "learning" | "account";
 
@@ -148,9 +148,10 @@ export function SettingsPage() {
   if (!canManage) {
     return (
       <section className="view active" data-panel="settings">
-        <header className="page-head">
-          <div><h1>系统设置</h1><p>组织、成员、委派与经验学习的租户级配置。</p></div>
-        </header>
+        <PageHead
+          title="系统设置"
+          description="组织、成员、委派与经验学习的租户级配置。"
+        />
         <section className="panel"><div className="panel-body">
           <strong>仅管理员可访问</strong>
           <p className="ep-muted">当前账户没有管理员角色。该页面包含租户级配置或全租户数据，请让管理员在 Web 或桌面端操作。</p>
@@ -302,10 +303,13 @@ export function SettingsPage() {
 
   return (
     <section className="view active" data-panel="settings">
-      <header className="page-head">
-        <div><h1>系统设置</h1><p>组织、成员、委派与经验学习的租户级配置。</p></div>
-        <div className="actions"><button className="btn" type="button" onClick={() => void load()}>刷新</button></div>
-      </header>
+      <PageHead
+        title="系统设置"
+        description="组织、成员、委派与经验学习的租户级配置。"
+        actions={<>
+          <button className="btn" type="button" onClick={() => void load()}>刷新</button>
+        </>}
+      />
       {error && <div className="ep-error">{error}</div>}
       {busy && <div className="ep-busy">正在处理：{busy}…</div>}
       <div className="tabs ep-tabs">

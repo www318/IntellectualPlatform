@@ -5,7 +5,7 @@ import { fmtTime } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { useNavigate } from "../router";
-import { EmptyState } from "../ui";
+import { EmptyState, PageHead } from "../ui";
 
 /**
  * 「需要你」收件箱。
@@ -225,12 +225,10 @@ export function InboxPage() {
 
   return (
     <section className="view active" data-panel="inbox">
-      <div className="page-head">
-        <div>
-          <h1>需要你</h1>
-          <p>待审批、等待确认与近期失败集中在这里；处理后会立即从收件箱消失。</p>
-        </div>
-        <div className="actions">
+      <PageHead
+        title="需要你"
+        description="待审批、等待确认与近期失败集中在这里；处理后会立即从收件箱消失。"
+        actions={<>
           <button
             className="btn"
             type="button"
@@ -240,8 +238,8 @@ export function InboxPage() {
           >
             {loading ? "刷新中…" : "刷新"}
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {error ? <div className="io-block danger admin-error">{error}</div> : null}
 

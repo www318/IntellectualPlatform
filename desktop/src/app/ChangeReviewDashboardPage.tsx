@@ -1,4 +1,5 @@
 import { fmtTime, statusMeta } from "../ui";
+import { PageHead } from "./ui";
 import { useNavigate } from "./router";
 import { useChangeReviewDigest } from "./hooks/useChangeReviews";
 import { stageLabel } from "./change-reviews-api";
@@ -15,20 +16,18 @@ export function ChangeReviewDashboardPage() {
 
   return (
     <section className="view active" data-panel="change-review-dashboard">
-      <div className="page-head">
-        <div>
-          <h1>变更审查概览</h1>
-          <p>当前租户的审查会话、决策与验证分布，全部来自服务端聚合。</p>
-        </div>
-        <div>
+      <PageHead
+        title="变更审查概览"
+        description="当前租户的审查会话、决策与验证分布，全部来自服务端聚合。"
+        actions={<>
           <button className="btn" type="button" onClick={() => navigate("change-reviews")}>
             全部会话
           </button>{" "}
           <button className="btn" type="button" onClick={() => void reload()} disabled={loading}>
             {loading ? "刷新中…" : "刷新"}
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {error && (
         <div className="ep-error" role="alert">

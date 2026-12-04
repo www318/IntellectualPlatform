@@ -4,7 +4,7 @@ import type { AgentMemoryRecord, ContextEntity, ContextFact } from "../../types"
 import { fmtTime, statusMeta, toast } from "../../ui";
 import { client } from "../api";
 import { useConfirm } from "../confirm";
-import { DataTable } from "../ui";
+import { DataTable, PageHead } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -178,13 +178,14 @@ export function MemoryPage() {
 
   return (
     <section className="view active" data-panel="memory">
-      <header className="page-head">
-        <div><h1>上下文与记忆</h1><p>查询企业事实、实体与别名，维护 Agent 长期记忆的准确性。</p></div>
-        <div className="actions">
+      <PageHead
+        title="上下文与记忆"
+        description="查询企业事实、实体与别名，维护 Agent 长期记忆的准确性。"
+        actions={<>
           <a className="btn" href="#/app/memory-internals">实现原理</a>
           <button className="btn" type="button" onClick={() => setRefreshKey((current) => current + 1)}>刷新</button>
-        </div>
-      </header>
+        </>}
+      />
 
       {error && <div className="ep-error" role="alert">{error}</div>}
       {busy && <div className="ep-busy" role="status">正在处理：{busy}…</div>}

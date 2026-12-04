@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 
 import { fmtTime, toast } from "../ui";
+import { PageHead } from "./ui";
 import { goBack, useNavigate } from "./router";
 import { useDecisionList, useDecisionRuns } from "./hooks/useChangeReviews";
 import {
@@ -76,15 +77,15 @@ export function ChangeReviewDecisionsPage({ routeId }: { routeId: string | null 
 
   return (
     <section className="view active" data-panel="change-review-decisions">
-      <div className="page-head">
-        <div>
-          <h1>Decision Explorer</h1>
-          <p>按 Decision Run 浏览全部决策：结论、严重度、阶段与序号均来自服务端。</p>
-        </div>
-        <button className="btn" type="button" onClick={() => goBack("change-reviews")}>
-          返回
-        </button>
-      </div>
+      <PageHead
+        title="Decision Explorer"
+        description="按 Decision Run 浏览全部决策：结论、严重度、阶段与序号均来自服务端。"
+        actions={<>
+          <button className="btn" type="button" onClick={() => goBack("change-reviews")}>
+            返回
+          </button>
+        </>}
+      />
 
       <form className="ep-form" onSubmit={openSession}>
         <div className="ep-grid-2">

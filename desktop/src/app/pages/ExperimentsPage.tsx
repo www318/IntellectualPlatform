@@ -1,10 +1,15 @@
+import { PageHead } from "../ui";
+
 export function ExperimentsPage() {
   return (
     <section className="view active" data-panel="experiments">
-      <div className="page-head">
-        <div><h1>实验</h1><p>评估集、基线、实验对比与回放。</p></div>
-        <div className="actions"><span className="chip">规划中</span></div>
-      </div>
+      <PageHead
+        title="实验"
+        description="评估集、基线、实验对比与回放。"
+        actions={<>
+          <span className="chip">规划中</span>
+        </>}
+      />
       <div className="ep-note">
         <strong>当前不可用</strong>
         <p>该能力尚未提供后端路由与数据结构，本页只说明规划边界，不包含可提交或可执行的操作。</p>

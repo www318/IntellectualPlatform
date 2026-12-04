@@ -10,7 +10,7 @@ import type {
 import { fmtTime, toast } from "../../ui";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
-import { DataTable } from "../ui";
+import { DataTable, PageHead } from "../ui";
 import {
   createMarketplaceSubmission,
   decideMarketplaceSubmission,
@@ -235,12 +235,10 @@ export function PluginMarketPage() {
 
   return (
     <section className="view active" data-panel="plugin-market">
-      <div className="page-head">
-        <div>
-          <h1>插件市场</h1>
-          <p>浏览租户与公共目录、安装已发布插件、提交上架审核。</p>
-        </div>
-        <div className="actions">
+      <PageHead
+        title="插件市场"
+        description="浏览租户与公共目录、安装已发布插件、提交上架审核。"
+        actions={<>
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -263,8 +261,8 @@ export function PluginMarketPage() {
               {submitOpen ? "取消" : "＋ 提交上架"}
             </button>
           )}
-        </div>
-      </div>
+        </>}
+      />
 
       {error && <div className="ep-error" role="alert">{error}</div>}
       {busy && <div className="ep-busy" role="status">正在处理：{busy}…</div>}

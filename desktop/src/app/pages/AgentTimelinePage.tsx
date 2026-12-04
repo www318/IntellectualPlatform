@@ -13,7 +13,7 @@ import type {
 import { fmtDuration, fmtTime, statusMeta } from "../../ui";
 import { client } from "../api";
 import { useNavigate } from "../router";
-import { EmptyState } from "../ui";
+import { EmptyState, PageHead } from "../ui";
 
 interface Envelope {
   event_id?: string;
@@ -793,20 +793,18 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
 
   return (
     <section className="view active" data-panel="agent-timeline">
-      <div className="page-head">
-        <div>
-          <h1>Agent Timeline</h1>
-          <p>单个 Agent Run 的执行历史、当前活动与资源消耗；数据来自运行事件与成本记录。</p>
-        </div>
-        <div className="actions">
+      <PageHead
+        title="Agent Timeline"
+        description="单个 Agent Run 的执行历史、当前活动与资源消耗；数据来自运行事件与成本记录。"
+        actions={<>
           <button className="btn" type="button" onClick={() => setReloadKey((key) => key + 1)}>
             刷新
           </button>
           <button className="btn" type="button" onClick={() => navigate("tasks")}>
             任务列表
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {runs.length === 0 && error ? <div className="io-block danger admin-error">{error}</div> : null}
 

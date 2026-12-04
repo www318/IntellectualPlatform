@@ -1,4 +1,5 @@
 import { fmtTime, toast } from "../ui";
+import { PageHead } from "./ui";
 import { goBack, useNavigate } from "./router";
 import { useDecisionDetail, useDecisionList } from "./hooks/useChangeReviews";
 import {
@@ -58,12 +59,10 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
   if (!parsed) {
     return (
       <section className="view active" data-panel="change-review-decision">
-        <div className="page-head">
-          <div>
-            <h1>决策详情</h1>
-            <p>缺少 Session ID 或 Decision ID，请从 Decision Explorer 进入。</p>
-          </div>
-        </div>
+        <PageHead
+          title="决策详情"
+          description="缺少 Session ID 或 Decision ID，请从 Decision Explorer 进入。"
+        />
         <button className="btn" type="button" onClick={() => navigate("change-review-decisions")}>
           打开 Decision Explorer
         </button>
@@ -73,22 +72,18 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
 
   return (
     <section className="view active" data-panel="change-review-decision">
-      <div className="page-head">
-        <div>
-          <h1>决策详情</h1>
-          <p>
-            {decisionId} · Session {sessionId}
-          </p>
-        </div>
-        <div>
+      <PageHead
+        title="决策详情"
+        description={`${decisionId} · Session ${sessionId}`}
+        actions={<>
           <button className="btn" type="button" onClick={() => goBack("change-review-decisions")}>
             返回
           </button>{" "}
           <button className="btn" type="button" onClick={() => void onReload()} disabled={loading}>
             {loading ? "加载中…" : "刷新"}
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {error && (
         <div className="ep-error" role="alert">

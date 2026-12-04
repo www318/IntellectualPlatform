@@ -1,4 +1,5 @@
 import { fmtTime, statusMeta } from "../ui";
+import { PageHead } from "./ui";
 import { goBack, useNavigate } from "./router";
 import { useChangeReviewSession, useDecisionRuns } from "./hooks/useChangeReviews";
 import { encodeCompositeId } from "./change-reviews-api";
@@ -35,12 +36,10 @@ export function ChangeReviewTracePage({ sessionId }: { sessionId: string | null 
   if (!sessionId) {
     return (
       <section className="view active" data-panel="change-review-trace">
-        <div className="page-head">
-          <div>
-            <h1>执行轨迹</h1>
-            <p>缺少 Session ID，请从变更审查列表进入。</p>
-          </div>
-        </div>
+        <PageHead
+          title="执行轨迹"
+          description="缺少 Session ID，请从变更审查列表进入。"
+        />
         <button className="btn" type="button" onClick={() => navigate("change-reviews")}>
           返回列表
         </button>
@@ -61,20 +60,18 @@ export function ChangeReviewTracePage({ sessionId }: { sessionId: string | null 
 
   return (
     <section className="view active" data-panel="change-review-trace">
-      <div className="page-head">
-        <div>
-          <h1>Reviewer 执行轨迹</h1>
-          <p>Session {sessionId}</p>
-        </div>
-        <div>
+      <PageHead
+        title="Reviewer 执行轨迹"
+        description={`Session ${sessionId}`}
+        actions={<>
           <button className="btn" type="button" onClick={() => goBack("change-review-session", sessionId)}>
             返回会话
           </button>{" "}
           <button className="btn" type="button" onClick={() => void reload()} disabled={loading}>
             {loading ? "加载中…" : "刷新"}
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {error && (
         <div className="ep-error" role="alert">

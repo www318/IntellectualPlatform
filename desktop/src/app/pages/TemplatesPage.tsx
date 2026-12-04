@@ -5,7 +5,7 @@ import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
-import { EmptyState, DataTable } from "../ui";
+import { EmptyState, DataTable, PageHead } from "../ui";
 
 const DEFAULT_DEFINITION = '{"steps":[]}';
 
@@ -122,12 +122,10 @@ export function TemplatesPage() {
   if (!canManage) {
     return (
       <section className="view active" data-panel="templates">
-        <div className="page-head">
-          <div>
-            <h1>模板管理</h1>
-            <p>复用工作流、Agent 与任务定义，减少重复配置。</p>
-          </div>
-        </div>
+        <PageHead
+          title="模板管理"
+          description="复用工作流、Agent 与任务定义，减少重复配置。"
+        />
         <section className="panel">
           <div className="panel-body">
             <strong>仅管理员可访问</strong>
@@ -142,18 +140,16 @@ export function TemplatesPage() {
 
   return (
     <section className="view active" data-panel="templates">
-      <div className="page-head">
-        <div>
-          <h1>模板管理</h1>
-          <p>复用工作流、Agent 与任务定义，减少重复配置。</p>
-        </div>
-        <div className="actions">
+      <PageHead
+        title="模板管理"
+        description="复用工作流、Agent 与任务定义，减少重复配置。"
+        actions={<>
           <button className="btn" type="button" onClick={() => void load()}>刷新</button>
           <button className="btn primary" type="button" onClick={() => setFormOpen((value) => !value)}>
             {formOpen ? "取消" : "＋ 新建模板"}
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {error && <div className="ep-error" role="alert">{error}</div>}
       {busy && <div className="ep-busy" role="status">正在处理：{busy}…</div>}

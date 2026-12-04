@@ -5,7 +5,7 @@ import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
-import { DataTable, EmptyState } from "../ui";
+import { DataTable, EmptyState, PageHead } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -209,12 +209,10 @@ export function AutomationsPage() {
   if (!canManage) {
     return (
       <section className="view active" data-panel="automations">
-        <header className="page-head">
-          <div>
-            <h1>自动化</h1>
-            <p>按固定间隔向 Agent 提问；允许工具与最高风险在调度层提前限制。</p>
-          </div>
-        </header>
+        <PageHead
+          title="自动化"
+          description="按固定间隔向 Agent 提问；允许工具与最高风险在调度层提前限制。"
+        />
         <section className="panel">
           <div className="panel-body">
             <strong>仅管理员可访问</strong>
@@ -229,18 +227,16 @@ export function AutomationsPage() {
 
   return (
     <section className="view active" data-panel="automations">
-      <header className="page-head">
-        <div>
-          <h1>自动化</h1>
-          <p>按固定间隔向 Agent 提问；允许工具与最高风险在调度层提前限制。</p>
-        </div>
-        <div className="actions">
+      <PageHead
+        title="自动化"
+        description="按固定间隔向 Agent 提问；允许工具与最高风险在调度层提前限制。"
+        actions={<>
           <button className="btn" type="button" onClick={() => void load()}>刷新</button>
           <button className="btn primary" type="button" onClick={toggleForm}>
             {formOpen ? "取消" : "＋ 新建自动化"}
           </button>
-        </div>
-      </header>
+        </>}
+      />
 
       {error && <div className="ep-error" role="alert">{error}</div>}
       {busy && <div className="ep-busy" role="status">正在处理：{busy}…</div>}

@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { fmtTime, statusMeta, toast } from "../ui";
+import { PageHead } from "./ui";
 import { goBack, useNavigate } from "./router";
 import { useChangeReviewSession, useDecisionRuns } from "./hooks/useChangeReviews";
 import {
@@ -58,12 +59,10 @@ export function ChangeReviewSessionPage({ sessionId }: { sessionId: string | nul
   if (!sessionId) {
     return (
       <section className="view active" data-panel="change-review-session">
-        <div className="page-head">
-          <div>
-            <h1>审查会话</h1>
-            <p>缺少 Session ID，请从变更审查列表进入。</p>
-          </div>
-        </div>
+        <PageHead
+          title="审查会话"
+          description="缺少 Session ID，请从变更审查列表进入。"
+        />
         <button className="btn" type="button" onClick={() => navigate("change-reviews")}>
           返回列表
         </button>
@@ -97,12 +96,10 @@ export function ChangeReviewSessionPage({ sessionId }: { sessionId: string | nul
 
   return (
     <section className="view active" data-panel="change-review-session">
-      <div className="page-head">
-        <div>
-          <h1>审查会话</h1>
-          <p>{sessionId}</p>
-        </div>
-        <div>
+      <PageHead
+        title="审查会话"
+        description={`${sessionId}`}
+        actions={<>
           <button className="btn" type="button" onClick={() => goBack("change-reviews")}>
             返回
           </button>{" "}
@@ -137,8 +134,8 @@ export function ChangeReviewSessionPage({ sessionId }: { sessionId: string | nul
           <button className="btn" type="button" onClick={() => void onReload()} disabled={loading}>
             {loading ? "加载中…" : "刷新"}
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {error && (
         <div className="ep-error" role="alert">

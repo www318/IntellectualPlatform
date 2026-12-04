@@ -5,6 +5,7 @@ import { client } from "../api";
 import type { CapabilityItem, CapabilityStatus } from "../capabilities-api";
 import { useCapabilities } from "../hooks/useCapabilities";
 import { goBack, useNavigate } from "../router";
+import { PageHead } from "../ui";
 
 const SOURCE_LABEL: Record<string, string> = {
   builtin: "内置",
@@ -87,12 +88,10 @@ export function ToolsPage() {
 
   return (
     <section className="view active" data-panel="tools">
-      <div className="page-head">
-        <div>
-          <h1>能力中心</h1>
-          <p>统一查看内置、远程 MCP、本地设备与 Skill 的当前有效状态，以及不可用的原因。</p>
-        </div>
-        <div className="actions">
+      <PageHead
+        title="能力中心"
+        description="统一查看内置、远程 MCP、本地设备与 Skill 的当前有效状态，以及不可用的原因。"
+        actions={<>
           <button className="btn sm" type="button" onClick={() => navigate("skills")}>
             Skills
           </button>
@@ -102,8 +101,8 @@ export function ToolsPage() {
           <button className="btn sm" type="button" onClick={() => goBack("more")}>
             返回
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {data ? (
         <div className="cap-summary">

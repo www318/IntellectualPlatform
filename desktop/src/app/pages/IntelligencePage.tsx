@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import type { DailyIntelligence } from "../../types";
 import { fmtTime } from "../../ui";
 import { client } from "../api";
-import { DataTable } from "../ui";
+import { DataTable, PageHead } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -75,14 +75,13 @@ export function IntelligencePage() {
 
   return (
     <section className="view active" data-panel="intelligence">
-      <header className="page-head">
-        <div><h1>每日情报</h1><p>每天一页汇总 Agent、工作流、Token 成本与知识增长。</p></div>
-        {!loading && report && (
-          <div className="actions">
-            <button className="btn" type="button" onClick={() => setRefreshKey((current) => current + 1)}>刷新</button>
-          </div>
-        )}
-      </header>
+      <PageHead
+        title="每日情报"
+        description="每天一页汇总 Agent、工作流、Token 成本与知识增长。"
+        actions={!loading && report ? (<>
+          <button className="btn" type="button" onClick={() => setRefreshKey((current) => current + 1)}>刷新</button>
+        </>) : undefined}
+      />
 
       {dateForm}
 

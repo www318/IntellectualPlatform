@@ -4,6 +4,7 @@ import type { AgentRunSummary, InboxResponse } from "../../types";
 import { fmtTime } from "../../ui";
 import { client } from "../api";
 import { useNavigate } from "../router";
+import { PageHead } from "../ui";
 
 type ActivityFilter = "all" | "approval" | "question" | "failure" | "run";
 
@@ -61,7 +62,13 @@ export function ActivityPage() {
   }
 
   return <section className="view active" data-panel="activity" onClick={onClick} aria-busy={loading}>
-    <div className="page-head"><div><h1>活动</h1><p>聚合需要你处理的审批、待确认、失败与最近的 Agent 运行。</p></div><div className="actions"><button className="btn" type="button" data-activity-refresh>刷新</button></div></div>
+    <PageHead
+      title="活动"
+      description="聚合需要你处理的审批、待确认、失败与最近的 Agent 运行。"
+      actions={<>
+        <button className="btn" type="button" data-activity-refresh>刷新</button>
+      </>}
+    />
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="tabs ep-tabs">{([ ["all", "全部"], ["approval", "审批"], ["question", "待确认"], ["failure", "失败"], ["run", "运行"] ] as const).map(([id,label]) => <button key={id} className={`tab${filter === id ? " active" : ""}`} type="button" data-activity-filter={id}>{label}</button>)}</div>
     <div className="note"><strong>当前可用范围</strong><p>活动流聚合「需要你」与最近 Agent 运行；文档、成员和系统配置变更事件尚未进入此视图。</p></div>

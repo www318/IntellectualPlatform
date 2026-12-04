@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { fmtTime, toast } from "../ui";
+import { PageHead } from "./ui";
 import { goBack, useNavigate } from "./router";
 import { useChangeReviewSession, useConflictDetail } from "./hooks/useChangeReviews";
 import {
@@ -86,12 +87,10 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
   if (!sessionId) {
     return (
       <section className="view active" data-panel="change-review-conflicts">
-        <div className="page-head">
-          <div>
-            <h1>冲突裁决</h1>
-            <p>缺少 Session ID，请从变更审查列表进入。</p>
-          </div>
-        </div>
+        <PageHead
+          title="冲突裁决"
+          description="缺少 Session ID，请从变更审查列表进入。"
+        />
         <button className="btn" type="button" onClick={() => navigate("change-reviews")}>
           返回列表
         </button>
@@ -139,12 +138,10 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
 
   return (
     <section className="view active" data-panel="change-review-conflicts">
-      <div className="page-head">
-        <div>
-          <h1>冲突工作台</h1>
-          <p>Session {sessionId}</p>
-        </div>
-        <div>
+      <PageHead
+        title="冲突工作台"
+        description={`Session ${sessionId}`}
+        actions={<>
           <button
             className="btn"
             type="button"
@@ -160,8 +157,8 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
           >
             {session.loading ? "加载中…" : "刷新"}
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {session.error && (
         <div className="ep-error" role="alert">

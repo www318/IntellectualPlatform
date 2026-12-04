@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import type { Artifact, ArtifactDetail, ArtifactDownload, ArtifactEvent, ArtifactVersion } from "../../types";
 import { fmtBytes, fmtTime, toast } from "../../ui";
 import { client } from "../api";
-import { DataTable } from "../ui";
+import { DataTable, PageHead } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -183,15 +183,16 @@ export function ArtifactsPage() {
 
   return (
     <section className="view active" data-panel="artifacts">
-      <header className="page-head">
-        <div><h1>交付产物</h1><p>发布、版本化与下载 Agent 产出的文件，保留发布事件与校验信息。</p></div>
-        <div className="actions">
+      <PageHead
+        title="交付产物"
+        description="发布、版本化与下载 Agent 产出的文件，保留发布事件与校验信息。"
+        actions={<>
           <button className="btn" type="button" onClick={() => setRefreshKey((current) => current + 1)}>刷新</button>
           <button className="btn primary" type="button" onClick={() => setFormOpen((current) => !current)}>
             {formOpen ? "取消发布" : "＋ 发布产物"}
           </button>
-        </div>
-      </header>
+        </>}
+      />
 
       {error && <div className="ep-error" role="alert">{error}</div>}
       {busy && <div className="ep-busy" role="status">正在处理：{busy}…</div>}

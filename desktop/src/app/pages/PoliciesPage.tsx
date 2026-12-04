@@ -1,7 +1,7 @@
 import type { ViewName } from "../../router";
 import { useNavigate } from "../router";
 import { useAuth } from "../auth";
-import { DataTable } from "../ui";
+import { DataTable, PageHead } from "../ui";
 
 interface CapabilityRow {
   name: string;
@@ -63,12 +63,10 @@ export function PoliciesPage() {
   if (!canManage) {
     return (
       <section className="view active" data-panel="policies">
-        <div className="page-head">
-          <div>
-            <h1>策略与安全</h1>
-            <p>Guard 能力分布在执行发生的地方：权限门、文档 ACL、工具审批、运行权限与审计。</p>
-          </div>
-        </div>
+        <PageHead
+          title="策略与安全"
+          description="Guard 能力分布在执行发生的地方：权限门、文档 ACL、工具审批、运行权限与审计。"
+        />
         <section className="panel">
           <div className="panel-body">
             <strong>仅管理员可访问</strong>
@@ -83,15 +81,13 @@ export function PoliciesPage() {
 
   return (
     <section className="view active" data-panel="policies">
-      <div className="page-head">
-        <div>
-          <h1>策略与安全</h1>
-          <p>Guard 能力分布在执行发生的地方：权限门、文档 ACL、工具审批、运行权限与审计。</p>
-        </div>
-        <div className="actions">
+      <PageHead
+        title="策略与安全"
+        description="Guard 能力分布在执行发生的地方：权限门、文档 ACL、工具审批、运行权限与审计。"
+        actions={<>
           <span className="chip">只读盘点</span>
-        </div>
-      </div>
+        </>}
+      />
 
       <div className="ep-note">
         <strong>当前可用范围</strong>

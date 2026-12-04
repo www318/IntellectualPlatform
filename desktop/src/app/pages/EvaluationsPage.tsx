@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import type { EvaluationReport } from "../../types";
 import { toast } from "../../ui";
 import { client } from "../api";
+import { PageHead } from "../ui";
 
 const DEFAULT_SAMPLES = `[
   {
@@ -75,12 +76,10 @@ export function EvaluationsPage() {
 
   return (
     <section className="view active" data-panel="evaluations">
-      <div className="page-head">
-        <div>
-          <h1>评估</h1>
-          <p>执行一次无状态评估：输入样本、k 值与阈值，查看指标与失败原因。</p>
-        </div>
-      </div>
+      <PageHead
+        title="评估"
+        description="执行一次无状态评估：输入样本、k 值与阈值，查看指标与失败原因。"
+      />
 
       <div className="ep-note">
         <strong>当前可用范围</strong>

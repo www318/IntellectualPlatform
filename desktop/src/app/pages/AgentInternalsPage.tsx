@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { DataTable } from "../ui";
+import { DataTable, PageHead } from "../ui";
 
 function DocSection({ index, id, title, children }: { index: number; id: string; title: string; children: ReactNode }) {
   return (
@@ -37,16 +37,14 @@ const CHAPTERS = [
 export function AgentInternalsPage() {
   return (
     <section className="view active" data-panel="agent-internals">
-      <div className="page-head">
-        <div>
-          <h1>多 Agent 实现原理</h1>
-          <p>委派路径、工具池过滤、父子运行与团队编排的真实实现，对应 services/agent_runtime 与 API 路由。</p>
-        </div>
-        <div className="actions">
+      <PageHead
+        title="多 Agent 实现原理"
+        description="委派路径、工具池过滤、父子运行与团队编排的真实实现，对应 services/agent_runtime 与 API 路由。"
+        actions={<>
           <a className="btn" href="#/app/teams">Agent 团队</a>
           <a className="btn" href="#/app/agent-board">Agent Board</a>
-        </div>
-      </div>
+        </>}
+      />
       <div className="doc-layout">
         <nav className="doc-index" aria-label="章节">
           <span>章节</span>

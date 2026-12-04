@@ -4,7 +4,7 @@ import type { AgentConfig, AgentDirectoryEntry, AgentRunSummary, AgentTool, Cost
 import { fmtTime, statusMeta, toast } from "../../ui";
 import { client } from "../api";
 import { useNavigate } from "../router";
-import { EmptyState } from "../ui";
+import { EmptyState, PageHead } from "../ui";
 
 /** 看板是"当前正在发生什么"，所以保持与经典界面一致的轮询节奏。 */
 const REFRESH_MS = 20_000;
@@ -435,12 +435,10 @@ export function AgentBoardPage() {
 
   return (
     <section className="view active agent-board-page" data-panel="agent-board">
-      <div className="page-head">
-        <div>
-          <h1>Agent 目录与协作看板</h1>
-          <p>统一管理 Agent 能力、执行配置、工具绑定与运行状态。</p>
-        </div>
-        <div className="actions">
+      <PageHead
+        title="Agent 目录与协作看板"
+        description="统一管理 Agent 能力、执行配置、工具绑定与运行状态。"
+        actions={<>
           <button className="btn" type="button" onClick={() => void load(() => true)}>
             刷新
           </button>
@@ -448,8 +446,8 @@ export function AgentBoardPage() {
             所有任务
           </button>
           <button className="btn primary" type="button" onClick={() => navigate("workspace")}>新建 Agent 任务</button>
-        </div>
-      </div>
+        </>}
+      />
 
       {error ? <div className="io-block danger admin-error">{error}</div> : null}
 

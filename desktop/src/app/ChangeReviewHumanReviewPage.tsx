@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { fmtTime, toast } from "../ui";
+import { PageHead } from "./ui";
 import { goBack, useNavigate } from "./router";
 import {
   useHumanReviewDetail,
@@ -115,12 +116,10 @@ export function ChangeReviewHumanReviewPage({ sessionId }: { sessionId: string |
   if (!sessionId) {
     return (
       <section className="view active" data-panel="change-review-human-review">
-        <div className="page-head">
-          <div>
-            <h1>人工审核</h1>
-            <p>缺少 Session ID，请从变更审查列表进入。</p>
-          </div>
-        </div>
+        <PageHead
+          title="人工审核"
+          description="缺少 Session ID，请从变更审查列表进入。"
+        />
         <button className="btn" type="button" onClick={() => navigate("change-reviews")}>
           返回列表
         </button>
@@ -223,12 +222,10 @@ export function ChangeReviewHumanReviewPage({ sessionId }: { sessionId: string |
 
   return (
     <section className="view active" data-panel="change-review-human-review">
-      <div className="page-head">
-        <div>
-          <h1>人工审核工作台</h1>
-          <p>Session {sessionId}</p>
-        </div>
-        <div>
+      <PageHead
+        title="人工审核工作台"
+        description={`Session ${sessionId}`}
+        actions={<>
           <button
             className="btn"
             type="button"
@@ -239,8 +236,8 @@ export function ChangeReviewHumanReviewPage({ sessionId }: { sessionId: string |
           <button className="btn" type="button" onClick={() => void refreshAll()} disabled={queue.loading}>
             {queue.loading ? "加载中…" : "刷新"}
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {queue.error && (
         <div className="ep-error" role="alert">

@@ -35,7 +35,7 @@ import {
 } from "../plugins-api";
 import { goBack } from "../router";
 import { client } from "../api";
-import { DataTable } from "../ui";
+import { DataTable, PageHead } from "../ui";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -347,12 +347,10 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
   if (!canManage) {
     return (
       <section className="view active" data-panel="plugin-detail">
-        <div className="page-head">
-          <div>
-            <h1>插件详情</h1>
-            <p>版本、配置、运行时与任务进度。</p>
-          </div>
-        </div>
+        <PageHead
+          title="插件详情"
+          description="版本、配置、运行时与任务进度。"
+        />
         <section className="panel">
           <div className="panel-body">
             <strong>仅管理员可访问</strong>

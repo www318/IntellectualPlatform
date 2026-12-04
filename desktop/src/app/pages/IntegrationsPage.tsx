@@ -13,7 +13,7 @@ import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
 import { fmtTime, statusMeta, toast } from "../../ui";
-import { DataTable } from "../ui";
+import { DataTable, PageHead } from "../ui";
 
 type Tab = "oauth" | "feishu" | "mapping" | "conventions";
 
@@ -297,9 +297,10 @@ export function IntegrationsPage() {
   if (!canManage) {
     return (
       <section className="view active" data-panel="integrations">
-        <header className="page-head">
-          <div><h1>外部系统</h1><p>管理 OAuth 连接、飞书消息入口、身份映射与上下文规范。</p></div>
-        </header>
+        <PageHead
+          title="外部系统"
+          description="管理 OAuth 连接、飞书消息入口、身份映射与上下文规范。"
+        />
         <section className="panel"><div className="panel-body">
           <strong>仅管理员可访问</strong>
           <p className="ep-muted">当前账户没有管理员角色。该页面包含租户级配置或全租户数据，请让管理员在 Web 或桌面端操作。</p>
@@ -510,10 +511,13 @@ export function IntegrationsPage() {
 
   return (
     <section className="view active" data-panel="integrations">
-      <header className="page-head">
-        <div><h1>外部系统</h1><p>管理 OAuth 连接、飞书消息入口、身份映射与上下文规范。</p></div>
-        <div className="actions"><button className="btn" type="button" onClick={() => void load()}>刷新</button></div>
-      </header>
+      <PageHead
+        title="外部系统"
+        description="管理 OAuth 连接、飞书消息入口、身份映射与上下文规范。"
+        actions={<>
+          <button className="btn" type="button" onClick={() => void load()}>刷新</button>
+        </>}
+      />
       {error && <div className="ep-error">{error}</div>}
       {busy && <div className="ep-busy">正在处理：{busy}…</div>}
       <div className="tabs ep-tabs">

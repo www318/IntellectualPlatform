@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 
 import { fmtTime, statusMeta, toast } from "../ui";
+import { PageHead } from "./ui";
 import { goBack, useNavigate } from "./router";
 import { useReviewReport } from "./hooks/useChangeReviews";
 import { stageLabel, verdictLabel, type ReviewReport } from "./change-reviews-api";
@@ -164,12 +165,10 @@ export function ChangeReviewReportPage({ sessionId }: { sessionId: string | null
   if (!sessionId) {
     return (
       <section className="view active" data-panel="change-review-report">
-        <div className="page-head">
-          <div>
-            <h1>审查报告</h1>
-            <p>缺少 Session ID，请从审查会话进入。</p>
-          </div>
-        </div>
+        <PageHead
+          title="审查报告"
+          description="缺少 Session ID，请从审查会话进入。"
+        />
         <button className="btn" type="button" onClick={() => navigate("change-reviews")}>
           返回列表
         </button>
@@ -190,12 +189,10 @@ export function ChangeReviewReportPage({ sessionId }: { sessionId: string | null
 
   return (
     <section className="view active" data-panel="change-review-report">
-      <div className="page-head">
-        <div>
-          <h1>审查报告</h1>
-          <p>Session {sessionId}</p>
-        </div>
-        <div>
+      <PageHead
+        title="审查报告"
+        description={`Session ${sessionId}`}
+        actions={<>
           <button
             className="btn"
             type="button"
@@ -206,8 +203,8 @@ export function ChangeReviewReportPage({ sessionId }: { sessionId: string | null
           <button className="btn" type="button" onClick={() => void reload()} disabled={loading}>
             {loading ? "加载中…" : "刷新"}
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {error ? (
         <div className="ep-error" role="alert">

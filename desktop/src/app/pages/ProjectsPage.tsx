@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import type { Project, ProjectMember, TaskItem } from "../../types";
 import { client } from "../api";
 import { useAuth } from "../auth";
-import { DataTable } from "../ui";
+import { DataTable, PageHead } from "../ui";
 
 function date(value: string | null | undefined): string {
   if (!value) return "—";
@@ -148,13 +148,14 @@ export function ProjectsPage() {
 
   return (
     <section className="view active" data-panel="projects">
-      <header className="page-head">
-        <div><h1>项目</h1><p>以项目为边界组织目标、成员与任务，并关联后续运行与交付物。</p></div>
-        <div className="actions">
+      <PageHead
+        title="项目"
+        description="以项目为边界组织目标、成员与任务，并关联后续运行与交付物。"
+        actions={<>
           <button className="btn" type="button" onClick={() => setRefreshKey((value) => value + 1)}>刷新</button>
           {canManage && <button className="btn primary" type="button" onClick={() => setFormOpen((value) => !value)}>{formOpen ? "取消" : "＋ 新建项目"}</button>}
-        </div>
-      </header>
+        </>}
+      />
 
       {error && <div className="ep-error" role="alert">{error}</div>}
       {busy && <div className="ep-busy" role="status">正在处理：{busy}…</div>}

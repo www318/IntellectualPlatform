@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { toast } from "../ui";
+import { PageHead } from "./ui";
 import { client } from "./api";
 import {
   createDigest,
@@ -193,17 +194,15 @@ export function ChangeReviewNewPage() {
 
   return (
     <section className="view active" data-panel="change-review-new">
-      <div className="page-head">
-        <div>
-          <h1>新建代码审查</h1>
-          <p>读取本机 Git 变更 → 冻结 Digest → 创建会话 → 启动多 Agent 审查。</p>
-        </div>
-        <div>
+      <PageHead
+        title="新建代码审查"
+        description="读取本机 Git 变更 → 冻结 Digest → 创建会话 → 启动多 Agent 审查。"
+        actions={<>
           <button className="btn" type="button" onClick={() => navigate("change-reviews")}>
             返回列表
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {!supported ? (
         <div className="ep-note">
