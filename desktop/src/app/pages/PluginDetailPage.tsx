@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 
 import type {
   PluginAcceptedJob,
+  PluginCapabilityInfo,
   PluginConfigVersion,
   PluginConfigView,
   PluginDetail,
@@ -34,6 +35,7 @@ import {
 } from "../plugins-api";
 import { goBack } from "../router";
 import { client } from "../api";
+import { DataTable } from "../ui";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -526,35 +528,29 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
               {versions.length === 0 ? (
                 <p className="ep-muted">尚未登记任何版本。</p>
               ) : (
-                <div className="ep-table-wrap">
-                  <table className="ep-table">
-                    <thead>
-                      <tr>
-                        <th>版本</th>
-                        <th>状态</th>
-                        <th>摘要</th>
-                        <th>来源</th>
-                        <th>登记时间</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {versions.map((version) => {
+                <DataTable<PluginVersionItem>
+                  columns={[
+                    { key: "version", header: "版本", render: (version) => `v${version.version}` },
+                    {
+                      key: "status",
+                      header: "状态",
+                      render: (version) => {
                         const vChip = versionChip(version.status);
-                        return (
-                          <tr key={version.id}>
-                            <td>v{version.version}</td>
-                            <td>
-                              <span className={`chip${vChip.tone ? ` ${vChip.tone}` : ""}`}>{vChip.label}</span>
-                            </td>
-                            <td className="mono">{version.digest.slice(0, 12)}…</td>
-                            <td>{version.source}</td>
-                            <td>{fmtTime(version.created_at)}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                        return <span className={`chip${vChip.tone ? ` ${vChip.tone}` : ""}`}>{vChip.label}</span>;
+                      },
+                    },
+                    {
+                      key: "digest",
+                      header: "摘要",
+                      cellClassName: "mono",
+                      render: (version) => `${version.digest.slice(0, 12)}…`,
+                    },
+                    { key: "source", header: "来源", render: (version) => version.source },
+                    { key: "created_at", header: "登记时间", render: (version) => fmtTime(version.created_at) },
+                  ]}
+                  rows={versions}
+                  rowKey={(version) => version.id}
+                />
               )}
             </div>
           </section>
@@ -714,30 +710,20 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
               {capabilities.length === 0 ? (
                 <p className="ep-muted">清单未声明能力。</p>
               ) : (
-                <div className="ep-table-wrap">
-                  <table className="ep-table">
-                    <thead>
-                      <tr>
-                        <th>能力</th>
-                        <th>说明</th>
-                        <th>副作用</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {capabilities.map((capability) => (
-                        <tr key={capability.id ?? capability.description}>
-                          <td className="mono">{capability.id}</td>
-                          <td>{capability.description || "—"}</td>
-                          <td>
-                            {capability.side_effects
-                              ? <span className="chip warn">有</span>
-                              : <span className="chip ok">无</span>}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <DataTable<PluginCapabilityInfo>
+                  columns={[
+                    { key: "id", header: "能力", cellClassName: "mono", render: (capability) => capability.id },
+                    { key: "description", header: "说明", render: (capability) => capability.description || "—" },
+                    {
+                      key: "side_effects",
+                      header: "副作用",
+                      render: (capability) =>
+                        capability.side_effects ? <span className="chip warn">有</span> : <span className="chip ok">无</span>,
+                    },
+                  ]}
+                  rows={capabilities}
+                  rowKey={(capability, index) => capability.id ?? capability.description ?? String(index)}
+                />
               )}
               <p className="ep-muted" style={{ marginTop: 8 }}>
                 同步会把能力写入工具目录（source=plugin），Agent 侧经既有绑定发现。
@@ -765,25 +751,16 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
                     <dt>窗口</dt><dd>近 30 天</dd>
                   </dl>
                   {usage.by_tool.length > 0 && (
-                    <div className="ep-table-wrap" style={{ marginTop: 8 }}>
-                      <table className="ep-table">
-                        <thead>
-                          <tr>
-                            <th>工具</th>
-                            <th>调用</th>
-                            <th>错误</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {usage.by_tool.map((item) => (
-                            <tr key={item.tool}>
-                              <td className="mono">{item.tool}</td>
-                              <td>{item.calls}</td>
-                              <td>{item.errors}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                    <div style={{ marginTop: 8 }}>
+                      <DataTable<PluginUsageSummary["by_tool"][number]>
+                        columns={[
+                          { key: "tool", header: "工具", cellClassName: "mono", render: (item) => item.tool },
+                          { key: "calls", header: "调用", render: (item) => item.calls },
+                          { key: "errors", header: "错误", render: (item) => item.errors },
+                        ]}
+                        rows={usage.by_tool}
+                        rowKey={(item) => item.tool}
+                      />
                     </div>
                   )}
                   {usage.recent_traces.length > 0 && (

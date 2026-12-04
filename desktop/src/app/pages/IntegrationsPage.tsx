@@ -13,6 +13,7 @@ import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
 import { fmtTime, statusMeta, toast } from "../../ui";
+import { DataTable } from "../ui";
 
 type Tab = "oauth" | "feishu" | "mapping" | "conventions";
 
@@ -317,23 +318,38 @@ export function IntegrationsPage() {
       <>
         <Panel title="连接">
           {oauth.length ? (
-            <div className="ep-table-wrap"><table className="ep-table">
-              <thead><tr><th>名称</th><th>状态</th><th>Client ID 环境变量</th><th>Scopes</th><th>更新</th><th>操作</th></tr></thead>
-              <tbody>{oauth.map((conn) => (
-                <tr key={conn.id}>
-                  <td><strong>{conn.name}</strong><div className="ep-muted">{conn.provider}</div></td>
-                  <td><StatusChip status={conn.status} /></td>
-                  <td><code>{conn.client_id_env}</code></td>
-                  <td>{conn.scopes || "—"}</td>
-                  <td>{fmtTime(conn.updated_at)}</td>
-                  <td className="ep-actions-cell">
-                    <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void authorize(conn)}>授权</button>
-                    <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void refreshConnection(conn)}>刷新</button>
-                    <button className="btn small danger" type="button" disabled={Boolean(busy)} onClick={() => void deleteConnection(conn)}>删除</button>
-                  </td>
-                </tr>
-              ))}</tbody>
-            </table></div>
+            <DataTable<OAuthConnection>
+              columns={[
+                {
+                  key: "name",
+                  header: "名称",
+                  render: (conn) => (
+                    <>
+                      <strong>{conn.name}</strong>
+                      <div className="ep-muted">{conn.provider}</div>
+                    </>
+                  ),
+                },
+                { key: "status", header: "状态", render: (conn) => <StatusChip status={conn.status} /> },
+                { key: "client_id_env", header: "Client ID 环境变量", render: (conn) => <code>{conn.client_id_env}</code> },
+                { key: "scopes", header: "Scopes", render: (conn) => conn.scopes || "—" },
+                { key: "updated_at", header: "更新", render: (conn) => fmtTime(conn.updated_at) },
+                {
+                  key: "actions",
+                  header: "操作",
+                  cellClassName: "ep-actions-cell",
+                  render: (conn) => (
+                    <>
+                      <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void authorize(conn)}>授权</button>
+                      <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void refreshConnection(conn)}>刷新</button>
+                      <button className="btn small danger" type="button" disabled={Boolean(busy)} onClick={() => void deleteConnection(conn)}>删除</button>
+                    </>
+                  ),
+                },
+              ]}
+              rows={oauth}
+              rowKey={(conn) => conn.id}
+            />
           ) : <p className="ep-muted">还没有 OAuth 连接</p>}
         </Panel>
         <Panel title="新建连接">
@@ -353,18 +369,28 @@ export function IntegrationsPage() {
       <>
         <Panel title="群与知识库绑定">
           {bindings.length ? (
-            <div className="ep-table-wrap"><table className="ep-table">
-              <thead><tr><th>群 ID</th><th>知识库</th><th>状态</th><th>创建</th><th>操作</th></tr></thead>
-              <tbody>{bindings.map((binding) => (
-                <tr key={binding.id}>
-                  <td><code>{binding.chat_id}</code></td>
-                  <td>{binding.knowledge_base_name}</td>
-                  <td>{binding.enabled ? <span className="chip ok">启用</span> : <span className="chip">停用</span>}</td>
-                  <td>{fmtTime(binding.created_at)}</td>
-                  <td><button className="btn small danger" type="button" disabled={Boolean(busy)} onClick={() => void unbindChat(binding)}>解绑</button></td>
-                </tr>
-              ))}</tbody>
-            </table></div>
+            <DataTable<FeishuChatBinding>
+              columns={[
+                { key: "chat_id", header: "群 ID", render: (binding) => <code>{binding.chat_id}</code> },
+                { key: "knowledge_base_name", header: "知识库", render: (binding) => binding.knowledge_base_name },
+                {
+                  key: "enabled",
+                  header: "状态",
+                  render: (binding) =>
+                    binding.enabled ? <span className="chip ok">启用</span> : <span className="chip">停用</span>,
+                },
+                { key: "created_at", header: "创建", render: (binding) => fmtTime(binding.created_at) },
+                {
+                  key: "actions",
+                  header: "操作",
+                  render: (binding) => (
+                    <button className="btn small danger" type="button" disabled={Boolean(busy)} onClick={() => void unbindChat(binding)}>解绑</button>
+                  ),
+                },
+              ]}
+              rows={bindings}
+              rowKey={(binding) => binding.id}
+            />
           ) : <p className="ep-muted">还没有绑定</p>}
         </Panel>
         <Panel title="绑定群聊">
@@ -381,18 +407,30 @@ export function IntegrationsPage() {
       <>
         <Panel title="身份映射">
           {mappings.length ? (
-            <div className="ep-table-wrap"><table className="ep-table">
-              <thead><tr><th>飞书 Open ID</th><th>IPX 用户</th><th>默认知识库</th><th>创建</th><th>操作</th></tr></thead>
-              <tbody>{mappings.map((mapping) => (
-                <tr key={mapping.id}>
-                  <td><code>{mapping.open_id}</code></td>
-                  <td>{mapping.user_email || mapping.user_id}</td>
-                  <td>{mapping.default_knowledge_base_id ? kbs.find((kb) => kb.id === mapping.default_knowledge_base_id)?.name ?? mapping.default_knowledge_base_id : "—"}</td>
-                  <td>{fmtTime(mapping.created_at)}</td>
-                  <td><button className="btn small danger" type="button" disabled={Boolean(busy)} onClick={() => void unmapUser(mapping)}>解除</button></td>
-                </tr>
-              ))}</tbody>
-            </table></div>
+            <DataTable<FeishuUserMapping>
+              columns={[
+                { key: "open_id", header: "飞书 Open ID", render: (mapping) => <code>{mapping.open_id}</code> },
+                { key: "user", header: "IPX 用户", render: (mapping) => mapping.user_email || mapping.user_id },
+                {
+                  key: "default_knowledge_base_id",
+                  header: "默认知识库",
+                  render: (mapping) =>
+                    mapping.default_knowledge_base_id
+                      ? kbs.find((kb) => kb.id === mapping.default_knowledge_base_id)?.name ?? mapping.default_knowledge_base_id
+                      : "—",
+                },
+                { key: "created_at", header: "创建", render: (mapping) => fmtTime(mapping.created_at) },
+                {
+                  key: "actions",
+                  header: "操作",
+                  render: (mapping) => (
+                    <button className="btn small danger" type="button" disabled={Boolean(busy)} onClick={() => void unmapUser(mapping)}>解除</button>
+                  ),
+                },
+              ]}
+              rows={mappings}
+              rowKey={(mapping) => mapping.id}
+            />
           ) : <p className="ep-muted">还没有身份映射</p>}
         </Panel>
         <Panel title="新增映射">
@@ -410,20 +448,37 @@ export function IntegrationsPage() {
       <>
         <Panel title="规范与经验">
           {conventions.length ? (
-            <div className="ep-table-wrap"><table className="ep-table">
-              <thead><tr><th>标题</th><th>类型</th><th>范围</th><th>优先级</th><th>状态</th><th>操作</th></tr></thead>
-              <tbody>{conventions.map((item) => (
-                <tr key={item.id}>
-                  <td><strong>{item.title}</strong><div className="ep-muted">{item.content.slice(0, 80)}</div></td>
-                  <td>{item.kind}</td><td>{item.scope}</td><td>{item.priority}</td>
-                  <td><StatusChip status={item.status} /></td>
-                  <td className="ep-actions-cell">
-                    {item.status !== "archived" && <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void archiveConvention(item)}>归档</button>}
-                    <button className="btn small danger" type="button" disabled={Boolean(busy)} onClick={() => void deleteConvention(item)}>删除</button>
-                  </td>
-                </tr>
-              ))}</tbody>
-            </table></div>
+            <DataTable<ContextConvention>
+              columns={[
+                {
+                  key: "title",
+                  header: "标题",
+                  render: (item) => (
+                    <>
+                      <strong>{item.title}</strong>
+                      <div className="ep-muted">{item.content.slice(0, 80)}</div>
+                    </>
+                  ),
+                },
+                { key: "kind", header: "类型", render: (item) => item.kind },
+                { key: "scope", header: "范围", render: (item) => item.scope },
+                { key: "priority", header: "优先级", render: (item) => item.priority },
+                { key: "status", header: "状态", render: (item) => <StatusChip status={item.status} /> },
+                {
+                  key: "actions",
+                  header: "操作",
+                  cellClassName: "ep-actions-cell",
+                  render: (item) => (
+                    <>
+                      {item.status !== "archived" && <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void archiveConvention(item)}>归档</button>}
+                      <button className="btn small danger" type="button" disabled={Boolean(busy)} onClick={() => void deleteConvention(item)}>删除</button>
+                    </>
+                  ),
+                },
+              ]}
+              rows={conventions}
+              rowKey={(item) => item.id}
+            />
           ) : <p className="ep-muted">还没有规范</p>}
         </Panel>
         <Panel title="新增规范">
