@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import jwt
 import pytest
@@ -415,6 +416,266 @@ def test_cosmetic_card_change_keeps_trust(monkeypatch, signing):
         assert refreshed.json()["material_changes"] == []
         decision = evaluate(client, account, organization["id"], agent_id)
     assert decision["allowed"] is True
+
+
+def test_explicit_deny_cannot_be_overridden_by_a_looser_policy(signing):
+    """组织级显式拒绝优先于 Agent 级允许。"""
+    account = register_account("A2A Trust Tenant")
+    with TestClient(app) as client:
+        organization = create_organization(client, account, signing)
+        agent_id = register_agent(client, account)
+        assign(client, account, agent_id, organization["id"])
+        agent_policy = create_policy(client, account, organization["id"], agent_id)
+        org_policy = create_policy(
+            client, account, organization["id"], None,
+            allowed_skills=[], denied_skills=["enterprise-research"],
+        )
+        for policy in (agent_policy, org_policy):
+            client.post(f"/api/a2a/trust-policies/{policy['id']}/approve", headers=admin_headers(account))
+        decision = evaluate(client, account, organization["id"], agent_id)
+    assert decision["allowed"] is False
+    assert "显式拒绝" in decision["reason"]
+    assert decision["policy_id"] == org_policy["id"]
+
+
+def test_every_applicable_policy_must_allow_the_skill(signing):
+    """Skill 级授权必须同时满足 Agent 级与组织级授权。"""
+    account = register_account("A2A Trust Tenant")
+    with TestClient(app) as client:
+        organization = create_organization(client, account, signing)
+        agent_id = register_agent(client, account)
+        assign(client, account, agent_id, organization["id"])
+        agent_policy = create_policy(client, account, organization["id"], agent_id)
+        org_policy = create_policy(
+            client, account, organization["id"], None, allowed_skills=["other-skill"]
+        )
+        for policy in (agent_policy, org_policy):
+            client.post(f"/api/a2a/trust-policies/{policy['id']}/approve", headers=admin_headers(account))
+        decision = evaluate(client, account, organization["id"], agent_id)
+    assert decision["allowed"] is False
+    assert "未获授权" in decision["reason"]
+
+
+def test_data_sharing_takes_the_most_restrictive_intersection(signing):
+    account = register_account("A2A Trust Tenant")
+    with TestClient(app) as client:
+        organization = create_organization(client, account, signing)
+        agent_id = register_agent(client, account)
+        assign(client, account, agent_id, organization["id"])
+        agent_policy = create_policy(
+            client, account, organization["id"], agent_id,
+            data_sharing={"public": True, "internal": True},
+        )
+        org_policy = create_policy(client, account, organization["id"], None)
+        for policy in (agent_policy, org_policy):
+            client.post(f"/api/a2a/trust-policies/{policy['id']}/approve", headers=admin_headers(account))
+        allowed = evaluate(client, account, organization["id"], agent_id)
+        denied = evaluate(client, account, organization["id"], agent_id, data_classification="internal")
+    assert allowed["allowed"] is True
+    assert denied["allowed"] is False
+    assert "internal" in denied["reason"]
+
+
+def test_revoked_organization_policy_cannot_be_overridden(signing):
+    account = register_account("A2A Trust Tenant")
+    with TestClient(app) as client:
+        organization = create_organization(client, account, signing)
+        agent_id = register_agent(client, account)
+        assign(client, account, agent_id, organization["id"])
+        agent_policy = create_policy(client, account, organization["id"], agent_id)
+        org_policy = create_policy(client, account, organization["id"], None)
+        for policy in (agent_policy, org_policy):
+            client.post(f"/api/a2a/trust-policies/{policy['id']}/approve", headers=admin_headers(account))
+        assert evaluate(client, account, organization["id"], agent_id)["allowed"] is True
+        client.post(f"/api/a2a/trust-policies/{org_policy['id']}/revoke", headers=admin_headers(account))
+        decision = evaluate(client, account, organization["id"], agent_id)
+    assert decision["allowed"] is False
+    assert decision["policy_id"] == org_policy["id"]
+
+
+def test_expired_agent_policy_does_not_fall_back_to_a_wider_organization_policy(signing):
+    """Agent 级收窄策略过期后，不能变成更宽的组织级权限。"""
+    account = register_account("A2A Trust Tenant")
+    with TestClient(app) as client:
+        organization = create_organization(client, account, signing)
+        agent_id = register_agent(client, account)
+        assign(client, account, agent_id, organization["id"])
+        agent_policy = create_policy(
+            client, account, organization["id"], agent_id,
+            allowed_skills=["other-skill"],
+            expires_at=(datetime.now(UTC) - timedelta(minutes=1)).isoformat(),
+        )
+        org_policy = create_policy(client, account, organization["id"], None)
+        for policy in (agent_policy, org_policy):
+            client.post(f"/api/a2a/trust-policies/{policy['id']}/approve", headers=admin_headers(account))
+        decision = evaluate(client, account, organization["id"], agent_id)
+    assert decision["allowed"] is False
+    assert "过期" in decision["reason"]
+    assert decision["policy_id"] == agent_policy["id"]
+
+
+def test_expired_organization_policy_denies_even_with_an_active_agent_policy(signing):
+    account = register_account("A2A Trust Tenant")
+    with TestClient(app) as client:
+        organization = create_organization(client, account, signing)
+        agent_id = register_agent(client, account)
+        assign(client, account, agent_id, organization["id"])
+        agent_policy = create_policy(client, account, organization["id"], agent_id)
+        org_policy = create_policy(
+            client, account, organization["id"], None,
+            expires_at=(datetime.now(UTC) - timedelta(minutes=1)).isoformat(),
+        )
+        for policy in (agent_policy, org_policy):
+            client.post(f"/api/a2a/trust-policies/{policy['id']}/approve", headers=admin_headers(account))
+        decision = evaluate(client, account, organization["id"], agent_id)
+    assert decision["allowed"] is False
+    assert "过期" in decision["reason"]
+    assert decision["policy_id"] == org_policy["id"]
+
+
+def test_revoked_agent_policy_cannot_be_overridden_by_the_organization_policy(signing):
+    account = register_account("A2A Trust Tenant")
+    with TestClient(app) as client:
+        organization = create_organization(client, account, signing)
+        agent_id = register_agent(client, account)
+        assign(client, account, agent_id, organization["id"])
+        agent_policy = create_policy(client, account, organization["id"], agent_id)
+        org_policy = create_policy(client, account, organization["id"], None)
+        for policy in (agent_policy, org_policy):
+            client.post(f"/api/a2a/trust-policies/{policy['id']}/approve", headers=admin_headers(account))
+        assert evaluate(client, account, organization["id"], agent_id)["allowed"] is True
+        client.post(f"/api/a2a/trust-policies/{agent_policy['id']}/revoke", headers=admin_headers(account))
+        decision = evaluate(client, account, organization["id"], agent_id)
+    assert decision["allowed"] is False
+    assert decision["policy_id"] == agent_policy["id"]
+
+
+def test_policy_without_expiry_still_authorizes(signing):
+    """没有设置过期时间的策略不受 fail-closed 影响。"""
+    account = register_account("A2A Trust Tenant")
+    with TestClient(app) as client:
+        organization = create_organization(client, account, signing)
+        agent_id = register_agent(client, account)
+        assign(client, account, agent_id, organization["id"])
+        policy = create_policy(
+            client, account, organization["id"], agent_id,
+            expires_at=(datetime.now(UTC) + timedelta(days=1)).isoformat(),
+        )
+        client.post(f"/api/a2a/trust-policies/{policy['id']}/approve", headers=admin_headers(account))
+        decision = evaluate(client, account, organization["id"], agent_id)
+    assert decision["allowed"] is True
+
+
+def test_contradictory_policy_cannot_be_created(signing):
+    account = register_account("A2A Trust Tenant")
+    with TestClient(app) as client:
+        organization = create_organization(client, account, signing)
+        agent_id = register_agent(client, account)
+        assign(client, account, agent_id, organization["id"])
+        response = client.post(
+            "/api/a2a/trust-policies",
+            json={"organization_id": organization["id"], "agent_id": agent_id,
+                  "allowed_skills": ["enterprise-research"],
+                  "denied_skills": ["enterprise-research"]},
+            headers=admin_headers(account),
+        )
+    assert response.status_code == 422
+
+
+def seed_skill(account: dict, name: str) -> None:
+    """登记一个真实的内部技能，Skill 级策略的作用域必须指向它。"""
+    db = database.connect(account["user"]["tenant_id"])
+    try:
+        db.execute(
+            "INSERT INTO skill_definitions(id,tenant_id,name,description,content,enabled,version,"
+            "created_by,scope,status) VALUES(?,?,?,?,?,TRUE,1,?,'enterprise','published')",
+            (str(uuid.uuid4()), account["user"]["tenant_id"], name, f"{name} 技能", "正文",
+             account["user"]["id"]),
+        )
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_expired_skill_policy_denies_even_when_the_agent_policy_allows(signing):
+    account = register_account("A2A Trust Tenant")
+    seed_skill(account, "enterprise-research")
+    with TestClient(app) as client:
+        organization = create_organization(client, account, signing)
+        agent_id = register_agent(client, account)
+        assign(client, account, agent_id, organization["id"])
+        agent_policy = create_policy(client, account, organization["id"], agent_id)
+        skill_policy = create_policy(
+            client, account, organization["id"], None, skill_id="enterprise-research",
+            expires_at=(datetime.now(UTC) - timedelta(minutes=1)).isoformat(),
+        )
+        for policy in (agent_policy, skill_policy):
+            client.post(f"/api/a2a/trust-policies/{policy['id']}/approve", headers=admin_headers(account))
+        decision = evaluate(client, account, organization["id"], agent_id)
+    assert decision["allowed"] is False
+    assert "过期" in decision["reason"]
+    assert decision["policy_id"] == skill_policy["id"]
+
+
+def test_skill_level_policy_can_deny_a_single_skill(signing):
+    account = register_account("A2A Trust Tenant")
+    seed_skill(account, "enterprise-research")
+    with TestClient(app) as client:
+        organization = create_organization(client, account, signing)
+        agent_id = register_agent(client, account)
+        assign(client, account, agent_id, organization["id"])
+        agent_policy = create_policy(client, account, organization["id"], agent_id)
+        skill_policy = create_policy(
+            client, account, organization["id"], None, skill_id="enterprise-research",
+            allowed_skills=[], denied_skills=["enterprise-research"],
+        )
+        for policy in (agent_policy, skill_policy):
+            client.post(f"/api/a2a/trust-policies/{policy['id']}/approve", headers=admin_headers(account))
+        decision = evaluate(client, account, organization["id"], agent_id)
+    assert decision["allowed"] is False
+    assert "显式拒绝" in decision["reason"]
+    assert decision["policy_id"] == skill_policy["id"]
+
+
+def test_skill_level_policy_only_applies_to_its_own_skill(signing):
+    account = register_account("A2A Trust Tenant")
+    seed_skill(account, "enterprise-research")
+    seed_skill(account, "db-tuning")
+    with TestClient(app) as client:
+        organization = create_organization(client, account, signing)
+        agent_id = register_agent(client, account)
+        assign(client, account, agent_id, organization["id"])
+        agent_policy = create_policy(
+            client, account, organization["id"], agent_id,
+            allowed_skills=["enterprise-research", "db-tuning"],
+        )
+        skill_policy = create_policy(
+            client, account, organization["id"], None, skill_id="db-tuning",
+            allowed_skills=[], denied_skills=["db-tuning"],
+        )
+        for policy in (agent_policy, skill_policy):
+            client.post(f"/api/a2a/trust-policies/{policy['id']}/approve", headers=admin_headers(account))
+        allowed = evaluate(client, account, organization["id"], agent_id)
+        denied = evaluate(client, account, organization["id"], agent_id, skill_id="db-tuning")
+    assert allowed["allowed"] is True
+    assert denied["allowed"] is False
+
+
+def test_skill_policy_for_an_unknown_skill_is_rejected(signing):
+    """写错技能名的策略会静默失效，对拒绝型策略来说就是越权通道。"""
+    account = register_account("A2A Trust Tenant")
+    with TestClient(app) as client:
+        organization = create_organization(client, account, signing)
+        agent_id = register_agent(client, account)
+        assign(client, account, agent_id, organization["id"])
+        response = client.post(
+            "/api/a2a/trust-policies",
+            json={"organization_id": organization["id"], "skill_id": "typo-skill",
+                  "allowed_skills": [], "denied_skills": ["typo-skill"]},
+            headers=admin_headers(account),
+        )
+    assert response.status_code == 422
+    assert "技能不存在" in response.json()["detail"]
 
 
 def test_non_admin_cannot_change_trust(signing):

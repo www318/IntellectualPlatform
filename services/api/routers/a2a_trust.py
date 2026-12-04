@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -21,12 +22,15 @@ router = APIRouter()
 class PolicyRequest(BaseModel):
     organization_id: str
     agent_id: str | None = None
+    skill_id: str | None = None
     allowed_skills: list[str] = Field(default_factory=list)
+    denied_skills: list[str] = Field(default_factory=list)
     data_sharing: dict[str, bool] = Field(default_factory=dict)
     limits: dict = Field(default_factory=dict)
     allow_files: bool = False
     allow_async: bool = True
     allow_push: bool = False
+    expires_at: datetime | None = None
 
 
 class EvaluateRequest(BaseModel):
@@ -60,19 +64,23 @@ def create_policy(body: PolicyRequest, auth=Depends(current_user), db=Depends(ge
             tenant_id=auth["tenant"],
             organization_id=body.organization_id,
             agent_id=body.agent_id,
+            skill_id=body.skill_id,
             allowed_skills=body.allowed_skills,
+            denied_skills=body.denied_skills,
             data_sharing=body.data_sharing,
             limits=body.limits,
             allow_files=body.allow_files,
             allow_async=body.allow_async,
             allow_push=body.allow_push,
+            expires_at=body.expires_at,
             created_by=auth["sub"],
         )
     except trust.TrustError as error:
         raise HTTPException(422, str(error)) from error
     audit(db, auth, "a2a.trust_policy.created", "a2a_trust_policy", policy["id"],
           {"organization_id": body.organization_id, "agent_id": body.agent_id,
-           "allowed_skills": body.allowed_skills})
+           "skill_id": body.skill_id, "allowed_skills": body.allowed_skills,
+           "denied_skills": body.denied_skills})
     db.commit()
     return policy
 
