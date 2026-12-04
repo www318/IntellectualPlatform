@@ -2,6 +2,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@ipx/ui-contract";
+
 import type {
   ChangeReviewDigest,
   ChangeReviewSession,
@@ -385,6 +387,102 @@ describe("Conflict Workspace", () => {
       }),
     );
     await waitFor(() => expect(screen.getByText(/最新版本 4/)).toBeTruthy());
+  });
+
+  it("已终结冲突只提供 REOPEN，提交时不携带规范 Finding", async () => {
+    useChangeReviewSession.mockReturnValue(
+      state({
+        session: SESSION,
+        agents: [],
+        findings: [],
+        costs: { sessionId: "session-1", totalUsd: 0, agents: [] },
+        conflicts: [CONFLICT],
+      }),
+    );
+    useConflictDetail.mockReturnValue(state({ ...CONFLICT_DETAIL, status: "RESOLVED" }));
+    arbitrateConflict.mockResolvedValue({ id: "arb-1" });
+
+    render(<ChangeReviewConflictsPage sessionId="session-1" />);
+    fireEvent.click(screen.getByText("SEVERITY_DISAGREEMENT"));
+
+    await waitFor(() => expect(screen.getByRole("option", { name: /重新打开/ })).toBeTruthy());
+    expect(screen.queryByRole("option", { name: /保留该成员/ })).toBeNull();
+
+    fireEvent.change(screen.getByPlaceholderText(/说明你依据哪些证据/), {
+      target: { value: "需要重新评估" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "提交裁决" }));
+
+    await waitFor(() =>
+      expect(arbitrateConflict).toHaveBeenCalledWith("session-1", "conflict-1", {
+        action: "REOPEN",
+        rationale: "需要重新评估",
+        expectedVersion: 1,
+        canonicalFindingId: null,
+      }),
+    );
+  });
+
+  it("422 状态机拒绝时展示服务端文案并重新读取详情", async () => {
+    const detailState = state({ ...CONFLICT_DETAIL, status: "open" });
+    useChangeReviewSession.mockReturnValue(
+      state({
+        session: SESSION,
+        agents: [],
+        findings: [],
+        costs: { sessionId: "session-1", totalUsd: 0, agents: [] },
+        conflicts: [CONFLICT],
+      }),
+    );
+    useConflictDetail.mockReturnValue(detailState);
+    arbitrateConflict.mockRejectedValue(new ApiError("冲突组状态已变化，请重新读取", 422));
+
+    render(<ChangeReviewConflictsPage sessionId="session-1" />);
+    fireEvent.click(screen.getByText("SEVERITY_DISAGREEMENT"));
+    fireEvent.change(screen.getByPlaceholderText(/说明你依据哪些证据/), {
+      target: { value: "证据对比后保留安全结论" },
+    });
+    fireEvent.change(screen.getByDisplayValue("选择一个成员 Finding"), {
+      target: { value: "finding-a" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "提交裁决" }));
+
+    await waitFor(() =>
+      expect(screen.getByText("冲突组状态已变化，请重新读取")).toBeTruthy(),
+    );
+    await waitFor(() => expect(detailState.reload).toHaveBeenCalled());
+  });
+
+  it("会话事件进入终态后只刷新一次冲突与会话", async () => {
+    const sessionState = state({
+      session: SESSION,
+      agents: [],
+      findings: [],
+      conflicts: [CONFLICT],
+    });
+    useChangeReviewSession.mockReturnValue(sessionState);
+    useConflictDetail.mockReturnValue(state(null));
+    useChangeReviewEventStream.mockReturnValue({
+      events: [
+        {
+          sequence: 1,
+          type: "execution.run.succeeded",
+          payload: {},
+          createdAt: "2026-12-04T00:01:00Z",
+        },
+      ],
+      connection: "closed",
+      error: "",
+      lastSequence: 1,
+      terminal: true,
+      reconnect: vi.fn(),
+    });
+
+    const view = render(<ChangeReviewConflictsPage sessionId="session-1" />);
+    await waitFor(() => expect(sessionState.reload).toHaveBeenCalledTimes(1));
+
+    view.rerender(<ChangeReviewConflictsPage sessionId="session-1" />);
+    await waitFor(() => expect(sessionState.reload).toHaveBeenCalledTimes(1));
   });
 });
 

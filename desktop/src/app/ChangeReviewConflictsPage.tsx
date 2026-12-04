@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { fmtTime, toast } from "../ui";
 import { EmptyState, PageHead } from "./ui";
 import { goBack, useNavigate } from "./router";
 import { useChangeReviewSession, useConflictDetail } from "./hooks/useChangeReviews";
+import { connectionLabel, useChangeReviewEventStream } from "./change-review-events";
 import {
   arbitrateConflict,
   arbitrationLabel,
@@ -12,6 +13,11 @@ import {
   verdictLabel,
   type ConflictArbitrationAction,
 } from "./change-reviews-api";
+import {
+  allowedConflictActions,
+  isConflictResolved,
+  validateArbitration,
+} from "./conflict-actions";
 
 /**
  * Conflict Resolution Workspace（CR-16）。
@@ -35,7 +41,19 @@ const ACTIONS: Array<{ value: ConflictArbitrationAction; label: string; hint: st
 ];
 
 function message(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
+  if (!(cause instanceof Error)) return String(cause);
+  try {
+    const parsed = JSON.parse(cause.message) as { message?: unknown; detail?: unknown };
+    if (typeof parsed.message === "string") return parsed.message;
+    if (typeof parsed.detail === "string") return parsed.detail;
+    if (parsed.detail && typeof parsed.detail === "object" && "message" in parsed.detail) {
+      const nested = (parsed.detail as { message?: unknown }).message;
+      if (typeof nested === "string") return nested;
+    }
+  } catch {
+    // 普通文本错误，直接使用原文。
+  }
+  return cause.message;
 }
 
 function statusOf(error: unknown): number | undefined {
@@ -75,6 +93,8 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
   const [conflict, setConflict] = useState<{ message: string; version?: number } | null>(null);
   const session = useChangeReviewSession(sessionId);
   const detail = useConflictDetail(sessionId, selected);
+  const stream = useChangeReviewEventStream(sessionId);
+  const refreshedFor = useRef<string | null>(null);
 
   useEffect(() => {
     setSubmitError("");
@@ -83,6 +103,32 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
     setCanonicalFindingId("");
     setAction("KEEP_MEMBER");
   }, [selected]);
+
+  // 会话事件流进入终态后刷新一次：Reviewer 执行结束往往才出现新的冲突组，
+  // 多次事件回调只刷新一次，避免历史回放造成请求风暴。
+  useEffect(() => {
+    if (!stream.terminal) {
+      refreshedFor.current = null;
+      return;
+    }
+    if (refreshedFor.current === sessionId) return;
+    refreshedFor.current = sessionId;
+    void session.reload();
+    if (selected) void detail.reload();
+  }, [stream.terminal, sessionId, selected, session.reload, detail.reload]);
+
+  const active = detail.data;
+  const resolved = active ? isConflictResolved(active.status) : false;
+
+  // 状态变化后把动作收敛到服务端允许的集合，避免提交必然 422 的组合。
+  useEffect(() => {
+    if (!active) return;
+    const allowed = allowedConflictActions(active.status);
+    setAction((current) => (allowed.includes(current) ? current : allowed[0]));
+    setCanonicalFindingId((current) =>
+      active.members.some((member) => member.findingId === current) ? current : "",
+    );
+  }, [selected, active?.id, active?.status]);
 
   if (!sessionId) {
     return (
@@ -100,12 +146,15 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
 
   async function onArbitrate() {
     if (!sessionId || !selected || !detail.data) return;
-    if (rationale.trim().length === 0) {
-      setSubmitError("裁决理由不能为空");
-      return;
-    }
-    if (action === "KEEP_MEMBER" && !canonicalFindingId) {
-      setSubmitError("保留该成员时必须选择一个成员 Finding");
+    const validation = validateArbitration({
+      status: detail.data.status,
+      action,
+      rationale,
+      canonicalFindingId,
+      memberFindingIds: detail.data.members.map((member) => member.findingId),
+    });
+    if (validation) {
+      setSubmitError(validation);
       return;
     }
     setSubmitting(true);
@@ -126,6 +175,8 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
         setConflict(conflictDetail(error));
       } else {
         setSubmitError(message(error));
+        // 422 表示状态机已变化：重新读取最新状态，避免继续用旧 version 提交。
+        if (statusOf(error) === 422) void detail.reload();
       }
     } finally {
       setSubmitting(false);
@@ -133,8 +184,9 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
   }
 
   const groups = session.data?.conflicts ?? [];
-  const active = detail.data;
-  const resolved = active?.status === "resolved";
+  const availableActions = ACTIONS.filter((item) =>
+    active ? allowedConflictActions(active.status).includes(item.value) : true,
+  );
 
   return (
     <section className="view active" data-panel="change-review-conflicts">
@@ -142,6 +194,7 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
         title="冲突工作台"
         description={`Session ${sessionId}`}
         actions={<>
+          <span className="chip">{connectionLabel(stream.connection)}</span>{" "}
           <button
             className="btn"
             type="button"
@@ -356,7 +409,7 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
                         setAction(event.target.value as ConflictArbitrationAction)
                       }
                     >
-                      {ACTIONS.map((item) => (
+                      {availableActions.map((item) => (
                         <option key={item.value} value={item.value}>
                           {item.label}（{item.hint}）
                         </option>
