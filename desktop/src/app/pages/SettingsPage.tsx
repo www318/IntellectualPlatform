@@ -9,6 +9,7 @@ import type {
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { fmtTime, statusMeta, toast } from "../../ui";
+import { DataTable } from "../ui";
 
 type Tab = "organization" | "delegation" | "learning" | "account";
 
@@ -165,12 +166,15 @@ export function SettingsPage() {
         <div className="ep-grid-2">
           <Panel title="组织">
             {organizations.length ? (
-              <div className="ep-table-wrap"><table className="ep-table">
-                <thead><tr><th>名称</th><th>部门数</th><th>ID</th></tr></thead>
-                <tbody>{organizations.map((org) => (
-                  <tr key={org.id}><td><strong>{org.name}</strong></td><td>{org.department_count}</td><td><code>{org.id}</code></td></tr>
-                ))}</tbody>
-              </table></div>
+              <DataTable<Organization>
+                columns={[
+                  { key: "name", header: "名称", render: (org) => <strong>{org.name}</strong> },
+                  { key: "department_count", header: "部门数", render: (org) => org.department_count },
+                  { key: "id", header: "ID", render: (org) => <code>{org.id}</code> },
+                ]}
+                rows={organizations}
+                rowKey={(org) => org.id}
+              />
             ) : <p className="ep-muted">还没有组织</p>}
           </Panel>
           <Panel title="新建组织">
@@ -182,21 +186,24 @@ export function SettingsPage() {
         </div>
         <Panel title="成员">
           {users.length ? (
-            <div className="ep-table-wrap"><table className="ep-table">
-              <thead><tr><th>显示名</th><th>邮箱</th><th>角色</th></tr></thead>
-              <tbody>{users.map((item) => {
-                const roles = item.roles ?? [];
-                return (
-                  <tr key={item.id}>
-                    <td>{item.display_name || "—"}</td>
-                    <td>{item.email}</td>
-                    <td>{roles.length ? roles.map((role, index) => (
+            <DataTable<User>
+              columns={[
+                { key: "display_name", header: "显示名", render: (item) => item.display_name || "—" },
+                { key: "email", header: "邮箱", render: (item) => item.email },
+                {
+                  key: "roles",
+                  header: "角色",
+                  render: (item) => {
+                    const roles = item.roles ?? [];
+                    return roles.length ? roles.map((role, index) => (
                       <span key={`${role}-${index}`}>{index > 0 ? " " : ""}<span className="chip">{role}</span></span>
-                    )) : "—"}</td>
-                  </tr>
-                );
-              })}</tbody>
-            </table></div>
+                    )) : "—";
+                  },
+                },
+              ]}
+              rows={users}
+              rowKey={(item) => item.id}
+            />
           ) : <p className="ep-muted">暂无成员</p>}
         </Panel>
       </>
@@ -210,18 +217,17 @@ export function SettingsPage() {
         </div>
         <Panel title="最近委派">
           {delegations.length ? (
-            <div className="ep-table-wrap"><table className="ep-table">
-              <thead><tr><th>问题</th><th>状态</th><th>目标 Agent</th><th>耗时</th><th>创建</th></tr></thead>
-              <tbody>{delegations.map((item) => (
-                <tr key={item.id}>
-                  <td>{item.question}</td>
-                  <td><StatusChip status={item.status} /></td>
-                  <td><code>{item.target_agent_id.slice(0, 12)}</code></td>
-                  <td>{item.duration_ms === null ? "—" : `${item.duration_ms}ms`}</td>
-                  <td>{fmtTime(item.created_at)}</td>
-                </tr>
-              ))}</tbody>
-            </table></div>
+            <DataTable<AgentDelegation>
+              columns={[
+                { key: "question", header: "问题", render: (item) => item.question },
+                { key: "status", header: "状态", render: (item) => <StatusChip status={item.status} /> },
+                { key: "target_agent_id", header: "目标 Agent", render: (item) => <code>{item.target_agent_id.slice(0, 12)}</code> },
+                { key: "duration_ms", header: "耗时", render: (item) => (item.duration_ms === null ? "—" : `${item.duration_ms}ms`) },
+                { key: "created_at", header: "创建", render: (item) => fmtTime(item.created_at) },
+              ]}
+              rows={delegations}
+              rowKey={(item) => item.id}
+            />
           ) : <p className="ep-muted">暂无委派记录</p>}
         </Panel>
       </>
@@ -231,26 +237,45 @@ export function SettingsPage() {
       <>
         <Panel title="候选技能">
           {candidates.length ? (
-            <div className="ep-table-wrap"><table className="ep-table">
-              <thead><tr><th>候选</th><th>状态</th><th>得分</th><th>来源</th><th>操作</th></tr></thead>
-              <tbody>{candidates.map((candidate) => (
-                <tr key={candidate.id}>
-                  <td><strong>{candidate.name}</strong><div className="ep-muted">{candidate.description}</div></td>
-                  <td><StatusChip status={candidate.status} /></td>
-                  <td>{candidate.score.toFixed(2)}</td>
-                  <td>{candidate.agent_name || candidate.run_id.slice(0, 8)}</td>
-                  <td className="ep-actions-cell">
-                    {candidate.status === "pending" && <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void evaluateCandidate(candidate)}>评估</button>}
-                    {candidate.status !== "published" && candidate.status !== "rejected" ? (
-                      <>
-                        <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void approveCandidate(candidate)}>批准</button>
-                        <button className="btn small danger" type="button" disabled={Boolean(busy)} onClick={() => void rejectCandidate(candidate)}>驳回</button>
-                      </>
-                    ) : "—"}
-                  </td>
-                </tr>
-              ))}</tbody>
-            </table></div>
+            <DataTable<SkillCandidate>
+              columns={[
+                {
+                  key: "name",
+                  header: "候选",
+                  render: (candidate) => (
+                    <>
+                      <strong>{candidate.name}</strong>
+                      <div className="ep-muted">{candidate.description}</div>
+                    </>
+                  ),
+                },
+                { key: "status", header: "状态", render: (candidate) => <StatusChip status={candidate.status} /> },
+                { key: "score", header: "得分", render: (candidate) => candidate.score.toFixed(2) },
+                {
+                  key: "source",
+                  header: "来源",
+                  render: (candidate) => candidate.agent_name || candidate.run_id.slice(0, 8),
+                },
+                {
+                  key: "actions",
+                  header: "操作",
+                  cellClassName: "ep-actions-cell",
+                  render: (candidate) => (
+                    <>
+                      {candidate.status === "pending" && <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void evaluateCandidate(candidate)}>评估</button>}
+                      {candidate.status !== "published" && candidate.status !== "rejected" ? (
+                        <>
+                          <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void approveCandidate(candidate)}>批准</button>
+                          <button className="btn small danger" type="button" disabled={Boolean(busy)} onClick={() => void rejectCandidate(candidate)}>驳回</button>
+                        </>
+                      ) : "—"}
+                    </>
+                  ),
+                },
+              ]}
+              rows={candidates}
+              rowKey={(candidate) => candidate.id}
+            />
           ) : <p className="ep-muted">暂无候选</p>}
         </Panel>
         <Panel title="从运行创建候选">

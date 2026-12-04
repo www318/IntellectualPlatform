@@ -11,6 +11,7 @@ import type {
 import { fmtTime, statusMeta, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
+import { DataTable } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -150,20 +151,15 @@ export function CostsPage() {
         <p className="ep-muted">{`近 ${integrity.days} 天调用 ${integrity.usage_calls.toLocaleString()} 次：已定价 ${integrity.usage_priced.toLocaleString()}，未定价 ${integrity.usage_unpriced.toLocaleString()}，计价失败 ${integrity.pricing_errors.toLocaleString()}，成功但未上报用量 ${integrity.usage_unmetered.toLocaleString()}。`}</p>
         <p className="ep-muted">{`金额合计 $${integrity.amount_total.toFixed(4)}，其中估算 $${integrity.amount_estimated.toFixed(4)}、实计 $${integrity.amount_actual.toFixed(4)}。成本预算只统计已定价条目：未定价期间预算会被低估。`}</p>
         {integrity.missing_prices.length > 0 && (
-          <div className="ep-table-wrap">
-            <table className="ep-table">
-              <thead><tr><th>提供方</th><th>模型</th><th>未定价调用</th></tr></thead>
-              <tbody>
-                {integrity.missing_prices.map((row, index) => (
-                  <tr key={`${row.provider}-${row.model}-${index}`}>
-                    <td>{row.provider || "未标注"}</td>
-                    <td>{row.model || "未标注"}</td>
-                    <td>{row.calls}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable<CostIntegrity["missing_prices"][number]>
+            columns={[
+              { key: "provider", header: "提供方", render: (row) => row.provider || "未标注" },
+              { key: "model", header: "模型", render: (row) => row.model || "未标注" },
+              { key: "calls", header: "未定价调用", render: (row) => row.calls },
+            ]}
+            rows={integrity.missing_prices}
+            rowKey={(row, index) => `${row.provider}-${row.model}-${index}`}
+          />
         )}
       </div>
     )
@@ -229,20 +225,15 @@ export function CostsPage() {
 
           <Panel title="成本汇总">
             {summary.length ? (
-              <div className="ep-table-wrap">
-                <table className="ep-table">
-                  <thead><tr><th>分组</th><th>金额</th><th>条目</th></tr></thead>
-                  <tbody>
-                    {summary.map((item, index) => (
-                      <tr key={`${item.key}-${index}`}>
-                        <td><code>{summaryKey(item.key)}</code></td>
-                        <td>${Number(item.amount).toFixed(4)}</td>
-                        <td>{item.entries}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable<CostSummary>
+                columns={[
+                  { key: "key", header: "分组", render: (item) => <code>{summaryKey(item.key)}</code> },
+                  { key: "amount", header: "金额", render: (item) => `$${Number(item.amount).toFixed(4)}` },
+                  { key: "entries", header: "条目", render: (item) => item.entries },
+                ]}
+                rows={summary}
+                rowKey={(item, index) => `${item.key}-${index}`}
+              />
             ) : (
               <p className="ep-muted">暂无汇总数据</p>
             )}
@@ -250,34 +241,19 @@ export function CostsPage() {
 
           <Panel title="成本明细">
             {entries.length ? (
-              <div className="ep-table-wrap">
-                <table className="ep-table">
-                  <thead>
-                    <tr>
-                      <th>运行</th>
-                      <th>类型</th>
-                      <th>数量</th>
-                      <th>单价</th>
-                      <th>金额</th>
-                      <th>币种</th>
-                      <th>时间</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {entries.map((entry) => (
-                      <tr key={entry.id}>
-                        <td><code>{entry.execution_id.slice(0, 12)}</code></td>
-                        <td>{entry.cost_type}</td>
-                        <td>{entry.quantity}</td>
-                        <td>${Number(entry.unit_price).toFixed(6)}</td>
-                        <td>${Number(entry.amount).toFixed(4)}</td>
-                        <td>{entry.currency}</td>
-                        <td>{fmtTime(entry.created_at)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable<CostEntry>
+                columns={[
+                  { key: "execution_id", header: "运行", render: (entry) => <code>{entry.execution_id.slice(0, 12)}</code> },
+                  { key: "cost_type", header: "类型", render: (entry) => entry.cost_type },
+                  { key: "quantity", header: "数量", render: (entry) => entry.quantity },
+                  { key: "unit_price", header: "单价", render: (entry) => `$${Number(entry.unit_price).toFixed(6)}` },
+                  { key: "amount", header: "金额", render: (entry) => `$${Number(entry.amount).toFixed(4)}` },
+                  { key: "currency", header: "币种", render: (entry) => entry.currency },
+                  { key: "created_at", header: "时间", render: (entry) => fmtTime(entry.created_at) },
+                ]}
+                rows={entries}
+                rowKey={(entry) => entry.id}
+              />
             ) : (
               <p className="ep-muted">暂无成本条目</p>
             )}
@@ -286,58 +262,58 @@ export function CostsPage() {
           <div className="ep-grid-2">
             <Panel title="预算">
               {budgets.length ? (
-                <div className="ep-table-wrap">
-                  <table className="ep-table">
-                    <thead>
-                      <tr>
-                        <th>类型</th>
-                        <th>范围</th>
-                        <th>限额</th>
-                        <th>本周期已用</th>
-                        <th>周期</th>
-                        <th>预警</th>
-                        <th>超额策略</th>
-                        <th>本周期</th>
-                        <th>状态</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {budgets.map((budget) => {
-                        const tokens = budget.budget_type === "tokens";
-                        const limit = tokens
+                <DataTable<Budget>
+                  columns={[
+                    {
+                      key: "budget_type",
+                      header: "类型",
+                      render: (budget) => (budget.budget_type === "tokens" ? "Token" : "金额"),
+                    },
+                    { key: "project_id", header: "范围", render: (budget) => budget.project_id || "租户" },
+                    {
+                      key: "limit_amount",
+                      header: "限额",
+                      render: (budget) =>
+                        budget.budget_type === "tokens"
                           ? Math.round(Number(budget.limit_amount || 0)).toLocaleString()
-                          : `$${Number(budget.limit_amount || 0).toFixed(2)}`;
-                        const used = tokens
+                          : `$${Number(budget.limit_amount || 0).toFixed(2)}`,
+                    },
+                    {
+                      key: "spent",
+                      header: "本周期已用",
+                      render: (budget) =>
+                        budget.budget_type === "tokens"
                           ? `${Math.round(Number(budget.spent || 0)).toLocaleString()} tok`
-                          : `$${Number(budget.spent || 0).toFixed(4)}`;
-                        return (
-                          <tr key={budget.id}>
-                            <td>{tokens ? "Token" : "金额"}</td>
-                            <td>{budget.project_id || "租户"}</td>
-                            <td>{limit}</td>
-                            <td>{used}</td>
-                            <td>{budget.period}</td>
-                            <td>{Math.round(Number(budget.warning_threshold) * 100)}%</td>
-                            <td>
-                              <select
-                                className="ep-inline-select"
-                                value={budget.policy}
-                                disabled={Boolean(busy)}
-                                onChange={(event) => void updatePolicy(budget.id, event.target.value)}
-                              >
-                                {["warn", "pause", "approval"].map((policy) => (
-                                  <option key={policy} value={policy}>{BUDGET_POLICY_LABEL[policy]}</option>
-                                ))}
-                              </select>
-                            </td>
-                            <td><StatusChip status={budget.state} /></td>
-                            <td><StatusChip status={budget.status} /></td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                          : `$${Number(budget.spent || 0).toFixed(4)}`,
+                    },
+                    { key: "period", header: "周期", render: (budget) => budget.period },
+                    {
+                      key: "warning_threshold",
+                      header: "预警",
+                      render: (budget) => `${Math.round(Number(budget.warning_threshold) * 100)}%`,
+                    },
+                    {
+                      key: "policy",
+                      header: "超额策略",
+                      render: (budget) => (
+                        <select
+                          className="ep-inline-select"
+                          value={budget.policy}
+                          disabled={Boolean(busy)}
+                          onChange={(event) => void updatePolicy(budget.id, event.target.value)}
+                        >
+                          {["warn", "pause", "approval"].map((policy) => (
+                            <option key={policy} value={policy}>{BUDGET_POLICY_LABEL[policy]}</option>
+                          ))}
+                        </select>
+                      ),
+                    },
+                    { key: "state", header: "本周期", render: (budget) => <StatusChip status={budget.state} /> },
+                    { key: "status", header: "状态", render: (budget) => <StatusChip status={budget.status} /> },
+                  ]}
+                  rows={budgets}
+                  rowKey={(budget) => budget.id}
+                />
               ) : (
                 <p className="ep-muted">暂无预算</p>
               )}
@@ -345,32 +321,26 @@ export function CostsPage() {
 
             <Panel title="模型价格">
               {prices.length ? (
-                <div className="ep-table-wrap">
-                  <table className="ep-table">
-                    <thead>
-                      <tr>
-                        <th>提供方</th>
-                        <th>模型</th>
-                        <th>版本</th>
-                        <th>输入/百万</th>
-                        <th>输出/百万</th>
-                        <th>币种</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {prices.map((price) => (
-                        <tr key={price.id}>
-                          <td>{price.provider}</td>
-                          <td>{price.model}</td>
-                          <td>v{price.price_version}</td>
-                          <td>${Number(price.input_price_per_million).toFixed(4)}</td>
-                          <td>${Number(price.output_price_per_million).toFixed(4)}</td>
-                          <td>{price.currency}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <DataTable<ModelPrice>
+                  columns={[
+                    { key: "provider", header: "提供方", render: (price) => price.provider },
+                    { key: "model", header: "模型", render: (price) => price.model },
+                    { key: "price_version", header: "版本", render: (price) => `v${price.price_version}` },
+                    {
+                      key: "input_price_per_million",
+                      header: "输入/百万",
+                      render: (price) => `$${Number(price.input_price_per_million).toFixed(4)}`,
+                    },
+                    {
+                      key: "output_price_per_million",
+                      header: "输出/百万",
+                      render: (price) => `$${Number(price.output_price_per_million).toFixed(4)}`,
+                    },
+                    { key: "currency", header: "币种", render: (price) => price.currency },
+                  ]}
+                  rows={prices}
+                  rowKey={(price) => price.id}
+                />
               ) : (
                 <p className="ep-muted">暂无价格</p>
               )}
