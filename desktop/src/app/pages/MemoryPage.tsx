@@ -4,6 +4,7 @@ import type { AgentMemoryRecord, ContextEntity, ContextFact } from "../../types"
 import { fmtTime, statusMeta, toast } from "../../ui";
 import { client } from "../api";
 import { useConfirm } from "../confirm";
+import { DataTable } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -226,25 +227,28 @@ export function MemoryPage() {
             {memories.length === 0 ? (
               <p className="ep-muted">暂无长期记忆。任务完成后会自动提取高置信度的跨会话信息。</p>
             ) : (
-              <div className="ep-table-wrap">
-                <table className="ep-table">
-                  <thead><tr><th>类型</th><th>内容</th><th>置信度</th><th>来源</th><th>创建时间</th><th>操作</th></tr></thead>
-                  <tbody>
-                    {memories.map((memory) => (
-                      <tr key={memory.id}>
-                        <td><span className="chip">{memory.kind}</span></td>
-                        <td>{memory.content}</td>
-                        <td>{Math.round((Number(memory.confidence) || 0) * 100)}%</td>
-                        <td>{memory.source}</td>
-                        <td>{fmtTime(memory.created_at)}</td>
-                        <td>
-                          <button className="btn sm danger" type="button" disabled={Boolean(busy)} onClick={() => void deleteMemory(memory)}>忘记</button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable<AgentMemoryRecord>
+                columns={[
+                  { key: "kind", header: "类型", render: (memory) => <span className="chip">{memory.kind}</span> },
+                  { key: "content", header: "内容", render: (memory) => memory.content },
+                  {
+                    key: "confidence",
+                    header: "置信度",
+                    render: (memory) => `${Math.round((Number(memory.confidence) || 0) * 100)}%`,
+                  },
+                  { key: "source", header: "来源", render: (memory) => memory.source },
+                  { key: "created_at", header: "创建时间", render: (memory) => fmtTime(memory.created_at) },
+                  {
+                    key: "actions",
+                    header: "操作",
+                    render: (memory) => (
+                      <button className="btn sm danger" type="button" disabled={Boolean(busy)} onClick={() => void deleteMemory(memory)}>忘记</button>
+                    ),
+                  },
+                ]}
+                rows={memories}
+                rowKey={(memory) => memory.id}
+              />
             )}
           </section>
 
@@ -253,27 +257,34 @@ export function MemoryPage() {
             {facts.length === 0 ? (
               <div className="panel-body">{emptyState("暂无事实", "当知识库文档被抽取后，事实会出现在这里")}</div>
             ) : (
-              <div className="ep-table-wrap">
-                <table className="ep-table">
-                  <thead><tr><th>主体</th><th>谓词</th><th>客体</th><th>置信度</th><th>状态</th><th>有效期</th><th>证据</th></tr></thead>
-                  <tbody>
-                    {facts.map((fact) => {
+              <DataTable<ContextFact>
+                columns={[
+                  { key: "subject", header: "主体", render: (fact) => <strong>{fact.subject}</strong> },
+                  { key: "predicate", header: "谓词", render: (fact) => <code>{fact.predicate}</code> },
+                  { key: "object", header: "客体", render: (fact) => fact.object || "—" },
+                  {
+                    key: "confidence",
+                    header: "置信度",
+                    render: (fact) => `${Math.round((Number(fact.confidence) || 0) * 100)}%`,
+                  },
+                  {
+                    key: "status",
+                    header: "状态",
+                    render: (fact) => {
                       const meta = statusMeta(fact.status);
-                      return (
-                        <tr key={fact.id}>
-                          <td><strong>{fact.subject}</strong></td>
-                          <td><code>{fact.predicate}</code></td>
-                          <td>{fact.object || "—"}</td>
-                          <td>{Math.round((Number(fact.confidence) || 0) * 100)}%</td>
-                          <td><span className={"chip" + (meta.tone ? " " + meta.tone : "")}>{meta.label}</span></td>
-                          <td>{fmtTime(fact.valid_from)}{fact.valid_to ? ` → ${fmtTime(fact.valid_to)}` : ""}</td>
-                          <td>{(fact.evidence ?? []).length}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                      return <span className={"chip" + (meta.tone ? " " + meta.tone : "")}>{meta.label}</span>;
+                    },
+                  },
+                  {
+                    key: "validity",
+                    header: "有效期",
+                    render: (fact) => `${fmtTime(fact.valid_from)}${fact.valid_to ? ` → ${fmtTime(fact.valid_to)}` : ""}`,
+                  },
+                  { key: "evidence", header: "证据", render: (fact) => (fact.evidence ?? []).length },
+                ]}
+                rows={facts}
+                rowKey={(fact) => fact.id}
+              />
             )}
           </section>
 
@@ -282,20 +293,15 @@ export function MemoryPage() {
             {entities.length === 0 ? (
               <p className="ep-muted">暂无实体</p>
             ) : (
-              <div className="ep-table-wrap">
-                <table className="ep-table">
-                  <thead><tr><th>实体</th><th>类型</th><th>别名</th></tr></thead>
-                  <tbody>
-                    {entities.map((entity) => (
-                      <tr key={entity.id}>
-                        <td><strong>{entity.name}</strong></td>
-                        <td><span className="chip">{entity.type}</span></td>
-                        <td>{(entity.aliases ?? []).join("、") || "—"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable<ContextEntity>
+                columns={[
+                  { key: "name", header: "实体", render: (entity) => <strong>{entity.name}</strong> },
+                  { key: "type", header: "类型", render: (entity) => <span className="chip">{entity.type}</span> },
+                  { key: "aliases", header: "别名", render: (entity) => (entity.aliases ?? []).join("、") || "—" },
+                ]}
+                rows={entities}
+                rowKey={(entity) => entity.id}
+              />
             )}
           </section>
 

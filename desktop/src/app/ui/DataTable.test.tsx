@@ -86,6 +86,20 @@ describe("DataTable", () => {
     expect(onPageChange).toHaveBeenCalledWith(3);
   });
 
+  it("行类名按行数据渲染", () => {
+    render(
+      <DataTable
+        columns={columns}
+        rows={rows}
+        rowKey={(row) => row.id}
+        rowClassName={(row) => (row.id === "b" ? "is-active" : undefined)}
+      />,
+    );
+    const body = screen.getAllByRole("row");
+    expect(body[2].className).toBe("is-active");
+    expect(body[1].className).toBe("");
+  });
+
   it("行点击回调整行数据", () => {
     const onRowClick = vi.fn();
     render(<DataTable columns={columns} rows={rows} rowKey={(row) => row.id} onRowClick={onRowClick} />);

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import type { Project, ProjectMember, TaskItem } from "../../types";
 import { client } from "../api";
 import { useAuth } from "../auth";
+import { DataTable } from "../ui";
 
 function date(value: string | null | undefined): string {
   if (!value) return "—";
@@ -191,13 +192,52 @@ export function ProjectsPage() {
                 <p className="ep-muted">{detail.description || "暂无描述"}</p>
                 <p className="ep-meta">创建于 {date(detail.created_at)} · 更新于 {date(detail.updated_at)}</p>
                 <section className="ep-panel"><div className="panel-head"><h2>成员</h2><span className="more">{members.length}</span></div>
-                  {members.length ? <div className="ep-table-wrap"><table className="ep-table"><thead><tr><th>成员</th><th>角色</th><th>加入时间</th></tr></thead><tbody>{members.map((member) => <tr key={member.id}><td>{member.display_name || member.email}</td><td><span className="chip">{member.role}</span></td><td>{date(member.created_at)}</td></tr>)}</tbody></table></div> : <p className="ep-muted">暂无成员记录</p>}
+                  {members.length ? (
+                    <DataTable<ProjectMember>
+                      columns={[
+                        { key: "member", header: "成员", render: (member) => member.display_name || member.email },
+                        { key: "role", header: "角色", render: (member) => <span className="chip">{member.role}</span> },
+                        { key: "created_at", header: "加入时间", render: (member) => date(member.created_at) },
+                      ]}
+                      rows={members}
+                      rowKey={(member) => member.id}
+                    />
+                  ) : <p className="ep-muted">暂无成员记录</p>}
                 </section>
                 <section className="ep-panel"><div className="panel-head"><h2>任务</h2><span className="more">{tasks.length}</span></div>
-                  {tasks.length ? <div className="ep-table-wrap"><table className="ep-table"><thead><tr><th>任务</th><th>状态</th><th>优先级</th><th>截止</th><th>操作</th></tr></thead><tbody>{tasks.map((task) => {
-                    const next = task.status === "done" ? null : task.status === "in_progress" ? "done" : "in_progress";
-                    return <tr key={task.id}><td><strong>{task.title}</strong>{task.description && <div className="ep-muted">{task.description}</div>}</td><td><span className="chip">{statusLabel(task.status)}</span></td><td>{task.priority || "—"}</td><td>{date(task.due_at)}</td><td>{next ? <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void updateTask(task, next)}>{next === "done" ? "完成" : task.status === "blocked" ? "恢复" : "开始"}</button> : <span className="chip ok">已完成</span>}</td></tr>;
-                  })}</tbody></table></div> : <p className="ep-muted">还没有任务</p>}
+                  {tasks.length ? (
+                    <DataTable<TaskItem>
+                      columns={[
+                        {
+                          key: "title",
+                          header: "任务",
+                          render: (task) => (
+                            <>
+                              <strong>{task.title}</strong>
+                              {task.description && <div className="ep-muted">{task.description}</div>}
+                            </>
+                          ),
+                        },
+                        { key: "status", header: "状态", render: (task) => <span className="chip">{statusLabel(task.status)}</span> },
+                        { key: "priority", header: "优先级", render: (task) => task.priority || "—" },
+                        { key: "due_at", header: "截止", render: (task) => date(task.due_at) },
+                        {
+                          key: "actions",
+                          header: "操作",
+                          render: (task) => {
+                            const next = task.status === "done" ? null : task.status === "in_progress" ? "done" : "in_progress";
+                            return next ? (
+                              <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void updateTask(task, next)}>
+                                {next === "done" ? "完成" : task.status === "blocked" ? "恢复" : "开始"}
+                              </button>
+                            ) : <span className="chip ok">已完成</span>;
+                          },
+                        },
+                      ]}
+                      rows={tasks}
+                      rowKey={(task) => task.id}
+                    />
+                  ) : <p className="ep-muted">还没有任务</p>}
                   {canManage && <form className="ep-inline-form" onSubmit={addTask}><input value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} required placeholder="新任务标题"/><select name="priority" defaultValue="medium"><option value="medium">中优先级</option><option value="high">高</option><option value="low">低</option></select><button className="btn small" type="submit" disabled={Boolean(busy)}>添加任务</button></form>}
                 </section>
               </div>

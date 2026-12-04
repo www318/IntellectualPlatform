@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
-import type { Artifact, ArtifactDetail, ArtifactDownload } from "../../types";
+import type { Artifact, ArtifactDetail, ArtifactDownload, ArtifactEvent, ArtifactVersion } from "../../types";
 import { fmtBytes, fmtTime, toast } from "../../ui";
 import { client } from "../api";
+import { DataTable } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -221,27 +222,29 @@ export function ArtifactsPage() {
             {list.length === 0 ? (
               <div className="panel-body">{emptyState("还没有交付产物", "上传文件后即可在此版本化与下载")}</div>
             ) : (
-              <div className="ep-table-wrap">
-                <table className="ep-table">
-                  <thead><tr><th>名称</th><th>产物键</th><th>类型</th><th>大小</th><th>发布时间</th></tr></thead>
-                  <tbody>
-                    {list.map((artifact) => (
-                      <tr key={artifact.id} className={artifact.id === selectedId ? "is-active" : ""}>
-                        <td>
-                          <button className="ep-link" type="button" onClick={() => setSelectedId(artifact.id)}>
-                            {artifact.name}
-                          </button>
-                          <div className="ep-muted">{artifact.filename} · v{artifact.version}</div>
-                        </td>
-                        <td><code>{artifact.artifact_key || "—"}</code></td>
-                        <td>{artifact.media_type}</td>
-                        <td>{fmtBytes(artifact.size_bytes)}</td>
-                        <td>{fmtTime(artifact.created_at)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable<Artifact>
+                columns={[
+                  {
+                    key: "name",
+                    header: "名称",
+                    render: (artifact) => (
+                      <>
+                        <button className="ep-link" type="button" onClick={() => setSelectedId(artifact.id)}>
+                          {artifact.name}
+                        </button>
+                        <div className="ep-muted">{artifact.filename} · v{artifact.version}</div>
+                      </>
+                    ),
+                  },
+                  { key: "artifact_key", header: "产物键", render: (artifact) => <code>{artifact.artifact_key || "—"}</code> },
+                  { key: "media_type", header: "类型", render: (artifact) => artifact.media_type },
+                  { key: "size_bytes", header: "大小", render: (artifact) => fmtBytes(artifact.size_bytes) },
+                  { key: "created_at", header: "发布时间", render: (artifact) => fmtTime(artifact.created_at) },
+                ]}
+                rows={list}
+                rowKey={(artifact) => artifact.id}
+                rowClassName={(artifact) => (artifact.id === selectedId ? "is-active" : undefined)}
+              />
             )}
           </section>
           <section className="panel ep-detail">
@@ -268,21 +271,16 @@ export function ArtifactsPage() {
                   {(detail.versions ?? []).length === 0 ? (
                     <p className="ep-muted">只有一个版本</p>
                   ) : (
-                    <div className="ep-table-wrap">
-                      <table className="ep-table">
-                        <thead><tr><th>版本</th><th>文件</th><th>大小</th><th>创建时间</th></tr></thead>
-                        <tbody>
-                          {(detail.versions ?? []).map((version) => (
-                            <tr key={version.id}>
-                              <td>v{version.version}</td>
-                              <td>{version.filename}</td>
-                              <td>{fmtBytes(version.size_bytes)}</td>
-                              <td>{fmtTime(version.created_at)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                    <DataTable<ArtifactVersion>
+                      columns={[
+                        { key: "version", header: "版本", render: (version) => `v${version.version}` },
+                        { key: "filename", header: "文件", render: (version) => version.filename },
+                        { key: "size_bytes", header: "大小", render: (version) => fmtBytes(version.size_bytes) },
+                        { key: "created_at", header: "创建时间", render: (version) => fmtTime(version.created_at) },
+                      ]}
+                      rows={detail.versions ?? []}
+                      rowKey={(version) => version.id}
+                    />
                   )}
                 </section>
                 <section className="panel ep-panel">
@@ -290,21 +288,16 @@ export function ArtifactsPage() {
                   {(detail.events ?? []).length === 0 ? (
                     <p className="ep-muted">暂无事件</p>
                   ) : (
-                    <div className="ep-table-wrap">
-                      <table className="ep-table">
-                        <thead><tr><th>事件</th><th>操作者</th><th>时间</th><th>详情</th></tr></thead>
-                        <tbody>
-                          {(detail.events ?? []).map((event, index) => (
-                            <tr key={`${event.event}-${index}`}>
-                              <td>{event.event}</td>
-                              <td>{event.actor_user_id || "系统"}</td>
-                              <td>{fmtTime(event.created_at)}</td>
-                              <td><code>{jsonPreview(event.detail, 160)}</code></td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                    <DataTable<ArtifactEvent>
+                      columns={[
+                        { key: "event", header: "事件", render: (event) => event.event },
+                        { key: "actor_user_id", header: "操作者", render: (event) => event.actor_user_id || "系统" },
+                        { key: "created_at", header: "时间", render: (event) => fmtTime(event.created_at) },
+                        { key: "detail", header: "详情", render: (event) => <code>{jsonPreview(event.detail, 160)}</code> },
+                      ]}
+                      rows={detail.events ?? []}
+                      rowKey={(event, index) => `${event.event}-${index}`}
+                    />
                   )}
                 </section>
               </div>

@@ -39,6 +39,8 @@ export interface DataTableProps<T> {
   emptyTitle?: string;
   loadingLabel?: string;
   onRowClick?: (row: T) => void;
+  /** 给数据行追加类名（例如选中态）；与行点击态类名合并。 */
+  rowClassName?: (row: T, index: number) => string | undefined;
   /** 受控排序；不传则使用内部状态。 */
   sort?: DataTableSort | null;
   defaultSort?: DataTableSort | null;
@@ -64,6 +66,7 @@ export function DataTable<T>({
   emptyTitle = "暂无数据",
   loadingLabel = "加载中",
   onRowClick,
+  rowClassName,
   sort,
   defaultSort = null,
   onSortChange,
@@ -137,7 +140,7 @@ export function DataTable<T>({
             {sortedRows.map((row, index) => (
               <tr
                 key={rowKey(row, index)}
-                className={onRowClick ? "ui-table-row-clickable" : undefined}
+                className={cn(rowClassName?.(row, index), onRowClick ? "ui-table-row-clickable" : null)}
                 tabIndex={onRowClick ? 0 : undefined}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
                 onKeyDown={
