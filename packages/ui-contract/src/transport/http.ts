@@ -206,6 +206,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       }
     } catch (error) {
       if (error instanceof ApiError) throw error;
+      // 调用方主动取消不是连接故障：原样抛出 AbortError，让上层按“已取消”处理。
+      if (payload.signal?.aborted) throw error;
       throw new ApiError(`无法连接服务 ${base}`, 0, requestId);
     }
     if (!response.ok) await fail(response, requestId);

@@ -248,4 +248,39 @@ describe("createApiClient", () => {
     for await (const event of client.stream("/runs/1/events")) seen.push(event.data);
     expect(seen).toEqual(['{"n":1}', '{"n":2}']);
   });
+
+  it("does not retry a 5xx and keeps the request id on the error", async () => {
+    const session = new SessionStore(memoryStorage({ access: "t", refresh: null }));
+    const fetchImpl = vi.fn(
+      async () => new Response(JSON.stringify({ detail: "内部错误" }), { status: 500 }),
+    ) as unknown as typeof fetch;
+    const client = createApiClient({ baseUrl: "http://api/api", session, fetchImpl });
+
+    await expect(client.request("/runs", { requestId: "req-500" })).rejects.toMatchObject({
+      status: 500,
+      message: "内部错误",
+      requestId: "req-500",
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("propagates a caller abort as AbortError instead of a connection error", async () => {
+    const session = new SessionStore(memoryStorage({ access: "t", refresh: null }));
+    const fetchImpl = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("The operation was aborted.", "AbortError"));
+          });
+        }),
+    ) as unknown as typeof fetch;
+    const client = createApiClient({ baseUrl: "http://api/api", session, fetchImpl });
+
+    const controller = new AbortController();
+    const pending = client.request("/runs", { signal: controller.signal });
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
 });
