@@ -1,0 +1,255 @@
+WARNING: The requested image's platform (linux/amd64) does not match the detected host platform (linux/arm64/v8) and no specific platform was requested
+A more recent version of Flyway is available. Find out more about Flyway 13.13.0 at https://rd.gt/3rXiSlV
+
+Flyway OSS Edition 10.20.1 by Redgate
+
+See release notes here: https://rd.gt/416ObMi
+Database: jdbc:postgresql://127.0.0.1:55434/ipx_clean (PostgreSQL 17.12)
+Schema history table "public"."flyway_schema_history" does not exist yet
+Successfully validated 126 migrations (execution time 00:00.098s)
+Creating Schema History table "public"."flyway_schema_history" ...
+Current version of schema "public": << Empty Schema >>
+Migrating schema "public" to version "001 - identity and tenant security"
+Migrating schema "public" to version "002 - identity sessions and security"
+Migrating schema "public" to version "003 - organization hierarchy and members"
+Migrating schema "public" to version "004 - knowledge documents acl and outbox"
+Migrating schema "public" to version "005 - feishu identity and inbox"
+Migrating schema "public" to version "013 - mcp tool platform"
+Migrating schema "public" to version "014 - ipx mcp endpoint health"
+Migrating schema "public" to version "015 - ipx agent checkpoints and tool idempotency"
+Migrating schema "public" to version "016 - ipx workflow dag engine"
+Migrating schema "public" to version "017 - python runtime schema compat"
+Migrating schema "public" to version "018 - feishu delivery attempts"
+Migrating schema "public" to version "019 - ipx retrieval and ingestion"
+Migrating schema "public" to version "020 - runtime role and feishu poll"
+Migrating schema "public" to version "021 - document chunk pages"
+Migrating schema "public" to version "022 - feishu approval results"
+DB: policy "tenant_isolation" for relation "feishu_approval_origins" does not exist, skipping
+Migrating schema "public" to version "023 - outbox relay"
+Migrating schema "public" to version "024 - feishu conversations"
+DB: policy "feishu_conversations_tenant_isolation" for relation "feishu_conversations" does not exist, skipping
+Migrating schema "public" to version "025 - knowledge graph"
+DB: policy "tenant_isolation" for relation "entities" does not exist, skipping
+DB: policy "tenant_isolation" for relation "document_entities" does not exist, skipping
+DB: policy "tenant_isolation" for relation "entity_relations" does not exist, skipping
+Migrating schema "public" to version "026 - connector hub"
+DB: policy "tenant_isolation" for relation "data_sources" does not exist, skipping
+DB: policy "tenant_isolation" for relation "data_source_sync_runs" does not exist, skipping
+DB: policy "tenant_isolation" for relation "data_source_records" does not exist, skipping
+Migrating schema "public" to version "027 - oauth connections"
+DB: policy "tenant_isolation" for relation "oauth_connections" does not exist, skipping
+Migrating schema "public" to version "028 - document ir and acl"
+DB: policy "tenant_isolation" for relation "document_acl" does not exist, skipping
+Migrating schema "public" to version "029 - feishu approval result status"
+Migrating schema "public" to version "030 - context facts"
+DB: policy "tenant_isolation" for relation "facts" does not exist, skipping
+DB: policy "tenant_isolation" for relation "fact_evidence" does not exist, skipping
+Migrating schema "public" to version "031 - entity aliases"
+DB: policy "tenant_isolation" for relation "entity_aliases" does not exist, skipping
+Migrating schema "public" to version "032 - answer skills"
+DB: policy "tenant_isolation" for relation "skill_definitions" does not exist, skipping
+Migrating schema "public" to version "033 - skill engine versions"
+DB: policy "tenant_isolation" for relation "skill_versions" does not exist, skipping
+Migrating schema "public" to version "034 - agent memory"
+DB: policy "tenant_isolation" for relation "agent_memories" does not exist, skipping
+Migrating schema "public" to version "035 - skill candidates"
+DB: policy "tenant_isolation" for relation "skill_candidates" does not exist, skipping
+Migrating schema "public" to version "036 - autonomy schedules"
+DB: policy "tenant_isolation" for relation "agent_schedules" does not exist, skipping
+Migrating schema "public" to version "037 - autonomy tool policy"
+Migrating schema "public" to version "038 - agent delegation"
+DB: policy "tenant_isolation" for relation "agent_delegations" does not exist, skipping
+Migrating schema "public" to version "039 - user profiles"
+Migrating schema "public" to version "040 - collaboration runs"
+DB: policy "collaboration_runs_tenant_isolation" for relation "collaboration_runs" does not exist, skipping
+Migrating schema "public" to version "041 - document version compare tool"
+Migrating schema "public" to version "042 - agent teams"
+DB: policy "tenant_isolation" for relation "agent_teams" does not exist, skipping
+DB: policy "tenant_isolation" for relation "agent_team_members" does not exist, skipping
+DB: policy "tenant_isolation" for relation "agent_team_runs" does not exist, skipping
+DB: policy "tenant_isolation" for relation "agent_team_tasks" does not exist, skipping
+Migrating schema "public" to version "043 - web intelligence tools"
+Migrating schema "public" to version "044 - workspace and artifacts"
+DB: policy "tenant_isolation" for relation "agent_workspaces" does not exist, skipping
+DB: policy "tenant_isolation" for relation "artifacts" does not exist, skipping
+DB: policy "tenant_isolation" for relation "artifact_events" does not exist, skipping
+Migrating schema "public" to version "045 - context conventions"
+DB: policy "tenant_isolation" for relation "context_conventions" does not exist, skipping
+Migrating schema "public" to version "046 - devices and local tools"
+Migrating schema "public" to version "047 - projects and execution core"
+DB: policy "tenant_isolation" for relation "projects" does not exist, skipping
+DB: policy "tenant_isolation" for relation "model_providers" does not exist, skipping
+DB: policy "tenant_isolation" for relation "model_profiles" does not exist, skipping
+DB: policy "tenant_isolation" for relation "harnesses" does not exist, skipping
+DB: policy "tenant_isolation" for relation "harness_capabilities" does not exist, skipping
+DB: policy "tenant_isolation" for relation "agent_versions" does not exist, skipping
+DB: policy "tenant_isolation" for relation "execution_runs" does not exist, skipping
+Migrating schema "public" to version "048 - run events and usage attribution"
+DB: policy "tenant_isolation" for relation "run_events" does not exist, skipping
+Migrating schema "public" to version "049 - run permission mode"
+DB: constraint "ck_agent_runs_permission_mode" of relation "agent_runs" does not exist, skipping
+DB: constraint "ck_execution_runs_permission_mode" of relation "execution_runs" does not exist, skipping
+Migrating schema "public" to version "050 - agent runtime binding"
+DB: constraint "fk_agent_definitions_harness" of relation "agent_definitions" does not exist, skipping
+DB: constraint "fk_agent_definitions_model_profile" of relation "agent_definitions" does not exist, skipping
+Migrating schema "public" to version "051 - document metadata and relations"
+DB: policy "tenant_isolation" for relation "document_relations" does not exist, skipping
+Migrating schema "public" to version "052 - templates and plugins"
+DB: policy "tenant_isolation" for relation "templates" does not exist, skipping
+DB: policy "tenant_isolation" for relation "plugins" does not exist, skipping
+Migrating schema "public" to version "053 - harness external config"
+Migrating schema "public" to version "054 - plugin runtime declarations"
+Migrating schema "public" to version "055 - project tasks"
+DB: policy "tenant_isolation" for relation "project_members" does not exist, skipping
+DB: policy "tenant_isolation" for relation "tasks" does not exist, skipping
+DB: policy "tenant_isolation" for relation "task_dependencies" does not exist, skipping
+DB: policy "tenant_isolation" for relation "task_assignments" does not exist, skipping
+Migrating schema "public" to version "056 - cost ledger"
+DB: policy "tenant_isolation" for relation "model_prices" does not exist, skipping
+DB: policy "tenant_isolation" for relation "cost_entries" does not exist, skipping
+DB: policy "tenant_isolation" for relation "budgets" does not exist, skipping
+DB: policy "tenant_isolation" for relation "budget_allocations" does not exist, skipping
+Migrating schema "public" to version "057 - traces and spans"
+DB: policy "tenant_isolation" for relation "traces" does not exist, skipping
+DB: policy "tenant_isolation" for relation "spans" does not exist, skipping
+Migrating schema "public" to version "058 - usage token dimensions"
+Migrating schema "public" to version "059 - agent version releases"
+DB: policy "tenant_isolation" for relation "agent_version_releases" does not exist, skipping
+Migrating schema "public" to version "060 - pairing grants"
+Migrating schema "public" to version "061 - pairing grants privileges"
+Migrating schema "public" to version "062 - mobile push devices"
+Migrating schema "public" to version "063 - agent run questions"
+DB: policy "tenant_isolation" for relation "agent_run_questions" does not exist, skipping
+Migrating schema "public" to version "064 - local run command"
+Migrating schema "public" to version "065 - computer use"
+Migrating schema "public" to version "066 - agent chat without knowledge base"
+Migrating schema "public" to version "067 - computer focus requires approval"
+Migrating schema "public" to version "068 - computer use cross platform refs"
+Migrating schema "public" to version "069 - agent memory taxonomy"
+Migrating schema "public" to version "070 - web guidance"
+DB: policy "tenant_isolation" for relation "guidance_tenant_settings" does not exist, skipping
+Migrating schema "public" to version "071 - web guidance tools"
+Migrating schema "public" to version "072 - layout gallery"
+DB: policy "tenant_isolation" for relation "layout_gallery" does not exist, skipping
+DB: policy "tenant_isolation" for relation "layout_gallery_stars" does not exist, skipping
+Migrating schema "public" to version "073 - agent tool reconciliation"
+Migrating schema "public" to version "074 - budget policy and cost integrity"
+Migrating schema "public" to version "075 - local write file"
+Migrating schema "public" to version "076 - change sets"
+Migrating schema "public" to version "077 - bind local read tools"
+Migrating schema "public" to version "078 - device pairing approval"
+Migrating schema "public" to version "079 - approval resume"
+Migrating schema "public" to version "080 - approval resume lease"
+Migrating schema "public" to version "081 - resume lease fencing"
+Migrating schema "public" to version "082 - local search files"
+Migrating schema "public" to version "083 - coding agent patch and verification"
+Migrating schema "public" to version "084 - task control and schedule history"
+Migrating schema "public" to version "085 - computer use observation snapshot"
+Migrating schema "public" to version "086 - builtin agent presets"
+Migrating schema "public" to version "087 - collaboration task executions"
+DB: policy "collaboration_task_executions_tenant_isolation" for relation "collaboration_task_executions" does not exist, skipping
+Migrating schema "public" to version "088 - collaboration reconcile"
+Migrating schema "public" to version "089 - collaboration temporal lifecycle"
+DB: constraint "collaboration_runs_temporal_status_check" of relation "collaboration_runs" does not exist, skipping
+Migrating schema "public" to version "090 - coding agent local write tools"
+Migrating schema "public" to version "091 - desktop browser tools"
+Migrating schema "public" to version "092 - device tool catalog"
+Migrating schema "public" to version "093 - context snapshots"
+Migrating schema "public" to version "094 - change digests"
+DB: policy "tenant_isolation" for relation "change_digests" does not exist, skipping
+DB: policy "tenant_isolation" for relation "change_reviews" does not exist, skipping
+Migrating schema "public" to version "095 - memory governance"
+DB: constraint "agent_memories_valid_window" of relation "agent_memories" does not exist, skipping
+DB: policy "tenant_isolation" for relation "fact_candidates" does not exist, skipping
+DB: policy "tenant_isolation" for relation "memory_candidates" does not exist, skipping
+DB: policy "tenant_isolation" for relation "fact_conflicts" does not exist, skipping
+Migrating schema "public" to version "096 - agent delegation lineage and policy"
+DB: policy "tenant_isolation" for relation "agent_delegation_policies" does not exist, skipping
+Migrating schema "public" to version "097 - conversation summaries"
+DB: policy "tenant_isolation" for relation "conversation_summaries" does not exist, skipping
+Migrating schema "public" to version "098 - change review sessions"
+DB: policy "tenant_isolation" for relation "change_review_sessions" does not exist, skipping
+DB: policy "tenant_isolation" for relation "change_review_agents" does not exist, skipping
+DB: policy "tenant_isolation" for relation "change_review_findings" does not exist, skipping
+DB: policy "tenant_isolation" for relation "change_review_feedback" does not exist, skipping
+Migrating schema "public" to version "099 - agent run lineage integrity"
+Migrating schema "public" to version "100 - internal request nonces"
+Migrating schema "public" to version "101 - change review finding versions"
+DB: policy "tenant_isolation" for relation "change_review_finding_versions" does not exist, skipping
+Migrating schema "public" to version "102 - capability center"
+Migrating schema "public" to version "103 - delegation policy and budget"
+DB: policy "tenant_isolation" for relation "delegation_budget_accounts" does not exist, skipping
+DB: policy "tenant_isolation" for relation "delegation_budget_reservations" does not exist, skipping
+DB: policy "tenant_isolation" for relation "delegation_budget_ledger" does not exist, skipping
+Migrating schema "public" to version "104 - change review conflicts"
+DB: policy "tenant_isolation" for relation "change_review_conflict_groups" does not exist, skipping
+DB: policy "tenant_isolation" for relation "change_review_conflict_members" does not exist, skipping
+Migrating schema "public" to version "105 - change review decisions"
+DB: policy "tenant_isolation" for relation "change_review_decision_runs" does not exist, skipping
+DB: policy "tenant_isolation" for relation "change_review_decisions" does not exist, skipping
+DB: policy "tenant_isolation" for relation "change_review_decision_evidence" does not exist, skipping
+DB: policy "tenant_isolation" for relation "change_review_human_decisions" does not exist, skipping
+Migrating schema "public" to version "106 - delegation outbox dispatcher"
+Migrating schema "public" to version "107 - agent activity operations"
+Migrating schema "public" to version "108 - change review context snapshot"
+Migrating schema "public" to version "109 - server browser tools"
+Migrating schema "public" to version "110 - reviewer llm executions"
+Migrating schema "public" to version "111 - conflict resolutions"
+Migrating schema "public" to version "112 - team control plane"
+DB: policy "tenant_isolation" for relation "agent_team_versions" does not exist, skipping
+DB: policy "tenant_isolation" for relation "agent_team_version_members" does not exist, skipping
+DB: policy "tenant_isolation" for relation "agent_team_policies" does not exist, skipping
+DB: policy "tenant_isolation" for relation "agent_team_approvals" does not exist, skipping
+DB: policy "tenant_isolation" for relation "agent_team_events" does not exist, skipping
+Migrating schema "public" to version "113 - decision validation"
+Migrating schema "public" to version "114 - entity alias evidence"
+DB: policy "tenant_isolation" for relation "entity_alias_evidence" does not exist, skipping
+Migrating schema "public" to version "115 - human review"
+Migrating schema "public" to version "116 - knowledge graph contracts"
+DB: policy "tenant_isolation" for relation "entity_relation_evidence" does not exist, skipping
+DB: policy "tenant_isolation" for relation "kg_ontologies" does not exist, skipping
+DB: policy "tenant_isolation" for relation "kg_build_jobs" does not exist, skipping
+DB: policy "tenant_isolation" for relation "kg_governance_audit" does not exist, skipping
+Migrating schema "public" to version "117 - entity governance"
+DB: policy "tenant_isolation" for relation "kg_entity_merge_events" does not exist, skipping
+DB: policy "tenant_isolation" for relation "kg_entity_merge_candidates" does not exist, skipping
+Migrating schema "public" to version "118 - a2a registry"
+DB: policy "tenant_isolation" for relation "a2a_agents" does not exist, skipping
+DB: policy "tenant_isolation" for relation "a2a_agent_interfaces" does not exist, skipping
+DB: policy "tenant_isolation" for relation "a2a_agent_skills" does not exist, skipping
+DB: policy "tenant_isolation" for relation "a2a_agent_card_versions" does not exist, skipping
+DB: policy "tenant_isolation" for relation "a2a_agent_health" does not exist, skipping
+Migrating schema "public" to version "119 - desktop browser task tools"
+Migrating schema "public" to version "121 - a2a identity"
+DB: policy "tenant_isolation" for relation "a2a_organizations" does not exist, skipping
+DB: policy "tenant_isolation" for relation "a2a_oauth_clients" does not exist, skipping
+DB: policy "tenant_isolation" for relation "a2a_credentials" does not exist, skipping
+DB: policy "tenant_isolation" for relation "a2a_credential_rotations" does not exist, skipping
+Migrating schema "public" to version "122 - a2a trust"
+DB: policy "tenant_isolation" for relation "a2a_trust_policies" does not exist, skipping
+Migrating schema "public" to version "123 - knowledge graph agent tools"
+Migrating schema "public" to version "124 - a2a server tasks"
+DB: policy "tenant_isolation" for relation "a2a_tasks" does not exist, skipping
+DB: policy "tenant_isolation" for relation "a2a_task_events" does not exist, skipping
+DB: policy "tenant_isolation" for relation "a2a_request_nonces" does not exist, skipping
+DB: policy "tenant_isolation" for relation "a2a_published_cards" does not exist, skipping
+Migrating schema "public" to version "125 - plugin versions"
+DB: policy "tenant_isolation" for relation "plugin_versions" does not exist, skipping
+Migrating schema "public" to version "126 - memory entity links"
+DB: policy "tenant_isolation" for relation "memory_entity_links" does not exist, skipping
+Migrating schema "public" to version "127 - change review conflict arbiter"
+Migrating schema "public" to version "128 - plugin install jobs"
+DB: policy "tenant_isolation" for relation "plugin_install_jobs" does not exist, skipping
+Migrating schema "public" to version "129 - a2a trust deny override"
+Migrating schema "public" to version "130 - memory provenance"
+DB: policy "tenant_isolation" for relation "memory_provenance" does not exist, skipping
+Migrating schema "public" to version "131 - plugin config versions"
+DB: policy "tenant_isolation" for relation "plugin_config_versions" does not exist, skipping
+Migrating schema "public" to version "132 - plugin runtime instances"
+DB: policy "tenant_isolation" for relation "plugin_runtime_instances" does not exist, skipping
+Migrating schema "public" to version "133 - plugin capability bindings"
+Migrating schema "public" to version "134 - plugin marketplace"
+DB: policy "tenant_isolation" for relation "plugin_listings" does not exist, skipping
+DB: policy "tenant_isolation" for relation "plugin_submissions" does not exist, skipping
+DB: policy "tenant_isolation" for relation "plugin_reviews" does not exist, skipping
+Successfully applied 126 migrations to schema "public", now at version v134 (execution time 00:00.918s)

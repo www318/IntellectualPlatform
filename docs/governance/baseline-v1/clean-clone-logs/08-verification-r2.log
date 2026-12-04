@@ -1,0 +1,80 @@
+== 6. Flyway 历史概况 ==
+ history_rows | min_rank | max_rank | max_version | failed_rows 
+--------------+----------+----------+-------------+-------------
+          126 |        1 |      126 |         134 |           0
+(1 row)
+
+== 6. 版本集合与跳号核对 ==
+ distinct_versions | null_checksums | gap_rows 
+-------------------+----------------+----------
+               126 |              0 |        0
+(1 row)
+
+== 7. V130～V134 checksum ==
+ version |        description         |  checksum  |        installed_on        | success 
+---------+----------------------------+------------+----------------------------+---------
+ 130     | memory provenance          |  831233024 | 2026-12-04 14:35:31.809312 | t
+ 131     | plugin config versions     | -221644176 | 2026-12-04 14:35:31.82037  | t
+ 132     | plugin runtime instances   | 1807899072 | 2026-12-04 14:35:31.827406 | t
+ 133     | plugin capability bindings | 1268711331 | 2026-12-04 14:35:31.835799 | t
+ 134     | plugin marketplace         | 1621970027 | 2026-12-04 14:35:31.844291 | t
+(5 rows)
+
+== 8. 关键表 RLS ==
+        tablename         | rowsecurity | forcerowsecurity 
+--------------------------+-------------+------------------
+ memory_provenance        | t           | t
+ plugin_config_versions   | t           | t
+ plugin_listings          | t           | t
+ plugin_reviews           | t           | t
+ plugin_runtime_instances | t           | t
+ plugin_submissions       | t           | t
+(6 rows)
+
+== 8. V130 复合外键依赖的唯一索引 ==
+                                                      indexdef                                                       
+---------------------------------------------------------------------------------------------------------------------
+ CREATE INDEX idx_agent_memories_owner ON public.agent_memories USING btree (tenant_id, user_id, status, expires_at)
+ CREATE INDEX idx_agent_memories_agent ON public.agent_memories USING btree (tenant_id, user_id, agent_id, status)
+ CREATE INDEX idx_agent_memories_current ON public.agent_memories USING btree (tenant_id, user_id, tx_to)
+ CREATE UNIQUE INDEX uq_agent_memories_tenant_id ON public.agent_memories USING btree (tenant_id, id)
+(4 rows)
+
+                  conname                   |                                          definition                                           
+--------------------------------------------+-----------------------------------------------------------------------------------------------
+ memory_provenance_tenant_id_fkey           | FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+ memory_provenance_tenant_id_memory_id_fkey | FOREIGN KEY (tenant_id, memory_id) REFERENCES agent_memories(tenant_id, id) ON DELETE CASCADE
+(2 rows)
+
+== 8. tool_definitions transport 约束 ==
+             conname              |                                                                              definition                                                                               
+----------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ tool_definitions_transport_check | CHECK (((transport)::text = ANY ((ARRAY['builtin'::character varying, 'mcp'::character varying, 'device'::character varying, 'plugin'::character varying])::text[])))
+(1 row)
+
+== 8. 关键索引 ==
+             indexname             |        tablename         
+-----------------------------------+--------------------------
+ idx_memory_provenance_active      | memory_provenance
+ idx_plugin_config_versions_plugin | plugin_config_versions
+ idx_plugin_listings_catalog       | plugin_listings
+ uq_plugin_runtime_active          | plugin_runtime_instances
+(4 rows)
+
+== 8. ipx_app 权限 ==
+        tablename         | sel | ins | upd | del 
+--------------------------+-----+-----+-----+-----
+ memory_provenance        | t   | t   | t   | t
+ plugin_config_versions   | t   | t   | t   | t
+ plugin_listings          | t   | t   | t   | t
+ plugin_reviews           | t   | t   | t   | t
+ plugin_runtime_instances | t   | t   | t   | t
+ plugin_submissions       | t   | t   | t   | t
+(6 rows)
+
+== 8. Marketplace RLS 策略（公开目录分支）==
+     polname      |                                                                   using_expr                                                                    
+------------------+-------------------------------------------------------------------------------------------------------------------------------------------------
+ tenant_isolation | ((tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) OR (published AND ((visibility)::text = 'public'::text)))
+(1 row)
+

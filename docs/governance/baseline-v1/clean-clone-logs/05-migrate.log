@@ -1,0 +1,39 @@
+WARNING: The requested image's platform (linux/amd64) does not match the detected host platform (linux/arm64/v8) and no specific platform was requested
+Flyway OSS Edition 10.20.1 by Redgate
+
+See release notes here: https://rd.gt/416ObMi
+Database: jdbc:postgresql://127.0.0.1:55433/ipx_clean (PostgreSQL 17.12)
+Schema history table "public"."flyway_schema_history" does not exist yet
+Successfully validated 126 migrations (execution time 00:00.137s)
+Creating Schema History table "public"."flyway_schema_history" ...
+Current version of schema "public": << Empty Schema >>
+Migrating schema "public" to version "001 - identity and tenant security"
+Migrating schema "public" to version "002 - identity sessions and security"
+Migrating schema "public" to version "003 - organization hierarchy and members"
+Migrating schema "public" to version "004 - knowledge documents acl and outbox"
+Migrating schema "public" to version "005 - feishu identity and inbox"
+Migrating schema "public" to version "013 - mcp tool platform"
+Migrating schema "public" to version "014 - ipx mcp endpoint health"
+Migrating schema "public" to version "015 - ipx agent checkpoints and tool idempotency"
+Migrating schema "public" to version "016 - ipx workflow dag engine"
+Migrating schema "public" to version "017 - python runtime schema compat"
+ERROR: Migration of schema "public" to version "017 - python runtime schema compat" failed! Changes successfully rolled back.
+ERROR: Script V017__python_runtime_schema_compat.sql failed
+----------------------------------------------------
+SQL State  : 42704
+Error Code : 0
+Message    : ERROR: role "ipx_app" does not exist
+Location   : /flyway/sql/V017__python_runtime_schema_compat.sql (/flyway/sql/V017__python_runtime_schema_compat.sql)
+Line       : 218
+Statement  : Run Flyway with -X option to see the actual statement causing the problem
+
+Caused by: Script V017__python_runtime_schema_compat.sql failed
+----------------------------------------------------
+SQL State  : 42704
+Error Code : 0
+Message    : ERROR: role "ipx_app" does not exist
+Location   : /flyway/sql/V017__python_runtime_schema_compat.sql (/flyway/sql/V017__python_runtime_schema_compat.sql)
+Line       : 218
+Statement  : Run Flyway with -X option to see the actual statement causing the problem
+
+Caused by: org.postgresql.util.PSQLException: ERROR: role "ipx_app" does not exist
