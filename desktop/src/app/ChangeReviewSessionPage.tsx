@@ -299,13 +299,11 @@ export function ChangeReviewSessionPage({ sessionId: routeId }: { sessionId: str
                     <span className="trow-main">
                       <span className="task-name">{agent.role}</span>
                       <span className="task-sub">
-                        {agent.findings_count ?? agent.findingsCount ?? 0} 个 Finding ·{" "}
+                        {agent.findings_count ?? 0} 个 Finding ·{" "}
                         {agent.prompt_tokens ?? 0} + {agent.completion_tokens ?? 0} tokens ·{" "}
                         {agent.latency_ms ?? 0}ms · ${agent.costUsd.toFixed(4)}
                         {agent.error ? ` · 错误：${agent.error}` : ""}
-                        {agent.skip_reason ?? agent.skipReason
-                          ? ` · 跳过：${agent.skip_reason ?? agent.skipReason}`
-                          : ""}
+                        {agent.skip_reason ? ` · 跳过：${agent.skip_reason}` : ""}
                       </span>
                     </span>
                     <StatusChip status={agent.status} />

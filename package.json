@@ -6,9 +6,12 @@
   "description": "Dev-only UI audit and snapshot tooling for IPX.",
   "devDependencies": {
     "@playwright/test": "1.65.1",
+    "openapi-typescript": "7.13.0",
     "playwright-core": "1.65.1"
   },
   "scripts": {
-    "ui:snapshot": "node scripts/ui_snapshot.mjs"
+    "ui:snapshot": "node scripts/ui_snapshot.mjs",
+    "api:types": "openapi-typescript contracts/openapi/ipx-api-v1.json -o contracts/openapi/ipx-api.d.ts",
+    "api:types:check": "openapi-typescript contracts/openapi/ipx-api-v1.json -o /tmp/ipx-api.check.d.ts && diff -u contracts/openapi/ipx-api.d.ts /tmp/ipx-api.check.d.ts"
   }
 }

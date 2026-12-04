@@ -17,6 +17,40 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from services.api import database
+from services.api.change_review_contracts import (
+    AmendFindingResponse,
+    AnalysisBatchCreated,
+    AnalysisBatchExecuted,
+    ChangeReviewDigest,
+    ConflictArbitration,
+    ConflictDetailResponse,
+    ConflictGroupRecord,
+    ConflictResolutionRun,
+    CreateSessionResponse,
+    DecisionDetailResponse,
+    DecisionRecord,
+    DecisionRunRecord,
+    DecisionValidationHistoryResponse,
+    FeedbackResponse,
+    FindingRecord,
+    FindingSnapshotRecord,
+    HumanReviewQueue,
+    ReviewAssignment,
+    ReviewDetailResponse,
+    ReviewHistoryResponse,
+    ReviewQueueResponse,
+    ReviewReport,
+    SessionCosts,
+    SessionDiff,
+    SessionEventFrame,
+    SessionRecord,
+    SessionReport,
+    StartSessionResponse,
+    SubmitVerdictResponse,
+    ValidateDecisionResponse,
+    ValidateDecisionRunResponse,
+    AgentRecord,
+)
 from services.api.database import get_db
 from services.api.routers.common import audit
 from services.api.security import current_user
@@ -153,7 +187,10 @@ def _load_session(db, tenant_id: str, session_id: str) -> dict[str, Any]:
     return dict(row)
 
 
-@router.post("/api/change-reviews/sessions")
+@router.post(
+    "/api/change-reviews/sessions",
+    responses={200: {"model": CreateSessionResponse}},
+)
 def create_session(
     body: SessionRequest,
     request: Request,
@@ -240,7 +277,10 @@ def _run_session_in_background(tenant_id: str, session_id: str) -> None:
         db.close()
 
 
-@router.post("/api/change-reviews/sessions/{session_id}/start")
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/start",
+    responses={200: {"model": StartSessionResponse}},
+)
 def start_session(
     session_id: str,
     auth=Depends(current_user),
@@ -295,7 +335,10 @@ def start_session(
     }
 
 
-@router.post("/api/change-reviews/sessions/{session_id}/decision-runs")
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/decision-runs",
+    responses={200: {"model": AnalysisBatchCreated}},
+)
 def create_session_decision_run(
     session_id: str,
     body: AnalysisBatchRequest,
@@ -340,7 +383,10 @@ def create_session_decision_run(
     return result
 
 
-@router.post("/api/change-reviews/sessions/{session_id}/decision-runs/{decision_run_id}/execute")
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/decision-runs/{decision_run_id}/execute",
+    responses={200: {"model": AnalysisBatchExecuted}},
+)
 def execute_session_decision_run(
     session_id: str,
     decision_run_id: str,
@@ -382,7 +428,8 @@ def execute_session_decision_run(
 
 
 @router.post(
-    "/api/change-reviews/sessions/{session_id}/decision-runs/{decision_run_id}/conflict-resolutions"
+    "/api/change-reviews/sessions/{session_id}/decision-runs/{decision_run_id}/conflict-resolutions",
+    responses={200: {"model": ConflictResolutionRun}},
 )
 def resolve_session_decision_run_conflicts(
     session_id: str,
@@ -415,7 +462,10 @@ def resolve_session_decision_run_conflicts(
 
 
 
-@router.get("/api/change-reviews/sessions")
+@router.get(
+    "/api/change-reviews/sessions",
+    responses={200: {"model": list[SessionRecord]}},
+)
 def list_sessions(auth=Depends(current_user), db=Depends(get_db)):
     rows = db.execute(
         "SELECT * FROM change_review_sessions WHERE tenant_id=? ORDER BY created_at DESC LIMIT 30",
@@ -424,12 +474,18 @@ def list_sessions(auth=Depends(current_user), db=Depends(get_db)):
     return [_session_row(dict(row)) for row in rows]
 
 
-@router.get("/api/change-reviews/sessions/{session_id}")
+@router.get(
+    "/api/change-reviews/sessions/{session_id}",
+    responses={200: {"model": SessionRecord}},
+)
 def get_session(session_id: str, auth=Depends(current_user), db=Depends(get_db)):
     return _session_row(_load_session(db, auth["tenant"], session_id))
 
 
-@router.get("/api/change-reviews/sessions/{session_id}/agents")
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/agents",
+    responses={200: {"model": list[AgentRecord]}},
+)
 def session_agents(session_id: str, auth=Depends(current_user), db=Depends(get_db)):
     _load_session(db, auth["tenant"], session_id)
     rows = db.execute(
@@ -450,7 +506,10 @@ def session_agents(session_id: str, auth=Depends(current_user), db=Depends(get_d
     ]
 
 
-@router.get("/api/change-reviews/sessions/{session_id}/findings")
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/findings",
+    responses={200: {"model": list[FindingRecord]}},
+)
 def session_findings(session_id: str, auth=Depends(current_user), db=Depends(get_db)):
     _load_session(db, auth["tenant"], session_id)
     rows = db.execute(
@@ -551,7 +610,10 @@ def _decision_run_row(row) -> dict[str, Any]:
     }
 
 
-@router.get("/api/change-reviews/sessions/{session_id}/decision-runs")
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/decision-runs",
+    responses={200: {"model": list[DecisionRunRecord]}},
+)
 def session_decision_runs(
     session_id: str,
     auth=Depends(current_user),
@@ -575,7 +637,10 @@ def session_decision_runs(
     return [_decision_run_row(row) for row in rows]
 
 
-@router.get("/api/change-reviews/sessions/{session_id}/decision-runs/{decision_run_id}/decisions")
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/decision-runs/{decision_run_id}/decisions",
+    responses={200: {"model": list[DecisionRecord]}},
+)
 def decision_run_decisions(
     session_id: str,
     decision_run_id: str,
@@ -599,7 +664,10 @@ def decision_run_decisions(
     return [_decision_record(row) for row in rows]
 
 
-@router.get("/api/change-reviews/sessions/{session_id}/decisions/{decision_id}")
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/decisions/{decision_id}",
+    responses={200: {"model": DecisionDetailResponse}},
+)
 def decision_detail(
     session_id: str,
     decision_id: str,
@@ -764,7 +832,10 @@ def _validated_decision_id(db, tenant_id: str, validation_run_id: str | None) ->
     return str(row["id"]) if row else None
 
 
-@router.post("/api/change-reviews/sessions/{session_id}/decisions/{decision_id}/validations")
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/decisions/{decision_id}/validations",
+    responses={200: {"model": ValidateDecisionResponse}},
+)
 def validate_decision(
     session_id: str,
     decision_id: str,
@@ -817,7 +888,8 @@ def validate_decision(
 
 
 @router.post(
-    "/api/change-reviews/sessions/{session_id}/decision-runs/{decision_run_id}/validations"
+    "/api/change-reviews/sessions/{session_id}/decision-runs/{decision_run_id}/validations",
+    responses={200: {"model": ValidateDecisionRunResponse}},
 )
 def validate_decision_run(
     session_id: str,
@@ -871,7 +943,10 @@ def validate_decision_run(
     }
 
 
-@router.get("/api/change-reviews/sessions/{session_id}/decisions/{decision_id}/validations")
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/decisions/{decision_id}/validations",
+    responses={200: {"model": DecisionValidationHistoryResponse}},
+)
 def decision_validation_history(
     session_id: str,
     decision_id: str,
@@ -888,7 +963,10 @@ def decision_validation_history(
     }
 
 
-@router.get("/api/change-reviews/sessions/{session_id}/findings/{finding_id}/versions")
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/findings/{finding_id}/versions",
+    responses={200: {"model": list[FindingSnapshotRecord]}},
+)
 def finding_versions(
     session_id: str,
     finding_id: str,
@@ -900,7 +978,10 @@ def finding_versions(
     return list_versions(db, auth["tenant"], finding_id)
 
 
-@router.patch("/api/change-reviews/sessions/{session_id}/findings/{finding_id}")
+@router.patch(
+    "/api/change-reviews/sessions/{session_id}/findings/{finding_id}",
+    responses={200: {"model": AmendFindingResponse}},
+)
 def amend_finding(
     session_id: str,
     finding_id: str,
@@ -934,7 +1015,10 @@ def amend_finding(
     return {"findingId": finding_id, "version": snapshot["version"], "snapshot": snapshot}
 
 
-@router.get("/api/change-reviews/sessions/{session_id}/conflicts")
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/conflicts",
+    responses={200: {"model": list[ConflictGroupRecord]}},
+)
 def session_conflicts(
     session_id: str,
     request: Request,
@@ -966,7 +1050,10 @@ def session_conflicts(
     return items
 
 
-@router.get("/api/change-reviews/sessions/{session_id}/conflicts/{conflict_id}")
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/conflicts/{conflict_id}",
+    responses={200: {"model": ConflictDetailResponse}},
+)
 def session_conflict_detail(
     session_id: str,
     conflict_id: str,
@@ -1154,7 +1241,10 @@ def _arbitration_failure(error: ConflictArbitrationError) -> None:
     raise HTTPException(error.status_code, detail)
 
 
-@router.get("/api/change-reviews/sessions/{session_id}/conflicts/{conflict_id}/arbitrations")
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/conflicts/{conflict_id}/arbitrations",
+    responses={200: {"model": list[ConflictArbitration]}},
+)
 def session_conflict_arbitrations(
     session_id: str,
     conflict_id: str,
@@ -1168,7 +1258,10 @@ def session_conflict_arbitrations(
     )
 
 
-@router.post("/api/change-reviews/sessions/{session_id}/conflicts/{conflict_id}/arbitrations")
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/conflicts/{conflict_id}/arbitrations",
+    responses={200: {"model": ConflictArbitration}},
+)
 def arbitrate_session_conflict(
     session_id: str,
     conflict_id: str,
@@ -1218,13 +1311,19 @@ def arbitrate_session_conflict(
 
 
 
-@router.get("/api/change-reviews/sessions/{session_id}/report")
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/report",
+    responses={200: {"model": SessionReport}},
+)
 def session_report(session_id: str, auth=Depends(current_user), db=Depends(get_db)):
     _load_session(db, auth["tenant"], session_id)
     return build_report(db, auth["tenant"], session_id)
 
 
-@router.get("/api/change-reviews/sessions/{session_id}/review-report")
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/review-report",
+    responses={200: {"model": ReviewReport}},
+)
 def session_review_report(session_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """完整审查报告：Digest / Reviewer / Finding / Decision / Evidence / 冲突 /
     人工审核 / 验证 / 成本 / 时间线 / 未解决问题。全部来自服务端事实。"""
@@ -1232,7 +1331,10 @@ def session_review_report(session_id: str, auth=Depends(current_user), db=Depend
     return build_review_report(db, auth["tenant"], session_id)
 
 
-@router.get("/api/change-reviews/sessions/{session_id}/costs")
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/costs",
+    responses={200: {"model": SessionCosts}},
+)
 def session_costs(session_id: str, auth=Depends(current_user), db=Depends(get_db)):
     session = _load_session(db, auth["tenant"], session_id)
     rows = db.execute(
@@ -1256,7 +1358,10 @@ def session_costs(session_id: str, auth=Depends(current_user), db=Depends(get_db
     }
 
 
-@router.get("/api/change-reviews/digest")
+@router.get(
+    "/api/change-reviews/digest",
+    responses={200: {"model": ChangeReviewDigest}},
+)
 def change_review_digest(auth=Depends(current_user), db=Depends(get_db)):
     """租户级只读汇总；每个数字都由 SQL 聚合得出，前端不再自行拼凑。"""
     tenant = auth["tenant"]
@@ -1302,7 +1407,10 @@ def change_review_digest(auth=Depends(current_user), db=Depends(get_db)):
     }
 
 
-@router.get("/api/change-reviews/sessions/{session_id}/human-decisions")
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/human-decisions",
+    responses={200: {"model": HumanReviewQueue}},
+)
 def session_human_decisions(
     session_id: str,
     auth=Depends(current_user),
@@ -1383,7 +1491,10 @@ def _review_failure(error: HumanReviewError) -> None:
     raise HTTPException(error.status_code, detail)
 
 
-@router.get("/api/change-reviews/sessions/{session_id}/human-reviews")
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/human-reviews",
+    responses={200: {"model": ReviewQueueResponse}},
+)
 def list_human_reviews(
     session_id: str,
     request: Request,
@@ -1411,7 +1522,11 @@ def list_human_reviews(
     )
 
 
-@router.post("/api/change-reviews/sessions/{session_id}/human-reviews", status_code=201)
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/human-reviews",
+    status_code=201,
+    responses={201: {"model": ReviewAssignment}},
+)
 def create_human_review(
     session_id: str,
     body: AssignmentRequest,
@@ -1442,7 +1557,10 @@ def create_human_review(
     return assignment
 
 
-@router.get("/api/change-reviews/sessions/{session_id}/human-reviews/{assignment_id}")
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/human-reviews/{assignment_id}",
+    responses={200: {"model": ReviewDetailResponse}},
+)
 def human_review_detail(
     session_id: str,
     assignment_id: str,
@@ -1459,7 +1577,10 @@ def human_review_detail(
         raise
 
 
-@router.post("/api/change-reviews/sessions/{session_id}/human-reviews/{assignment_id}/decisions")
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/human-reviews/{assignment_id}/decisions",
+    responses={200: {"model": SubmitVerdictResponse}},
+)
 def submit_human_verdict(
     session_id: str,
     assignment_id: str,
@@ -1506,7 +1627,10 @@ def submit_human_verdict(
     return result
 
 
-@router.post("/api/change-reviews/sessions/{session_id}/human-reviews/{assignment_id}/withdraw")
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/human-reviews/{assignment_id}/withdraw",
+    responses={200: {"model": ReviewAssignment}},
+)
 def withdraw_human_review(
     session_id: str,
     assignment_id: str,
@@ -1539,7 +1663,10 @@ def withdraw_human_review(
     return assignment
 
 
-@router.get("/api/change-reviews/sessions/{session_id}/human-reviews/{assignment_id}/history")
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/human-reviews/{assignment_id}/history",
+    responses={200: {"model": ReviewHistoryResponse}},
+)
 def human_review_history(
     session_id: str,
     assignment_id: str,
@@ -1556,7 +1683,10 @@ def human_review_history(
         raise
 
 
-@router.get("/api/change-reviews/sessions/{session_id}/diff")
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/diff",
+    responses={200: {"model": SessionDiff}},
+)
 def session_diff(
     session_id: str,
     auth=Depends(current_user),
@@ -1584,7 +1714,21 @@ def session_diff(
     return {"sessionId": session_id, "files": files}
 
 
-@router.get("/api/change-reviews/sessions/{session_id}/events")
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/events",
+    responses={200: {"model": SessionEventFrame, "description": "SSE data: 负载为 SessionEventFrame。"}},
+    openapi_extra={
+        "responses": {
+            "200": {
+                "content": {
+                    "text/event-stream": {
+                        "schema": {"$ref": "#/components/schemas/SessionEventFrame"}
+                    }
+                }
+            }
+        }
+    },
+)
 async def session_events(
     session_id: str,
     request: Request,
@@ -1644,7 +1788,10 @@ async def session_events(
     )
 
 
-@router.post("/api/change-reviews/sessions/{session_id}/findings/{finding_id}/feedback")
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/findings/{finding_id}/feedback",
+    responses={200: {"model": FeedbackResponse}},
+)
 def submit_feedback(
     session_id: str,
     finding_id: str,

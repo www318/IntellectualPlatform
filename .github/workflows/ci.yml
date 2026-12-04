@@ -161,3 +161,29 @@ jobs:
         working-directory: desktop
       - run: cargo check --locked --all-targets
         working-directory: desktop/src-tauri
+  api-types:
+    name: OpenAPI → TypeScript 契约生成
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -r requirements-dev.txt
+      - uses: arduino/setup-protoc@v3
+        with: { version: '29.x' }
+      - run: go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.5 && go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
+      - run: echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - run: ./scripts/generate_proto.sh
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm, cache-dependency-path: package-lock.json }
+      - run: npm ci
+      # 1) OpenAPI 快照必须与 FastAPI 路由一致（既有守卫）。
+      - run: python scripts/export_openapi.py --check
+      # 2) 生成结果必须与提交的 ipx-api.d.ts 逐字节一致：后端改了响应模型却忘了
+      #    重新生成类型时，这里失败。只读，不写回仓库。
+      - run: npm run api:types:check
+      # 3) 前端必须能通过生成类型：手写类型与契约不一致时 tsc 报错。
+      - run: npm ci
+        working-directory: desktop
+      - run: npm run typecheck
+        working-directory: desktop

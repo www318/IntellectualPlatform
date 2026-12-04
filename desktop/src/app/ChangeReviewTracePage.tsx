@@ -190,9 +190,7 @@ export function ChangeReviewTracePage({ sessionId }: { sessionId: string | null 
                         {agent.completion_tokens ?? 0} tokens · {agent.latency_ms ?? 0}ms · $
                         {agent.costUsd.toFixed(4)}
                         {agent.error ? ` · 错误：${agent.error}` : ""}
-                        {agent.skip_reason ?? agent.skipReason
-                          ? ` · 跳过：${agent.skip_reason ?? agent.skipReason}`
-                          : ""}
+                        {agent.skip_reason ? ` · 跳过：${agent.skip_reason}` : ""}
                       </span>
                     </span>
                     <span className="chip">{statusMeta(agent.status).label}</span>

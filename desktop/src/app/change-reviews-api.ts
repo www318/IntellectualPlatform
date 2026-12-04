@@ -31,6 +31,7 @@
  *    启动与批次创建都由服务端幂等键保护，重复点击不会产生第二个任务。
  */
 import { client } from "./api";
+import type { Schemas } from "./api-types";
 
 /** 裁决结论（B3-01）：CONFIRMED / REJECTED / DUPLICATE / NEEDS_HUMAN / INSUFFICIENT_EVIDENCE。 */
 export type DecisionVerdict =
@@ -88,193 +89,49 @@ export function decodeCompositeId(id: string | null, expected: number): string[]
   return parts;
 }
 
-export interface ChangeReviewSession {
-  id: string;
-  digestId: string;
-  rootRunId: string | null;
-  teamId: string | null;
-  strategy: string;
-  status: string;
-  totalFiles: number;
-  reviewedFiles: number;
-  findingCount: number;
-  costUsd: number;
-  createdAt: string;
-  completedAt: string;
-}
+/* ------------------------------------------------------------------ *
+ * 响应模型：全部来自后端 OpenAPI 契约，不再手写。
+ *
+ * `npm run api:types` 从 contracts/openapi/ipx-api-v1.json 生成
+ * contracts/openapi/ipx-api.d.ts；后端改字段后这里跟着变，`tsc` 会报出
+ * 不兼容的调用点。UI 侧的窄类型（DecisionStage 等）在生成类型上收窄。
+ * ------------------------------------------------------------------ */
 
-export interface ChangeReviewAgent {
-  id: string;
-  role: string;
-  status: string;
-  findings_count?: number;
-  findingsCount?: number;
-  prompt_tokens?: number;
-  completion_tokens?: number;
-  latency_ms?: number;
-  costUsd: number;
-  error?: string | null;
-  skip_reason?: string | null;
-  skipReason?: string | null;
-  agent_version_id?: string | null;
-  harness_id?: string | null;
-  runId: string | null;
-  completedAt: string;
-}
+/** 把生成类型里某个 string 字段收窄成 UI 词表。 */
+type Narrow<T, K extends keyof T, V extends string> = Omit<T, K> & { [P in K]: V };
 
-export interface ChangeReviewFinding {
-  id: string;
-  canonicalFindingId: string | null;
-  sourceAgentId: string | null;
-  sourceAgentRole: string | null;
-  category: string;
-  severity: string;
-  title: string;
-  description: string;
-  filePath: string | null;
-  startLine: number | null;
-  endLine: number | null;
-  quote: string | null;
-  confidence: number;
-  verificationStatus: string;
-  reasoning: string | null;
-  recommendation: string | null;
-  status: string;
-  version: number;
-  reviewerDecision: string;
-  evidence: Record<string, unknown>;
-  rawPayload: Record<string, unknown>;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface ConflictResolutionMember {
-  id: string;
-  findingId: string;
-  suggestedVerdict: string;
-  suggestedSeverity: string;
-  reason: string;
-}
-
-export interface ConflictResolution {
-  id: string;
-  sessionId: string;
-  decisionRunId: string;
-  conflictGroupId: string;
-  conflictType: string;
-  resolution: string;
-  status: string;
-  canonicalFindingId: string | null;
-  rationale: string;
-  evidenceSnapshot: unknown[];
-  resolverVersion: string;
-  requestHash: string;
-  createdAt: string;
-  members: ConflictResolutionMember[];
-}
-
-export interface ConflictMember {
-  findingId: string;
-  role: string;
-}
-
-/**
- * 冲突分组（`GET .../sessions/{sid}/conflicts`）。
- * 结构以 `services/change_review/conflict/persistence.py::load_groups` 为准。
- */
-export interface ConflictGroup {
-  id: string;
-  conflictType: string;
-  canonicalFindingId: string | null;
-  status: string;
-  resolution: string;
-  resolutionReason: string;
-  /** 人工裁决用的乐观锁版本；提交裁决时必须带上。 */
-  version: number;
-  createdAt: string;
-  members: ConflictMember[];
-}
-
-export interface SessionCosts {
-  sessionId: string;
-  totalUsd: number;
-  agents: Array<{
-    role: string;
-    status: string;
-    promptTokens: number;
-    completionTokens: number;
-    costUsd: number;
-  }>;
-}
-
-export interface DecisionRecord {
-  id: string;
-  decisionRunId: string;
-  findingId: string;
-  /** 裁决结论，见 DecisionVerdict；服务端字段名是 `decision`，这里映射为 verdict。 */
-  verdict: string;
-  severity: string;
-  confidence: number | null;
-  stage: DecisionStage;
-  reviewerExecutionId: string | null;
-  canonicalFindingId: string | null;
-  reasoningSummary: string;
-  sequence: number;
-  createdAt: string;
-}
-
-export interface DecisionFinding {
-  id: string;
-  category: string;
-  severity: string;
-  title: string;
-  description: string;
-  filePath: string | null;
-  startLine: number | null;
-  endLine: number | null;
-  quote: string | null;
-  verificationStatus: string;
-}
-
-export interface DecisionEvidence {
-  id: string;
-  filePath: string | null;
-  startLine: number | null;
-  endLine: number | null;
-  quote: string | null;
-  type: string;
-  validationStatus: string;
-  excerptHash: string | null;
-}
-
-export interface ReviewerExecution {
-  id: string;
-  status: string;
-  provider: string;
-  model: string;
-  promptVersion: string;
-  contextFingerprint: string;
-  promptTokens: number;
-  completionTokens: number;
-  latencyMs: number;
-  costUsd: number;
-  error: string;
-  createdAt: string;
-}
-
-export interface HumanDecision {
-  id: string;
-  sequence: number;
-  actorUserId: string;
-  action: string;
-  previousDecision: string | null;
-  newDecision: string | null;
-  reason: string;
-  /** ACCEPT / REJECT / REQUEST_REVISION；历史 feedback 行为 null。 */
-  verdict?: string | null;
-  assignmentId?: string | null;
-  createdAt: string;
-}
+export type ChangeReviewSession = Schemas["SessionRecord"];
+export type ChangeReviewAgent = Schemas["AgentRecord"];
+export type ChangeReviewFinding = Schemas["FindingRecord"];
+export type ConflictResolutionMember = Schemas["ConflictResolutionMember"];
+export type ConflictResolution = Schemas["ConflictResolutionRecord"];
+export type ConflictMember = Schemas["ConflictMemberRef"];
+export type ConflictGroup = Schemas["ConflictGroupRecord"];
+export type SessionCosts = Schemas["SessionCosts"];
+export type DecisionRecord = Narrow<Schemas["DecisionRecord"], "stage", DecisionStage>;
+export type DecisionFinding = Schemas["DecisionFinding"];
+export type DecisionEvidence = Schemas["DecisionEvidence"];
+export type ReviewerExecution = Schemas["ReviewerExecution"];
+export type HumanDecision = Schemas["HumanDecisionRecord"];
+export type ValidationCheck = Schemas["ValidationCheck"];
+export type ValidationRun = Schemas["ValidationRun"];
+export type DecisionHistoryEntry = Schemas["DecisionHistoryEntry"];
+export type DecisionDetailResponse = Omit<Schemas["DecisionDetailResponse"], "decision"> & {
+  decision: DecisionRecord;
+};
+export type DecisionRunSummary = Schemas["DecisionRunRecord"];
+export type ChangeReviewDigest = Schemas["ChangeReviewDigest"];
+export type HumanReviewItem = Schemas["HumanReviewQueueItem"];
+export type HumanReviewQueue = Schemas["HumanReviewQueue"];
+export type SessionDiff = Schemas["SessionDiff"];
+export type DigestRecord = Schemas["DigestRecord"];
+export type CreateSessionResponse = Schemas["CreateSessionResponse"];
+export type StartSessionResponse = Schemas["StartSessionResponse"];
+export type AnalysisBatchCreated = Schemas["AnalysisBatchCreated"];
+export type AnalysisBatchExecuted = Schemas["AnalysisBatchExecuted"];
+export type ConflictResolutionRun = Schemas["ConflictResolutionRun"];
+export type ReviewReport = Schemas["ReviewReport"];
+export type SessionEventFrame = Schemas["SessionEventFrame"];
 
 /** 人工审核任务状态机，与 DecisionStage 完全独立。 */
 export type AssignmentStatus =
@@ -287,161 +144,17 @@ export type AssignmentStatus =
 
 export type HumanVerdict = "ACCEPT" | "REJECT" | "REQUEST_REVISION";
 
-export interface ReviewAssignment {
-  id: string;
-  sessionId: string;
-  decisionId: string;
-  status: AssignmentStatus;
-  assignedUserId: string | null;
-  version: number;
-  createdBy: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface ReviewAssignmentListItem extends ReviewAssignment {
-  decisionVerdict: string | null;
-  decisionStage: DecisionStage | null;
-  findingTitle: string;
-  latestHumanDecision: HumanDecision | null;
-}
-
-export interface ReviewHistoryEntry {
-  id: string;
-  humanDecisionId: string;
-  previousVersion: number | null;
-  newVersion: number;
-  previousVerdict: string | null;
-  newVerdict: string;
-  changedBy: string;
-  changeReason: string;
-  changedAt: string;
-}
-
-export interface ReviewAuditEntry {
-  id: string;
-  actorUserId: string;
-  action: string;
-  previousStatus: string | null;
-  newStatus: string | null;
-  version: number | null;
-  requestId: string | null;
-  detail: Record<string, unknown>;
-  createdAt: string;
-}
-
-/** 人工 ACCEPT 之后由正式 Validator 给出的结果，不等于人工结论。 */
-export interface ValidationOutcome {
-  status: "COMPLETED" | "SKIPPED" | "FAILED" | "NOT_TRIGGERED";
-  result?: string | null;
-  validationRunId?: string | null;
-  validatedDecisionId?: string | null;
-  reused?: boolean;
-  reason?: string;
-  error?: string;
-}
-
-export interface ReviewQueueResponse {
-  sessionId: string;
-  items: ReviewAssignmentListItem[];
-  limit: number;
-  offset: number;
-}
-
-export interface ReviewDetailResponse {
-  assignment: ReviewAssignment;
-  decision: {
-    id: string;
-    decisionRunId: string;
-    findingId: string;
-    verdict: string;
-    severity: string;
-    confidence: number | null;
-    stage: DecisionStage;
-    sequence: number;
-    reasoningSummary: string;
-    createdAt: string;
-  };
-  finding: DecisionFinding | null;
-  evidence: DecisionEvidence[];
-  reviewerExecution: ReviewerExecution | null;
-  conflictResolutions: Array<{
-    id: string;
-    conflictType: string;
-    resolution: string;
-    status: string;
-    rationale: string;
-  }>;
-  humanDecisions: HumanDecision[];
-  history: ReviewHistoryEntry[];
-  audit: ReviewAuditEntry[];
-  validationHistory: ValidationRun[];
-  canSubmit: boolean;
-}
-
-export interface SubmitVerdictResponse {
-  assignment: ReviewAssignment;
-  humanDecision: HumanDecision;
-  history: ReviewHistoryEntry[];
-  validation: ValidationOutcome | null;
-  replayed: boolean;
-}
-
-export interface ConflictMemberDetail {
-  findingId: string;
-  role: string;
-  /** 跨会话 Finding 只返回 ID，不返回内容。 */
-  finding: DecisionFinding | null;
-  decisions: Array<{
-    id: string;
-    decisionRunId: string;
-    sequence: number;
-    verdict: string;
-    severity: string;
-    confidence: number | null;
-    stage: DecisionStage;
-    reviewerExecutionId: string | null;
-    createdAt: string;
-  }>;
-  evidence: DecisionEvidence[];
-}
-
-export interface ConflictResolutionDetail {
-  id: string;
-  decisionRunId: string;
-  conflictType: string;
-  resolution: string;
-  status: string;
-  canonicalFindingId: string | null;
-  rationale: string;
-  resolverVersion: string;
-  createdAt: string;
-  evidenceSnapshot: unknown[];
-  members: Array<{
-    findingId: string;
-    suggestedVerdict: string | null;
-    suggestedSeverity: string | null;
-    reason: string;
-  }>;
-}
-
-export interface ConflictArbitration {
-  id: string;
-  sessionId: string;
-  conflictGroupId: string;
-  action: ConflictArbitrationAction;
-  status: string;
-  canonicalFindingId: string | null;
-  rationale: string;
-  previousVersion: number;
-  newVersion: number;
-  actorUserId: string;
-  requestId: string | null;
-  requestHash: string;
-  createdAt: string;
-  /** 同一请求重放时为 true，表示复用既有裁决行。 */
-  reused?: boolean;
-}
+export type ReviewAssignment = Schemas["ReviewAssignment"];
+export type ReviewAssignmentListItem = Schemas["ReviewQueueItem"];
+export type ReviewHistoryEntry = Schemas["ReviewHistoryEntry"];
+export type ReviewAuditEntry = Schemas["ReviewAuditEntry"];
+export type ValidationOutcome = Schemas["ValidationOutcome"];
+export type ReviewQueueResponse = Schemas["ReviewQueueResponse"];
+export type ReviewDetailResponse = Schemas["ReviewDetailResponse"];
+export type SubmitVerdictResponse = Schemas["SubmitVerdictResponse"];
+export type ConflictMemberDetail = Schemas["ConflictMemberDetail"];
+export type ConflictResolutionDetail = Schemas["ConflictResolutionDetail"];
+export type ConflictDetailResponse = Schemas["ConflictDetailResponse"];
 
 export type ConflictArbitrationAction =
   | "KEEP_MEMBER"
@@ -457,6 +170,10 @@ export const CONFLICT_ARBITRATION_ACTIONS: readonly ConflictArbitrationAction[] 
   "ESCALATE",
   "REOPEN",
 ] as const;
+
+export type ConflictArbitration = Omit<Schemas["ConflictArbitration"], "action"> & {
+  action: ConflictArbitrationAction;
+};
 
 export function arbitrationLabel(action: string): string {
   switch (action) {
@@ -475,136 +192,10 @@ export function arbitrationLabel(action: string): string {
   }
 }
 
-export interface ConflictDetailResponse {
-  id: string;
-  sessionId: string;
-  conflictType: string;
-  status: string;
-  canonicalFindingId: string | null;
-  resolution: string;
-  resolutionReason: string;
-  /** 提交人工裁决必须携带的当前版本。 */
-  version: number;
-  createdAt: string;
-  resolvedAt: string | null;
-  memberCount: number;
-  members: ConflictMemberDetail[];
-  resolutions: ConflictResolutionDetail[];
-  resolutionHistory: ConflictResolutionDetail[];
-  /** 人工裁决历史（追加式）。 */
-  arbitrations: ConflictArbitration[];
-}
-
-export interface ValidationCheck {
-  checkCode: string;
-  status: string;
-  evidenceRef: string;
-  failureCode: string;
-  details: string;
-}
-
-export interface ValidationRun {
-  id: string;
-  sessionId: string;
-  decisionRunId: string;
-  decisionId: string;
-  requestHash: string;
-  inputFingerprint: string;
-  status: string;
-  result: string;
-  validatorVersion: string;
-  error: string;
-  startedAt: string;
-  completedAt: string;
-  createdAt: string;
-  checks: ValidationCheck[];
-}
-
-export interface DecisionHistoryEntry {
-  kind: "DECISION" | "HUMAN_DECISION" | "VALIDATION";
-  sourceId: string;
-  sequence: number;
-  createdBy: string | null;
-  createdAt: string;
-  stage?: string;
-  status?: string;
-}
-
-export interface DecisionDetailResponse {
-  decision: DecisionRecord;
-  finding: DecisionFinding;
-  /** 来自 `change_review_decision_evidence`；由 `create_decision` 与验证器写入。 */
-  evidence: DecisionEvidence[];
-  /** 无执行行时为 null；后端不返回 Reviewer 原始响应，前端不得自行构造。 */
-  reviewerExecution: ReviewerExecution | null;
-  conflictResolutions: ConflictResolution[];
-  humanDecisions: HumanDecision[];
-  validationHistory: ValidationRun[];
-  /**
-   * VALIDATED 行的被验证源决策（PROPOSED）。验证运行记录挂在源行上，
-   * 因此 VALIDATED 自身的 `validationHistory` 为空，需用此字段回到源决策。
-   */
-  sourceDecisionId: string | null;
-  history: DecisionHistoryEntry[];
-}
-
-/** 一次 Reviewer 执行（Decision Run），见 `GET .../decision-runs`。 */
-export interface DecisionRunSummary {
-  id: string;
-  sessionId: string;
-  status: string;
-  totalFindings: number;
-  confirmedCount: number;
-  rejectedCount: number;
-  needsHumanCount: number;
-  decisionCount: number;
-  startedAt: string;
-  completedAt: string;
-  createdAt: string;
-}
-
-/** 租户级汇总，全部为 SQL 聚合结果（`GET /change-reviews/digest`）。 */
-export interface ChangeReviewDigest {
-  sessions: number;
-  runningSessions: number;
-  decisions: { total: number; proposed: number; validated: number };
-  findings: number;
-  conflicts: number;
-  humanDecisions: number;
-  needsHuman: number;
-  recentSessions: ChangeReviewSession[];
-}
-
-export interface HumanReviewItem {
-  decisionId: string;
-  sequence: number;
-  verdict: string;
-  severity: string;
-  confidence: number | null;
-  stage: DecisionStage;
-  findingId: string;
-  findingTitle: string;
-  filePath: string | null;
-  startLine: number | null;
-  endLine: number | null;
-  createdAt: string;
-  humanDecisions: HumanDecision[];
-}
-
-export interface HumanReviewQueue {
-  sessionId: string;
-  /**
-   * 旧版只读队列（`/human-decisions`）恒为 false：正式裁决走
-   * `/human-reviews` 的 assignment 端点，UI 不得在这里显示提交按钮。
-   */
-  canSubmit: boolean;
-  items: HumanReviewItem[];
-}
-
-export interface SessionDiff {
-  sessionId: string;
-  files: Array<{ path: string; diff: string }>;
-}
+/* ------------------------------------------------------------------ *
+ * 请求体：UI 侧形状，函数内显式映射到后端线格式（camelCase → snake_case），
+ * 因此不直接复用生成类型。
+ * ------------------------------------------------------------------ */
 
 /** Digest 创建请求：文件内容必须来自本机 Rust 侧脱敏后的采集结果。 */
 export interface DigestFileInput {
@@ -623,18 +214,6 @@ export interface CreateDigestRequest {
   batches: Array<{ index: number; files: DigestFileInput[] }>;
 }
 
-export interface DigestRecord {
-  id: string;
-  branch: string;
-  signature: string;
-  stats: Record<string, number>;
-  fileCount: number;
-  batchCount: number;
-  status: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
 export interface CreateSessionRequest {
   digestId: string;
   strategy?: string;
@@ -644,256 +223,10 @@ export interface CreateSessionRequest {
   deferExecution?: boolean;
 }
 
-export interface CreateSessionResponse {
-  review_id: string;
-  root_run_id: string;
-  status: string;
-  summary: Record<string, unknown>;
-  reused?: boolean;
-}
-
-export interface StartSessionResponse {
-  review_id: string;
-  root_run_id: string;
-  status: string;
-  started: boolean;
-  reused: boolean;
-}
-
 export interface AnalysisBatchRequest {
   modelProfileId?: string;
   reviewerAgentVersionId?: string | null;
   budgetTokens?: number | null;
-}
-
-export interface AnalysisBatchCreated {
-  decisionRunId: string;
-  sessionId: string;
-  status: string;
-  created: boolean;
-  contextFingerprint: string;
-  inputFingerprint: string;
-  configurationHash: string;
-  promptVersion: string;
-  findings: number;
-  conflicts: number;
-  omittedFindings: number;
-  estimatedTokens: number;
-  budgetLimitTokens: number;
-}
-
-export interface AnalysisBatchExecuted {
-  decisionRunId: string;
-  sessionId: string;
-  status: string;
-  reused?: boolean;
-  recovered?: boolean;
-  executionId?: string;
-  decisionIds?: string[];
-  error?: string;
-  decisions: Array<{
-    id: string;
-    findingId: string;
-    verdict: string;
-    confidence: number | null;
-    rationale: string;
-    sequence: number;
-  }>;
-}
-
-export interface ConflictResolutionRun {
-  decisionRunId: string;
-  sessionId: string;
-  resolutions: Array<Record<string, unknown>>;
-  needsHuman: number;
-  reused: number;
-}
-
-export interface ReviewReport {
-  session: {
-    id: string;
-    digestId: string;
-    rootRunId: string | null;
-    strategy: string;
-    status: string;
-    totalFiles: number;
-    reviewedFiles: number;
-    findingCount: number;
-    costUsd: number;
-    summary: Record<string, unknown>;
-    createdAt: string;
-    completedAt: string;
-  };
-  digest: {
-    id: string;
-    branch: string;
-    signature: string;
-    stats: Record<string, number>;
-    fileCount: number;
-    batchCount: number;
-    status: string;
-    createdAt: string;
-    updatedAt: string;
-  } | null;
-  agents: Array<{
-    id: string;
-    role: string;
-    status: string;
-    findingsCount: number;
-    filesCount: number;
-    promptTokens: number;
-    completionTokens: number;
-    latencyMs: number;
-    costUsd: number;
-    error: string;
-    skipReason: string;
-    modelProfileId: string;
-    completedAt: string;
-  }>;
-  findings: Array<{
-    id: string;
-    canonicalFindingId: string | null;
-    sourceAgentRole: string;
-    category: string;
-    severity: string;
-    title: string;
-    description: string;
-    filePath: string | null;
-    startLine: number | null;
-    endLine: number | null;
-    quote: string | null;
-    confidence: number;
-    verificationStatus: string;
-    status: string;
-    version: number;
-    createdAt: string;
-  }>;
-  decisionRuns: Array<{
-    id: string;
-    status: string;
-    totalFindings: number;
-    confirmedCount: number;
-    rejectedCount: number;
-    needsHumanCount: number;
-    contextFingerprint: string;
-    startedAt: string;
-    completedAt: string;
-    createdAt: string;
-  }>;
-  decisions: Array<{
-    id: string;
-    decisionRunId: string;
-    findingId: string;
-    verdict: string;
-    severity: string | null;
-    confidence: number | null;
-    stage: DecisionStage;
-    reasoningSummary: string;
-    sequence: number;
-    createdAt: string;
-  }>;
-  evidence: Array<DecisionEvidence & { decisionId: string }>;
-  conflicts: Array<{
-    id: string;
-    conflictType: string;
-    status: string;
-    resolution: string;
-    resolutionReason: string;
-    canonicalFindingId: string | null;
-    version: number;
-    createdAt: string;
-    resolvedAt: string | null;
-    members: ConflictMember[];
-    arbitrations: Array<{
-      id: string;
-      action: string;
-      status: string;
-      canonicalFindingId: string | null;
-      rationale: string;
-      previousVersion: number;
-      newVersion: number;
-      actorUserId: string;
-      createdAt: string;
-    }>;
-  }>;
-  humanReview: {
-    assignments: Array<{
-      id: string;
-      decisionId: string;
-      status: AssignmentStatus;
-      assignedUserId: string | null;
-      version: number;
-      createdBy: string;
-      createdAt: string;
-      updatedAt: string;
-    }>;
-    humanDecisions: Array<{
-      id: string;
-      decisionId: string;
-      assignmentId: string | null;
-      actorUserId: string;
-      action: string;
-      verdict: string | null;
-      previousDecision: string | null;
-      newDecision: string | null;
-      reason: string;
-      sequence: number;
-      createdAt: string;
-    }>;
-  };
-  validations: Array<{
-    id: string;
-    decisionId: string;
-    decisionRunId: string;
-    status: string;
-    result: string;
-    validatorVersion: string;
-    error: string;
-    createdAt: string;
-  }>;
-  reviewerExecutions: Array<{
-    id: string;
-    decisionRunId: string;
-    status: string;
-    provider: string;
-    model: string;
-    promptVersion: string;
-    promptTokens: number;
-    completionTokens: number;
-    latencyMs: number;
-    costUsd: number;
-    error: string;
-    createdAt: string;
-  }>;
-  cost: {
-    sessionUsd: number;
-    agentsUsd: number;
-    reviewerExecutionsUsd: number;
-    promptTokens: number;
-    completionTokens: number;
-  };
-  timeline: Array<{
-    sequence: number;
-    type: string;
-    createdAt: string;
-    payload: Record<string, unknown>;
-  }>;
-  unresolved: {
-    needsHumanDecisions: string[];
-    openConflicts: string[];
-    openAssignments: string[];
-    invalidEvidenceFindings: string[];
-    failedValidations: string[];
-    failedAgents: string[];
-  };
-}
-
-/** SSE 帧：服务端 `event:` 是 event_type，`data` 是完整事件对象。 */
-export interface SessionEventFrame {
-  sequence: number;
-  type: string;
-  payload: Record<string, unknown>;
-  createdAt: string;
 }
 
 function enc(value: string): string {

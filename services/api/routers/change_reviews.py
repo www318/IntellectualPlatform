@@ -19,6 +19,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from services.api.change_review_contracts import (
+    DeleteDigestResponse,
+    DigestCoverage,
+    DigestDetailResponse,
+    DigestEventFrame,
+    DigestRecord,
+    ReviewRecord,
+)
 from services.api.cost_ledger import price_usage, resolve_price
 from services.api.database import get_db
 from services.api.routers.code_review import (
@@ -612,7 +620,10 @@ def _analyze(
     return _review_record(dict(row))
 
 
-@router.post("/api/change-reviews/digests")
+@router.post(
+    "/api/change-reviews/digests",
+    responses={200: {"model": DigestRecord}},
+)
 def create_digest(
     body: DigestRequest,
     auth=Depends(current_user),
@@ -662,7 +673,10 @@ def create_digest(
     return _digest_record(dict(row))
 
 
-@router.get("/api/change-reviews/digests")
+@router.get(
+    "/api/change-reviews/digests",
+    responses={200: {"model": list[DigestRecord]}},
+)
 def list_digests(auth=Depends(current_user), db=Depends(get_db)):
     rows = db.execute(
         "SELECT * FROM change_digests WHERE tenant_id=? ORDER BY created_at DESC LIMIT 30",
@@ -671,7 +685,10 @@ def list_digests(auth=Depends(current_user), db=Depends(get_db)):
     return [_digest_record(dict(row)) for row in rows]
 
 
-@router.get("/api/change-reviews/digests/{digest_id}")
+@router.get(
+    "/api/change-reviews/digests/{digest_id}",
+    responses={200: {"model": DigestDetailResponse}},
+)
 def get_digest(digest_id: str, auth=Depends(current_user), db=Depends(get_db)):
     digest = _load_digest(db, auth["tenant"], digest_id)
     reviews = db.execute(
@@ -689,7 +706,10 @@ def get_digest(digest_id: str, auth=Depends(current_user), db=Depends(get_db)):
     }
 
 
-@router.delete("/api/change-reviews/digests/{digest_id}")
+@router.delete(
+    "/api/change-reviews/digests/{digest_id}",
+    responses={200: {"model": DeleteDigestResponse}},
+)
 def delete_digest(digest_id: str, auth=Depends(current_user), db=Depends(get_db)):
     _load_digest(db, auth["tenant"], digest_id)
     db.execute(
@@ -701,7 +721,10 @@ def delete_digest(digest_id: str, auth=Depends(current_user), db=Depends(get_db)
     return {"deleted": True}
 
 
-@router.post("/api/change-reviews/digests/{digest_id}/batches/{batch_index}/analyze")
+@router.post(
+    "/api/change-reviews/digests/{digest_id}/batches/{batch_index}/analyze",
+    responses={200: {"model": ReviewRecord}},
+)
 def analyze_batch(
     digest_id: str,
     batch_index: int,
@@ -713,7 +736,10 @@ def analyze_batch(
     return _analyze(db, auth, digest, batch_index, body)
 
 
-@router.post("/api/change-reviews/reviews/{review_id}/retry")
+@router.post(
+    "/api/change-reviews/reviews/{review_id}/retry",
+    responses={200: {"model": ReviewRecord}},
+)
 def retry_review(
     review_id: str,
     body: AnalyzeRequest,
@@ -741,7 +767,10 @@ def retry_review(
     )
 
 
-@router.get("/api/change-reviews/digests/{digest_id}/coverage")
+@router.get(
+    "/api/change-reviews/digests/{digest_id}/coverage",
+    responses={200: {"model": DigestCoverage}},
+)
 def digest_coverage(digest_id: str, auth=Depends(current_user), db=Depends(get_db)):
     digest = _load_digest(db, auth["tenant"], digest_id)
     rows = db.execute(
@@ -757,7 +786,31 @@ def _frame(event: str, payload: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-@router.get("/api/change-reviews/digests/{digest_id}/events")
+@router.get(
+    "/api/change-reviews/digests/{digest_id}/events",
+    responses={
+        200: {
+            "model": DigestEventFrame,
+            "description": "SSE：event=review 时 data 为 ReviewRecord；done/timeout 时为 DigestEventFrame。",
+        }
+    },
+    openapi_extra={
+        "responses": {
+            "200": {
+                "content": {
+                    "text/event-stream": {
+                        "schema": {
+                            "oneOf": [
+                                {"$ref": "#/components/schemas/ReviewRecord"},
+                                {"$ref": "#/components/schemas/DigestEventFrame"},
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    },
+)
 async def digest_events(
     digest_id: str,
     request: Request,

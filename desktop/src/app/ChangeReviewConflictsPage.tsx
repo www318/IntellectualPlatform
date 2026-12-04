@@ -254,7 +254,7 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
                     </span>
                   </span>
                   <span className="chip">{group.status}</span>
-                  <span className="time">{verdictLabel(group.resolution)}</span>
+                  <span className="time">{verdictLabel(group.resolution ?? "")}</span>
                 </button>
               ))}
             </div>

@@ -132,6 +132,160 @@
         "title": "AgentQuestionAnswerRequest",
         "type": "object"
       },
+      "AgentRecord": {
+        "description": "``session_agents``。\n\n该端点把数据库行原样展开（除 ``cost_usd`` / ``id``），因此同时存在\nsnake_case 原始列与 camelCase 补充字段；``completed_at`` 是未格式化的原值。",
+        "properties": {
+          "agent_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Version Id"
+          },
+          "completedAt": {
+            "title": "Completedat",
+            "type": "string"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "completion_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion Tokens"
+          },
+          "costUsd": {
+            "title": "Costusd",
+            "type": "number"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "findings_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Findings Count"
+          },
+          "harness_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Harness Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "runId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runid"
+          },
+          "skip_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skip Reason"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "status",
+          "runId",
+          "costUsd",
+          "completedAt",
+          "findings_count",
+          "prompt_tokens",
+          "completion_tokens",
+          "latency_ms",
+          "error",
+          "skip_reason",
+          "agent_version_id",
+          "harness_id",
+          "completed_at"
+        ],
+        "title": "AgentRecord",
+        "type": "object"
+      },
       "AgentRunRequest": {
         "properties": {
           "agent_id": {
@@ -616,6 +770,201 @@
         "title": "AliasSuggestionRequest",
         "type": "object"
       },
+      "AmendFindingResponse": {
+        "properties": {
+          "findingId": {
+            "title": "Findingid",
+            "type": "string"
+          },
+          "snapshot": {
+            "additionalProperties": true,
+            "title": "Snapshot",
+            "type": "object"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "findingId",
+          "version",
+          "snapshot"
+        ],
+        "title": "AmendFindingResponse",
+        "type": "object"
+      },
+      "AnalysisBatchCreated": {
+        "description": "``create_analysis_batch``。",
+        "properties": {
+          "budgetLimitTokens": {
+            "title": "Budgetlimittokens",
+            "type": "integer"
+          },
+          "configurationHash": {
+            "title": "Configurationhash",
+            "type": "string"
+          },
+          "conflicts": {
+            "title": "Conflicts",
+            "type": "integer"
+          },
+          "contextFingerprint": {
+            "title": "Contextfingerprint",
+            "type": "string"
+          },
+          "created": {
+            "title": "Created",
+            "type": "boolean"
+          },
+          "decisionRunId": {
+            "title": "Decisionrunid",
+            "type": "string"
+          },
+          "estimatedTokens": {
+            "title": "Estimatedtokens",
+            "type": "integer"
+          },
+          "findings": {
+            "title": "Findings",
+            "type": "integer"
+          },
+          "inputFingerprint": {
+            "title": "Inputfingerprint",
+            "type": "string"
+          },
+          "omittedFindings": {
+            "title": "Omittedfindings",
+            "type": "integer"
+          },
+          "promptVersion": {
+            "title": "Promptversion",
+            "type": "string"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decisionRunId",
+          "sessionId",
+          "status",
+          "created",
+          "contextFingerprint",
+          "inputFingerprint",
+          "configurationHash",
+          "promptVersion",
+          "findings",
+          "conflicts",
+          "omittedFindings",
+          "estimatedTokens",
+          "budgetLimitTokens"
+        ],
+        "title": "AnalysisBatchCreated",
+        "type": "object"
+      },
+      "AnalysisBatchExecuted": {
+        "description": "``execute_analysis_batch``（``**result`` 由 Reviewer 执行层给出）。",
+        "properties": {
+          "decisionIds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisionids"
+          },
+          "decisionRunId": {
+            "title": "Decisionrunid",
+            "type": "string"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/ProposedDecision"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "executionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executionid"
+          },
+          "recovered": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovered"
+          },
+          "reused": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reused"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "decisionRunId",
+          "sessionId",
+          "status",
+          "decisions"
+        ],
+        "title": "AnalysisBatchExecuted",
+        "type": "object"
+      },
       "AnalysisBatchRequest": {
         "properties": {
           "budgetTokens": {
@@ -735,6 +1084,62 @@
           }
         },
         "title": "AssignOrganizationRequest",
+        "type": "object"
+      },
+      "AssignmentHumanDecision": {
+        "description": "``human_decision_row``（Assignment 维度）。",
+        "properties": {
+          "actorUserId": {
+            "title": "Actoruserid",
+            "type": "string"
+          },
+          "assignmentId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignmentid"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "decisionId": {
+            "title": "Decisionid",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "decisionId",
+          "assignmentId",
+          "actorUserId",
+          "verdict",
+          "reason",
+          "sequence",
+          "createdAt"
+        ],
+        "title": "AssignmentHumanDecision",
         "type": "object"
       },
       "AssignmentRequest": {
@@ -1069,6 +1474,57 @@
         "title": "ChangeDecisionRequest",
         "type": "object"
       },
+      "ChangeReviewDigest": {
+        "description": "``change_review_digest``（租户级只读汇总）。",
+        "properties": {
+          "conflicts": {
+            "title": "Conflicts",
+            "type": "integer"
+          },
+          "decisions": {
+            "$ref": "#/components/schemas/DigestDecisions"
+          },
+          "findings": {
+            "title": "Findings",
+            "type": "integer"
+          },
+          "humanDecisions": {
+            "title": "Humandecisions",
+            "type": "integer"
+          },
+          "needsHuman": {
+            "title": "Needshuman",
+            "type": "integer"
+          },
+          "recentSessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionRecord"
+            },
+            "title": "Recentsessions",
+            "type": "array"
+          },
+          "runningSessions": {
+            "title": "Runningsessions",
+            "type": "integer"
+          },
+          "sessions": {
+            "title": "Sessions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sessions",
+          "runningSessions",
+          "decisions",
+          "findings",
+          "conflicts",
+          "humanDecisions",
+          "needsHuman",
+          "recentSessions"
+        ],
+        "title": "ChangeReviewDigest",
+        "type": "object"
+      },
       "ChatContextAttachmentRequest": {
         "description": "用户主动提供的一项材料。\n\n只允许用户来源（文件/选区/Diff/终端）；服务端来源（规范、技能、记忆）不能由\n客户端伪造，必须通过授权引用在服务端加载。``content_hash`` 由服务端重算，\n这里只用于对比客户端是否改动过内容。",
         "properties": {
@@ -1320,6 +1776,650 @@
         "title": "CompareBody",
         "type": "object"
       },
+      "ConflictArbitration": {
+        "description": "``_arbitration_row``；``arbitrate`` 额外带 ``reused`` / ``group``。",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actorUserId": {
+            "title": "Actoruserid",
+            "type": "string"
+          },
+          "canonicalFindingId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonicalfindingid"
+          },
+          "conflictGroupId": {
+            "title": "Conflictgroupid",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "newVersion": {
+            "title": "Newversion",
+            "type": "integer"
+          },
+          "previousVersion": {
+            "title": "Previousversion",
+            "type": "integer"
+          },
+          "rationale": {
+            "title": "Rationale",
+            "type": "string"
+          },
+          "requestHash": {
+            "title": "Requesthash",
+            "type": "string"
+          },
+          "requestId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requestid"
+          },
+          "reused": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reused"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "conflictGroupId",
+          "action",
+          "status",
+          "canonicalFindingId",
+          "rationale",
+          "previousVersion",
+          "newVersion",
+          "actorUserId",
+          "requestId",
+          "requestHash",
+          "createdAt"
+        ],
+        "title": "ConflictArbitration",
+        "type": "object"
+      },
+      "ConflictDetailResponse": {
+        "description": "``session_conflict_detail``。",
+        "properties": {
+          "arbitrations": {
+            "items": {
+              "$ref": "#/components/schemas/ConflictArbitration"
+            },
+            "title": "Arbitrations",
+            "type": "array"
+          },
+          "canonicalFindingId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonicalfindingid"
+          },
+          "conflictType": {
+            "title": "Conflicttype",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "memberCount": {
+            "title": "Membercount",
+            "type": "integer"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/ConflictMemberDetail"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "resolution": {
+            "title": "Resolution",
+            "type": "string"
+          },
+          "resolutionHistory": {
+            "items": {
+              "$ref": "#/components/schemas/ConflictResolutionDetail"
+            },
+            "title": "Resolutionhistory",
+            "type": "array"
+          },
+          "resolutionReason": {
+            "title": "Resolutionreason",
+            "type": "string"
+          },
+          "resolutions": {
+            "items": {
+              "$ref": "#/components/schemas/ConflictResolutionDetail"
+            },
+            "title": "Resolutions",
+            "type": "array"
+          },
+          "resolvedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolvedat"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "conflictType",
+          "status",
+          "canonicalFindingId",
+          "resolution",
+          "resolutionReason",
+          "version",
+          "createdAt",
+          "resolvedAt",
+          "memberCount",
+          "members",
+          "resolutions",
+          "resolutionHistory",
+          "arbitrations"
+        ],
+        "title": "ConflictDetailResponse",
+        "type": "object"
+      },
+      "ConflictGroupRecord": {
+        "description": "``conflict.persistence.load_groups``。",
+        "properties": {
+          "canonicalFindingId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonicalfindingid"
+          },
+          "conflictType": {
+            "title": "Conflicttype",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/ConflictMemberRef"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          },
+          "resolutionReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolutionreason"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "conflictType",
+          "canonicalFindingId",
+          "status",
+          "resolution",
+          "resolutionReason",
+          "version",
+          "createdAt",
+          "members"
+        ],
+        "title": "ConflictGroupRecord",
+        "type": "object"
+      },
+      "ConflictMemberDecision": {
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "decisionRunId": {
+            "title": "Decisionrunid",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reviewerExecutionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewerexecutionid"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "decisionRunId",
+          "sequence",
+          "verdict",
+          "severity",
+          "confidence",
+          "stage",
+          "reviewerExecutionId",
+          "createdAt"
+        ],
+        "title": "ConflictMemberDecision",
+        "type": "object"
+      },
+      "ConflictMemberDetail": {
+        "properties": {
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/ConflictMemberDecision"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "finding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionFinding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "findingId": {
+            "title": "Findingid",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "findingId",
+          "role",
+          "finding",
+          "decisions",
+          "evidence"
+        ],
+        "title": "ConflictMemberDetail",
+        "type": "object"
+      },
+      "ConflictMemberRef": {
+        "properties": {
+          "findingId": {
+            "title": "Findingid",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "findingId",
+          "role"
+        ],
+        "title": "ConflictMemberRef",
+        "type": "object"
+      },
+      "ConflictResolutionDetail": {
+        "description": "``session_conflict_detail`` 内的裁决行（不含 requestHash / sessionId）。",
+        "properties": {
+          "canonicalFindingId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonicalfindingid"
+          },
+          "conflictType": {
+            "title": "Conflicttype",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "decisionRunId": {
+            "title": "Decisionrunid",
+            "type": "string"
+          },
+          "evidenceSnapshot": {
+            "items": {},
+            "title": "Evidencesnapshot",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/ConflictResolutionMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "rationale": {
+            "title": "Rationale",
+            "type": "string"
+          },
+          "resolution": {
+            "title": "Resolution",
+            "type": "string"
+          },
+          "resolverVersion": {
+            "title": "Resolverversion",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "decisionRunId",
+          "conflictType",
+          "resolution",
+          "status",
+          "canonicalFindingId",
+          "rationale",
+          "resolverVersion",
+          "createdAt",
+          "evidenceSnapshot",
+          "members"
+        ],
+        "title": "ConflictResolutionDetail",
+        "type": "object"
+      },
+      "ConflictResolutionMember": {
+        "description": "``change_review_conflict_resolution_members`` 行。\n\n``suggested_verdict`` / ``suggested_severity`` 一定下发（可为 null），\n因此是「必填但可空」，不是可选字段。",
+        "properties": {
+          "findingId": {
+            "title": "Findingid",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "suggestedSeverity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestedseverity"
+          },
+          "suggestedVerdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestedverdict"
+          }
+        },
+        "required": [
+          "findingId",
+          "suggestedVerdict",
+          "suggestedSeverity",
+          "reason"
+        ],
+        "title": "ConflictResolutionMember",
+        "type": "object"
+      },
+      "ConflictResolutionRecord": {
+        "description": "``_resolution_from_row`` + ``members``。",
+        "properties": {
+          "canonicalFindingId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonicalfindingid"
+          },
+          "conflictGroupId": {
+            "title": "Conflictgroupid",
+            "type": "string"
+          },
+          "conflictType": {
+            "title": "Conflicttype",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "decisionRunId": {
+            "title": "Decisionrunid",
+            "type": "string"
+          },
+          "evidenceSnapshot": {
+            "items": {},
+            "title": "Evidencesnapshot",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/ConflictResolutionMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "rationale": {
+            "title": "Rationale",
+            "type": "string"
+          },
+          "requestHash": {
+            "title": "Requesthash",
+            "type": "string"
+          },
+          "resolution": {
+            "title": "Resolution",
+            "type": "string"
+          },
+          "resolverVersion": {
+            "title": "Resolverversion",
+            "type": "string"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "decisionRunId",
+          "conflictGroupId",
+          "conflictType",
+          "resolution",
+          "status",
+          "canonicalFindingId",
+          "rationale",
+          "evidenceSnapshot",
+          "resolverVersion",
+          "requestHash",
+          "createdAt",
+          "members"
+        ],
+        "title": "ConflictResolutionRecord",
+        "type": "object"
+      },
       "ConflictResolutionRequest": {
         "properties": {
           "note": {
@@ -1343,6 +2443,55 @@
           "resolution"
         ],
         "title": "ConflictResolutionRequest",
+        "type": "object"
+      },
+      "ConflictResolutionRun": {
+        "description": "``resolve_batch_conflicts``（``**result`` 由 resolver 给出）。",
+        "properties": {
+          "decisionRunId": {
+            "title": "Decisionrunid",
+            "type": "string"
+          },
+          "needsHuman": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needshuman"
+          },
+          "resolutions": {
+            "items": {},
+            "title": "Resolutions",
+            "type": "array"
+          },
+          "reused": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reused"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decisionRunId",
+          "sessionId",
+          "resolutions",
+          "needsHuman",
+          "reused"
+        ],
+        "title": "ConflictResolutionRun",
         "type": "object"
       },
       "ContextConventionRequest": {
@@ -1622,6 +2771,122 @@
         "title": "ContractBody",
         "type": "object"
       },
+      "CoverageBatchRow": {
+        "properties": {
+          "batchIndex": {
+            "title": "Batchindex",
+            "type": "integer"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "batchIndex",
+          "title",
+          "files"
+        ],
+        "title": "CoverageBatchRow",
+        "type": "object"
+      },
+      "CoverageFileRow": {
+        "properties": {
+          "additions": {
+            "title": "Additions",
+            "type": "integer"
+          },
+          "batches": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Batches",
+            "type": "array"
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "deletions": {
+            "title": "Deletions",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "requiredBatches": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Requiredbatches",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "status",
+          "complete",
+          "batches",
+          "requiredBatches",
+          "additions",
+          "deletions"
+        ],
+        "title": "CoverageFileRow",
+        "type": "object"
+      },
+      "CreateSessionResponse": {
+        "description": "``prepare_review`` / ``run_review`` 的返回（snake_case）。",
+        "properties": {
+          "reused": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reused"
+          },
+          "review_id": {
+            "title": "Review Id",
+            "type": "string"
+          },
+          "root_run_id": {
+            "title": "Root Run Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "additionalProperties": true,
+            "title": "Summary",
+            "type": "object"
+          }
+        },
+        "required": [
+          "review_id",
+          "root_run_id",
+          "status",
+          "summary"
+        ],
+        "title": "CreateSessionResponse",
+        "type": "object"
+      },
       "CredentialRequest": {
         "properties": {
           "secret_ref": {
@@ -1757,6 +3022,514 @@
           }
         },
         "title": "DataSourceUpdateRequest",
+        "type": "object"
+      },
+      "DecisionDetailResponse": {
+        "description": "``decision_detail``。",
+        "properties": {
+          "conflictResolutions": {
+            "items": {
+              "$ref": "#/components/schemas/ConflictResolutionRecord"
+            },
+            "title": "Conflictresolutions",
+            "type": "array"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/DecisionRecord"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "finding": {
+            "$ref": "#/components/schemas/DecisionFinding"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionHistoryEntry"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "humanDecisions": {
+            "items": {
+              "$ref": "#/components/schemas/HumanDecisionRecord"
+            },
+            "title": "Humandecisions",
+            "type": "array"
+          },
+          "reviewerExecution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewerExecution"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sourceDecisionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcedecisionid"
+          },
+          "validationHistory": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationRun"
+            },
+            "title": "Validationhistory",
+            "type": "array"
+          }
+        },
+        "required": [
+          "decision",
+          "finding",
+          "evidence",
+          "reviewerExecution",
+          "conflictResolutions",
+          "humanDecisions",
+          "validationHistory",
+          "sourceDecisionId",
+          "history"
+        ],
+        "title": "DecisionDetailResponse",
+        "type": "object"
+      },
+      "DecisionEvidence": {
+        "properties": {
+          "endLine": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endline"
+          },
+          "excerptHash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excerpthash"
+          },
+          "filePath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filepath"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "startLine": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startline"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "validationStatus": {
+            "title": "Validationstatus",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "filePath",
+          "startLine",
+          "endLine",
+          "quote",
+          "type",
+          "validationStatus",
+          "excerptHash"
+        ],
+        "title": "DecisionEvidence",
+        "type": "object"
+      },
+      "DecisionFinding": {
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "endLine": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endline"
+          },
+          "filePath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filepath"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "startLine": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startline"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "verificationStatus": {
+            "title": "Verificationstatus",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "category",
+          "severity",
+          "title",
+          "description",
+          "filePath",
+          "startLine",
+          "endLine",
+          "quote",
+          "verificationStatus"
+        ],
+        "title": "DecisionFinding",
+        "type": "object"
+      },
+      "DecisionHistoryEntry": {
+        "properties": {
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "createdBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Createdby"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "sourceId": {
+            "title": "Sourceid",
+            "type": "string"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "kind",
+          "sourceId",
+          "sequence",
+          "createdBy",
+          "createdAt",
+          "stage",
+          "status"
+        ],
+        "title": "DecisionHistoryEntry",
+        "type": "object"
+      },
+      "DecisionRecord": {
+        "description": "``_decision_record``。",
+        "properties": {
+          "canonicalFindingId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonicalfindingid"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "decisionRunId": {
+            "title": "Decisionrunid",
+            "type": "string"
+          },
+          "findingId": {
+            "title": "Findingid",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reasoningSummary": {
+            "title": "Reasoningsummary",
+            "type": "string"
+          },
+          "reviewerExecutionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewerexecutionid"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "decisionRunId",
+          "findingId",
+          "verdict",
+          "severity",
+          "confidence",
+          "stage",
+          "reviewerExecutionId",
+          "canonicalFindingId",
+          "reasoningSummary",
+          "sequence",
+          "createdAt"
+        ],
+        "title": "DecisionRecord",
+        "type": "object"
+      },
+      "DecisionRunRecord": {
+        "description": "``_decision_run_row``。",
+        "properties": {
+          "completedAt": {
+            "title": "Completedat",
+            "type": "string"
+          },
+          "confirmedCount": {
+            "title": "Confirmedcount",
+            "type": "integer"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "decisionCount": {
+            "title": "Decisioncount",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "needsHumanCount": {
+            "title": "Needshumancount",
+            "type": "integer"
+          },
+          "rejectedCount": {
+            "title": "Rejectedcount",
+            "type": "integer"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "startedAt": {
+            "title": "Startedat",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "totalFindings": {
+            "title": "Totalfindings",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "status",
+          "totalFindings",
+          "confirmedCount",
+          "rejectedCount",
+          "needsHumanCount",
+          "decisionCount",
+          "startedAt",
+          "completedAt",
+          "createdAt"
+        ],
+        "title": "DecisionRunRecord",
+        "type": "object"
+      },
+      "DecisionValidationHistoryResponse": {
+        "properties": {
+          "decisionId": {
+            "title": "Decisionid",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationRun"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "decisionId",
+          "items"
+        ],
+        "title": "DecisionValidationHistoryResponse",
+        "type": "object"
+      },
+      "DeleteDigestResponse": {
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deleted"
+        ],
+        "title": "DeleteDigestResponse",
         "type": "object"
       },
       "DeviceCapabilitiesRequest": {
@@ -1982,6 +3755,267 @@
           "index"
         ],
         "title": "DigestBatch",
+        "type": "object"
+      },
+      "DigestCoverage": {
+        "description": "``build_coverage``。",
+        "properties": {
+          "batchPercent": {
+            "title": "Batchpercent",
+            "type": "number"
+          },
+          "batches": {
+            "items": {
+              "$ref": "#/components/schemas/CoverageBatchRow"
+            },
+            "title": "Batches",
+            "type": "array"
+          },
+          "completeFiles": {
+            "title": "Completefiles",
+            "type": "integer"
+          },
+          "completePercent": {
+            "title": "Completepercent",
+            "type": "number"
+          },
+          "completedBatches": {
+            "title": "Completedbatches",
+            "type": "integer"
+          },
+          "coveredFiles": {
+            "title": "Coveredfiles",
+            "type": "integer"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/CoverageFileRow"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "missingBatches": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Missingbatches",
+            "type": "array"
+          },
+          "missingFiles": {
+            "title": "Missingfiles",
+            "type": "integer"
+          },
+          "percent": {
+            "title": "Percent",
+            "type": "number"
+          },
+          "totalBatches": {
+            "title": "Totalbatches",
+            "type": "integer"
+          },
+          "totalFiles": {
+            "title": "Totalfiles",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "totalFiles",
+          "coveredFiles",
+          "missingFiles",
+          "percent",
+          "completeFiles",
+          "completePercent",
+          "totalBatches",
+          "completedBatches",
+          "batchPercent",
+          "missingBatches",
+          "files",
+          "batches"
+        ],
+        "title": "DigestCoverage",
+        "type": "object"
+      },
+      "DigestDecisions": {
+        "properties": {
+          "proposed": {
+            "title": "Proposed",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "validated": {
+            "title": "Validated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "proposed",
+          "validated"
+        ],
+        "title": "DigestDecisions",
+        "type": "object"
+      },
+      "DigestDetailResponse": {
+        "description": "``get_digest``：digest 记录 + 快照 + 批次审阅 + 覆盖率。",
+        "properties": {
+          "batchCount": {
+            "title": "Batchcount",
+            "type": "integer"
+          },
+          "branch": {
+            "title": "Branch",
+            "type": "string"
+          },
+          "coverage": {
+            "additionalProperties": true,
+            "title": "Coverage",
+            "type": "object"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "digest": {
+            "additionalProperties": true,
+            "title": "Digest",
+            "type": "object"
+          },
+          "fileCount": {
+            "title": "Filecount",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reviews": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewRecord"
+            },
+            "title": "Reviews",
+            "type": "array"
+          },
+          "signature": {
+            "title": "Signature",
+            "type": "string"
+          },
+          "stats": {
+            "additionalProperties": true,
+            "title": "Stats",
+            "type": "object"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updatedAt": {
+            "title": "Updatedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "branch",
+          "signature",
+          "stats",
+          "fileCount",
+          "batchCount",
+          "status",
+          "createdAt",
+          "updatedAt",
+          "digest",
+          "reviews",
+          "coverage"
+        ],
+        "title": "DigestDetailResponse",
+        "type": "object"
+      },
+      "DigestEventFrame": {
+        "description": "``GET .../digests/{did}/events`` 的 SSE ``data:`` 负载。\n\n``event: review`` 时是 ``ReviewRecord``；``event: done`` / ``timeout`` 时是本模型。",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "completedBatches": {
+            "title": "Completedbatches",
+            "type": "integer"
+          },
+          "digestId": {
+            "title": "Digestid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "digestId",
+          "completedBatches"
+        ],
+        "title": "DigestEventFrame",
+        "type": "object"
+      },
+      "DigestRecord": {
+        "description": "``_digest_record``。",
+        "properties": {
+          "batchCount": {
+            "title": "Batchcount",
+            "type": "integer"
+          },
+          "branch": {
+            "title": "Branch",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "fileCount": {
+            "title": "Filecount",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "signature": {
+            "title": "Signature",
+            "type": "string"
+          },
+          "stats": {
+            "additionalProperties": true,
+            "title": "Stats",
+            "type": "object"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updatedAt": {
+            "title": "Updatedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "branch",
+          "signature",
+          "stats",
+          "fileCount",
+          "batchCount",
+          "status",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "DigestRecord",
         "type": "object"
       },
       "DigestRequest": {
@@ -2225,6 +4259,29 @@
         "title": "FeedbackRequest",
         "type": "object"
       },
+      "FeedbackResponse": {
+        "properties": {
+          "decision": {
+            "title": "Decision",
+            "type": "string"
+          },
+          "findingId": {
+            "title": "Findingid",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "findingId",
+          "decision"
+        ],
+        "title": "FeedbackResponse",
+        "type": "object"
+      },
       "FeishuChatBindingRequest": {
         "properties": {
           "chat_id": {
@@ -2304,6 +4361,249 @@
           "expected_version"
         ],
         "title": "FindingAmendRequest",
+        "type": "object"
+      },
+      "FindingRecord": {
+        "description": "``session_findings``。",
+        "properties": {
+          "canonicalFindingId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonicalfindingid"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "endLine": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endline"
+          },
+          "evidence": {
+            "additionalProperties": true,
+            "title": "Evidence",
+            "type": "object"
+          },
+          "filePath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filepath"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "rawPayload": {
+            "additionalProperties": true,
+            "title": "Rawpayload",
+            "type": "object"
+          },
+          "reasoning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning"
+          },
+          "recommendation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation"
+          },
+          "reviewerDecision": {
+            "title": "Reviewerdecision",
+            "type": "string"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "sourceAgentId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceagentid"
+          },
+          "sourceAgentRole": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceagentrole"
+          },
+          "startLine": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startline"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updatedAt": {
+            "title": "Updatedat",
+            "type": "string"
+          },
+          "verificationStatus": {
+            "title": "Verificationstatus",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "canonicalFindingId",
+          "sourceAgentId",
+          "sourceAgentRole",
+          "category",
+          "severity",
+          "title",
+          "description",
+          "filePath",
+          "startLine",
+          "endLine",
+          "quote",
+          "confidence",
+          "verificationStatus",
+          "reasoning",
+          "recommendation",
+          "status",
+          "version",
+          "reviewerDecision",
+          "evidence",
+          "rawPayload",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "FindingRecord",
+        "type": "object"
+      },
+      "FindingSnapshotRecord": {
+        "description": "``finding_snapshot``（Finding 版本快照）。",
+        "properties": {
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "createdBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Createdby"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "snapshot": {
+            "additionalProperties": true,
+            "title": "Snapshot",
+            "type": "object"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "snapshot",
+          "reason",
+          "createdBy",
+          "createdAt"
+        ],
+        "title": "FindingSnapshotRecord",
         "type": "object"
       },
       "GovernanceDecisionRequest": {
@@ -2767,6 +5067,231 @@
           }
         },
         "title": "HarnessUpdateRequest",
+        "type": "object"
+      },
+      "HumanDecisionRecord": {
+        "description": "``change_review_human_decisions`` 行（Decision 维度）。",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actorUserId": {
+            "title": "Actoruserid",
+            "type": "string"
+          },
+          "assignmentId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignmentid"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "newDecision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newdecision"
+          },
+          "previousDecision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previousdecision"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          }
+        },
+        "required": [
+          "id",
+          "sequence",
+          "actorUserId",
+          "action",
+          "previousDecision",
+          "newDecision",
+          "reason",
+          "verdict",
+          "assignmentId",
+          "createdAt"
+        ],
+        "title": "HumanDecisionRecord",
+        "type": "object"
+      },
+      "HumanReviewQueue": {
+        "properties": {
+          "canSubmit": {
+            "title": "Cansubmit",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HumanReviewQueueItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "canSubmit",
+          "items"
+        ],
+        "title": "HumanReviewQueue",
+        "type": "object"
+      },
+      "HumanReviewQueueItem": {
+        "description": "``session_human_decisions`` 的列表项（只读旧队列）。",
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "decisionId": {
+            "title": "Decisionid",
+            "type": "string"
+          },
+          "endLine": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endline"
+          },
+          "filePath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filepath"
+          },
+          "findingId": {
+            "title": "Findingid",
+            "type": "string"
+          },
+          "findingTitle": {
+            "title": "Findingtitle",
+            "type": "string"
+          },
+          "humanDecisions": {
+            "items": {
+              "$ref": "#/components/schemas/HumanDecisionRecord"
+            },
+            "title": "Humandecisions",
+            "type": "array"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "startLine": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startline"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decisionId",
+          "sequence",
+          "verdict",
+          "severity",
+          "confidence",
+          "stage",
+          "findingId",
+          "findingTitle",
+          "filePath",
+          "startLine",
+          "endLine",
+          "createdAt",
+          "humanDecisions"
+        ],
+        "title": "HumanReviewQueueItem",
         "type": "object"
       },
       "IngestUrlRequest": {
@@ -4322,6 +6847,52 @@
         "title": "ProjectMemberRequest",
         "type": "object"
       },
+      "ProposedDecision": {
+        "description": "``reviewer_persistence.get_proposed_decisions`` 元素。",
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "findingId": {
+            "title": "Findingid",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "rationale": {
+            "title": "Rationale",
+            "type": "string"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "findingId",
+          "verdict",
+          "confidence",
+          "rationale",
+          "sequence"
+        ],
+        "title": "ProposedDecision",
+        "type": "object"
+      },
       "ProviderUpdateRequest": {
         "properties": {
           "auth_ref": {
@@ -4621,6 +7192,149 @@
         "title": "ReportBody",
         "type": "object"
       },
+      "ReviewAssignment": {
+        "description": "``human_review.repository.assignment_row``。",
+        "properties": {
+          "assignedUserId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigneduserid"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "createdBy": {
+            "title": "Createdby",
+            "type": "string"
+          },
+          "decisionId": {
+            "title": "Decisionid",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updatedAt": {
+            "title": "Updatedat",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "decisionId",
+          "status",
+          "assignedUserId",
+          "version",
+          "createdBy",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "ReviewAssignment",
+        "type": "object"
+      },
+      "ReviewAuditEntry": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actorUserId": {
+            "title": "Actoruserid",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "detail": {
+            "additionalProperties": true,
+            "title": "Detail",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "newStatus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newstatus"
+          },
+          "previousStatus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previousstatus"
+          },
+          "requestId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requestid"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id",
+          "actorUserId",
+          "action",
+          "previousStatus",
+          "newStatus",
+          "version",
+          "requestId",
+          "detail",
+          "createdAt"
+        ],
+        "title": "ReviewAuditEntry",
+        "type": "object"
+      },
       "ReviewBody": {
         "properties": {
           "feedback": {
@@ -4642,6 +7356,203 @@
           "verdict"
         ],
         "title": "ReviewBody",
+        "type": "object"
+      },
+      "ReviewDetailConflictResolution": {
+        "properties": {
+          "conflictType": {
+            "title": "Conflicttype",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "rationale": {
+            "title": "Rationale",
+            "type": "string"
+          },
+          "resolution": {
+            "title": "Resolution",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "conflictType",
+          "resolution",
+          "status",
+          "rationale"
+        ],
+        "title": "ReviewDetailConflictResolution",
+        "type": "object"
+      },
+      "ReviewDetailDecision": {
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "decisionRunId": {
+            "title": "Decisionrunid",
+            "type": "string"
+          },
+          "findingId": {
+            "title": "Findingid",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reasoningSummary": {
+            "title": "Reasoningsummary",
+            "type": "string"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "decisionRunId",
+          "findingId",
+          "verdict",
+          "severity",
+          "confidence",
+          "stage",
+          "sequence",
+          "reasoningSummary",
+          "createdAt"
+        ],
+        "title": "ReviewDetailDecision",
+        "type": "object"
+      },
+      "ReviewDetailResponse": {
+        "description": "``human_review.service.detail``。",
+        "properties": {
+          "assignment": {
+            "$ref": "#/components/schemas/ReviewAssignment"
+          },
+          "audit": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewAuditEntry"
+            },
+            "title": "Audit",
+            "type": "array"
+          },
+          "canSubmit": {
+            "title": "Cansubmit",
+            "type": "boolean"
+          },
+          "conflictResolutions": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewDetailConflictResolution"
+            },
+            "title": "Conflictresolutions",
+            "type": "array"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/ReviewDetailDecision"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "finding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionFinding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewHistoryEntry"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "humanDecisions": {
+            "items": {
+              "$ref": "#/components/schemas/AssignmentHumanDecision"
+            },
+            "title": "Humandecisions",
+            "type": "array"
+          },
+          "reviewerExecution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewerExecution"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "validationHistory": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationRun"
+            },
+            "title": "Validationhistory",
+            "type": "array"
+          }
+        },
+        "required": [
+          "assignment",
+          "decision",
+          "finding",
+          "evidence",
+          "reviewerExecution",
+          "conflictResolutions",
+          "humanDecisions",
+          "history",
+          "audit",
+          "validationHistory",
+          "canSubmit"
+        ],
+        "title": "ReviewDetailResponse",
         "type": "object"
       },
       "ReviewFile": {
@@ -4683,6 +7594,1632 @@
           "path"
         ],
         "title": "ReviewFile",
+        "type": "object"
+      },
+      "ReviewHistoryEntry": {
+        "properties": {
+          "changeReason": {
+            "title": "Changereason",
+            "type": "string"
+          },
+          "changedAt": {
+            "title": "Changedat",
+            "type": "string"
+          },
+          "changedBy": {
+            "title": "Changedby",
+            "type": "string"
+          },
+          "humanDecisionId": {
+            "title": "Humandecisionid",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "newVerdict": {
+            "title": "Newverdict",
+            "type": "string"
+          },
+          "newVersion": {
+            "title": "Newversion",
+            "type": "integer"
+          },
+          "previousVerdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previousverdict"
+          },
+          "previousVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previousversion"
+          }
+        },
+        "required": [
+          "id",
+          "humanDecisionId",
+          "previousVersion",
+          "newVersion",
+          "previousVerdict",
+          "newVerdict",
+          "changedBy",
+          "changeReason",
+          "changedAt"
+        ],
+        "title": "ReviewHistoryEntry",
+        "type": "object"
+      },
+      "ReviewHistoryResponse": {
+        "description": "``human_review.service.history``。",
+        "properties": {
+          "assignment": {
+            "$ref": "#/components/schemas/ReviewAssignment"
+          },
+          "audit": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewAuditEntry"
+            },
+            "title": "Audit",
+            "type": "array"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewHistoryEntry"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "humanDecisions": {
+            "items": {
+              "$ref": "#/components/schemas/AssignmentHumanDecision"
+            },
+            "title": "Humandecisions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "assignment",
+          "humanDecisions",
+          "history",
+          "audit"
+        ],
+        "title": "ReviewHistoryResponse",
+        "type": "object"
+      },
+      "ReviewQueueItem": {
+        "description": "``list_assignments`` 的列表项（Assignment + 决策摘要 + Finding 标题）。",
+        "properties": {
+          "assignedUserId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigneduserid"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "createdBy": {
+            "title": "Createdby",
+            "type": "string"
+          },
+          "decisionId": {
+            "title": "Decisionid",
+            "type": "string"
+          },
+          "decisionStage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisionstage"
+          },
+          "decisionVerdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisionverdict"
+          },
+          "findingTitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Findingtitle"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "latestHumanDecision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssignmentHumanDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updatedAt": {
+            "title": "Updatedat",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "decisionId",
+          "status",
+          "assignedUserId",
+          "version",
+          "createdBy",
+          "createdAt",
+          "updatedAt",
+          "decisionVerdict",
+          "decisionStage",
+          "findingTitle",
+          "latestHumanDecision"
+        ],
+        "title": "ReviewQueueItem",
+        "type": "object"
+      },
+      "ReviewQueueResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewQueueItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "items",
+          "limit",
+          "offset"
+        ],
+        "title": "ReviewQueueResponse",
+        "type": "object"
+      },
+      "ReviewRecord": {
+        "description": "``_review_record``。\n\n同时给出 camelCase 与 snake_case（``latencyMs`` / ``latency_ms``、\n``createdAt`` / ``created_at``），供桌面端直接复用历史记录。",
+        "properties": {
+          "batchIndex": {
+            "title": "Batchindex",
+            "type": "integer"
+          },
+          "completionTokens": {
+            "title": "Completiontokens",
+            "type": "integer"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "digestId": {
+            "title": "Digestid",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "estimatedCostUsd": {
+            "title": "Estimatedcostusd",
+            "type": "number"
+          },
+          "groups": {
+            "items": {},
+            "title": "Groups",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "latencyMs": {
+            "title": "Latencyms",
+            "type": "integer"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "promptTokens": {
+            "title": "Prompttokens",
+            "type": "integer"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "retryOf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retryof"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "totals": {
+            "additionalProperties": true,
+            "title": "Totals",
+            "type": "object"
+          },
+          "ungrouped": {
+            "items": {},
+            "title": "Ungrouped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "digestId",
+          "batchIndex",
+          "sequence",
+          "model",
+          "status",
+          "error",
+          "latencyMs",
+          "latency_ms",
+          "promptTokens",
+          "completionTokens",
+          "estimatedCostUsd",
+          "retryOf",
+          "createdAt",
+          "created_at",
+          "groups",
+          "ungrouped",
+          "totals",
+          "result"
+        ],
+        "title": "ReviewRecord",
+        "type": "object"
+      },
+      "ReviewReport": {
+        "description": "``build_review_report``。",
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewReportAgent"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "conflicts": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewReportConflict"
+            },
+            "title": "Conflicts",
+            "type": "array"
+          },
+          "cost": {
+            "$ref": "#/components/schemas/ReviewReportCost"
+          },
+          "decisionRuns": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewReportDecisionRun"
+            },
+            "title": "Decisionruns",
+            "type": "array"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewReportDecision"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "digest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DigestRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewReportEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewReportFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "humanReview": {
+            "$ref": "#/components/schemas/ReviewReportHumanReview"
+          },
+          "reviewerExecutions": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewReportReviewerExecution"
+            },
+            "title": "Reviewerexecutions",
+            "type": "array"
+          },
+          "session": {
+            "$ref": "#/components/schemas/ReviewReportSession"
+          },
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewReportTimelineEntry"
+            },
+            "title": "Timeline",
+            "type": "array"
+          },
+          "unresolved": {
+            "$ref": "#/components/schemas/ReviewReportUnresolved"
+          },
+          "validations": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewReportValidation"
+            },
+            "title": "Validations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "session",
+          "digest",
+          "agents",
+          "findings",
+          "decisionRuns",
+          "decisions",
+          "evidence",
+          "conflicts",
+          "humanReview",
+          "validations",
+          "reviewerExecutions",
+          "cost",
+          "timeline",
+          "unresolved"
+        ],
+        "title": "ReviewReport",
+        "type": "object"
+      },
+      "ReviewReportAgent": {
+        "properties": {
+          "completedAt": {
+            "title": "Completedat",
+            "type": "string"
+          },
+          "completionTokens": {
+            "title": "Completiontokens",
+            "type": "integer"
+          },
+          "costUsd": {
+            "title": "Costusd",
+            "type": "number"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "filesCount": {
+            "title": "Filescount",
+            "type": "integer"
+          },
+          "findingsCount": {
+            "title": "Findingscount",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "latencyMs": {
+            "title": "Latencyms",
+            "type": "integer"
+          },
+          "modelProfileId": {
+            "title": "Modelprofileid",
+            "type": "string"
+          },
+          "promptTokens": {
+            "title": "Prompttokens",
+            "type": "integer"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "skipReason": {
+            "title": "Skipreason",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "status",
+          "findingsCount",
+          "filesCount",
+          "promptTokens",
+          "completionTokens",
+          "latencyMs",
+          "costUsd",
+          "error",
+          "skipReason",
+          "modelProfileId",
+          "completedAt"
+        ],
+        "title": "ReviewReportAgent",
+        "type": "object"
+      },
+      "ReviewReportAssignment": {
+        "properties": {
+          "assignedUserId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigneduserid"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "createdBy": {
+            "title": "Createdby",
+            "type": "string"
+          },
+          "decisionId": {
+            "title": "Decisionid",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updatedAt": {
+            "title": "Updatedat",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "decisionId",
+          "status",
+          "assignedUserId",
+          "version",
+          "createdBy",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "ReviewReportAssignment",
+        "type": "object"
+      },
+      "ReviewReportConflict": {
+        "properties": {
+          "arbitrations": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewReportConflictArbitration"
+            },
+            "title": "Arbitrations",
+            "type": "array"
+          },
+          "canonicalFindingId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonicalfindingid"
+          },
+          "conflictType": {
+            "title": "Conflicttype",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/ConflictMemberRef"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          },
+          "resolutionReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolutionreason"
+          },
+          "resolvedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolvedat"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "conflictType",
+          "status",
+          "canonicalFindingId",
+          "resolution",
+          "resolutionReason",
+          "version",
+          "createdAt",
+          "resolvedAt",
+          "members",
+          "arbitrations"
+        ],
+        "title": "ReviewReportConflict",
+        "type": "object"
+      },
+      "ReviewReportConflictArbitration": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actorUserId": {
+            "title": "Actoruserid",
+            "type": "string"
+          },
+          "canonicalFindingId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonicalfindingid"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "newVersion": {
+            "title": "Newversion",
+            "type": "integer"
+          },
+          "previousVersion": {
+            "title": "Previousversion",
+            "type": "integer"
+          },
+          "rationale": {
+            "title": "Rationale",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "status",
+          "canonicalFindingId",
+          "rationale",
+          "previousVersion",
+          "newVersion",
+          "actorUserId",
+          "createdAt"
+        ],
+        "title": "ReviewReportConflictArbitration",
+        "type": "object"
+      },
+      "ReviewReportCost": {
+        "properties": {
+          "agentsUsd": {
+            "title": "Agentsusd",
+            "type": "number"
+          },
+          "completionTokens": {
+            "title": "Completiontokens",
+            "type": "integer"
+          },
+          "promptTokens": {
+            "title": "Prompttokens",
+            "type": "integer"
+          },
+          "reviewerExecutionsUsd": {
+            "title": "Reviewerexecutionsusd",
+            "type": "number"
+          },
+          "sessionUsd": {
+            "title": "Sessionusd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "sessionUsd",
+          "agentsUsd",
+          "reviewerExecutionsUsd",
+          "promptTokens",
+          "completionTokens"
+        ],
+        "title": "ReviewReportCost",
+        "type": "object"
+      },
+      "ReviewReportDecision": {
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "decisionRunId": {
+            "title": "Decisionrunid",
+            "type": "string"
+          },
+          "findingId": {
+            "title": "Findingid",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reasoningSummary": {
+            "title": "Reasoningsummary",
+            "type": "string"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "decisionRunId",
+          "findingId",
+          "verdict",
+          "severity",
+          "confidence",
+          "stage",
+          "reasoningSummary",
+          "sequence",
+          "createdAt"
+        ],
+        "title": "ReviewReportDecision",
+        "type": "object"
+      },
+      "ReviewReportDecisionRun": {
+        "properties": {
+          "completedAt": {
+            "title": "Completedat",
+            "type": "string"
+          },
+          "confirmedCount": {
+            "title": "Confirmedcount",
+            "type": "integer"
+          },
+          "contextFingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contextfingerprint"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "needsHumanCount": {
+            "title": "Needshumancount",
+            "type": "integer"
+          },
+          "rejectedCount": {
+            "title": "Rejectedcount",
+            "type": "integer"
+          },
+          "startedAt": {
+            "title": "Startedat",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "totalFindings": {
+            "title": "Totalfindings",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "totalFindings",
+          "confirmedCount",
+          "rejectedCount",
+          "needsHumanCount",
+          "contextFingerprint",
+          "startedAt",
+          "completedAt",
+          "createdAt"
+        ],
+        "title": "ReviewReportDecisionRun",
+        "type": "object"
+      },
+      "ReviewReportEvidence": {
+        "properties": {
+          "decisionId": {
+            "title": "Decisionid",
+            "type": "string"
+          },
+          "endLine": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endline"
+          },
+          "excerptHash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excerpthash"
+          },
+          "filePath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filepath"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "startLine": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startline"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "validationStatus": {
+            "title": "Validationstatus",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "filePath",
+          "startLine",
+          "endLine",
+          "quote",
+          "type",
+          "validationStatus",
+          "excerptHash",
+          "decisionId"
+        ],
+        "title": "ReviewReportEvidence",
+        "type": "object"
+      },
+      "ReviewReportFinding": {
+        "properties": {
+          "canonicalFindingId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonicalfindingid"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "endLine": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endline"
+          },
+          "filePath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filepath"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "sourceAgentRole": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceagentrole"
+          },
+          "startLine": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startline"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "verificationStatus": {
+            "title": "Verificationstatus",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "canonicalFindingId",
+          "sourceAgentRole",
+          "category",
+          "severity",
+          "title",
+          "description",
+          "filePath",
+          "startLine",
+          "endLine",
+          "quote",
+          "confidence",
+          "verificationStatus",
+          "status",
+          "version",
+          "createdAt"
+        ],
+        "title": "ReviewReportFinding",
+        "type": "object"
+      },
+      "ReviewReportHumanDecision": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actorUserId": {
+            "title": "Actoruserid",
+            "type": "string"
+          },
+          "assignmentId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignmentid"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "decisionId": {
+            "title": "Decisionid",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "newDecision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newdecision"
+          },
+          "previousDecision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previousdecision"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          }
+        },
+        "required": [
+          "id",
+          "decisionId",
+          "assignmentId",
+          "actorUserId",
+          "action",
+          "verdict",
+          "previousDecision",
+          "newDecision",
+          "reason",
+          "sequence",
+          "createdAt"
+        ],
+        "title": "ReviewReportHumanDecision",
+        "type": "object"
+      },
+      "ReviewReportHumanReview": {
+        "description": "``build_review_report`` 的 ``humanReview`` 分区。",
+        "properties": {
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewReportAssignment"
+            },
+            "title": "Assignments",
+            "type": "array"
+          },
+          "humanDecisions": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewReportHumanDecision"
+            },
+            "title": "Humandecisions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "assignments",
+          "humanDecisions"
+        ],
+        "title": "ReviewReportHumanReview",
+        "type": "object"
+      },
+      "ReviewReportReviewerExecution": {
+        "properties": {
+          "completionTokens": {
+            "title": "Completiontokens",
+            "type": "integer"
+          },
+          "costUsd": {
+            "title": "Costusd",
+            "type": "number"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "decisionRunId": {
+            "title": "Decisionrunid",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "latencyMs": {
+            "title": "Latencyms",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "promptTokens": {
+            "title": "Prompttokens",
+            "type": "integer"
+          },
+          "promptVersion": {
+            "title": "Promptversion",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "decisionRunId",
+          "status",
+          "provider",
+          "model",
+          "promptVersion",
+          "promptTokens",
+          "completionTokens",
+          "latencyMs",
+          "costUsd",
+          "error",
+          "createdAt"
+        ],
+        "title": "ReviewReportReviewerExecution",
+        "type": "object"
+      },
+      "ReviewReportSession": {
+        "properties": {
+          "completedAt": {
+            "title": "Completedat",
+            "type": "string"
+          },
+          "costUsd": {
+            "title": "Costusd",
+            "type": "number"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "digestId": {
+            "title": "Digestid",
+            "type": "string"
+          },
+          "findingCount": {
+            "title": "Findingcount",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reviewedFiles": {
+            "title": "Reviewedfiles",
+            "type": "integer"
+          },
+          "rootRunId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rootrunid"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          },
+          "summary": {
+            "additionalProperties": true,
+            "title": "Summary",
+            "type": "object"
+          },
+          "totalFiles": {
+            "title": "Totalfiles",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "digestId",
+          "rootRunId",
+          "strategy",
+          "status",
+          "totalFiles",
+          "reviewedFiles",
+          "findingCount",
+          "costUsd",
+          "summary",
+          "createdAt",
+          "completedAt"
+        ],
+        "title": "ReviewReportSession",
+        "type": "object"
+      },
+      "ReviewReportTimelineEntry": {
+        "properties": {
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sequence",
+          "type",
+          "createdAt",
+          "payload"
+        ],
+        "title": "ReviewReportTimelineEntry",
+        "type": "object"
+      },
+      "ReviewReportUnresolved": {
+        "properties": {
+          "failedAgents": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Failedagents",
+            "type": "array"
+          },
+          "failedValidations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Failedvalidations",
+            "type": "array"
+          },
+          "invalidEvidenceFindings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Invalidevidencefindings",
+            "type": "array"
+          },
+          "needsHumanDecisions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needshumandecisions",
+            "type": "array"
+          },
+          "openAssignments": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Openassignments",
+            "type": "array"
+          },
+          "openConflicts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Openconflicts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "needsHumanDecisions",
+          "openConflicts",
+          "openAssignments",
+          "invalidEvidenceFindings",
+          "failedValidations",
+          "failedAgents"
+        ],
+        "title": "ReviewReportUnresolved",
+        "type": "object"
+      },
+      "ReviewReportValidation": {
+        "properties": {
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "decisionId": {
+            "title": "Decisionid",
+            "type": "string"
+          },
+          "decisionRunId": {
+            "title": "Decisionrunid",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "validatorVersion": {
+            "title": "Validatorversion",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "decisionId",
+          "decisionRunId",
+          "status",
+          "result",
+          "validatorVersion",
+          "error",
+          "createdAt"
+        ],
+        "title": "ReviewReportValidation",
+        "type": "object"
+      },
+      "ReviewerExecution": {
+        "properties": {
+          "completionTokens": {
+            "title": "Completiontokens",
+            "type": "integer"
+          },
+          "contextFingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contextfingerprint"
+          },
+          "costUsd": {
+            "title": "Costusd",
+            "type": "number"
+          },
+          "createdAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Createdat"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "latencyMs": {
+            "title": "Latencyms",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "promptTokens": {
+            "title": "Prompttokens",
+            "type": "integer"
+          },
+          "promptVersion": {
+            "title": "Promptversion",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "provider",
+          "model",
+          "promptVersion",
+          "promptTokens",
+          "completionTokens",
+          "latencyMs",
+          "costUsd",
+          "error"
+        ],
+        "title": "ReviewerExecution",
         "type": "object"
       },
       "RotateRequest": {
@@ -4802,6 +9339,302 @@
           "id"
         ],
         "title": "SampleBody",
+        "type": "object"
+      },
+      "SessionCosts": {
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/SessionCostsAgent"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "totalUsd": {
+            "title": "Totalusd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "sessionId",
+          "totalUsd",
+          "agents"
+        ],
+        "title": "SessionCosts",
+        "type": "object"
+      },
+      "SessionCostsAgent": {
+        "properties": {
+          "completionTokens": {
+            "title": "Completiontokens",
+            "type": "integer"
+          },
+          "costUsd": {
+            "title": "Costusd",
+            "type": "number"
+          },
+          "promptTokens": {
+            "title": "Prompttokens",
+            "type": "integer"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "status",
+          "promptTokens",
+          "completionTokens",
+          "costUsd"
+        ],
+        "title": "SessionCostsAgent",
+        "type": "object"
+      },
+      "SessionDiff": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/SessionDiffFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "files"
+        ],
+        "title": "SessionDiff",
+        "type": "object"
+      },
+      "SessionDiffFile": {
+        "properties": {
+          "diff": {
+            "title": "Diff",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "diff"
+        ],
+        "title": "SessionDiffFile",
+        "type": "object"
+      },
+      "SessionEventFrame": {
+        "description": "``GET .../sessions/{sid}/events`` 的 SSE ``data:`` 负载。\n\n服务端 ``event:`` 是 event_type，``data:`` 是本模型的 JSON。",
+        "properties": {
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sequence",
+          "type",
+          "payload",
+          "createdAt"
+        ],
+        "title": "SessionEventFrame",
+        "type": "object"
+      },
+      "SessionRecord": {
+        "description": "``_session_row``。",
+        "properties": {
+          "completedAt": {
+            "title": "Completedat",
+            "type": "string"
+          },
+          "costUsd": {
+            "title": "Costusd",
+            "type": "number"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "digestId": {
+            "title": "Digestid",
+            "type": "string"
+          },
+          "findingCount": {
+            "title": "Findingcount",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reviewedFiles": {
+            "title": "Reviewedfiles",
+            "type": "integer"
+          },
+          "rootRunId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rootrunid"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          },
+          "teamId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Teamid"
+          },
+          "totalFiles": {
+            "title": "Totalfiles",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "digestId",
+          "rootRunId",
+          "teamId",
+          "strategy",
+          "status",
+          "totalFiles",
+          "reviewedFiles",
+          "findingCount",
+          "costUsd",
+          "createdAt",
+          "completedAt"
+        ],
+        "title": "SessionRecord",
+        "type": "object"
+      },
+      "SessionReport": {
+        "description": "``build_report``（agent / finding 行是原始数据库列）。",
+        "properties": {
+          "agents": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "costUsd": {
+            "title": "Costusd",
+            "type": "number"
+          },
+          "digestId": {
+            "title": "Digestid",
+            "type": "string"
+          },
+          "findingCount": {
+            "title": "Findingcount",
+            "type": "integer"
+          },
+          "findings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reviewedFiles": {
+            "title": "Reviewedfiles",
+            "type": "integer"
+          },
+          "rootRunId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rootrunid"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          },
+          "summary": {
+            "additionalProperties": true,
+            "title": "Summary",
+            "type": "object"
+          },
+          "totalFiles": {
+            "title": "Totalfiles",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "digestId",
+          "rootRunId",
+          "status",
+          "strategy",
+          "totalFiles",
+          "reviewedFiles",
+          "findingCount",
+          "costUsd",
+          "summary",
+          "agents",
+          "findings"
+        ],
+        "title": "SessionReport",
         "type": "object"
       },
       "SessionRequest": {
@@ -5285,6 +10118,80 @@
           }
         },
         "title": "SkillUpdateRequest",
+        "type": "object"
+      },
+      "StartSessionResponse": {
+        "properties": {
+          "reused": {
+            "title": "Reused",
+            "type": "boolean"
+          },
+          "review_id": {
+            "title": "Review Id",
+            "type": "string"
+          },
+          "root_run_id": {
+            "title": "Root Run Id",
+            "type": "string"
+          },
+          "started": {
+            "title": "Started",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "review_id",
+          "root_run_id",
+          "status",
+          "started",
+          "reused"
+        ],
+        "title": "StartSessionResponse",
+        "type": "object"
+      },
+      "SubmitVerdictResponse": {
+        "description": "``human_review.service.submit_verdict``。",
+        "properties": {
+          "assignment": {
+            "$ref": "#/components/schemas/ReviewAssignment"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewHistoryEntry"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "humanDecision": {
+            "$ref": "#/components/schemas/AssignmentHumanDecision"
+          },
+          "replayed": {
+            "title": "Replayed",
+            "type": "boolean"
+          },
+          "validation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValidationOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "assignment",
+          "humanDecision",
+          "history",
+          "validation",
+          "replayed"
+        ],
+        "title": "SubmitVerdictResponse",
         "type": "object"
       },
       "TaskAssignmentRequest": {
@@ -5900,6 +10807,151 @@
         "title": "ToolReconciliationRequest",
         "type": "object"
       },
+      "ValidateDecisionResponse": {
+        "properties": {
+          "checks": {
+            "items": {},
+            "title": "Checks",
+            "type": "array"
+          },
+          "decisionId": {
+            "title": "Decisionid",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "reused": {
+            "title": "Reused",
+            "type": "boolean"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "validatedDecisionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validateddecisionid"
+          },
+          "validationRunId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validationrunid"
+          }
+        },
+        "required": [
+          "decisionId",
+          "validationRunId",
+          "status",
+          "result",
+          "reused",
+          "validatedDecisionId",
+          "checks",
+          "error"
+        ],
+        "title": "ValidateDecisionResponse",
+        "type": "object"
+      },
+      "ValidateDecisionRunResponse": {
+        "properties": {
+          "counts": {
+            "additionalProperties": true,
+            "title": "Counts",
+            "type": "object"
+          },
+          "decisionRunId": {
+            "title": "Decisionrunid",
+            "type": "string"
+          },
+          "results": {
+            "items": {},
+            "title": "Results",
+            "type": "array"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sessionId",
+          "decisionRunId",
+          "counts",
+          "total",
+          "results"
+        ],
+        "title": "ValidateDecisionRunResponse",
+        "type": "object"
+      },
+      "ValidationCheck": {
+        "properties": {
+          "checkCode": {
+            "title": "Checkcode",
+            "type": "string"
+          },
+          "details": {
+            "title": "Details",
+            "type": "string"
+          },
+          "evidenceRef": {
+            "title": "Evidenceref",
+            "type": "string"
+          },
+          "failureCode": {
+            "title": "Failurecode",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "checkCode",
+          "status",
+          "evidenceRef",
+          "failureCode",
+          "details"
+        ],
+        "title": "ValidationCheck",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -5938,6 +10990,181 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "ValidationOutcome": {
+        "description": "人工 ACCEPT 之后由正式 Validator 给出；不等于人工结论。",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "reused": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reused"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "validatedDecisionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validateddecisionid"
+          },
+          "validationRunId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validationrunid"
+          }
+        },
+        "required": [
+          "status",
+          "result",
+          "validationRunId",
+          "validatedDecisionId",
+          "reused",
+          "reason",
+          "error"
+        ],
+        "title": "ValidationOutcome",
+        "type": "object"
+      },
+      "ValidationRun": {
+        "description": "``_run_from_row`` + ``checks``。",
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "completedAt": {
+            "title": "Completedat",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "decisionId": {
+            "title": "Decisionid",
+            "type": "string"
+          },
+          "decisionRunId": {
+            "title": "Decisionrunid",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "inputFingerprint": {
+            "title": "Inputfingerprint",
+            "type": "string"
+          },
+          "requestHash": {
+            "title": "Requesthash",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "startedAt": {
+            "title": "Startedat",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "validatorVersion": {
+            "title": "Validatorversion",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "decisionRunId",
+          "decisionId",
+          "requestHash",
+          "inputFingerprint",
+          "status",
+          "result",
+          "validatorVersion",
+          "error",
+          "startedAt",
+          "completedAt",
+          "createdAt",
+          "checks"
+        ],
+        "title": "ValidationRun",
         "type": "object"
       },
       "VerdictRequest": {
@@ -11251,7 +16478,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeReviewDigest"
+                }
               }
             },
             "description": "Successful Response"
@@ -11295,7 +16524,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DigestRecord"
+                  },
+                  "title": "Response 200 List Digests Api Change Reviews Digests Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -11347,7 +16582,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DigestRecord"
+                }
               }
             },
             "description": "Successful Response"
@@ -11400,7 +16637,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteDigestResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -11451,7 +16690,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DigestDetailResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -11523,7 +16764,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewRecord"
+                }
               }
             },
             "description": "Successful Response"
@@ -11576,7 +16819,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DigestCoverage"
+                }
               }
             },
             "description": "Successful Response"
@@ -11630,10 +16875,24 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DigestEventFrame"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ReviewRecord"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DigestEventFrame"
+                    }
+                  ]
+                }
               }
             },
-            "description": "Successful Response"
+            "description": "SSE：event=review 时 data 为 ReviewRecord；done/timeout 时为 DigestEventFrame。"
           },
           "422": {
             "content": {
@@ -11693,7 +16952,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewRecord"
+                }
               }
             },
             "description": "Successful Response"
@@ -11737,7 +16998,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SessionRecord"
+                  },
+                  "title": "Response 200 List Sessions Api Change Reviews Sessions Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -11790,7 +17057,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CreateSessionResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -11843,7 +17112,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SessionRecord"
+                }
               }
             },
             "description": "Successful Response"
@@ -11896,7 +17167,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgentRecord"
+                  },
+                  "title": "Response 200 Session Agents Api Change Reviews Sessions  Session Id  Agents Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -11950,7 +17227,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConflictGroupRecord"
+                  },
+                  "title": "Response 200 Session Conflicts Api Change Reviews Sessions  Session Id  Conflicts Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -12013,7 +17296,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictDetailResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -12076,7 +17361,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConflictArbitration"
+                  },
+                  "title": "Response 200 Session Conflict Arbitrations Api Change Reviews Sessions  Session Id  Conflicts  Conflict Id  Arbitrations Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -12147,7 +17438,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictArbitration"
+                }
               }
             },
             "description": "Successful Response"
@@ -12200,7 +17493,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SessionCosts"
+                }
               }
             },
             "description": "Successful Response"
@@ -12254,7 +17549,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DecisionRunRecord"
+                  },
+                  "title": "Response 200 Session Decision Runs Api Change Reviews Sessions  Session Id  Decision Runs Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -12316,7 +17617,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisBatchCreated"
+                }
               }
             },
             "description": "Successful Response"
@@ -12379,7 +17682,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResolutionRun"
+                }
               }
             },
             "description": "Successful Response"
@@ -12442,7 +17747,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DecisionRecord"
+                  },
+                  "title": "Response 200 Decision Run Decisions Api Change Reviews Sessions  Session Id  Decision Runs  Decision Run Id  Decisions Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -12515,7 +17826,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisBatchExecuted"
+                }
               }
             },
             "description": "Successful Response"
@@ -12578,7 +17891,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ValidateDecisionRunResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -12641,7 +17956,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionDetailResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -12704,7 +18021,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionValidationHistoryResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -12765,7 +18084,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ValidateDecisionResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -12819,7 +18140,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SessionDiff"
+                }
               }
             },
             "description": "Successful Response"
@@ -12873,10 +18196,17 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SessionEventFrame"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionEventFrame"
+                }
               }
             },
-            "description": "Successful Response"
+            "description": "SSE data: 负载为 SessionEventFrame。"
           },
           "422": {
             "content": {
@@ -12926,7 +18256,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FindingRecord"
+                  },
+                  "title": "Response 200 Session Findings Api Change Reviews Sessions  Session Id  Findings Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -12999,7 +18335,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/AmendFindingResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -13071,7 +18409,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -13134,7 +18474,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FindingSnapshotRecord"
+                  },
+                  "title": "Response 200 Finding Versions Api Change Reviews Sessions  Session Id  Findings  Finding Id  Versions Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -13188,7 +18534,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/HumanReviewQueue"
+                }
               }
             },
             "description": "Successful Response"
@@ -13241,7 +18589,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewQueueResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -13302,7 +18652,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewAssignment"
+                }
               }
             },
             "description": "Successful Response"
@@ -13364,7 +18716,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewDetailResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -13437,7 +18791,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SubmitVerdictResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -13499,7 +18855,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewHistoryResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -13571,7 +18929,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewAssignment"
+                }
               }
             },
             "description": "Successful Response"
@@ -13624,7 +18984,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SessionReport"
+                }
               }
             },
             "description": "Successful Response"
@@ -13678,7 +19040,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewReport"
+                }
               }
             },
             "description": "Successful Response"
@@ -13732,7 +19096,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/StartSessionResponse"
+                }
               }
             },
             "description": "Successful Response"

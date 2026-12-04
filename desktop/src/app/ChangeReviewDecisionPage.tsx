@@ -106,7 +106,7 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
           <div className="ep-kpi-grid">
             <KV label="结论" value={verdictLabel(data.decision.verdict)} />
             <KV label="阶段" value={stageLabel(data.decision.stage)} />
-            <KV label="严重度" value={data.decision.severity} />
+            <KV label="严重度" value={data.decision.severity ?? "—"} />
             <KV
               label="置信度"
               value={data.decision.confidence == null ? "—" : data.decision.confidence.toFixed(2)}
@@ -244,9 +244,10 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
                   {resolution.rationale ? <p>依据：{resolution.rationale}</p> : null}
                   <ul className="ep-bullets">
                     {resolution.members.map((member) => (
-                      <li key={member.id}>
+                      <li key={member.findingId}>
                         Finding {member.findingId.slice(0, 8)} · 建议{" "}
-                        {verdictLabel(member.suggestedVerdict)} / {member.suggestedSeverity}
+                        {verdictLabel(member.suggestedVerdict ?? "")} /{" "}
+                        {member.suggestedSeverity ?? "—"}
                         {member.reason ? ` · ${member.reason}` : ""}
                       </li>
                     ))}
