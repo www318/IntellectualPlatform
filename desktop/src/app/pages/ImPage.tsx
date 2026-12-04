@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { bindImSession, im, imAvailable, type ImConfig, type ImStatus } from "../../im";
-import { openPairModal } from "../../pair";
 import type { AgentDirectoryEntry, KnowledgeBase } from "../../types";
 import { client } from "../api";
 import { toast } from "../../ui";
+import { PairingDialog } from "./PairingDialog";
 
 interface PlatformMeta {
   id: string;
@@ -99,6 +99,7 @@ export function ImPage() {
   const [apiBase, setApiBase] = useState("");
   const [allowedUsers, setAllowedUsers] = useState("");
   const [telegramEnabled, setTelegramEnabled] = useState(false);
+  const [pairingOpen, setPairingOpen] = useState(false);
   const requestId = useRef(0);
 
   const load = useCallback(async () => {
@@ -290,11 +291,7 @@ export function ImPage() {
             <button
               className="btn primary"
               type="button"
-              onClick={() => {
-                if (!openPairModal()) {
-                  toast("配对弹窗需要桌面端布局，当前界面暂不可用", "info");
-                }
-              }}
+              onClick={() => setPairingOpen(true)}
             >
               生成配对二维码
             </button>
@@ -417,6 +414,7 @@ export function ImPage() {
       </section>
 
       <p className="table-foot">配对成功的 IM 账号可以驱动 IPX Agent 执行任务并批准工具调用。只把配对码发给你自己，不要把机器人凭据提交进仓库。</p>
+      <PairingDialog open={pairingOpen} onClose={() => setPairingOpen(false)} />
     </section>
   );
 }

@@ -3,13 +3,13 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
+
+import { Dialog } from "./ui/Dialog";
 
 export interface ConfirmOptions {
   title: string;
@@ -56,15 +56,13 @@ export function useConfirm(): Confirm {
 /**
  * 独立于页面路由挂载的确认服务。
  *
- * 弹层和 Promise 都由 Provider 持有；页面卸载不会让调用方悬挂，Provider 自身
- * 卸载时也会把当前与排队中的请求统一 resolve 为 false。
+ * 弹层由统一 Dialog 承担（焦点管理、Esc、Tab 约束、背景 inert 都在 Dialog 内实现），
+ * 这里只保留队列与作用域语义：弹层和 Promise 都由 Provider 持有；页面卸载不会让
+ * 调用方悬挂，Provider 自身卸载时也会把当前与排队中的请求统一 resolve 为 false。
  */
 export function ConfirmProvider({ children }: { children: ReactNode }) {
   const [current, setCurrent] = useState<PendingConfirm | null>(null);
   const pending = useRef<PendingConfirm[]>([]);
-  const cardRef = useRef<HTMLDivElement | null>(null);
-  const previousFocus = useRef<HTMLElement | null>(null);
-  const titleId = useId();
 
   const showNext = useCallback(() => {
     setCurrent(pending.current[0] ?? null);
@@ -114,103 +112,37 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  // 焦点进入弹层，关闭后回到触发控件；默认落在取消按钮，避免误触确认。
-  useEffect(() => {
-    if (!current) return;
-    const active = document.activeElement;
-    previousFocus.current = active instanceof HTMLElement ? active : null;
-    const frame = requestAnimationFrame(() => {
-      const card = cardRef.current;
-      const focusable = card?.querySelectorAll<HTMLElement>("button:not([disabled])");
-      if (focusable && focusable.length > 0) focusable[0].focus();
-      else card?.focus();
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-      previousFocus.current?.focus();
-    };
-  }, [current?.id]);
-
-  // Escape 取消、Tab 限制在弹层内；信息弹层同样可以用 Escape 关闭。
-  useEffect(() => {
-    if (!current) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        settle(false);
-        return;
-      }
-      if (event.key !== "Tab") return;
-      const card = cardRef.current;
-      if (!card) return;
-      const items = Array.from(
-        card.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      );
-      if (items.length === 0) {
-        event.preventDefault();
-        return;
-      }
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (!card.contains(document.activeElement)) {
-        event.preventDefault();
-        first.focus();
-      } else if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [current, settle]);
-
   return (
     <ConfirmContext.Provider value={service}>
       {children}
-      {current
-        ? createPortal(
-            <div
-              className="confirm-mask"
-              onPointerDown={(event) => {
-                if (event.target === event.currentTarget) settle(false);
-              }}
-            >
-              <div
-                ref={cardRef}
-                className="confirm-card"
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby={titleId}
-                tabIndex={-1}
+      <Dialog
+        open={current !== null}
+        onClose={() => settle(false)}
+        title={current?.title ?? ""}
+        showClose={false}
+        maskClassName="confirm-mask"
+        cardClassName="confirm-card"
+        footer={
+          current ? (
+            <>
+              {current.cancelLabel === null ? null : (
+                <button className="btn small" type="button" onClick={() => settle(false)}>
+                  {current.cancelLabel ?? "取消"}
+                </button>
+              )}
+              <button
+                className={`btn small${current.tone === "danger" ? " danger" : " primary"}`}
+                type="button"
+                onClick={() => settle(true)}
               >
-                <div className="confirm-title" id={titleId}>
-                  {current.title}
-                </div>
-                <div className="confirm-body">{current.body}</div>
-                <div className="confirm-actions">
-                  {current.cancelLabel === null ? null : (
-                    <button className="btn small" type="button" onClick={() => settle(false)}>
-                      {current.cancelLabel ?? "取消"}
-                    </button>
-                  )}
-                  <button
-                    className={`btn small${current.tone === "danger" ? " danger" : " primary"}`}
-                    type="button"
-                    onClick={() => settle(true)}
-                  >
-                    {current.confirmLabel ?? "确定"}
-                  </button>
-                </div>
-              </div>
-            </div>,
-            document.body,
-          )
-        : null}
+                {current.confirmLabel ?? "确定"}
+              </button>
+            </>
+          ) : null
+        }
+      >
+        {current ? <div className="confirm-body">{current.body}</div> : null}
+      </Dialog>
     </ConfirmContext.Provider>
   );
 }

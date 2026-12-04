@@ -1,6 +1,16 @@
 export { Button, type ButtonProps } from "./Button";
+export {
+  DataTable,
+  type DataTableColumn,
+  type DataTablePagination,
+  type DataTableProps,
+  type DataTableSort,
+} from "./DataTable";
+export { Dialog, type DialogProps } from "./Dialog";
+export { Drawer, type DrawerProps } from "./Drawer";
 export { Input, type InputProps } from "./Input";
 export { PageHead, Toolbar, type PageHeadProps, type ToolbarProps } from "./PageHead";
+export { Popover, type PopoverPlacement, type PopoverProps } from "./Popover";
 export { BUTTON_SIZE_CLASS, BUTTON_VARIANT_CLASS, cn } from "./primitives";
 export type { ButtonSize, ButtonVariant } from "./primitives";
 export { Select, type SelectOption, type SelectProps } from "./Select";
