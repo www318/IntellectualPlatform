@@ -473,3 +473,53 @@
     padding-left: 18px;
   }
 }
+/* IPX Desktop shell layout (UI-02) — single source for shell geometry.
+   The five workspaces stay in one persistent left rail; the Inspector is optional.
+   Chrome surfaces are styled in style.css. */
+.window {
+  grid-template-rows: var(--ipx-header-h) minmax(0, 1fr) 26px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "titlebar" "body" "statusbar";
+}
+
+.titlebar { grid-area: titlebar; height: var(--ipx-header-h); }
+.statusbar { grid-area: statusbar; }
+.app-body {
+  grid-area: body;
+  grid-template-columns: var(--ipx-sidebar-w) 8px minmax(0, 1fr) 8px var(--inspector-width, var(--ipx-inspector-w));
+  grid-template-areas: "sidebar left-gap main gap inspector";
+}
+.app-body.no-inspector {
+  grid-template-columns: var(--ipx-sidebar-w) 8px minmax(0, 1fr) 0 0;
+  grid-template-areas: "sidebar left-gap main main main";
+}
+.app-body > .sidebar { grid-area: sidebar; }
+.app-body > .main { grid-area: main; }
+.app-body > .inspector { grid-area: inspector; }
+.app-body > [data-resize="inspector"] { grid-area: gap; }
+.app-body > .resize-handle:not([data-resize="inspector"]) { grid-area: left-gap; }
+.sidebar-nav { display: grid; }
+.sidebar .sidebar-nav .nav-item { width: 100%; flex: none; }
+.sidebar .sidebar-search { flex: none; }
+.sidebar-projects { min-height: 0; }
+.sidebar-projects .sidebar-project { flex: none; }
+.sidebar-nav .nav-item { display: flex; }
+.nav-chevron { pointer-events: none; }
+.sidebar-foot { margin-top: auto; }
+
+@media (max-width: 1120px) {
+  .app-body {
+    grid-template-columns: 196px 8px minmax(0, 1fr) 8px var(--inspector-width, var(--ipx-inspector-w));
+  }
+  .app-body.no-inspector {
+    grid-template-columns: 196px 8px minmax(0, 1fr) 0 0;
+  }
+}
+
+@media (max-width: 900px) {
+  .app-body, .app-body.no-inspector {
+    grid-template-columns: 184px 8px minmax(0, 1fr) 0 0;
+    grid-template-areas: "sidebar left-gap main main main";
+  }
+  .app-body > .inspector, .app-body > [data-resize="inspector"] { display: none; }
+}

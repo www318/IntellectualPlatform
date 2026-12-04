@@ -1,111 +1,56 @@
-import { navItemFor, workspaceMenuItems, type NavItem, type WorkspaceDef } from "../../modes";
-import type { ViewName } from "../../router";
-import type { LayoutTab } from "../../workspace/layout/schema";
-
 export interface InspectorPanelProps {
-  workspace: WorkspaceDef | null;
-  current: NavItem | null;
-  tabs: LayoutTab[];
-  activeTabId: string | null;
-  onOpen(view: ViewName): void;
   onClose(): void;
   onReset(): void;
+  onResetWidth(): void;
 }
 
-/** 右侧上下文面板：只做导航与布局，不承载业务写操作。 */
-export function InspectorPanel({
-  workspace,
-  current,
-  tabs,
-  activeTabId,
-  onOpen,
-  onClose,
-  onReset,
-}: InspectorPanelProps) {
+/**
+ * 右侧 Inspector：只承载布局与快捷键。
+ *
+ * 曾经这里还列出「工作区 / 当前对象 / 打开的标签 / 本工作区页面」，这四块内容
+ * 与顶部标签栏、页面标题和 ⌘K 命令面板完全重复（UI-02 起删除），避免同一信息
+ * 在界面上出现三次。选中对象的详情留给页面自己：当前架构没有跨页面的 selection
+ * 通道，强行接入等于再造一套状态。
+ */
+export function InspectorPanel({ onClose, onReset, onResetWidth }: InspectorPanelProps) {
   return (
-    <aside className="inspector" id="inspector" aria-label="上下文面板">
+    <aside className="inspector" id="inspector" aria-label="Inspector">
       <div className="insp-head">
-        <h2>上下文</h2>
-        <button className="icon-btn" type="button" title="关闭上下文面板" aria-label="关闭上下文面板" onClick={onClose}>
+        <h2>Inspector</h2>
+        <button
+          className="icon-btn"
+          type="button"
+          title="隐藏 Inspector"
+          aria-label="隐藏 Inspector"
+          onClick={onClose}
+        >
           ×
         </button>
       </div>
 
       <div className="insp-body">
         <section className="insp-section">
-          <h3>工作区</h3>
-          {workspace ? (
-            <>
-              <p className="insp-note">{workspace.summary}</p>
-              <button className="layout-menu-item" type="button" onClick={() => onOpen(workspace.home)}>
-                <span>{workspace.label}</span>
-                <small>首页</small>
-              </button>
-            </>
-          ) : (
-            <p className="insp-note">当前页面不属于任何工作区。</p>
-          )}
-        </section>
-
-        <section className="insp-section">
-          <h3>当前页面</h3>
-          {current ? (
-            <>
-              <strong className="insp-page-title">{current.label}</strong>
-              {current.desc ? <p className="insp-note">{current.desc}</p> : null}
-            </>
-          ) : (
-            <p className="insp-note">未识别的页面。</p>
-          )}
-        </section>
-
-        <section className="insp-section">
-          <h3>打开的标签</h3>
-          <div className="insp-tab-list">
-            {tabs.map((tab) => {
-              const item = navItemFor(tab.panel);
-              const label = tab.title ?? item?.label ?? tab.panel;
-              return (
-                <button
-                  key={tab.id}
-                  className={`insp-tab${tab.id === activeTabId ? " active" : ""}`}
-                  type="button"
-                  onClick={() => onOpen(tab.panel)}
-                >
-                  <span className="insp-tab-dot" aria-hidden="true" />
-                  <span className="insp-tab-label">{label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {workspace ? (
-          <section className="insp-section">
-            <h3>本工作区页面</h3>
-            <div className="insp-tab-list">
-              {workspaceMenuItems(workspace).map((item) => (
-                <button
-                  key={item.view}
-                  className={`insp-tab${current?.view === item.view ? " active" : ""}`}
-                  type="button"
-                  onClick={() => onOpen(item.view)}
-                >
-                  <span className="insp-tab-label">{item.label}</span>
-                  {item.availability === "planned" ? <span className="insp-tab-tag">规划中</span> : null}
-                </button>
-              ))}
-            </div>
-          </section>
-        ) : null}
-
-        <section className="insp-section">
           <h3>布局</h3>
-          <p className="insp-note">标签与面板显隐会自动保存在当前账号下。</p>
+          <p className="insp-note">标签、Inspector 显隐与宽度会保存在当前账号下。</p>
           <button className="layout-menu-item" type="button" onClick={onReset}>
             <span>重置布局</span>
             <small>仅保留当前页</small>
           </button>
+          <button className="layout-menu-item" type="button" onClick={onResetWidth}>
+            <span>恢复默认宽度</span>
+            <small>320px</small>
+          </button>
+        </section>
+
+        <section className="insp-section">
+          <h3>快捷键</h3>
+          <ul className="insp-shortcuts">
+            <li>
+              <kbd>⌘K</kbd>
+              <span>命令面板</span>
+            </li>
+          </ul>
+          <p className="insp-note">标签、布局预设与工作区页面在顶部标签栏右侧。</p>
         </section>
       </div>
     </aside>

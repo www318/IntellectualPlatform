@@ -49,6 +49,34 @@ export function readChatWidth(): number {
   return DEFAULT_CHAT_WIDTH;
 }
 
+export const SHELL_INSPECTOR_WIDTH_KEY = "ipx.desktop.shell.inspectorWidth";
+export const DEFAULT_SHELL_INSPECTOR_WIDTH = 320;
+export const MIN_SHELL_INSPECTOR_WIDTH = 300;
+export const MAX_SHELL_INSPECTOR_WIDTH = 340;
+
+/**
+ * Shell 右侧 Inspector 的宽度记忆。
+ *
+ * 与 `CHAT_WIDTH_KEY` 分开：对话面板有更宽的取值范围（280–900），
+ * 共用一个键会让两个面板互相覆盖宽度。
+ */
+export function clampShellInspectorWidth(value: number): number {
+  return Math.max(
+    MIN_SHELL_INSPECTOR_WIDTH,
+    Math.min(MAX_SHELL_INSPECTOR_WIDTH, Math.round(value)),
+  );
+}
+
+export function readShellInspectorWidth(): number {
+  try {
+    const raw = Number(localStorage.getItem(SHELL_INSPECTOR_WIDTH_KEY));
+    if (Number.isFinite(raw) && raw > 0) return clampShellInspectorWidth(raw);
+  } catch {
+    // localStorage 不可用时用默认宽度。
+  }
+  return DEFAULT_SHELL_INSPECTOR_WIDTH;
+}
+
 export const RECENT_ROOTS_KEY = "ipx.desktop.workspace.recentRoots";
 export const MAX_RECENT_ROOTS = 8;
 

@@ -90,3 +90,28 @@ IPX 的骨架已经具备真实产品能力：双模式 Desktop 外壳、命令�
   见 `docs/design/audit/2026-11-30-final/quality.json`。
 - 中间阶段：`2026-11-30-shell/`（外壳）、`2026-11-30-core/`（Web 核心页）、`2026-11-30-desktop/`（桌面视图）。
 - 后续每阶段重跑 `node scripts/ui_snapshot.mjs` 与 `node scripts/ui_quality_checks.mjs` 对比。
+
+## 8. UI-01 / UI-02 记录（2026-12-05）
+
+范围：桌面端设计令牌层 + Desktop Shell。页面级重设计不在本轮。
+
+已改：
+
+- 令牌：`desktop/src/style.css` 新增桌面端覆盖块（Light + Dark 成对），补齐 14/16/22 字号层级、语义别名、控件与外壳尺寸令牌；字体改为本地打包的 Inter / JetBrains Mono。
+- 外壳几何统一到 `desktop/src/first-session.css`（单一来源），删除 `style.css` 中重复且冲突的 `.window` / `.app-body` 定义。
+- Inspector 删除四个与页面重复的区块（工作区、当前对象、打开的标签、本工作区页面），只保留布局与快捷键。
+- Inspector 宽度改用独立存储键（默认 320，夹在 300–340），不再与对话面板宽度键共用。
+- 侧栏第二段改为「工作区页面」，由 `modes.ts` 的真实页面派生，不再硬编码项目名或「最近访问」。
+- 移除第二套导航（titlebar / left / right / bottom chrome rails）与 `data-chrome-pos` 状态。
+- 品牌文案回退为 Pegasus。
+
+未做（后续批次）：
+
+- Agent 协作看板、Agent 指挥中心、Development 工作区、Change Review 的页面级重设计。
+- `app/ui` 组件自身尺寸对齐到令牌。
+- `scripts/ui_snapshot.mjs` 更新到新路由与新选择器。
+
+已知限制：
+
+- 截图验收走浏览器 dev server，Monaco 编辑器、终端、Git 面板与本地文件访问（Tauri 专属）未验证。
+- Web 与 Desktop 色板不一致：桌面端色板只在桌面覆盖块里，共享源未改。

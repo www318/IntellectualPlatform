@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 
-import { WORKSPACES, workspaceForView } from "../../modes";
+import { WORKSPACES, navItemFor, workspaceForView, type NavItem } from "../../modes";
 import type { ViewName } from "../../router";
 import { resolvedTheme, setThemeChoice, themeChoice, type ThemeChoice } from "../../theme";
 import { client } from "../api";
@@ -40,6 +40,22 @@ export function Sidebar({ current, onNavigate }: { current: ViewName; onNavigate
   // 用户开始编辑后，后台资料刷新不再覆盖输入框。
   const dirtyRef = useRef(false);
   const showAvatar = Boolean(avatarUrl) && brokenAvatar !== avatarUrl;
+  // 第二段只列当前工作区的真实页面（首页 + 前几个非详情页）；不伪造「最近访问」
+  // 或项目名——那些数据当前没有来源。
+  const workspacePages: NavItem[] = activeWorkspace
+    ? [navItemFor(activeWorkspace.home), ...activeWorkspace.sections
+        .flatMap((section) => section.items.filter((item) => !item.detail))
+        .filter((item) => item.view !== activeWorkspace.home)]
+        .filter((item): item is NavItem => Boolean(item))
+        .slice(0, 6)
+    : [];
+
+  useEffect(() => {
+    const search = document.querySelector<HTMLButtonElement>("[data-command-search]");
+    const open = () => window.dispatchEvent(new CustomEvent("ipx:open-command-palette"));
+    search?.addEventListener("click", open);
+    return () => search?.removeEventListener("click", open);
+  }, []);
 
   useEffect(() => {
     if (dirtyRef.current) return;
@@ -178,13 +194,25 @@ export function Sidebar({ current, onNavigate }: { current: ViewName; onNavigate
 
   return (
     <aside className="sidebar" id="sidebar">
+      <button className="brand sidebar-brand" type="button" onClick={() => onNavigate(activeWorkspace?.home ?? "agent-board")} aria-label="Pegasus Desktop 首页">
+        <span className="brand-mark" aria-hidden="true">P</span>
+        <span className="brand-text"><strong>Pegasus</strong><small>Desktop</small></span>
+        <span className="sidebar-workspace-menu" aria-hidden="true">⌄</span>
+      </button>
+
+      <button className="sidebar-search" type="button" data-command-search aria-label="搜索页面与操作，Command K">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg>
+        <span>搜索页面与操作</span><kbd>⌘K</kbd>
+      </button>
+
+      <div className="sidebar-section-label">工作区</div>
       <div id="sidebar-nav" className="sidebar-nav">
         {WORKSPACES.map((workspace) => {
           const active = activeWorkspace?.id === workspace.id;
           return (
             <button
               key={workspace.id}
-              className="nav-item"
+              className={`nav-item${active ? " active" : ""}`}
               type="button"
               data-view={workspace.home}
               data-workspace={workspace.id}
@@ -203,12 +231,30 @@ export function Sidebar({ current, onNavigate }: { current: ViewName; onNavigate
                 strokeLinejoin="round"
                 dangerouslySetInnerHTML={{ __html: workspace.icon }}
               />
+              <span>{workspace.short}</span>
+              {active ? <span className="nav-chevron" aria-hidden="true">⌄</span> : null}
             </button>
           );
         })}
       </div>
 
-      <div className="chrome-dock" id="chrome-dock" />
+      {workspacePages.length > 0 ? (
+        <div className="sidebar-projects">
+          <div className="sidebar-section-label">工作区页面</div>
+          {workspacePages.map((item) => (
+            <button
+              key={item.view}
+              className={`sidebar-project${current === item.view ? " active" : ""}`}
+              type="button"
+              onClick={() => onNavigate(item.view)}
+              title={item.desc}
+            >
+              <span className="project-glyph" aria-hidden="true">{item.label.slice(0, 1)}</span>
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       <div className="sidebar-foot">
         <div className="profile-row" ref={profileRowRef}>

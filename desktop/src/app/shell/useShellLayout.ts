@@ -5,9 +5,9 @@ import type { LayoutDocument, PresetId } from "../../workspace/layout/schema";
 import { layoutPresetById } from "../../workspace/layout/presets";
 import { useAuth } from "../auth";
 import {
-  CHAT_WIDTH_KEY,
-  clampChatWidth,
-  readChatWidth,
+  SHELL_INSPECTOR_WIDTH_KEY,
+  clampShellInspectorWidth,
+  readShellInspectorWidth,
 } from "../pages/workspace-prefs";
 import {
   applyPresetLayout,
@@ -83,12 +83,12 @@ export function useShellLayout(
 
   const inspectorVisible = doc.right.inspectorVisible ?? wideViewport;
 
-  const [inspectorWidth, setInspectorWidthState] = useState(readChatWidth);
+  const [inspectorWidth, setInspectorWidthState] = useState(readShellInspectorWidth);
   const setInspectorWidth = useCallback((width: number) => {
-    const next = clampChatWidth(width);
+    const next = clampShellInspectorWidth(width);
     setInspectorWidthState(next);
     try {
-      window.localStorage.setItem(CHAT_WIDTH_KEY, String(next));
+      window.localStorage.setItem(SHELL_INSPECTOR_WIDTH_KEY, String(next));
     } catch {
       // 宽度记忆失败只影响下次启动。
     }

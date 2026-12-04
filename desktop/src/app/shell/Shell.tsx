@@ -2,8 +2,8 @@ import { useEffect, useState, type CSSProperties, type PointerEvent as ReactPoin
 
 import { LAYOUT_PRESETS } from "../../workspace/layout/presets";
 import { navItemFor, workspaceForView, workspaceMenuItems } from "../../modes";
-import { readChromePosition, subscribeChromePosition, type ChromePosition } from "../../chrome";
 import type { ViewName } from "../../router";
+import { DEFAULT_SHELL_INSPECTOR_WIDTH } from "../pages/workspace-prefs";
 import { Popover } from "../ui";
 import { CommandPalette } from "./CommandPalette";
 import { InspectorPanel } from "./InspectorPanel";
@@ -35,15 +35,17 @@ export function Shell({
   children: ReactNode;
   onNavigate(view: ViewName, id?: string | null): void;
 }) {
-  const [position, setPosition] = useState<ChromePosition>(readChromePosition);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<HTMLButtonElement | null>(null);
   const [pageAnchor, setPageAnchor] = useState<HTMLButtonElement | null>(null);
   const layout = useShellLayout(view, id, onNavigate);
   const workspace = workspaceForView(view);
-  const currentItem = navItemFor(view);
 
-  useEffect(() => subscribeChromePosition(setPosition), []);
+  useEffect(() => {
+    const open = () => setPaletteOpen(true);
+    window.addEventListener("ipx:open-command-palette", open);
+    return () => window.removeEventListener("ipx:open-command-palette", open);
+  }, []);
 
   // ⌘K / Ctrl+K 打开命令面板；终端与输入控件里的 ⌘K 保持原有语义。
   useEffect(() => {
@@ -84,7 +86,7 @@ export function Shell({
   const appBodyStyle = { "--inspector-width": `${layout.inspectorWidth}px` } as CSSProperties;
 
   return (
-    <div className="window" id="window" data-chrome-pos={position}>
+    <div className="window" id="window">
       <header className="titlebar" data-tauri-drag-region="deep">
         <div className="titlebar-title">
           <span className="titlebar-brand" aria-hidden="true">
@@ -92,23 +94,6 @@ export function Shell({
           </span>
           <strong>Pegasus</strong>
         </div>
-
-        {position === "top" ? bar : null}
-
-        <button
-          className="shell-search"
-          type="button"
-          title="全局搜索（⌘K）"
-          aria-label="全局搜索"
-          onClick={() => setPaletteOpen(true)}
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <circle cx="11" cy="11" r="7" />
-            <path d="m16.5 16.5 4 4" />
-          </svg>
-          <span className="shell-search-label">搜索页面与操作</span>
-          <kbd>⌘K</kbd>
-        </button>
 
         <div className="titlebar-right">
           <div className="window-actions">
@@ -130,13 +115,12 @@ export function Shell({
         </div>
       </header>
 
-      {position === "left" ? <div className="chrome-rail chrome-rail-left">{bar}</div> : null}
-
       <div
         className={`app-body${layout.inspectorVisible ? "" : " no-inspector"}`}
         id="app-body"
         style={appBodyStyle}
       >
+        {bar}
         <main className="main" id="main">
           <div className="main-tabs" id="main-tabs" role="tablist" aria-label="工作区标签">
             <div className="main-tabs-track">
@@ -213,34 +197,20 @@ export function Shell({
 
         {layout.inspectorVisible ? (
           <InspectorPanel
-            workspace={workspace}
-            current={currentItem}
-            tabs={layout.doc.center.tabs}
-            activeTabId={layout.doc.center.activeTabId}
-            onOpen={layout.openTab}
             onClose={() => layout.setInspectorVisible(false)}
             onReset={layout.reset}
+            onResetWidth={() => layout.setInspectorWidth(DEFAULT_SHELL_INSPECTOR_WIDTH)}
           />
         ) : (
           <aside className="inspector" id="inspector" aria-hidden="true" />
         )}
       </div>
 
-      {position === "right" ? (
-        <div className="chrome-rail chrome-rail-right">{bar}</div>
-      ) : null}
-
-      {position === "bottom" ? <div className="chrome-bottom">{bar}</div> : null}
-
       <footer className="statusbar">
         <ServiceStatus />
         <span className="sep" />
         <span className="seg" title="当前工作区">
           {workspace?.label ?? "未归属工作区"}
-        </span>
-        <span className="sep" />
-        <span className="seg" title="当前渲染管线">
-          React 19 外壳
         </span>
       </footer>
 
