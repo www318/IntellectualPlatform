@@ -5,7 +5,7 @@
  */
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
-import { API_ORIGIN, session } from "./api";
+import { API_ORIGIN, readTenantSlug, session } from "./app/api";
 
 export const imAvailable = isTauri();
 
@@ -82,7 +82,7 @@ export function bindImSession(): Promise<ImConfig> {
       api_origin: API_ORIGIN,
       access_token: session.token() ?? "",
       refresh_token: session.refreshToken() ?? "",
-      tenant_slug: session.tenantSlug(),
+      tenant_slug: readTenantSlug(),
     },
   });
 }

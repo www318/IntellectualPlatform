@@ -24,7 +24,6 @@ import {
   type LocalMcpStatus,
   type RuntimeStatus,
 } from "../../local-mcp";
-import { api } from "../../api";
 import { API_ORIGIN, client } from "../api";
 import { useConfirm } from "../confirm";
 import { goBack } from "../router";
@@ -300,7 +299,7 @@ export function LocalMcpPage() {
     setBusy("connect");
     try {
       const [me, token, discovered] = await Promise.all([
-        api.me(),
+        client.request<{ tenant_id: string }>("/auth/me"),
         client.request<{ token: string }>(`/devices/${encodeURIComponent(deviceId)}/token`, {
           method: "POST",
         }),

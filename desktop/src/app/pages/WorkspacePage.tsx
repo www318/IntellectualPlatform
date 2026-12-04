@@ -31,7 +31,7 @@ import { NO_GIT_SECTIONS, checkoutBlockMessage, shellName } from "./workspace/wo
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 
-import { api } from "../../api";
+import { client } from "../api";
 import {
   readChromePosition,
   subscribeChromePosition,
@@ -684,8 +684,8 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
   useEffect(() => {
     if (!term.open) return;
     let live = true;
-    void api
-      .agentRuns(20)
+    void client
+      .request<{ id: string; question: string; status: string }[]>("/agent/runs?limit=20")
       .then((runs) => {
         if (!live) return;
         setTerminalRuns(

@@ -18,6 +18,17 @@ export const API_ORIGIN = (import.meta.env.VITE_API_ORIGIN ?? "http://localhost:
   "",
 );
 
+/** 登录时记住的租户 slug；只属于 Desktop 的本地上下文，不进共享 SessionStore。 */
+export const TENANT_SLUG_KEY = "ipx.desktop.tenant_slug";
+
+export function readTenantSlug(): string {
+  try {
+    return localStorage.getItem(TENANT_SLUG_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
 const TOKEN_KEY = "ipx.desktop.token";
 const REFRESH_KEY = "ipx.desktop.refresh";
 const SECURE_ACCESS = "session.access";

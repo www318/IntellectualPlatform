@@ -8,11 +8,11 @@
 ## 1. 结论摘要
 
 1. **统一客户端已经存在**：`packages/ui-contract` 的 `createApiClient` 已承担 bearer 注入、401 单次刷新、`ApiError`、JSON/FormData、AbortSignal 与 SSE 帧解析，不需要另造第三套。
-2. **旧 `desktop/src/api.ts` 的实际使用面远小于 198 个方法**：真实调用只有 `api.agentRuns(20)`、`api.me()`，以及 `im.ts` 使用的 `API_ORIGIN`、`session.token/refreshToken/tenantSlug`。其余方法没有调用方。
+2. **旧 `desktop/src/api.ts` 的实际使用面远小于 198 个方法**：真实调用集中在 `api.agentRuns(20)`、`api.me()`、`useWorkspaceReview.ts` 的 8 个模型/变更摘要方法，以及 `im.ts` 使用的 `API_ORIGIN`、`session.token/refreshToken/tenantSlug`。其余方法没有调用方。
 3. **只有 2 处绕过统一客户端**：旧 `api.ts` 自身的 `fetch`，以及 `agent-command-center/api.ts` 的裸 `fetch`。后者使用相对路径 `/runs` + `credentials: "include"`，与 `http://localhost:18000/api` 的 bearer 体系不一致，属于现存缺陷。
 4. **SSE 全部已经走 `client.stream`**，缺口不在传输，而在每个调用方各自重复游标、去重、重连与终态处理。
 5. **契约快照落后**：`contracts/openapi/ipx-api-v1.json` 有 232 条 path，但 `change-reviews`、`capabilities`、`knowledge-graph` 三组均为 0；`scripts/validate_contracts.py` 只校验 `*.yaml`，不会发现 JSON 快照落后。
-6. **04-02 不是“替换 198 个方法”**，而是“迁移 3 处真实调用 → 加引用守卫 → 删除旧文件”。这比逐方法迁移风险更低，也更符合现有代码事实。
+6. **04-02 不是“替换 198 个方法”**，而是“迁移 11 处真实调用 → 加引用守卫 → 删除旧文件”。这比逐方法迁移风险更低，也更符合现有代码事实。
 
 ## 2. 客户端清单
 
@@ -30,12 +30,13 @@
 
 ## 3. 旧客户端真实调用面
 
-直接引用旧 `desktop/src/api.ts` 的文件只有 3 个：
+直接引用旧 `desktop/src/api.ts` 的文件只有 4 个：
 
 | 文件 | 引用符号 | 实际用途 | 迁移动作 |
 | --- | --- | --- | --- |
 | `desktop/src/app/pages/WorkspacePage.tsx:34` | `api` | `:687` 仅调用 `api.agentRuns(20)` | 改为 `client.request<AgentRun[]>("/agent/runs?limit=20")` |
 | `desktop/src/app/pages/LocalMcpPage.tsx` | `api` | 仅调用 `api.me()` 获取 `tenant_id` | 改为 `client.request<User>("/auth/me")`，或直接使用 `useAuth().user` |
+| `desktop/src/app/pages/workspace/useWorkspaceReview.ts:3` | `api, ApiError` | `modelProfiles`、`list/create/get/deleteChangeDigest`、`analyzeChangeDigestBatch`、`retryChangeReview` 共 8 个方法；`ApiError.status` 用于分类失败 | 改为 `client.request` + `@ipx/ui-contract` 的 `ApiError` |
 | `desktop/src/im.ts:8` | `API_ORIGIN, session` | `:82` 基址；`:83-85` 取 access / refresh / tenantSlug | `API_ORIGIN`、`session` 改从 `app/api` 引入；tenantSlug 补 Desktop 级读取函数 |
 
 补充事实：
@@ -45,7 +46,7 @@
 - 旧 `api` 对象其余方法没有页面或测试引用。
 - 旧 `API_ORIGIN` 在桌面端只剩 `im.ts` 使用。
 
-**迁移判断**：先迁移上述 3 处，再用静态守卫确认 `desktop/src/api.ts` 无引用，最后删除整文件。不要在旧对象上继续补方法，也不要保留无调用方的兼容壳。
+**迁移判断**：先迁移上述 11 处调用，再用静态守卫确认 `desktop/src/api.ts` 无引用，最后删除整文件。不要在旧对象上继续补方法，也不要保留无调用方的兼容壳。
 
 ## 4. 认证、租户与错误处理
 
@@ -115,7 +116,7 @@
 | 子阶段 | 内容 | 关键文件 | 独立验收 |
 | --- | --- | --- | --- |
 | 04-01 | 固定 Client 契约：补 `timeoutMs`、请求追踪 header 与错误归一化；不新增 endpoint 目录 | `packages/ui-contract/src/transport/http.ts`、`http.test.ts` | 单测覆盖超时、abort、401、错误 |
-| 04-02 | 迁移旧 `api.ts` 的 3 处调用；补 `readTenantSlug()`；加“禁止再引用旧客户端”的静态守卫；删除旧文件 | `WorkspacePage.tsx`、`LocalMcpPage.tsx`、`im.ts`、`app/api.ts` | typecheck + Vitest + 构建 + 工作台/LocalMcp/IM GUI |
+| 04-02 | 迁移旧 `api.ts` 的 11 处调用；补 `readTenantSlug()`；加“禁止再引用旧客户端”的静态守卫；删除旧文件 | `WorkspacePage.tsx`、`LocalMcpPage.tsx`、`useWorkspaceReview.ts`、`im.ts`、`app/api.ts` | typecheck + Vitest + 构建 + 工作台/LocalMcp/IM GUI |
 | 04-03 | `agent-command-center/api.ts` 改用 `client.request`，保留 normalize 函数；修正 `/runs` 基址与 `/agent/runs` 不一致 | `agent-command-center/api.ts` | 路径单测 + 指挥中心 GUI |
 | 04-04 | 认证/租户/错误统一：slug 读写集中、错误统一 `ApiError`、禁止页面自造基址 | `app/api.ts`、`auth.tsx`、`app/pages` | 登录、401 登出、错误文案回归 |
 | 04-05 | 超时、取消、重试、追踪规范落地；默认不自动重试非幂等写请求 | `http.ts` + 调用点 | 超时/abort/重试单测 |

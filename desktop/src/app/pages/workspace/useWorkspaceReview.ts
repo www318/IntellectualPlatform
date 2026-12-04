@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 
-import { api, ApiError } from "../../../api";
+import { ApiError } from "@ipx/ui-contract";
+
+import { client } from "../../api";
 import { useConfirm } from "../../confirm";
 import type {
   ChangeDigestDetail,
@@ -96,7 +98,7 @@ export function useWorkspaceReview(options: WorkspaceReviewOptions) {
 
   const loadModels = useCallback(async () => {
     try {
-      const list = await api.modelProfiles();
+      const list = await client.request<ModelProfile[]>("/model-profiles");
       const enabled = list.filter((profile) => profile.enabled);
       setModels(enabled);
       setModelsError(null);
@@ -138,7 +140,7 @@ export function useWorkspaceReview(options: WorkspaceReviewOptions) {
     setHistoryLoading(true);
     setHistoryError(null);
     try {
-      setHistory(await api.listChangeDigests());
+      setHistory(await client.request<ChangeDigestRecord[]>("/change-reviews/digests"));
     } catch (cause) {
       setHistory([]);
       setHistoryError(messageOf(cause));
@@ -261,12 +263,15 @@ export function useWorkspaceReview(options: WorkspaceReviewOptions) {
     if (digestId) return digestId;
     if (!digestPayload || !prep) throw new Error("请先准备审阅范围");
     const stats = { ...prep.stats, redacted: prep.stats.redacted ?? 0 } as Record<string, number>;
-    const record = await api.createChangeDigest({
-      branch: digestPayload.branch,
-      signature: digestPayload.signature,
-      stats,
-      files: digestPayload.files,
-      batches: digestPayload.batches,
+    const record = await client.request<ChangeDigestRecord>("/change-reviews/digests", {
+      method: "POST",
+      body: {
+        branch: digestPayload.branch,
+        signature: digestPayload.signature,
+        stats,
+        files: digestPayload.files,
+        batches: digestPayload.batches,
+      },
     });
     setDigestId(record.id);
     void loadHistory();
@@ -274,7 +279,10 @@ export function useWorkspaceReview(options: WorkspaceReviewOptions) {
   }
 
   async function analyzeBatch(index: number, id: string): Promise<ChangeReviewRecord> {
-    return api.analyzeChangeDigestBatch(id, index + 1, { model_profile_id: modelId });
+    return client.request<ChangeReviewRecord>(
+      `/change-reviews/digests/${encodeURIComponent(id)}/batches/${index + 1}/analyze`,
+      { method: "POST", body: { model_profile_id: modelId } },
+    );
   }
 
   /** 依次审阅全部批次：每批一次模型调用，失败即停，不静默跳过。 */
@@ -412,7 +420,9 @@ export function useWorkspaceReview(options: WorkspaceReviewOptions) {
   async function openHistory(entry: ChangeDigestRecord) {
     const token = requestRef.current;
     try {
-      const detail = await api.getChangeDigest(entry.id);
+      const detail = await client.request<ChangeDigestDetail>(
+        `/change-reviews/digests/${encodeURIComponent(entry.id)}`,
+      );
       if (token !== requestRef.current) return;
       const adapted = fromChangeDigest(
         {
@@ -459,8 +469,13 @@ export function useWorkspaceReview(options: WorkspaceReviewOptions) {
     });
     if (!ok) return;
     try {
-      await api.retryChangeReview(review.id, { model_profile_id: modelId });
-      const detail = await api.getChangeDigest(review.digestId);
+      await client.request<ChangeReviewRecord>(
+        `/change-reviews/reviews/${encodeURIComponent(review.id)}/retry`,
+        { method: "POST", body: { model_profile_id: modelId } },
+      );
+      const detail = await client.request<ChangeDigestDetail>(
+        `/change-reviews/digests/${encodeURIComponent(review.digestId)}`,
+      );
       setHistoryDetail(detail);
       setHistoryCoverage(detail.coverage);
       const results = detail.reviews
@@ -479,7 +494,10 @@ export function useWorkspaceReview(options: WorkspaceReviewOptions) {
   /** 删除一条历史快照及其审阅记录。 */
   async function deleteHistory(entry: ChangeDigestRecord) {
     try {
-      await api.deleteChangeDigest(entry.id);
+      await client.request<{ deleted: boolean }>(
+        `/change-reviews/digests/${encodeURIComponent(entry.id)}`,
+        { method: "DELETE" },
+      );
       if (historyDetail?.id === entry.id) {
         setHistoryDetail(null);
         setHistoryCoverage(null);
