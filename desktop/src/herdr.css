@@ -9072,3 +9072,150 @@ body.resizing-terminal * {
   color: var(--brand-deep);
   font-weight: 600;
 }
+
+/* ---------------- ui kit (B3-07-02 基础件) ----------------
+ * app/ui/ 下的 React 基础件样式。只消费 --ipx-* token，不写字面量颜色；
+ * 组件本身不引入新样式表，页面必须复用既有类名体系。 */
+.btn.lg {
+  height: 34px;
+  padding: 0 16px;
+  font-size: var(--ipx-text-13);
+}
+.ui-btn-icon {
+  width: 30px;
+  padding: 0;
+}
+.ui-btn-icon.btn.sm {
+  width: 26px;
+}
+.ui-btn-icon.btn.lg {
+  width: 34px;
+}
+.ui-btn-loading {
+  cursor: progress;
+}
+.ui-spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  animation: ui-spin 720ms linear infinite;
+}
+@keyframes ui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ui-field {
+  display: grid;
+  gap: var(--ipx-space-1);
+}
+.ui-label {
+  font-size: var(--ipx-text-12);
+  color: var(--ipx-ink-2);
+}
+.ui-input,
+.ui-select {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--ipx-radius-sm);
+  border: 1px solid var(--ipx-line-strong);
+  background: var(--ipx-surface);
+  color: var(--ipx-ink);
+  font-family: inherit;
+  font-size: var(--ipx-text-12);
+}
+.ui-input:focus-visible,
+.ui-select:focus-visible {
+  outline: none;
+  box-shadow: var(--ipx-focus);
+}
+.ui-field.has-error .ui-input,
+.ui-field.has-error .ui-select {
+  border-color: var(--ipx-danger);
+}
+.ui-hint {
+  font-size: var(--ipx-text-11);
+  color: var(--ipx-muted);
+}
+.ui-error {
+  font-size: var(--ipx-text-11);
+  color: var(--ipx-danger);
+}
+
+.ui-page-title {
+  min-width: 0;
+}
+.ui-page-meta {
+  margin-top: var(--ipx-space-2);
+  display: flex;
+  align-items: center;
+  gap: var(--ipx-space-2);
+  flex-wrap: wrap;
+}
+.ui-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--ipx-space-2);
+  margin-bottom: var(--ipx-space-3);
+  flex-wrap: wrap;
+}
+.ui-toolbar-left,
+.ui-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: var(--ipx-space-2);
+}
+.ui-toolbar-right {
+  margin-left: auto;
+}
+
+.ui-loading {
+  display: grid;
+  gap: var(--ipx-space-2);
+  padding: var(--ipx-space-4) 0;
+}
+.ui-loading-row {
+  height: 12px;
+  border-radius: var(--ipx-radius-xs);
+  background: var(--ipx-surface-2);
+  animation: ui-pulse 1.2s ease-in-out infinite;
+}
+.ui-loading-row.short {
+  width: 62%;
+}
+@keyframes ui-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.ui-toast {
+  display: grid;
+  gap: 2px;
+}
+.ui-toast-title {
+  font-weight: 600;
+}
+.ui-toast-desc {
+  font-size: var(--ipx-text-11);
+  opacity: 0.86;
+}
+.ui-toast-action {
+  margin-top: 4px;
+  justify-self: start;
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font-family: inherit;
+  font-size: var(--ipx-text-11);
+  text-decoration: underline;
+  cursor: pointer;
+}

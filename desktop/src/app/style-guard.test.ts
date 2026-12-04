@@ -60,3 +60,31 @@ describe("style guard", () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe("ui kit guard", () => {
+  const uiDir = join(APP_DIR, "ui");
+
+  it("app/ui 不得出现字面量颜色", () => {
+    const offenders: string[] = [];
+    for (const file of walk(uiDir)) {
+      if (!/\.(ts|tsx)$/.test(file)) continue;
+      const text = readFileSync(file, "utf8");
+      for (const match of text.matchAll(/#[0-9a-fA-F]{3,8}\b|\brgba?\(/g)) {
+        offenders.push(`${file.slice(uiDir.length + 1)}: ${match[0]}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("app/ui 不得引入新的样式表", () => {
+    const offenders: string[] = [];
+    for (const file of walk(uiDir)) {
+      if (!/\.(ts|tsx)$/.test(file)) continue;
+      const text = readFileSync(file, "utf8");
+      for (const line of text.match(/import\s+"[^"]+\.css"/g) ?? []) {
+        offenders.push(`${file.slice(uiDir.length + 1)}: ${line}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+});
