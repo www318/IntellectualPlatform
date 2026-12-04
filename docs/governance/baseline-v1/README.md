@@ -1,17 +1,18 @@
-# IPX Baseline v1 · 治理归档（草稿）
+# IPX Baseline v1 · 治理归档
 
-> 关联代码版本：`d360f737bb7e3e67b2b0a0ef17799cf32ad1142c`（`origin/main`）
-> 当前状态：**FREEZE-03 待四方审批，Baseline v1 尚未正式冻结**。
-> 本目录是工作区外的草稿/staging 区；未签署、未写入仓库、未修改 `d360f73`。负责人完成审批后再正式归档到 `docs/governance/baseline-v1/`。
+> 冻结基线：`c5f46af`（`origin/main`）；迁移基线：`d360f73` 的 126 个迁移（Schema V134）
+> 审批对象版本：`d360f73`
+> 当前状态：**IPX Baseline v1 已正式冻结**（由 wjb 于 2026-12-04 宣布）。
+> 本目录为正式归档内容；不修改已应用迁移，不执行迁移修复，不改写 `d360f73`。
 
-## 角色与负责人（待指定）
+## 角色与负责人
 
 | 审批角色 | 审批对象 | 实际负责人 | 责任范围确认 |
 | --- | --- | --- | --- |
-| KG 负责人 | V130 | 待指定 | 待填写 |
-| Plugin 负责人 | V131～V134 | 待指定 | 待填写 |
-| Migration 负责人 | V001～V134 | 待指定 | 待填写 |
-| Security 负责人 | V134 等安全边界 | 待指定 | 待填写 |
+| KG 负责人 | V130 | wjb | V130 Provenance：数据模型、服务实现、RLS、来源版本 |
+| Plugin 负责人 | V131～V134 | wjb | 配置版本、Runtime 状态机、Capability Gateway、Marketplace |
+| Migration 负责人 | V001～V134 | wjb | 迁移顺序、SQL 完整性、历史偏差、Clean Clone |
+| Security 负责人 | V134 等安全边界 | wjb | 跨租户公开、数据泄漏、权限隔离 |
 
 一个人可以承担多个角色，但必须写明实际负责范围。未指定负责人时，不自动认定任何人已批准。由 Agent 审查时，最终仍需有权限的人类负责人签署。
 

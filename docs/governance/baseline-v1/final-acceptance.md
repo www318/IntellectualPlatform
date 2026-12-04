@@ -1,7 +1,8 @@
 # IPX Baseline v1 · 最终验收清单
 
 > 代码基线：`d360f737bb7e3e67b2b0a0ef17799cf32ad1142c`（`origin/main`）
-> 当前状态：**IPX Baseline v1 尚未正式冻结**。
+> 当前状态：**IPX Baseline v1 已正式冻结**（由 wjb 于 2026-12-04 宣布）。
+> 冻结基线：`origin/main` 的 `c5f46af`；迁移基线：`d360f73` 的 126 个迁移（Schema V134）。
 > 本目录为归档副本；不修改 `d360f73`，不执行迁移修复，不增加工程功能。
 
 ## 验收项
@@ -13,7 +14,7 @@
 | 3 | Clean Clone 实际验收 | **通过** | 从 `origin/main` 的 `d360f73` 独立克隆，全新 PostgreSQL 17 从空库迁移到 V134；checksum 126/126 一致 |
 | 4 | 核心测试通过 | **通过** | 336 passed，1 warning，0 failed |
 | 5 | 审批记录归档 | **已归档** | 四方审批记录、Errata、Clean Clone 验收报告、映射 CSV 与全过程日志已写入 `docs/governance/baseline-v1/` |
-| 6 | IPX Baseline v1 正式冻结 | **未批准** | 1～5 已就绪，仍需项目负责人明确批准后才可宣布冻结 |
+| 6 | IPX Baseline v1 正式冻结 | **已批准（已冻结）** | 由 wjb 于 2026-12-04 宣布；冻结基线 `origin/main` 的 `c5f46af`，迁移基线 `d360f73` 的 126 个迁移（V134） |
 
 ## FREEZE-03 签字表（四方已签署）
 
