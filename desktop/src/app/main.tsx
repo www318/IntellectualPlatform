@@ -11,6 +11,7 @@ import "./mount.css";
 import App from "./App";
 import { AuthProvider } from "./auth";
 import { ConfirmProvider } from "./confirm";
+import { ToastProvider } from "./ui";
 import { applyTheme, watchSystemTheme } from "../theme";
 
 // 首屏防闪白由 index.html 内联脚本完成，这里接管后续主题切换与系统外观监听。
@@ -57,11 +58,13 @@ if (!container) throw new Error("Missing #root container");
 try {
   createRoot(container).render(
     <StrictMode>
-      <AuthProvider>
-        <ConfirmProvider>
-          <App />
-        </ConfirmProvider>
-      </AuthProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <ConfirmProvider>
+            <App />
+          </ConfirmProvider>
+        </AuthProvider>
+      </ToastProvider>
     </StrictMode>,
   );
 } catch (cause) {

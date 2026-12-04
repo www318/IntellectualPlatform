@@ -130,14 +130,28 @@ export function emptyState(title: string, hint: string, action = ""): string {
   </div>`;
 }
 
-export function toast(message: string, tone: "info" | "ok" | "warn" | "error" = "info"): void {
-  const stack = document.getElementById("toast-stack");
-  if (!stack) return;
-  const item = document.createElement("div");
-  item.className = `toast ${tone}`;
-  item.textContent = message;
-  stack.append(item);
-  window.setTimeout(() => item.remove(), 3600);
+export type ToastTone = "info" | "ok" | "warn" | "error";
+
+type ToastSink = (message: string, tone: ToastTone) => void;
+
+let toastSink: ToastSink | null = null;
+const pendingToasts: Array<{ message: string; tone: ToastTone }> = [];
+const MAX_PENDING = 20;
+
+/** 由 ToastProvider 注册；注册前触发的通知会暂存并在挂载后补发。 */
+export function setToastSink(sink: ToastSink | null): void {
+  toastSink = sink;
+  if (!sink) return;
+  for (const item of pendingToasts.splice(0)) sink(item.message, item.tone);
+}
+
+export function toast(message: string, tone: ToastTone = "info"): void {
+  if (toastSink) {
+    toastSink(message, tone);
+    return;
+  }
+  pendingToasts.push({ message, tone });
+  if (pendingToasts.length > MAX_PENDING) pendingToasts.shift();
 }
 
 export function greeting(): string {

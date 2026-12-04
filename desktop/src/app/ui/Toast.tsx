@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { setToastSink } from "../../ui";
 
 export type ToastKind = "info" | "success" | "warn" | "error";
 
@@ -71,6 +72,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     }
     return String(id);
   }, []);
+
+  useEffect(() => {
+    setToastSink((message, tone) => {
+      toast({ kind: tone === "ok" ? "success" : tone, title: message });
+    });
+    return () => setToastSink(null);
+  }, [toast]);
 
   useEffect(
     () => () => {

@@ -14,6 +14,7 @@ import { PageHead, Toolbar } from "./PageHead";
 import { Select } from "./Select";
 import { EmptyState, ErrorState, LoadingState } from "./StateViews";
 import { ToastProvider, useToast } from "./Toast";
+import { toast as legacyToast } from "../../ui";
 
 afterEach(() => {
   cleanup();
@@ -166,6 +167,26 @@ describe("Toast", () => {
     const item = screen.getByText("已保存").closest(".toast");
     expect(item).toBeTruthy();
     expect(item?.className).toContain("toast ok");
+  });
+
+  it("旧 toast 调用转发到 Provider", () => {
+    render(
+      <ToastProvider>
+        <button type="button" onClick={() => legacyToast("旧接口通知", "ok")}>
+          旧接口
+        </button>
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "旧接口" }));
+    const item = screen.getByText("旧接口通知").closest(".toast");
+    expect(item?.className).toContain("toast ok");
+  });
+
+  it("Provider 挂载前的旧通知不会丢失", () => {
+    legacyToast("挂载前通知", "warn");
+    render(<ToastProvider />);
+    const item = screen.getByText("挂载前通知").closest(".toast");
+    expect(item?.className).toContain("toast warn");
   });
 
   it("错误通知使用 alert 语义", () => {
