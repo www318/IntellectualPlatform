@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from services.api.routers import agent, agent_stream, artifacts, auth, autonomy, code_review, collaboration, context, costs, data_sources, delegation, devices, evaluation, feishu, guidance, harness, harnesses, inbox, intelligence, knowledge, layout_gallery, learning, mcp, memory, model_providers, oauth, phone, plugins, projects, push, runs, skills, task_control, tasks, team, templates, tool_contracts, traces, workflow, workspace
+from services.api.routers import a2a, a2a_identity, a2a_trust, agent, agent_stream, artifacts, auth, autonomy, code_review, collaboration, context, costs, data_sources, delegation, devices, evaluation, feishu, guidance, harness, harnesses, inbox, intelligence, knowledge, layout_gallery, learning, mcp, memory, model_providers, oauth, phone, plugins, projects, push, runs, skills, task_control, tasks, team, templates, tool_contracts, traces, workflow, workspace
 from services.team.engine import temporal_enabled
 
 
@@ -65,6 +65,9 @@ ROUTERS = (
     layout_gallery.router,
     plugins.router,
     intelligence.router,
+    a2a.router,
+    a2a_identity.router,
+    a2a_trust.router,
 )
 
 __all__ = ["ROUTERS"]

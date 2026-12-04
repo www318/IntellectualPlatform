@@ -60,6 +60,8 @@ async def lifespan(_: FastAPI):
         watchdog.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await watchdog
+        # A2A 协议服务端：关停时排空活跃任务，避免留下悬挂的执行协程。
+        await a2a_gateway.aclose()
 
 
 app = FastAPI(title="IPX API", version="0.1.0", description="Enterprise Knowledge & Agent Platform", lifespan=lifespan)
@@ -167,6 +169,13 @@ def health():
 
 for router in ROUTERS:
     app.include_router(router)
+
+# A2A 协议端点：外部 Agent 通过标准 A2A 协议调用 IPX 内部 Agent 的唯一入口。
+# 挂在 /a2a 下，由网关按租户 slug 路由；协议对象与 JSON-RPC 分发来自官方 SDK。
+from services.a2a.server.gateway import build_gateway
+
+a2a_gateway = build_gateway()
+app.mount("/a2a", a2a_gateway)
 
 # No-op unless IPX_OTEL_ENABLED=true and the SDK is installed.
 setup_tracing(app)
