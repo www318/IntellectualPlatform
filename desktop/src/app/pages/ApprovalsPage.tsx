@@ -7,6 +7,7 @@ import { useAuth } from "../auth";
 import { goBack } from "../router";
 import { previewProposedWrite } from "../../file-history";
 import { currentWorkspaceRoot } from "../workspace-root";
+import { EmptyState } from "../ui";
 
 /**
  * 审批中心。
@@ -89,20 +90,6 @@ function JsonBlock({ value, limit }: { value: unknown; limit: number }) {
   const text = jsonText(value, limit);
   if (text === "—") return <div className="admin-json muted">（空）</div>;
   return <pre className="admin-json">{text}</pre>;
-}
-
-function Empty({ title, hint }: { title: string; hint: string }) {
-  return (
-    <div className="empty">
-      <div className="empty-mark">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}>
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      </div>
-      <strong>{title}</strong>
-      <p>{hint}</p>
-    </div>
-  );
 }
 
 function AdminHead({ title, desc, actions, onMore }: {
@@ -312,7 +299,7 @@ function HistoryRow({ approval }: { approval: ToolApproval }) {
 
 function ExecutionTable({ executions }: { executions: ToolExecution[] }) {
   if (executions.length === 0) {
-    return <Empty title="还没有工具执行记录" hint="Agent 调用工具后，这里会出现参数、状态与耗时" />;
+    return <EmptyState title="还没有工具执行记录" description="Agent 调用工具后，这里会出现参数、状态与耗时" />;
   }
   return (
     <table className="tbl admin-table">
@@ -476,9 +463,9 @@ export function ApprovalsPage() {
       <div className="admin-stack">
         <AdminPanel title="审批队列" actions={`${rows.length} 条`}>
           {rows.length === 0 ? (
-            <Empty
+            <EmptyState
               title={filter === "mine" ? "没有需要你处理的审批" : "当前筛选下没有记录"}
-              hint={filter === "mine"
+              description={filter === "mine"
                 ? "非设备类操作不能自审；指定了其他审批人的请求也不会出现在这里"
                 : "换个筛选条件，或等待新的审批请求"}
             />

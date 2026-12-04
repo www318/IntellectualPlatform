@@ -4,6 +4,7 @@ import type { WorkflowRun, WorkflowRunSummary, WorkflowSummary } from "../../typ
 import { fmtDuration, fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { goBack } from "../router";
+import { EmptyState } from "../ui";
 
 /** 终态判定：只有非终态才需要继续轮询。 */
 const TERMINAL = new Set(["completed", "failed", "cancelled", "succeeded", "rejected"]);
@@ -86,20 +87,6 @@ function Panel({ title, more, children }: { title: string; more?: ReactNode; chi
       </div>
       {children}
     </section>
-  );
-}
-
-function EmptyState({ title, hint }: { title: string; hint: string }) {
-  return (
-    <div className="empty">
-      <div className="empty-mark">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      </div>
-      <strong>{title}</strong>
-      <p>{hint}</p>
-    </div>
   );
 }
 
@@ -366,7 +353,7 @@ export function WorkflowsPage() {
         {runsLoading ? (
           <div className="panel-body muted-box">正在读取运行记录……</div>
         ) : runs.length === 0 ? (
-          <EmptyState title="还没有运行记录" hint="发起一次运行后，节点状态会实时出现在这里" />
+          <EmptyState title="还没有运行记录" description="发起一次运行后，节点状态会实时出现在这里" />
         ) : (
           <div className="admin-list">
             {runs.map((item) => (
@@ -410,7 +397,7 @@ export function WorkflowsPage() {
           </div>
           {run.error ? <div className="io-block danger admin-error">{run.error}</div> : null}
           {run.nodes.length === 0 ? (
-            <EmptyState title="还没有节点记录" hint="工作流调度后，节点会逐个写入执行状态" />
+            <EmptyState title="还没有节点记录" description="工作流调度后，节点会逐个写入执行状态" />
           ) : (
             <table className="tbl admin-table">
               <thead>
@@ -534,7 +521,7 @@ export function WorkflowsPage() {
       <div className="admin-split">
         <Panel title="工作流列表" more={`${workflows.length} 条`}>
           {workflows.length === 0 ? (
-            <EmptyState title="还没有工作流" hint="新建一条流程，先发布 v1 才能运行" />
+            <EmptyState title="还没有工作流" description="新建一条流程，先发布 v1 才能运行" />
           ) : (
             <div className="admin-list">
               {workflows.map((workflow) => (
@@ -610,7 +597,7 @@ export function WorkflowsPage() {
           </div>
         ) : (
           <Panel title="工作流详情">
-            <EmptyState title="选择一条工作流" hint="左侧点一条工作流，查看版本、运行历史和节点状态" />
+            <EmptyState title="选择一条工作流" description="左侧点一条工作流，查看版本、运行历史和节点状态" />
           </Panel>
         )}
       </div>

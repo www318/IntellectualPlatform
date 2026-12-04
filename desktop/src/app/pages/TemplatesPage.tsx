@@ -5,6 +5,7 @@ import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
+import { EmptyState } from "../ui";
 
 const DEFAULT_DEFINITION = '{"steps":[]}';
 
@@ -20,20 +21,6 @@ function preview(value: unknown, limit: number): string {
   } catch {
     return "—";
   }
-}
-
-function Empty({ title, hint }: { title: string; hint: string }) {
-  return (
-    <div className="empty">
-      <div className="empty-mark">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}>
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      </div>
-      <strong>{title}</strong>
-      <p>{hint}</p>
-    </div>
-  );
 }
 
 export function TemplatesPage() {
@@ -212,7 +199,7 @@ export function TemplatesPage() {
           </div>
           {list.length === 0 ? (
             <div className="panel-body">
-              <Empty title="还没有模板" hint="创建模板后可在流程中复用" />
+              <EmptyState title="还没有模板" description="创建模板后可在流程中复用" />
             </div>
           ) : (
             <div className="ep-table-wrap">

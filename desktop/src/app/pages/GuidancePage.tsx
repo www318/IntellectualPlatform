@@ -13,6 +13,7 @@ import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { goBack } from "../router";
+import { EmptyState } from "../ui";
 
 const ENVIRONMENTS = ["web", "tauri-macos", "tauri-windows", "tauri-linux", "unknown"];
 
@@ -52,20 +53,6 @@ function Panel({ title, more, children }: { title: string; more?: ReactNode; chi
       </div>
       {children}
     </section>
-  );
-}
-
-function EmptyState({ title, hint }: { title: string; hint: string }) {
-  return (
-    <div className="empty">
-      <div className="empty-mark">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      </div>
-      <strong>{title}</strong>
-      <p>{hint}</p>
-    </div>
   );
 }
 
@@ -534,7 +521,7 @@ export function GuidancePage() {
           {pinned ? <button className="btn sm" type="button" onClick={() => void pinRelease(null)}>取消固定</button> : null}
         </div>
         {releases.length === 0 ? (
-          <EmptyState title="还没有导入 release" hint="使用导入脚本固定上游 commit 后，这里会出现可固定的版本" />
+          <EmptyState title="还没有导入 release" description="使用导入脚本固定上游 commit 后，这里会出现可固定的版本" />
         ) : (
           <div className="admin-list">
             {releases.map((release) => releaseRow(release))}
@@ -597,7 +584,7 @@ export function GuidancePage() {
           ) : result.reason !== "ok" ? (
             <div className="muted-box">{REASON_TEXT[result.reason] ?? `检索未执行（${result.reason}）`}</div>
           ) : matches.length === 0 ? (
-            <EmptyState title="没有命中的指南" hint="换一个更贴近前端实现的问题，或补充技术栈" />
+            <EmptyState title="没有命中的指南" description="换一个更贴近前端实现的问题，或补充技术栈" />
           ) : (
             <>
               <div className="admin-meta">
@@ -627,7 +614,7 @@ export function GuidancePage() {
       return <Panel title="指南正文"><div className="panel-body"><div className="io-block danger admin-error">{guideError}</div></div></Panel>;
     }
     if (!guide) {
-      return <Panel title="指南正文"><EmptyState title="未选择指南" hint="从左侧命中结果点一条指南，查看完整正文" /></Panel>;
+      return <Panel title="指南正文"><EmptyState title="未选择指南" description="从左侧命中结果点一条指南，查看完整正文" /></Panel>;
     }
     return (
       <section className="panel guidance-guide">

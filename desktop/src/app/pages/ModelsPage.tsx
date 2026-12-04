@@ -5,6 +5,7 @@ import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { goBack } from "../router";
+import { EmptyState } from "../ui";
 
 function Spark() {
   return (
@@ -108,27 +109,6 @@ function AdminPanel({
       </div>
       {children}
     </section>
-  );
-}
-
-function Empty({ title, hint }: { title: string; hint: string }) {
-  return (
-    <div className="empty">
-      <div className="empty-mark">
-        <svg
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.7}
-        >
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      </div>
-      <strong>{title}</strong>
-      <p>{hint}</p>
-    </div>
   );
 }
 
@@ -752,9 +732,9 @@ export function ModelsPage() {
         {loading && providers.length === 0 ? (
           <div className="panel-body muted-box">正在读取模型供应商…</div>
         ) : providers.length === 0 ? (
-          <Empty
+          <EmptyState
             title="还没有模型供应商"
-            hint={canManage ? "先添加一个 OpenAI 兼容或自定义供应商" : "等待管理员配置"}
+            description={canManage ? "先添加一个 OpenAI 兼容或自定义供应商" : "等待管理员配置"}
           />
         ) : (
           <div className="panel-body model-provider-list">

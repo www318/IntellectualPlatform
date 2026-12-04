@@ -14,6 +14,7 @@ import type {
 import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { goBack, navigate } from "../router";
+import { EmptyState } from "../ui";
 
 type ToolFilter = "all" | "enabled" | "disabled";
 
@@ -172,36 +173,6 @@ function AdminRowHead({ cols }: { cols: [string, string, string] }) {
       <span>{cols[0]}</span>
       <span>{cols[1]}</span>
       <span>{cols[2]}</span>
-    </div>
-  );
-}
-
-function Empty({
-  title,
-  hint,
-  action,
-}: {
-  title: string;
-  hint: string;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="empty">
-      <div className="empty-mark">
-        <svg
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.7}
-        >
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      </div>
-      <strong>{title}</strong>
-      <p>{hint}</p>
-      {action ? <div className="empty-actions">{action}</div> : null}
     </div>
   );
 }
@@ -949,9 +920,9 @@ export function McpPage() {
       <div className="admin-stack">
         <AdminPanel title="MCP 端点" more={`${endpoints.length} 个`}>
           {endpoints.length === 0 ? (
-            <Empty
+            <EmptyState
               title="还没有 MCP 端点"
-              hint="注册一个远程端点后，可以探测健康并同步工具目录"
+              description="注册一个远程端点后，可以探测健康并同步工具目录"
               action={
                 <button
                   className="btn primary"
@@ -988,9 +959,9 @@ export function McpPage() {
             <AdminTabs active={filter} onSelect={setFilter} />
           </div>
           {visibleTools.length === 0 ? (
-            <Empty
+            <EmptyState
               title={tools.length === 0 ? "还没有工具" : "没有匹配的工具"}
-              hint={
+              description={
                 tools.length === 0
                   ? "注册端点并同步工具清单后，这里会出现工具"
                   : "换个关键词或筛选条件"
@@ -1057,11 +1028,11 @@ export function McpPage() {
           </div>
           {bindOpen ? bindForm() : null}
           {selectedAgentId === "" ? (
-            <Empty title="先选择一个 Agent" hint="绑定是 Agent 与工具之间的唯一授权入口" />
+            <EmptyState title="先选择一个 Agent" description="绑定是 Agent 与工具之间的唯一授权入口" />
           ) : bindings.length === 0 ? (
-            <Empty
+            <EmptyState
               title="该 Agent 还没有绑定工具"
-              hint="点击「绑定工具」把目录里的工具授权给它"
+              description="点击「绑定工具」把目录里的工具授权给它"
               action={
                 <button
                   className="btn"

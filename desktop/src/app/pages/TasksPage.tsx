@@ -5,6 +5,7 @@ import { fmtTime, statusMeta } from "../../ui";
 import { cancelControlTask, client, listControlTasks } from "../api";
 import type { TaskControlSnapshot } from "../api";
 import { useNavigate } from "../router";
+import { EmptyState } from "../ui";
 
 /**
  * 任务中心。
@@ -26,20 +27,6 @@ function match(run: AgentRunSummary, filter: string): boolean {
   if (filter === "all") return true;
   if (filter === "running") return ACTIVE.has(run.status);
   return run.status === filter;
-}
-
-function Empty({ title, hint }: { title: string; hint: string }) {
-  return (
-    <div className="empty">
-      <div className="empty-mark">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}>
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      </div>
-      <strong>{title}</strong>
-      <p>{hint}</p>
-    </div>
-  );
 }
 
 function StatusChip({ status }: { status: string }) {
@@ -203,9 +190,9 @@ export function TasksPage() {
             <TaskRow key={run.id} run={run} onOpen={(id) => navigate("task-detail", id)} />
           ))
         ) : (
-          <Empty
+          <EmptyState
             title={runs.length === 0 ? "还没有任务记录" : "当前筛选下没有任务"}
-            hint={runs.length === 0 ? "点击右上角「新建任务」即可开始" : `共 ${runs.length} 条记录，换一个筛选看看`}
+            description={runs.length === 0 ? "点击右上角「新建任务」即可开始" : `共 ${runs.length} 条记录，换一个筛选看看`}
           />
         )}
       </section>

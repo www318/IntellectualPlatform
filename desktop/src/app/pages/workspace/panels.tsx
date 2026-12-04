@@ -66,10 +66,10 @@ import {
   WorktreesBody,
 } from "./panels/git-history";
 import { RemoteBody, StashBody } from "./panels/git-remote";
+import { EmptyState } from "../../ui";
 import {
   BinaryDiffBody,
   BinaryFileBody,
-  EmptyState,
   GitChip,
   SidePanelHead,
   type DiffStats,
@@ -848,7 +848,7 @@ export function EditorPanel(props: EditorPanelProps) {
         <div className="ws-placeholder">
           <EmptyState
             title="差异内容过大"
-            hint="原始与当前内容合计超过 400 万字符，已跳过 Diff 渲染以避免界面卡顿。"
+            description="原始与当前内容合计超过 400 万字符，已跳过 Diff 渲染以避免界面卡顿。"
           />
         </div>
       );
@@ -868,7 +868,7 @@ export function EditorPanel(props: EditorPanelProps) {
       <div className="ws-placeholder">
         <EmptyState
           title="选择一个文件开始"
-          hint="从左侧文件树或搜索结果打开文件；⌘S 保存到本地工作区。"
+          description="从左侧文件树或搜索结果打开文件；⌘S 保存到本地工作区。"
         />
       </div>
     );
@@ -883,7 +883,7 @@ export function EditorPanel(props: EditorPanelProps) {
   } else {
     body = (
       <div className="ws-placeholder">
-        <EmptyState title="没有可编辑的内容" hint="重新选择一个文本文件" />
+        <EmptyState title="没有可编辑的内容" description="重新选择一个文本文件" />
       </div>
     );
   }

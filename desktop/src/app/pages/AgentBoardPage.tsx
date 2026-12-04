@@ -4,6 +4,7 @@ import type { AgentConfig, AgentDirectoryEntry, AgentRunSummary, AgentTool, Cost
 import { fmtTime, statusMeta, toast } from "../../ui";
 import { client } from "../api";
 import { useNavigate } from "../router";
+import { EmptyState } from "../ui";
 
 /** 看板是"当前正在发生什么"，所以保持与经典界面一致的轮询节奏。 */
 const REFRESH_MS = 20_000;
@@ -158,21 +159,6 @@ function RiskChip({ level }: { level?: string | null }) {
   const meta = RISK[(level ?? "").toUpperCase()];
   if (!meta) return <span className="chip">{level || "未分级"}</span>;
   return <span className={`chip${meta.tone ? ` ${meta.tone}` : ""}`}>{meta.label}</span>;
-}
-
-function EmptyState({ title, hint, action }: { title: string; hint: string; action?: ReactNode }) {
-  return (
-    <div className="empty">
-      <div className="empty-mark">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      </div>
-      <strong>{title}</strong>
-      <p>{hint}</p>
-      {action ? <div className="empty-actions">{action}</div> : null}
-    </div>
-  );
 }
 
 function activityText(
@@ -484,7 +470,7 @@ export function AgentBoardPage() {
               <span className="agent-board-agent-last">{latest ? `${statusMeta(latest.status).label} · ${fmtTime(latest.updated_at)}` : "尚无运行记录"}</span>
             </button>;
           })}
-        </div> : <EmptyState title="还没有可用 Agent" hint="先在 IPX Web 中创建 Agent 并绑定工具，创建后会显示在这里。" />}
+        </div> : <EmptyState title="还没有可用 Agent" description="先在 IPX Web 中创建 Agent 并绑定工具，创建后会显示在这里。" />}
         {selectedAgent ? <div className="agent-board-detail">
           <header className="agent-board-detail-head"><div><span className="agent-board-kicker">AGENT DETAIL</span><h3>{selectedAgent.name}</h3><p>{selectedAgent.description || "未填写 Agent 描述"}</p></div><button className="btn primary" type="button" onClick={() => navigate("workspace")}>开始对话</button></header>
           <nav className="agent-board-detail-tabs" aria-label="Agent 详情标签">{([['overview','概览'],['tools','工具绑定'],['config','执行配置'],['runs','最近运行']] as const).map(([key,label]) => <button key={key} type="button" className={detailTab === key ? "is-active" : ""} onClick={() => setDetailTab(key)}>{label}{key === "tools" ? ` ${agentTools.length}` : key === "runs" ? ` ${agentRuns.length}` : ""}</button>)}</nav>
@@ -498,7 +484,7 @@ export function AgentBoardPage() {
       {empty ? (
         <EmptyState
           title={loading ? "正在读取 Agent 运行…" : "还没有 Agent 运行"}
-          hint={
+          description={
             loading ? "从运行列表、审批与工具执行聚合数据" : "先在任务中心发起一次任务，Board 会自动出现卡片"
           }
           action={
@@ -533,7 +519,7 @@ export function AgentBoardPage() {
                 needsBody.length > 0 ? (
                   needsBody
                 ) : (
-                  <EmptyState title="没有需要你处理的事项" hint="审批与待回答会自动出现在这里" />
+                  <EmptyState title="没有需要你处理的事项" description="审批与待回答会自动出现在这里" />
                 )
               }
             />
@@ -545,7 +531,7 @@ export function AgentBoardPage() {
                 working.length > 0 ? (
                   working.map(cardFor)
                 ) : (
-                  <EmptyState title="当前没有运行中的 Agent" hint="从工作台发起任务后会出现在这里" />
+                  <EmptyState title="当前没有运行中的 Agent" description="从工作台发起任务后会出现在这里" />
                 )
               }
             />
@@ -557,7 +543,7 @@ export function AgentBoardPage() {
                 done.length > 0 ? (
                   done.map(cardFor)
                 ) : (
-                  <EmptyState title="还没有完成的运行" hint="运行成功、失败或取消后会归档到这里" />
+                  <EmptyState title="还没有完成的运行" description="运行成功、失败或取消后会归档到这里" />
                 )
               }
             />

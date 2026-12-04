@@ -5,6 +5,7 @@ import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
+import { EmptyState } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -16,20 +17,6 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
       <div className="panel-head"><h2>{title}</h2></div>
       {children}
     </section>
-  );
-}
-
-function EmptyState({ title, hint }: { title: string; hint: string }) {
-  return (
-    <div className="empty">
-      <div className="empty-mark">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      </div>
-      <strong>{title}</strong>
-      <p>{hint}</p>
-    </div>
   );
 }
 
@@ -360,7 +347,7 @@ export function AutomationsPage() {
             </div>
           ) : (
             <div className="panel-body">
-              <EmptyState title="还没有自动化" hint="创建调度后 Agent 会按间隔执行" />
+              <EmptyState title="还没有自动化" description="创建调度后 Agent 会按间隔执行" />
             </div>
           )}
         </Panel>

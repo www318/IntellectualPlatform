@@ -3,23 +3,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { KnowledgeBase, KnowledgeDocument, KnowledgeQueryResult } from "../../types";
 import { documentStatusMeta, fmtBytes, fmtTime } from "../../ui";
 import { client } from "../api";
+import { EmptyState } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
-}
-
-function EmptyState({ title, hint }: { title: string; hint: string }) {
-  return (
-    <div className="empty">
-      <div className="empty-mark">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      </div>
-      <strong>{title}</strong>
-      <p>{hint}</p>
-    </div>
-  );
 }
 
 function documentStatusChip(status: string) {
@@ -194,7 +181,7 @@ export function KnowledgePage() {
     if (documents.length === 0) {
       return (
         <div className="panel-body">
-          <EmptyState title="还没有文档" hint="在 Web 端上传 PDF、TXT 或 Markdown 后，会在这里看到索引状态与分块数" />
+          <EmptyState title="还没有文档" description="在 Web 端上传 PDF、TXT 或 Markdown 后，会在这里看到索引状态与分块数" />
         </div>
       );
     }
@@ -261,7 +248,7 @@ export function KnowledgePage() {
       {kbs.length === 0 ? (
         <section className="panel">
           <div className="panel-body">
-            <EmptyState title="还没有知识库" hint="知识库与文档在 Web 端管理；创建并完成索引后，桌面端会同步显示" />
+            <EmptyState title="还没有知识库" description="知识库与文档在 Web 端管理；创建并完成索引后，桌面端会同步显示" />
           </div>
         </section>
       ) : (

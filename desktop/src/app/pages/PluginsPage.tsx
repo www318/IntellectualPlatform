@@ -7,25 +7,12 @@ import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
 import { installPlugin, pollPluginJob } from "../plugins-api";
+import { EmptyState } from "../ui";
 
 const DEFAULT_CONFIG = "{}";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
-}
-
-function Empty({ title, hint }: { title: string; hint: string }) {
-  return (
-    <div className="empty">
-      <div className="empty-mark">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}>
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      </div>
-      <strong>{title}</strong>
-      <p>{hint}</p>
-    </div>
-  );
 }
 
 export function PluginsPage() {
@@ -299,7 +286,7 @@ export function PluginsPage() {
           </div>
           {list.length === 0 ? (
             <div className="panel-body">
-              <Empty title="还没有插件" hint="注册插件后可以在此启停" />
+              <EmptyState title="还没有插件" description="注册插件后可以在此启停" />
             </div>
           ) : (
             <div className="ep-table-wrap">

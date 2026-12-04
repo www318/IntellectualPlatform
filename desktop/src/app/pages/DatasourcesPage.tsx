@@ -5,6 +5,7 @@ import { fmtTime, statusMeta, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
+import { EmptyState } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -24,20 +25,6 @@ function Panel({ title, more, children }: { title: string; more?: ReactNode; chi
       </div>
       {children}
     </section>
-  );
-}
-
-function EmptyState({ title, hint }: { title: string; hint: string }) {
-  return (
-    <div className="empty">
-      <div className="empty-mark">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      </div>
-      <strong>{title}</strong>
-      <p>{hint}</p>
-    </div>
   );
 }
 
@@ -384,7 +371,7 @@ export function DatasourcesPage() {
             </div>
           ) : (
             <div className="panel-body">
-              <EmptyState title="还没有数据源" hint="新建连接器后即可同步企业数据" />
+              <EmptyState title="还没有数据源" description="新建连接器后即可同步企业数据" />
             </div>
           )}
         </Panel>

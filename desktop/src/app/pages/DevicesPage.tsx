@@ -11,6 +11,7 @@ import { nativeWorkspace } from "../../workspace";
 import { client } from "../api";
 import { useConfirm } from "../confirm";
 import { goBack } from "../router";
+import { EmptyState } from "../ui";
 
 type DeviceFilter = "all" | "online" | "offline" | "revoked";
 
@@ -88,20 +89,6 @@ function Panel({ title, more, children }: { title: string; more?: ReactNode; chi
       </div>
       {children}
     </section>
-  );
-}
-
-function EmptyState({ title, hint }: { title: string; hint: string }) {
-  return (
-    <div className="empty">
-      <div className="empty-mark">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      </div>
-      <strong>{title}</strong>
-      <p>{hint}</p>
-    </div>
   );
 }
 
@@ -669,7 +656,7 @@ export function DevicesPage() {
           {visible.length === 0 ? (
             <EmptyState
               title={devices.length === 0 ? "还没有注册设备" : "没有匹配的设备"}
-              hint={devices.length === 0 ? "注册后把 device_id 与令牌填入本地运行时" : "换个关键词或筛选条件"}
+              description={devices.length === 0 ? "注册后把 device_id 与令牌填入本地运行时" : "换个关键词或筛选条件"}
             />
           ) : (
             <div className="admin-list">{visible.map((device) => renderDeviceRow(device))}</div>
@@ -698,7 +685,7 @@ export function DevicesPage() {
               {requestsLoading ? (
                 <div className="muted-box">正在读取调用明细……</div>
               ) : requests.length === 0 ? (
-                <EmptyState title="还没有下发记录" hint="Agent 调用这台设备上的工具后，这里会出现参数、结果大小与耗时" />
+                <EmptyState title="还没有下发记录" description="Agent 调用这台设备上的工具后，这里会出现参数、结果大小与耗时" />
               ) : (
                 <table className="tbl admin-table">
                   <thead><tr><th>工具</th><th>状态</th><th>参数</th><th>结果</th><th>耗时</th><th>时间</th></tr></thead>

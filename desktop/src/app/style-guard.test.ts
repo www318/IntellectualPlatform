@@ -87,4 +87,17 @@ describe("ui kit guard", () => {
     }
     expect(offenders).toEqual([]);
   });
+
+  it("app/ui 之外不得再私自定义 EmptyState / Empty", () => {
+    const offenders: string[] = [];
+    for (const file of files) {
+      if (!/\.(ts|tsx)$/.test(file)) continue;
+      if (file.includes("/ui/")) continue;
+      const text = readFileSync(file, "utf8");
+      if (/^(export )?function (EmptyState|Empty)\(/m.test(text)) {
+        offenders.push(file.slice(APP_DIR.length));
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
 });

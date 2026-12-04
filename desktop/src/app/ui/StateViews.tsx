@@ -6,7 +6,8 @@ import { cn } from "./primitives";
 export interface EmptyStateProps {
   title: string;
   description?: string;
-  action?: { label: string; onClick: () => void };
+  /** 任意动作节点（按钮组等），沿用各页面既有写法。 */
+  action?: ReactNode;
   icon?: ReactNode;
 }
 
@@ -23,13 +24,7 @@ export function EmptyState({ title, description, action, icon }: EmptyStateProps
       </div>
       <strong>{title}</strong>
       {description ? <p>{description}</p> : null}
-      {action ? (
-        <div className="empty-actions">
-          <Button size="sm" onClick={action.onClick}>
-            {action.label}
-          </Button>
-        </div>
-      ) : null}
+      {action ? <div className="empty-actions">{action}</div> : null}
     </div>
   );
 }

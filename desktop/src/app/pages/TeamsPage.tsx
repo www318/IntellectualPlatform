@@ -4,6 +4,7 @@ import type { RunEventItem, TeamBoard, TeamRunSummary, TeamTask } from "../../ty
 import { fmtTime, statusMeta } from "../../ui";
 import { client } from "../api";
 import { goBack, useNavigate } from "../router";
+import { EmptyState } from "../ui";
 
 interface Envelope {
   event_id?: string;
@@ -97,20 +98,6 @@ function AdminStats({
           <strong style={cell.tone ? { color: `var(--${cell.tone})` } : undefined}>{cell.value}</strong>
         </div>
       ))}
-    </div>
-  );
-}
-
-function EmptyState({ title, hint }: { title: string; hint: string }) {
-  return (
-    <div className="empty">
-      <div className="empty-mark">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      </div>
-      <strong>{title}</strong>
-      <p>{hint}</p>
     </div>
   );
 }
@@ -450,7 +437,7 @@ export function TeamsPage() {
           {loading && runs.length === 0 ? (
             <div className="muted-box">正在读取团队运行…</div>
           ) : runs.length === 0 ? (
-            <EmptyState title="还没有 Team Run" hint="在 Web 端「团队」中发起一次运行后，这里会出现记录" />
+            <EmptyState title="还没有 Team Run" description="在 Web 端「团队」中发起一次运行后，这里会出现记录" />
           ) : (
             <div className="team-runs">
               {runs.map((run) => (
@@ -594,7 +581,7 @@ function TeamEmpty({ selected }: { selected: boolean }) {
   return (
     <EmptyState
       title={selected ? "正在读取看板…" : "选择一个 Team Run"}
-      hint={selected ? "任务与事件会随后出现" : "左侧列表展示最近的团队运行"}
+      description={selected ? "任务与事件会随后出现" : "左侧列表展示最近的团队运行"}
     />
   );
 }

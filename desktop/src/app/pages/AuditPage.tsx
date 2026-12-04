@@ -4,6 +4,7 @@ import type { AuditLog, User } from "../../types";
 import { fmtTime } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
+import { EmptyState } from "../ui";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -17,20 +18,6 @@ function preview(value: unknown, limit: number): string {
   } catch {
     return "—";
   }
-}
-
-function Empty({ title, hint }: { title: string; hint: string }) {
-  return (
-    <div className="empty">
-      <div className="empty-mark">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}>
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      </div>
-      <strong>{title}</strong>
-      <p>{hint}</p>
-    </div>
-  );
 }
 
 export function AuditPage() {
@@ -144,9 +131,9 @@ export function AuditPage() {
           </div>
           {filtered.length === 0 ? (
             <div className="panel-body">
-              <Empty
+              <EmptyState
                 title={logs.length === 0 ? "还没有审计记录" : "没有匹配的记录"}
-                hint={logs.length === 0 ? "创建项目、修改配置或执行审批后，记录会出现在这里" : "调整过滤关键词后再试"}
+                description={logs.length === 0 ? "创建项目、修改配置或执行审批后，记录会出现在这里" : "调整过滤关键词后再试"}
               />
             </div>
           ) : (

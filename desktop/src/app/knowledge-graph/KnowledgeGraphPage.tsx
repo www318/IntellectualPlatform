@@ -2,6 +2,17 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 
 import { fmtTime } from "../../ui";
+
+/** 知识图谱空状态沿用图谱节点图标，保持迁移前的视觉一致。 */
+const GRAPH_EMPTY_ICON = (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}>
+    <circle cx="6" cy="12" r="2" />
+    <circle cx="18" cy="6" r="2" />
+    <circle cx="18" cy="18" r="2" />
+    <path d="M8 11l8-4M8 13l8 4" />
+  </svg>
+);
+
 import { useAuth } from "../auth";
 import {
   findPaths,
@@ -28,6 +39,7 @@ import type {
   GraphRelationship,
   GraphSubgraph,
 } from "./types";
+import { EmptyState } from "../ui";
 
 type Tab = "explore" | "ontology" | "governance" | "builds" | "audit";
 
@@ -37,21 +49,6 @@ function message(cause: unknown): string {
 
 function toggleValue(values: string[], value: string): string[] {
   return values.includes(value) ? values.filter((item) => item !== value) : [...values, value];
-}
-
-function Empty({ title, hint }: { title: string; hint: string }) {
-  return (
-    <div className="empty">
-      <div className="empty-mark">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}>
-          <circle cx="6" cy="12" r="2" /><circle cx="18" cy="6" r="2" /><circle cx="18" cy="18" r="2" />
-          <path d="M8 11l8-4M8 13l8 4" />
-        </svg>
-      </div>
-      <strong>{title}</strong>
-      <p>{hint}</p>
-    </div>
-  );
 }
 
 function TypeFilter({
@@ -339,7 +336,7 @@ export function KnowledgeGraphPage() {
                 <div className="panel-body ep-loading">加载中…</div>
               ) : entities.length === 0 ? (
                 <div className="panel-body">
-                  <Empty title="没有匹配的实体" hint="换一个关键词，或清除类型过滤。" />
+                  <EmptyState title="没有匹配的实体" description="换一个关键词，或清除类型过滤。" icon={GRAPH_EMPTY_ICON} />
                 </div>
               ) : (
                 <div className="ep-list kg-entity-list">
@@ -449,7 +446,7 @@ export function KnowledgeGraphPage() {
             ) : (
               <section className="panel">
                 <div className="panel-body">
-                  <Empty title="选择一个实体" hint="从左侧列表或画布节点开始探索。" />
+                  <EmptyState title="选择一个实体" description="从左侧列表或画布节点开始探索。" icon={GRAPH_EMPTY_ICON} />
                 </div>
               </section>
             )}
@@ -653,7 +650,7 @@ function BuildsPanel() {
       {loading ? (
         <div className="panel-body ep-loading">加载中…</div>
       ) : items.length === 0 ? (
-        <div className="panel-body"><Empty title="没有构建任务" hint="文档索引完成后会自动写入构建请求。" /></div>
+        <div className="panel-body"><EmptyState title="没有构建任务" description="文档索引完成后会自动写入构建请求。" icon={GRAPH_EMPTY_ICON} /></div>
       ) : (
         <div className="ep-table-wrap">
           <table className="ep-table">
@@ -716,7 +713,7 @@ function AuditPanel() {
       {loading ? (
         <div className="panel-body ep-loading">加载中…</div>
       ) : items.length === 0 ? (
-        <div className="panel-body"><Empty title="没有审计记录" hint="本体变更、实体合并与 ACL 重算会写入这里。" /></div>
+        <div className="panel-body"><EmptyState title="没有审计记录" description="本体变更、实体合并与 ACL 重算会写入这里。" icon={GRAPH_EMPTY_ICON} /></div>
       ) : (
         <div className="ep-table-wrap">
           <table className="ep-table">

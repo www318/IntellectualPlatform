@@ -5,6 +5,7 @@ import { fmtTime } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { useNavigate } from "../router";
+import { EmptyState } from "../ui";
 
 /**
  * 「需要你」收件箱。
@@ -56,20 +57,6 @@ const SPARK = (
     <path d="M18.4 15.2l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z" />
   </svg>
 );
-
-function Empty({ title, hint }: { title: string; hint: string }) {
-  return (
-    <div className="empty">
-      <div className="empty-mark">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}>
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      </div>
-      <strong>{title}</strong>
-      <p>{hint}</p>
-    </div>
-  );
-}
 
 function SeverityChip({ severity }: { severity: string }) {
   const tone =
@@ -288,9 +275,9 @@ export function InboxPage() {
 
       <AdminPanel title="收件箱" actions={`${visible.length} 条`}>
         {visible.length === 0 ? (
-          <Empty
+          <EmptyState
             title={loading && items.length === 0 ? "正在读取收件箱…" : "没有需要你处理的事项"}
-            hint={loading && items.length === 0 ? "连接服务后自动刷新" : "换个筛选条件，或稍后再看"}
+            description={loading && items.length === 0 ? "连接服务后自动刷新" : "换个筛选条件，或稍后再看"}
           />
         ) : (
           <div className="admin-list">

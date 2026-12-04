@@ -4,6 +4,7 @@ import type { Harness, ModelProfile, ModelProvider } from "../../types";
 import { toast } from "../../ui";
 import { client } from "../api";
 import { goBack } from "../router";
+import { EmptyState } from "../ui";
 
 const CAPABILITY_LABEL: Record<string, string> = {
   streaming: "流式",
@@ -126,27 +127,6 @@ function AdminPanel({
       </div>
       {children}
     </section>
-  );
-}
-
-function Empty({ title, hint }: { title: string; hint: string }) {
-  return (
-    <div className="empty">
-      <div className="empty-mark">
-        <svg
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.7}
-        >
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      </div>
-      <strong>{title}</strong>
-      <p>{hint}</p>
-    </div>
   );
 }
 
@@ -716,7 +696,7 @@ export function HarnessesPage() {
             {loading && harnesses.length === 0 ? (
               <div className="muted-box">正在读取 Harness…</div>
             ) : harnesses.length === 0 ? (
-              <Empty title="还没有 Harness" hint="创建 native Harness 即可让 Agent 绑定执行框架" />
+              <EmptyState title="还没有 Harness" description="创建 native Harness 即可让 Agent 绑定执行框架" />
             ) : (
               <div className="admin-list">{harnesses.map((harness) => harnessRow(harness))}</div>
             )}
@@ -726,7 +706,7 @@ export function HarnessesPage() {
         <div className="admin-stack">
           <AdminPanel title="模型供应商" more={`${providers.length} 个`}>
             {providers.length === 0 ? (
-              <Empty title="没有供应商" hint="添加 OpenAI 兼容或自定义供应商" />
+              <EmptyState title="没有供应商" description="添加 OpenAI 兼容或自定义供应商" />
             ) : (
               <div className="admin-list">
                 {providers.map((provider) => (
@@ -751,7 +731,7 @@ export function HarnessesPage() {
 
           <AdminPanel title="Model Profile" more={`${profiles.length} 个`}>
             {profiles.length === 0 ? (
-              <Empty title="没有 Profile" hint="为供应商添加一个默认模型" />
+              <EmptyState title="没有 Profile" description="为供应商添加一个默认模型" />
             ) : (
               <div className="admin-list">
                 {profiles.map((profile) => (

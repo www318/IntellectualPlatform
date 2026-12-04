@@ -59,11 +59,11 @@ import { useNavigate } from "../router";
 import { loadGitSnapshot } from "./workspace/git-load";
 import { gitFilesSignature } from "./workspace/review";
 import { toast } from "../../ui";
+import { EmptyState } from "../ui";
 import { ChatPanel } from "./workspace/ChatPanel";
 import { BrowserWorkspace } from "./workspace/BrowserWorkspace";
 import {
   EditorPanel,
-  EmptyState,
   FilePanel,
   GitPanel,
   TerminalPanel,
@@ -1699,7 +1699,7 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
             <div className="panel-body">
               <EmptyState
                 title="工作空间需要桌面端窗口"
-                hint="文件读写与 Git 走 Tauri 本机命令；用 npm run tauri dev 启动桌面端后即可打开本地目录。"
+                description="文件读写与 Git 走 Tauri 本机命令；用 npm run tauri dev 启动桌面端后即可打开本地目录。"
               />
             </div>
           </section>

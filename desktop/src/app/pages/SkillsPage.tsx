@@ -12,6 +12,7 @@ import type {
 import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { goBack } from "../router";
+import { EmptyState } from "../ui";
 
 type SkillFilter = "all" | SkillStatus;
 
@@ -79,20 +80,6 @@ function Panel({ title, more, children }: { title: string; more?: ReactNode; chi
       </div>
       {children}
     </section>
-  );
-}
-
-function EmptyState({ title, hint }: { title: string; hint: string }) {
-  return (
-    <div className="empty">
-      <div className="empty-mark">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      </div>
-      <strong>{title}</strong>
-      <p>{hint}</p>
-    </div>
   );
 }
 
@@ -540,13 +527,13 @@ export function SkillsPage() {
 
   function renderDetail() {
     if (selectedId === null) {
-      return <Panel title="技能详情"><EmptyState title="选择一个技能" hint="左侧列表里点一条技能，查看内容、版本与操作" /></Panel>;
+      return <Panel title="技能详情"><EmptyState title="选择一个技能" description="左侧列表里点一条技能，查看内容、版本与操作" /></Panel>;
     }
     if (detailLoading) {
       return <Panel title="技能详情"><div className="panel-body muted-box">正在读取技能内容……</div></Panel>;
     }
     if (!detail) {
-      return <Panel title="技能详情"><EmptyState title="技能不可用" hint="它可能已被删除，刷新列表后再试" /></Panel>;
+      return <Panel title="技能详情"><EmptyState title="技能不可用" description="它可能已被删除，刷新列表后再试" /></Panel>;
     }
     const skill = detail;
     return (
@@ -848,7 +835,7 @@ export function SkillsPage() {
             ) : !preview.master_enabled ? (
               <div className="io-block danger">技能总开关已关闭，运行时不注入任何技能。</div>
             ) : preview.matches.length === 0 ? (
-              <EmptyState title="没有匹配的技能" hint="换一个问题，或先发布相关技能" />
+              <EmptyState title="没有匹配的技能" description="换一个问题，或先发布相关技能" />
             ) : (
               <ol className="admin-matches">
                 {preview.matches.map((match) => (
@@ -876,7 +863,7 @@ export function SkillsPage() {
           {visible.length === 0 ? (
             <EmptyState
               title={skills.length === 0 ? "还没有技能" : "没有匹配的技能"}
-              hint={skills.length === 0 ? "新建一个技能，把流程与约束写成可复用的说明" : "换个关键词或状态筛选"}
+              description={skills.length === 0 ? "新建一个技能，把流程与约束写成可复用的说明" : "换个关键词或状态筛选"}
             />
           ) : (
             <div className="admin-list">
@@ -924,7 +911,7 @@ export function SkillsPage() {
             {candidatesLoading ? (
               <div className="muted-box">正在读取学习候选……</div>
             ) : candidates.length === 0 ? (
-              <EmptyState title="还没有学习候选" hint="运行的步骤足够完整时，可以把它提炼成技能候选" />
+              <EmptyState title="还没有学习候选" description="运行的步骤足够完整时，可以把它提炼成技能候选" />
             ) : (
               <div className="admin-list">
                 {candidates.map((candidate) => renderCandidateRow(candidate))}

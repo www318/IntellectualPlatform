@@ -10,6 +10,7 @@ import { fmtTime } from "../../ui";
 import { client } from "../api";
 import { goBack, useNavigate } from "../router";
 import type { ViewName } from "../../router";
+import { EmptyState } from "../ui";
 
 /**
  * 运行监控。
@@ -40,20 +41,6 @@ function ExecutionChip({ status }: { status?: string | null }) {
   if (!key) return null;
   const meta = EXECUTION_STATUS[key] ?? { label: key, tone: "" };
   return <span className={`chip${meta.tone ? ` ${meta.tone}` : ""}`}>{meta.label}</span>;
-}
-
-function Empty({ title, hint }: { title: string; hint: string }) {
-  return (
-    <div className="empty">
-      <div className="empty-mark">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}>
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      </div>
-      <strong>{title}</strong>
-      <p>{hint}</p>
-    </div>
-  );
 }
 
 function AdminHead({ title, desc, actions, onMore }: {
@@ -137,7 +124,7 @@ function usageMetrics(usage: ModelUsageReport | null): { calls: number; ok: numb
 
 function UsageTable({ usage }: { usage: ModelUsageReport | null }) {
   if (!usage || usage.items.length === 0) {
-    return <Empty title="当前窗口没有模型调用" hint="换一个时间范围，或先运行一次问答" />;
+    return <EmptyState title="当前窗口没有模型调用" description="换一个时间范围，或先运行一次问答" />;
   }
   return (
     <table className="tbl admin-table">
@@ -179,7 +166,7 @@ function AlertsPanel({ executions, approvals, sources, onNavigate }: {
     return (
       <AdminPanel title="异常摘要" actions="0 项">
         <div className="panel-body">
-          <Empty title="没有需要立刻处理的异常" hint="数据源、工具执行与审批队列都正常" />
+          <EmptyState title="没有需要立刻处理的异常" description="数据源、工具执行与审批队列都正常" />
         </div>
       </AdminPanel>
     );
@@ -354,7 +341,7 @@ export function MonitorPage() {
         </AdminPanel>
         <AdminPanel title="工具执行" actions={`最近 ${executions.length} 条`}>
           {executions.length === 0 ? (
-            <Empty title="还没有工具执行" hint="Agent 调用工具后，这里会显示最近记录" />
+            <EmptyState title="还没有工具执行" description="Agent 调用工具后，这里会显示最近记录" />
           ) : (
             <div className="admin-list">
               {executions.slice(0, 12).map((execution) => (

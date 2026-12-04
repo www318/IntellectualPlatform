@@ -35,20 +35,6 @@ export interface OpenFileState {
   preview: string | null;
 }
 
-export function EmptyState({ title, hint }: { title: string; hint: string }) {
-  return (
-    <div className="empty">
-      <div className="empty-mark">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}>
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      </div>
-      <strong>{title}</strong>
-      <p>{hint}</p>
-    </div>
-  );
-}
-
 export const GIT_STATUS: Record<string, { label: string; tone: string }> = {
   untracked: { label: "未跟踪", tone: "" },
   modified: { label: "已修改", tone: "warn" },

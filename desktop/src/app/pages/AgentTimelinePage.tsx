@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import type {
   AgentRunDetail,
@@ -13,6 +13,7 @@ import type {
 import { fmtDuration, fmtTime, statusMeta } from "../../ui";
 import { client } from "../api";
 import { useNavigate } from "../router";
+import { EmptyState } from "../ui";
 
 interface Envelope {
   event_id?: string;
@@ -181,21 +182,6 @@ function eventTone(type: string): string {
 function StatusChip({ status }: { status: string }) {
   const { label, tone } = statusMeta(status);
   return <span className={`chip${tone ? ` ${tone}` : ""}`}>{label}</span>;
-}
-
-function EmptyState({ title, hint, action }: { title: string; hint: string; action?: ReactNode }) {
-  return (
-    <div className="empty">
-      <div className="empty-mark">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      </div>
-      <strong>{title}</strong>
-      <p>{hint}</p>
-      {action ? <div className="empty-actions">{action}</div> : null}
-    </div>
-  );
 }
 
 function RunList({
@@ -827,7 +813,7 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
       {runs.length === 0 ? (
         <EmptyState
           title={loading ? "正在读取运行列表…" : "还没有运行记录"}
-          hint={loading ? "正在请求最近 50 条 Agent 运行" : "先在任务中心发起一次任务，再回来查看时间线"}
+          description={loading ? "正在请求最近 50 条 Agent 运行" : "先在任务中心发起一次任务，再回来查看时间线"}
           action={
             <button className="btn primary" type="button" onClick={() => navigate("tasks")}>
               去任务中心
@@ -864,7 +850,7 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
             />
           ) : (
             <div className="agent-timeline-main">
-              <EmptyState title="选择一条运行" hint="从左侧选择运行后查看事件与资源消耗" />
+              <EmptyState title="选择一条运行" description="从左侧选择运行后查看事件与资源消耗" />
             </div>
           )}
         </div>

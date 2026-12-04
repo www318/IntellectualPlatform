@@ -98,7 +98,15 @@ describe("StateViews", () => {
   it("EmptyState 渲染标题、描述并触发动作", () => {
     let clicked = 0;
     render(
-      <EmptyState title="暂无数据" description="先创建一个会话" action={{ label: "新建", onClick: () => (clicked += 1) }} />,
+      <EmptyState
+        title="暂无数据"
+        description="先创建一个会话"
+        action={
+          <button type="button" onClick={() => (clicked += 1)}>
+            新建
+          </button>
+        }
+      />,
     );
     expect(screen.getByText("暂无数据")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "新建" }));
