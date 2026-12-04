@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 
-import { PRIMARY_GROUPS } from "../../modes";
+import { WORKSPACES, workspaceForView } from "../../modes";
 import type { ViewName } from "../../router";
 import { resolvedTheme, setThemeChoice, themeChoice, type ThemeChoice } from "../../theme";
 import { client } from "../api";
@@ -16,11 +16,12 @@ function errorText(cause: unknown): string {
 /**
  * 图标栏：全局导航 + 工作区工具栏宿主 + 账号区。
  *
- * 它不再固定贴在标题栏，而是由 Shell 放进上/下/左/右四个停靠位中的一处；
- * 导航仍只渲染 PRIMARY_GROUPS 的扁平列表，class 名、层级、`data-view`
- * 与 svg 尺寸保持不变，横向/纵向排列由 `herdr.css` 按停靠位切换。
+ * 它不再固定贴在标题栏，而是由 Shell 放进上/下/左/右四个停靠位中的一处。
+ * 导航只渲染五个工作区入口；每个工作区内部的页面由右侧上下文面板、
+ * 标签栏与 ⌘K 命令面板承载，避免图标栏重新变成 56 个图标的平铺列表。
  */
 export function Sidebar({ current, onNavigate }: { current: ViewName; onNavigate(view: ViewName): void }) {
+  const activeWorkspace = workspaceForView(current);
   const { user, logout, refresh } = useAuth();
   const initials = (user?.display_name || user?.email || "IP").slice(0, 2).toUpperCase();
   const avatarUrl = user?.avatar_url ?? null;
@@ -178,29 +179,33 @@ export function Sidebar({ current, onNavigate }: { current: ViewName; onNavigate
   return (
     <aside className="sidebar" id="sidebar">
       <div id="sidebar-nav" className="sidebar-nav">
-        {PRIMARY_GROUPS.flatMap((group) => group.items).map((item) => (
-          <button
-            key={item.view}
-            className="nav-item"
-            type="button"
-            data-view={item.view}
-            title={item.label}
-            aria-label={item.label}
-            aria-current={item.view === current ? "page" : undefined}
-            onClick={() => onNavigate(item.view)}
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              strokeLinejoin="round"
-              dangerouslySetInnerHTML={{ __html: item.icon }}
-            />
-          </button>
-        ))}
+        {WORKSPACES.map((workspace) => {
+          const active = activeWorkspace?.id === workspace.id;
+          return (
+            <button
+              key={workspace.id}
+              className="nav-item"
+              type="button"
+              data-view={workspace.home}
+              data-workspace={workspace.id}
+              title={`${workspace.label} · ${workspace.summary}`}
+              aria-label={workspace.label}
+              aria-current={active ? "page" : undefined}
+              onClick={() => onNavigate(workspace.home)}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinejoin="round"
+                dangerouslySetInnerHTML={{ __html: workspace.icon }}
+              />
+            </button>
+          );
+        })}
       </div>
 
       <div className="chrome-dock" id="chrome-dock" />

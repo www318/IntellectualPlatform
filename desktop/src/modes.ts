@@ -7,11 +7,32 @@ export interface NavItem {
   badge?: "inbox";
   desc?: string;
   availability?: "available" | "planned";
+  /** 详情/子页只进入命令面板与标签，不占用工作区二级入口。 */
+  detail?: boolean;
 }
 
 export interface NavGroup {
   label: string;
   items: NavItem[];
+}
+
+export interface WorkspaceSection {
+  label: string;
+  items: NavItem[];
+}
+
+export type WorkspaceId = "agent" | "knowledge" | "development" | "integrations" | "admin";
+
+export interface WorkspaceDef {
+  id: WorkspaceId;
+  label: string;
+  /** 窄栏/标签里的短名。 */
+  short: string;
+  summary: string;
+  icon: string;
+  /** 一级入口；点击工作区按钮落到这里。 */
+  home: ViewName;
+  sections: WorkspaceSection[];
 }
 
 const ICONS = {
@@ -57,126 +78,270 @@ const ICONS = {
   im: `<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>`,
 } as const;
 
-const BUSINESS_ITEMS: NavItem[] = [
-  { view: "projects", label: "项目", icon: ICONS.project },
-  { view: "artifacts", label: "交付产物", icon: ICONS.artifact },
-  { view: "collaborations", label: "协作运行", icon: ICONS.collaboration },
-  { view: "activity", label: "活动", icon: ICONS.activity },
-];
+/**
+ * 五大工作区是导航、标签与命令面板的唯一数据源。
+ * 56 个路由视图在此各出现一次；`detail` 项只进入命令面板，不进入二级菜单。
+ */
+export const WORKSPACES: readonly WorkspaceDef[] = [
+  {
+    id: "agent",
+    label: "Agent 工作区",
+    short: "Agent",
+    summary: "运行、委派、审批与协作",
+    icon: ICONS.agents,
+    home: "agent-board",
+    sections: [
+      {
+        label: "总览",
+        items: [
+          { view: "agent-board", label: "Agent 协作看板", icon: ICONS.board, desc: "运行、任务与 Agent 的全局视图" },
+        ],
+      },
+      {
+        label: "运行与任务",
+        items: [
+          { view: "tasks", label: "任务", icon: ICONS.tasks, desc: "运行记录与执行状态" },
+          { view: "task-detail", label: "任务详情", icon: ICONS.tasks, desc: "单次运行的事件与产物", detail: true },
+          { view: "activity", label: "活动", icon: ICONS.activity, desc: "工作区内的操作与执行记录" },
+          { view: "automations", label: "自动化", icon: ICONS.automation, desc: "定时与事件触发" },
+        ],
+      },
+      {
+        label: "团队与委派",
+        items: [
+          { view: "teams", label: "Agent 团队", icon: ICONS.teams, desc: "多 Agent 协作与回放" },
+          { view: "agent-command-center", label: "Agent 指挥中心", icon: ICONS.agents, desc: "发起会话、指挥与监控 Agent" },
+        ],
+      },
+      {
+        label: "追踪",
+        items: [
+          { view: "agent-timeline", label: "Agent Timeline", icon: ICONS.timeline, desc: "单个运行的事件与资源消耗" },
+        ],
+      },
+      {
+        label: "审批",
+        items: [
+          { view: "inbox", label: "需要你", icon: ICONS.inbox, desc: "待审批与需要你处理的事项" },
+          { view: "approvals", label: "审批中心", icon: ICONS.approvals, desc: "高风险工具调用审批" },
+          { view: "collaborations", label: "协作运行", icon: ICONS.collaboration, desc: "多 Agent 协作运行记录" },
+        ],
+      },
+      {
+        label: "内部实现",
+        items: [
+          { view: "agent-internals", label: "多 Agent 实现", icon: ICONS.agents, desc: "委派路径、工具池与父子运行" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "knowledge",
+    label: "知识工作区",
+    short: "知识",
+    summary: "文档、图谱、记忆与情报",
+    icon: ICONS.knowledge,
+    home: "knowledge",
+    sections: [
+      {
+        label: "文档与数据源",
+        items: [
+          { view: "knowledge", label: "知识库", icon: ICONS.knowledge, desc: "知识库、文档与检索" },
+          { view: "datasources", label: "数据源", icon: ICONS.datasource, desc: "外部数据接入与同步" },
+        ],
+      },
+      {
+        label: "图谱",
+        items: [{ view: "graph", label: "知识图谱", icon: ICONS.graph, desc: "实体关系与知识网络" }],
+      },
+      {
+        label: "记忆",
+        items: [
+          { view: "memory", label: "上下文与记忆", icon: ICONS.memory, desc: "长期记忆、上下文与召回" },
+          { view: "memory-internals", label: "记忆系统实现", icon: ICONS.memory, desc: "写入、检索、注入与过期" },
+        ],
+      },
+      {
+        label: "检索与情报",
+        items: [
+          { view: "intelligence", label: "每日情报", icon: ICONS.intelligence, desc: "主题订阅与每日情报" },
+          { view: "web-guidance", label: "Web 规范", icon: ICONS.guide, desc: "现代 Web 指南、版本固定与检索预览" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "development",
+    label: "开发工作区",
+    short: "开发",
+    summary: "代码工作台、交付产物与变更审查",
+    icon: ICONS.code,
+    home: "workspace",
+    sections: [
+      {
+        label: "工作区与产物",
+        items: [
+          { view: "workspace", label: "代码工作台", icon: ICONS.code, desc: "文件、编辑器、终端与对话" },
+          { view: "first-session", label: "开始使用", icon: ICONS.guide, desc: "五步跑通第一条会话" },
+          { view: "projects", label: "项目", icon: ICONS.project, desc: "项目、分支与工作区" },
+          { view: "artifacts", label: "交付产物", icon: ICONS.artifact, desc: "运行产出的文件与交付物" },
+        ],
+      },
+      {
+        label: "变更审查",
+        items: [
+          { view: "change-reviews", label: "变更审查", icon: ICONS.evaluation, desc: "多 Agent 审查会话与决策验证" },
+          { view: "change-review-new", label: "新建变更审查", icon: ICONS.evaluation, desc: "创建一次多 Agent 审查", detail: true },
+          { view: "change-review-session", label: "审查会话", icon: ICONS.evaluation, desc: "单次审查的会话详情", detail: true },
+          { view: "change-review-decisions", label: "裁决列表", icon: ICONS.evaluation, desc: "审查中的裁决记录", detail: true },
+          { view: "change-review-decision", label: "裁决详情", icon: ICONS.evaluation, desc: "单条裁决的依据与结论", detail: true },
+          { view: "change-review-conflicts", label: "审查冲突", icon: ICONS.evaluation, desc: "Reviewer 之间的意见冲突", detail: true },
+          { view: "change-review-human-review", label: "人工复核", icon: ICONS.evaluation, desc: "需要人工确认的审查项", detail: true },
+          { view: "change-review-trace", label: "Reviewer Trace", icon: ICONS.timeline, desc: "Reviewer 的推理与工具轨迹", detail: true },
+          { view: "change-review-report", label: "审查报告", icon: ICONS.artifact, desc: "审查结论与证据报告", detail: true },
+          { view: "change-review-dashboard", label: "审查仪表盘", icon: ICONS.monitor, desc: "审查效率与质量指标", detail: true },
+        ],
+      },
+    ],
+  },
+  {
+    id: "integrations",
+    label: "集成工作区",
+    short: "集成",
+    summary: "插件、MCP、模型与外部系统",
+    icon: ICONS.integration,
+    home: "tools",
+    sections: [
+      {
+        label: "能力与插件",
+        items: [
+          { view: "tools", label: "能力中心", icon: ICONS.tools, desc: "工具、来源、执行位置与有效状态" },
+          { view: "plugins", label: "插件管理", icon: ICONS.plugin, desc: "插件注册、版本与运行时" },
+          { view: "plugin-detail", label: "插件详情", icon: ICONS.plugin, desc: "单个插件的版本与能力", detail: true },
+          { view: "plugin-market", label: "插件市场", icon: ICONS.plugin, desc: "浏览、安装与上架审核" },
+        ],
+      },
+      {
+        label: "MCP 与设备",
+        items: [
+          { view: "mcp", label: "工具与 MCP", icon: ICONS.tools, desc: "MCP 端点、健康与工具授权" },
+          { view: "local-mcp", label: "本地 MCP", icon: ICONS.integration, desc: "本机子进程、工具发现与目录发布" },
+          { view: "devices", label: "本地设备", icon: ICONS.devices, desc: "本机运行时与工具授权" },
+        ],
+      },
+      {
+        label: "模型与运行时",
+        items: [
+          { view: "models", label: "模型服务", icon: ICONS.models, desc: "供应商、Profile 与路由" },
+          { view: "harnesses", label: "Harness Center", icon: ICONS.harness, desc: "执行框架与模型解耦" },
+          { view: "skills", label: "Skills", icon: ICONS.skills, desc: "技能版本、启停与回滚" },
+          { view: "workflows", label: "工作流", icon: ICONS.workflows, desc: "DAG 编排、发布与运行" },
+        ],
+      },
+      {
+        label: "外部系统",
+        items: [
+          { view: "a2a", label: "A2A", icon: ICONS.a2a, desc: "Agent 间协议与端点", availability: "planned" },
+          { view: "integrations", label: "外部系统", icon: ICONS.integration, desc: "外部系统连接与凭证" },
+          { view: "im", label: "手机与 IM", icon: ICONS.im, desc: "手机扫码接入，或用 IM 私聊遥控桌面端" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "admin",
+    label: "企业管理",
+    short: "管理",
+    summary: "组织、策略、成本与审计",
+    icon: ICONS.settings,
+    home: "settings",
+    sections: [
+      {
+        label: "组织与权限",
+        items: [
+          { view: "settings", label: "系统设置", icon: ICONS.settings, desc: "租户、模型与系统参数" },
+          { view: "policies", label: "策略与安全", icon: ICONS.policy, desc: "权限、安全与数据边界" },
+          { view: "templates", label: "模板管理", icon: ICONS.template, desc: "任务与交付模板" },
+        ],
+      },
+      {
+        label: "成本与观测",
+        items: [
+          { view: "costs", label: "Token 与成本", icon: ICONS.costs, desc: "Token 用量与成本分摊" },
+          { view: "monitor", label: "运行监控", icon: ICONS.monitor, desc: "运行指标、成功率与异常" },
+          { view: "evaluations", label: "评估", icon: ICONS.evaluation, desc: "数据集评估与对比" },
+        ],
+      },
+      {
+        label: "审计与实验",
+        items: [
+          { view: "audit", label: "审计日志", icon: ICONS.audit, desc: "操作与执行审计" },
+          { view: "experiments", label: "实验", icon: ICONS.experiment, desc: "提示与策略实验", availability: "planned" },
+        ],
+      },
+      {
+        label: "全部模块",
+        items: [
+          { view: "more", label: "扩展中心", icon: ICONS.more, badge: "inbox", desc: "全部模块索引与状态" },
+        ],
+      },
+    ],
+  },
+] as const;
 
-export const PRIMARY_GROUPS: NavGroup[] = [
-  {
-    label: "工作",
-    items: [
-      { view: "workspace", label: "代码工作台", icon: ICONS.code },
-    ],
-  },
-  {
-    label: "业务",
-    items: BUSINESS_ITEMS,
-  },
-  {
-    label: "知识与 Agent",
-    items: [
-      { view: "knowledge", label: "知识库", icon: ICONS.knowledge },
-      { view: "agent-command-center", label: "Agent 指挥中心", icon: ICONS.agents },
-      { view: "agent-board", label: "Agent 协作看板", icon: ICONS.board },
-    ],
-  },
-  {
-    label: "更多",
-    items: [
-      { view: "more", label: "扩展中心", icon: ICONS.more, badge: "inbox" },
-    ],
-  },
-];
-
-export const EXTENSION_GROUPS: NavGroup[] = [
-  {
-    label: "工作",
-    items: [
-      { view: "first-session", label: "开始使用", icon: ICONS.guide, desc: "五步跑通第一条会话" },
-      { view: "tasks", label: "任务", icon: ICONS.tasks, desc: "运行记录与执行状态" },
-      { view: "inbox", label: "需要你", icon: ICONS.inbox, desc: "待审批与需要你处理的事项" },
-    ],
-  },
-  {
-    label: "知识",
-    items: [
-      { view: "memory", label: "上下文与记忆", icon: ICONS.memory, desc: "长期记忆、上下文与召回" },
-      { view: "memory-internals", label: "记忆系统实现", icon: ICONS.memory, desc: "写入、检索、注入与过期" },
-      { view: "graph", label: "知识图谱", icon: ICONS.graph, desc: "实体关系与知识网络" },
-      { view: "intelligence", label: "每日情报", icon: ICONS.intelligence, desc: "主题订阅与每日情报" },
-      { view: "web-guidance", label: "Web 规范", icon: ICONS.guide, desc: "现代 Web 指南、版本固定与检索预览" },
-    ],
-  },
-  {
-    label: "Agent",
-    items: [
-      { view: "agent-timeline", label: "Agent Timeline", icon: ICONS.timeline, desc: "单个运行的事件与资源消耗" },
-      { view: "harnesses", label: "Harness Center", icon: ICONS.harness, desc: "执行框架与模型解耦" },
-      { view: "models", label: "模型服务", icon: ICONS.models, desc: "供应商、Profile 与路由" },
-      { view: "skills", label: "Skills", icon: ICONS.skills, desc: "技能版本、启停与回滚" },
-      { view: "teams", label: "Agent 团队", icon: ICONS.teams, desc: "多 Agent 协作与回放" },
-      { view: "agent-internals", label: "多 Agent 实现", icon: ICONS.agents, desc: "委派路径、工具池与父子运行" },
-    ],
-  },
-  {
-    label: "执行",
-    items: [
-      { view: "approvals", label: "审批中心", icon: ICONS.approvals, desc: "高风险工具调用审批" },
-      { view: "automations", label: "自动化", icon: ICONS.automation, desc: "定时与事件触发" },
-    ],
-  },
-  {
-    label: "编排",
-    items: [
-      { view: "workflows", label: "工作流", icon: ICONS.workflows, desc: "DAG 编排、发布与运行" },
-    ],
-  },
-  {
-    label: "集成",
-    items: [
-      { view: "tools", label: "能力中心", icon: ICONS.tools, desc: "工具、来源、执行位置与有效状态" },
-      { view: "mcp", label: "工具与 MCP", icon: ICONS.tools, desc: "MCP 端点、健康与工具授权" },
-      { view: "local-mcp", label: "本地 MCP", icon: ICONS.integration, desc: "本机子进程、工具发现与目录发布" },
-      { view: "datasources", label: "数据源", icon: ICONS.datasource, desc: "外部数据接入与同步" },
-      { view: "a2a", label: "A2A", icon: ICONS.a2a, desc: "Agent 间协议与端点", availability: "planned" },
-      { view: "integrations", label: "外部系统", icon: ICONS.integration, desc: "外部系统连接与凭证" },
-      { view: "im", label: "手机与 IM", icon: ICONS.im, desc: "手机扫码接入，或用 IM 私聊遥控桌面端" },
-      { view: "devices", label: "本地设备", icon: ICONS.devices, desc: "本机运行时与工具授权" },
-      { view: "plugin-market", label: "插件市场", icon: ICONS.plugin, desc: "浏览、安装与上架审核" },
-    ],
-  },
-  {
-    label: "观测",
-    items: [
-      { view: "monitor", label: "运行监控", icon: ICONS.monitor, desc: "运行指标、成功率与异常" },
-      { view: "costs", label: "Token 与成本", icon: ICONS.costs, desc: "Token 用量与成本分摊" },
-      { view: "evaluations", label: "评估", icon: ICONS.evaluation, desc: "数据集评估与对比" },
-      { view: "experiments", label: "实验", icon: ICONS.experiment, desc: "提示与策略实验", availability: "planned" },
-    ],
-  },
-  {
-    label: "治理",
-    items: [
-      { view: "settings", label: "系统设置", icon: ICONS.settings, desc: "租户、模型与系统参数" },
-      { view: "policies", label: "策略与安全", icon: ICONS.policy, desc: "权限、安全与数据边界" },
-      { view: "audit", label: "审计日志", icon: ICONS.audit, desc: "操作与执行审计" },
-      { view: "change-reviews", label: "变更审查", icon: ICONS.evaluation, desc: "多 Agent 审查会话与决策验证" },
-      { view: "templates", label: "模板管理", icon: ICONS.template, desc: "任务与交付模板" },
-      { view: "plugins", label: "插件管理", icon: ICONS.plugin, desc: "插件注册、版本与运行时" },
-    ],
-  },
-];
-
-export const NAV_GROUPS: NavGroup[] = [...PRIMARY_GROUPS, ...EXTENSION_GROUPS];
-
-export const PRIMARY_VIEWS: ReadonlySet<ViewName> = new Set(
-  PRIMARY_GROUPS.flatMap((group) => group.items.map((item) => item.view)),
-);
-
-export function navItems(): NavItem[] {
-  return NAV_GROUPS.flatMap((group) => group.items);
+const WORKSPACE_BY_VIEW = new Map<ViewName, WorkspaceDef>();
+const ITEM_BY_VIEW = new Map<ViewName, NavItem>();
+for (const workspace of WORKSPACES) {
+  for (const section of workspace.sections) {
+    for (const item of section.items) {
+      WORKSPACE_BY_VIEW.set(item.view, workspace);
+      ITEM_BY_VIEW.set(item.view, item);
+    }
+  }
 }
 
+export function workspaceForView(view: ViewName): WorkspaceDef | null {
+  return WORKSPACE_BY_VIEW.get(view) ?? null;
+}
+
+export function workspaceById(id: WorkspaceId): WorkspaceDef | null {
+  return WORKSPACES.find((workspace) => workspace.id === id) ?? null;
+}
+
+export function navItemFor(view: ViewName): NavItem | null {
+  return ITEM_BY_VIEW.get(view) ?? null;
+}
+
+/** 一个工作区的全部视图（含详情）。 */
+export function workspaceItems(workspace: WorkspaceDef): NavItem[] {
+  return workspace.sections.flatMap((section) => section.items);
+}
+
+/** 二级导航只展示非详情页。 */
+export function workspaceMenuItems(workspace: WorkspaceDef): NavItem[] {
+  return workspaceItems(workspace).filter((item) => !item.detail);
+}
+
+/** 全部 56 个视图；顺序与工作区声明一致。 */
+export function navItems(): NavItem[] {
+  return WORKSPACES.flatMap(workspaceItems);
+}
+
+/** 兼容旧调用：一级只剩五个工作区入口。 */
+export const PRIMARY_GROUPS: NavGroup[] = WORKSPACES.map((workspace) => ({
+  label: workspace.label,
+  items: [{ view: workspace.home, label: workspace.label, icon: workspace.icon, desc: workspace.summary }],
+}));
+
+/** 扩展中心按工作区列出可浏览模块（不含详情页与自身）。 */
+export const EXTENSION_GROUPS: NavGroup[] = WORKSPACES.map((workspace) => ({
+  label: workspace.label,
+  items: workspaceMenuItems(workspace).filter((item) => item.view !== "more"),
+}));
+
+export const NAV_GROUPS: NavGroup[] = WORKSPACES.map((workspace) => ({
+  label: workspace.label,
+  items: workspaceItems(workspace),
+}));
+
+export const PRIMARY_VIEWS: ReadonlySet<ViewName> = new Set(WORKSPACES.map((workspace) => workspace.home));

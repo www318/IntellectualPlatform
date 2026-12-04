@@ -25,7 +25,7 @@ export default function App() {
   const workspaceActive = route.view === "workspace";
 
   return (
-    <Shell view={route.view} onNavigate={(view) => navigate(view)}>
+    <Shell view={route.view} id={route.id} onNavigate={navigate}>
       <WorkspacePage hidden={!workspaceActive} />
       {workspaceActive ? null : renderView(route.view, route.id)}
     </Shell>
