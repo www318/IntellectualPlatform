@@ -15,19 +15,11 @@ import { fmtBytes, fmtDuration, fmtTime, statusMeta, toast } from "../../ui";
 import { openFileDiff } from "../../file-history";
 import { client, answerControlTask, cancelControlTask, getControlTask, getControlTaskEvents, resumeControlTask } from "../api";
 import type { TaskControlSnapshot } from "../api";
+import { openRunEventStream } from "../realtime/run-events";
+import type { RunEventEnvelope as Envelope } from "../realtime/run-events";
+import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
 import { goBack } from "../router";
 import { currentWorkspaceRoot } from "../workspace-root";
-
-interface Envelope {
-  event_id?: string;
-  event_type?: string;
-  tenant_id?: string;
-  source?: string;
-  aggregate_id?: string;
-  aggregate_version?: number;
-  occurred_at?: string;
-  payload?: Record<string, unknown>;
-}
 
 function toItem(envelope: Envelope, fallbackVersion: number): RunEventItem {
   return {
@@ -41,6 +33,8 @@ function toItem(envelope: Envelope, fallbackVersion: number): RunEventItem {
     payload: envelope.payload ?? {},
   };
 }
+
+/** 运行事件 SSE：按 `after` 续传，非法帧直接丢弃。 */
 
 function stepDurationLabel(step: AgentRunStep, events: RunEventItem[]): string {
   if (step.step_id) {
@@ -240,8 +234,6 @@ function GuidanceVerify({ events }: { events: RunEventItem[] }) {
  */
 export function RunDetailPage({ runId }: { runId: string }) {
   const [detail, setDetail] = useState<AgentRunDetail | null>(null);
-  const [events, setEvents] = useState<RunEventItem[]>([]);
-  const [connection, setConnection] = useState<RunEventConnection>("connecting");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [changes, setChanges] = useState<ChangeSet | null>(null);
@@ -250,11 +242,31 @@ export function RunDetailPage({ runId }: { runId: string }) {
   const [controlBusy, setControlBusy] = useState(false);
   const [answerText, setAnswerText] = useState("");
 
+  const runEvents = useRealtimeEvents<RunEventItem, Envelope>({
+    key: runId,
+    open: (after, signal) => openRunEventStream(runId, after, signal),
+    interpret: (envelope, cursor) => {
+      const next = Math.max(cursor, envelope.aggregate_version ?? cursor + 1);
+      const item = toItem(envelope, next);
+      return { item, cursor: next, terminal: item.event_type === "done" };
+    },
+    keyOf: (item) => item.event_id,
+    recover: async (after) => {
+      const page = await getControlTaskEvents(runId, after);
+      return {
+        items: (page.events as unknown as Envelope[]).map((event) => toItem(event, after + 1)),
+        cursor: page.next_after ?? after,
+        terminal: page.terminal,
+      };
+    },
+  });
+  const events = runEvents.items;
+  const connection = runEvents.connection;
+
   useEffect(() => {
     let alive = true;
     setLoading(true);
     setDetail(null);
-    setEvents([]);
     setChanges(null);
     setError(null);
     client
@@ -270,78 +282,6 @@ export function RunDetailPage({ runId }: { runId: string }) {
       });
     return () => {
       alive = false;
-    };
-  }, [runId]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    let alive = true;
-    let cursor = 0;
-    setConnection("connecting");
-
-    function append(items: RunEventItem[]) {
-      if (!items.length) return;
-      setEvents((previous) => {
-        const seen = new Set(previous.map((item) => item.event_id));
-        return [...previous, ...items.filter((item) => !seen.has(item.event_id))];
-      });
-    }
-
-    function catchUp(page: { events: Envelope[]; next_after: number | null; terminal: boolean }): boolean {
-      const items = (page.events || []).map((event) => toItem(event, cursor + 1));
-      append(items);
-      if (page.next_after !== null && page.next_after !== undefined) cursor = page.next_after;
-      if (page.terminal) {
-        setConnection("closed");
-        return true;
-      }
-      return false;
-    }
-
-    void (async () => {
-      while (alive) {
-        try {
-          for await (const frame of client.stream(
-            `/runs/${encodeURIComponent(runId)}/events?after=${cursor}`,
-            { signal: controller.signal },
-          )) {
-            if (!alive) return;
-            let envelope: Envelope;
-            try {
-              envelope = JSON.parse(frame.data) as Envelope;
-            } catch {
-              continue;
-            }
-            cursor = Math.max(cursor, envelope.aggregate_version ?? cursor + 1);
-            const item = toItem(envelope, cursor);
-            setConnection("live");
-            setError(null);
-            append([item]);
-            if (item.event_type === "done") setConnection("closed");
-          }
-          if (!alive) return;
-          setConnection("polling");
-        } catch (cause) {
-          if (!alive || controller.signal.aborted) return;
-          setConnection("reconnecting");
-          setError(cause instanceof Error ? cause.message : String(cause));
-        }
-        // 流断开后按 sequence 补齐；补齐到终态就不再重连。
-        try {
-          const page = await getControlTaskEvents(runId, cursor);
-          if (!alive) return;
-          if (catchUp(page as unknown as { events: Envelope[]; next_after: number | null; terminal: boolean })) {
-            return;
-          }
-        } catch {
-          // 事件补齐也失败时保留当前游标，3 秒后重试，不重复创建任务。
-        }
-        await new Promise((resolve) => setTimeout(resolve, 3000));
-      }
-    })();
-    return () => {
-      alive = false;
-      controller.abort();
     };
   }, [runId]);
 
@@ -534,6 +474,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
   const terminal = ["succeeded", "failed", "cancelled"].includes(controlStatus);
   const title = detail.question?.trim() || "（无问题描述）";
   const connectionMeta = CONNECTION_LABEL[connection];
+  const eventsError = error ?? runEvents.error;
 
   return (
     <section className="view active" data-panel="task-detail">
@@ -987,8 +928,8 @@ export function RunDetailPage({ runId }: { runId: string }) {
               </div>
             ) : (
               <div className="panel-body muted-box">
-                {error
-                  ? error
+                {eventsError
+                  ? eventsError
                   : connection === "connecting"
                     ? "正在读取持久化事件…"
                     : detail.status === "queued" ||

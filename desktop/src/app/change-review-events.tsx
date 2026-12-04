@@ -14,12 +14,8 @@
  */
 import {
   createContext,
-  useCallback,
   useContext,
-  useEffect,
   useMemo,
-  useRef,
-  useState,
   type ReactNode,
 } from "react";
 
@@ -28,6 +24,8 @@ import {
   streamSessionEvents,
   type SessionEventFrame,
 } from "./change-reviews-api";
+import type { RealtimeSource } from "./realtime/realtime";
+import { useRealtimeEvents } from "./realtime/useRealtimeEvents";
 
 export type EventConnectionState =
   | "idle"
@@ -63,114 +61,40 @@ export function useChangeReviewEventStream(
   options: StreamOptions = {},
 ): ChangeReviewEventState {
   const { enabled = true, onSettled, retryDelayMs = RETRY_DELAY_MS } = options;
-  const [events, setEvents] = useState<SessionEventFrame[]>([]);
-  const [connection, setConnection] = useState<EventConnectionState>("idle");
-  const [error, setError] = useState("");
-  const [terminal, setTerminal] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const lastSequence = useRef(0);
-  const settledRef = useRef(onSettled);
-  settledRef.current = onSettled;
 
-  const reconnect = useCallback(() => {
-    lastSequence.current = 0;
-    setEvents([]);
-    setTerminal(false);
-    setError("");
-    setAttempt((value) => value + 1);
-  }, []);
-
-  useEffect(() => {
-    lastSequence.current = 0;
-    setEvents([]);
-    setTerminal(false);
-    setError("");
-  }, [sessionId]);
-
-  useEffect(() => {
-    if (!sessionId || !enabled) {
-      setConnection("idle");
-      return;
-    }
-    const controller = new AbortController();
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-
-    function append(frame: SessionEventFrame) {
-      setEvents((previous) => {
-        // 服务端按 sequence 严格递增；重复帧（重连回放）直接丢弃。
-        if (frame.sequence > 0 && previous.some((item) => item.sequence === frame.sequence)) {
-          return previous;
-        }
-        const next = [...previous, frame];
-        next.sort((left, right) => left.sequence - right.sequence);
-        return next;
-      });
-      if (frame.sequence > lastSequence.current) lastSequence.current = frame.sequence;
-    }
-
-    void (async () => {
-      setConnection((current) => (current === "live" ? "live" : "connecting"));
-      while (alive) {
-        try {
-          for await (const frame of streamSessionEvents(sessionId as string, {
-            after: lastSequence.current,
-            timeout: 30,
-            signal: controller.signal,
-          })) {
-            if (!alive) return;
-            setConnection("live");
-            setError("");
-            if (frame.type === "timeout") {
-              // 服务端主动收尾：补齐快照后按需重连，不把超时当失败。
-              settledRef.current?.();
-              break;
-            }
-            append(frame);
-            if (isTerminalEvent(frame.type)) {
-              setTerminal(true);
-              setConnection("closed");
-              settledRef.current?.();
-              return;
-            }
-          }
-          if (!alive) return;
-          if (lastSequence.current === 0) {
-            // 没有任何事件：会话可能尚未启动，停止重连避免空转。
-            setConnection("closed");
-            settledRef.current?.();
-            return;
-          }
-          settledRef.current?.();
-          setConnection("reconnecting");
-        } catch (cause) {
-          if (!alive || controller.signal.aborted) return;
-          setConnection("reconnecting");
-          setError(cause instanceof Error ? cause.message : String(cause));
-        }
-        await new Promise((resolve) => {
-          timer = setTimeout(resolve, retryDelayMs);
-        });
+  const source: RealtimeSource<SessionEventFrame> | null = sessionId
+    ? {
+        key: sessionId,
+        open: (after, signal) => streamSessionEvents(sessionId, { after, timeout: 30, signal }),
+        interpret: (frame) =>
+          frame.type === "timeout"
+            ? { item: frame, timeout: true }
+            : {
+                item: frame,
+                cursor: frame.sequence,
+                terminal: isTerminalEvent(frame.type),
+              },
+        keyOf: (frame) => frame.sequence,
+        stopWhenEmpty: true,
+        retryDelayMs,
+        onSettled,
       }
-    })();
+    : null;
 
-    return () => {
-      alive = false;
-      controller.abort();
-      if (timer) clearTimeout(timer);
-    };
-  }, [sessionId, enabled, attempt, retryDelayMs]);
+  const state = useRealtimeEvents(source, { enabled });
+  const connection: EventConnectionState =
+    state.connection === "polling" ? "reconnecting" : state.connection;
 
   return useMemo(
     () => ({
-      events,
+      events: state.items,
       connection,
-      error,
-      lastSequence: lastSequence.current,
-      terminal,
-      reconnect,
+      error: state.error,
+      lastSequence: state.cursor,
+      terminal: state.terminal,
+      reconnect: state.reconnect,
     }),
-    [events, connection, error, terminal, reconnect],
+    [state.items, connection, state.error, state.cursor, state.terminal, state.reconnect],
   );
 }
 

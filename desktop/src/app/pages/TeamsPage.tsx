@@ -3,19 +3,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { RunEventItem, TeamBoard, TeamRunSummary, TeamTask } from "../../types";
 import { fmtTime, statusMeta } from "../../ui";
 import { client } from "../api";
+import { openRunEventStream } from "../realtime/run-events";
+import type { RunEventEnvelope as Envelope } from "../realtime/run-events";
+import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
 import { goBack, useNavigate } from "../router";
 import { EmptyState } from "../ui";
-
-interface Envelope {
-  event_id?: string;
-  event_type?: string;
-  tenant_id?: string;
-  source?: string;
-  aggregate_id?: string;
-  aggregate_version?: number;
-  occurred_at?: string;
-  payload?: Record<string, unknown>;
-}
 
 function toItem(envelope: Envelope, sequence: number): RunEventItem {
   return {
@@ -235,12 +227,33 @@ export function TeamsPage() {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [events, setEvents] = useState<RunEventItem[]>([]);
-  const [eventsLoading, setEventsLoading] = useState(false);
-  const [eventsError, setEventsError] = useState<string | null>(null);
   const [replay, setReplay] = useState<TeamReplayState>({ index: 0, playing: false, speed: 1 });
   const [taskFilter, setTaskFilter] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+
+  const runEvents = useRealtimeEvents<RunEventItem, Envelope>(
+    selectedRunId
+      ? {
+          key: `${selectedRunId}:${reloadKey}`,
+          open: (after, signal) => openRunEventStream(selectedRunId, after, signal),
+          interpret: (envelope, cursor) => {
+            const next = cursor + 1;
+            return {
+              item: toItem(envelope, next),
+              cursor: next,
+              terminal: envelope.event_type === "done",
+            };
+          },
+          keyOf: (item) => item.event_id,
+          reconnect: false,
+        }
+      : null,
+  );
+  const events = runEvents.items;
+  const eventsLoading =
+    Boolean(selectedRunId) &&
+    (runEvents.connection === "connecting" || runEvents.connection === "live");
+  const eventsError = runEvents.error || null;
 
   const eventsRef = useRef(events);
   eventsRef.current = events;
@@ -281,11 +294,9 @@ export function TeamsPage() {
   useEffect(() => {
     if (!selectedRunId) {
       setBoard(null);
-      setEvents([]);
       return;
     }
     let live = true;
-    setEvents([]);
     setReplay({ index: 0, playing: false, speed: replayRef.current.speed });
     setTaskFilter(null);
 
@@ -298,37 +309,8 @@ export function TeamsPage() {
         if (live) setError(cause instanceof Error ? cause.message : String(cause));
       });
 
-    setEventsLoading(true);
-    const controller = new AbortController();
-    void (async () => {
-      try {
-        let sequence = 0;
-        for await (const frame of client.stream(
-          `/runs/${encodeURIComponent(selectedRunId)}/events?after=0`,
-          { signal: controller.signal },
-        )) {
-          if (!live) break;
-          let envelope: Envelope;
-          try {
-            envelope = JSON.parse(frame.data) as Envelope;
-          } catch {
-            continue;
-          }
-          sequence += 1;
-          setEvents((previous) => [...previous, toItem(envelope, sequence)]);
-        }
-      } catch (cause) {
-        if (live && !controller.signal.aborted) {
-          setEventsError(cause instanceof Error ? cause.message : String(cause));
-        }
-      } finally {
-        if (live) setEventsLoading(false);
-      }
-    })();
-
     return () => {
       live = false;
-      controller.abort();
     };
   }, [selectedRunId, reloadKey]);
 

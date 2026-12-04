@@ -12,19 +12,11 @@ import type {
 } from "../../types";
 import { fmtDuration, fmtTime, statusMeta } from "../../ui";
 import { client } from "../api";
+import { openRunEventStream } from "../realtime/run-events";
+import type { RunEventEnvelope as Envelope } from "../realtime/run-events";
+import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
 import { useNavigate } from "../router";
 import { EmptyState, PageHead } from "../ui";
-
-interface Envelope {
-  event_id?: string;
-  event_type?: string;
-  tenant_id?: string;
-  source?: string;
-  aggregate_id?: string;
-  aggregate_version?: number;
-  occurred_at?: string;
-  payload?: Record<string, unknown>;
-}
 
 function toItem(envelope: Envelope, sequence: number): RunEventItem {
   return {
@@ -670,13 +662,28 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
   const [runs, setRuns] = useState<AgentRunSummary[]>([]);
   const [detail, setDetail] = useState<AgentRunDetail | null>(null);
   const [ledger, setLedger] = useState<AgentToolLedger | null>(null);
-  const [events, setEvents] = useState<RunEventItem[]>([]);
   const [costs, setCosts] = useState<CostEntry[]>([]);
-  const [terminal, setTerminal] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+
+  const runEvents = useRealtimeEvents<RunEventItem, Envelope>(
+    runId
+      ? {
+          key: `${runId}:${reloadKey}`,
+          open: (after, signal) => openRunEventStream(runId, after, signal),
+          interpret: (envelope, cursor) => {
+            const next = cursor + 1;
+            return { item: toItem(envelope, next), cursor: next, terminal: envelope.event_type === "done" };
+          },
+          keyOf: (item) => item.event_id,
+          reconnect: false,
+        }
+      : null,
+  );
+  const events = runEvents.items;
+  const terminal = runEvents.terminal;
 
   useEffect(() => {
     let alive = true;
@@ -705,13 +712,9 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
       setDetail(null);
       setLedger(null);
       setCosts([]);
-      setEvents([]);
-      setTerminal(false);
       return;
     }
     let alive = true;
-    setEvents([]);
-    setTerminal(false);
     void Promise.all([
       client.request<AgentRunDetail>(`/agent/runs/${encodeURIComponent(runId)}`),
       client.request<AgentToolLedger>(`/agent/runs/${encodeURIComponent(runId)}/tool-executions`),
@@ -728,39 +731,6 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
       });
     return () => {
       alive = false;
-    };
-  }, [runId, reloadKey]);
-
-  useEffect(() => {
-    if (!runId) return;
-    const controller = new AbortController();
-    let alive = true;
-    let sequence = 0;
-    void (async () => {
-      try {
-        for await (const frame of client.stream(
-          `/runs/${encodeURIComponent(runId)}/events?after=0`,
-          { signal: controller.signal },
-        )) {
-          if (!alive) break;
-          let envelope: Envelope;
-          try {
-            envelope = JSON.parse(frame.data) as Envelope;
-          } catch {
-            continue;
-          }
-          sequence += 1;
-          const item = toItem(envelope, sequence);
-          setEvents((previous) => [...previous, item]);
-          if (item.event_type === "done") setTerminal(true);
-        }
-      } catch {
-        if (alive) setTerminal(true);
-      }
-    })();
-    return () => {
-      alive = false;
-      controller.abort();
     };
   }, [runId, reloadKey]);
 

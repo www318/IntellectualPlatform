@@ -1,0 +1,172 @@
+import { describe, expect, it } from "vitest";
+
+import { runRealtimeLoop, type RealtimeSource } from "./realtime";
+
+interface Raw {
+  id: number;
+  terminal?: boolean;
+}
+
+function rawSource(
+  open: RealtimeSource<{ id: number }, Raw>["open"],
+  extra: Partial<RealtimeSource<{ id: number }, Raw>> = {},
+): RealtimeSource<{ id: number }, Raw> {
+  return {
+    key: "test",
+    open,
+    interpret: (raw) => ({ item: { id: raw.id }, cursor: raw.id, terminal: raw.terminal }),
+    keyOf: (item) => item.id,
+    retryDelayMs: 0,
+    ...extra,
+  };
+}
+
+function collector() {
+  const items: number[] = [];
+  const states: string[] = [];
+  const errors: string[] = [];
+  let terminals = 0;
+  let settled = 0;
+  let cursor = 0;
+  return {
+    items,
+    states,
+    errors,
+    get terminals() {
+      return terminals;
+    },
+    get settled() {
+      return settled;
+    },
+    get cursor() {
+      return cursor;
+    },
+    handlers: {
+      onItem: (item: { id: number }) => items.push(item.id),
+      onConnection: (state: string) => states.push(state),
+      onError: (message: string) => errors.push(message),
+      onCursor: (next: number) => {
+        cursor = next;
+      },
+      onTerminal: () => {
+        terminals += 1;
+      },
+      onSettled: () => {
+        settled += 1;
+      },
+    },
+  };
+}
+
+function frames(...values: Raw[]) {
+  return (async function* () {
+    for (const value of values) yield value;
+  })();
+}
+
+describe("runRealtimeLoop", () => {
+  it("resumes from the cursor and drops replayed duplicate frames", async () => {
+    const opens: number[] = [];
+    const source = rawSource((after) => {
+      opens.push(after);
+      return opens.length === 1 ? frames({ id: 1 }, { id: 2 }) : frames({ id: 1 }, { id: 2 }, { id: 3, terminal: true });
+    });
+    const seen = collector();
+
+    await runRealtimeLoop(source, seen.handlers, new AbortController().signal);
+
+    expect(opens).toEqual([0, 2]);
+    expect(seen.items).toEqual([1, 2, 3]);
+    expect(seen.terminals).toBe(1);
+    expect(seen.states.at(-1)).toBe("closed");
+  });
+
+  it("merges the recovery snapshot and stops on its terminal flag", async () => {
+    let recoveredAfter = -1;
+    const source = rawSource(() => frames({ id: 1 }), {
+      recover: async (after) => {
+        recoveredAfter = after;
+        return { items: [{ id: 2 }], cursor: 2, terminal: true };
+      },
+    });
+    const seen = collector();
+
+    await runRealtimeLoop(source, seen.handlers, new AbortController().signal);
+
+    expect(recoveredAfter).toBe(1);
+    expect(seen.items).toEqual([1, 2]);
+    expect(seen.terminals).toBe(1);
+    expect(seen.states).toContain("polling");
+  });
+
+  it("closes without terminal when an empty stream should not spin", async () => {
+    let opens = 0;
+    const source = rawSource(() => {
+      opens += 1;
+      return frames();
+    }, { stopWhenEmpty: true });
+    const seen = collector();
+
+    await runRealtimeLoop(source, seen.handlers, new AbortController().signal);
+
+    expect(opens).toBe(1);
+    expect(seen.terminals).toBe(0);
+    expect(seen.states.at(-1)).toBe("closed");
+  });
+
+  it("stops reconnecting for a one-shot stream", async () => {
+    let opens = 0;
+    const source = rawSource(() => {
+      opens += 1;
+      return frames({ id: 1 });
+    }, { reconnect: false });
+    const seen = collector();
+
+    await runRealtimeLoop(source, seen.handlers, new AbortController().signal);
+
+    expect(opens).toBe(1);
+    expect(seen.items).toEqual([1]);
+    expect(seen.states.at(-1)).toBe("closed");
+  });
+
+  it("leaves the loop on abort", async () => {
+    let opens = 0;
+    const controller = new AbortController();
+    const source = rawSource((_after, signal) => {
+      opens += 1;
+      return (async function* () {
+        await new Promise<void>((resolve) => {
+          signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+      })();
+    });
+    const seen = collector();
+
+    const running = runRealtimeLoop(source, seen.handlers, controller.signal);
+    controller.abort();
+    await running;
+
+    expect(opens).toBe(1);
+    expect(seen.items).toEqual([]);
+  });
+
+  it("retries with a reconnect state after a stream error", async () => {
+    let opens = 0;
+    const source = rawSource(() => {
+      opens += 1;
+      return opens === 1
+        ? (async function* (): AsyncGenerator<Raw> {
+            throw new Error("connection reset");
+          })()
+        : frames({ id: 1, terminal: true });
+    });
+    const seen = collector();
+
+    await runRealtimeLoop(source, seen.handlers, new AbortController().signal);
+
+    expect(opens).toBe(2);
+    expect(seen.errors).toContain("connection reset");
+    expect(seen.states).toContain("reconnecting");
+    expect(seen.items).toEqual([1]);
+  });
+});
