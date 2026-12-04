@@ -1,6 +1,6 @@
 import { fmtTime, statusMeta } from "../ui";
 import { EmptyState, PageHead } from "./ui";
-import { goBack, useNavigate } from "./router";
+import { useNavigate } from "./router";
 import { useChangeReviewSession, useDecisionRuns } from "./hooks/useChangeReviews";
 import { encodeCompositeId } from "./change-reviews-api";
 import {
@@ -9,6 +9,7 @@ import {
   summarizeEvents,
   useChangeReviewEventStream,
 } from "./change-review-events";
+import { ChangeReviewWorkbenchNav } from "./ChangeReviewWorkbenchNav";
 
 /**
  * Reviewer Execution Trace：实时执行工作台。
@@ -64,13 +65,16 @@ export function ChangeReviewTracePage({ sessionId }: { sessionId: string | null 
         title="Reviewer 执行轨迹"
         description={`Session ${sessionId}`}
         actions={<>
-          <button className="btn" type="button" onClick={() => goBack("change-review-session", sessionId)}>
-            返回会话
-          </button>{" "}
           <button className="btn" type="button" onClick={() => void reload()} disabled={loading}>
             {loading ? "加载中…" : "刷新"}
           </button>
         </>}
+      />
+
+      <ChangeReviewWorkbenchNav
+        sessionId={sessionId}
+        active="trace"
+        status={data?.session.status}
       />
 
       {error && (

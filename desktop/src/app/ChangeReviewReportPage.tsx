@@ -2,9 +2,15 @@ import { useMemo, useState } from "react";
 
 import { fmtTime, statusMeta, toast } from "../ui";
 import { EmptyState, PageHead } from "./ui";
-import { goBack, useNavigate } from "./router";
+import { useNavigate } from "./router";
 import { useReviewReport } from "./hooks/useChangeReviews";
-import { stageLabel, verdictLabel, type ReviewReport } from "./change-reviews-api";
+import {
+  encodeCompositeId,
+  stageLabel,
+  verdictLabel,
+  type ReviewReport,
+} from "./change-reviews-api";
+import { ChangeReviewWorkbenchNav } from "./ChangeReviewWorkbenchNav";
 
 /**
  * 审查报告（CR-17）：把分散页面里的结果汇总成一次可交付的审查记录。
@@ -193,17 +199,16 @@ export function ChangeReviewReportPage({ sessionId }: { sessionId: string | null
         title="审查报告"
         description={`Session ${sessionId}`}
         actions={<>
-          <button
-            className="btn"
-            type="button"
-            onClick={() => goBack("change-review-session", sessionId)}
-          >
-            返回会话
-          </button>{" "}
           <button className="btn" type="button" onClick={() => void reload()} disabled={loading}>
             {loading ? "加载中…" : "刷新"}
           </button>
         </>}
+      />
+
+      <ChangeReviewWorkbenchNav
+        sessionId={sessionId}
+        active="report"
+        status={data?.session.status}
       />
 
       {error ? (
@@ -373,7 +378,7 @@ export function ChangeReviewReportPage({ sessionId }: { sessionId: string | null
                     onClick={() =>
                       navigate(
                         "change-review-decision",
-                        `${sessionId}:${decision.id}`,
+                        encodeCompositeId(sessionId, decision.id),
                       )
                     }
                   >

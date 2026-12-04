@@ -4,6 +4,7 @@ import { fmtTime, statusMeta, toast } from "../ui";
 import { EmptyState, PageHead } from "./ui";
 import { useNavigate } from "./router";
 import { useChangeReviewSessions } from "./hooks/useChangeReviews";
+import { ChangeReviewIndexNav } from "./ChangeReviewWorkbenchNav";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -55,18 +56,13 @@ export function ChangeReviewsPage() {
           <button className="btn primary" type="button" onClick={() => navigate("change-review-new")}>
             + 新建代码审查
           </button>{" "}
-          <button
-            className="btn"
-            type="button"
-            onClick={() => navigate("change-review-dashboard")}
-          >
-            概览
-          </button>{" "}
           <button className="btn" type="button" onClick={() => void onReload()} disabled={loading}>
             {loading ? "加载中…" : "刷新"}
           </button>
         </>}
       />
+
+      <ChangeReviewIndexNav active="list" />
 
       <div className="ep-note">
         <strong>当前可用范围</strong>

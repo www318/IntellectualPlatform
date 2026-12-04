@@ -21,15 +21,28 @@ function lineTone(line: string): string | undefined {
  * 会 `disposeEditors()`，而 WorkspacePage 是常驻挂载的，跨页争用会销毁工作区
  * 编辑器。只读 Unified Diff 用原生渲染即可，也避免把整个页面变成编辑器容器。
  */
-export function ChangeReviewDiffPanel({ sessionId }: { sessionId: string | null }) {
+export function ChangeReviewDiffPanel({
+  sessionId,
+  focusPath,
+}: {
+  sessionId: string | null;
+  /** 跨页证据定位：优先展示该文件（不存在时回退首个文件）。 */
+  focusPath?: string | null;
+}) {
   const { data, loading, error } = useSessionDiff(sessionId);
   const files = data?.files ?? [];
-  const [path, setPath] = useState("");
+  const [path, setPath] = useState(focusPath ?? "");
 
   useEffect(() => {
     if (files.length === 0) return;
+    const preferred =
+      focusPath && files.some((item) => item.path === focusPath) ? focusPath : null;
+    if (preferred) {
+      if (path !== preferred) setPath(preferred);
+      return;
+    }
     if (!files.some((item) => item.path === path)) setPath(files[0].path);
-  }, [files, path]);
+  }, [files, path, focusPath]);
 
   const current = files.find((item) => item.path === path) ?? null;
   const lines = useMemo(() => (current?.diff ?? "").split("\n"), [current]);
@@ -79,6 +92,11 @@ export function ChangeReviewDiffPanel({ sessionId }: { sessionId: string | null 
               </div>
             ))}
           </pre>
+          {focusPath && !files.some((item) => item.path === focusPath) ? (
+            <p className="ep-muted" role="status">
+              证据文件 {focusPath} 不在本次冻结的 Diff 中，已回退展示首个文件。
+            </p>
+          ) : null}
           <p className="ep-muted">
             Unified Diff 来自会话冻结的 digest，只读；行号以 @@ 段头为准，不从文本猜测位置。
           </p>

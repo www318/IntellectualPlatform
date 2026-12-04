@@ -2,17 +2,19 @@ import { useEffect, useRef, useState } from "react";
 
 import { fmtTime, toast } from "../ui";
 import { EmptyState, PageHead } from "./ui";
-import { goBack, useNavigate } from "./router";
+import { useNavigate } from "./router";
 import { useChangeReviewSession, useConflictDetail } from "./hooks/useChangeReviews";
 import { connectionLabel, useChangeReviewEventStream } from "./change-review-events";
 import {
   arbitrateConflict,
   arbitrationLabel,
+  decodeCompositeId,
   encodeCompositeId,
   stageLabel,
   verdictLabel,
   type ConflictArbitrationAction,
 } from "./change-reviews-api";
+import { ChangeReviewWorkbenchNav } from "./ChangeReviewWorkbenchNav";
 import {
   allowedConflictActions,
   isConflictResolved,
@@ -84,16 +86,20 @@ function conflictDetail(error: unknown): { message: string; version?: number } {
 
 export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | null }) {
   const navigate = useNavigate();
-  const [selected, setSelected] = useState<string | null>(null);
+  // 路由允许两种形态：只有 Session，或 Session + 冲突组（从会话页「打开冲突」进入）。
+  const parsed = decodeCompositeId(sessionId, 2);
+  const activeSessionId = parsed?.[0] ?? sessionId;
+  const initialConflictId = parsed?.[1] ?? null;
+  const [selected, setSelected] = useState<string | null>(initialConflictId);
   const [action, setAction] = useState<ConflictArbitrationAction>("KEEP_MEMBER");
   const [canonicalFindingId, setCanonicalFindingId] = useState("");
   const [rationale, setRationale] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [conflict, setConflict] = useState<{ message: string; version?: number } | null>(null);
-  const session = useChangeReviewSession(sessionId);
-  const detail = useConflictDetail(sessionId, selected);
-  const stream = useChangeReviewEventStream(sessionId);
+  const session = useChangeReviewSession(activeSessionId);
+  const detail = useConflictDetail(activeSessionId, selected);
+  const stream = useChangeReviewEventStream(activeSessionId);
   const refreshedFor = useRef<string | null>(null);
 
   useEffect(() => {
@@ -111,11 +117,11 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
       refreshedFor.current = null;
       return;
     }
-    if (refreshedFor.current === sessionId) return;
-    refreshedFor.current = sessionId;
+    if (refreshedFor.current === activeSessionId) return;
+    refreshedFor.current = activeSessionId;
     void session.reload();
     if (selected) void detail.reload();
-  }, [stream.terminal, sessionId, selected, session.reload, detail.reload]);
+  }, [stream.terminal, activeSessionId, selected, session.reload, detail.reload]);
 
   const active = detail.data;
   const resolved = active ? isConflictResolved(active.status) : false;
@@ -130,7 +136,7 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
     );
   }, [selected, active?.id, active?.status]);
 
-  if (!sessionId) {
+  if (!activeSessionId) {
     return (
       <section className="view active" data-panel="change-review-conflicts">
         <PageHead
@@ -145,7 +151,7 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
   }
 
   async function onArbitrate() {
-    if (!sessionId || !selected || !detail.data) return;
+    if (!activeSessionId || !selected || !detail.data) return;
     const validation = validateArbitration({
       status: detail.data.status,
       action,
@@ -161,7 +167,7 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
     setSubmitError("");
     setConflict(null);
     try {
-      await arbitrateConflict(sessionId, selected, {
+      await arbitrateConflict(activeSessionId, selected, {
         action,
         rationale: rationale.trim(),
         expectedVersion: detail.data.version,
@@ -192,16 +198,9 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
     <section className="view active" data-panel="change-review-conflicts">
       <PageHead
         title="冲突工作台"
-        description={`Session ${sessionId}`}
+        description={`Session ${activeSessionId}`}
         actions={<>
           <span className="chip">{connectionLabel(stream.connection)}</span>{" "}
-          <button
-            className="btn"
-            type="button"
-            onClick={() => goBack("change-review-session", sessionId)}
-          >
-            返回会话
-          </button>{" "}
           <button
             className="btn"
             type="button"
@@ -211,6 +210,12 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
             {session.loading ? "加载中…" : "刷新"}
           </button>
         </>}
+      />
+
+      <ChangeReviewWorkbenchNav
+        sessionId={activeSessionId}
+        active="conflicts"
+        status={session.data?.session.status}
       />
 
       {session.error && (
@@ -327,7 +332,7 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
                               onClick={() =>
                                 navigate(
                                   "change-review-decision",
-                                  encodeCompositeId(sessionId, decision.id),
+                                  encodeCompositeId(activeSessionId, decision.id),
                                 )
                               }
                             >

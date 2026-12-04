@@ -123,6 +123,52 @@ describe("Session Detail", () => {
     expect(navigate).toHaveBeenCalledWith("change-review-decisions", "session-1:run-1");
   });
 
+  it("工作台导航统一跳转到其他审查页面", () => {
+    useChangeReviewSession.mockReturnValue(
+      state({
+        session: SESSION,
+        agents: [],
+        findings: [],
+        conflicts: [],
+        costs: { sessionId: "session-1", totalUsd: 0.0123, agents: [] },
+      }),
+    );
+    useDecisionRuns.mockReturnValue(state([]));
+
+    render(<ChangeReviewSessionPage sessionId="session-1" />);
+    fireEvent.click(screen.getByRole("tab", { name: "冲突" }));
+
+    expect(navigate).toHaveBeenCalledWith("change-review-conflicts", "session-1");
+  });
+
+  it("复合路由把文件路径带入 Diff，支持证据跨页定位", () => {
+    useChangeReviewSession.mockReturnValue(
+      state({
+        session: SESSION,
+        agents: [],
+        findings: [],
+        conflicts: [],
+        costs: { sessionId: "session-1", totalUsd: 0.0123, agents: [] },
+      }),
+    );
+    useDecisionRuns.mockReturnValue(state([]));
+    useSessionDiff.mockReturnValue(
+      state({
+        sessionId: "session-1",
+        files: [
+          { path: "src/auth.py", diff: "@@ -1 +1 @@" },
+          { path: "src/other.py", diff: "@@ -2 +2 @@" },
+        ],
+      }),
+    );
+
+    render(<ChangeReviewSessionPage sessionId="session-1:src/auth.py" />);
+
+    expect(useChangeReviewSession).toHaveBeenCalledWith("session-1");
+    const select = screen.getByDisplayValue("src/auth.py") as HTMLSelectElement;
+    expect(select.value).toBe("src/auth.py");
+  });
+
   it("没有 Run 时显示空态，不伪造执行记录", () => {
     useChangeReviewSession.mockReturnValue(
       state({

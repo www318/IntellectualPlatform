@@ -13,6 +13,7 @@ import {
   verdictLabel,
   type DecisionStageFilter,
 } from "./change-reviews-api";
+import { ChangeReviewWorkbenchNav } from "./ChangeReviewWorkbenchNav";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -86,6 +87,8 @@ export function ChangeReviewDecisionsPage({ routeId }: { routeId: string | null 
           </button>
         </>}
       />
+
+      <ChangeReviewWorkbenchNav sessionId={routeSessionId} active="decisions" />
 
       <form className="ep-form" onSubmit={openSession}>
         <div className="ep-grid-2">

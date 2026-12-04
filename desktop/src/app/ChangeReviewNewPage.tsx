@@ -10,6 +10,7 @@ import {
   type DigestFileInput,
 } from "./change-reviews-api";
 import { useNavigate } from "./router";
+import { ChangeReviewIndexNav } from "./ChangeReviewWorkbenchNav";
 import { currentWorkspaceRoot } from "./workspace-root";
 import { nativeWorkspace, workspaceApi, type ChangeDigest } from "../workspace";
 import type { ModelProfile } from "../types";
@@ -197,12 +198,9 @@ export function ChangeReviewNewPage() {
       <PageHead
         title="新建代码审查"
         description="读取本机 Git 变更 → 冻结 Digest → 创建会话 → 启动多 Agent 审查。"
-        actions={<>
-          <button className="btn" type="button" onClick={() => navigate("change-reviews")}>
-            返回列表
-          </button>
-        </>}
       />
+
+      <ChangeReviewIndexNav active="new" />
 
       {!supported ? (
         <div className="ep-note">

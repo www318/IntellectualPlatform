@@ -3,6 +3,7 @@ import { EmptyState, PageHead } from "./ui";
 import { useNavigate } from "./router";
 import { useChangeReviewDigest } from "./hooks/useChangeReviews";
 import { stageLabel } from "./change-reviews-api";
+import { ChangeReviewIndexNav } from "./ChangeReviewWorkbenchNav";
 
 /**
  * Dashboard（B3-07-09）。
@@ -20,14 +21,13 @@ export function ChangeReviewDashboardPage() {
         title="变更审查概览"
         description="当前租户的审查会话、决策与验证分布，全部来自服务端聚合。"
         actions={<>
-          <button className="btn" type="button" onClick={() => navigate("change-reviews")}>
-            全部会话
-          </button>{" "}
           <button className="btn" type="button" onClick={() => void reload()} disabled={loading}>
             {loading ? "刷新中…" : "刷新"}
           </button>
         </>}
       />
+
+      <ChangeReviewIndexNav active="dashboard" />
 
       {error && (
         <div className="ep-error" role="alert">

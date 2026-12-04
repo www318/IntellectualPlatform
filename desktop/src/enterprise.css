@@ -1859,3 +1859,69 @@
   gap: 6px;
   flex: none;
 }
+
+/* B3-07-06 变更审查统一工作台导航 */
+.cr-workbench-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 10px;
+  background: var(--ipx-surface);
+}
+
+.cr-workbench-context {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cr-workbench-kicker {
+  color: var(--ipx-muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.cr-workbench-context code {
+  max-width: 320px;
+  overflow: hidden;
+  color: var(--ipx-ink);
+  font-family: var(--ipx-mono);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-workbench-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.cr-workbench-tab {
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ipx-ink-3);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cr-workbench-tab:hover {
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand-active);
+}
+
+.cr-workbench-tab.active {
+  border-color: var(--ipx-brand-line);
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand-active);
+  font-weight: 600;
+}

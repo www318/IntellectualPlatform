@@ -8,6 +8,7 @@ import {
   stageLabel,
   verdictLabel,
 } from "./change-reviews-api";
+import { ChangeReviewWorkbenchNav } from "./ChangeReviewWorkbenchNav";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -84,6 +85,8 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
           </button>
         </>}
       />
+
+      <ChangeReviewWorkbenchNav sessionId={sessionId} active="decisions" />
 
       {error && (
         <div className="ep-error" role="alert">
@@ -177,6 +180,23 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
                     {item.startLine != null ? `:${item.startLine}` : ""}
                     {item.endLine != null ? `–${item.endLine}` : ""}
                     {item.quote ? ` · ${item.quote}` : ""}
+                    {item.filePath ? (
+                      <>
+                        {" "}
+                        <button
+                          className="btn small"
+                          type="button"
+                          onClick={() =>
+                            navigate(
+                              "change-review-session",
+                              encodeCompositeId(sessionId ?? "", item.filePath ?? ""),
+                            )
+                          }
+                        >
+                          在 Diff 中定位
+                        </button>
+                      </>
+                    ) : null}
                   </li>
                 ))}
               </ul>

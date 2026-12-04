@@ -14,8 +14,9 @@ import type {
   ReviewQueueResponse,
 } from "./change-reviews-api";
 
+const navigate = vi.hoisted(() => vi.fn());
 vi.mock("./router", () => ({
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigate,
   goBack: vi.fn(),
 }));
 
@@ -310,6 +311,14 @@ describe("Dashboard", () => {
     expect(screen.getByText(/已提议 6 · 已验证 3/)).toBeTruthy();
     expect(screen.getByText(/需人工 2/)).toBeTruthy();
   });
+
+  it("入口导航统一跳转到会话列表", () => {
+    useChangeReviewDigest.mockReturnValue(state(DIGEST));
+    render(<ChangeReviewDashboardPage />);
+
+    fireEvent.click(screen.getByRole("tab", { name: "全部会话" }));
+    expect(navigate).toHaveBeenCalledWith("change-reviews");
+  });
 });
 
 describe("Conflict Workspace", () => {
@@ -334,6 +343,25 @@ describe("Conflict Workspace", () => {
     expect(screen.getByText(/不属于当前会话，接口不返回其内容/)).toBeTruthy();
     expect(screen.getByText(/确定性裁决历史（0）/)).toBeTruthy();
     expect(screen.getByText(/人工裁决（0）/)).toBeTruthy();
+  });
+
+  it("复合路由自动选中冲突组，保留跨页深链", () => {
+    useChangeReviewSession.mockReturnValue(
+      state({
+        session: SESSION,
+        agents: [],
+        findings: [],
+        costs: { sessionId: "session-1", totalUsd: 0, agents: [] },
+        conflicts: [CONFLICT],
+      }),
+    );
+    useConflictDetail.mockReturnValue(state(CONFLICT_DETAIL));
+
+    render(<ChangeReviewConflictsPage sessionId="session-1:conflict-1" />);
+
+    expect(useChangeReviewSession).toHaveBeenCalledWith("session-1");
+    expect(useConflictDetail).toHaveBeenCalledWith("session-1", "conflict-1");
+    expect(screen.getAllByText(/Unverified token/).length).toBeGreaterThan(0);
   });
 
   it("无冲突组时显示空态", () => {

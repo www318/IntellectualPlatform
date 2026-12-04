@@ -6,6 +6,7 @@ import { goBack, useNavigate } from "./router";
 import { useChangeReviewSession, useDecisionRuns } from "./hooks/useChangeReviews";
 import {
   createAnalysisBatch,
+  decodeCompositeId,
   encodeCompositeId,
   executeAnalysisBatch,
   resolveBatchConflicts,
@@ -21,6 +22,7 @@ import {
   useChangeReviewEventStream,
 } from "./change-review-events";
 import { ChangeReviewDiffPanel } from "./ChangeReviewDiffPanel";
+import { ChangeReviewWorkbenchNav } from "./ChangeReviewWorkbenchNav";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -40,7 +42,11 @@ function StatusChip({ status }: { status: string }) {
  * 写操作（启动会话、创建与执行 Analysis Batch、冲突确定性裁决）都对应真实
  * 端点，且服务端幂等：重复点击不会产生第二个批次。
  */
-export function ChangeReviewSessionPage({ sessionId }: { sessionId: string | null }) {
+export function ChangeReviewSessionPage({ sessionId: routeId }: { sessionId: string | null }) {
+  // 路由允许两种形态：只有 Session，或 Session + 文件路径（证据跨页定位）。
+  const parsedRoute = decodeCompositeId(routeId, 2);
+  const sessionId = parsedRoute?.[0] ?? routeId;
+  const focusPath = parsedRoute?.[1] ?? null;
   const { data, loading, error, reload } = useChangeReviewSession(sessionId);
   const runs = useDecisionRuns(sessionId);
   const navigate = useNavigate();
@@ -103,38 +109,16 @@ export function ChangeReviewSessionPage({ sessionId }: { sessionId: string | nul
           <button className="btn" type="button" onClick={() => goBack("change-reviews")}>
             返回
           </button>{" "}
-          <button
-            className="btn"
-            type="button"
-            onClick={() => navigate("change-review-conflicts", sessionId)}
-          >
-            冲突裁决
-          </button>{" "}
-          <button
-            className="btn"
-            type="button"
-            onClick={() => navigate("change-review-human-review", sessionId)}
-          >
-            人工审核
-          </button>{" "}
-          <button
-            className="btn"
-            type="button"
-            onClick={() => navigate("change-review-trace", sessionId)}
-          >
-            执行轨迹
-          </button>{" "}
-          <button
-            className="btn"
-            type="button"
-            onClick={() => navigate("change-review-report", sessionId)}
-          >
-            审查报告
-          </button>{" "}
           <button className="btn" type="button" onClick={() => void onReload()} disabled={loading}>
             {loading ? "加载中…" : "刷新"}
           </button>
         </>}
+      />
+
+      <ChangeReviewWorkbenchNav
+        sessionId={sessionId}
+        active="session"
+        status={data?.session.status}
       />
 
       {error && (
@@ -409,7 +393,7 @@ export function ChangeReviewSessionPage({ sessionId }: { sessionId: string | nul
             )}
           </section>
 
-          <ChangeReviewDiffPanel sessionId={sessionId} />
+          <ChangeReviewDiffPanel sessionId={sessionId} focusPath={focusPath} />
 
           <section className="panel ep-panel">
             <div className="panel-head">
@@ -422,7 +406,19 @@ export function ChangeReviewSessionPage({ sessionId }: { sessionId: string | nul
                 {data.conflicts.map((group) => (
                   <li key={group.id}>
                     {group.conflictType} · {group.status} · 成员 {group.members.length} · v
-                    {group.version} · ID {group.id.slice(0, 8)}
+                    {group.version} · ID {group.id.slice(0, 8)}{" "}
+                    <button
+                      className="btn small"
+                      type="button"
+                      onClick={() =>
+                        navigate(
+                          "change-review-conflicts",
+                          encodeCompositeId(sessionId, group.id),
+                        )
+                      }
+                    >
+                      打开冲突
+                    </button>
                   </li>
                 ))}
               </ul>

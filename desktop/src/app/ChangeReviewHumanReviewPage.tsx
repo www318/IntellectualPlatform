@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { fmtTime, toast } from "../ui";
 import { EmptyState, PageHead } from "./ui";
-import { goBack, useNavigate } from "./router";
+import { useNavigate } from "./router";
 import {
   useHumanReviewDetail,
   useHumanReviewHistory,
@@ -18,6 +18,7 @@ import {
   type HumanVerdict,
   type SubmitVerdictResponse,
 } from "./change-reviews-api";
+import { ChangeReviewWorkbenchNav } from "./ChangeReviewWorkbenchNav";
 
 const VERDICTS: Array<{ value: HumanVerdict; label: string; hint: string }> = [
   { value: "ACCEPT", label: "接受", hint: "进入正式验证流程（不等于已验证）" },
@@ -226,18 +227,13 @@ export function ChangeReviewHumanReviewPage({ sessionId }: { sessionId: string |
         title="人工审核工作台"
         description={`Session ${sessionId}`}
         actions={<>
-          <button
-            className="btn"
-            type="button"
-            onClick={() => goBack("change-review-session", sessionId)}
-          >
-            返回会话
-          </button>{" "}
           <button className="btn" type="button" onClick={() => void refreshAll()} disabled={queue.loading}>
             {queue.loading ? "加载中…" : "刷新"}
           </button>
         </>}
       />
+
+      <ChangeReviewWorkbenchNav sessionId={sessionId} active="human-review" />
 
       {queue.error && (
         <div className="ep-error" role="alert">
