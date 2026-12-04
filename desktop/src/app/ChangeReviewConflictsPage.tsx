@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { fmtTime, toast } from "../ui";
-import { PageHead } from "./ui";
+import { EmptyState, PageHead } from "./ui";
 import { goBack, useNavigate } from "./router";
 import { useChangeReviewSession, useConflictDetail } from "./hooks/useChangeReviews";
 import {
@@ -172,10 +172,7 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
       {session.loading && !session.data ? (
         <p className="ep-muted">正在加载冲突分组…</p>
       ) : groups.length === 0 ? (
-        <div className="empty">
-          <strong>该会话没有冲突组</strong>
-          <p>多个 Reviewer 结论一致时不会产生冲突分组。</p>
-        </div>
+        <EmptyState title="该会话没有冲突组" description="多个 Reviewer 结论一致时不会产生冲突分组。" />
       ) : (
         <div className="ep-grid-2">
           <section className="panel ep-panel">

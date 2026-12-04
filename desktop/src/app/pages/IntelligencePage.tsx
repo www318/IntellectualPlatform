@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import type { DailyIntelligence } from "../../types";
 import { fmtTime } from "../../ui";
 import { client } from "../api";
-import { DataTable, PageHead } from "../ui";
+import { DataTable, EmptyState, PageHead } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -14,16 +14,6 @@ function today(): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${date.getFullYear()}-${month}-${day}`;
-}
-
-function emptyState(title: string, hint: string) {
-  return <div className="empty">
-    <div className="empty-mark">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
-    </div>
-    <strong>{title}</strong>
-    <p>{hint}</p>
-  </div>;
 }
 
 export function IntelligencePage() {
@@ -92,7 +82,7 @@ export function IntelligencePage() {
           {error && <div className="ep-error" role="alert">{error}</div>}
           <section className="panel">
             <div className="panel-body">
-              {emptyState("暂无日报", error ? "调整日期或稍后重试" : "选择日期查看当日汇总")}
+              <EmptyState title="暂无日报" description={error ? "调整日期或稍后重试" : "选择日期查看当日汇总"} />
             </div>
           </section>
         </>

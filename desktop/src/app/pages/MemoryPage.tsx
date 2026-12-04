@@ -4,20 +4,10 @@ import type { AgentMemoryRecord, ContextEntity, ContextFact } from "../../types"
 import { fmtTime, statusMeta, toast } from "../../ui";
 import { client } from "../api";
 import { useConfirm } from "../confirm";
-import { DataTable, PageHead } from "../ui";
+import { DataTable, EmptyState, PageHead } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
-}
-
-function emptyState(title: string, hint: string) {
-  return <div className="empty">
-    <div className="empty-mark">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
-    </div>
-    <strong>{title}</strong>
-    <p>{hint}</p>
-  </div>;
 }
 
 export function MemoryPage() {
@@ -256,7 +246,7 @@ export function MemoryPage() {
           <section className="panel ep-panel">
             <div className="panel-head"><h2>事实</h2></div>
             {facts.length === 0 ? (
-              <div className="panel-body">{emptyState("暂无事实", "当知识库文档被抽取后，事实会出现在这里")}</div>
+              <div className="panel-body"><EmptyState title="暂无事实" description="当知识库文档被抽取后，事实会出现在这里" /></div>
             ) : (
               <DataTable<ContextFact>
                 columns={[

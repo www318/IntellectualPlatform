@@ -1,5 +1,5 @@
 import { fmtTime, toast } from "../ui";
-import { PageHead } from "./ui";
+import { EmptyState, PageHead } from "./ui";
 import { goBack, useNavigate } from "./router";
 import { useDecisionDetail, useDecisionList } from "./hooks/useChangeReviews";
 import {
@@ -97,10 +97,7 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
       {loading && !data ? (
         <p className="ep-muted">正在加载决策详情…</p>
       ) : !data ? (
-        <div className="empty">
-          <strong>未找到该决策</strong>
-          <p>可能 ID 有误，或该决策属于其他租户 / 会话（服务端逐级校验归属）。</p>
-        </div>
+        <EmptyState title="未找到该决策" description="可能 ID 有误，或该决策属于其他租户 / 会话（服务端逐级校验归属）。" />
       ) : (
         <>
           <div className="ep-kpi-grid">

@@ -9,7 +9,7 @@ import {
 
 import type { DeviceItem, DeviceListResponse } from "../../types";
 import { toast } from "../../ui";
-import { PageHead } from "../ui";
+import { EmptyState, PageHead } from "../ui";
 import {
   defaultWorkspace,
   localMcp,
@@ -659,10 +659,10 @@ export function LocalMcpPage() {
         {loading && configs.length === 0 ? (
           <div className="panel-body muted-box">正在读取本机配置……</div>
         ) : configs.length === 0 ? (
-          <div className="empty">
-            <strong>还没有本地 MCP 服务</strong>
-            <p>新增一个服务，填写可执行文件与参数；保存后点「启动」完成握手与工具发现。</p>
-          </div>
+          <EmptyState
+            title="还没有本地 MCP 服务"
+            description="新增一个服务，填写可执行文件与参数；保存后点「启动」完成握手与工具发现。"
+          />
         ) : (
           <div className="admin-list">{configs.map((config) => renderRow(config))}</div>
         )}

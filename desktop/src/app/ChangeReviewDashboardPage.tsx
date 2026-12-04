@@ -1,5 +1,5 @@
 import { fmtTime, statusMeta } from "../ui";
-import { PageHead } from "./ui";
+import { EmptyState, PageHead } from "./ui";
 import { useNavigate } from "./router";
 import { useChangeReviewDigest } from "./hooks/useChangeReviews";
 import { stageLabel } from "./change-reviews-api";
@@ -41,10 +41,7 @@ export function ChangeReviewDashboardPage() {
       {loading && !data ? (
         <p className="ep-muted">正在加载汇总…</p>
       ) : !data ? (
-        <div className="empty">
-          <strong>暂无汇总数据</strong>
-          <p>汇总接口没有返回内容。</p>
-        </div>
+        <EmptyState title="暂无汇总数据" description="汇总接口没有返回内容。" />
       ) : (
         <>
           <div className="ep-kpi-grid">

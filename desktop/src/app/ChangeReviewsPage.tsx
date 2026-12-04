@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { fmtTime, statusMeta, toast } from "../ui";
-import { PageHead } from "./ui";
+import { EmptyState, PageHead } from "./ui";
 import { useNavigate } from "./router";
 import { useChangeReviewSessions } from "./hooks/useChangeReviews";
 
@@ -100,13 +100,15 @@ export function ChangeReviewsPage() {
       {loading && !data ? (
         <p className="ep-muted">正在加载审查会话…</p>
       ) : sessions.length === 0 ? (
-        <div className="empty">
-          <strong>暂无审查会话</strong>
-          <p>还没有创建过 Change Review 会话，或当前租户下没有可见会话。</p>
-          <button className="btn primary" type="button" onClick={() => navigate("change-review-new")}>
-            + 新建代码审查
-          </button>
-        </div>
+        <EmptyState
+          title="暂无审查会话"
+          description="还没有创建过 Change Review 会话，或当前租户下没有可见会话。"
+          action={
+            <button className="btn primary" type="button" onClick={() => navigate("change-review-new")}>
+              + 新建代码审查
+            </button>
+          }
+        />
       ) : (
         <section className="panel ep-panel">
           <div className="panel-head">

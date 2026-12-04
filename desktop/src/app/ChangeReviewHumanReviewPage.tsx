@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { fmtTime, toast } from "../ui";
-import { PageHead } from "./ui";
+import { EmptyState, PageHead } from "./ui";
 import { goBack, useNavigate } from "./router";
 import {
   useHumanReviewDetail,
@@ -281,10 +281,7 @@ export function ChangeReviewHumanReviewPage({ sessionId }: { sessionId: string |
           {queue.loading && !queue.data ? (
             <p className="ep-muted">正在加载审核队列…</p>
           ) : items.length === 0 ? (
-            <div className="empty">
-              <strong>没有符合条件的审核任务</strong>
-              <p>换个状态筛选，或为某个 Decision 创建审核任务。</p>
-            </div>
+            <EmptyState title="没有符合条件的审核任务" description="换个状态筛选，或为某个 Decision 创建审核任务。" />
           ) : (
             <div>
               {items.map((item) => (

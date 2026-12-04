@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { fmtTime, statusMeta, toast } from "../ui";
-import { PageHead } from "./ui";
+import { EmptyState, PageHead } from "./ui";
 import { goBack, useNavigate } from "./router";
 import { useChangeReviewSession, useDecisionRuns } from "./hooks/useChangeReviews";
 import {
@@ -155,10 +155,7 @@ export function ChangeReviewSessionPage({ sessionId }: { sessionId: string | nul
       {loading && !data ? (
         <p className="ep-muted">正在加载会话详情…</p>
       ) : !data ? (
-        <div className="empty">
-          <strong>未找到该审查会话</strong>
-          <p>可能已被删除，或属于其他租户（服务端按租户隔离返回 404）。</p>
-        </div>
+        <EmptyState title="未找到该审查会话" description="可能已被删除，或属于其他租户（服务端按租户隔离返回 404）。" />
       ) : (
         <>
           <div className="ep-kpi-grid">

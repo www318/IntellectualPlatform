@@ -10,7 +10,7 @@ import type {
 import { fmtTime, toast } from "../../ui";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
-import { DataTable, PageHead } from "../ui";
+import { DataTable, EmptyState, PageHead } from "../ui";
 import {
   createMarketplaceSubmission,
   decideMarketplaceSubmission,
@@ -318,15 +318,7 @@ export function PluginMarketPage() {
           </div>
           {visible.length === 0 ? (
             <div className="panel-body">
-              <div className="empty">
-                <div className="empty-mark">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}>
-                    <path d="M4 6h16M4 12h16M4 18h10" />
-                  </svg>
-                </div>
-                <strong>市场暂无插件</strong>
-                <p>提交上架并通过审核后，插件会出现在这里。</p>
-              </div>
+              <EmptyState title="市场暂无插件" description="提交上架并通过审核后，插件会出现在这里。" />
             </div>
           ) : (
             <DataTable<PluginMarketListing>

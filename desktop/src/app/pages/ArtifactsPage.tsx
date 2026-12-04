@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import type { Artifact, ArtifactDetail, ArtifactDownload, ArtifactEvent, ArtifactVersion } from "../../types";
 import { fmtBytes, fmtTime, toast } from "../../ui";
 import { client } from "../api";
-import { DataTable, PageHead } from "../ui";
+import { DataTable, EmptyState, PageHead } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -17,16 +17,6 @@ function jsonPreview(value: unknown, limit = 400): string {
   } catch {
     return "—";
   }
-}
-
-function emptyState(title: string, hint: string) {
-  return <div className="empty">
-    <div className="empty-mark">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
-    </div>
-    <strong>{title}</strong>
-    <p>{hint}</p>
-  </div>;
 }
 
 export function ArtifactsPage() {
@@ -221,7 +211,7 @@ export function ArtifactsPage() {
           <section className="panel ep-list">
             <div className="panel-head"><h2>产物</h2><span className="more">{list.length}</span></div>
             {list.length === 0 ? (
-              <div className="panel-body">{emptyState("还没有交付产物", "上传文件后即可在此版本化与下载")}</div>
+              <div className="panel-body"><EmptyState title="还没有交付产物" description="上传文件后即可在此版本化与下载" /></div>
             ) : (
               <DataTable<Artifact>
                 columns={[

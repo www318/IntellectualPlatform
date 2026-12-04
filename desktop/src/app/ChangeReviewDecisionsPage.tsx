@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 
 import { fmtTime, toast } from "../ui";
-import { PageHead } from "./ui";
+import { EmptyState, PageHead } from "./ui";
 import { goBack, useNavigate } from "./router";
 import { useDecisionList, useDecisionRuns } from "./hooks/useChangeReviews";
 import {
@@ -135,18 +135,15 @@ export function ChangeReviewDecisionsPage({ routeId }: { routeId: string | null 
       </form>
 
       {!routeSessionId ? (
-        <div className="empty">
-          <strong>尚未加载任何 Decision Run</strong>
-          <p>
-            先填写 Session ID 并加载该会话的 Run 列表，再从下拉框选择一次 Reviewer 执行；
-            也可以从 Session 详情直接进入。
-          </p>
-        </div>
+        <EmptyState
+          title="尚未加载任何 Decision Run"
+          description="先填写 Session ID 并加载该会话的 Run 列表，再从下拉框选择一次 Reviewer 执行；也可以从 Session 详情直接进入。"
+        />
       ) : !activeRunId ? (
-        <div className="empty">
-          <strong>请选择一个 Decision Run</strong>
-          <p>该会话共有 {(runs.data ?? []).length} 次 Reviewer 执行，选择后即可查看决策列表。</p>
-        </div>
+        <EmptyState
+          title="请选择一个 Decision Run"
+          description={`该会话共有 ${(runs.data ?? []).length} 次 Reviewer 执行，选择后即可查看决策列表。`}
+        />
       ) : (
         <>
           <div className="ep-kpi-grid">
@@ -204,10 +201,7 @@ export function ChangeReviewDecisionsPage({ routeId }: { routeId: string | null 
           {loading && !data ? (
             <p className="ep-muted">正在加载决策列表…</p>
           ) : decisions.length === 0 ? (
-            <div className="empty">
-              <strong>没有符合条件的决策</strong>
-              <p>本 Run 下暂无决策，或当前筛选排除了全部记录；换个阶段或清空搜索再试。</p>
-            </div>
+            <EmptyState title="没有符合条件的决策" description="本 Run 下暂无决策，或当前筛选排除了全部记录；换个阶段或清空搜索再试。" />
           ) : (
             <section className="panel ep-panel">
               <div className="panel-head">

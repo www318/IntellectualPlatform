@@ -9,7 +9,7 @@ import type {
 } from "../../types";
 import { fmtTime, statusMeta, toast } from "../../ui";
 import { client } from "../api";
-import { DataTable, PageHead } from "../ui";
+import { DataTable, EmptyState, PageHead } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -64,16 +64,6 @@ function parseJson<T>(raw: string, label: string): T | null {
     toast(`${label}不是合法 JSON`, "error");
     return null;
   }
-}
-
-function emptyState(title: string, hint: string) {
-  return <div className="empty">
-    <div className="empty-mark">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
-    </div>
-    <strong>{title}</strong>
-    <p>{hint}</p>
-  </div>;
 }
 
 export function CollaborationsPage() {
@@ -572,7 +562,7 @@ export function CollaborationsPage() {
           <section className="panel ep-list">
             <div className="panel-head"><h2>协作运行</h2><span className="more">{list.length}</span></div>
             {list.length === 0 ? (
-              <div className="panel-body">{emptyState("还没有协作运行", "创建后可以在这里跟进任务与评审")}</div>
+              <div className="panel-body"><EmptyState title="还没有协作运行" description="创建后可以在这里跟进任务与评审" /></div>
             ) : list.map((run) => {
               const meta = statusMeta(run.status);
               return (

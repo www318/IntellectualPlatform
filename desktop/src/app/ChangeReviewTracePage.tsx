@@ -1,5 +1,5 @@
 import { fmtTime, statusMeta } from "../ui";
-import { PageHead } from "./ui";
+import { EmptyState, PageHead } from "./ui";
 import { goBack, useNavigate } from "./router";
 import { useChangeReviewSession, useDecisionRuns } from "./hooks/useChangeReviews";
 import { encodeCompositeId } from "./change-reviews-api";
@@ -124,10 +124,7 @@ export function ChangeReviewTracePage({ sessionId }: { sessionId: string | null 
       {loading && !data ? (
         <p className="ep-muted">正在加载执行轨迹…</p>
       ) : agents.length === 0 ? (
-        <div className="empty">
-          <strong>该会话没有 Reviewer 执行记录</strong>
-          <p>多 Agent 审查尚未开始，或执行记录已被清理。</p>
-        </div>
+        <EmptyState title="该会话没有 Reviewer 执行记录" description="多 Agent 审查尚未开始，或执行记录已被清理。" />
       ) : (
         <>
           <div className="ep-kpi-grid">

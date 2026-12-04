@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 
 import { fmtTime, statusMeta, toast } from "../ui";
-import { PageHead } from "./ui";
+import { EmptyState, PageHead } from "./ui";
 import { goBack, useNavigate } from "./router";
 import { useReviewReport } from "./hooks/useChangeReviews";
 import { stageLabel, verdictLabel, type ReviewReport } from "./change-reviews-api";
@@ -218,10 +218,7 @@ export function ChangeReviewReportPage({ sessionId }: { sessionId: string | null
       {loading && !data ? (
         <p className="ep-muted">正在生成审查报告…</p>
       ) : !data ? (
-        <div className="empty">
-          <strong>无法生成报告</strong>
-          <p>会话不存在，或不属于当前租户。</p>
-        </div>
+        <EmptyState title="无法生成报告" description="会话不存在，或不属于当前租户。" />
       ) : (
         <>
           <div className="ep-form-actions">
