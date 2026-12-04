@@ -83,6 +83,86 @@ def _hello(tenant_id: str, device_id: str) -> dict:
     }
 
 
+def test_device_publishes_catalog_over_the_authenticated_channel():
+    account = register_account()
+    tenant_id = account["user"]["tenant_id"]
+    device_id = _insert_device(tenant_id, account["user"]["id"])
+    tool_name = f"device_{device_id[:8]}_files_read_file"
+    hello = _hello(tenant_id, device_id)
+    hello["features"] = [protocol.LOCAL_MCP_CATALOG_FEATURE]
+
+    with TestClient(server.app) as client:
+        with client.websocket_connect("/device/ws") as ws:
+            ws.send_json(hello)
+            accepted = ws.receive_json()
+            assert accepted["features"] == [protocol.LOCAL_MCP_CATALOG_FEATURE]
+
+            ws.send_json({
+                "type": protocol.CATALOG,
+                "catalog": {
+                    "revision": 1,
+                    "services": [{
+                        "local_service_id": "files",
+                        "tools": [{
+                            "remote_name": "read_file",
+                            "description": "read a file",
+                            "input_schema": {"type": "object"},
+                            "risk_level": "LOW",
+                        }],
+                    }],
+                },
+            })
+            ack = ws.receive_json()
+            assert ack["type"] == protocol.CATALOG_OK, ack
+            assert ack["revision"] == 1
+            assert ack["added"] == [tool_name]
+
+            # 旧 revision 重放必须被拒绝，且不会覆盖已发布目录。
+            ws.send_json({
+                "type": protocol.CATALOG,
+                "catalog": {"revision": 1, "services": []},
+            })
+            stale = ws.receive_json()
+            assert stale["type"] == protocol.CATALOG_REJECTED
+            assert stale["code"] == "STALE_REVISION"
+
+    row = _fetch_one(
+        tenant_id,
+        "SELECT enabled,transport FROM tool_definitions WHERE tenant_id=? AND name=?",
+        (tenant_id, tool_name),
+    )
+    assert row["enabled"] is True
+    assert row["transport"] == "device"
+    route = _fetch_one(
+        tenant_id,
+        "SELECT r.local_service_id,r.remote_name,r.revision FROM device_tool_routes r "
+        "JOIN tool_definitions t ON t.id=r.tool_id "
+        "WHERE t.tenant_id=? AND t.name=?",
+        (tenant_id, tool_name),
+    )
+    assert (route["local_service_id"], route["remote_name"], route["revision"]) == (
+        "files", "read_file", 1,
+    )
+
+
+def test_catalog_frame_requires_the_negotiated_feature():
+    account = register_account()
+    tenant_id = account["user"]["tenant_id"]
+    device_id = _insert_device(tenant_id, account["user"]["id"])
+
+    with TestClient(server.app) as client:
+        with client.websocket_connect("/device/ws") as ws:
+            ws.send_json(_hello(tenant_id, device_id))
+            ws.receive_json()
+            ws.send_json({
+                "type": protocol.CATALOG,
+                "catalog": {"revision": 1, "services": []},
+            })
+            rejected = ws.receive_json()
+            assert rejected["type"] == protocol.CATALOG_REJECTED
+            assert rejected["code"] == "CATALOG_UNSUPPORTED"
+
+
 def test_handshake_stamps_last_seen_and_registers_the_granted_capabilities():
     account = register_account()
     tenant_id = account["user"]["tenant_id"]
@@ -95,6 +175,7 @@ def test_handshake_stamps_last_seen_and_registers_the_granted_capabilities():
             assert hello == {
                 "type": protocol.HELLO_OK, "device_id": device_id,
                 "capabilities": ["local_read_file"],
+                "features": [],
             }
 
             # 握手成功即写心跳时间，不用等设备发 ping。

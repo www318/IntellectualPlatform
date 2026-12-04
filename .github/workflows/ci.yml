@@ -28,6 +28,8 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.12', cache: pip }
       - run: pip install -r requirements-dev.txt
+      - uses: astral-sh/setup-uv@v5
+      - run: uv lock --check
       - uses: arduino/setup-protoc@v3
         with: { version: '29.x' }
       - run: go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.5 && go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
@@ -35,8 +37,13 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y postgresql-client
       - run: ./scripts/generate_proto.sh
       - run: python scripts/validate_contracts.py
+      # 迁移完整性：版本唯一、双目录一致、REQUIRED_SCHEMA_VERSION、Git 纳入与
+      # 历史不可修改。任何一项不通过都必须在跑测试之前失败。
+      - run: python scripts/check_migration_integrity.py
       - run: python -m compileall -q services
       - run: pytest -q
+      # 测试已经把库迁移完，这里再对照 flyway_schema_history 检查结构与历史一致。
+      - run: python scripts/check_migration_integrity.py --database-url "$IPX_TEST_DATABASE_URL"
   gateway:
     runs-on: ubuntu-latest
     steps:
@@ -80,6 +87,13 @@ jobs:
         with: { cmakeVersion: '3.30.x' }
       - run: cmake -S engines/c-core -B build/c && cmake --build build/c && ctest --test-dir build/c --output-on-failure
       - run: cmake -S engines/cpp-search -B build/cpp && cmake --build build/cpp && ctest --test-dir build/cpp --output-on-failure
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -r requirements-dev.txt
+      # Without this step tests/test_native_engines.py silently skips, so the
+      # Python ctypes bridge was never checked against the native kernels.
+      - run: ./scripts/build_native.sh
+      - run: python -m pytest tests/test_native_engines.py -q
   rust:
     runs-on: ubuntu-latest
     steps:
@@ -100,6 +114,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose --env-file .env.example -f deployments/compose/compose.yaml config --quiet
+      # The production overlay references Docker secret files; generate them so
+      # a missing mount fails CI instead of production deployment.
+      - run: ./scripts/bootstrap_secrets.sh
+      - run: >-
+          docker compose --env-file .env.example
+          -f deployments/compose/compose.yaml
+          -f deployments/compose/compose.prod.yaml
+          --profile core config --quiet
   web:
     runs-on: ubuntu-latest
     steps:

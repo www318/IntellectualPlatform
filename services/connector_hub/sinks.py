@@ -5,6 +5,7 @@ Sink 负责三件事：内容解析、文档行 upsert、索引触发。它位�
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import uuid
@@ -46,6 +47,16 @@ def _extract_text(media_type: str, filename: str, payload: bytes, max_bytes: int
         raise UnsupportedContent(f"{filename}: {error.detail}") from error
 
 
+def _merge_metadata(raw, incoming: dict | None) -> str:
+    try:
+        base = json.loads(raw) if raw else {}
+    except (TypeError, ValueError):
+        base = {}
+    if isinstance(base, dict) and incoming:
+        base.update(incoming)
+    return json.dumps(base if isinstance(base, dict) else {}, ensure_ascii=False)
+
+
 class DatabaseSink:
     """按 (data_source_id, external_id) 幂等的知识库写入器。"""
 
@@ -77,27 +88,32 @@ class DatabaseSink:
         record = repository.record_document(self.db, self.tenant_id, self.data_source_id, resource.external_id)
         document_id = str(record["document_id"]) if record and record.get("document_id") else str(uuid.uuid4())
         existing = self.db.execute(
-            "SELECT version FROM documents WHERE id=? AND tenant_id=?",
+            "SELECT version, metadata FROM documents WHERE id=? AND tenant_id=?",
             (document_id, self.tenant_id),
         ).fetchone()
         version = int(existing["version"]) + 1 if existing else 1
+        metadata_json = _merge_metadata(
+            existing["metadata"] if existing else None, resource.metadata,
+        )
         if existing:
             self.db.execute(
                 "UPDATE documents SET filename=?,media_type=?,content=?,byte_size=?,version=?,status='queued',"
-                "checksum=?,object_key=NULL,index_error='',chunk_count=0 WHERE id=? AND tenant_id=?",
+                "checksum=?,metadata=?,object_key=NULL,index_error='',chunk_count=0 "
+                "WHERE id=? AND tenant_id=?",
                 (
                     resource.name, resource.media_type or "application/octet-stream", text, len(content),
-                    version, change.checksum, document_id, self.tenant_id,
+                    version, change.checksum, metadata_json, document_id, self.tenant_id,
                 ),
             )
         else:
             self.db.execute(
                 "INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,"
-                "version,status,checksum,object_key,created_by) VALUES(?,?,?,?,?,?,?,?,'queued',?,NULL,?)",
+                "version,status,checksum,metadata,object_key,created_by) "
+                "VALUES(?,?,?,?,?,?,?,?,'queued',?,?,NULL,?)",
                 (
                     document_id, self.tenant_id, self.knowledge_base_id, resource.name,
                     resource.media_type or "application/octet-stream", text, len(content),
-                    version, change.checksum, self.created_by or None,
+                    version, change.checksum, metadata_json, self.created_by or None,
                 ),
             )
         if self.ingest == "dispatch":

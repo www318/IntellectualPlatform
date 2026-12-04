@@ -6,6 +6,7 @@ export interface NavItem {
   icon: string;
   badge?: "inbox";
   desc?: string;
+  availability?: "available" | "planned";
 }
 
 export interface NavGroup {
@@ -78,6 +79,7 @@ export const PRIMARY_GROUPS: NavGroup[] = [
     label: "知识与 Agent",
     items: [
       { view: "knowledge", label: "知识库", icon: ICONS.knowledge },
+      { view: "agent-command-center", label: "Agent 指挥中心", icon: ICONS.agents },
       { view: "agent-board", label: "Agent 协作看板", icon: ICONS.board },
     ],
   },
@@ -135,12 +137,15 @@ export const EXTENSION_GROUPS: NavGroup[] = [
   {
     label: "集成",
     items: [
+      { view: "tools", label: "能力中心", icon: ICONS.tools, desc: "工具、来源、执行位置与有效状态" },
       { view: "mcp", label: "工具与 MCP", icon: ICONS.tools, desc: "MCP 端点、健康与工具授权" },
+      { view: "local-mcp", label: "本地 MCP", icon: ICONS.integration, desc: "本机子进程、工具发现与目录发布" },
       { view: "datasources", label: "数据源", icon: ICONS.datasource, desc: "外部数据接入与同步" },
-      { view: "a2a", label: "A2A", icon: ICONS.a2a, desc: "Agent 间协议与端点" },
+      { view: "a2a", label: "A2A", icon: ICONS.a2a, desc: "Agent 间协议与端点", availability: "planned" },
       { view: "integrations", label: "外部系统", icon: ICONS.integration, desc: "外部系统连接与凭证" },
       { view: "im", label: "手机与 IM", icon: ICONS.im, desc: "手机扫码接入，或用 IM 私聊遥控桌面端" },
       { view: "devices", label: "本地设备", icon: ICONS.devices, desc: "本机运行时与工具授权" },
+      { view: "plugin-market", label: "插件市场", icon: ICONS.plugin, desc: "浏览、安装与上架审核" },
     ],
   },
   {
@@ -149,7 +154,7 @@ export const EXTENSION_GROUPS: NavGroup[] = [
       { view: "monitor", label: "运行监控", icon: ICONS.monitor, desc: "运行指标、成功率与异常" },
       { view: "costs", label: "Token 与成本", icon: ICONS.costs, desc: "Token 用量与成本分摊" },
       { view: "evaluations", label: "评估", icon: ICONS.evaluation, desc: "数据集评估与对比" },
-      { view: "experiments", label: "实验", icon: ICONS.experiment, desc: "提示与策略实验" },
+      { view: "experiments", label: "实验", icon: ICONS.experiment, desc: "提示与策略实验", availability: "planned" },
     ],
   },
   {
@@ -158,8 +163,9 @@ export const EXTENSION_GROUPS: NavGroup[] = [
       { view: "settings", label: "系统设置", icon: ICONS.settings, desc: "租户、模型与系统参数" },
       { view: "policies", label: "策略与安全", icon: ICONS.policy, desc: "权限、安全与数据边界" },
       { view: "audit", label: "审计日志", icon: ICONS.audit, desc: "操作与执行审计" },
+      { view: "change-reviews", label: "变更审查", icon: ICONS.evaluation, desc: "多 Agent 审查会话与决策验证" },
       { view: "templates", label: "模板管理", icon: ICONS.template, desc: "任务与交付模板" },
-      { view: "plugins", label: "插件管理", icon: ICONS.plugin, desc: "插件注册与版本" },
+      { view: "plugins", label: "插件管理", icon: ICONS.plugin, desc: "插件注册、版本与运行时" },
     ],
   },
 ];

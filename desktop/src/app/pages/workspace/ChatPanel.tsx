@@ -3,20 +3,18 @@ import {
   useEffect,
   useRef,
   useState,
+  type DragEvent,
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import DOMPurify from "dompurify";
-import { marked } from "marked";
 
 import { client } from "../../api";
+import { fetchCapabilities, type CapabilityItem, type SkillMode } from "../../capabilities-api";
 import { useConfirm } from "../../confirm";
 import { useNavigate } from "../../router";
 import type {
   AgentRunDetail,
   AgentSummary,
-  ChatProcessStep,
-  ChatUsage,
   ConversationMessage,
   ConversationSummary,
   KnowledgeBase,
@@ -24,8 +22,10 @@ import type {
   PermissionMode,
   RunEventItem,
   RunEventPage,
+  ToolApproval,
 } from "../../../types";
 import { toast } from "../../../ui";
+import { workspaceApi } from "../../../workspace";
 import {
   applyEvent,
   type ChatFileContext,
@@ -33,17 +33,34 @@ import {
   type ChatTurn,
 } from "./chat-stream";
 import {
-  PROCESS_BADGES,
-  formatDuration,
+  contextBillFromRunEvents,
+  contextSnapshotsFromRunEvents,
   processFromRunEvents,
-  processGlyph,
-  processStateText,
   processUsage,
 } from "./process";
+import {
+  estimateTokens,
+  type ContextPreview,
+  type ContextSnapshotSummary,
+  type FrozenChatContext,
+} from "@ipx/ui-contract";
+import { useChatContext } from "../../hooks/useChatContext";
+import {
+  MESSAGE_COLLAPSE_LINES,
+  formatBytes,
+  splitUserMessage,
+  userMessageLineCount,
+} from "./chat-format";
+import { ComposerSelect } from "./chat/ComposerSelect";
+import { ModelPicker } from "./chat/ModelPicker";
+import { ProcessTimeline } from "./chat/ProcessTimeline";
+import { ContextPanel } from "./context/ContextPanel";
+import { MarkdownBody } from "./MarkdownBody";
 
 const NO_KB = "";
-const MAX_CONTEXT_CHARS = 10_000;
-const QUESTION_RESERVE = 1_800;
+/** 只把可读文本作为附件；二进制文件即使读出来也会变成乱码。 */
+const TEXT_FILE_RE = /\.(?:txt|md|markdown|mdx|json|jsonl|csv|tsv|log|ya?ml|toml|ini|conf|cfg|xml|html?|css|scss|sass|less|js|jsx|mjs|cjs|ts|tsx|py|rb|go|rs|java|kt|kts|swift|c|h|cc|cpp|hpp|cs|php|sh|bash|zsh|fish|sql|graphql|gql|vue|svelte|patch|diff|env)$/i;
+const TEXT_FILE_NAMES = /^(?:dockerfile|makefile|readme|license|\.env)/i;
 
 const MODEL_KEY = "ipx.desktop.chat.model";
 const MODEL_AUTO_KEY = "ipx.desktop.chat.model.auto";
@@ -78,6 +95,10 @@ interface ChatPanelProps {
   dirty?: boolean;
   onOpenChangedFile?: (path: string) => void;
   onShowGit?: () => void;
+  /** 同步读取编辑器当前选区；没有选区返回 null。 */
+  readEditorSelection?: () => { text: string; start: number; end: number } | null;
+  /** 同步读取终端当前选区；没有选中返回空串。 */
+  readTerminalSelection?: () => string;
 }
 
 function readPref(key: string, fallback: string): string {
@@ -101,8 +122,61 @@ function turnId(): string {
   return `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
+/**
+ * 把一条历史用户消息还原成冻结快照。
+ *
+ * 优先用结构化附件；只有旧消息才退回 `contexts`。绝不拿当前编辑器内容冒充历史正文。
+ */
+function frozenFromTurn(turn: ChatTurn | undefined): FrozenChatContext {
+  if (!turn) {
+    return { revision: 0, attachments: [], receipts: [], omitted: [], estimatedTokens: 0 };
+  }
+  if (turn.contextAttachments?.length) {
+    return {
+      revision: 0,
+      attachments: turn.contextAttachments,
+      receipts: turn.contextAttachments.map((item) => ({
+        id: item.id,
+        kind: item.kind,
+        label: item.label,
+        status: item.truncated ? "partial" : "included",
+        estimatedTokens: estimateTokens(item.content),
+      })),
+      omitted: turn.contextOmitted ?? [],
+      estimatedTokens: turn.contextAttachments.reduce((sum, item) => sum + estimateTokens(item.content), 0),
+    };
+  }
+  const attachments = (turn.contexts ?? []).map((context, index) => ({
+    id: `replay_${index}`,
+    kind: "file" as const,
+    label: basename(context.path),
+    relative_path: context.path,
+    content: context.content,
+    content_hash: "",
+    origin: "disk" as const,
+    truncated: context.truncated,
+  }));
+  return {
+    revision: 0,
+    attachments,
+    receipts: attachments.map((item) => ({
+      id: item.id,
+      kind: "file" as const,
+      label: item.label,
+      status: item.truncated ? ("partial" as const) : ("included" as const),
+      estimatedTokens: estimateTokens(item.content),
+    })),
+    omitted: [],
+    estimatedTokens: attachments.reduce((sum, item) => sum + estimateTokens(item.content), 0),
+  };
+}
+
 function basename(path: string): string {
   return path.split("/").pop() || path;
+}
+
+function isTextFile(name: string): boolean {
+  return TEXT_FILE_RE.test(name) || TEXT_FILE_NAMES.test(name);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -121,23 +195,6 @@ function chatDuration(value?: number): string {
   if (value < 1000) return `${Math.round(value)}ms`;
   if (value < 60_000) return `${(value / 1000).toFixed(1)}s`;
   return `${Math.floor(value / 60_000)}m${String(Math.round((value % 60_000) / 1000)).padStart(2, "0")}s`;
-}
-
-function changeStatusLabel(status: string): string {
-  switch (status) {
-    case "untracked":
-      return "未跟踪";
-    case "added":
-      return "新增";
-    case "deleted":
-      return "删除";
-    case "renamed":
-      return "重命名";
-    case "conflicted":
-      return "冲突";
-    default:
-      return "修改";
-  }
 }
 
 /** 历史消息里保存的是拼接后的完整问题，展示与重放时去掉附件块。 */
@@ -162,6 +219,7 @@ function historyTime(value?: string | null): string {
 /** 一轮回答的展示状态；消息徽标、锚点颜色与会话大纲共用。 */
 function turnViewState(turn: ChatTurn): { label: string; tone: string } {
   if (turn.error) return { label: "失败", tone: "danger" };
+  if (turn.waitingApproval) return { label: "等待审批", tone: "warn" };
   if (turn.pendingAnswer) return { label: "待确认", tone: "warn" };
   if (turn.cancelled) return { label: "已停止", tone: "muted" };
   if (turn.answered) return { label: "已确认", tone: "done" };
@@ -169,269 +227,34 @@ function turnViewState(turn: ChatTurn): { label: string; tone: string } {
   return { label: "已完成", tone: "done" };
 }
 
-/** 回答正文来自模型，必须先清洗再当 HTML 渲染。 */
-function renderMarkdown(text: string): string {
-  const html = marked.parse(text, { async: false, gfm: true, breaks: true });
-  return DOMPurify.sanitize(typeof html === "string" ? html : String(html));
+function inlineApprovalPreview(approval: ToolApproval): { title: string; body: string; note: string } {
+  const args = approval.arguments ?? {};
+  const command = [args.command, args.cmd, args.shell_command].find((value) => typeof value === "string");
+  const path = typeof args.path === "string" ? args.path : "";
+  const content = [args.content, args.patch, args.text].find((value) => typeof value === "string");
+  const title = approval.tool_name === "local_run_command"
+    ? "允许 Agent 执行此命令？"
+    : "允许 Agent 执行此操作？";
+  let body: string;
+  if (typeof command === "string") {
+    body = `$ ${command}`;
+  } else if (typeof content === "string") {
+    body = `${path ? `${path}\n` : ""}${content}`;
+  } else {
+    const safe = Object.fromEntries(Object.entries(args).map(([key, value]) =>
+      /token|secret|password|credential|api[_-]?key/i.test(key) ? [key, "[已隐藏]"] : [key, value],
+    ));
+    body = JSON.stringify(safe, null, 2);
+  }
+  return {
+    title,
+    body: body.length > 4000 ? `${body.slice(0, 4000)}\n…（内容已截断）` : body,
+    note: approval.tool_name === "local_run_command"
+      ? "允许后只执行这一次命令，不会改变后续调用的审批策略。"
+      : "允许后只执行这一次工具调用，不会改变后续调用的审批策略。",
+  };
 }
 
-/** 把当前文件作为上下文拼进问题，格式与迁移前一致。 */
-function composeQuestion(question: string, contexts: ChatFileContext[]): string {
-  if (contexts.length === 0) return question;
-  const files = contexts
-    .map(
-      (context) =>
-        `<file path="${context.path}">\n${context.content}${context.truncated ? "\n…（内容已截断）" : ""}\n</file>`,
-    )
-    .join("\n\n");
-  return `${question}\n\n以下是用户从工作区引用的文件，请结合它们回答：\n${files}`;
-}
-
-function initials(name: string): string {
-  const trimmed = name.trim();
-  if (!trimmed) return "?";
-  const parts = trimmed.split(/[\s._\-/]+/).filter(Boolean);
-  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-  return trimmed.slice(0, 2).toUpperCase();
-}
-
-function ModelPicker({
-  models,
-  selectedId,
-  auto,
-  open,
-  onToggle,
-  onSelect,
-  onAuto,
-  onManage,
-}: {
-  models: ModelProfile[];
-  selectedId: string;
-  auto: boolean;
-  open: boolean;
-  onToggle: () => void;
-  onSelect: (id: string) => void;
-  onAuto: () => void;
-  onManage: () => void;
-}) {
-  const boxRef = useRef<HTMLDivElement | null>(null);
-  const selected = models.find((profile) => profile.id === selectedId) ?? null;
-  const label = auto || !selected ? "Auto" : selected.model;
-
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: PointerEvent) => {
-      if (!boxRef.current?.contains(event.target as Node)) onToggle();
-    };
-    window.addEventListener("pointerdown", close);
-    return () => window.removeEventListener("pointerdown", close);
-  }, [open, onToggle]);
-
-  return (
-    <div className={`ws-model-picker${open ? " is-open" : ""}`} ref={boxRef}>
-      <button
-        className="ws-model-trigger"
-        type="button"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        title={selected ? `${selected.name} · ${selected.model} · ${selected.provider_name}` : "选择模型"}
-        onClick={onToggle}
-      >
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
-          <path d="M12 3.5 20 8v8l-8 4.5L4 16V8z" />
-          <path d="M12 12v8.5M12 12l8-4M12 12 4 8" />
-        </svg>
-        <span className="ws-model-trigger-name">{label}</span>
-        <svg className="ws-model-chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-          <path d="m6 9 6 6 6-6" />
-        </svg>
-      </button>
-      <div className="ws-model-menu" role="listbox" aria-label="模型列表">
-        <div className="ws-model-menu-head">
-          <span className="ws-model-menu-title">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
-              <rect x="4" y="7" width="16" height="12" rx="3" />
-              <path d="M12 4v3M9 12h.01M15 12h.01" />
-            </svg>
-            Auto
-          </span>
-          <button
-            className={`ws-switch${auto ? " on" : ""}`}
-            type="button"
-            role="switch"
-            aria-checked={auto}
-            title="由 Agent 绑定与 Harness 默认决定模型"
-            onClick={onAuto}
-          >
-            <span className="ws-switch-knob" />
-          </button>
-        </div>
-        <div className="ws-model-menu-list">
-          {models.length === 0 ? (
-            <div className="ws-model-empty">还没有登记模型，先在模型服务里添加。</div>
-          ) : (
-            models.map((profile) => (
-              <button
-                className={`ws-model-row${!auto && profile.id === selectedId ? " active" : ""}${profile.enabled ? "" : " is-disabled"}`}
-                type="button"
-                role="option"
-                aria-selected={!auto && profile.id === selectedId}
-                key={profile.id}
-                disabled={!profile.enabled}
-                title={`${profile.name} · ${profile.model} · ${profile.provider_name}`}
-                onClick={() => onSelect(profile.id)}
-              >
-                <span className="ws-model-badge" aria-hidden="true">
-                  {initials(profile.provider_name || profile.name)}
-                </span>
-                <span className="ws-model-row-name">{profile.name}</span>
-                <span className="ws-model-row-meta" title={profile.model}>
-                  {profile.model}
-                </span>
-              </button>
-            ))
-          )}
-        </div>
-        <div className="ws-model-menu-foot">
-          <button className="ws-model-manage" type="button" onClick={onManage}>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
-              <circle cx="12" cy="12" r="3.2" />
-              <path d="M12 3.5v2M12 18.5v2M20.5 12h-2M5.5 12h-2M18 6l-1.4 1.4M7.4 16.6 6 18M18 18l-1.4-1.4M7.4 7.4 6 6" />
-            </svg>
-            <span>添加模型</span>
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ProcessTimeline({
-  steps,
-  streaming,
-  usage,
-  agentLabel,
-  modelLabel,
-}: {
-  steps: ChatProcessStep[] | undefined;
-  streaming?: boolean;
-  usage?: ChatUsage;
-  agentLabel?: string;
-  modelLabel?: string;
-}) {
-  const items = steps ?? [];
-  if (items.length === 0 && !streaming) return null;
-
-  const counts = { retrieval: 0, mcp: 0, agent: 0, web: 0, workspace: 0, tool: 0, plan: 0 };
-  for (const step of items) counts[step.kind] += 1;
-  const failed = items.filter((step) => step.status === "failed").length;
-  // 再规划决策单独成行，但不是工具步骤，不参与“N 步”统计。
-  const actionable = items.filter((step) => step.kind !== "plan").length;
-
-  const summary: string[] = [streaming ? "执行中" : failed > 0 ? "已结束" : "已完成"];
-  summary.push(actionable ? `${actionable} 步` : "正在规划步骤");
-  if (counts.retrieval) summary.push(`检索 ${counts.retrieval}`);
-  if (counts.mcp) summary.push(`MCP ${counts.mcp}`);
-  if (counts.agent) summary.push(`Agent ${counts.agent}`);
-  if (counts.web) summary.push(`网页 ${counts.web}`);
-  if (counts.workspace) summary.push(`文件 ${counts.workspace}`);
-  if (failed > 0) summary.push(`${failed} 步失败`);
-
-  const model = usage?.model || modelLabel;
-  const tokens = (usage?.promptTokens ?? 0) + (usage?.completionTokens ?? 0);
-
-  return (
-    <details className={`proc${streaming ? " proc--live" : ""}`} open={streaming || undefined}>
-      <summary title="执行记录来自运行事件，不包含模型内部隐藏推理">
-        <span className="proc-status">
-          {streaming ? (
-            <span className="proc-spinner" aria-hidden="true" />
-          ) : failed > 0 ? (
-            <span className="proc-check failed" aria-hidden="true">!</span>
-          ) : (
-            <span className="proc-check" aria-hidden="true">✓</span>
-          )}
-        </span>
-        <span className="proc-heading">
-          <span className="proc-title">执行过程</span>
-          <span className="proc-sub">
-            {summary.map((part, index) => (
-              <span key={part}>
-                {index > 0 ? " · " : ""}
-                {part.includes("失败") ? <span className="proc-sub-error">{part}</span> : part}
-              </span>
-            ))}
-          </span>
-        </span>
-        <span className="proc-caret" aria-hidden="true">›</span>
-      </summary>
-      <ol className="proc-list">
-        {items.length === 0 ? (
-          <li className="proc-step proc-step--ghost">
-            <span className="proc-index" aria-hidden="true">…</span>
-            <div className="proc-body">
-              <div className="proc-line">
-                <span className="proc-label">正在理解问题并规划步骤</span>
-                <span className="typing-dots" aria-hidden="true">
-                  <i />
-                  <i />
-                  <i />
-                </span>
-              </div>
-            </div>
-          </li>
-        ) : (
-          items.map((step, index) => (
-            <li className={`proc-step ${step.status}`} key={`${step.id}-${index}`}>
-              <span className="proc-index" aria-hidden="true">
-                {processGlyph(step)}
-              </span>
-              <div className="proc-body">
-                <div className="proc-line">
-                  <span className="proc-label">{step.label}</span>
-                  <span className={`proc-badge ${step.kind}`}>{PROCESS_BADGES[step.kind]}</span>
-                  {step.durationMs ? (
-                    <span className="proc-duration">{formatDuration(step.durationMs)}</span>
-                  ) : null}
-                </div>
-                <div className="proc-meta">
-                  {step.tool ? (
-                    <code className="proc-tool" title={step.tool}>
-                      {step.tool}
-                    </code>
-                  ) : null}
-                  {step.tool ? <span className="proc-sep">·</span> : null}
-                  <span className={`proc-state ${step.status}`}>{processStateText(step)}</span>
-                </div>
-                {step.detail ? <div className="proc-detail">{step.detail}</div> : null}
-              </div>
-            </li>
-          ))
-        )}
-      </ol>
-      {usage || model || agentLabel ? (
-        <div className="proc-foot">
-          {model ? <span className="proc-foot-item">{model}</span> : null}
-          {agentLabel ? <span className="proc-foot-item">{agentLabel}</span> : null}
-          {tokens > 0 ? (
-            <span className="proc-foot-item">
-              {usage?.promptTokens ?? 0} + {usage?.completionTokens ?? 0} tokens
-            </span>
-          ) : null}
-        </div>
-      ) : null}
-    </details>
-  );
-}
-
-/**
- * 工作区对话面板。
- *
- * 两条通路共用一套事件解析：
- * * 选了知识库 → `/knowledge-bases/{id}/agent/stream`，答案带引用；
- * * 没选知识库 → `/agent/chat/stream`，只用本地与设备工具（无检索）。
- * 事件格式两者一致（run / plan / step_* / delta / answer / question / usage / done / error）。
- */
 export function ChatPanel({
   onClose,
   side,
@@ -447,9 +270,12 @@ export function ChatPanel({
   dirty,
   onOpenChangedFile,
   onShowGit,
+  readEditorSelection,
+  readTerminalSelection,
 }: ChatPanelProps) {
   const navigate = useNavigate();
   const confirm = useConfirm();
+  const [approvalBusyId, setApprovalBusyId] = useState<string | null>(null);
   const [bases, setBases] = useState<KnowledgeBase[]>([]);
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const [models, setModels] = useState<ModelProfile[]>([]);
@@ -465,7 +291,20 @@ export function ChatPanel({
   const [tab, setTab] = useState<ChatTab>(() =>
     readPref(INSPECTOR_TAB_KEY, "chat") === "context" ? "context" : "chat",
   );
-  const [attachFile, setAttachFile] = useState(false);
+  /** 未发送的上下文草稿：附件、体积与发送前的冻结快照。 */
+  const chatContext = useChatContext();
+  /** 「附带当前文件」用附件身份记住自己，取消时只移除这一项。 */
+  const [currentFileAttachmentId, setCurrentFileAttachmentId] = useState<string | null>(null);
+  /** 发送前预览结果：只描述用户材料，不代表实际调用。 */
+  const [preview, setPreview] = useState<ContextPreview | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [skillMode, setSkillMode] = useState<SkillMode>("auto");
+  const [skillIds, setSkillIds] = useState<string[]>([]);
+  const [skillOptions, setSkillOptions] = useState<CapabilityItem[]>([]);
+  const [skillEnabled, setSkillEnabled] = useState(true);
+  const [skillMenuOpen, setSkillMenuOpen] = useState(false);
+  const [dropActive, setDropActive] = useState(false);
   const [draft, setDraft] = useState("");
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [busy, setBusy] = useState(false);
@@ -479,9 +318,12 @@ export function ChatPanel({
   const [history, setHistory] = useState<ConversationSummary[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyDeletingId, setHistoryDeletingId] = useState<string | null>(null);
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
   const [editingTurnId, setEditingTurnId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
+  /** 展开过的长消息：默认收起，展开状态跟着这条消息走，不写偏好。 */
+  const [expandedTurns, setExpandedTurns] = useState<ReadonlySet<string>>(() => new Set());
   const [tip, setTip] = useState<{
     id: string;
     label: string;
@@ -493,6 +335,7 @@ export function ChatPanel({
   } | null>(null);
 
   const logRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const editRef = useRef<HTMLTextAreaElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -500,6 +343,17 @@ export function ChatPanel({
   const turnTokenRef = useRef(0);
   const busyRef = useRef(false);
   const autoScrollRef = useRef(true);
+  // SSE token 事件可能每秒到达上百次；按动画帧合并后只提交一次 turns 状态。
+  const pendingEventsRef = useRef(new Map<string, ChatStreamEvent[]>());
+  const flushHandleRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (flushHandleRef.current !== null) cancelAnimationFrame(flushHandleRef.current);
+      pendingEventsRef.current.clear();
+    },
+    [],
+  );
 
   const canAttach = Boolean(activePath && activeContent && !activeBinary);
 
@@ -573,6 +427,33 @@ export function ChatPanel({
     setKbId((current) => (current && !bases.some((base) => base.id === current) ? NO_KB : current));
   }, [bases]);
 
+  // 技能目录随 Agent 变化：只展示当前可见技能；不可用的显式选择要自动移除。
+  useEffect(() => {
+    let alive = true;
+    fetchCapabilities(agentId || null)
+      .then((result) => {
+        if (!alive) return;
+        setSkillOptions(result.skills.items);
+        setSkillEnabled(result.skills.enabled);
+        if (!result.skills.enabled) {
+          setSkillIds([]);
+          setSkillMode("auto");
+          return;
+        }
+        setSkillIds((current) =>
+          current.filter((id) =>
+            result.skills.items.some((item) => item.id === id && item.status === "available"),
+          ),
+        );
+      })
+      .catch(() => {
+        // 技能目录不可用不阻塞对话；选择器保持上一次状态。
+      });
+    return () => {
+      alive = false;
+    };
+  }, [agentId]);
+
   // 发送中每 500ms 刷新秒表。
   useEffect(() => {
     if (!busy) return;
@@ -584,12 +465,16 @@ export function ChatPanel({
 
   // 只有用户停在底部时才跟随新内容，避免打断向上翻阅。
   useEffect(() => {
-    const log = logRef.current;
-    if (!log) return;
-    if (autoScrollRef.current) {
+    if (!autoScrollRef.current) return;
+    // Reading scrollHeight during commit forces a synchronous layout; defer it
+    // to the next frame so token bursts cannot stall painting.
+    const handle = requestAnimationFrame(() => {
+      const log = logRef.current;
+      if (!log || !autoScrollRef.current) return;
       log.scrollTop = log.scrollHeight;
       setAtBottom(true);
-    }
+    });
+    return () => cancelAnimationFrame(handle);
   }, [turns]);
 
   // 输入框随内容增高，最多 120px。
@@ -610,14 +495,116 @@ export function ChatPanel({
     [],
   );
 
-  // 当前文件被关闭或变成二进制时，取消附件态。
+  /** 附带当前编辑器内容（未保存版本），返回提示文案而不是静默切换。 */
+  async function toggleCurrentFileAttachment(): Promise<void> {
+    if (currentFileAttachmentId) {
+      chatContext.removeAttachment(currentFileAttachmentId);
+      setCurrentFileAttachmentId(null);
+      return;
+    }
+    if (!canAttach || !activePath || activeContent === null) return;
+    const result = await chatContext.addAttachment({
+      kind: "file",
+      label: `${basename(activePath)}（编辑器版本）`,
+      relativePath: activePath,
+      content: activeContent,
+      origin: "editor_buffer",
+    });
+    if (!result.ok) {
+      toast(result.error ?? "无法附带当前文件", "warn");
+      return;
+    }
+    setCurrentFileAttachmentId(result.id ?? null);
+  }
+
+  /**
+   * 附带编辑器选区：只带用户真正选中的行范围。
+   *
+   * 选区过大时不上交整份文件，而是提示缩小范围——这比静默只保留文件开头诚实。
+   */
+  async function attachEditorSelection(): Promise<void> {
+    if (busyRef.current) return;
+    const selection = readEditorSelection?.() ?? null;
+    if (!activePath) {
+      toast("选区需要关联一个已打开的文件", "warn");
+      return;
+    }
+    if (!selection) {
+      toast("先在编辑器里选中一段代码", "warn");
+      return;
+    }
+    const result = await chatContext.addAttachment({
+      kind: "selection",
+      label: `${basename(activePath)} 第 ${selection.start}–${selection.end} 行`,
+      relativePath: activePath,
+      content: selection.text,
+      origin: "editor_buffer",
+      lineRange: { start: selection.start, end: selection.end },
+    });
+    if (!result.ok) toast(result.error ?? "无法添加选区", "warn");
+  }
+
+  /** 附带终端选区：只带用户选中的可见输出，不采集按键或整段 shell 历史。 */
+  async function attachTerminalSelection(): Promise<void> {
+    if (busyRef.current) return;
+    const text = readTerminalSelection?.() ?? "";
+    if (!text.trim()) {
+      toast("先在终端里选中要附带的输出", "warn");
+      return;
+    }
+    const lines = text.split("\n").length;
+    const result = await chatContext.addAttachment({
+      kind: "terminal",
+      label: `终端输出（${lines} 行）`,
+      content: text,
+      origin: "terminal",
+    });
+    if (!result.ok) toast(result.error ?? "无法添加终端输出", "warn");
+  }
+
+  // 当前文件被关闭或变成二进制时，取消附件态并移除对应附件。
   useEffect(() => {
-    if (!canAttach) setAttachFile(false);
-  }, [canAttach]);
+    if (canAttach) return;
+    if (currentFileAttachmentId) chatContext.removeAttachment(currentFileAttachmentId);
+    setCurrentFileAttachmentId(null);
+  }, [canAttach, currentFileAttachmentId, chatContext]);
+
+  // 编辑器内容变了：把依赖它的附件标记为过期，但不改写已发送的快照。
+  useEffect(() => {
+    if (!activePath) return;
+    chatContext.markStale(
+      (attachment) => attachment.origin === "editor_buffer" && attachment.relativePath === activePath,
+    );
+  }, [activePath, activeContent, chatContext]);
+
+  // 材料或模型变了，旧预览就失效：不能把过期估算当成当前结论展示。
+  useEffect(() => {
+    setPreview(null);
+  }, [chatContext.attachments, modelProfileId]);
 
   const patchTurn = useCallback((id: string, patch: Partial<ChatTurn>) => {
     setTurns((current) => current.map((turn) => (turn.id === id ? { ...turn, ...patch } : turn)));
   }, []);
+
+  const loadApprovalForRun = useCallback(async (runId: string, assistantId: string) => {
+    try {
+      const items = await client.request<ToolApproval[]>("/tool-approvals");
+      const approval = items.find((item) => item.run_id === runId && item.status === "pending");
+      if (approval) {
+        patchTurn(assistantId, { waitingApproval: true, approvalId: approval.id, approval, approvalError: undefined });
+      } else {
+        patchTurn(assistantId, {
+          waitingApproval: true,
+          approvalError: "任务正在等待审批，但没有读到对应的审批请求。可刷新重试，或打开审批中心查看。",
+        });
+      }
+    } catch (cause) {
+      patchTurn(assistantId, {
+        waitingApproval: true,
+        approvalError: cause instanceof Error ? cause.message : String(cause),
+      });
+    }
+  }, [patchTurn]);
 
   /** 收尾时补上耗时，避免每个调用点各自记时间。 */
   const finishTurn = useCallback((id: string, patch: Partial<ChatTurn>) => {
@@ -633,7 +620,41 @@ export function ChatPanel({
     );
   }, []);
 
-  /** 事件折叠交给纯函数，组件只负责按 id 替换那一轮。 */
+  /** 按 id 批量折叠事件：一帧内同一轮只触发一次 setTurns。 */
+  const flushTurnEvents = useCallback(() => {
+    if (flushHandleRef.current !== null) {
+      cancelAnimationFrame(flushHandleRef.current);
+      flushHandleRef.current = null;
+    }
+    const pending = pendingEventsRef.current;
+    if (!pending.size) return;
+    pendingEventsRef.current = new Map();
+    setTurns((current) => {
+      let next = current;
+      for (const [id, events] of pending) {
+        next = next.map((turn) => {
+          if (turn.id !== id) return turn;
+          let updated = turn;
+          for (const event of events) {
+            updated = applyEvent(updated, event);
+            if (event.type === "run" && event.agent_id) {
+              const name = agents.find((agent) => agent.id === event.agent_id)?.name;
+              if (name) updated = { ...updated, agentLabel: name };
+            }
+          }
+          if (turn.streaming && !updated.streaming && updated.durationMs === undefined) {
+            updated = {
+              ...updated,
+              durationMs: Math.max(0, Date.now() - (updated.createdAt ?? Date.now())),
+            };
+          }
+          return updated;
+        });
+      }
+      return next;
+    });
+  }, [agents]);
+
   const foldEvent = useCallback(
     (id: string, event: ChatStreamEvent) => {
       if (event.type === "run" && event.conversation_id) {
@@ -658,25 +679,15 @@ export function ChatPanel({
       if (event.type === "error") {
         setPendingQuestion(null);
       }
-      setTurns((current) =>
-        current.map((turn) => {
-          if (turn.id !== id) return turn;
-          let next = applyEvent(turn, event);
-          if (event.type === "run" && event.agent_id) {
-            const name = agents.find((agent) => agent.id === event.agent_id)?.name;
-            if (name) next = { ...next, agentLabel: name };
-          }
-          if (turn.streaming && !next.streaming && next.durationMs === undefined) {
-            next = {
-              ...next,
-              durationMs: Math.max(0, Date.now() - (next.createdAt ?? Date.now())),
-            };
-          }
-          return next;
-        }),
-      );
+      const pending = pendingEventsRef.current;
+      const queued = pending.get(id) ?? [];
+      queued.push(event);
+      pending.set(id, queued);
+      if (flushHandleRef.current === null) {
+        flushHandleRef.current = requestAnimationFrame(flushTurnEvents);
+      }
     },
-    [agents],
+    [flushTurnEvents],
   );
 
   function assistantLabels(): { agentLabel: string; modelLabel: string } {
@@ -746,7 +757,14 @@ export function ChatPanel({
           return;
         }
         if (status === "waiting_approval") {
-          finish({ text: "该操作需要审批，通过后运行会自动继续。" });
+          finish({
+            waitingApproval: true,
+            approvalId: undefined,
+            approval: undefined,
+            approvalError: undefined,
+            text: "",
+          });
+          void loadApprovalForRun(runId, assistantId);
           setPendingQuestion(null);
           return;
         }
@@ -782,14 +800,102 @@ export function ChatPanel({
       });
       setPendingQuestion(null);
     },
-    [finishTurn, patchTurn],
+    [finishTurn, loadApprovalForRun, patchTurn],
   );
 
-  async function submitChatQuestion(question: string, contexts: ChatFileContext[]): Promise<void> {
+  const approvalPollKey = turns
+    .filter((turn) => turn.role === "assistant" && turn.waitingApproval && turn.runId)
+    .map((turn) => `${turn.runId}:${turn.approvalId ?? ""}`)
+    .join("|");
+
+  useEffect(() => {
+    const waiting = turns.filter(
+      (turn) => turn.role === "assistant" && turn.waitingApproval && turn.runId,
+    );
+    if (!waiting.length) return;
+    let alive = true;
+    let polling = false;
+    const refresh = async () => {
+      if (polling) return;
+      polling = true;
+      try {
+        await Promise.all(waiting.map(async (turn) => {
+          if (!turn.runId) return;
+          const [runResult, approvalResult, eventsResult] = await Promise.allSettled([
+            client.request<AgentRunDetail>(`/agent/runs/${encodeURIComponent(turn.runId)}`),
+            turn.approvalId
+              ? client.request<ToolApproval>(`/tool-approvals/${encodeURIComponent(turn.approvalId)}`)
+              : Promise.resolve(null),
+            client.request<RunEventPage>(
+              `/runs/${encodeURIComponent(turn.runId)}/events?format=json&after=0&limit=200`,
+            ),
+          ]);
+          if (!alive) return;
+          if (eventsResult.status === "fulfilled" && eventsResult.value.events?.length) {
+            const events = eventsResult.value.events;
+            const usage = processUsage(events);
+            patchTurn(turn.id, {
+              process: processFromRunEvents(events),
+              ...(usage ? { usage } : {}),
+            });
+          }
+          if (approvalResult.status === "fulfilled" && approvalResult.value) {
+            patchTurn(turn.id, { approval: approvalResult.value, approvalError: undefined });
+          }
+          if (runResult.status !== "fulfilled") return;
+          const detail = runResult.value;
+          if (detail.status === "completed") {
+            finishTurn(turn.id, { waitingApproval: false, text: detail.answer || "（没有返回答案）", error: undefined });
+          } else if (detail.status === "failed") {
+            finishTurn(turn.id, { waitingApproval: false, text: detail.answer || "", error: detail.error || "运行失败" });
+          } else if (detail.status === "cancelled") {
+            finishTurn(turn.id, { waitingApproval: false, cancelled: true });
+          }
+        }));
+      } finally {
+        polling = false;
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 2500);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  // The key intentionally tracks only the set of paused runs and their approval IDs.
+  // Approval status updates do not restart the poll loop.
+  }, [approvalPollKey, finishTurn, patchTurn]);
+
+  async function decideInlineApproval(turn: ChatTurn, decision: "approved" | "rejected") {
+    if (!turn.approvalId || approvalBusyId) return;
+    setApprovalBusyId(turn.approvalId);
+    patchTurn(turn.id, { approvalError: undefined });
+    try {
+      await client.request(`/tool-approvals/${encodeURIComponent(turn.approvalId)}/decision`, {
+        method: "POST",
+        body: {
+          decision,
+          reason: decision === "approved" ? "从 AI 对话审批卡片批准本次调用" : "从 AI 对话审批卡片拒绝本次调用",
+        },
+      });
+    } catch (cause) {
+      patchTurn(turn.id, { approvalError: cause instanceof Error ? cause.message : String(cause) });
+    } finally {
+      setApprovalBusyId(null);
+    }
+  }
+
+  async function submitChatQuestion(question: string, frozen: FrozenChatContext): Promise<void> {
     if (busyRef.current) return;
     const labels = assistantLabels();
     const assistantId = turnId();
     const now = Date.now();
+    // 兼容旧路径：编辑/重发仍以「文件上下文」记录附件内容，便于原样重放。
+    const contexts: ChatFileContext[] = frozen.attachments.map((item) => ({
+      path: item.relative_path ?? item.label,
+      content: item.content,
+      truncated: item.truncated,
+    }));
     setTurns((current) => [
       ...current,
       {
@@ -797,8 +903,12 @@ export function ChatPanel({
         role: "user",
         text: question,
         prompt: question,
-        contexts,
-        ...(contexts.length ? { attachments: contexts.map((context) => basename(context.path)) } : {}),
+        ...(contexts.length ? { contexts } : {}),
+        ...(frozen.attachments.length
+          ? { attachments: frozen.attachments.map((item) => basename(item.relative_path ?? item.label)) }
+          : {}),
+        ...(frozen.attachments.length ? { contextAttachments: frozen.attachments } : {}),
+        ...(frozen.omitted.length ? { contextOmitted: frozen.omitted } : {}),
         createdAt: now,
       },
       {
@@ -828,13 +938,30 @@ export function ChatPanel({
         method: "POST",
         signal: controller.signal,
         body: {
-          question: composeQuestion(question, contexts),
+          // 问题与附件分开传输：附件不再拼进 question，也不受 2000 字符限制牵连。
+          question,
           limit: 5,
           permission_mode: permissionMode,
           agent_id: agentId || null,
           // Auto 交给 Agent 绑定与 Harness 默认；否则用对话框里选定的模型。
           model_profile_id: modelAuto ? null : modelProfileId || null,
+          skill_selection: {
+            mode: skillIds.length ? "explicit" : skillMode,
+            skill_ids: skillIds,
+            skill_versions: {},
+            limit: 2,
+          },
+          capability_context: { selected_skill_ids: skillIds },
           ...(conversationRef.current ? { conversation_id: conversationRef.current } : {}),
+          ...(frozen.attachments.length
+            ? {
+                context: {
+                  version: 1,
+                  draft_revision: frozen.revision,
+                  attachments: frozen.attachments,
+                },
+              }
+            : {}),
         },
       })) {
         if (token !== turnTokenRef.current) break;
@@ -850,6 +977,8 @@ export function ChatPanel({
         foldEvent(assistantId, event);
       }
       if (token !== turnTokenRef.current) return;
+      // 先落盘这一帧尚未刷新的事件，再执行收尾，避免顺序倒置。
+      flushTurnEvents();
       // 流已关闭但没收到 done：按完成收尾，并补上“没有返回答案”。
       setTurns((current) =>
         current.map((turn) => {
@@ -978,6 +1107,145 @@ export function ChatPanel({
     }
   }
 
+  /**
+   * 读取本地文本文件作为附件。
+   *
+   * 去重按附件身份与内容摘要，不再按文件名：两个目录下的同名文件是两份材料。
+   * 超限时保留截断标记与提示，不静默丢弃。
+   */
+  async function addFiles(files: File[]): Promise<void> {
+    if (busyRef.current || files.length === 0) return;
+    setUploading(true);
+    try {
+      for (const file of files) {
+        if (!isTextFile(file.name)) {
+          toast(`「${file.name}」不是可读取的文本文件`, "warn");
+          continue;
+        }
+        const duplicate = chatContext.attachments.some(
+          (item) => item.kind === "file" && item.label === file.name && !item.stale,
+        );
+        if (duplicate) {
+          toast(`「${file.name}」已在附件里，可先移除再重新添加`, "warn");
+          continue;
+        }
+        const result = await chatContext.addFile(file);
+        if (!result.ok) {
+          toast(`「${file.name}」${result.error ?? "无法添加"}`, "warn");
+        }
+      }
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : String(cause), "error");
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  /** 把未暂存变更的 Diff 片段作为一项附件；二进制/无变更时给出可读原因。 */
+  async function addGitDiffAttachment(): Promise<void> {
+    if (busyRef.current) return;
+    const targets = (changedFiles ?? []).slice(0, 5);
+    if (targets.length === 0) {
+      toast("当前没有变更可以附带", "warn");
+      return;
+    }
+    const parts: string[] = [];
+    let omitted = 0;
+    const limit = 6000;
+    for (const file of targets) {
+      try {
+        const diff = await workspaceApi.gitDiff(file.path, "worktree");
+        if (diff.binary) {
+          omitted += 1;
+          continue;
+        }
+        if (!diff.original.trim() && !diff.modified.trim()) continue;
+        // 只带这一对文件内容，保留路径与来源；二进制变更只有元信息，不伪装成文本。
+        parts.push(
+          [
+            `### ${file.path}（${file.status}）`,
+            `--- 原始`,
+            diff.original.slice(0, limit),
+            `+++ 修改后`,
+            diff.modified.slice(0, limit),
+          ].join("\n"),
+        );
+      } catch {
+        omitted += 1;
+      }
+    }
+    if (parts.length === 0) {
+      toast("这些变更没有可读取的文本 Diff（可能是二进制或读取失败）", "warn");
+      return;
+    }
+    const result = await chatContext.addAttachment({
+      kind: "git_diff",
+      label: `Git Diff（${targets.length} 个文件${omitted ? `，${omitted} 个跳过` : ""}）`,
+      relativePath: targets.map((file) => file.path).join(", "),
+      content: parts.join("\n\n"),
+      origin: "git",
+    });
+    if (!result.ok) toast(result.error ?? "无法添加 Diff", "warn");
+  }
+
+  /**
+   * 发送前预览：只统计用户材料与问题，不创建任务、不调用模型。
+   * 预览失败不阻止发送，发送时服务端仍会重新校验。
+   */
+  async function previewContext(): Promise<void> {
+    if (previewing) return;
+    const question = draft.trim();
+    if (!question) {
+      toast("先输入问题再预览", "warn");
+      return;
+    }
+    setPreviewing(true);
+    try {
+      const frozen = await chatContext.freezeForSubmit();
+      const body = {
+        question,
+        ...(modelProfileId ? { model_profile_id: modelProfileId } : {}),
+        context: {
+          version: 1 as const,
+          draft_revision: frozen.revision,
+          attachments: frozen.attachments,
+        },
+      };
+      const result = await client.request<ContextPreview>("/chat/context/preview", {
+        method: "POST",
+        body,
+      });
+      setPreview(result);
+      if (result.blockers.length > 0) {
+        toast(result.blockers[0].message, "warn");
+      }
+    } catch (cause) {
+      setPreview(null);
+      toast(cause instanceof Error ? cause.message : "预览失败，发送时服务端仍会校验", "warn");
+    } finally {
+      setPreviewing(false);
+    }
+  }
+
+  function onComposerDragOver(event: DragEvent<HTMLDivElement>): void {
+    if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    if (!dropActive) setDropActive(true);
+  }
+
+  function onComposerDragLeave(event: DragEvent<HTMLDivElement>): void {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    setDropActive(false);
+  }
+
+  function onComposerDrop(event: DragEvent<HTMLDivElement>): void {
+    event.preventDefault();
+    setDropActive(false);
+    if (event.dataTransfer.files.length) void addFiles(Array.from(event.dataTransfer.files));
+  }
+
   function send(): void {
     const question = draft.trim();
     if (!question) {
@@ -988,27 +1256,36 @@ export function ChatPanel({
       toast("先停止本轮生成，再发送新问题", "warn");
       return;
     }
+    // 问题自身仍有长度约束；超限时明确阻止，而不是静默截断或塞进附件字段。
+    if (question.length > 2000) {
+      toast(`问题 ${question.length} 字符，超过单条 2000 字符上限，请拆分或精简`, "warn");
+      return;
+    }
     // 有追问等待回答时，这次输入就是回答它，而不是开新一轮对话。
     if (pendingQuestion) {
       setDraft("");
       void answerPendingQuestion(question);
       return;
     }
-    if (attachFile && !canAttach) setAttachFile(false);
-    const contexts: ChatFileContext[] = [];
-    if (attachFile && activePath && activeContent) {
-      const budget = Math.max(0, QUESTION_RESERVE - question.length);
-      const slice = activeContent.slice(0, Math.min(MAX_CONTEXT_CHARS, budget));
-      if (slice) {
-        contexts.push({
-          path: activePath,
-          content: slice,
-          truncated: slice.length < activeContent.length,
-        });
+    void (async () => {
+      const frozen = await chatContext.freezeForSubmit();
+      if (frozen.omitted.length) {
+        const names = frozen.omitted.map((item) => item.label).filter(Boolean).slice(0, 3);
+        toast(
+          `有 ${frozen.omitted.length} 项材料超出本轮预算${names.length ? `（${names.join("、")}）` : ""}，请移除后再发送`,
+          "warn",
+        );
+        return;
       }
-    }
-    setDraft("");
-    void submitChatQuestion(question, contexts);
+      const staleCount = chatContext.attachments.filter((item) => item.stale).length;
+      if (staleCount > 0) {
+        toast(`有 ${staleCount} 项附件内容已变化，本次按捕获时的版本发送`, "info");
+      }
+      setDraft("");
+      chatContext.clear();
+      setCurrentFileAttachmentId(null);
+      void submitChatQuestion(question, frozen);
+    })();
   }
 
   function latestRunId(): string | null {
@@ -1090,11 +1367,11 @@ export function ChatPanel({
       setActiveConversationId(null);
     }
     setTurns(turns.slice(0, userIndex));
-    void submitChatQuestion(prompt, user.contexts ?? []);
+    void submitChatQuestion(prompt, frozenFromTurn(user));
   }
 
   /** 编辑 / 重发共用的截断+重发流程：从这条用户消息起重新开始。 */
-  function resendFrom(turnId: string, text: string, contexts: ChatFileContext[]): void {
+  function resendFrom(turnId: string, text: string, frozen: FrozenChatContext): void {
     if (busyRef.current) {
       toast("当前回答还在生成，先停止或等待完成", "warn");
       return;
@@ -1113,7 +1390,7 @@ export function ChatPanel({
     setEditingTurnId(null);
     setEditDraft("");
     setTurns(turns.slice(0, index));
-    void submitChatQuestion(text, contexts);
+    void submitChatQuestion(text, frozen);
   }
 
   function beginEdit(turn: ChatTurn): void {
@@ -1130,6 +1407,16 @@ export function ChatPanel({
     setEditDraft("");
   }
 
+  /** 长消息的展开/收起只影响这一条，不写偏好也不影响下次打开会话。 */
+  function toggleTurnExpanded(turnId: string): void {
+    setExpandedTurns((prev) => {
+      const next = new Set(prev);
+      if (next.has(turnId)) next.delete(turnId);
+      else next.add(turnId);
+      return next;
+    });
+  }
+
   function resend(turnId: string): void {
     const turn = turns.find((item) => item.id === turnId);
     if (!turn) return;
@@ -1138,7 +1425,7 @@ export function ChatPanel({
       toast("消息内容为空，无法重新发送", "warn");
       return;
     }
-    resendFrom(turnId, text, turn.contexts ?? []);
+    resendFrom(turnId, text, frozenFromTurn(turn));
   }
 
   function submitEdit(turnId: string): void {
@@ -1148,7 +1435,7 @@ export function ChatPanel({
       return;
     }
     const turn = turns.find((item) => item.id === turnId);
-    resendFrom(turnId, text, turn?.contexts ?? []);
+    resendFrom(turnId, text, frozenFromTurn(turn));
   }
 
   async function deleteUserTurn(turnId: string): Promise<void> {
@@ -1199,7 +1486,8 @@ export function ChatPanel({
     setAgentId("");
     setPermissionMode("default");
     setDraft("");
-    setAttachFile(false);
+    chatContext.clear();
+    setCurrentFileAttachmentId(null);
     setStartedAt(null);
     setElapsedSec(0);
     setModelMenuOpen(false);
@@ -1253,6 +1541,44 @@ export function ChatPanel({
       setHistoryError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setHistoryLoading(false);
+    }
+  }
+
+  /** 删除一条历史对话；正在生成中的当前会话必须先停止，避免流还在写入。 */
+  async function deleteHistoryItem(item: ConversationSummary): Promise<void> {
+    if (historyDeletingId) return;
+    if (busyRef.current && activeConversationId === item.id) {
+      toast("先停止当前生成，再删除这条对话", "warn");
+      return;
+    }
+    const title = stripContext(item.title || item.last_message || "") || "未命名对话";
+    const ok = await confirm({
+      title: "删除这条历史对话？",
+      body: `将删除「${title}」及其全部消息，无法恢复。`,
+      confirmLabel: "删除",
+      tone: "danger",
+    });
+    if (!ok) return;
+
+    setHistoryDeletingId(item.id);
+    try {
+      await client.request(`/agent/conversations/${encodeURIComponent(item.id)}`, { method: "DELETE" });
+      setHistory((current) => current.filter((entry) => entry.id !== item.id));
+      if (activeConversationId === item.id) {
+        conversationRef.current = null;
+        setActiveConversationId(null);
+        setTurns([]);
+        setPendingQuestion(null);
+        setActiveTurnId(null);
+        setDraft("");
+        chatContext.clear();
+        setCurrentFileAttachmentId(null);
+      }
+      toast("历史对话已删除", "ok");
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : String(cause), "error");
+    } finally {
+      setHistoryDeletingId(null);
     }
   }
 
@@ -1313,6 +1639,37 @@ export function ChatPanel({
       setTip(null);
       autoScrollRef.current = true;
       setAtBottom(true);
+      // 账单来自持久化运行事件，不用当前编辑器内容重建历史正文。
+      const lastRun = [...restored].reverse().find((turn) => turn.role === "assistant" && turn.runId);
+      if (lastRun?.runId) {
+        try {
+          const page = await client.request<RunEventPage>(
+            `/runs/${encodeURIComponent(lastRun.runId)}/events?format=json&after=0&limit=200`,
+          );
+          const bill = contextBillFromRunEvents(page.events ?? []);
+          const snapshots = contextSnapshotsFromRunEvents(page.events ?? []);
+          if (bill || snapshots.length) {
+            setTurns((current) =>
+              current.map((turn) =>
+                turn.id === lastRun.id
+                  ? {
+                      ...turn,
+                      ...(bill
+                        ? {
+                            contextBill: bill,
+                            ...(bill.attachments?.length ? { contextReceipts: bill.attachments } : {}),
+                          }
+                        : {}),
+                      ...(snapshots.length ? { contextSnapshots: snapshots } : {}),
+                    }
+                  : turn,
+              ),
+            );
+          }
+        } catch {
+          // 账单是解释性信息：读取失败不影响会话恢复，留空即可。
+        }
+      }
     } catch (cause) {
       setHistoryError(cause instanceof Error ? cause.message : String(cause));
       setHistoryOpen(true);
@@ -1356,6 +1713,15 @@ export function ChatPanel({
     });
   }
 
+  async function copyUserTurn(turn: ChatTurn) {
+    try {
+      await navigator.clipboard.writeText(turn.prompt ?? turn.text);
+      toast("已复制", "ok");
+    } catch {
+      toast("复制失败，请手动选择文本", "warn");
+    }
+  }
+
   async function copyAnswer(text: string, button: HTMLButtonElement) {
     try {
       await navigator.clipboard.writeText(text);
@@ -1372,7 +1738,11 @@ export function ChatPanel({
   }
 
   const changed = changedFiles ?? [];
-  const changedPreview = changed.slice(0, 8);
+  // 「实际使用」只展示最近一次运行的账单与回执；草稿清单不能冒充已发送内容。
+  const lastAssistant = [...turns].reverse().find((turn) => turn.role === "assistant");
+  const lastRunBill = lastAssistant?.contextBill ?? null;
+  const lastRunReceipts = lastAssistant?.contextReceipts ?? [];
+  const lastSnapshots: ContextSnapshotSummary[] = lastAssistant?.contextSnapshots ?? [];
   const outlineItems = turns.reduce<{ user: ChatTurn; assistant?: ChatTurn }[]>(
     (items, turn, index) => {
       if (turn.role === "user") {
@@ -1387,6 +1757,15 @@ export function ChatPanel({
     (last, turn, index) => (turn.role === "assistant" ? index : last),
     -1,
   );
+
+  const agentOptions = [
+    { value: "", label: "自动路由", title: "由 Agent 绑定自动选择" },
+    ...agents.map((agent) => ({ value: agent.id, label: agent.name, title: agent.description })),
+  ];
+  const kbOptions = [
+    { value: NO_KB, label: "不使用知识库", title: "不启用知识库检索" },
+    ...bases.map((base) => ({ value: base.id, label: base.name, title: base.description ?? base.name })),
+  ];
 
   return (
     <section className="ws-chat chat-main ws-chat-body" data-panel="workspace-chat">
@@ -1522,28 +1901,46 @@ export function ChatPanel({
               <div className="ws-chat-history-state">还没有历史对话。发送第一条消息后会自动记录。</div>
             ) : (
               <div className="ws-chat-history-list">
-                {history.map((item) => (
-                  <button
-                    className={`ws-chat-history-item${item.id === activeConversationId ? " is-current" : ""}`}
-                    type="button"
-                    key={item.id}
-                    title={item.title || item.last_message || "未命名对话"}
-                    onClick={() => void loadConversation(item.id)}
-                  >
-                    <span className="ws-chat-history-title">
-                      {stripContext(item.title || item.last_message || "") || "未命名对话"}
-                    </span>
-                    <span className="ws-chat-history-meta">
-                      {[
-                        historyTime(item.updated_at),
-                        `${item.message_count} 条`,
-                        item.knowledge_base_name,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  </button>
-                ))}
+                {history.map((item) => {
+                  const title = stripContext(item.title || item.last_message || "") || "未命名对话";
+                  const deleting = historyDeletingId === item.id;
+                  return (
+                    <div
+                      className={`ws-chat-history-row${item.id === activeConversationId ? " is-current" : ""}`}
+                      key={item.id}
+                    >
+                      <button
+                        className={`ws-chat-history-item${item.id === activeConversationId ? " is-current" : ""}`}
+                        type="button"
+                        title={item.title || item.last_message || "未命名对话"}
+                        onClick={() => void loadConversation(item.id)}
+                      >
+                        <span className="ws-chat-history-title">{title}</span>
+                        <span className="ws-chat-history-meta">
+                          {[
+                            historyTime(item.updated_at),
+                            `${item.message_count} 条`,
+                            item.knowledge_base_name,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      </button>
+                      <button
+                        className="ws-chat-history-delete"
+                        type="button"
+                        disabled={deleting}
+                        title={deleting ? "删除中…" : "删除这条历史对话"}
+                        aria-label={`删除历史对话「${title}」`}
+                        onClick={() => void deleteHistoryItem(item)}
+                      >
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13" />
+                        </svg>
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1597,83 +1994,50 @@ export function ChatPanel({
       </div>
 
       {tab === "context" ? (
-        <div className="insp-body ws-chat-context">
-          <div className="insp-section workspace-context-section">
-            <h3>本地目录</h3>
-            <dl className="kv workspace-kv">
-              <dt>项目</dt>
-              <dd>{workspaceName || "—"}</dd>
-              <dt>目录</dt>
-              <dd>
-                <code className="workspace-path" title={workspaceRoot ?? ""}>
-                  {workspaceRoot || "未打开目录"}
-                </code>
-              </dd>
-              <dt>分支</dt>
-              <dd>{gitBranch || "非 Git 仓库"}</dd>
-              <dt>变更</dt>
-              <dd>
-                <span className={`workspace-change-count${changed.length > 0 ? " has-changes" : ""}`}>
-                  {changed.length}
-                </span>{" "}
-                个文件
-              </dd>
-              <dt>当前文件</dt>
-              <dd>
-                <span className="workspace-path mono" title={activePath ?? "未打开文件"}>
-                  {activePath || "未打开文件"}
-                </span>
-              </dd>
-              <dt>保存</dt>
-              <dd>
-                {!activePath ? (
-                  <span className="chip">未打开文件</span>
-                ) : dirty ? (
-                  <span className="chip warn">未保存</span>
-                ) : (
-                  <span className="chip ok">已保存</span>
-                )}
-              </dd>
-            </dl>
-          </div>
-          {changed.length > 0 ? (
-            <div className="insp-section workspace-changes-section">
-              <h3>
-                变更文件<span className="count">{changed.length}</span>
-              </h3>
-              <div className="workspace-changes-list">
-                {changedPreview.map((file) => (
-                  <button
-                    className="workspace-change-row"
-                    type="button"
-                    key={file.path}
-                    title={`打开 ${file.path} 的差异`}
-                    onClick={() => onOpenChangedFile?.(file.path)}
-                  >
-                    <span className="workspace-change-name">{file.path}</span>
-                    <span
-                      className={`workspace-change-status${file.status === "conflicted" ? " is-conflict" : ""}`}
-                    >
-                      {changeStatusLabel(file.status)}
-                    </span>
-                  </button>
-                ))}
-              </div>
-              {changed.length > changedPreview.length && onShowGit ? (
-                <button className="workspace-more-changes" type="button" onClick={onShowGit}>
-                  在源代码面板查看其余 {changed.length - changedPreview.length} 项
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-          <div className="insp-section workspace-permissions-section">
-            <h3>本机操作权限</h3>
-            <p className="insp-note">
-              文件写入和 Git 提交需在界面中显式触发，仅限此工作区目录，并记录到{" "}
-              <code>workspace-audit.jsonl</code>。Agent 设备通道保持只读。
-            </p>
-          </div>
-        </div>
+        <ContextPanel
+          workspaceName={workspaceName}
+          workspaceRoot={workspaceRoot}
+          gitBranch={gitBranch}
+          activePath={activePath}
+          dirty={dirty}
+          changedFiles={changed}
+          draft={chatContext.draft}
+          estimatedTokens={chatContext.estimatedTokens}
+          autoSources={[
+            { label: "对话历史", value: conversationRef.current ? "自动管理（服务端裁剪）" : "本轮新建" },
+            { label: "项目规范", value: "服务端按租户解析" },
+            { label: "知识库", value: kbId ? bases.find((base) => base.id === kbId)?.name ?? "已选择" : "未选择" },
+            { label: "技能", value: skillIds.length ? `已选 ${skillIds.length} 个` : skillMode === "off" ? "本轮关闭" : "自动匹配" },
+          ]}
+          canAddCurrentFile={canAttach}
+          canAddGitDiff={changed.length > 0}
+          onAddCurrentFile={() => void toggleCurrentFileAttachment()}
+          onAddFiles={() => fileInputRef.current?.click()}
+          onAddGitDiff={() => void addGitDiffAttachment()}
+          canAddSelection={Boolean(activePath && readEditorSelection)}
+          canAddTerminal={Boolean(readTerminalSelection)}
+          onAddSelection={() => void attachEditorSelection()}
+          onAddTerminal={() => void attachTerminalSelection()}
+          onRemoveAttachment={(id) => {
+            if (id === currentFileAttachmentId) setCurrentFileAttachmentId(null);
+            chatContext.removeAttachment(id);
+          }}
+          onRefreshAttachment={(attachment) => {
+            if (attachment.origin === "editor_buffer" && attachment.relativePath === activePath && activeContent !== null) {
+              void chatContext.refreshAttachment(attachment.id, activeContent);
+            }
+          }}
+          onOpenChangedFile={onOpenChangedFile}
+          onShowGit={onShowGit}
+          bill={lastRunBill}
+          receipts={lastRunReceipts}
+          usage={lastAssistant?.usage}
+          snapshots={lastSnapshots}
+          preview={preview}
+          previewing={previewing}
+          onPreview={() => void previewContext()}
+          busy={busy}
+        />
       ) : (
         <>
           <div className={`ws-chat-thread${turns.length > 0 ? " has-history" : ""}`}>
@@ -1685,6 +2049,12 @@ export function ChatPanel({
             >
               {turns.length === 0 ? (
                 <div className="chat-intro">
+                  <span className="chat-intro-mark" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round">
+                      <path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.8 5.8l2.8 2.8M15.4 15.4l2.8 2.8M18.2 5.8l-2.8 2.8M8.6 15.4l-2.8 2.8" />
+                      <circle cx="12" cy="12" r="2.4" />
+                    </svg>
+                  </span>
                   <strong>今天想一起做什么？</strong>
                   <p>
                     基于当前工作区、知识库和工具回答，并保留可追溯的执行记录。不选知识库时只调用本地与设备工具。
@@ -1694,17 +2064,24 @@ export function ChatPanel({
               {turns.map((turn, index) => {
                 if (turn.role === "user") {
                   const editing = editingTurnId === turn.id;
+                  const blocks = splitUserMessage(turn.text);
+                  const lineCount = userMessageLineCount(turn.text);
+                  const collapsible = lineCount > MESSAGE_COLLAPSE_LINES;
+                  const expanded = expandedTurns.has(turn.id);
                   return (
                     <div className="msg-user" key={turn.id} data-turn-id={turn.id}>
                       <div className="msg-user-line">
-                        <div className="msg-user-text">
-                          {turn.text.split(/\n+/).filter(Boolean).map((line, lineIndex) => (
-                            <p key={lineIndex}>{line}</p>
-                          ))}
+                        <div className={`msg-user-text${collapsible && !expanded ? " is-clamped" : ""}`}>
+                          {blocks.map((block, blockIndex) =>
+                            block.kind === "code" ? (
+                              <pre className="msg-user-code" key={blockIndex}>
+                                <code>{block.text}</code>
+                              </pre>
+                            ) : (
+                              <p key={blockIndex}>{block.text}</p>
+                            ),
+                          )}
                         </div>
-                        {chatClock(turn.createdAt) ? (
-                          <span className="msg-time">{chatClock(turn.createdAt)}</span>
-                        ) : null}
                       </div>
                       {turn.attachments?.length ? (
                         <div className="msg-attachments">
@@ -1714,6 +2091,16 @@ export function ChatPanel({
                             </span>
                           ))}
                         </div>
+                      ) : null}
+                      {collapsible ? (
+                        <button
+                          className="msg-user-more"
+                          type="button"
+                          aria-expanded={expanded}
+                          onClick={() => toggleTurnExpanded(turn.id)}
+                        >
+                          {expanded ? "收起" : `展开全文 · 共 ${lineCount} 行`}
+                        </button>
                       ) : null}
                       {editing ? (
                         <div className="msg-user-edit">
@@ -1754,45 +2141,62 @@ export function ChatPanel({
                           </div>
                         </div>
                       ) : (
-                        <div className="msg-user-actions">
-                          <button
-                            className="msg-user-act"
-                            type="button"
-                            title="编辑"
-                            disabled={busy}
-                            onClick={() => beginEdit(turn)}
-                          >
-                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                              <path d="M12 20h9" />
-                              <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-                            </svg>
-                            编辑
-                          </button>
-                          <button
-                            className="msg-user-act"
-                            type="button"
-                            title="重新发送"
-                            disabled={busy}
-                            onClick={() => resend(turn.id)}
-                          >
-                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                              <path d="M21 12a9 9 0 1 1-2.6-6.4" />
-                              <path d="M21 3v6h-6" />
-                            </svg>
-                            重发
-                          </button>
-                          <button
-                            className="msg-user-act danger"
-                            type="button"
-                            title="删除"
-                            disabled={busy}
-                            onClick={() => void deleteUserTurn(turn.id)}
-                          >
-                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                              <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
-                            </svg>
-                            删除
-                          </button>
+                        <div className="msg-user-foot">
+                          {chatClock(turn.createdAt) ? (
+                            <span className="msg-time">{chatClock(turn.createdAt)}</span>
+                          ) : null}
+                          <div className="msg-user-actions">
+                            <button
+                              className="msg-user-act"
+                              type="button"
+                              title="编辑"
+                              disabled={busy}
+                              onClick={() => beginEdit(turn)}
+                            >
+                              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                <path d="M12 20h9" />
+                                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                              </svg>
+                              编辑
+                            </button>
+                            <button
+                              className="msg-user-act"
+                              type="button"
+                              title="复制"
+                              onClick={() => void copyUserTurn(turn)}
+                            >
+                              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                <rect x="9" y="9" width="11" height="11" rx="2" />
+                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                              </svg>
+                              复制
+                            </button>
+                            <button
+                              className="msg-user-act"
+                              type="button"
+                              title="重新发送"
+                              disabled={busy}
+                              onClick={() => resend(turn.id)}
+                            >
+                              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                <path d="M21 12a9 9 0 1 1-2.6-6.4" />
+                                <path d="M21 3v6h-6" />
+                              </svg>
+                              重发
+                            </button>
+                            <button
+                              className="msg-user-act danger"
+                              type="button"
+                              title="删除"
+                              disabled={busy}
+                              onClick={() => void deleteUserTurn(turn.id)}
+                            >
+                              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
+                              </svg>
+                              删除
+                            </button>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -1817,6 +2221,11 @@ export function ChatPanel({
                         {turn.agentLabel && turn.agentLabel !== "自动路由" ? (
                           <span className="msg-agent-label">{turn.agentLabel}</span>
                         ) : null}
+                        {turn.skills?.length ? (
+                          <span className="msg-agent-label" title="本轮实际加载的技能">
+                            {turn.skills.map((skill) => `${skill.name} v${skill.version}`).join(" · ")}
+                          </span>
+                        ) : null}
                         <span className={`msg-state ${state.tone}`}>
                           <i aria-hidden="true" />
                           {state.label}
@@ -1835,10 +2244,69 @@ export function ChatPanel({
                       <ProcessTimeline
                         steps={turn.process}
                         streaming={turn.streaming}
+                        waitingApproval={turn.waitingApproval}
                         usage={turn.usage}
                         agentLabel={turn.agentLabel}
                         modelLabel={turn.modelLabel}
                       />
+
+                      {turn.waitingApproval ? (() => {
+                        const preview = turn.approval ? inlineApprovalPreview(turn.approval) : null;
+                        const status = turn.approval?.status ?? "pending";
+                        const canDecide = Boolean(turn.approvalId) && status === "pending";
+                        return (
+                          <section className="ws-chat-approval-card" aria-label="工具调用审批">
+                            <div className="ws-chat-approval-head">
+                              <span className="ws-chat-approval-icon" aria-hidden="true">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                  <rect x="4" y="5" width="16" height="14" rx="2" />
+                                  <path d="M8 9h2M8 13l2 2 5-5" />
+                                </svg>
+                              </span>
+                              <strong>{preview?.title ?? "允许 Agent 执行此操作？"}</strong>
+                              <span className={`ws-chat-approval-status${status === "approved" ? " is-approved" : status !== "pending" ? " is-closed" : ""}`}>
+                                {status === "pending" ? "等待审批" : status === "approved" ? "已批准 · 执行中" : status === "rejected" ? "已拒绝" : status}
+                              </span>
+                            </div>
+                            {preview ? (
+                              <pre className="ws-chat-approval-code"><code>{preview.body}</code></pre>
+                            ) : turn.approvalError ? (
+                              <div className="ws-chat-approval-error">
+                                <span>{turn.approvalError}</span>
+                                <button type="button" onClick={() => turn.runId && void loadApprovalForRun(turn.runId, turn.id)}>重试读取</button>
+                              </div>
+                            ) : (
+                              <p className="ws-chat-approval-note">正在读取待审批操作…</p>
+                            )}
+                            {preview ? <p className="ws-chat-approval-note">{preview.note}</p> : null}
+                            {turn.approvalError && turn.approvalId ? (
+                              <p className="ws-chat-approval-error-text">审批未提交：{turn.approvalError}</p>
+                            ) : null}
+                            <div className="ws-chat-approval-actions">
+                              {canDecide ? (
+                                <>
+                                  <button
+                                    className="ws-chat-approval-allow"
+                                    type="button"
+                                    disabled={approvalBusyId !== null}
+                                    onClick={() => void decideInlineApproval(turn, "approved")}
+                                  >
+                                    {approvalBusyId === turn.approvalId ? "提交中…" : "允许一次"}
+                                  </button>
+                                  <button
+                                    className="ws-chat-approval-reject"
+                                    type="button"
+                                    disabled={approvalBusyId !== null}
+                                    onClick={() => void decideInlineApproval(turn, "rejected")}
+                                  >
+                                    拒绝
+                                  </button>
+                                </>
+                              ) : null}
+                            </div>
+                          </section>
+                        );
+                      })() : null}
 
                       {turn.streaming && !turn.text ? (
                         <div className="answer thinking-line">
@@ -1854,10 +2322,7 @@ export function ChatPanel({
                         </div>
                       ) : null}
                       {turn.text ? (
-                        <div
-                          className={`answer markdown-body${turn.error ? " danger" : ""}`}
-                          dangerouslySetInnerHTML={{ __html: renderMarkdown(turn.text) }}
-                        />
+                        <MarkdownBody text={turn.text} tone={turn.error ? "danger" : undefined} />
                       ) : null}
                       {turn.error ? <p className="answer danger">{turn.error}</p> : null}
                       {turn.questionOptions?.length ? (
@@ -1996,20 +2461,63 @@ export function ChatPanel({
             </button>
           </div>
 
-          <div className="ws-chat-composer">
-            {attachFile && activePath ? (
+          <div
+            className={`ws-chat-composer${dropActive ? " is-drop-target" : ""}`}
+            onDragOver={onComposerDragOver}
+            onDragLeave={onComposerDragLeave}
+            onDrop={onComposerDrop}
+          >
+            {chatContext.attachments.length > 0 || skillIds.length > 0 ? (
               <div className="ws-attach-row">
-                <span className="ws-attach-chip" title={activePath}>
-                  <span className="ws-attach-name">{basename(activePath)}</span>
-                  <button
-                    type="button"
-                    title="移除当前文件附件"
-                    aria-label="移除当前文件附件"
-                    onClick={() => setAttachFile(false)}
+                {chatContext.attachments.map((attachment) => (
+                  <span
+                    className={`ws-attach-chip ws-attach-chip--file${attachment.stale ? " warn" : ""}`}
+                    key={attachment.id}
+                    title={`${attachment.relativePath ?? attachment.label} · ${formatBytes(attachment.bytes)}${attachment.stale ? " · 内容已变化" : ""}${attachment.truncated ? " · 已截断" : ""}`}
                   >
-                    ×
-                  </button>
-                </span>
+                    <span className="ws-attach-icon" aria-hidden="true">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+                        <path d="M6 3h7l5 5v13H6z" />
+                        <path d="M13 3v5h5M9 13h6M9 17h4" />
+                      </svg>
+                    </span>
+                    <span className="ws-attach-name">{basename(attachment.relativePath ?? attachment.label)}</span>
+                    <em className={`ws-attach-flag${attachment.truncated || attachment.stale ? " warn" : ""}`}>
+                      {attachment.stale ? "已变化" : attachment.truncated ? "截断" : formatBytes(attachment.bytes)}
+                    </em>
+                    <button
+                      type="button"
+                      title="移除附件"
+                      aria-label={`移除附件 ${attachment.label}`}
+                      onClick={() => {
+                        if (attachment.id === currentFileAttachmentId) setCurrentFileAttachmentId(null);
+                        chatContext.removeAttachment(attachment.id);
+                      }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                {skillIds.map((id) => {
+                  const skill = skillOptions.find((item) => item.id === id);
+                  return (
+                    <span className="ws-attach-chip" key={`skill-${id}`} title={skill?.description || id}>
+                      <span className="ws-attach-name">技能 · {skill?.name ?? id}</span>
+                      <button
+                        type="button"
+                        title="取消选择该技能"
+                        aria-label={`取消选择技能 ${skill?.name ?? id}`}
+                        onClick={() => {
+                          const next = skillIds.filter((value) => value !== id);
+                          setSkillIds(next);
+                          if (next.length === 0) setSkillMode("auto");
+                        }}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  );
+                })}
               </div>
             ) : null}
             <div className="ws-agent-box">
@@ -2019,82 +2527,117 @@ export function ChatPanel({
                 disabled={busy}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={onKeyDown}
-                placeholder="询问当前工作区…"
+                placeholder="询问当前工作区，或拖入文件…"
                 aria-label="向 AI 提问"
                 rows={2}
               />
               <div className="ws-agent-bar">
                 <div className="ws-agent-tools">
+                  <button
+                    className={`ws-agent-btn${uploading ? " is-busy" : ""}`}
+                    type="button"
+                    disabled={busy || uploading}
+                    title="上传文件作为上下文（也可以直接拖进来）"
+                    aria-label="上传文件"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                      <path d="M12 5v14M5 12h14" />
+                    </svg>
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    hidden
+                    onChange={(event) => void addFiles(Array.from(event.target.files ?? []))}
+                  />
                   {canAttach ? (
                     <button
-                      className={`ws-agent-btn${attachFile ? " on" : ""}`}
+                      className={`ws-agent-btn${currentFileAttachmentId ? " on" : ""}`}
                       type="button"
-                      aria-pressed={attachFile}
-                      title={attachFile ? "已附带当前文件" : `附带当前文件 ${basename(activePath ?? "")}`}
-                      onClick={() => setAttachFile((on) => !on)}
+                      aria-pressed={Boolean(currentFileAttachmentId)}
+                      title={
+                        currentFileAttachmentId
+                          ? "已附带当前文件（未保存版本）"
+                          : `附带当前文件 ${basename(activePath ?? "")}`
+                      }
+                      onClick={() => void toggleCurrentFileAttachment()}
                     >
                       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
                         <path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L14 7" />
                       </svg>
                     </button>
                   ) : null}
-                  <label className="ws-agent-select" title="权限模式">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                      <path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z" />
+                  <button
+                    className={`ws-agent-btn${skillIds.length > 0 || skillMode === "off" ? " on" : ""}`}
+                    type="button"
+                    disabled={!skillEnabled}
+                    aria-expanded={skillMenuOpen}
+                    aria-haspopup="dialog"
+                    title={
+                      skillEnabled
+                        ? `技能：${skillIds.length ? `已选 ${skillIds.length} 个` : skillMode === "off" ? "本轮关闭" : skillMode === "explicit" ? "显式选择（未选）" : "自动匹配"}`
+                        : "服务端技能总开关未开启"
+                    }
+                    onClick={() => setSkillMenuOpen((open) => !open)}
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M12 3l2.1 4.7 5.1.6-3.8 3.5 1 5-4.4-2.4-4.4 2.4 1-5-3.8-3.5 5.1-.6z" />
                     </svg>
-                    <select
-                      value={permissionMode}
-                      onChange={(event) => setPermissionMode(event.target.value as PermissionMode)}
-                    >
-                      {PERMISSION_OPTIONS.map((option) => (
-                        <option value={option.value} title={option.title} key={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {agents.length > 0 ? (
-                    <label className="ws-agent-select" title="Agent">
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                        <rect x="4" y="7" width="16" height="12" rx="3" />
-                        <path d="M12 4v3M9 12h.01M15 12h.01" />
+                  </button>
+                  <ComposerSelect
+                    icon={(
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                        <path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z" />
                       </svg>
-                      <select value={agentId} onChange={(event) => setAgentId(event.target.value)}>
-                        <option value="">自动路由</option>
-                        {agents.map((agent) => (
-                          <option value={agent.id} key={agent.id}>
-                            {agent.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    )}
+                    label="权限模式"
+                    title="权限模式"
+                    className="ws-agent-select--permission"
+                    value={permissionMode}
+                    options={PERMISSION_OPTIONS}
+                    onChange={(value) => setPermissionMode(value as PermissionMode)}
+                  />
+                  {agents.length > 0 ? (
+                    <ComposerSelect
+                      icon={(
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                          <rect x="4" y="7" width="16" height="12" rx="3" />
+                          <path d="M12 4v3M9 12h.01M15 12h.01" />
+                        </svg>
+                      )}
+                      label="Agent"
+                      title="Agent"
+                      className={`ws-agent-select--agent${agentId ? "" : " is-auto"}`}
+                      value={agentId}
+                      options={agentOptions}
+                      onChange={setAgentId}
+                    />
                   ) : null}
                   {bases.length > 0 ? (
-                    <label className="ws-agent-select ws-agent-select--kb" title="知识库">
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                        <ellipse cx="12" cy="6" rx="7" ry="3" />
-                        <path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3" />
-                      </svg>
-                      <select
-                        value={kbId}
-                        onChange={(event) => {
-                          setKbId(event.target.value);
-                          // 服务端要求 conversation 与知识库一致；手动换库后
-                          // 旧会话不能再续，改为从当前问题开一条新会话。
-                          if (conversationRef.current) {
-                            conversationRef.current = null;
-                            setActiveConversationId(null);
-                          }
-                        }}
-                      >
-                        <option value={NO_KB}>不使用知识库</option>
-                        {bases.map((base) => (
-                          <option value={base.id} key={base.id}>
-                            {base.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    <ComposerSelect
+                      icon={(
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                          <ellipse cx="12" cy="6" rx="7" ry="3" />
+                          <path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3" />
+                        </svg>
+                      )}
+                      label="知识库"
+                      title="知识库"
+                      className="ws-agent-select--kb"
+                      value={kbId}
+                      options={kbOptions}
+                      onChange={(value) => {
+                        setKbId(value);
+                        // 服务端要求 conversation 与知识库一致；手动换库后
+                        // 旧会话不能再续，改为从当前问题开一条新会话。
+                        if (conversationRef.current) {
+                          conversationRef.current = null;
+                          setActiveConversationId(null);
+                        }
+                      }}
+                    />
                   ) : (
                     <span className="ws-agent-select ws-agent-select--note" title="可在工作台选择知识库">
                       未选择知识库
@@ -2142,6 +2685,78 @@ export function ChatPanel({
                 </div>
               </div>
             </div>
+            {skillMenuOpen ? (
+              <div className="ws-skill-pop" role="dialog" aria-label="选择技能">
+                <div className="ws-skill-pop-head">
+                  <strong>技能</strong>
+                  <button type="button" onClick={() => setSkillMenuOpen(false)}>
+                    关闭
+                  </button>
+                </div>
+                <div className="ws-skill-modes">
+                  <button
+                    type="button"
+                    aria-pressed={skillMode === "auto" && skillIds.length === 0}
+                    onClick={() => {
+                      setSkillMode("auto");
+                      setSkillIds([]);
+                    }}
+                  >
+                    自动匹配
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={skillMode === "off"}
+                    onClick={() => {
+                      setSkillMode("off");
+                      setSkillIds([]);
+                    }}
+                  >
+                    本轮关闭
+                  </button>
+                </div>
+                {skillEnabled ? (
+                  <div className="ws-skill-list">
+                    {skillOptions.length === 0 ? <p className="ws-skill-note">当前没有可见技能。</p> : null}
+                    {skillOptions.map((item) => (
+                      <label
+                        className={`ws-skill-item${item.status === "unavailable" ? " is-disabled" : ""}`}
+                        key={item.id}
+                      >
+                        <input
+                          type="checkbox"
+                          disabled={item.status === "unavailable"}
+                          checked={skillIds.includes(item.id)}
+                          onChange={(event) => {
+                            setSkillMode("explicit");
+                            setSkillIds((current) =>
+                              event.target.checked
+                                ? [...current, item.id]
+                                : current.filter((id) => id !== item.id),
+                            );
+                          }}
+                        />
+                        <span>
+                          <strong>{item.name}</strong>
+                          <em>
+                            {item.description ||
+                              item.reasons.map((reason) => reason.message).join("；") ||
+                              "未填写说明"}
+                          </em>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="ws-skill-note">服务端技能总开关未开启，本轮无法加载技能。</p>
+                )}
+                {skillIds.length > 0 ? (
+                  <button className="ws-skill-clear" type="button" onClick={() => { setSkillIds([]); setSkillMode("auto"); }}>
+                    清空选择
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
             <div className="ws-chat-composer-foot">
               <span>
                 <kbd>⌘</kbd>

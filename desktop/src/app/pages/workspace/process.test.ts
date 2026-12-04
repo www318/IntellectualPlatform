@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import type { RunEventItem } from "../../../types";
-import { processFromRunEvents, reduceAgentEvent } from "./process";
+import {
+  contextBillFromRunEvents,
+  contextSnapshotsFromRunEvents,
+  processFromRunEvents,
+  reduceAgentEvent,
+} from "./process";
 
 function runEvent(
   event_type: string,
@@ -122,5 +127,84 @@ describe("replan decisions", () => {
     expect(steps.map((step) => step.id)).toEqual(["s1", "decision-2", "s2", "decision-3"]);
     expect(steps.find((step) => step.id === "s1")?.status).toBe("completed");
     expect(steps.find((step) => step.id === "decision-3")?.label).toBe("停止自动执行");
+  });
+});
+
+describe("context bill replay", () => {
+  it("rebuilds the persisted bill including attachment receipts", () => {
+    const bill = contextBillFromRunEvents([
+      runEvent(
+        "execution.context.bill",
+        {
+          tokens: 900,
+          budget_tokens: 4000,
+          truncated: true,
+          coverage: "bundle_only",
+          estimate_method: "chars_per_model",
+          model: "doubao-pro",
+          sections: [
+            {
+              section: "conventions",
+              items: 1,
+              tokens: 120,
+              budget_tokens: 750,
+              dropped: 1,
+              truncated: true,
+              reasons: ["命中规范"],
+            },
+          ],
+          attachments: [
+            {
+              id: "att-1",
+              kind: "file",
+              label: "需求说明.md",
+              status: "included",
+              estimated_tokens: 200,
+            },
+          ],
+        },
+        1,
+      ),
+    ]);
+
+    expect(bill?.coverage).toBe("bundle_only");
+    expect(bill?.estimateMethod).toBe("chars_per_model");
+    expect(bill?.sections[0].dropped).toBe(1);
+    expect(bill?.attachments?.[0].label).toBe("需求说明.md");
+  });
+
+  it("returns null for runs recorded before the bill existed", () => {
+    expect(contextBillFromRunEvents([runEvent("execution.step.started", {}, 1)])).toBeNull();
+  });
+});
+describe("context snapshot replay", () => {
+  it("rebuilds persisted snapshots keyed by snapshot id", () => {
+    const snapshots = contextSnapshotsFromRunEvents([
+      runEvent(
+        "execution.context.snapshot",
+        {
+          snapshot_id: "snap-1",
+          phase: "answer",
+          attempt: 2,
+          coverage: "model_request",
+          estimated_input_tokens: 9_000,
+          budget_tokens: 23_000,
+          included_count: 5,
+          omitted_count: 1,
+          truncated: true,
+        },
+        1,
+      ),
+      runEvent("execution.context.snapshot", { snapshot_id: "snap-1", phase: "answer" }, 2),
+    ]);
+    expect(snapshots).toHaveLength(1);
+    // 第二段只补了 phase：缺字段不能把已有的 attempt/计数重置成 0。
+    expect(snapshots[0].attempt).toBe(2);
+    expect(snapshots[0].omittedCount).toBe(1);
+    expect(snapshots[0].includedCount).toBe(5);
+  });
+
+  it("returns an empty list when the run recorded no snapshot", () => {
+    expect(contextSnapshotsFromRunEvents([runEvent("execution.step.started", {}, 1)])).toEqual([]);
   });
 });

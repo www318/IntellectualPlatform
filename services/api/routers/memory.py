@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from services.agent_runtime import memory as memory_service
 from services.api.database import get_db
 from services.api.routers.common import audit, require_admin
-from services.api.routers.models import MemoryCreateRequest
+from services.api.routers.models import MemoryCreateRequest, MemoryUpdateRequest
 from services.api.security import current_user
 
 router = APIRouter()
@@ -56,7 +56,8 @@ def list_tenant_memories(
         params.append(agent_id)
     rows = db.execute(
         "SELECT m.id,m.user_id,m.agent_id,m.conversation_id,m.run_id,m.kind,m.content,"
-        "m.confidence,m.source,m.status,m.expires_at,m.created_at,m.updated_at,u.email AS user_email "
+        "m.confidence,m.source,m.status,m.expires_at,m.created_at,m.updated_at,"
+        "m.valid_from,m.valid_to,m.tx_from,m.tx_to,m.superseded_by,u.email AS user_email "
         "FROM agent_memories m LEFT JOIN users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id "
         f"WHERE {' AND '.join(clauses)} ORDER BY m.created_at DESC LIMIT ?",
         (*params, limit),
@@ -92,10 +93,46 @@ def create_memory(body: MemoryCreateRequest, auth=Depends(current_user), db=Depe
     db.commit()
     row = db.execute(
         "SELECT id,user_id,agent_id,conversation_id,run_id,kind,content,confidence,source,"
-        "status,expires_at,created_at,updated_at FROM agent_memories WHERE id=? AND tenant_id=?",
+        "status,expires_at,created_at,updated_at,valid_from,valid_to,tx_from,tx_to,superseded_by "
+        "FROM agent_memories WHERE id=? AND tenant_id=?",
         (memory_id, auth["tenant"]),
     ).fetchone()
     return _view(row)
+
+
+@router.patch("/api/memories/{memory_id}", status_code=200)
+def revise_memory(memory_id: str, body: MemoryUpdateRequest, auth=Depends(current_user), db=Depends(get_db)):
+    """版本化编辑：旧版本收口保留，新版本另起一行（``superseded_by`` 串联）。"""
+    row = db.execute(
+        "SELECT id,user_id FROM agent_memories WHERE id=? AND tenant_id=?",
+        (memory_id, auth["tenant"]),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Memory not found")
+    if str(row["user_id"]) != str(auth["sub"]):
+        require_admin(db, auth)
+    expires_at = body.expires_at
+    if expires_at is not None:
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=UTC)
+        if expires_at <= datetime.now(UTC):
+            raise HTTPException(422, "expires_at must be in the future")
+    try:
+        new_id = memory_service.revise_memory(
+            db, auth["tenant"], str(row["user_id"]), memory_id, body.content,
+            kind=body.kind, expires_at=expires_at,
+        )
+    except LookupError:
+        raise HTTPException(409, "Memory is already closed") from None
+    audit(db, auth, "memory.revise", "memory", new_id, {"revises": memory_id})
+    db.commit()
+    updated = db.execute(
+        "SELECT id,user_id,agent_id,conversation_id,run_id,kind,content,confidence,source,"
+        "status,expires_at,created_at,updated_at,valid_from,valid_to,tx_from,tx_to,superseded_by "
+        "FROM agent_memories WHERE id=? AND tenant_id=?",
+        (new_id, auth["tenant"]),
+    ).fetchone()
+    return _view(updated)
 
 
 @router.delete("/api/memories/{memory_id}", status_code=204)
@@ -108,8 +145,10 @@ def delete_memory(memory_id: str, auth=Depends(current_user), db=Depends(get_db)
         raise HTTPException(404, "Memory not found")
     if str(row["user_id"]) != str(auth["sub"]):
         require_admin(db, auth)
+    # 删除是收口而不是抹除：tx_to 关闭记录区间，行保留供审计回放。
     db.execute(
-        "UPDATE agent_memories SET status='deleted',updated_at=now() WHERE id=? AND tenant_id=?",
+        "UPDATE agent_memories SET status='deleted',tx_to=now(),updated_at=now() "
+        "WHERE id=? AND tenant_id=? AND tx_to IS NULL",
         (memory_id, auth["tenant"]),
     )
     audit(db, auth, "memory.delete", "memory", memory_id, {})

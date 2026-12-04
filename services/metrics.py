@@ -15,6 +15,8 @@ Registered series:
 * ``ipx_web_search_provider_requests_total{provider,status}`` and
   ``ipx_web_search_provider_seconds{provider}`` for web search health and latency;
 * ``ipx_web_search_engine_failures_total{provider,engine}`` for meta-search engine failures;
+* ``ipx_browser_fetch_total{status,format}`` and ``ipx_browser_fetch_seconds{format}``;
+* ``ipx_browser_action_total{status,action,risk}`` and ``ipx_browser_action_seconds{action}``;
 * ``ipx_ratelimited_total``;
 * ``ipx_outbox_pending`` is added by the scrape handler because it is state,
   not an event.

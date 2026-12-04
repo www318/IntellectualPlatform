@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "description": "记忆检索 golden：每个 query 应召回的 memory id 集合，度量 Recall@k 与 MRR。",
+  "cases": [
+    {
+      "id": "preference-code-style",
+      "query": "帮我 review 这段 Python 代码的风格",
+      "memories": [
+        {"id": "m-style", "kind": "preference", "content": "代码评审时优先给出结论再展开理由", "confidence": 0.9},
+        {"id": "m-db", "kind": "project", "content": "CRM 系统使用 PostgreSQL 16", "confidence": 0.6},
+        {"id": "m-py", "kind": "user", "content": "写 Python 时类型注解必须齐全", "confidence": 0.85}
+      ],
+      "expected_ids": ["m-py", "m-style"]
+    },
+    {
+      "id": "project-deploy-window",
+      "query": "这周五的发布窗口有什么安排",
+      "memories": [
+        {"id": "m-release", "kind": "project", "content": "每周五下午做版本回归与压测", "confidence": 0.8},
+        {"id": "m-voice", "kind": "feedback", "content": "回答引用原文时标注页码", "confidence": 0.9},
+        {"id": "m-lang", "kind": "user", "content": "所有输出使用简体中文", "confidence": 0.95}
+      ],
+      "expected_ids": ["m-release"]
+    },
+    {
+      "id": "reference-protocol",
+      "query": "设备配网用的协议文档在哪",
+      "memories": [
+        {"id": "m-protocol", "kind": "reference", "content": "设备配网协议参考 RFC 8765 附录 B", "confidence": 0.7},
+        {"id": "m-voice", "kind": "feedback", "content": "回答引用原文时标注页码", "confidence": 0.9},
+        {"id": "m-db", "kind": "project", "content": "CRM 系统使用 PostgreSQL 16", "confidence": 0.6}
+      ],
+      "expected_ids": ["m-protocol"]
+    },
+    {
+      "id": "pinned-kind-on-unrelated-query",
+      "query": "1+1 等于几",
+      "memories": [
+        {"id": "m-math", "kind": "project", "content": "发布流程需要双人审批", "confidence": 0.6},
+        {"id": "m-lang", "kind": "user", "content": "所有输出使用简体中文", "confidence": 0.95}
+      ],
+      "expected_ids": ["m-lang"]
+    }
+  ]
+}

@@ -192,6 +192,10 @@ class ContextBundle:
             "budget_tokens": tokens_for_chars(total_budget_chars, self.model),
             "truncated": any(section["truncated"] for section in sections),
             "sections": sections,
+            # 统计范围：本账单只覆盖 bundle 分区，不含系统提示、工具定义、
+            # 用户附件与输出预留；真实计费用量以提供商返回为准。
+            "coverage": "bundle_only",
+            "estimate_method": "chars_per_model",
         }
 
     @property
@@ -415,12 +419,53 @@ def _memory_items(
 
 
 def _skill_items(db, tenant_id: str, user_id: str | None, agent_id: str | None,
-                 question: str) -> list[ContextItem]:
-    from services.agent_runtime import skills
+                 question: str, selection: dict | None = None,
+                 resolved_skills: list[Mapping[str, Any]] | None = None) -> list[ContextItem]:
+    from services.agent_runtime import capabilities, skills
+
+    # A run-level capability resolution is authoritative. Do not re-query the
+    # mutable skill head or re-rank skills after its audit snapshot was saved.
+    if resolved_skills is not None:
+        return [
+            ContextItem(
+                section="skills",
+                text=str(skill.get("body") or ""),
+                label=str(skill.get("name") or ""),
+                source=f"技能「{skill.get('name') or ''}」",
+                why=f"运行能力快照 v{skill.get('version') or 1}",
+            )
+            for skill in resolved_skills
+            if str(skill.get("body") or "").strip()
+        ]
 
     if not skills.enabled():
         return []
-    ranked = skills.rank_skills(skills.load_skills(db, tenant_id, user_id, agent_id), question)
+    selection = selection or {}
+    mode = str(selection.get("mode") or "auto")
+    if mode == "off":
+        return []
+    if mode == "explicit":
+        resolved = capabilities.resolve_skills(
+            db, tenant_id, user_id=user_id, agent_id=agent_id,
+            question=question, selection={**selection, "mode": "explicit"},
+        )
+        return [
+            ContextItem(
+                section="skills",
+                text=skill["body"],
+                label=skill["name"],
+                source=f"技能「{skill['name']}」",
+                why=f"显式选择 v{skill['version']}",
+            )
+            for skill in resolved.get("selected_skills") or []
+        ]
+    try:
+        limit = int(selection.get("limit") or skills.DEFAULT_LIMIT)
+    except (TypeError, ValueError):
+        limit = skills.DEFAULT_LIMIT
+    ranked = skills.rank_skills(
+        skills.load_skills(db, tenant_id, user_id, agent_id), question, min(max(limit, 1), 10),
+    )
     return [
         ContextItem(
             section="skills",
@@ -537,6 +582,8 @@ def build_context(
     budget: Mapping[str, int] | None = None,
     task_hint: TaskHint | None = None,
     model: str | None = None,
+    skill_selection: Mapping[str, Any] | None = None,
+    resolved_skills: list[Mapping[str, Any]] | None = None,
 ) -> ContextBundle:
     """组装一次任务开始时的上下文。
 
@@ -562,7 +609,10 @@ def build_context(
     for section, candidates in (
         ("preferences", _memory_items(db, tenant_id, user_id, agent_id, question)),
         ("facts", _fact_items(db, tenant_id, user_id, question)),
-        ("skills", _skill_items(db, tenant_id, user_id, agent_id, question)),
+        ("skills", _skill_items(
+            db, tenant_id, user_id, agent_id, question, skill_selection,
+            resolved_skills=resolved_skills,
+        )),
     ):
         kept, lost = _pack(section, candidates, limits[section])
         items.extend(kept)

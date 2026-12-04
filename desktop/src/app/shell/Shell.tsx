@@ -1,7 +1,9 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
+import { readChromePosition, subscribeChromePosition, type ChromePosition } from "../../chrome";
 import type { ViewName } from "../../router";
 import { Sidebar } from "./Sidebar";
+import { ServiceStatus } from "./ServiceStatus";
 
 /**
  * 外壳。
@@ -10,7 +12,9 @@ import { Sidebar } from "./Sidebar";
  * .sidebar / .app-body / .main / .statusbar），因此 `style.css` 与 `herdr.css`
  * 里现成的栅格、颜色、间距、拖拽区全部原样生效。
  *
- * 迁移期刻意不重命名、不新增外壳 class：视觉零改动是硬约束。
+ * 导航图标与工作区工具栏合成一条图标栏，可整体停靠到窗口上/下/左/右四边：
+ * 顶部并入标题栏，左右为独立竖栏，底部为状态栏上方的横栏。停靠位置由
+ * `chrome.ts` 共享，WorkspacePage 的位置菜单改动后这里同步重排。
  */
 export function Shell({
   view,
@@ -21,8 +25,14 @@ export function Shell({
   children: ReactNode;
   onNavigate(view: ViewName): void;
 }) {
+  const [position, setPosition] = useState<ChromePosition>(readChromePosition);
+
+  useEffect(() => subscribeChromePosition(setPosition), []);
+
+  const bar = <Sidebar current={view} onNavigate={onNavigate} />;
+
   return (
-    <div className="window" id="window">
+    <div className="window" id="window" data-chrome-pos={position}>
       <header className="titlebar" data-tauri-drag-region="deep">
         <div className="titlebar-title">
           <span className="titlebar-brand" aria-hidden="true">
@@ -31,7 +41,7 @@ export function Shell({
           <strong>Pegasus</strong>
         </div>
 
-        <Sidebar current={view} onNavigate={onNavigate} />
+        {position === "top" ? bar : null}
 
         <div className="titlebar-right">
           <div className="window-actions">
@@ -44,6 +54,10 @@ export function Shell({
           </div>
         </div>
       </header>
+
+      {position === "left" ? (
+        <div className="chrome-rail chrome-rail-left">{bar}</div>
+      ) : null}
 
       <div className="app-body no-inspector" id="app-body">
         <main className="main" id="main">
@@ -61,19 +75,20 @@ export function Shell({
           title="拖动调整上下文面板宽度"
         />
         <aside className="inspector" id="inspector" />
-        <div className="app-dock" id="app-dock" />
       </div>
 
+      {position === "right" ? (
+        <div className="chrome-rail chrome-rail-right">{bar}</div>
+      ) : null}
+
+      {position === "bottom" ? <div className="chrome-bottom">{bar}</div> : null}
+
       <footer className="statusbar">
-        <button className="seg" type="button" id="status-service" data-status-service title="查看服务状态与诊断">
-          <span className="dot" id="status-dot" />
-          <span id="status-api">已连接</span>
-        </button>
+        <ServiceStatus />
         <span className="sep" />
         <span className="seg" title="当前渲染管线">
           React 19 外壳
         </span>
-        <div className="statusbar-dock" id="statusbar-dock" />
       </footer>
     </div>
   );

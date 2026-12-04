@@ -38,6 +38,17 @@ def _require_document_read(db, auth, doc_id: str) -> None:
     if _can_manage_documents(db, auth):
         return
     if doc_id not in visible_document_ids(db, auth["tenant"], auth["sub"], [doc_id]):
+        # 安全审计：受限文档的读取尝试（对外仍是 404，不暴露存在性）。
+        from services.api.audit_log import record_security_event
+
+        record_security_event(
+            db,
+            tenant_id=auth.get("tenant"),
+            event="document_read_denied",
+            outcome="denied",
+            actor=auth.get("sub"),
+            detail={"document_id": str(doc_id)},
+        )
         raise HTTPException(404, "Document not found")
 
 
@@ -339,20 +350,35 @@ def delete_document(doc_id: str, auth=Depends(current_user), db=Depends(get_db))
         object_storage.delete_object(row["object_key"])
     except Exception as error:
         raise HTTPException(503, "Could not remove document object") from error
+    # 关系证据随 documents 级联删除；删除前先记录受影响的关系，删除后重算状态。
+    relation_ids = [
+        str(row["relation_id"]) for row in db.execute(
+            "SELECT DISTINCT relation_id FROM entity_relation_evidence "
+            "WHERE tenant_id=? AND document_id=?",
+            (auth["tenant"], doc_id),
+        ).fetchall()
+    ]
     result = db.execute("DELETE FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"]))
     if result.rowcount == 0:
         raise HTTPException(404, "Document not found")
+    from services.api.context_facts import propagate_document_deletion
+
+    cleanup = propagate_document_deletion(
+        db, auth["tenant"], doc_id, relation_ids=relation_ids,
+    )
+    index_cleanup_failed = False
     try:
         from services.api.vector_store import get_vector_store
         get_vector_store().delete_document(auth["tenant"], doc_id)
     except Exception:
-        pass
+        index_cleanup_failed = True
     try:
         from services.api.lexical_store import get_lexical_store
         get_lexical_store().delete_document(auth["tenant"], doc_id)
     except Exception:
-        pass
-    audit(db, auth, "delete", "document", doc_id)
+        index_cleanup_failed = True
+    audit(db, auth, "delete", "document", doc_id,
+          {**cleanup, "index_cleanup_failed": index_cleanup_failed})
     db.commit()
 
 

@@ -1,0 +1,14 @@
+{
+  "name": "ipx-desktop-e2e-macos",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "IPX Desktop 浏览器子系统的真实 macOS E2E（调试态回环控制通道，无 WebDriver）",
+  "scripts": {
+    "build:app": "cd .. && npm run tauri -- build --debug --no-bundle --config e2e-macos/tauri.e2e-macos.json",
+    "test": "node run.mjs",
+    "test:ssrf": "node run.mjs ssrf",
+    "test:redirect": "node run.mjs redirect",
+    "test:subresource": "node run.mjs subresource"
+  }
+}

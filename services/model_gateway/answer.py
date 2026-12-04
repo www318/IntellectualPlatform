@@ -36,7 +36,12 @@ def _context(hits: list[dict], max_items: int = 5, max_chars: int = 1200, facts:
             label += f" 第{hit['page_start']}页" if end_page == hit["page_start"] else f" 第{hit['page_start']}—{end_page}页"
         # Parent-Child：子块命中后把父章节交给模型，子块本身仍用于引用定位。
         content = hit.get("parent_text") or hit.get("text", "")
-        blocks.append(f"[{index}] {label}\n{str(content)[:max_chars]}")
+        graph = hit.get("graph_context")
+        if graph:
+            # KG-10：图扩展命中附带关系路径，模型可据此串联多跳事实。
+            blocks.append(f"[{index}] {label}\n图谱关系：{graph}\n{str(content)[:max_chars]}")
+        else:
+            blocks.append(f"[{index}] {label}\n{str(content)[:max_chars]}")
     return "\n\n".join(blocks)
 
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { applyEvent, type ChatTurn } from "./chat-stream";
+import { applyEvent, snapshotFromEvent, type ChatTurn } from "./chat-stream";
 
 function turn(text = ""): ChatTurn {
   return { id: "t1", role: "assistant", text, streaming: true };
@@ -105,5 +105,96 @@ describe("chat stream folding", () => {
   it("ignores unrelated events", () => {
     const before = turn("x");
     expect(applyEvent(before, { type: "step_started" })).toBe(before);
+  });
+});
+
+describe("context bill folding", () => {
+  it("keeps the bundle bill and its coverage on the turn", () => {
+    const current = applyEvent(turn(), {
+      type: "context.bill",
+      run_id: "run-1",
+      model: "doubao-pro",
+      tokens: 1200,
+      budget_tokens: 8000,
+      truncated: false,
+      coverage: "bundle_only",
+      estimate_method: "chars_per_model",
+      sections: [
+        {
+          section: "conventions",
+          items: 2,
+          tokens: 300,
+          budget_tokens: 750,
+          dropped: 0,
+          truncated: false,
+          reasons: ["命中规范关键词"],
+        },
+      ],
+      attachments: [
+        {
+          id: "att-1",
+          kind: "selection",
+          label: "src/app.ts:20-60",
+          status: "partial",
+          reason_code: "truncated",
+          estimated_tokens: 120,
+        },
+      ],
+    });
+
+    expect(current.contextBill?.tokens).toBe(1200);
+    expect(current.contextBill?.coverage).toBe("bundle_only");
+    expect(current.contextBill?.sections[0].budgetTokens).toBe(750);
+    expect(current.contextReceipts?.[0].status).toBe("partial");
+    expect(current.runId).toBe("run-1");
+  });
+
+  it("treats bills without coverage as legacy instead of claiming model-wide usage", () => {
+    const current = applyEvent(turn(), {
+      type: "context.bill",
+      tokens: 10,
+      budget_tokens: 100,
+      sections: [],
+    });
+    expect(current.contextBill?.coverage).toBe("legacy");
+  });
+});
+describe("context snapshot folding", () => {
+  it("keeps one entry per snapshot and replaces duplicates on reconnect", () => {
+    let current = turn();
+    const first = {
+      type: "context.snapshot",
+      snapshot_id: "snap-1",
+      phase: "answer",
+      attempt: 1,
+      coverage: "model_request",
+      estimate_method: "chars_per_model",
+      estimated_input_tokens: 7_200,
+      budget_tokens: 23_000,
+      included_count: 8,
+      omitted_count: 2,
+      truncated: true,
+    };
+    current = applyEvent(current, first);
+    current = applyEvent(current, { ...first, estimated_input_tokens: 7_400 });
+
+    expect(current.contextSnapshots).toHaveLength(1);
+    expect(current.contextSnapshots?.[0].estimatedInputTokens).toBe(7_400);
+    expect(current.contextSnapshots?.[0].includedCount).toBe(8);
+  });
+
+  it("keeps multiple invocations in order", () => {
+    let current = turn();
+    current = applyEvent(current, { type: "context.snapshot", snapshot_id: "snap-1", phase: "answer" });
+    current = applyEvent(current, {
+      type: "context.snapshot",
+      snapshot_id: "snap-2",
+      phase: "answer_after_tools",
+    });
+    expect(current.contextSnapshots?.map((item) => item.snapshotId)).toEqual(["snap-1", "snap-2"]);
+  });
+
+  it("rejects snapshots without an id instead of inventing one", () => {
+    expect(snapshotFromEvent({ type: "context.snapshot" })).toBeNull();
   });
 });

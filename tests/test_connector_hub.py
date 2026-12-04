@@ -136,7 +136,9 @@ def test_filesystem_connector_rejects_path_escape(tmp_path):
 
 def test_connector_registry_only_allows_known_kinds(tmp_path):
     registry = builtin_registry()
-    assert registry.kinds() == ["feishu_wiki", "filesystem", "github", "postgres", "s3", "webdav"]
+    assert registry.kinds() == [
+        "feishu_wiki", "filesystem", "github", "postgres", "s3", "web", "webdav",
+    ]
     with pytest.raises(ConnectorError, match="unsupported"):
         registry.create("notion", {"root": str(tmp_path)})
     with pytest.raises(ConnectorError, match="root"):

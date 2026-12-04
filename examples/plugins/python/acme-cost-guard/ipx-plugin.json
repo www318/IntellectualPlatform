@@ -1,0 +1,69 @@
+{
+  "key": "acme.cost-guard",
+  "name": "Acme Cost Guard",
+  "version": "1.0.0",
+  "type": "tool",
+  "runtime": "process",
+  "entrypoint": ["python", "main.py"],
+  "description": "Estimate and cap per-run model spend",
+  "capabilities": [
+    {
+      "type": "tool",
+      "id": "acme.cost-guard.estimate",
+      "description": "estimate the USD cost of a model call",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "model": {"type": "string"},
+          "prompt_tokens": {"type": "integer", "minimum": 0},
+          "completion_tokens": {"type": "integer", "minimum": 0}
+        },
+        "required": ["model", "prompt_tokens", "completion_tokens"]
+      },
+      "side_effects": false
+    },
+    {
+      "type": "tool",
+      "id": "acme.cost-guard.remaining_budget",
+      "description": "report the configured budget and what is left",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "side_effects": false
+    },
+    {
+      "type": "tool",
+      "id": "acme.cost-guard.auth_status",
+      "description": "report whether the API token secret is available",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "side_effects": false
+    }
+  ],
+  "permissions": ["tool:read", "tool:execute"],
+  "hooks": [
+    {
+      "event": "tool.pre_invoke",
+      "effect": "observe",
+      "tool": "*",
+      "message": "cost guard observing"
+    }
+  ],
+  "config_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "budget": {"type": "number", "minimum": 0},
+      "currency": {"type": "string"},
+      "api_token": {"type": "object"}
+    },
+    "required": ["budget"]
+  },
+  "network": "none"
+}

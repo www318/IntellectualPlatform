@@ -219,6 +219,85 @@ def get_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
     return view
 
 
+def _child_view(row) -> dict:
+    """A child run as the Agent tree needs it: lineage first, answer second."""
+    return {
+        "run_id": row["id"],
+        "parent_run_id": row["parent_run_id"],
+        "root_run_id": row["root_run_id"],
+        "delegation_step_id": row["delegation_step_id"],
+        "child_sequence": int(row["child_sequence"] or 0),
+        "delegation_depth": int(row["delegation_depth"] or 0),
+        "agent_id": row["agent_id"],
+        "agent_name": row["agent_name"],
+        "status": row["status"],
+        "sandbox_profile": row["sandbox_profile"],
+        "question": row["question"],
+        "answer": row["answer"],
+        "error": row["error"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+        "children": [],
+    }
+
+
+@router.get("/api/runs/{run_id}/children")
+def list_run_children(
+    run_id: str,
+    limit: int = Query(default=100, ge=1, le=500),
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """Direct children of one run, oldest first.
+
+    The parent/child link is a first-class relationship now: this endpoint is
+    what the Agent Command Center calls to expand a node, and what an operator
+    uses to see which plan step produced which sub-run.
+    """
+    _authorized_run(db, auth, run_id)
+    rows = db.execute(
+        "SELECT r.id,r.parent_run_id,r.root_run_id,r.delegation_step_id,r.child_sequence,"
+        "r.delegation_depth,r.agent_id,a.name AS agent_name,r.status,r.sandbox_profile,"
+        "r.question,r.answer,r.error,r.created_at,r.updated_at "
+        "FROM agent_runs r LEFT JOIN agent_definitions a "
+        "ON a.id=r.agent_id AND a.tenant_id=r.tenant_id "
+        "WHERE r.tenant_id=? AND r.parent_run_id=? "
+        "ORDER BY r.child_sequence, r.created_at LIMIT ?",
+        (auth["tenant"], run_id, limit),
+    ).fetchall()
+    return [_child_view(row) for row in rows]
+
+
+@router.get("/api/runs/{run_id}/tree")
+def get_run_tree(
+    run_id: str,
+    limit: int = Query(default=200, ge=1, le=1000),
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """The whole task tree rooted at ``run_id``, as a flat list.
+
+    A flat list (each item carrying ``parent_run_id``) beats a nested tree here:
+    the canvas and the timeline both want to index runs by id and derive their
+    own edges, and a nested payload would force the server to guess a layout.
+    ``root_run_id`` makes the query one equality predicate even for a
+    three-level chain.
+    """
+    _authorized_run(db, auth, run_id)
+    rows = db.execute(
+        "SELECT r.id,r.parent_run_id,r.root_run_id,r.delegation_step_id,r.child_sequence,"
+        "r.delegation_depth,r.agent_id,a.name AS agent_name,r.status,r.sandbox_profile,"
+        "r.question,r.answer,r.error,r.created_at,r.updated_at "
+        "FROM agent_runs r LEFT JOIN agent_definitions a "
+        "ON a.id=r.agent_id AND a.tenant_id=r.tenant_id "
+        "WHERE r.tenant_id=? AND (r.id=? OR r.root_run_id=?) "
+        "ORDER BY r.delegation_depth, r.child_sequence, r.created_at LIMIT ?",
+        (auth["tenant"], run_id, run_id, limit),
+    ).fetchall()
+    runs = [_child_view(row) for row in rows]
+    return {"root_run_id": run_id, "runs": runs, "count": len(runs)}
+
+
 @router.get("/api/runs/{run_id}/events")
 async def get_run_events(
     run_id: str,

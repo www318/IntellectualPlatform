@@ -5,6 +5,7 @@ import type { ViewName } from "../router";
 import { A2APage } from "./pages/A2APage";
 import { ActivityPage } from "./pages/ActivityPage";
 import { AgentBoardPage } from "./pages/AgentBoardPage";
+import { AgentCommandCenterPage } from "./pages/AgentCommandCenterPage";
 import { AgentInternalsPage } from "./pages/AgentInternalsPage";
 import { AgentTimelinePage } from "./pages/AgentTimelinePage";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
@@ -18,7 +19,6 @@ import { DevicesPage } from "./pages/DevicesPage";
 import { EvaluationsPage } from "./pages/EvaluationsPage";
 import { ExperimentsPage } from "./pages/ExperimentsPage";
 import { FirstSessionPage } from "./pages/FirstSessionPage";
-import { GraphPage } from "./pages/GraphPage";
 import { GuidancePage } from "./pages/GuidancePage";
 import { HarnessesPage } from "./pages/HarnessesPage";
 import { ImPage } from "./pages/ImPage";
@@ -26,6 +26,7 @@ import { InboxPage } from "./pages/InboxPage";
 import { IntegrationsPage } from "./pages/IntegrationsPage";
 import { IntelligencePage } from "./pages/IntelligencePage";
 import { KnowledgePage } from "./pages/KnowledgePage";
+import { LocalMcpPage } from "./pages/LocalMcpPage";
 import { McpPage } from "./pages/McpPage";
 import { MemoryInternalsPage } from "./pages/MemoryInternalsPage";
 import { MemoryPage } from "./pages/MemoryPage";
@@ -33,6 +34,8 @@ import { ModelsPage } from "./pages/ModelsPage";
 import { MonitorPage } from "./pages/MonitorPage";
 import { MorePage } from "./pages/MorePage";
 import { PluginsPage } from "./pages/PluginsPage";
+import { PluginDetailPage } from "./pages/PluginDetailPage";
+import { PluginMarketPage } from "./pages/PluginMarketPage";
 import { PoliciesPage } from "./pages/PoliciesPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { RunDetailPage } from "./pages/RunDetailPage";
@@ -41,8 +44,20 @@ import { SkillsPage } from "./pages/SkillsPage";
 import { TasksPage } from "./pages/TasksPage";
 import { TeamsPage } from "./pages/TeamsPage";
 import { TemplatesPage } from "./pages/TemplatesPage";
+import { ToolsPage } from "./pages/ToolsPage";
 import { WorkflowsPage } from "./pages/WorkflowsPage";
 import { WorkspacePage } from "./pages/WorkspacePage";
+import { ChangeReviewDecisionPage } from "./ChangeReviewDecisionPage";
+import { ChangeReviewDecisionsPage } from "./ChangeReviewDecisionsPage";
+import { ChangeReviewNewPage } from "./ChangeReviewNewPage";
+import { ChangeReviewReportPage } from "./ChangeReviewReportPage";
+import { ChangeReviewSessionPage } from "./ChangeReviewSessionPage";
+import { ChangeReviewsPage } from "./ChangeReviewsPage";
+import { ChangeReviewConflictsPage } from "./ChangeReviewConflictsPage";
+import { ChangeReviewHumanReviewPage } from "./ChangeReviewHumanReviewPage";
+import { ChangeReviewTracePage } from "./ChangeReviewTracePage";
+import { ChangeReviewDashboardPage } from "./ChangeReviewDashboardPage";
+import { KnowledgeGraphPage } from "./knowledge-graph/KnowledgeGraphPage";
 
 type PageFactory = (id: string | null) => ReactNode;
 
@@ -54,6 +69,7 @@ const PAGE_REGISTRY: Record<ViewName, PageFactory> = {
   "agent-board": () => createElement(AgentBoardPage),
   "agent-timeline": (id) => createElement(AgentTimelinePage, { runId: id }),
   "agent-internals": () => createElement(AgentInternalsPage),
+  "agent-command-center": () => createElement(AgentCommandCenterPage),
   workspace: () => createElement(WorkspacePage),
   inbox: () => createElement(InboxPage),
   teams: () => createElement(TeamsPage),
@@ -62,7 +78,9 @@ const PAGE_REGISTRY: Record<ViewName, PageFactory> = {
   more: () => createElement(MorePage),
   harnesses: () => createElement(HarnessesPage),
   mcp: () => createElement(McpPage),
+  "local-mcp": () => createElement(LocalMcpPage),
   skills: () => createElement(SkillsPage),
+  tools: () => createElement(ToolsPage),
   "web-guidance": () => createElement(GuidancePage),
   workflows: () => createElement(WorkflowsPage),
   devices: () => createElement(DevicesPage),
@@ -75,7 +93,7 @@ const PAGE_REGISTRY: Record<ViewName, PageFactory> = {
   activity: () => createElement(ActivityPage),
   memory: () => createElement(MemoryPage),
   "memory-internals": () => createElement(MemoryInternalsPage),
-  graph: () => createElement(GraphPage),
+  graph: () => createElement(KnowledgeGraphPage),
   datasources: () => createElement(DatasourcesPage),
   intelligence: () => createElement(IntelligencePage),
   automations: () => createElement(AutomationsPage),
@@ -89,6 +107,20 @@ const PAGE_REGISTRY: Record<ViewName, PageFactory> = {
   audit: () => createElement(AuditPage),
   templates: () => createElement(TemplatesPage),
   plugins: () => createElement(PluginsPage),
+  "plugin-detail": (id) => id
+    ? createElement(PluginDetailPage, { pluginId: id })
+    : createElement(PluginsPage),
+  "plugin-market": () => createElement(PluginMarketPage),
+  "change-reviews": () => createElement(ChangeReviewsPage),
+  "change-review-new": () => createElement(ChangeReviewNewPage),
+  "change-review-session": (id) => createElement(ChangeReviewSessionPage, { sessionId: id }),
+  "change-review-decisions": (id) => createElement(ChangeReviewDecisionsPage, { routeId: id }),
+  "change-review-decision": (id) => createElement(ChangeReviewDecisionPage, { routeId: id }),
+  "change-review-conflicts": (id) => createElement(ChangeReviewConflictsPage, { sessionId: id }),
+  "change-review-human-review": (id) => createElement(ChangeReviewHumanReviewPage, { sessionId: id }),
+  "change-review-trace": (id) => createElement(ChangeReviewTracePage, { sessionId: id }),
+  "change-review-report": (id) => createElement(ChangeReviewReportPage, { sessionId: id }),
+  "change-review-dashboard": () => createElement(ChangeReviewDashboardPage),
 };
 
 export type ViewRoute = "native" | "unavailable";

@@ -120,7 +120,8 @@ class DeviceRegistry:
 
     async def invoke(self, tenant_id: str, tool_name: str, arguments: dict[str, Any],
                      timeout_ms: int = DEFAULT_TIMEOUT_MS,
-                     session: DeviceSession | None = None) -> dict[str, Any]:
+                     session: DeviceSession | None = None,
+                     route: dict[str, Any] | None = None) -> dict[str, Any]:
         session = session or self.pick(tenant_id, tool_name)
         if session is None:
             raise DeviceUnavailable(f"no online device provides {tool_name}")
@@ -135,13 +136,18 @@ class DeviceRegistry:
         session.pending[request_id] = future
         try:
             try:
-                await session.send({
+                frame = {
                     "type": protocol.INVOKE,
                     "request_id": request_id,
                     "tool": tool_name,
                     "arguments": arguments,
                     "deadline_ms": timeout_ms,
-                })
+                }
+                if route:
+                    # 目录工具：服务端保存的 (device, service, remote, revision)
+                    # 原样转给设备；网关不解释，也不允许设备用别的身份执行。
+                    frame["route"] = route
+                await session.send(frame)
             except Exception as error:  # 连接刚断：让调用方立刻失败，不等到超时
                 raise DeviceUnavailable(
                     f"could not reach device {session.device_id}: {error}"

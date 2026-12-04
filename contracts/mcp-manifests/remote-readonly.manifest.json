@@ -1,0 +1,34 @@
+{
+  "apiVersion": "ipx.io/v1",
+  "kind": "MCPServer",
+  "metadata": {
+    "name": "example-readonly-mcp",
+    "publisher": "your-team"
+  },
+  "spec": {
+    "endpoint": "https://mcp.example.com/mcp",
+    "transport": {
+      "type": "streamable_http"
+    },
+    "credentials": [
+      {
+        "name": "example",
+        "secretRef": "IPX_MCP_TOKEN_EXAMPLE"
+      }
+    ],
+    "policy": {
+      "tenantIsolation": true,
+      "readOnly": true,
+      "timeoutSeconds": 30
+    },
+    "tools": {
+      "defaultPolicy": "deny",
+      "allow": [],
+      "approvalRequired": []
+    },
+    "observability": {
+      "tracing": false,
+      "audit": true
+    }
+  }
+}

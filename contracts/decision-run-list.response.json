@@ -1,0 +1,15 @@
+[
+  {
+    "id": "a6331bd3-9908-4e4a-93ca-5ee8f8dcf506",
+    "sessionId": "4139acac-8175-4128-a573-4acdd98da933",
+    "status": "SUCCEEDED",
+    "totalFindings": 0,
+    "confirmedCount": 0,
+    "rejectedCount": 0,
+    "needsHumanCount": 0,
+    "decisionCount": 1,
+    "startedAt": "",
+    "completedAt": "",
+    "createdAt": "2026-12-04T07:28:24.502401Z"
+  }
+]

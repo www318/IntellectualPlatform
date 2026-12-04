@@ -1,22 +1,54 @@
+import {
+  type ChatSide,
+  clampChatWidth,
+  clampFilesWidth,
+  readChatSide,
+  readChatWidth,
+  readFilesWidth,
+  readRecentRoots,
+  readTerminalHeight,
+  rememberRecentRoot,
+  forgetRecentRoot,
+  CHAT_SIDE_KEY,
+  CHAT_WIDTH_KEY,
+  FILES_WIDTH_KEY,
+  TERMINAL_HEIGHT_KEY,
+  TERMINAL_MIN_HEIGHT,
+  MAX_TERMINAL_TABS,
+} from "./workspace-prefs";
+import {
+  BROWSER_IDLE,
+  TERMINAL_IDLE,
+  type BrowserState,
+  type TerminalState,
+} from "./workspace/pane-state";
+import { WorkspaceToolbar } from "./workspace/WorkspaceToolbar";
+import { useWorkspaceReview } from "./workspace/useWorkspaceReview";
+import { messageOf } from "./workspace/errors";
+import { useWorkspaceRemote } from "./workspace/useWorkspaceRemote";
+import { PageHead } from "./workspace/PageHead";
+import { NO_GIT_SECTIONS, checkoutBlockMessage, shellName } from "./workspace/workspace-utils";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 
-import { api, ApiError } from "../../api";
-import type { CodeReviewResult, ModelProfile } from "../../types";
+import { api } from "../../api";
+import {
+  readChromePosition,
+  subscribeChromePosition,
+  writeChromePosition,
+  type ChromePosition,
+} from "../../chrome";
 import {
   chooseWorkspaceDirectory,
   nativeWorkspace,
   terminalApi,
   workspaceApi,
-  type CheckoutPreview,
   type GitBranch,
   type GitCheckpoint,
   type GitCommit,
   type GitBlame,
   type GitDiff,
   type GitFile,
-  type GitPullRequest,
-  type GitRemote,
   type GitStatus,
   type GitWorktree,
   type SearchHit,
@@ -25,25 +57,17 @@ import { useWorkspaceFiles } from "../hooks/useWorkspaceFiles";
 import { useConfirm } from "../confirm";
 import { useNavigate } from "../router";
 import { loadGitSnapshot } from "./workspace/git-load";
-import {
-  buildReviewInput,
-  classifyReviewFailure,
-  gitFilesSignature,
-  type ReviewFailure,
-  type ReviewInput,
-  type ReviewPhase,
-} from "./workspace/review";
+import { gitFilesSignature } from "./workspace/review";
 import { toast } from "../../ui";
 import { ChatPanel } from "./workspace/ChatPanel";
+import { BrowserWorkspace } from "./workspace/BrowserWorkspace";
 import {
-  BrowserPanel,
   EditorPanel,
   EmptyState,
   FilePanel,
   GitPanel,
   TerminalPanel,
   WorkspaceContextMenu,
-  maskRemoteUrl,
   type ContextMenuState,
   type DiffStats,
   type GitSectionKey,
@@ -52,101 +76,6 @@ import {
 
 let restoredRoot = false;
 
-type ChatSide = "left" | "center" | "right";
-
-const CHAT_SIDE_KEY = "ipx.desktop.inspector.side";
-const CHAT_WIDTH_KEY = "ipx.desktop.inspector.width";
-const DEFAULT_CHAT_WIDTH = 380;
-const MIN_CHAT_WIDTH = 280;
-const MAX_CHAT_WIDTH = 900;
-const FILES_WIDTH_KEY = "ipx.desktop.workspace.filesWidth";
-const DEFAULT_FILES_WIDTH = 260;
-const MIN_FILES_WIDTH = 180;
-const MAX_FILES_WIDTH = 560;
-
-function clampFilesWidth(value: number): number {
-  return Math.max(MIN_FILES_WIDTH, Math.min(MAX_FILES_WIDTH, Math.round(value)));
-}
-
-function readFilesWidth(): number {
-  try {
-    const raw = Number(localStorage.getItem(FILES_WIDTH_KEY));
-    if (Number.isFinite(raw) && raw > 0) return clampFilesWidth(raw);
-  } catch {
-    // localStorage 不可用时用默认宽度。
-  }
-  return DEFAULT_FILES_WIDTH;
-}
-
-function clampChatWidth(value: number): number {
-  return Math.max(MIN_CHAT_WIDTH, Math.min(MAX_CHAT_WIDTH, Math.round(value)));
-}
-
-function readChatSide(): ChatSide {
-  try {
-    const raw = localStorage.getItem(CHAT_SIDE_KEY);
-    if (raw === "left" || raw === "center" || raw === "right") return raw;
-  } catch {
-    // localStorage 不可用时用默认值，不影响对话。
-  }
-  return "right";
-}
-
-function readChatWidth(): number {
-  try {
-    const raw = Number(localStorage.getItem(CHAT_WIDTH_KEY));
-    if (Number.isFinite(raw) && raw > 0) return clampChatWidth(raw);
-  } catch {
-    // 同上。
-  }
-  return DEFAULT_CHAT_WIDTH;
-}
-
-type ToolbarPosition = "top" | "bottom" | "left" | "right";
-
-const TOOLBAR_POSITION_KEY = "ipx.desktop.workspace.toolbarPosition";
-const RECENT_ROOTS_KEY = "ipx.desktop.workspace.recentRoots";
-const MAX_RECENT_ROOTS = 8;
-
-function readToolbarPosition(): ToolbarPosition {
-  try {
-    const saved = localStorage.getItem(TOOLBAR_POSITION_KEY);
-    if (saved === "bottom" || saved === "left" || saved === "right") return saved;
-  } catch {
-    // 存储不可用时回落顶部，不影响工具栏使用。
-  }
-  return "top";
-}
-
-function readRecentRoots(): string[] {
-  try {
-    const raw: unknown = JSON.parse(localStorage.getItem(RECENT_ROOTS_KEY) ?? "[]");
-    if (Array.isArray(raw)) return raw.filter((item): item is string => typeof item === "string");
-  } catch {
-    // 同上。
-  }
-  return [];
-}
-
-function rememberRecentRoot(root: string): string[] {
-  const next = [root, ...readRecentRoots().filter((item) => item !== root)].slice(0, MAX_RECENT_ROOTS);
-  try {
-    localStorage.setItem(RECENT_ROOTS_KEY, JSON.stringify(next));
-  } catch {
-    // 同上。
-  }
-  return next;
-}
-
-function forgetRecentRoot(root: string): string[] {
-  const next = readRecentRoots().filter((item) => item !== root);
-  try {
-    localStorage.setItem(RECENT_ROOTS_KEY, JSON.stringify(next));
-  } catch {
-    // 同上。
-  }
-  return next;
-}
 
 /** 停靠宿主由应用壳（标题栏 / 状态栏 / 右侧列）提供。
  *
@@ -176,72 +105,8 @@ function useDockHost(id: string): HTMLElement | null {
   return host;
 }
 
-interface BrowserState {
-  open: boolean;
-  draft: string;
-  url: string;
-  history: string[];
-  index: number;
-  error: string | null;
-}
 
-const BROWSER_IDLE: BrowserState = {
-  open: false,
-  draft: "",
-  url: "",
-  history: [],
-  index: -1,
-  error: null,
-};
 
-interface TerminalState {
-  open: boolean;
-  tabs: TerminalTabState[];
-  activeId: string | null;
-  starting: boolean;
-  error: string | null;
-}
-
-const TERMINAL_IDLE: TerminalState = {
-  open: false,
-  tabs: [],
-  activeId: null,
-  starting: false,
-  error: null,
-};
-
-const MAX_TERMINAL_TABS = 5;
-const TERMINAL_HEIGHT_KEY = "ipx.desktop.workspace.terminalHeight";
-const TERMINAL_MIN_HEIGHT = 120;
-const TERMINAL_DEFAULT_HEIGHT = 240;
-
-/** 终端高度记忆：窗口变矮时夹到可用范围内，避免面板盖住整个工作区。 */
-function readTerminalHeight(): number {
-  const max = Math.max(160, window.innerHeight - 96);
-  try {
-    const raw = Number(localStorage.getItem(TERMINAL_HEIGHT_KEY));
-    if (Number.isFinite(raw) && raw > 0) {
-      return Math.max(TERMINAL_MIN_HEIGHT, Math.min(max, Math.round(raw)));
-    }
-  } catch {
-    // localStorage 不可用时用默认高度，不影响终端使用。
-  }
-  return Math.min(TERMINAL_DEFAULT_HEIGHT, max);
-}
-
-function shellName(path: string): string {
-  return path.split(/[\\/]/).filter(Boolean).pop() ?? "终端";
-}
-
-const NO_GIT_SECTIONS: Record<GitSectionKey, boolean> = {
-  history: false,
-  branches: false,
-  tags: false,
-  remote: false,
-  stash: false,
-  worktrees: false,
-  checkpoints: false,
-};
 
 type MonacoView =
   | { kind: "none" }
@@ -249,48 +114,7 @@ type MonacoView =
   | { kind: "diff"; path: string; original: string; modified: string }
   | { kind: "patch"; index: number; text: string };
 
-function messageOf(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
 
-/** 切换分支前，把 Git 会拒绝的原因整理成可读文本；没有阻断时返回 null。 */
-function checkoutBlockMessage(preview: CheckoutPreview): string | null {
-  const blocks: string[] = [];
-  if (preview.conflicts.length > 0) {
-    blocks.push(
-      `这些文件的本地改动与 ${preview.branch} 冲突：\n${preview.conflicts
-        .map((path) => `· ${path}`)
-        .join("\n")}`,
-    );
-  }
-  if (preview.untracked.length > 0) {
-    blocks.push(
-      `这些未跟踪文件会被 ${preview.branch} 覆盖：\n${preview.untracked
-        .map((path) => `· ${path}`)
-        .join("\n")}`,
-    );
-  }
-  if (blocks.length === 0) return null;
-  return `无法切换到 ${preview.branch}：\n\n${blocks.join(
-    "\n\n",
-  )}\n\n请先提交、暂存或丢弃这些文件，再切换分支。`;
-}
-
-function PageHead({ native }: { native: boolean }) {
-  return (
-    <div className="page-head">
-      <div>
-        <h1>工作空间</h1>
-        <p>Monaco 编辑、Diff 与 Git 变更；写入只由你的显式操作触发。</p>
-      </div>
-      <div className="actions">
-        <span className={`chip${native ? " ok" : " warn"}`}>
-          {native ? "本机命令可用" : "需要桌面端"}
-        </span>
-      </div>
-    </div>
-  );
-}
 
 /**
  * 工作空间。
@@ -299,42 +123,24 @@ function PageHead({ native }: { native: boolean }) {
  * 各自的宿主节点，由 `editor.ts` / `terminal.ts` / `browser.ts` 管理实例
  * 生命周期。文件、Git、终端、浏览器仍然只经 `workspaceApi` / Tauri 命令访问。
  */
-export function WorkspacePage() {
+/** 工作区页面默认只在路由到 workspace 时显示；常驻挂载时用 hidden 隐藏内容，
+ *  让 portal 出去的工具栏仍留在图标栏里。 */
+export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
   const files = useWorkspaceFiles();
   const confirm = useConfirm();
   const navigate = useNavigate();
   const [browser, setBrowser] = useState<BrowserState>(BROWSER_IDLE);
   const [term, setTerm] = useState<TerminalState>(TERMINAL_IDLE);
+
   // 对话面板默认展开：目录与对话同屏是迁移前的工作区默认布局。
   const [chatOpen, setChatOpen] = useState(true);
   const [chatSide, setChatSide] = useState<ChatSide>(readChatSide);
   const [chatWidth, setChatWidth] = useState<number>(readChatWidth);
   const [filesWidth, setFilesWidth] = useState<number>(readFilesWidth);
+  /** Git 快照序号：每次刷新自增，供审阅等派生逻辑判断「是否已过期」。 */
+  const [gitRevision, setGitRevision] = useState(0);
   // 同步/冲突/变基等 Git 动作共用一个忙碌标记，避免重复点击同一条命令。
   const [gitActionBusy, setGitActionBusy] = useState<string | null>(null);
-  const [remotes, setRemotes] = useState<GitRemote[]>([]);
-  const [remoteError, setRemoteError] = useState<string | null>(null);
-  const [remoteNameDraft, setRemoteNameDraft] = useState("");
-  const [remoteUrlDraft, setRemoteUrlDraft] = useState("");
-  const [remoteFormError, setRemoteFormError] = useState<string | null>(null);
-  const [remoteBusy, setRemoteBusy] = useState<string | null>(null);
-  const [prBase, setPrBase] = useState("");
-  const [prPreview, setPrPreview] = useState<GitPullRequest | null>(null);
-  const [prLoading, setPrLoading] = useState(false);
-  const [prError, setPrError] = useState<string | null>(null);
-  const [reviewOpen, setReviewOpen] = useState(false);
-  const [reviewPhase, setReviewPhase] = useState<ReviewPhase>("ready");
-  const [reviewPrep, setReviewPrep] = useState<ReviewInput | null>(null);
-  const [reviewPreparedAt, setReviewPreparedAt] = useState(0);
-  const [reviewResult, setReviewResult] = useState<CodeReviewResult | null>(null);
-  const [reviewError, setReviewError] = useState<ReviewFailure | null>(null);
-  const [reviewStale, setReviewStale] = useState(false);
-  const [reviewModels, setReviewModels] = useState<ModelProfile[] | null>(null);
-  const [reviewModelsError, setReviewModelsError] = useState<string | null>(null);
-  const [reviewModelId, setReviewModelId] = useState("");
-  const [gitRevision, setGitRevision] = useState(0);
-  const hasRemote = remotes.length > 0;
-  const remoteCount = remotes.length;
   const [toolError, setToolError] = useState<string | null>(null);
   const [branchError, setBranchError] = useState<string | null>(null);
   const [terminalHeight, setTerminalHeight] = useState(readTerminalHeight);
@@ -343,8 +149,8 @@ export function WorkspacePage() {
     { id: string; question: string; status: string }[]
   >([]);
 
-  // 工具栏停靠与按钮功能：位置记忆、最近目录、文件目录显隐、工作区搜索。
-  const [toolbarPosition, setToolbarPosition] = useState<ToolbarPosition>(readToolbarPosition);
+  // 图标栏停靠与按钮功能：位置记忆、最近目录、文件目录显隐、工作区搜索。
+  const [toolbarPosition, setToolbarPosition] = useState<ChromePosition>(readChromePosition);
   const [switchMenuOpen, setSwitchMenuOpen] = useState(false);
   const [dockMenuOpen, setDockMenuOpen] = useState(false);
   const [recentRoots, setRecentRoots] = useState<string[]>(readRecentRoots);
@@ -353,9 +159,7 @@ export function WorkspacePage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchHit[] | null>(null);
   const [searching, setSearching] = useState(false);
-  const titlebarHost = useDockHost("titlebar-dock");
-  const statusbarHost = useDockHost("statusbar-dock");
-  const appDockHost = useDockHost("app-dock");
+  const chromeHost = useDockHost("chrome-dock");
 
   const [pathDraft, setPathDraft] = useState("");
   const [sidebarTab, setSidebarTab] = useState<"files" | "git">("files");
@@ -424,7 +228,6 @@ export function WorkspacePage() {
 
   const monacoHostRef = useRef<HTMLDivElement | null>(null);
   const terminalHostRef = useRef<HTMLDivElement | null>(null);
-  const browserHostRef = useRef<HTMLDivElement | null>(null);
   const creatingTerminalRef = useRef(false);
   const terminalSeqRef = useRef(0);
   const terminalDragCleanupRef = useRef<(() => void) | null>(null);
@@ -432,13 +235,27 @@ export function WorkspacePage() {
   const chatDragCleanupRef = useRef<(() => void) | null>(null);
   const monacoViewRef = useRef<MonacoView>({ kind: "none" });
   const monacoMountedRef = useRef(false);
+  // 编辑器与终端模块都是动态导入：缓存模块本身，聊天面板才能同步读取选区。
+  const editorApiRef = useRef<typeof import("../../editor") | null>(null);
+  const terminalApiRef = useRef<typeof import("../../terminal") | null>(null);
   const diffRequestRef = useRef(0);
   const stashRequestRef = useRef(0);
   const commitDetailRequestRef = useRef(0);
   const fileHistoryRequestRef = useRef(0);
   const blameRequestRef = useRef(0);
   const gitRevisionRef = useRef(0);
-  const reviewRequestRef = useRef(0);
+
+  /** 审阅流程整体交给 hook：页面只负责渲染它的状态。 */
+  const reviewSignature = gitFilesSignature(git?.files ?? []);
+  const review = useWorkspaceReview({
+    root: files.info?.root ?? null,
+    git,
+    gitRevision,
+    revisionRef: gitRevisionRef,
+    signature: reviewSignature,
+    openGitDiff,
+    collapseGitSections: () => setGitSectionsOpen(NO_GIT_SECTIONS),
+  });
   const updateDraftRef = useRef(files.updateDraft);
   updateDraftRef.current = files.updateDraft;
 
@@ -539,17 +356,10 @@ export function WorkspacePage() {
       setHistory([]);
       setWorktrees([]);
       setCheckpoints([]);
-      setRemotes([]);
-      setRemoteError(null);
+      remote.applySnapshot([], null);
       setToolError(null);
       setBranchError(null);
-      reviewRequestRef.current += 1;
-      setReviewOpen(false);
-      setReviewPrep(null);
-      setReviewResult(null);
-      setReviewError(null);
-      setReviewStale(false);
-      setReviewPhase("ready");
+      review.reset();
       return;
     }
     setGitLoading(true);
@@ -576,8 +386,7 @@ export function WorkspacePage() {
       setStashes(snapshot.stashes);
       setWorktrees(snapshot.worktrees);
       setCheckpoints(snapshot.checkpoints);
-      setRemotes(snapshot.remotes);
-      setRemoteError(snapshot.remoteError);
+      remote.applySnapshot(snapshot.remotes, snapshot.remoteError);
       setGitError(null);
       setToolError(snapshot.toolError);
       gitRevisionRef.current += 1;
@@ -593,58 +402,12 @@ export function WorkspacePage() {
     void loadGit(files.info?.root);
   }, [files.info?.root, loadGit]);
 
-  // 分支或目标分支变化后，旧预览已不可信，清掉避免误导。
+  // 分支变化后旧的 PR 预览不可信。
   const currentGitBranch = git?.branch ?? "";
-  useEffect(() => {
-    setPrPreview(null);
-    setPrError(null);
-  }, [currentGitBranch, prBase]);
-
-  // 远端增删或刷新后，预览里的源/目标信息也可能过期。
-  useEffect(() => {
-    setPrPreview(null);
-    setPrError(null);
-  }, [remotes, remoteError]);
-
-  const loadReviewModels = useCallback(async () => {
-    try {
-      const list = await api.modelProfiles();
-      const enabled = list.filter((profile) => profile.enabled);
-      setReviewModels(enabled);
-      setReviewModelsError(null);
-      setReviewModelId((prev) =>
-        enabled.some((profile) => profile.id === prev) ? prev : (enabled[0]?.id ?? ""),
-      );
-    } catch (cause) {
-      setReviewModels([]);
-      setReviewModelsError(messageOf(cause));
-    }
-  }, []);
-
-  // 模型列表随工作区加载；切换目录后重新读取，避免沿用上一个环境的配置。
-  useEffect(() => {
-    if (!files.info?.root) {
-      setReviewModels(null);
-      setReviewModelsError(null);
-      setReviewModelId("");
-      return;
-    }
-    void loadReviewModels();
-  }, [files.info?.root, loadReviewModels]);
-
-  // 审阅期间 Git 列表或 Diff 更新后，旧结果标记为过期，避免继续当成现状。
-  const currentGitSignature = gitFilesSignature(git?.files ?? []);
-  useEffect(() => {
-    if (!reviewOpen || !reviewPrep) return;
-    if (currentGitSignature && currentGitSignature !== reviewPrep.signature) {
-      setReviewStale(true);
-    }
-  }, [reviewOpen, reviewPrep, currentGitSignature]);
-
-  useEffect(() => {
-    if (!reviewOpen || !reviewPrep) return;
-    if (gitRevision !== reviewPreparedAt) setReviewStale(true);
-  }, [reviewOpen, reviewPrep, gitRevision, reviewPreparedAt]);
+  const remote = useWorkspaceRemote({
+    branch: currentGitBranch,
+    reload: () => loadGit(files.info?.root),
+  });
 
   // 记住最近打开的目录，供“切换文件夹”菜单使用。
   useEffect(() => {
@@ -652,12 +415,8 @@ export function WorkspacePage() {
     if (root) setRecentRoots(rememberRecentRoot(root));
   }, [files.info?.root]);
 
-  // 右侧停靠需要在应用壳网格里多出一列。
-  useEffect(() => {
-    const body = document.getElementById("app-body");
-    body?.classList.toggle("dock-right", toolbarPosition === "right");
-    return () => body?.classList.remove("dock-right");
-  }, [toolbarPosition]);
+  // 停靠位置由应用壳共享，订阅后菜单选中态与图标栏实际位置保持一致。
+  useEffect(() => subscribeChromePosition(setToolbarPosition), []);
 
   // 点击工具栏菜单之外时收起。
   useEffect(() => {
@@ -770,6 +529,7 @@ export function WorkspacePage() {
     setTerm((current) => ({ ...current, open: true, starting: true, error: null }));
     try {
       const terminal = await import("../../terminal");
+      terminalApiRef.current = terminal;
       await terminal.prepareTerminalEvents();
 
       // 首次打开先接管仍在运行的 PTY，避免 WebView 重载后丢掉已有会话。
@@ -874,6 +634,7 @@ export function WorkspacePage() {
     void import("../../editor")
       .then((mod) => {
         if (!live) return;
+        editorApiRef.current = mod;
         monacoMountedRef.current = true;
         if (view.kind === "file") {
           mod.mountEditor(
@@ -897,29 +658,6 @@ export function WorkspacePage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewKey, browser.open]);
-
-  // 内嵌浏览器：原生子 WebView 跟随宿主矩形。
-  useEffect(() => {
-    if (!browser.open) {
-      void import("../../browser")
-        .then((mod) => mod.hideBrowser())
-        .catch(() => undefined);
-      return;
-    }
-    const host = browserHostRef.current;
-    if (!host) return;
-    let live = true;
-    void import("../../browser")
-      .then((mod) => {
-        if (!live) return;
-        mod.mountBrowser(host);
-        if (browser.url) mod.navigateBrowser(browser.url);
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [browser.open, browser.url]);
 
   // 终端：面板打开且没有标签时启动首个会话；之后把 xterm DOM 挂回宿主。
   useEffect(() => {
@@ -963,12 +701,14 @@ export function WorkspacePage() {
   // ⌘S / Ctrl+S 保存；Esc 退出 Diff / Stash / 提交详情与右键菜单。
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      // 工作区常驻后台时不能让它的快捷键抢走其他页面的输入。
+      if (hidden) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
         const wasDirty = Boolean(files.file?.dirty && !files.file.binary);
         void files.save().then(() => {
           // 保存后工作区 Diff 已变化：正在展示的审阅结果不能再当作现状。
-          if (wasDirty && reviewOpen) setReviewStale(true);
+          if (wasDirty && review.open) review.markStale();
         });
         return;
       }
@@ -1000,7 +740,7 @@ export function WorkspacePage() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [files, reviewOpen, ctxMenu, hasStash, hasDiff, commitDetailHash, hasFileHistory, hasBlame, searchOpen, switchMenuOpen, dockMenuOpen]);
+  }, [hidden, files, review.open, ctxMenu, hasStash, hasDiff, commitDetailHash, hasFileHistory, hasBlame, searchOpen, switchMenuOpen, dockMenuOpen]);
 
   // 重开窗口时恢复上次打开的目录：目录树不该每次启动都是空的。
   // StrictMode 在开发模式下会把挂载副作用跑两遍，恢复到第二次就是重复的
@@ -1020,9 +760,6 @@ export function WorkspacePage() {
           .then((mod) => mod.disposeEditors())
           .catch(() => undefined);
       }
-      void import("../../browser")
-        .then((mod) => mod.disposeBrowser())
-        .catch(() => undefined);
       terminalDragCleanupRef.current?.();
     },
     [],
@@ -1053,14 +790,9 @@ export function WorkspacePage() {
     });
   }
 
-  function changeToolbarPosition(next: ToolbarPosition) {
-    setToolbarPosition(next);
+  function changeToolbarPosition(next: ChromePosition) {
+    writeChromePosition(next);
     setDockMenuOpen(false);
-    try {
-      localStorage.setItem(TOOLBAR_POSITION_KEY, next);
-    } catch {
-      // 记忆失败只影响下次启动的默认位置。
-    }
   }
 
   function switchWorkspace(root: string) {
@@ -1098,30 +830,6 @@ export function WorkspacePage() {
 
   function toggleBrowser() {
     setBrowser((current) => ({ ...current, open: !current.open }));
-  }
-
-  function openBrowserUrl(value: string) {
-    const url = value.trim();
-    if (!url) return;
-    setBrowser((current) => {
-      const next = current.history.slice(0, current.index + 1);
-      next.push(url);
-      return { ...current, draft: url, url, history: next, index: next.length - 1, error: null };
-    });
-  }
-
-  function stepBrowser(delta: number) {
-    setBrowser((current) => {
-      const next = current.index + delta;
-      if (next < 0 || next >= current.history.length) return current;
-      return { ...current, index: next, url: current.history[next], draft: current.history[next] };
-    });
-  }
-
-  function reloadBrowser() {
-    void import("../../browser")
-      .then((mod) => mod.reloadBrowser())
-      .catch(() => undefined);
   }
 
   function copyText(text: string) {
@@ -1225,8 +933,28 @@ export function WorkspacePage() {
 
   function copyTerminal() {
     void import("../../terminal")
-      .then((mod) => mod.copyTerminalSelection(term.activeId))
+      .then((mod) => {
+        terminalApiRef.current = mod;
+        return mod.copyTerminalSelection(term.activeId);
+      })
       .catch(() => undefined);
+  }
+
+  /** 供对话面板同步读取编辑器 / 终端选区；没有实例时返回空值。 */
+  function currentEditorSelection(): { text: string; start: number; end: number } | null {
+    try {
+      return editorApiRef.current?.readEditorSelection() ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  function currentTerminalSelection(): string {
+    try {
+      return terminalApiRef.current?.readTerminalSelection(term.activeId ?? null) ?? "";
+    } catch {
+      return "";
+    }
   }
 
   function pasteTerminal() {
@@ -1596,242 +1324,9 @@ export function WorkspacePage() {
     runGitAction("push", () => workspaceApi.gitPush(), "已推送");
   }
 
-  /** 错误文本里如果回显了远端地址，先去掉其中的凭据。 */
-  function remoteFailureText(cause: unknown, url: string): string {
-    const text = messageOf(cause);
-    const trimmed = url.trim();
-    return trimmed ? text.split(trimmed).join(maskRemoteUrl(trimmed)) : text;
-  }
-
-  function remoteNameProblem(name: string): string | null {
-    if (!name) return "先填写远端名称";
-    if (name.length > 100 || name.startsWith("-") || !/^[A-Za-z0-9._-]+$/.test(name)) {
-      return "远端名称只能包含字母、数字、点、下划线和短横线，且不能以短横线开头";
-    }
-    return null;
-  }
-
-  function remoteUrlProblem(url: string): string | null {
-    if (!url) return "先填写远端地址";
-    const lowered = url.toLowerCase();
-    const allowed =
-      lowered.startsWith("https://") ||
-      lowered.startsWith("http://") ||
-      lowered.startsWith("ssh://") ||
-      lowered.startsWith("git://") ||
-      (lowered.startsWith("git@") && url.includes(":"));
-    if (url.length > 500 || url.startsWith("-") || !allowed) {
-      return "远端地址需以 https://、http://、ssh://、git:// 或 git@ 开头";
-    }
-    return null;
-  }
-
-  function addRemote() {
-    if (remoteBusy) return;
-    const name = remoteNameDraft.trim();
-    const url = remoteUrlDraft.trim();
-    const nameProblem = remoteNameProblem(name);
-    if (nameProblem) {
-      setRemoteFormError(nameProblem);
-      return;
-    }
-    const urlProblem = remoteUrlProblem(url);
-    if (urlProblem) {
-      setRemoteFormError(urlProblem);
-      return;
-    }
-    if (remotes.some((remote) => remote.name === name)) {
-      setRemoteFormError(`远端名称 ${name} 已存在`);
-      return;
-    }
-    setRemoteFormError(null);
-    setRemoteBusy("add");
-    void workspaceApi
-      .gitRemoteAdd(name, url)
-      .then(async (list) => {
-        setRemotes(list);
-        setRemoteNameDraft("");
-        setRemoteUrlDraft("");
-        toast(`已添加远端 ${name}`, "ok");
-        await loadGit(files.info?.root);
-      })
-      .catch((cause: unknown) => setRemoteFormError(remoteFailureText(cause, url)))
-      .finally(() => setRemoteBusy(null));
-  }
-
-  async function removeRemote(remote: GitRemote) {
-    if (remoteBusy) return;
-    const ok = await confirm({
-      title: "移除远端？",
-      body: `${remote.name}\n${maskRemoteUrl(remote.url)}\n\n移除后无法再从该远端获取或推送，已有提交不会被删除。`,
-      confirmLabel: "移除",
-      tone: "danger",
-    });
-    if (!ok) return;
-    setRemoteBusy(`remove:${remote.name}`);
-    try {
-      const list = await workspaceApi.gitRemoteRemove(remote.name);
-      setRemotes(list);
-      toast(`已移除远端 ${remote.name}`, "ok");
-      await loadGit(files.info?.root);
-    } catch (cause: unknown) {
-      toast(messageOf(cause), "error");
-    } finally {
-      setRemoteBusy(null);
-    }
-  }
-
-  function previewPullRequest() {
-    if (prLoading) return;
-    setPrLoading(true);
-    setPrError(null);
-    setPrPreview(null);
-    void workspaceApi
-      .gitPrPreview(prBase || null)
-      .then((preview) => setPrPreview(preview))
-      .catch((cause: unknown) => setPrError(messageOf(cause)))
-      .finally(() => setPrLoading(false));
-  }
-
-  async function openPullRequest() {
-    const preview = prPreview;
-    if (!preview?.url || !preview.pushed) return;
-    const ok = await confirm({
-      title: "打开创建页？",
-      body: `${preview.head} → ${preview.base}\n远端：${preview.remote}\n\n只会在浏览器打开 ${
-        preview.provider === "unknown" ? "托管平台" : preview.provider
-      } 的 Pull Request 创建页，不会自动创建。`,
-      confirmLabel: "打开",
-    });
-    if (!ok) return;
-    void workspaceApi
-      .openExternal(preview.url)
-      .catch((cause: unknown) => toast(messageOf(cause), "error"));
-  }
-
-  function reviewFailure(cause: unknown): ReviewFailure {
-    if (cause instanceof ApiError) {
-      return classifyReviewFailure(cause.status, cause.message);
-    }
-    return classifyReviewFailure(null, messageOf(cause));
-  }
-
-  const prepareReview = useCallback(async () => {
-    const status = git;
-    const token = (reviewRequestRef.current += 1);
-    setReviewPrep(null);
-    setReviewResult(null);
-    setReviewError(null);
-    setReviewStale(false);
-    if (!status || status.files.length === 0) {
-      setReviewPrep(null);
-      setReviewPhase("failed");
-      setReviewError({
-        title: "没有可审阅的变更",
-        message: "当前工作区没有未提交的文件变更。",
-        retry: "prepare",
-      });
-      return;
-    }
-    setReviewPhase("preparing");
-    const revision = gitRevisionRef.current;
-    try {
-      const prep = await buildReviewInput(status.branch, status.files, (path) =>
-        workspaceApi.gitDiff(path, "head"),
-      );
-      if (token !== reviewRequestRef.current) return;
-      setReviewPrep(prep);
-      setReviewPreparedAt(revision);
-      setReviewPhase("ready");
-      if (gitRevisionRef.current !== revision) setReviewStale(true);
-    } catch (cause) {
-      if (token !== reviewRequestRef.current) return;
-      setReviewError({
-        title: "无法读取本机变更",
-        message: messageOf(cause),
-        retry: "prepare",
-      });
-      setReviewPhase("failed");
-    }
-  }, [git]);
-
-  function toggleReview() {
-    if (reviewOpen) {
-      reviewRequestRef.current += 1;
-      setReviewOpen(false);
-      if (reviewPhase === "preparing" || reviewPhase === "running") setReviewPhase("ready");
-      return;
-    }
-    if (!git?.files.length) {
-      toast("没有可审阅的未提交变更", "info");
-      return;
-    }
-    setGitSectionsOpen(NO_GIT_SECTIONS);
-    setReviewOpen(true);
-    setReviewPrep(null);
-    setReviewResult(null);
-    setReviewError(null);
-    setReviewStale(false);
-    setReviewPhase("preparing");
-    if (reviewModels === null || reviewModelsError) void loadReviewModels();
-    void prepareReview();
-  }
-
-  async function startReview() {
-    if (reviewPhase === "running" || reviewPhase === "preparing" || reviewStale) return;
-    if (!reviewPrep || reviewPrep.files.length === 0) return;
-    if (!reviewModelId) {
-      setReviewError({
-        title: "未选择模型",
-        message: "请先选择一个启用的 Model Profile。",
-        retry: "start",
-      });
-      setReviewPhase("failed");
-      return;
-    }
-    if (reviewResult) {
-      const ok = await confirm({
-        title: "重新审阅？",
-        body: `将再次把 ${reviewPrep.files.length} 个文件（+${reviewPrep.stats.additions} / −${reviewPrep.stats.deletions}）发送给模型，可能产生费用。`,
-        confirmLabel: "重新审阅",
-      });
-      if (!ok) return;
-    }
-    const token = reviewRequestRef.current;
-    const revision = gitRevisionRef.current;
-    setReviewPhase("running");
-    setReviewError(null);
-    setReviewResult(null);
-    try {
-      const result = await api.createCodeReview({
-        branch: reviewPrep.branch,
-        base: "HEAD",
-        model_profile_id: reviewModelId,
-        files: reviewPrep.files,
-      });
-      if (token !== reviewRequestRef.current) return;
-      setReviewResult(result);
-      setReviewPhase("done");
-      if (gitRevisionRef.current !== revision) setReviewStale(true);
-    } catch (cause) {
-      if (token !== reviewRequestRef.current) return;
-      setReviewError(reviewFailure(cause));
-      setReviewPhase("failed");
-    }
-  }
-
-  function openReviewFile(path: string) {
-    const file = git?.files.find((item) => item.path === path);
-    if (!file) {
-      toast("该文件已不在当前变更中", "info");
-      return;
-    }
-    openGitDiff(path, "head");
-  }
-
   function refreshGit() {
     void loadGit(files.info?.root);
-    void loadReviewModels();
+    void review.loadModels();
   }
 
   function resolveConflict(path: string, side: "ours" | "theirs" | "mark") {
@@ -2197,7 +1692,7 @@ export function WorkspacePage() {
 
   if (!nativeWorkspace) {
     return (
-      <div className="view active" data-panel="workspace">
+      <div className="view active" data-panel="workspace" hidden={hidden}>
         <div className="ws-page">
           <PageHead native={false} />
           <section className="panel">
@@ -2215,32 +1710,38 @@ export function WorkspacePage() {
 
   if (!files.info) {
     return (
-      <div className="view active" data-panel="workspace">
+      <div className="view active" data-panel="workspace" hidden={hidden}>
         <div className="ws-page">
           <PageHead native />
           <div className={`ws-open-cols${chatOpen ? " with-chat" : ""}`}>
           <section className="panel ws-open">
             <div className="panel-body">
               <div className="ws-open-mark">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}>
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6}>
                   <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h7A1.5 1.5 0 0 1 19 9.5v8A1.5 1.5 0 0 1 17.5 19h-13A1.5 1.5 0 0 1 3 17.5v-10Z" />
                 </svg>
               </div>
               <h2>打开本地工作区</h2>
               <p>选择一个项目目录。编辑、Diff 与 Git 提交都限制在这个目录内。</p>
               <div className="ws-open-row">
-                <input
-                  spellCheck={false}
-                  placeholder="/Users/you/project"
-                  value={pathDraft}
-                  onChange={(event) => setPathDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      openTypedPath();
-                    }
-                  }}
-                />
+                <div className="ws-open-field">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
+                    <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h7A1.5 1.5 0 0 1 19 9.5v8A1.5 1.5 0 0 1 17.5 19h-13A1.5 1.5 0 0 1 3 17.5v-10Z" />
+                  </svg>
+                  <input
+                    spellCheck={false}
+                    aria-label="项目目录路径"
+                    placeholder="/Users/you/project"
+                    value={pathDraft}
+                    onChange={(event) => setPathDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        openTypedPath();
+                      }
+                    }}
+                  />
+                </div>
                 <button
                   className="btn primary"
                   type="button"
@@ -2250,6 +1751,9 @@ export function WorkspacePage() {
                   {files.opening ? "打开中…" : "打开"}
                 </button>
                 <button className="btn" type="button" disabled={files.opening} onClick={openDirectory}>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
+                    <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h7A1.5 1.5 0 0 1 19 9.5v8A1.5 1.5 0 0 1 17.5 19h-13A1.5 1.5 0 0 1 3 17.5v-10Z" />
+                  </svg>
                   选择文件夹…
                 </button>
               </div>
@@ -2258,8 +1762,12 @@ export function WorkspacePage() {
                   {files.error}
                 </div>
               ) : null}
-              <p className="ws-hint">
-                设备通道中的 Agent 运行时仍然只有只读工具；界面写入会追加本地审计日志。
+              <p className="ws-hint ws-open-hint">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
+                  <path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z" />
+                  <path d="m9 12 2 2 4-4" />
+                </svg>
+                <span>设备通道中的 Agent 运行时仍然只有只读工具；界面写入会追加本地审计日志。</span>
               </p>
             </div>
           </section>
@@ -2289,205 +1797,52 @@ export function WorkspacePage() {
 
   const info = files.info;
   const changed = git?.files.length ?? 0;
-  const enabledReviewModels = (reviewModels ?? []).filter((profile) => profile.enabled);
+  const enabledReviewModels = (review.models ?? []).filter((profile) => profile.enabled);
   const reviewBlockReason = !changed
     ? "没有可审阅的未提交变更"
-    : reviewPhase === "preparing"
+    : review.phase === "preparing"
       ? "正在准备审阅范围…"
-      : reviewPhase === "running"
+      : review.phase === "running"
         ? "审阅进行中"
-        : reviewModels === null
+        : review.models === null
           ? "正在读取模型配置…"
-          : reviewModelsError
+          : review.modelsError
             ? "模型配置读取失败，点上方「刷新」重试"
             : enabledReviewModels.length === 0
               ? "未配置启用的 Model Profile"
               : "";
 
   const toolbar = (
-    <div className={`ws-main-tabs pos-${toolbarPosition}`}>
-      <span className="ws-main-tabs-spacer" />
-      <button className="ws-main-icon" type="button" title="打开文件夹" onClick={openDirectory}>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-          <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h3.7l1.8 2h7A1.5 1.5 0 0 1 18.5 9.5v.5" />
-          <path d="M3 9.5h16.2l-1.7 7.6a1.5 1.5 0 0 1-1.5 1.4H4.5A1.5 1.5 0 0 1 3 17V9.5Z" />
-        </svg>
-      </button>
-      <button
-        className={`ws-main-icon${switchMenuOpen ? " on" : ""}`}
-        type="button"
-        title="切换文件夹"
-        data-ws-switch
-        onClick={() => {
-          setSwitchMenuOpen((open) => !open);
-          setDockMenuOpen(false);
-          setRecentRoots(readRecentRoots());
-        }}
-      >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-          <path d="M7 6.5A1.5 1.5 0 0 1 8.5 5h3l1.6 1.8h3.4A1.5 1.5 0 0 1 18 8.3v5.2" />
-          <path d="M3 9.5A1.5 1.5 0 0 1 4.5 8h3.2l1.6 1.8h5.2A1.5 1.5 0 0 1 16 11.3v5.2a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 3 16.5v-7Z" />
-        </svg>
-      </button>
-      <button
-        className={`ws-main-icon${filePanelOpen ? " on" : ""}`}
-        type="button"
-        title="文件目录"
-        onClick={toggleFilePanel}
-      >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-          <path d="M6 3h8l4 4v14H6z" />
-          <path d="M14 3v4h4" />
-          <path d="M9 13h6M9 17h4" />
-        </svg>
-      </button>
-      <button
-        className={`ws-main-icon${searchOpen ? " on" : ""}`}
-        type="button"
-        title="搜索文件、页面或命令"
-        onClick={openSearch}
-      >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-          <circle cx="11" cy="11" r="6" />
-          <path d="m16 16 4 4" />
-        </svg>
-      </button>
-      <button
-        className={`ws-main-icon${term.open ? " on" : ""}`}
-        type="button"
-        title="终端"
-        onClick={toggleTerminal}
-      >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-          <rect x="3" y="4" width="18" height="16" rx="2" />
-          <path d="m7 9 3 3-3 3M13 15h4" />
-        </svg>
-      </button>
-      <button
-        className={`ws-main-icon${browser.open ? " on" : ""}`}
-        type="button"
-        title="浏览器预览"
-        onClick={toggleBrowser}
-      >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-          <circle cx="12" cy="12" r="9" />
-          <path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18" />
-        </svg>
-      </button>
-      <button
-        className={`ws-main-icon${chatOpen ? " on" : ""}`}
-        type="button"
-        title="AI 对话"
-        onClick={() => setChatOpen((current) => !current)}
-      >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-          <path d="M4 5h16v11H9l-5 4z" />
-        </svg>
-      </button>
-      <span className="ws-main-tabs-sep" />
-      <div className="ws-dock-anchor">
-        <button
-          className={`ws-main-icon${dockMenuOpen ? " on" : ""}`}
-          type="button"
-          title="工具栏位置"
-          data-ws-dock
-          aria-haspopup="menu"
-          aria-expanded={dockMenuOpen}
-          onClick={() => {
-            setDockMenuOpen((open) => !open);
-            setSwitchMenuOpen(false);
-          }}
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-            <rect x="3" y="4" width="18" height="16" rx="2" />
-            <path d="M9 4v16" />
-          </svg>
-        </button>
-        {dockMenuOpen ? (
-          <div className="ws-dock-menu" role="menu">
-            <div className="ws-switch-menu-title">工具栏位置</div>
-            {(
-              [
-                ["top", "顶部"],
-                ["bottom", "底部"],
-                ["left", "左侧"],
-                ["right", "右侧"],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                className={`ws-dock-item${toolbarPosition === id ? " active" : ""}`}
-                type="button"
-                role="menuitemradio"
-                aria-checked={toolbarPosition === id}
-                key={id}
-                onClick={() => changeToolbarPosition(id)}
-              >
-                <span>{label}</span>
-                {toolbarPosition === id ? <span className="ws-dock-check">✓</span> : null}
-              </button>
-            ))}
-          </div>
-        ) : null}
-      </div>
-      {switchMenuOpen ? (
-        <div className="ws-switch-menu" role="menu">
-          <div className="ws-switch-menu-title">最近打开</div>
-          {recentRoots.length === 0 ? (
-            <div className="ws-switch-empty">暂无最近打开的文件夹</div>
-          ) : (
-            recentRoots.map((root) => {
-              const name = root.split("/").filter(Boolean).pop() ?? root;
-              return (
-                <div className={`ws-switch-item${root === info.root ? " active" : ""}`} key={root}>
-                  <button
-                    className="ws-switch-item-main"
-                    type="button"
-                    title={root}
-                    onClick={() => switchWorkspace(root)}
-                  >
-                    <span className="ws-switch-item-name">{name}</span>
-                  </button>
-                  <button
-                    className="ws-switch-item-remove"
-                    type="button"
-                    title="从最近打开中移除"
-                    onClick={() => setRecentRoots(forgetRecentRoot(root))}
-                  >
-                    ×
-                  </button>
-                </div>
-              );
-            })
-          )}
-          <div className="ws-switch-sep" />
-          <button
-            className="ws-switch-item pick"
-            type="button"
-            onClick={() => {
-              setSwitchMenuOpen(false);
-              openDirectory();
-            }}
-          >
-            <span className="ws-switch-item-name">选择其他文件夹…</span>
-          </button>
-        </div>
-      ) : null}
-    </div>
+    <WorkspaceToolbar
+      info={info}
+      browser={browser}
+      term={term}
+      toolbarPosition={toolbarPosition}
+      chatOpen={chatOpen}
+      filePanelOpen={filePanelOpen}
+      searchOpen={searchOpen}
+      switchMenuOpen={switchMenuOpen}
+      dockMenuOpen={dockMenuOpen}
+      recentRoots={recentRoots}
+      setChatOpen={setChatOpen}
+      setDockMenuOpen={setDockMenuOpen}
+      setSwitchMenuOpen={setSwitchMenuOpen}
+      setRecentRoots={setRecentRoots}
+      openDirectory={openDirectory}
+      openSearch={openSearch}
+      switchWorkspace={switchWorkspace}
+      toggleBrowser={toggleBrowser}
+      toggleFilePanel={toggleFilePanel}
+      toggleTerminal={toggleTerminal}
+      changeToolbarPosition={changeToolbarPosition}
+      readRecentRoots={readRecentRoots}
+      forgetRecentRoot={forgetRecentRoot}
+    />
   );
-  const dockTarget =
-    toolbarPosition === "top"
-      ? titlebarHost
-      : toolbarPosition === "bottom"
-        ? statusbarHost
-        : toolbarPosition === "right"
-          ? appDockHost
-          : null;
-
   return (
-    <div className="view active" data-panel="workspace" onClick={closeContextMenu}>
-      <div className={`ws-page ws-ide toolbar-pos-${toolbarPosition}`}>
-        {toolbarPosition === "left" ? toolbar : null}
-        {toolbarPosition !== "left" && dockTarget ? createPortal(toolbar, dockTarget) : null}
+    <div className="view active" data-panel="workspace" hidden={hidden} onClick={closeContextMenu}>
+      <div className="ws-page ws-ide">
+        {chromeHost ? createPortal(toolbar, chromeHost) : null}
         <div
           className={`ws-body${filePanelOpen ? " with-files" : ""}${mainVisible ? "" : " no-main"}${chatOpen ? ` with-chat chat-${chatSide}` : ""}`}
           style={
@@ -2525,43 +1880,60 @@ export function WorkspacePage() {
               onSelectTab={setSidebarTab}
               onResizeStart={startFilesResize}
               onRefresh={refreshGit}
-              remoteCount={remoteCount}
+              remoteCount={remote.remoteCount}
               toolError={toolError}
               branchError={branchError}
-              remotes={remotes}
-              remoteError={remoteError}
-              remoteNameDraft={remoteNameDraft}
-              remoteUrlDraft={remoteUrlDraft}
-              remoteFormError={remoteFormError}
-              remoteBusy={remoteBusy}
-              prBase={prBase}
-              prPreview={prPreview}
-              prLoading={prLoading}
-              prError={prError}
-              onRemoteNameChange={setRemoteNameDraft}
-              onRemoteUrlChange={setRemoteUrlDraft}
-              onRemoteAdd={addRemote}
-              onRemoteRemove={(remote) => void removeRemote(remote)}
+              remotes={remote.remotes}
+              remoteError={remote.remoteError}
+              remoteNameDraft={remote.nameDraft}
+              remoteUrlDraft={remote.urlDraft}
+              remoteFormError={remote.formError}
+              remoteBusy={remote.busy}
+              prBase={remote.prBase}
+              prPreview={remote.prPreview}
+              prLoading={remote.prLoading}
+              prError={remote.prError}
+              onRemoteNameChange={remote.setNameDraft}
+              onRemoteUrlChange={remote.setUrlDraft}
+              onRemoteAdd={remote.add}
+              onRemoteRemove={(target) => void remote.remove(target)}
               onRemoteRefresh={refreshGit}
-              onPrBaseChange={setPrBase}
-              onPrPreview={previewPullRequest}
-              onPrOpen={() => void openPullRequest()}
-              reviewOpen={reviewOpen}
-              reviewPhase={reviewPhase}
-              reviewPrep={reviewPrep}
-              reviewResult={reviewResult}
-              reviewError={reviewError}
-              reviewStale={reviewStale}
-              reviewModels={reviewModels}
-              reviewModelsError={reviewModelsError}
-              reviewModelId={reviewModelId}
+              onPrBaseChange={remote.setPrBase}
+              onPrPreview={remote.preview}
+              onPrOpen={() => void remote.openPr()}
+              reviewOpen={review.open}
+              reviewPhase={review.phase}
+              reviewPrep={review.prep}
+              reviewBatches={review.batches}
+              reviewBatchIndex={review.batchIndex}
+              onReviewBatchChange={review.setBatchIndex}
+              reviewBatchRun={review.batchRun}
+              reviewCombined={review.combined}
+              onReviewRunAll={review.runAll}
+              onReviewStopRun={review.stopRun}
+              onReviewRetryBatch={(index) => void review.retryBatch(index)}
+              reviewHistory={review.history}
+              reviewHistoryLoading={review.historyLoading}
+              reviewHistoryError={review.historyError}
+              reviewHistoryDetail={review.historyDetail}
+              reviewHistoryCoverage={review.historyCoverage}
+              onRefreshReviewHistory={() => void review.loadHistory()}
+              onOpenReviewHistory={(entry) => void review.openHistory(entry)}
+              onRetryReviewHistory={(item) => void review.retryHistory(item)}
+              onDeleteReviewHistory={(entry) => void review.deleteHistory(entry)}
+              reviewResult={review.result}
+              reviewError={review.error}
+              reviewStale={review.stale}
+              reviewModels={review.models}
+              reviewModelsError={review.modelsError}
+              reviewModelId={review.modelId}
               reviewBlockReason={reviewBlockReason}
-              onToggleReview={toggleReview}
-              onReviewModelChange={setReviewModelId}
-              onReloadReviewModels={() => void loadReviewModels()}
-              onReviewPrepare={() => void prepareReview()}
-              onReviewStart={() => void startReview()}
-              onOpenReviewFile={openReviewFile}
+              onToggleReview={review.toggle}
+              onReviewModelChange={review.setModelId}
+              onReloadReviewModels={() => void review.loadModels()}
+              onReviewPrepare={() => void review.prepare()}
+              onReviewStart={() => void review.start()}
+              onOpenReviewFile={review.openFile}
               onToggleSection={toggleGitSection}
               onOpenDiff={openGitDiff}
               onStage={stageFile}
@@ -2599,7 +1971,7 @@ export function WorkspacePage() {
               onCheckpointCreate={createCheckpoint}
               onCheckpointRestore={restoreCheckpoint}
               gitActionBusy={gitActionBusy}
-              hasRemote={hasRemote}
+              hasRemote={remote.hasRemote}
               onFetch={fetchRemote}
               onPull={pullRemote}
               onPush={pushRemote}
@@ -2635,23 +2007,8 @@ export function WorkspacePage() {
           {mainVisible ? (
             <div className="ws-main">
               {browser.open ? (
-                <BrowserPanel
-                  draft={browser.draft}
-                  url={browser.url}
-                  history={browser.history}
-                  index={browser.index}
-                  error={browser.error}
-                  hostRef={browserHostRef}
-                  onDraftChange={(value) =>
-                    setBrowser((current) => ({ ...current, draft: value }))
-                  }
-                  onOpen={() => openBrowserUrl(browser.draft)}
-                  onBack={() => stepBrowser(-1)}
-                  onForward={() => stepBrowser(1)}
-                  onReload={reloadBrowser}
-                  onCopy={() => {
-                    if (browser.url) copyText(browser.url);
-                  }}
+                <BrowserWorkspace
+                  hidden={hidden}
                   onClose={() => setBrowser(BROWSER_IDLE)}
                 />
               ) : hasEditorContent || !term.open ? (
@@ -2745,6 +2102,8 @@ export function WorkspacePage() {
               dirty={Boolean(files.file?.dirty)}
               onOpenChangedFile={(path) => openGitDiff(path, "worktree")}
               onShowGit={() => setSidebarTab("git")}
+              readEditorSelection={currentEditorSelection}
+              readTerminalSelection={currentTerminalSelection}
             />
           ) : null}
         </div>

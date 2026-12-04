@@ -1,21 +1,42 @@
-"""IPX Context：时序事实、实体与企业规范的查询与维护。"""
+"""IPX Context：时序事实、实体、企业规范、发送前预览与调用快照。"""
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from services.api import context_facts
 from services.api.database import get_db
-from services.api.routers.common import audit, require_admin
+from services.api.entity_acl import visible_aliases_by_entity, visible_entity_ids
+from services.api.routers.common import audit, is_admin, require_admin
 from services.api.routers.models import (
+    ChatContextRequest,
     ContextConventionRequest,
     ContextConventionUpdateRequest,
     EntityAliasRequest,
     EntityMergeRequest,
 )
 from services.api.security import current_user
+from services.context_engine.attachments import (
+    AttachmentError,
+    ChatAttachment,
+    normalize_attachments,
+)
+from services.context_engine.budget import (
+    BudgetItem,
+    available_input_budget,
+    pack_by_policy,
+    resolve_model_limits,
+)
+from services.context_engine.bundle import estimate_tokens
+from services.context_engine.snapshots import (
+    list_snapshots,
+    load_snapshot,
+    load_snapshot_item,
+)
 
 router = APIRouter()
 
@@ -65,28 +86,51 @@ def list_entities(
     auth=Depends(current_user),
     db=Depends(get_db),
 ):
+    tenant_id = auth["tenant"]
+    user_id = auth.get("sub")
+    administrator = is_admin(db, auth)
+    entity_ids = visible_entity_ids(
+        db, tenant_id, user_id, admin=administrator,
+    )
+    if not entity_ids:
+        return []
+    aliases_by_entity = visible_aliases_by_entity(
+        db, tenant_id, user_id, entity_ids, admin=administrator,
+    )
+    # Search is evaluated only against the authorized projection. In
+    # particular, an inaccessible alias cannot select an otherwise visible
+    # entity, and hidden entities never consume LIMIT slots.
+    query = q.casefold()
+    if query:
+        canonical_matches = {
+            str(row["id"])
+            for row in db.execute(
+                "SELECT id FROM entities WHERE tenant_id=? "
+                "AND id = ANY(string_to_array(?, ',')::uuid[]) AND name ILIKE ?",
+                (tenant_id, ",".join(entity_ids), f"%{q}%"),
+            ).fetchall()
+        }
+        alias_matches = {
+            entity_id for entity_id, aliases in aliases_by_entity.items()
+            if any(query in alias.casefold() for alias in aliases)
+        }
+        allowed_ids = list(canonical_matches | alias_matches)
+    else:
+        allowed_ids = list(entity_ids)
+    if not allowed_ids:
+        return []
     rows = db.execute(
         "SELECT e.id,e.name,e.entity_type FROM entities e WHERE e.tenant_id=? "
-        "AND (e.name ILIKE ? OR EXISTS (SELECT 1 FROM entity_aliases a "
-        "WHERE a.tenant_id=e.tenant_id AND a.entity_id=e.id AND a.alias ILIKE ?)) "
+        "AND e.id = ANY(string_to_array(?, ',')::uuid[]) "
         "ORDER BY e.name LIMIT ?",
-        (auth["tenant"], f"%{q}%", f"%{q}%", limit),
+        (tenant_id, ",".join(allowed_ids), limit),
     ).fetchall()
-    ids = [str(row["id"]) for row in rows]
-    aliases: dict[str, list[str]] = {}
-    if ids:
-        placeholders = ",".join("?" for _ in ids)
-        for alias_row in db.execute(
-            f"SELECT entity_id,alias FROM entity_aliases WHERE tenant_id=? AND entity_id IN ({placeholders}) ORDER BY alias",
-            (auth["tenant"], *ids),
-        ).fetchall():
-            aliases.setdefault(str(alias_row["entity_id"]), []).append(alias_row["alias"])
     return [
         {
             "id": str(row["id"]),
             "name": row["name"],
             "type": row["entity_type"],
-            "aliases": aliases.get(str(row["id"]), []),
+            "aliases": aliases_by_entity.get(str(row["id"]), []),
         }
         for row in rows
     ]
@@ -102,7 +146,10 @@ def add_entity_alias(
     """把另一个写法登记为实体的别名，后续抽取会解析到同一节点。"""
     require_admin(db, auth)
     try:
-        context_facts.add_alias(db, auth["tenant"], entity_id, body.alias)
+        context_facts.add_alias(
+            db, auth["tenant"], entity_id, body.alias,
+            source_document_id=body.source_document_id,
+        )
     except LookupError as error:
         raise HTTPException(404, str(error)) from error
     except ValueError as error:
@@ -122,7 +169,10 @@ def merge_entity(
     """把 source 实体合并进路径中的目标实体，事实与别名一起迁移。"""
     require_admin(db, auth)
     try:
-        result = context_facts.merge_entities(db, auth["tenant"], entity_id, body.source_entity_id)
+        result = context_facts.merge_entities(
+            db, auth["tenant"], entity_id, body.source_entity_id,
+            actor_id=auth.get("sub"),
+        )
     except LookupError as error:
         raise HTTPException(404, str(error)) from error
     except ValueError as error:
@@ -243,3 +293,149 @@ def delete_convention(
     db.commit()
     return {"id": convention_id, "deleted": True}
 
+
+
+# ── 对话上下文：发送前预览与调用级快照 ───────────────────────────────
+# 预览不执行任务、不调用模型、不触发付费检索；它只回答「按当前选择能不能发、
+# 会被省略什么」。预览成功不构成执行授权，发送时服务端仍会重新校验。
+
+PREVIEW_TTL_SECONDS = 120
+
+
+class ContextPreviewRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    model: str | None = Field(default=None, max_length=120)
+    model_profile_id: str | None = Field(default=None, max_length=64)
+    context: ChatContextRequest | None = None
+
+
+def _attachment_receipt(attachment: ChatAttachment, status: str, reason: str = "") -> dict[str, Any]:
+    receipt = attachment.receipt(status=status, reason_code=reason or None)
+    receipt["status"] = status
+    receipt["reason_code"] = reason
+    return receipt
+
+
+@router.post("/api/chat/context/preview")
+def preview_chat_context(
+    body: ContextPreviewRequest,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """校验来源并给出估算；不创建 run，也不写快照。"""
+    try:
+        attachments = normalize_attachments(body.context)
+    except AttachmentError as error:
+        raise HTTPException(
+            413 if error.code == "CONTEXT_TOO_LARGE" else 403,
+            detail={"code": error.code, "message": error.message},
+        ) from None
+
+    limits = resolve_model_limits(body.model)
+    budget = available_input_budget(limits, question_tokens=estimate_tokens(body.question))
+    packed = pack_by_policy(
+        [
+            BudgetItem(
+                ref=attachment.id,
+                kind=attachment.kind,
+                label=attachment.label,
+                tokens=estimate_tokens(attachment.content),
+                # 用户明确选中的材料不允许被静默省略：放不下就报阻塞。
+                required=True,
+            )
+            for attachment in attachments
+        ],
+        budget,
+    )
+    status_by_id = {
+        entry.item.ref: ("included" if entry.included else "blocked", entry.reason_code)
+        for entry in packed.items
+    }
+    blockers: list[dict[str, str]] = []
+    if budget <= 0:
+        blockers.append({
+            "code": "CONTEXT_TOO_LARGE",
+            "message": "模型窗口不足：输出预留与安全余量已占满可用输入空间",
+        })
+    for entry in packed.omitted:
+        blockers.append({
+            "code": "CONTEXT_TOO_LARGE",
+            "message": f"{entry.item.label or entry.item.kind} 超出本轮预算，请缩小选区或移除材料",
+        })
+    return {
+        "draft_revision": int(getattr(body.context, "draft_revision", 0) or 0),
+        "model": limits.model,
+        "coverage": "user_attachments_only",
+        "estimate_method": "chars_per_model",
+        "estimate_note": (
+            "只统计用户附件与当前问题；系统提示、工具定义、历史与检索在运行时解析，"
+            "不是这里的估算值。"
+        ),
+        "estimated_tokens": packed.used_tokens + estimate_tokens(body.question),
+        "budget_tokens": max(0, budget),
+        "limits": limits.as_dict(),
+        "attachments": [
+            _attachment_receipt(attachment, *status_by_id.get(attachment.id, ("included", "")))
+            for attachment in attachments
+        ],
+        "blockers": blockers,
+        "auto_sources": [
+            {"kind": "history", "status": "runtime"},
+            {"kind": "convention", "status": "runtime"},
+            {"kind": "skill", "status": "runtime"},
+            {"kind": "retrieval", "status": "runtime"},
+        ],
+        "expires_at": (datetime.now(UTC) + timedelta(seconds=PREVIEW_TTL_SECONDS)).isoformat(),
+    }
+
+
+@router.get("/api/agent/runs/{run_id}/context-snapshots")
+def get_context_snapshots(
+    run_id: str,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """该运行的调用快照摘要；可见性与运行事件接口一致（本租户 + 所有者/管理员）。"""
+    from services.api.routers.runs import _authorized_run
+
+    _authorized_run(db, auth, run_id)
+    snapshots = list_snapshots(db, auth["tenant"], run_id)
+    return {"run_id": run_id, "snapshots": snapshots, "count": len(snapshots)}
+
+
+@router.get("/api/agent/runs/{run_id}/context-snapshots/{snapshot_id}")
+def get_context_snapshot(
+    run_id: str,
+    snapshot_id: str,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    from services.api.routers.runs import _authorized_run
+
+    _authorized_run(db, auth, run_id)
+    snapshot = load_snapshot(db, auth["tenant"], run_id, snapshot_id)
+    if snapshot is None:
+        raise HTTPException(404, "Context snapshot not found")
+    # 正文是否返回由保留策略决定：过期或未保留时 content 为 null。
+    snapshot["content_retained"] = any(item.get("content") for item in snapshot.get("items") or [])
+    return snapshot
+
+
+@router.get("/api/agent/runs/{run_id}/context-snapshots/{snapshot_id}/items/{item_id}")
+def get_context_snapshot_item(
+    run_id: str,
+    snapshot_id: str,
+    item_id: str,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=0, ge=0, le=64_000),
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    from services.api.routers.runs import _authorized_run
+
+    _authorized_run(db, auth, run_id)
+    # 大正文按需分页返回；limit=0 表示一次取完（调用方仍受正文保留策略约束）。
+    item = load_snapshot_item(db, auth["tenant"], run_id, snapshot_id, item_id, offset=offset, limit=limit)
+    if item is None:
+        raise HTTPException(404, "Context snapshot item not found")
+    return item

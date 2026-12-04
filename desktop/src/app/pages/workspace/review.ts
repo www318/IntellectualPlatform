@@ -1,5 +1,11 @@
 import { diffCounts, lineDiff } from "../../../file-history";
-import type { CodeReviewFileInput } from "../../../types";
+import type {
+  ChangeDigestRecord,
+  ChangeReviewRecord,
+  CodeReviewFileInput,
+  CodeReviewResult,
+} from "../../../types";
+import type { ChangeDigest, ChangeDigestBatch, ChangeDigestStats } from "../../../workspace";
 import type { GitDiff, GitFile } from "../../../workspace";
 
 /** 与后端 `ReviewFile.diff` 的 max_length 保持一致。 */
@@ -8,6 +14,8 @@ export const REVIEW_MAX_FILE_DIFF_CHARS = 8000;
 export const REVIEW_MAX_TOTAL_DIFF_CHARS = 30_000;
 /** 一次最多送多少个文件；其余只统计，不发内容。 */
 export const REVIEW_MAX_FILES = 200;
+/** 均分预算时每个文件至少留出的字符数；低于这个值只够看到文件名和一行改动。 */
+export const REVIEW_MIN_FILE_DIFF_CHARS = 600;
 /** 单个文件（改动前/后任一版本）超过该字节数就不读取内容。 */
 export const REVIEW_MAX_FILE_BYTES = 512 * 1024;
 
@@ -58,16 +66,43 @@ export interface ReviewStats {
   truncated: number;
   /** 因文件数上限没有进入请求的文件数。 */
   omittedByFileLimit: number;
-  /** 因总字符预算没有进入请求（或 Diff 被清空）的文件数。 */
+  /** 预算耗尽：只有路径，没有 Diff 内容的文件数。 */
   omittedByCharLimit: number;
+  /** 只发送了部分 Diff（被预算或单文件上限截断）。 */
+  partial: number;
+  /** 实际带有 Diff 正文的文件数（完整 + 部分）。 */
+  withDiff: number;
+  /** Rust 脱敏扫描替换掉的凭据行数；TS 侧准备时不产生这个值。 */
+  redacted?: number;
+  /** Gitlink 数量；它们只有路径，没有文本 Diff。 */
+  submodules?: number;
 }
 
 export interface ReviewInput {
+  /**
+   * 每个文件保留完整的单文件 Diff（仍受 8000 字符上限）。
+   *
+   * 总量预算在 ``planReviewBatches`` 里按批分配：一次请求放不下时拆成多批，
+   * 而不是把所有文件压进同一个 30000 字符窗口。
+   */
   files: CodeReviewFileInput[];
   stats: ReviewStats;
   /** Git 状态签名，用于判断审阅后工作区是否变化。 */
   signature: string;
   branch: string;
+}
+
+/** 一次模型调用实际要发送的文件集合。 */
+export interface ReviewBatch {
+  /** 1 起的批次号，供界面显示「第 2/11 批」。 */
+  index: number;
+  files: CodeReviewFileInput[];
+  additions: number;
+  deletions: number;
+  diffChars: number;
+  withDiff: number;
+  pathOnly: number;
+  partial: number;
 }
 
 const SENSITIVE_NAMES: RegExp[] = [
@@ -175,6 +210,8 @@ export async function buildReviewInput(
     truncated: 0,
     omittedByFileLimit: 0,
     omittedByCharLimit: 0,
+    partial: 0,
+    withDiff: 0,
   };
   const candidates: Candidate[] = [];
   let next = 0;
@@ -229,22 +266,15 @@ export async function buildReviewInput(
   const selected = candidates.slice(0, REVIEW_MAX_FILES);
   stats.omittedByFileLimit = candidates.length - selected.length;
 
-  let budget = REVIEW_MAX_TOTAL_DIFF_CHARS;
+  // 这里只保留「每个文件自己」的上限；总量预算交给 planReviewBatches 按批分配。
   const inputs: CodeReviewFileInput[] = [];
   for (const candidate of selected) {
-    let diff = candidate.diff;
-    let truncated = candidate.truncated;
-    if (budget <= 0) {
-      diff = "";
-      stats.omittedByCharLimit += 1;
-    } else if (diff.length > budget) {
-      diff = diff.slice(0, budget);
-      stats.omittedByCharLimit += 1;
-      truncated = true;
-    } else {
-      budget -= diff.length;
+    const diff = candidate.diff;
+    if (diff.length > 0) stats.withDiff += 1;
+    if (candidate.truncated) {
+      stats.truncated += 1;
+      stats.partial += 1;
     }
-    if (truncated) stats.truncated += 1;
     stats.additions += candidate.additions;
     stats.deletions += candidate.deletions;
     stats.diffChars += diff.length;
@@ -265,3 +295,230 @@ export async function buildReviewInput(
     branch,
   };
 }
+
+/** 单批最多多少个文件，避免一次请求塞进过多路径。 */
+export const REVIEW_MAX_FILES_PER_BATCH = 60;
+
+const TRUNCATION_NOTE = "\n…（Diff 已截断）";
+
+/**
+ * 按预算把文件拆成多次模型调用。
+ *
+ * 每批独立做「均分 + 补差」：先保证批内每个文件都有一点内容，再把剩余额度
+ * 补给被截断的文件。只有单批放不下时才拆批——161 个文件挤进一个 30000 字符
+ * 窗口的结果是绝大多数只剩路径，那等于没审。
+ */
+export function planReviewBatches(
+  input: ReviewInput,
+  options: { maxChars?: number; maxFiles?: number } = {},
+): ReviewBatch[] {
+  const maxChars = Math.max(
+    REVIEW_MIN_FILE_DIFF_CHARS,
+    options.maxChars ?? REVIEW_MAX_TOTAL_DIFF_CHARS,
+  );
+  const maxFiles = Math.max(1, options.maxFiles ?? REVIEW_MAX_FILES_PER_BATCH);
+  const chains: CodeReviewFileInput[][] = [];
+  let current: CodeReviewFileInput[] = [];
+  let used = 0;
+  for (const file of input.files) {
+    const size = file.diff.length;
+    const overflow = current.length >= maxFiles || (current.length > 0 && used + size > maxChars);
+    if (overflow) {
+      chains.push(current);
+      current = [];
+      used = 0;
+    }
+    current.push(file);
+    used += size;
+  }
+  if (current.length) chains.push(current);
+
+  return chains.map((chain, index) => {
+    const files = allocateBatchBudget(chain, maxChars);
+    return {
+      index: index + 1,
+      files,
+      additions: files.reduce((sum, file) => sum + file.additions, 0),
+      deletions: files.reduce((sum, file) => sum + file.deletions, 0),
+      diffChars: files.reduce((sum, file) => sum + file.diff.length, 0),
+      withDiff: files.filter((file) => file.diff.length > 0).length,
+      pathOnly: files.filter((file) => file.diff.length === 0).length,
+      partial: files.filter((file) => file.diff.includes("…（Diff 已截断）")).length,
+    };
+  });
+}
+
+/** 批内预算分配：先均分，再把剩余额度补给仍被截断的文件。 */
+function allocateBatchBudget(files: CodeReviewFileInput[], budget: number): CodeReviewFileInput[] {
+  const withContent = files.filter((file) => file.diff.length > 0);
+  if (!withContent.length) return files;
+  const quota = Math.max(REVIEW_MIN_FILE_DIFF_CHARS, Math.floor(budget / withContent.length));
+  const allowance = new Map<string, number>();
+  let remaining = budget;
+  for (const file of withContent) {
+    const allowed = Math.min(file.diff.length, quota, REVIEW_MAX_FILE_DIFF_CHARS);
+    allowance.set(file.path, allowed);
+    remaining -= allowed;
+  }
+  for (const file of withContent) {
+    if (remaining <= 0) break;
+    const currentAllowance = allowance.get(file.path) ?? 0;
+    const spare = file.diff.length - currentAllowance;
+    if (spare <= 0) continue;
+    const extra = Math.min(remaining, spare, REVIEW_MAX_FILE_DIFF_CHARS - currentAllowance);
+    if (extra <= 0) continue;
+    allowance.set(file.path, currentAllowance + extra);
+    remaining -= extra;
+  }
+  return files.map((file) => {
+    const allowed = allowance.get(file.path) ?? 0;
+    if (allowed <= 0) return { ...file, diff: "" };
+    if (allowed >= file.diff.length) return file;
+    const sliceLength = Math.max(0, allowed - TRUNCATION_NOTE.length);
+    return { ...file, diff: file.diff.slice(0, sliceLength) + TRUNCATION_NOTE };
+  });
+}
+
+/**
+ * 合并多批审阅结果。
+ *
+ * 同标题分组会合并到同一组：文件取并集、增删行数相加、摘要保留第一条非空。
+ * 模型与耗时不可相加，分别记录为「多个模型」和总调用耗时。
+ */
+export function mergeReviewResults(results: CodeReviewResult[]): CodeReviewResult | null {
+  if (results.length === 0) return null;
+  if (results.length === 1) return results[0];
+  const groups = new Map<string, CodeReviewResult["groups"][number]>();
+  const ungrouped: string[] = [];
+  const models = new Set<string>();
+  let latency = 0;
+  let files = 0;
+  let additions = 0;
+  let deletions = 0;
+  for (const result of results) {
+    models.add(result.model);
+    latency += result.latency_ms;
+    files += result.totals.files;
+    additions += result.totals.additions;
+    deletions += result.totals.deletions;
+    for (const group of result.groups) {
+      const key = group.title.trim() || "未命名分组";
+      const existing = groups.get(key);
+      if (existing) {
+        existing.files = Array.from(new Set([...existing.files, ...group.files]));
+        existing.additions += group.additions;
+        existing.deletions += group.deletions;
+        if (!existing.summary && group.summary) existing.summary = group.summary;
+      } else {
+        groups.set(key, {
+          ...group,
+          title: key,
+          files: [...group.files],
+        });
+      }
+    }
+    for (const path of result.ungrouped) {
+      if (!ungrouped.includes(path)) ungrouped.push(path);
+    }
+  }
+  return {
+    id: results.map((result) => result.id).join("+"),
+    created_at: results[results.length - 1].created_at,
+    model: [...models].join(" / "),
+    latency_ms: latency,
+    totals: { files, additions, deletions },
+    groups: [...groups.values()],
+    ungrouped,
+  };
+}
+
+/** 历史列表只存统计字典；补齐缺失字段后再交给审阅范围展示。 */
+export function changeStatsFromRecord(record: ChangeDigestRecord): ChangeDigestStats {
+  const stats = record.stats;
+  const number = (key: string) => Math.max(0, Math.floor(Number(stats[key] ?? 0) || 0));
+  return {
+    total: number("total"),
+    included: number("included"),
+    additions: number("additions"),
+    deletions: number("deletions"),
+    diffChars: number("diffChars"),
+    sensitive: number("sensitive"),
+    binary: number("binary"),
+    tooLarge: number("tooLarge"),
+    undecodable: number("undecodable"),
+    unreadable: number("unreadable"),
+    truncated: number("truncated"),
+    omittedByFileLimit: number("omittedByFileLimit"),
+    partial: number("partial"),
+    withDiff: number("withDiff"),
+    redacted: number("redacted"),
+    submodules: number("submodules"),
+  };
+}
+
+/**
+ * 把 Rust 采集的 ChangeDigest 适配成审阅面板使用的输入。
+ *
+ * Rust 侧已经完成敏感过滤、内容脱敏、Diff 截断和分批；这里只做字段映射。
+ * 没有分批结果时（例如浏览器 dev 降级）退回本地规划，保证界面一致。
+ */
+export function fromChangeDigest(
+  digest: ChangeDigest,
+  batches: ChangeDigestBatch[] = [],
+): { input: ReviewInput; batches: ReviewBatch[] } {
+  const stats: ReviewStats = {
+    total: digest.stats.total,
+    included: digest.stats.included,
+    additions: digest.stats.additions,
+    deletions: digest.stats.deletions,
+    diffChars: digest.stats.diffChars,
+    sensitive: digest.stats.sensitive,
+    binary: digest.stats.binary,
+    tooLarge: digest.stats.tooLarge,
+    undecodable: digest.stats.undecodable,
+    unreadable: digest.stats.unreadable,
+    truncated: digest.stats.truncated,
+    omittedByFileLimit: digest.stats.omittedByFileLimit,
+    omittedByCharLimit: 0,
+    partial: digest.stats.partial,
+    withDiff: digest.stats.withDiff,
+    redacted: digest.stats.redacted,
+    submodules: digest.stats.submodules,
+  };
+  const input: ReviewInput = {
+    files: digest.files,
+    stats,
+    signature: digest.signature,
+    branch: digest.branch,
+  };
+  return {
+    input,
+    batches: batches.length
+      ? batches.map((batch) => ({
+          index: batch.index,
+          files: batch.files,
+          additions: batch.additions,
+          deletions: batch.deletions,
+          diffChars: batch.diffChars,
+          withDiff: batch.withDiff,
+          pathOnly: batch.pathOnly,
+          partial: batch.partial,
+        }))
+      : planReviewBatches(input),
+  };
+}
+
+/** 历史审阅记录与 CodeReviewResult 同形；失败记录没有 result，不进入合并。 */
+export function reviewRecordToResult(record: ChangeReviewRecord): CodeReviewResult | null {
+  if (record.status !== "ok") return null;
+  return {
+    id: record.id,
+    created_at: record.created_at,
+    model: record.model,
+    latency_ms: record.latency_ms,
+    totals: record.totals,
+    groups: record.groups,
+    ungrouped: record.ungrouped,
+  };
+}
+

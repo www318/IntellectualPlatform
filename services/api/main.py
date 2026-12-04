@@ -41,12 +41,14 @@ from services.api.routers.models import QueryRequest, WorkflowDefinitionRequest 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    validate_startup()
-    initialize()
+    # These are synchronous DB/network bootstraps; keep them off the event loop
+    # so the API can answer health checks while startup work is in flight.
+    await asyncio.to_thread(validate_startup)
+    await asyncio.to_thread(initialize)
     try:
         from services.api.external_sources import ensure_all_tenants
 
-        ensure_all_tenants()
+        await asyncio.to_thread(ensure_all_tenants)
     except Exception:  # 外部知识源不可用不应阻断 API 启动
         import logging
 
@@ -158,7 +160,16 @@ app.add_middleware(
     allow_origin_regex=os.getenv("IPX_CORS_ORIGIN_REGEX") or None,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allow_headers=["Authorization", "Content-Type", "MCP-Protocol-Version", "MCP-Session-Id"],
+    # Idempotency-Key / X-Request-Id 是人工裁决等写接口的正式请求头：漏掉它们
+    # 会让浏览器预检失败，前端只能看到「无法连接服务」。
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "MCP-Protocol-Version",
+        "MCP-Session-Id",
+        "Idempotency-Key",
+        "X-Request-Id",
+    ],
 )
 
 

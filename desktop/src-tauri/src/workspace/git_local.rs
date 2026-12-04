@@ -1,0 +1,595 @@
+use super::*;
+
+pub(crate) fn parse_stash_list(bytes: &[u8]) -> Vec<GitStash> {
+    String::from_utf8_lossy(bytes)
+        .lines()
+        .filter_map(|line| {
+            let (reference, message) = line.split_once('\0')?;
+            let index = reference
+                .strip_prefix("stash@{")?
+                .strip_suffix('}')?
+                .parse::<usize>()
+                .ok()?;
+            Some(GitStash {
+                index,
+                reference: reference.to_string(),
+                message: message.to_string(),
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn stash_reference(index: usize) -> String {
+    format!("stash@{{{index}}}")
+}
+
+pub fn git_stash_list(workspace: &Workspace) -> Result<Vec<GitStash>, FsError> {
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let output = git(workspace, &["stash", "list", "--format=%gd%x00%gs"])?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    Ok(parse_stash_list(&output.stdout))
+}
+
+pub(crate) fn require_stash(workspace: &Workspace, index: usize) -> Result<String, FsError> {
+    if !git_stash_list(workspace)?
+        .iter()
+        .any(|stash| stash.index == index)
+    {
+        return Err(FsError::Git(format!(
+            "{} does not exist",
+            stash_reference(index)
+        )));
+    }
+    Ok(stash_reference(index))
+}
+
+/// 暂存当前全部未提交变更（含未跟踪文件），索引恢复到干净状态。
+pub fn git_stash_push(workspace: &Workspace, message: &str) -> Result<GitStatus, FsError> {
+    let message = message.trim();
+    if message.len() > 500 || message.contains('\0') {
+        return Err(FsError::Git("stash message is invalid".to_string()));
+    }
+    let status = git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    if status.clean {
+        return Err(FsError::NothingToStash);
+    }
+    let mut args = vec!["stash", "push", "-u"];
+    if !message.is_empty() {
+        args.push("-m");
+        args.push(message);
+    }
+    let output = git(workspace, &args)?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)
+}
+
+pub fn git_stash_pop(workspace: &Workspace, index: usize) -> Result<GitStatus, FsError> {
+    let reference = require_stash(workspace, index)?;
+    let output = git(workspace, &["stash", "pop", &reference])?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)
+}
+
+pub fn git_stash_drop(workspace: &Workspace, index: usize) -> Result<Vec<GitStash>, FsError> {
+    let reference = require_stash(workspace, index)?;
+    let output = git(workspace, &["stash", "drop", &reference])?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    git_stash_list(workspace)
+}
+
+/// 返回 stash 的 unified diff 文本。旧版 Git 不支持 --include-untracked 时自动回退。
+pub fn git_stash_show(workspace: &Workspace, index: usize) -> Result<String, FsError> {
+    let reference = require_stash(workspace, index)?;
+    let mut output = git(
+        workspace,
+        &[
+            "stash",
+            "show",
+            "-p",
+            "--no-color",
+            "--include-untracked",
+            &reference,
+        ],
+    )?;
+    if !output.status.success() {
+        output = git(
+            workspace,
+            &["stash", "show", "-p", "--no-color", &reference],
+        )?;
+        if !output.status.success() {
+            return Err(FsError::Git(git_failure_message(&output)));
+        }
+    }
+    if output.stdout.len() as u64 > MAX_READ_BYTES {
+        return Err(FsError::TooLarge {
+            path: reference,
+            size: output.stdout.len() as u64,
+            limit: MAX_READ_BYTES,
+        });
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).to_string())
+}
+
+pub(crate) fn parse_worktree_list(bytes: &[u8]) -> Vec<GitWorktree> {
+    let mut result = Vec::new();
+    let mut current: Option<GitWorktree> = None;
+    for line in String::from_utf8_lossy(bytes).lines() {
+        if line.trim().is_empty() {
+            if let Some(item) = current.take() {
+                result.push(item);
+            }
+            continue;
+        }
+        if let Some(value) = line.strip_prefix("worktree ") {
+            if let Some(item) = current.take() {
+                result.push(item);
+            }
+            current = Some(GitWorktree {
+                path: value.to_string(),
+                branch: "(detached)".to_string(),
+                head: String::new(),
+                locked: false,
+            });
+            continue;
+        }
+        if let Some(item) = current.as_mut() {
+            if let Some(value) = line.strip_prefix("HEAD ") {
+                item.head = value.to_string();
+            } else if let Some(value) = line.strip_prefix("branch ") {
+                item.branch = value
+                    .strip_prefix("refs/heads/")
+                    .unwrap_or(value)
+                    .to_string();
+            } else if line == "locked" || line.starts_with("locked ") {
+                item.locked = true;
+            }
+        }
+    }
+    if let Some(item) = current.take() {
+        result.push(item);
+    }
+    result
+}
+
+pub fn git_worktree_list(workspace: &Workspace) -> Result<Vec<GitWorktree>, FsError> {
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let output = git(workspace, &["worktree", "list", "--porcelain"])?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    Ok(parse_worktree_list(&output.stdout))
+}
+
+/// Worktree 目标路径必须留在仓库父目录内，且不能落在仓库自身。
+/// 这是比“任意绝对路径”更强的限制：一个被恶意编辑的按钮参数无法把
+/// checkout 写到用户主目录之外。
+pub(crate) fn checked_worktree_path(workspace: &Workspace, path: &str) -> Result<PathBuf, FsError> {
+    let raw = path.trim();
+    if raw.is_empty() || raw.contains('\0') {
+        return Err(FsError::Git("worktree path is invalid".to_string()));
+    }
+    let requested = PathBuf::from(raw);
+    if !requested.is_absolute() {
+        return Err(FsError::Git("worktree path must be absolute".to_string()));
+    }
+    if requested
+        .components()
+        .any(|component| matches!(component, Component::ParentDir))
+    {
+        return Err(FsError::Git(
+            "worktree path must not contain '..'".to_string(),
+        ));
+    }
+    let repo = workspace.root();
+    let parent = repo
+        .parent()
+        .ok_or_else(|| FsError::Git("repository has no parent directory".to_string()))?;
+    let requested_parent = requested
+        .parent()
+        .ok_or_else(|| FsError::Git("worktree path has no parent directory".to_string()))?;
+    let canonical_parent = requested_parent
+        .canonicalize()
+        .map_err(|error| io_error(requested_parent, error))?;
+    if !canonical_parent.starts_with(parent) {
+        return Err(FsError::Git(
+            "worktree path must stay inside the repository's parent directory".to_string(),
+        ));
+    }
+    let name = requested
+        .file_name()
+        .ok_or_else(|| FsError::Git("worktree path has no name".to_string()))?;
+    let target = canonical_parent.join(name);
+    if target == repo || target.starts_with(repo) {
+        return Err(FsError::Git(
+            "worktree path must be outside the repository".to_string(),
+        ));
+    }
+    Ok(target)
+}
+
+pub fn git_worktree_create(
+    workspace: &Workspace,
+    path: &str,
+    branch: &str,
+) -> Result<Vec<GitWorktree>, FsError> {
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let branch = checked_branch(branch)?;
+    let target = checked_worktree_path(workspace, path)?;
+    let verify = git(
+        workspace,
+        &[
+            "show-ref",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{branch}"),
+        ],
+    )?;
+    if verify.status.success() {
+        return Err(FsError::Git(format!("branch {branch} already exists")));
+    }
+    let target_text = target.display().to_string();
+    let output = git(workspace, &["worktree", "add", "-b", branch, &target_text])?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    git_worktree_list(workspace)
+}
+
+pub(crate) fn same_path(left: &Path, right: &Path) -> bool {
+    let canonical = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    canonical(left) == canonical(right)
+}
+
+pub fn git_worktree_remove(
+    workspace: &Workspace,
+    path: &str,
+    force: bool,
+) -> Result<Vec<GitWorktree>, FsError> {
+    let worktrees = git_worktree_list(workspace)?;
+    let requested = PathBuf::from(path.trim());
+    if requested.as_os_str().is_empty() {
+        return Err(FsError::Git("worktree path is invalid".to_string()));
+    }
+    let entry = worktrees
+        .iter()
+        .find(|worktree| same_path(Path::new(&worktree.path), &requested))
+        .ok_or_else(|| FsError::Git("worktree is not registered".to_string()))?;
+    if let Some(main) = worktrees.first() {
+        if same_path(Path::new(&main.path), &requested) {
+            return Err(FsError::Git("cannot remove the main worktree".to_string()));
+        }
+    }
+    // 非强制移除前先给出可读的拒绝原因：UI 不提供 --force，避免误删工作内容。
+    if !force {
+        if entry.locked {
+            return Err(FsError::Git("worktree is locked".to_string()));
+        }
+        let status = git_in(Path::new(&entry.path), &["status", "--porcelain"])?;
+        if !status.status.success() {
+            return Err(FsError::Git(git_failure_message(&status)));
+        }
+        if !String::from_utf8_lossy(&status.stdout).trim().is_empty() {
+            return Err(FsError::Git("worktree has uncommitted changes".to_string()));
+        }
+    }
+    let mut args = vec!["worktree", "remove"];
+    if force {
+        args.push("--force");
+    }
+    args.push(&entry.path);
+    let output = git(workspace, &args)?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    git_worktree_list(workspace)
+}
+
+pub(crate) fn checkpoint_id() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or_default();
+    format!("{nanos:x}")
+}
+
+pub(crate) fn checked_checkpoint_id(id: &str) -> Result<&str, FsError> {
+    let id = id.trim();
+    if id.len() < 6
+        || id.len() > 32
+        || !id
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return Err(FsError::Git("checkpoint id is invalid".to_string()));
+    }
+    Ok(id)
+}
+
+/// 用隐藏 ref 保存当前全部改动（含未跟踪文件），随后把索引恢复到 HEAD。
+/// 工作区文件不会被改动，用户可以继续编辑。
+pub fn checkpoint_create(workspace: &Workspace, message: &str) -> Result<GitCheckpoint, FsError> {
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let message = message.trim();
+    if message.contains('\0') {
+        return Err(FsError::Git("checkpoint message is invalid".to_string()));
+    }
+    let subject: String = message.chars().take(200).collect();
+    let subject = if subject.is_empty() {
+        "checkpoint".to_string()
+    } else {
+        subject
+    };
+
+    let add = git(workspace, &["add", "-A"])?;
+    if !add.status.success() {
+        return Err(FsError::Git(git_failure_message(&add)));
+    }
+    let tree_output = git(workspace, &["write-tree"])?;
+    if !tree_output.status.success() {
+        return Err(FsError::Git(git_failure_message(&tree_output)));
+    }
+    let tree = String::from_utf8_lossy(&tree_output.stdout)
+        .trim()
+        .to_string();
+    let has_head = git(workspace, &["rev-parse", "--verify", "--quiet", "HEAD"])?
+        .status
+        .success();
+
+    let mut args = vec![
+        "-c",
+        "user.name=IPX Checkpoint",
+        "-c",
+        "user.email=checkpoint@ipx.local",
+        "commit-tree",
+        tree.as_str(),
+        "-m",
+        subject.as_str(),
+    ];
+    if has_head {
+        args.push("-p");
+        args.push("HEAD");
+    }
+    let commit_output = git(workspace, &args)?;
+    if !commit_output.status.success() {
+        return Err(FsError::Git(git_failure_message(&commit_output)));
+    }
+    let commit = String::from_utf8_lossy(&commit_output.stdout)
+        .trim()
+        .to_string();
+    let id = checkpoint_id();
+    let reference = format!("refs/ipx/checkpoints/{id}");
+    let update = git(workspace, &["update-ref", &reference, &commit])?;
+    if !update.status.success() {
+        return Err(FsError::Git(git_failure_message(&update)));
+    }
+
+    // 恢复索引：checkpoint 不应把用户的暂存状态永久改变。
+    let reset = if has_head {
+        git(workspace, &["reset", "-q"])?
+    } else {
+        git(workspace, &["read-tree", "--empty"])?
+    };
+    if !reset.status.success() {
+        return Err(FsError::Git(git_failure_message(&reset)));
+    }
+
+    let show = git(workspace, &["show", "-s", "--format=%cI", &commit])?;
+    let created_at = if show.status.success() {
+        String::from_utf8_lossy(&show.stdout).trim().to_string()
+    } else {
+        String::new()
+    };
+    Ok(GitCheckpoint {
+        id,
+        commit,
+        message: subject,
+        created_at,
+    })
+}
+
+pub(crate) fn parse_checkpoint_list(bytes: &[u8]) -> Vec<GitCheckpoint> {
+    String::from_utf8_lossy(bytes)
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.splitn(4, '\0');
+            let reference = parts.next()?;
+            let commit = parts.next()?.to_string();
+            let created_at = parts.next()?.to_string();
+            let message = parts.next().unwrap_or("").to_string();
+            let id = reference.strip_prefix("refs/ipx/checkpoints/")?.to_string();
+            if id.is_empty() {
+                return None;
+            }
+            Some(GitCheckpoint {
+                id,
+                commit,
+                message,
+                created_at,
+            })
+        })
+        .collect()
+}
+
+pub fn checkpoint_list(workspace: &Workspace) -> Result<Vec<GitCheckpoint>, FsError> {
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let output = git(
+        workspace,
+        &[
+            "for-each-ref",
+            "--sort=-creatordate",
+            "--format=%(refname)%00%(objectname)%00%(creatordate:iso-strict)%00%(subject)",
+            "refs/ipx/checkpoints",
+        ],
+    )?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    Ok(parse_checkpoint_list(&output.stdout))
+}
+
+pub fn checkpoint_restore(workspace: &Workspace, id: &str) -> Result<GitStatus, FsError> {
+    let id = checked_checkpoint_id(id)?;
+    let reference = format!("refs/ipx/checkpoints/{id}");
+    let verify = git(workspace, &["rev-parse", "--verify", "--quiet", &reference])?;
+    if !verify.status.success() {
+        return Err(FsError::Git(format!("checkpoint {id} does not exist")));
+    }
+    let output = git(workspace, &["read-tree", "--reset", "-u", &reference])?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)
+}
+
+#[tauri::command]
+pub async fn workspace_git_stash_list(
+    state: State<'_, WorkspaceState>,
+) -> Result<Vec<GitStash>, String> {
+    let workspace = current(&state).await?;
+    blocking(move || git_stash_list(&workspace)).await
+}
+
+#[tauri::command]
+pub async fn workspace_git_stash_push(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+    message: String,
+) -> Result<GitStatus, String> {
+    let workspace = current(&state).await?;
+    let audit_message = message.chars().take(80).collect::<String>();
+    let status = blocking(move || git_stash_push(&workspace, &message)).await?;
+    audit(
+        &app,
+        "workspace.git_stash_push",
+        json!({ "message": audit_message, "files": status.files.len() }),
+    );
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn workspace_git_stash_pop(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+    index: usize,
+) -> Result<GitStatus, String> {
+    let workspace = current(&state).await?;
+    let status = blocking(move || git_stash_pop(&workspace, index)).await?;
+    audit(&app, "workspace.git_stash_pop", json!({ "index": index }));
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn workspace_git_stash_drop(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+    index: usize,
+) -> Result<Vec<GitStash>, String> {
+    let workspace = current(&state).await?;
+    let stashes = blocking(move || git_stash_drop(&workspace, index)).await?;
+    audit(&app, "workspace.git_stash_drop", json!({ "index": index }));
+    Ok(stashes)
+}
+
+#[tauri::command]
+pub async fn workspace_git_stash_show(
+    state: State<'_, WorkspaceState>,
+    index: usize,
+) -> Result<String, String> {
+    let workspace = current(&state).await?;
+    blocking(move || git_stash_show(&workspace, index)).await
+}
+
+#[tauri::command]
+pub async fn workspace_git_worktree_list(
+    state: State<'_, WorkspaceState>,
+) -> Result<Vec<GitWorktree>, String> {
+    let workspace = current(&state).await?;
+    blocking(move || git_worktree_list(&workspace)).await
+}
+
+#[tauri::command]
+pub async fn workspace_git_worktree_create(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+    path: String,
+    branch: String,
+) -> Result<Vec<GitWorktree>, String> {
+    let workspace = current(&state).await?;
+    let audit_path = path.clone();
+    let audit_branch = branch.clone();
+    let worktrees = blocking(move || git_worktree_create(&workspace, &path, &branch)).await?;
+    audit(
+        &app,
+        "workspace.git_worktree_create",
+        json!({ "path": audit_path, "branch": audit_branch }),
+    );
+    Ok(worktrees)
+}
+
+#[tauri::command]
+pub async fn workspace_git_worktree_remove(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+    path: String,
+    force: bool,
+) -> Result<Vec<GitWorktree>, String> {
+    let workspace = current(&state).await?;
+    let audit_path = path.clone();
+    let worktrees = blocking(move || git_worktree_remove(&workspace, &path, force)).await?;
+    audit(
+        &app,
+        "workspace.git_worktree_remove",
+        json!({ "path": audit_path, "force": force }),
+    );
+    Ok(worktrees)
+}
+
+#[tauri::command]
+pub async fn workspace_git_checkpoint_create(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+    message: String,
+) -> Result<GitCheckpoint, String> {
+    let workspace = current(&state).await?;
+    let audit_message = message.chars().take(80).collect::<String>();
+    let checkpoint = blocking(move || checkpoint_create(&workspace, &message)).await?;
+    audit(
+        &app,
+        "workspace.git_checkpoint_create",
+        json!({ "id": checkpoint.id, "message": audit_message }),
+    );
+    Ok(checkpoint)
+}
+
+#[tauri::command]
+pub async fn workspace_git_checkpoint_list(
+    state: State<'_, WorkspaceState>,
+) -> Result<Vec<GitCheckpoint>, String> {
+    let workspace = current(&state).await?;
+    blocking(move || checkpoint_list(&workspace)).await
+}
+
+#[tauri::command]
+pub async fn workspace_git_checkpoint_restore(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+    id: String,
+) -> Result<GitStatus, String> {
+    let workspace = current(&state).await?;
+    let audit_id = id.clone();
+    let status = blocking(move || checkpoint_restore(&workspace, &id)).await?;
+    audit(
+        &app,
+        "workspace.git_checkpoint_restore",
+        json!({ "id": audit_id }),
+    );
+    Ok(status)
+}

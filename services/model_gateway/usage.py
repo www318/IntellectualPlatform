@@ -15,7 +15,18 @@ logger = logging.getLogger("ipx.model_gateway.usage")
 
 #: Purposes the platform currently bills for. Kept explicit so a typo cannot
 #: silently create a new, invisible category in reports.
-PURPOSES = ("answer", "planner", "rerank", "embedding", "tool", "memory", "code_review")
+PURPOSES = (
+    "answer",
+    "planner",
+    "rerank",
+    "embedding",
+    "tool",
+    "memory",
+    "code_review",
+    "change_digest",
+    "change_review",
+    "reviewer",
+)
 
 
 def record_usage(
@@ -36,10 +47,16 @@ def record_usage(
     agent_execution_id: str | None = None,
     step_id: str | None = None,
     details: dict[str, Any] | None = None,
-) -> None:
-    """Best-effort usage write; a failure must never fail the request."""
+    price: bool = True,
+) -> str | None:
+    """Best-effort usage write; a failure must never fail the request.
+
+    ``price=False`` 跳过计价：调用未返回真实 Usage（超时/失败）时保留
+    ``cost_status='unknown'``（未知用量/未确认成本），不虚构 Token、
+    不把未知成本记成 0。返回 usage_record_id（写入失败返回 None）。
+    """
     if not tenant_id:
-        return
+        return None
     try:
         import services.metrics as metrics
 
@@ -71,27 +88,29 @@ def record_usage(
                 run_id, agent_execution_id, (step_id or "")[:64] or None,
             ),
         )
-        try:
-            from services.api.cost_ledger import ensure_cost_entry
+        if price:
+            try:
+                from services.api.cost_ledger import ensure_cost_entry
 
-            db.execute("SAVEPOINT model_usage_price")
-            ensure_cost_entry(
-                db, tenant_id,
-                usage_record_id=usage_id, execution_id=run_id, agent_run_id=agent_execution_id,
-                provider=provider, model=model,
-                prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
-                cached_input_tokens=cached_input_tokens, cache_write_tokens=cache_write_tokens,
-            )
-            db.execute("RELEASE SAVEPOINT model_usage_price")
-        except Exception as cost_error:  # pricing is best effort, but visible
-            db.execute("ROLLBACK TO SAVEPOINT model_usage_price")
-            db.execute(
-                "UPDATE model_usage SET cost_status='error' WHERE id=? AND tenant_id=?",
-                (usage_id, tenant_id),
-            )
-            logger.warning("could not price model usage purpose=%s: %s", purpose, cost_error)
+                db.execute("SAVEPOINT model_usage_price")
+                ensure_cost_entry(
+                    db, tenant_id,
+                    usage_record_id=usage_id, execution_id=run_id, agent_run_id=agent_execution_id,
+                    provider=provider, model=model,
+                    prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
+                    cached_input_tokens=cached_input_tokens, cache_write_tokens=cache_write_tokens,
+                )
+                db.execute("RELEASE SAVEPOINT model_usage_price")
+            except Exception as cost_error:  # pricing is best effort, but visible
+                db.execute("ROLLBACK TO SAVEPOINT model_usage_price")
+                db.execute(
+                    "UPDATE model_usage SET cost_status='error' WHERE id=? AND tenant_id=?",
+                    (usage_id, tenant_id),
+                )
+                logger.warning("could not price model usage purpose=%s: %s", purpose, cost_error)
         db.execute("RELEASE SAVEPOINT model_usage_write")
         db.commit()
+        return usage_id
     except Exception as error:  # never let accounting break the request
         try:
             db.execute("ROLLBACK TO SAVEPOINT model_usage_write")
@@ -104,3 +123,4 @@ def record_usage(
         logger.warning("could not record model usage purpose=%s: %s", purpose, error)
         if details:
             logger.debug("model usage details: %s", details)
+        return None

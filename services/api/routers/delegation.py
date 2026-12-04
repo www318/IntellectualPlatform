@@ -83,29 +83,49 @@ def _append_message(
 def _create_parent_run(db, auth, agent_id: str, kb_id: str, question: str) -> tuple[str, str]:
     conversation_id = _new_conversation(db, auth["tenant"], auth["sub"], kb_id, question)
     run_id = str(uuid.uuid4())
+    # 根运行的 root_run_id 就是自己；后代沿父链继承，整棵树一次等值查询可得。
     db.execute(
         "INSERT INTO agent_runs(id,tenant_id,user_id,agent_id,knowledge_base_id,conversation_id,"
-        "question,status,allowed_tools,max_risk_level,delegation_depth,sandbox_profile) "
-        "VALUES(?,?,?,?,?,?,?,'running',?,'CRITICAL',0,'standard')",
-        (run_id, auth["tenant"], auth["sub"], agent_id, kb_id, conversation_id, question, []),
+        "question,status,allowed_tools,max_risk_level,root_run_id,delegation_depth,sandbox_profile) "
+        "VALUES(?,?,?,?,?,?,?,'running',?,'CRITICAL',?,0,'standard')",
+        (run_id, auth["tenant"], auth["sub"], agent_id, kb_id, conversation_id, question, [], run_id),
     )
     _append_message(db, auth["tenant"], conversation_id, run_id, "user", question)
     return run_id, conversation_id
 
 
 def _create_child_run(
-    db, auth, parent_run_id: str, target_agent_id: str, kb_id: str, question: str, depth: int,
+    db, auth, parent_run_id: str, root_run_id: str, target_agent_id: str, kb_id: str,
+    question: str, depth: int, delegation_step_id: str,
 ) -> tuple[str, str]:
+    """Create the REST child run through the shared, atomic path.
+
+    ``services/agent_runtime.delegation.create_child_run`` owns child run
+    creation for both the REST and the plan paths. Keeping a second copy here
+    is how the two drift: this one used to skip ``agent_version_id`` and the
+    idempotency key entirely, which the V099 ``ck_agent_runs_child_has_version``
+    constraint now rejects outright.
+
+    The conversation is created here because the caller needs its id to append
+    the assistant message when the delegation finishes.
+    """
+    from services.agent_runtime.delegation import create_child_run
+
     conversation_id = _new_conversation(db, auth["tenant"], auth["sub"], kb_id, question)
-    run_id = str(uuid.uuid4())
-    db.execute(
-        "INSERT INTO agent_runs(id,tenant_id,user_id,agent_id,knowledge_base_id,conversation_id,"
-        "question,status,allowed_tools,max_risk_level,parent_run_id,delegation_depth,sandbox_profile) "
-        "VALUES(?,?,?,?,?,?,?,'queued',?,'MEDIUM',?,?,'restricted')",
-        (run_id, auth["tenant"], auth["sub"], target_agent_id, kb_id, conversation_id, question,
-         [], parent_run_id, depth),
+    run_id, _created = create_child_run(
+        db,
+        tenant_id=auth["tenant"],
+        user_id=auth["sub"],
+        parent_run_id=parent_run_id,
+        root_run_id=root_run_id,
+        delegation_step_id=delegation_step_id,
+        child_sequence=0,
+        target_agent_id=target_agent_id,
+        kb_id=kb_id,
+        task=question,
+        depth=depth,
+        conversation_id=conversation_id,
     )
-    _append_message(db, auth["tenant"], conversation_id, run_id, "user", question)
     return run_id, conversation_id
 
 
@@ -192,6 +212,8 @@ async def delegate_to_agent(
         if str(parent_run["agent_id"]) != str(parent["id"]):
             raise HTTPException(422, "Parent run belongs to another Agent")
         parent_run_id = str(parent_run["id"])
+        # 一棵任务树只认一个根：子运行沿父链继承 root_run_id。
+        root_run_id = str(parent_run["root_run_id"] or parent_run_id)
         conversation_id = (
             str(parent_run["conversation_id"]) if parent_run["conversation_id"]
             else _new_conversation(db, auth["tenant"], auth["sub"], body.knowledge_base_id, body.question)
@@ -201,6 +223,7 @@ async def delegate_to_agent(
         parent_run_id, conversation_id = _create_parent_run(
             db, auth, str(parent["id"]), body.knowledge_base_id, body.question,
         )
+        root_run_id = parent_run_id
         depth = 0
 
     child_depth = depth + 1
@@ -208,8 +231,12 @@ async def delegate_to_agent(
         _safe_rollback(db)
         raise HTTPException(422, f"Delegation depth limit ({_max_delegation_depth()}) reached")
 
+    # REST 委派没有计划步骤，合成一个步骤 id 作为幂等键的一部分。每次 REST 调用
+    # 是一次新的委派，所以步骤 id 必须唯一，否则会误命中上一次的子运行。
+    delegation_step_id = f"rest:{uuid.uuid4()}"
     child_run_id, _ = _create_child_run(
-        db, auth, parent_run_id, str(target["id"]), body.knowledge_base_id, body.question, child_depth,
+        db, auth, parent_run_id, root_run_id, str(target["id"]), body.knowledge_base_id,
+        body.question, child_depth, delegation_step_id,
     )
     delegation_id = str(uuid.uuid4())
     db.execute(

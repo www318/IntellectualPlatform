@@ -14,6 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from services.api import graph_retrieval
 from services.api.document_acl import filter_visible_hits
 from services.api.hybrid_retrieval import retrieve as hybrid_retrieve
 from services.context_engine.bundle import build_context
@@ -24,13 +25,14 @@ from services.harness_kernel.contracts import (
     PluginManifest,
     PluginTrust,
 )
+from services.knowledge_graph.tools import KG_TOOL_NAMES
 from services.model_gateway.answer import generate_answer, stream_answer
 from services.observability import record_exception, span
 
 PLUGIN_KEY = "ipx.rag.knowledge"
 KNOWLEDGE_SEARCH = "knowledge_search"
 #: Tools that only make sense while a knowledge base is assembled.
-KNOWLEDGE_TOOL_NAMES = frozenset({KNOWLEDGE_SEARCH, "compare_versions"})
+KNOWLEDGE_TOOL_NAMES = frozenset({KNOWLEDGE_SEARCH, "compare_versions"}) | KG_TOOL_NAMES
 
 MANIFEST = PluginManifest(
     key=PLUGIN_KEY,
@@ -41,6 +43,7 @@ MANIFEST = PluginManifest(
         Capability(CapabilityType.RETRIEVER, "knowledge"),
         Capability(CapabilityType.TOOL, KNOWLEDGE_SEARCH),
         Capability(CapabilityType.TOOL, "compare_versions"),
+        *(Capability(CapabilityType.TOOL, name) for name in sorted(KG_TOOL_NAMES)),
         Capability(CapabilityType.ANSWER, "grounded"),
     ),
     config_schema={
@@ -90,7 +93,8 @@ class KnowledgeRag:
                 bundle = build_context(database, self.tenant_id, question, self.user_id, self.agent_id)
                 result = generate_answer(
                     database, self.tenant_id, question, hits,
-                    facts=bundle.facts_lines, instructions=bundle.instructions,
+                    facts=self._facts(database, question, hits, bundle.facts_lines),
+                    instructions=bundle.instructions,
                     run_id=self.run_id, client=self.client, history=self.history,
                 )
                 if current is not None:
@@ -120,7 +124,8 @@ class KnowledgeRag:
                 bundle = build_context(database, self.tenant_id, question, self.user_id, self.agent_id)
                 result = await stream_answer(
                     database, self.tenant_id, question, hits,
-                    facts=bundle.facts_lines, instructions=bundle.instructions,
+                    facts=self._facts(database, question, hits, bundle.facts_lines),
+                    instructions=bundle.instructions,
                     on_delta=on_delta, run_id=self.run_id, client=self.client,
                     history=self.history,
                 )
@@ -143,9 +148,25 @@ class KnowledgeRag:
             if step.tool == KNOWLEDGE_SEARCH:
                 step.arguments["knowledge_base_id"] = self.kb_id
 
+    def _facts(self, database, question: str, hits: list[dict], facts_lines: list[str]) -> list[str]:
+        """事实段 + 局部图谱社区摘要（可见范围内、最多 2 跳）。"""
+        facts = list(facts_lines)
+        if not graph_retrieval.enabled():
+            return facts
+        summary = graph_retrieval.community_summary(
+            database, self.tenant_id, self.kb_id, question,
+            user_id=self.user_id,
+            document_ids=[str(hit.get("document_id")) for hit in hits if hit.get("document_id")],
+        )
+        text = graph_retrieval.community_summary_text(summary)
+        if text:
+            facts.append(text)
+        return facts
+
     def _retrieve(self, question: str, limit: int, current, *, db=None) -> list[dict]:
         database = db or self.db
-        hits = hybrid_retrieve(database, self.tenant_id, self.kb_id, question, limit)
+        hits = hybrid_retrieve(database, self.tenant_id, self.kb_id, question, limit,
+                               user_id=self.user_id)
         hits = filter_visible_hits(database, self.tenant_id, self.user_id, hits)
         if current is not None:
             current.set_attribute("ipx.hit_count", len(hits))

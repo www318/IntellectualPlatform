@@ -48,8 +48,6 @@ async def _post(client: httpx.AsyncClient, endpoint_url: str, payload: dict[str,
     if len(response.content) > MAX_RESPONSE_BYTES:
         raise RuntimeError("MCP server response exceeds the 2 MiB limit")
     response.raise_for_status()
-    if "application/json" not in response.headers.get("content-type", ""):
-        raise RuntimeError("MCP server must return application/json; SSE responses are not supported by this client")
     content_type = response.headers.get("content-type", "")
     if "application/json" in content_type:
         body = response.json()

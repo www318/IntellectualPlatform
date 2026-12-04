@@ -23,5 +23,6 @@ generate() {
 generate ipx_jwt_secret 48
 generate ipx_secret_key 48
 generate ipx_internal_hmac_secret 48
+generate ipx_internal_token 48
 
 echo "[secrets] done. Mount $SECRET_DIR through compose.prod.yaml secrets, never commit it."

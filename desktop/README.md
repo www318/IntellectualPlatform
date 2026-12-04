@@ -10,14 +10,32 @@ Tauri 2 桌面端 + Rust 本地运行时。界面是独立的 AI 原生工作空
 desktop/
 ├── runtime/        # ipx-local-runtime：协议、工作区边界、本地工具、跨平台 Computer Use、重连
 ├── src-tauri/      # Tauri 命令层：运行时、本地试运行、工作空间文件与 Git、事件转发
+│   └── src/workspace/  # 按子域拆分：mod（状态/类型/路径边界/审计）/ files / git_status / git_history / git_sync / git_local
 ├── src/
 │   ├── api.ts      # 登录 / 令牌刷新 / agentRuns / run / agents / 知识库 / 文档 / 检索 / 对话
 │   ├── workspace.ts # 本机工作空间命令的类型化封装（Tauri invoke）
 │   ├── terminal.ts  # xterm.js 终端与 PTY 输出事件（按需动态加载）
 │   ├── editor.ts   # Monaco 实例与 worker（按需动态加载）
+│   ├── browser.ts  # 内嵌浏览器宿主的命令封装
+│   ├── im.ts       # IM 适配器命令封装（浏览器预览下显式不可用）
+│   ├── pair.ts     # 手机扫码登录的一次性配对码与二维码
+│   ├── chrome.ts   # 图标栏停靠位置在 Shell 与工作区之间的共享状态
+│   ├── theme.ts    # 主题选择（跟随系统 / 浅色 / 深色）与 <html data-theme> 同步
+│   ├── modes.ts    # 顶部导航与扩展中心的分组定义
+│   ├── file-history.ts # Agent 本地写入的差异预览与撤销
 │   ├── style.css   # 设计系统（品牌蓝 #2563EB，surface #F6F8FB）
+│   ├── tokens.css  # 与 Web 管理端共享的设计令牌
+│   ├── enterprise.css / first-session.css / herdr.css # 分层样式
 │   ├── app/        # React 外壳、路由、API client、Shell 与全部页面
 │   │   └── pages/  # 42 个原生 React 页面（业务、管理、集成、治理与静态文档）
+│   │       ├── WorkspacePage.tsx / workspace-prefs.ts  # 工作区编排与布局偏好
+│   │       └── workspace/
+│   │           ├── panels.tsx  # GitPanel / EditorPanel / BrowserPanel / TerminalPanel
+│   │           ├── panels/     # shared、files、git-history、git-remote、git-controls、git-detail
+│   │           ├── chat/       # ModelPicker、ComposerSelect、ProcessTimeline、text
+│   │           ├── WorkspaceToolbar.tsx  # portal 到应用壳标题栏的工具栏（23 个 props）
+│   │           ├── useWorkspaceReview.ts / useWorkspaceRemote.ts  # 审阅与远端状态机
+│   │           ├── pane-state.ts / workspace-utils.ts / PageHead.tsx / errors.ts
 │   └── ui.ts       # 时间/状态/字节格式化与 toast
 └── index.html
 ```
@@ -41,19 +59,25 @@ desktop/
 Monaco/xterm/浏览器宿主通过 ref 初始化并在切换或卸载时释放；文件与 Git 操作仍走
 `workspaceApi` / Tauri 命令，不绕过工作区根目录与审计边界。
 
-已删除的过渡产物：`legacy.html`、旧 `src/main.ts`、`src/pages.ts`、旧 `src/views/`、
-`LegacyPage.tsx`、`workspace-input.ts` 及其迁移测试。构建只剩 React 单入口。
+已删除的过渡产物：`legacy.html`、旧 `src/main.ts` 与 `src/main.tsx` 残留、`src/pages.ts`、
+旧 `src/views/` 目录、`LegacyPage.tsx`、`workspace-input.ts` 及其迁移测试。
+构建只剩 React 单入口。
 
 迁移收尾时又清掉了随页面一起废弃的字符串渲染侧模块：`inspector.ts`、`process.ts`、
-`markdown.ts`、`model-picker.ts`、`review.ts`、`select.ts`、`theme.ts`、
-`chat-history.ts`、`runtime.ts`、`workspace/layout/{index,presets,store}.ts`，
+`markdown.ts`、`model-picker.ts`、`review.ts`、`select.ts`、`chat-history.ts`、
+`runtime.ts`、`workspace/layout/{index,presets,store}.ts`，
 以及未被接线的 `app/hooks/{useMonacoEditor,useTerminalPane}`。
 `workspace/layout/schema.ts` 仍保留：`types.ts` 的类型依赖它。
 
+**注意**：`theme.ts` 不是废弃模块，它是外观主题的唯一实现（`Sidebar.tsx` 与
+`src/app/main.tsx` 都在用），迁移时被误列入删除清单，不要再按那份旧清单删它。
+
 跨页面共用的格式化与 DOM 小工具仍在 `src/ui.ts`（`fmtTime` / `fmtBytes` /
 `statusMeta` / `toast`），React 页面直接复用它。`src/api.ts`、`src/types.ts`、
-`src/router.ts`、`src/workspace.ts`、`src/editor.ts` 与 `src/terminal.ts` 也包含被 React
-界面调用的共享服务或原生宿主适配代码；它们不是旧 TS 界面，不能仅因扩展名是 `.ts` 就归档。
+`src/router.ts`、`src/workspace.ts`、`src/editor.ts`、`src/terminal.ts`、`src/browser.ts`、
+`src/im.ts`、`src/pair.ts`、`src/chrome.ts`、`src/modes.ts`、`src/theme.ts` 与
+`src/file-history.ts` 也包含被 React 界面调用的共享服务或原生宿主适配代码；
+它们不是旧 TS 界面，不能仅因扩展名是 `.ts` 就归档。
 
 ## 当前实现范围
 
@@ -65,6 +89,19 @@ Monaco/xterm/浏览器宿主通过 ref 初始化并在切换或卸载时释放�
   `POST /agent/chat/stream`，只调用本地与设备工具、不做检索。回答按 SSE 增量渲染
   （`run / delta / answer / question / error`），正文经 marked + DOMPurify 清洗后输出，
   支持停止生成、清空对话与「查看运行详情」跳转。
+  正文渲染按开源客户端惯例做了增强：代码块带语言标签与一键复制、外链新开页、
+  表格与标题有独立排版；只对清洗后的 DOM 做装饰，清洗边界不变。
+* **对话上下文**：问题与附件分开传输（`context.attachments`，最多 10 项、总计 64 KiB），
+  附件按身份而不是文件名去重，编辑器版本与磁盘版本分开标注，改动后标记过期。
+  上下文面板分「本轮准备 / 实际使用」：前者是本机草稿与 `POST /chat/context/preview`
+  的发送前估算，后者是服务端 `context.bill`（`coverage=bundle_only`）与每次模型调用的
+  `context.snapshot`（预算、估算方法与纳入/省略条数，逐项清单在
+  `GET /agent/runs/{id}/context-snapshots`）。刷新历史会话从持久化事件重建，
+  不用当前文件冒充历史正文。
+  可附带来源：当前文件（编辑器未保存版本）、编辑器选区（含起止行号）、终端选区
+  （只取用户选中的可见输出，不采集按键历史）、文本文件与未暂存 Git Diff。
+  快照正文按保留期保存，可按 `offset`/`limit` 分页读取；到期后用
+  `python -m scripts.purge_context_snapshots --apply` 清空正文但保留元信息。
   打开过的目录会记在 `ipx.workspace.root`，下次启动自动恢复；目录已不存在时清掉记录
   并回到「打开本地工作区」空状态。
 * **任务中心**：列表 + 5 个筛选 + 统计；点击行进入整页详情
@@ -163,6 +200,9 @@ macOS 分发需要签名与公证；`src-tauri/icons/` 里的图标由 `npm run 
   已暂存的文件需要先取消暂存，后端会拒绝直接丢弃。
 * 终端在打开的工作区目录里启动，但**不是文件系统沙箱**：shell 以当前用户权限运行，
   可以主动 `cd` 到其他目录；审计只记录会话启动/停止，不记录按键内容。
-* 令牌只留在本机：访问令牌与刷新令牌在 localStorage，不写日志；
-  长期保存需要落到系统钥匙串，尚未实现。
+* 令牌只留在本机：正式构建下访问令牌与刷新令牌写入系统凭据存储
+  （`secure_store_*` → macOS 钥匙串 / Windows 凭据管理器），内存里只留副本；
+  旧安装的 localStorage 明文令牌在首次 `hydrate()` 时迁移并删除。
+  `vite dev` 与非 Tauri 预览不碰钥匙串（未签名构建会触发交互式授权），退回
+  localStorage；凭据存储不可用时也走同一回退，避免把用户锁在登录页。令牌不写日志。
 * 详细协议与部署说明见 [docs/desktop-local-runtime.md](../docs/desktop-local-runtime.md)。

@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Dev-only UI audit and snapshot tooling for IPX.",
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "playwright-core": "1.65.1"
   },
   "scripts": {

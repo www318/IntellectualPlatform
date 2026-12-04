@@ -81,7 +81,8 @@ def disconnect_device(tenant_id: str, device_id: str, timeout: float = 3.0) -> b
 def call_device_tool(tenant_id: str, tool_name: str, arguments: dict[str, Any],
                      timeout_ms: int = DEFAULT_TIMEOUT_MS,
                      run_id: str | None = None,
-                     device_id: str | None = None) -> Any:
+                     device_id: str | None = None,
+                     route: dict[str, Any] | None = None) -> Any:
     """在租户的某台在线设备上执行工具，返回设备的 result。
 
     失败一律抛出 ``DeviceError``：调用方（``mcp.py`` / 审批路径）已经有把异常
@@ -107,6 +108,10 @@ def call_device_tool(tenant_id: str, tool_name: str, arguments: dict[str, Any],
     if device_id:
         # 手机端点名了设备就必须在那台执行；不传时保持按工具挑选的旧行为。
         payload["device_id"] = device_id
+    if route:
+        # 目录工具必须落到上报它的那台设备与本地 MCP 服务；设备侧再校验修订。
+        payload["route"] = route
+        payload.setdefault("device_id", route.get("device_id"))
     try:
         response = httpx.post(url, json=payload, headers=headers, timeout=timeout)
     except httpx.HTTPError as error:

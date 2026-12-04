@@ -25,6 +25,7 @@ from typing import Any
 import httpx
 
 from services.agent_runtime.circuit_breaker import get_circuit_store
+from services.agent_runtime.redaction import redact_json
 from services.agent_runtime.remote_mcp import (
     CircuitOpenError,
     HealthTracker,
@@ -32,6 +33,7 @@ from services.agent_runtime.remote_mcp import (
     RemoteMcpError,
     validate_arguments,
     validate_endpoint_url,
+    validate_result,
 )
 from services.api.tool_sync import synchronize_server_tools
 
@@ -82,12 +84,18 @@ def _require_allowed_hosts() -> list[str]:
 
 
 def resolve_secret(auth_env: str) -> str:
-    """Resolve a credential reference; secrets are never stored in the database."""
+    """Resolve a credential reference; secrets are never stored in the database.
+
+    统一走 ``services.api.secrets.secret``：先读 ``<NAME>_FILE``（Docker/K8s/systemd
+    注入惯例），再读环境变量，保证 dispatch 与 discover 两条链路解析规则一致。
+    """
     if not auth_env:
         return ""
     if not auth_env.replace("_", "").isalnum():
         raise GatewayError("Credential reference must be an environment variable name")
-    value = os.getenv(auth_env, "")
+    from services.api.secrets import secret as env_secret
+
+    value = env_secret(auth_env, "")
     if not value:
         raise GatewayError(f"Credential environment variable {auth_env} is not set")
     return value
@@ -115,7 +123,7 @@ def register_endpoint(
     server_id = str(uuid.uuid4())
     db.execute(
         "INSERT INTO mcp_servers(id,tenant_id,name,endpoint_url,auth_env,protocol_version,status) "
-        "VALUES(?,?,?,?,?,?,'active')",
+        "VALUES(?,?,?,?,?,?,'draft')",
         (server_id, tenant_id, name, endpoint_url, auth_env, protocol_version),
     )
     return {"id": server_id, "name": name, "endpoint_url": endpoint_url}
@@ -149,7 +157,7 @@ def probe_endpoint(db, tenant_id: str, endpoint_id: str, secret: str) -> dict[st
         state = health_tracker.record_failure(endpoint_url, str(error))
         get_circuit_store().record(state)
         db.execute(
-            "UPDATE mcp_servers SET endpoint_health_status=?,endpoint_last_checked_at=?,endpoint_last_error=?,"
+            "UPDATE mcp_servers SET status='error',endpoint_health_status=?,endpoint_last_checked_at=?,endpoint_last_error=?,"
             "endpoint_consecutive_failures=?,endpoint_circuit_open_until=? WHERE id=? AND tenant_id=?",
             (state.status, _db_health_time(state.last_checked_at), state.last_error, state.consecutive_failures,
              _db_health_time(state.circuit_open_until), endpoint_id, tenant_id),
@@ -159,7 +167,7 @@ def probe_endpoint(db, tenant_id: str, endpoint_id: str, secret: str) -> dict[st
 
     circuit_reset = None
     db.execute(
-        "UPDATE mcp_servers SET endpoint_health_status=?,endpoint_last_checked_at=?,endpoint_last_error='',"
+        "UPDATE mcp_servers SET status='ready',endpoint_health_status=?,endpoint_last_checked_at=?,endpoint_last_error='',"
         "endpoint_consecutive_failures=0,endpoint_circuit_open_until=?,endpoint_discovered_tools=?,"
         "protocol_version=? WHERE id=? AND tenant_id=?",
         (state.status, _db_health_time(state.last_checked_at), circuit_reset, json.dumps(state.discovered_tools, ensure_ascii=False),
@@ -188,7 +196,7 @@ def sync_endpoint_tools(db, tenant_id: str, endpoint_id: str, secret: str) -> di
         raise GatewayError(f"Could not reach the MCP endpoint: {error}", 502) from error
     summary = synchronize_server_tools(db, tenant_id, server, tools)
     db.execute(
-        "UPDATE mcp_servers SET protocol_version=?,status='active',endpoint_health_status='HEALTHY',"
+        "UPDATE mcp_servers SET protocol_version=?,status='ready',endpoint_health_status='HEALTHY',"
         "endpoint_last_checked_at=?,endpoint_discovered_tools=? WHERE id=? AND tenant_id=?",
         (init.get("protocolVersion", server["protocol_version"]), _db_health_time(time.time()),
          json.dumps(tools, ensure_ascii=False), endpoint_id, tenant_id),
@@ -220,6 +228,17 @@ def _validate_for_dispatch(tool_row, arguments: dict[str, Any], hosts: list[str]
     return endpoint_url, schema
 
 
+def _dispatch_timeout(tool_row) -> float:
+    """工具级 ``timeout_ms`` 生效（G6）：钳制 1-300 秒，缺省 20 秒。"""
+    try:
+        seconds = int(tool_row["timeout_ms"] or 0) / 1000.0
+    except (TypeError, ValueError, KeyError):
+        seconds = 0.0
+    if seconds <= 0:
+        return 20.0
+    return min(max(seconds, 1.0), 300.0)
+
+
 def _call_and_audit(
     db,
     tool_row,
@@ -242,10 +261,16 @@ def _call_and_audit(
             endpoint_url,
             secret,
             allowed_hosts=hosts,
-            timeout=20.0,
+            timeout=_dispatch_timeout(tool_row),
             auth_token=resolve_secret(tool_row["auth_env"]),
         )
         result = client.call_tool(tool_row["remote_name"], arguments, identity, schema)
+        output_schema_raw = tool_row["output_schema_json"] if "output_schema_json" in tool_row.keys() else None
+        if output_schema_raw:
+            try:
+                validate_result(json.loads(output_schema_raw), result)
+            except (ValueError, TypeError) as error:
+                raise RemoteMcpError(f"tool result violated its output_schema: {error}", -32603) from error
     except CircuitOpenError as error:
         get_circuit_store().record(health_tracker.record_failure(endpoint_url, str(error)))
         db.execute(
@@ -272,7 +297,7 @@ def _call_and_audit(
     db.execute(
         "UPDATE tool_executions SET status='completed',result_json=?,duration_ms=?,tool_version=?,endpoint_url=?,"
         "completed_at=CURRENT_TIMESTAMP WHERE id=?",
-        (json.dumps(result, ensure_ascii=False, default=str), elapsed, tool_row["version"], endpoint_url,
+        (json.dumps(redact_json(result), ensure_ascii=False, default=str), elapsed, tool_row["version"], endpoint_url,
          execution_id),
     )
     db.commit()
@@ -334,7 +359,7 @@ def call_remote_tool(
         "tool_version,endpoint_url,arguments_json) VALUES(?,?,?,?,?,?,?,'running',?,?,?)",
         (execution_id, tenant_id, identity.get("agent_id") or None, run_id, tool_id,
          identity.get("user_id") or None, tool["name"], tool["version"], endpoint_url,
-         json.dumps(arguments, ensure_ascii=False)),
+         json.dumps(redact_json(arguments), ensure_ascii=False)),
     )
     db.commit()
     return _call_and_audit(

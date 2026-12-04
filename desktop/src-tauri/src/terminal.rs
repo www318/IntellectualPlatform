@@ -23,6 +23,16 @@ use ipx_local_runtime::Workspace;
 const MAX_WRITE_BYTES: usize = 64 * 1024;
 const MAX_ID_LEN: usize = 64;
 const MAX_SCROLLBACK_BYTES: usize = 512 * 1024;
+/// 一次 IPC 事件最多携带的输出；仅在 PTY 有积压时才合并多块。
+const MAX_OUTPUT_BATCH_BYTES: usize = 64 * 1024;
+
+fn emit_output(app: &AppHandle, id: &str, sequence: u64, bytes: &[u8]) -> bool {
+    app.emit(
+        "terminal-output",
+        json!({ "id": id, "sequence": sequence, "data": BASE64.encode(bytes) }),
+    )
+    .is_ok()
+}
 
 #[derive(Default)]
 pub struct TerminalState {
@@ -173,9 +183,16 @@ fn spawn_session(
     let thread_alive = Arc::clone(&alive);
     std::thread::spawn(move || {
         let mut buffer = [0u8; 8192];
+        let mut batch: Vec<u8> = Vec::with_capacity(MAX_OUTPUT_BATCH_BYTES);
+        let mut batch_sequence = 0u64;
         loop {
             match reader.read(&mut buffer) {
-                Ok(0) => break,
+                Ok(0) => {
+                    if !batch.is_empty() {
+                        let _ = emit_output(&output_app, &output_id, batch_sequence, &batch);
+                    }
+                    break;
+                }
                 Ok(read) => {
                     let sequence = if let Ok(mut output) = thread_buffer.lock() {
                         let sequence = thread_sequence.fetch_add(1, Ordering::Relaxed) + 1;
@@ -184,18 +201,23 @@ fn spawn_session(
                     } else {
                         thread_sequence.fetch_add(1, Ordering::Relaxed) + 1
                     };
-                    let data = BASE64.encode(&buffer[..read]);
-                    if output_app
-                        .emit(
-                            "terminal-output",
-                            json!({ "id": &output_id, "sequence": sequence, "data": data }),
-                        )
-                        .is_err()
-                    {
-                        break;
+                    batch.extend_from_slice(&buffer[..read]);
+                    batch_sequence = sequence;
+                    // A short read means the backlog is drained: emit immediately
+                    // so interactive output is never delayed waiting for more.
+                    if read < buffer.len() || batch.len() >= MAX_OUTPUT_BATCH_BYTES {
+                        if !emit_output(&output_app, &output_id, batch_sequence, &batch) {
+                            break;
+                        }
+                        batch.clear();
                     }
                 }
-                Err(_) => break,
+                Err(_) => {
+                    if !batch.is_empty() {
+                        let _ = emit_output(&output_app, &output_id, batch_sequence, &batch);
+                    }
+                    break;
+                }
             }
         }
         thread_alive.store(false, Ordering::Relaxed);

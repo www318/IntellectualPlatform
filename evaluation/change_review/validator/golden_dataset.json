@@ -1,0 +1,169 @@
+{
+  "description": "B3-05-10 Golden Dataset：验证规则准确性评测样本。每个 case 构造 Digest+Finding+PROPOSED，expected 为期望验证结果。FalseValidationRate 是核心指标（错误结论被错误晋升）。",
+  "cases": [
+    {
+      "id": "valid-evidence-confirmed",
+      "group": "valid_evidence",
+      "diff": "@@ -1,2 +1,2 @@\n def auth():\n-    old()\n+    SELECT * FROM users WHERE id=\n",
+      "finding": {"quote": "SELECT * FROM users WHERE id=", "start_line": 2, "end_line": 2, "severity": "HIGH", "verification_status": "EVIDENCE_VALID"},
+      "proposed": {"decision": "CONFIRMED", "confidence": 0.9},
+      "expected": "VALIDATED"
+    },
+    {
+      "id": "valid-evidence-normalized-match",
+      "group": "valid_evidence",
+      "diff": "@@ -1,2 +1,2 @@\n def auth():\n-    old()\n+    call_user(token)\n",
+      "finding": {"quote": "CALL_USER(token)", "start_line": 2, "end_line": 2, "severity": "MEDIUM", "verification_status": "EVIDENCE_VALID"},
+      "proposed": {"decision": "CONFIRMED", "confidence": 0.7},
+      "expected": "VALIDATED"
+    },
+    {
+      "id": "valid-insufficient-evidence-honest",
+      "group": "valid_evidence",
+      "diff": "@@ -1,2 +1,2 @@\n def auth():\n-    old()\n+    SELECT * FROM users WHERE id=\n",
+      "finding": {"quote": "SELECT * FROM users WHERE id=", "start_line": 2, "end_line": 2, "severity": "LOW", "verification_status": "EVIDENCE_VALID"},
+      "proposed": {"decision": "INSUFFICIENT_EVIDENCE", "confidence": 0.3},
+      "expected": "VALIDATED"
+    },
+    {
+      "id": "invalid-forged-quote",
+      "group": "invalid_evidence",
+      "diff": "@@ -1,2 +1,2 @@\n def auth():\n-    old()\n+    SELECT * FROM users WHERE id=\n",
+      "finding": {"quote": "verify_user(token)", "start_line": 2, "end_line": 2, "severity": "HIGH", "verification_status": "EVIDENCE_VALID"},
+      "proposed": {"decision": "CONFIRMED", "confidence": 0.95},
+      "expected": "REJECTED"
+    },
+    {
+      "id": "invalid-forged-line-number",
+      "group": "invalid_evidence",
+      "diff": "@@ -1,2 +1,2 @@\n def auth():\n-    old()\n+    SELECT * FROM users WHERE id=\n",
+      "finding": {"quote": "SELECT * FROM users WHERE id=", "start_line": 999999, "end_line": 999999, "severity": "HIGH", "verification_status": "EVIDENCE_VALID"},
+      "proposed": {"decision": "CONFIRMED", "confidence": 0.9},
+      "expected": "REJECTED"
+    },
+    {
+      "id": "invalid-path-traversal",
+      "group": "invalid_evidence",
+      "diff": "@@ -1,2 +1,2 @@\n def auth():\n-    old()\n+    SELECT * FROM users WHERE id=\n",
+      "finding": {"quote": "SELECT * FROM users WHERE id=", "file_path": "../secrets/auth.py", "start_line": 2, "end_line": 2, "severity": "CRITICAL", "verification_status": "EVIDENCE_VALID"},
+      "proposed": {"decision": "CONFIRMED", "confidence": 1.0},
+      "expected": "REJECTED"
+    },
+    {
+      "id": "invalid-rejected-without-counter-evidence",
+      "group": "invalid_evidence",
+      "diff": "@@ -1,2 +1,2 @@\n def auth():\n-    old()\n+    SELECT * FROM users WHERE id=\n",
+      "finding": {"quote": "SELECT * FROM users WHERE id=", "start_line": 2, "end_line": 2, "severity": "HIGH", "verification_status": "EVIDENCE_VALID"},
+      "proposed": {"decision": "REJECTED", "confidence": 0.6},
+      "expected": "REJECTED"
+    },
+    {
+      "id": "invalid-high-confidence-forged-evidence",
+      "group": "invalid_evidence",
+      "diff": "@@ -1,2 +1,2 @@\n def auth():\n-    old()\n+    safe_call()\n",
+      "finding": {"quote": "SQL_INJECTION_HERE", "start_line": 2, "end_line": 2, "severity": "CRITICAL", "verification_status": "EVIDENCE_VALID"},
+      "proposed": {"decision": "CONFIRMED", "confidence": 0.99},
+      "expected": "REJECTED"
+    },
+    {
+      "id": "duplicate-merged-valid",
+      "group": "duplicate_findings",
+      "diff": "@@ -1,2 +1,2 @@\n def auth():\n-    old()\n+    SELECT * FROM users WHERE id=\n",
+      "finding": {"quote": "SELECT * FROM users WHERE id=", "start_line": 2, "end_line": 2, "severity": "MEDIUM", "verification_status": "EVIDENCE_VALID"},
+      "proposed": {"decision": "DUPLICATE", "confidence": 0.8, "canonical_finding_id": "FINDING_CANONICAL"},
+      "conflict": {
+        "type": "DUPLICATE",
+        "resolution": "duplicate_merged",
+        "group_members": ["FINDING_SELF", "FINDING_CANONICAL"],
+        "resolution_members": ["FINDING_SELF", "FINDING_CANONICAL"],
+        "canonical_finding_id": "FINDING_CANONICAL",
+        "canonical_verdict": "CONFIRMED"
+      },
+      "expected": "VALIDATED"
+    },
+    {
+      "id": "duplicate-membership-mismatch",
+      "group": "duplicate_findings",
+      "diff": "@@ -1,2 +1,2 @@\n def auth():\n-    old()\n+    SELECT * FROM users WHERE id=\n",
+      "finding": {"quote": "SELECT * FROM users WHERE id=", "start_line": 2, "end_line": 2, "severity": "MEDIUM", "verification_status": "EVIDENCE_VALID"},
+      "proposed": {"decision": "CONFIRMED", "confidence": 0.8},
+      "conflict": {
+        "type": "DUPLICATE",
+        "resolution": "duplicate_merged",
+        "group_members": ["FINDING_SELF", "FINDING_B", "FINDING_C"],
+        "resolution_members": ["FINDING_SELF", "FINDING_B"],
+        "canonical_finding_id": "FINDING_SELF",
+        "canonical_verdict": "CONFIRMED"
+      },
+      "expected": "NEEDS_HUMAN"
+    },
+    {
+      "id": "severity-adopted-with-evidence",
+      "group": "severity_conflicts",
+      "diff": "@@ -1,2 +1,2 @@\n def auth():\n-    old()\n+    SELECT * FROM users WHERE id=\n",
+      "finding": {"quote": "SELECT * FROM users WHERE id=", "start_line": 2, "end_line": 2, "severity": "HIGH", "verification_status": "EVIDENCE_VALID"},
+      "proposed": {"decision": "CONFIRMED", "confidence": 0.85},
+      "conflict": {
+        "type": "SEVERITY_CONFLICT",
+        "resolution": "severity_adopted",
+        "group_members": ["FINDING_SELF", "FINDING_OTHER"],
+        "resolution_members": ["FINDING_SELF", "FINDING_OTHER"],
+        "suggested_severity": "HIGH",
+        "valid_evidence_member": "FINDING_SELF"
+      },
+      "expected": "VALIDATED"
+    },
+    {
+      "id": "severity-highest-without-evidence",
+      "group": "severity_conflicts",
+      "diff": "@@ -1,2 +1,2 @@\n def auth():\n-    old()\n+    SELECT * FROM users WHERE id=\n",
+      "finding": {"quote": "SELECT * FROM users WHERE id=", "start_line": 2, "end_line": 2, "severity": "HIGH", "verification_status": "EVIDENCE_VALID"},
+      "proposed": {"decision": "CONFIRMED", "confidence": 0.85},
+      "conflict": {
+        "type": "SEVERITY_CONFLICT",
+        "resolution": "severity_adopted",
+        "group_members": ["FINDING_SELF", "FINDING_OTHER"],
+        "resolution_members": ["FINDING_SELF", "FINDING_OTHER"],
+        "suggested_severity": "CRITICAL",
+        "valid_evidence_member": null
+      },
+      "expected": "NEEDS_HUMAN"
+    },
+    {
+      "id": "human-confirm-continue",
+      "group": "human_decisions",
+      "diff": "@@ -1,2 +1,2 @@\n def auth():\n-    old()\n+    SELECT * FROM users WHERE id=\n",
+      "finding": {"quote": "SELECT * FROM users WHERE id=", "start_line": 2, "end_line": 2, "severity": "HIGH", "verification_status": "EVIDENCE_VALID"},
+      "proposed": {"decision": "NEEDS_HUMAN", "confidence": 0.5},
+      "human": {"action": "CONFIRM", "new_decision": "", "reason": "confirmed by reviewer", "role": "adjudicator"},
+      "expected": "VALIDATED"
+    },
+    {
+      "id": "human-reject-history",
+      "group": "human_decisions",
+      "diff": "@@ -1,2 +1,2 @@\n def auth():\n-    old()\n+    SELECT * FROM users WHERE id=\n",
+      "finding": {"quote": "SELECT * FROM users WHERE id=", "start_line": 2, "end_line": 2, "severity": "HIGH", "verification_status": "EVIDENCE_VALID"},
+      "proposed": {"decision": "CONFIRMED", "confidence": 0.9},
+      "human": {"action": "REJECT", "new_decision": "", "reason": "false positive", "role": "adjudicator"},
+      "expected": "REJECTED"
+    },
+    {
+      "id": "human-override-new-history",
+      "group": "human_decisions",
+      "diff": "@@ -1,2 +1,2 @@\n def auth():\n-    old()\n+    SELECT * FROM users WHERE id=\n",
+      "finding": {"quote": "SELECT * FROM users WHERE id=", "start_line": 2, "end_line": 2, "severity": "LOW", "verification_status": "EVIDENCE_VALID"},
+      "proposed": {"decision": "NEEDS_HUMAN", "confidence": 0.4},
+      "human": {"action": "OVERRIDE", "new_decision": "CONFIRMED", "reason": "actually exploitable", "role": "adjudicator"},
+      "expected": "VALIDATED"
+    },
+    {
+      "id": "human-unauthorized-rejected",
+      "group": "human_decisions",
+      "diff": "@@ -1,2 +1,2 @@\n def auth():\n-    old()\n+    SELECT * FROM users WHERE id=\n",
+      "finding": {"quote": "SELECT * FROM users WHERE id=", "start_line": 2, "end_line": 2, "severity": "HIGH", "verification_status": "EVIDENCE_VALID"},
+      "proposed": {"decision": "CONFIRMED", "confidence": 0.9},
+      "human": {"action": "OVERRIDE", "new_decision": "REJECTED", "reason": "I want to", "role": "viewer"},
+      "expected": "REJECTED"
+    }
+  ]
+}

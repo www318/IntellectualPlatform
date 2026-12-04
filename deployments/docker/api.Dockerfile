@@ -9,6 +9,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY services ./services
 COPY packages ./packages
 COPY scripts ./scripts
+# 示例插件包：插件 E2E（scripts/e2e_plugin_flow.py）在容器内打包安装它。
+COPY examples ./examples
 # 仅作为 scripts/import_skills.py 的一次性导入源；运行时只读 skill_definitions。
 COPY skills ./skills
 # Agent 工作区目录必须存在且属于运行时用户：命名卷首次挂载时会继承镜像里

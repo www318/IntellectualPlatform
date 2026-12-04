@@ -1,0 +1,44 @@
+{
+  "assignment": {
+    "id": "e5736e8c-1fbb-4dc0-abc2-50c2447df02d",
+    "sessionId": "4139acac-8175-4128-a573-4acdd98da933",
+    "decisionId": "2224a882-6c52-4a4f-8d76-cd72b282e783",
+    "status": "APPROVED",
+    "assignedUserId": "e6a908bb-eed3-4b0c-a640-c6f5a75c769d",
+    "version": 2,
+    "createdBy": "e6a908bb-eed3-4b0c-a640-c6f5a75c769d",
+    "createdAt": "2026-12-04T07:28:24.592342Z",
+    "updatedAt": "2026-12-04T07:28:24.631697Z"
+  },
+  "humanDecision": {
+    "id": "a4b24ef0-0b40-4a94-8489-5588288edb4a",
+    "decisionId": "2224a882-6c52-4a4f-8d76-cd72b282e783",
+    "assignmentId": "e5736e8c-1fbb-4dc0-abc2-50c2447df02d",
+    "actorUserId": "e6a908bb-eed3-4b0c-a640-c6f5a75c769d",
+    "verdict": "ACCEPT",
+    "reason": "Reviewed the supporting evidence.",
+    "sequence": 1,
+    "createdAt": "2026-12-04T07:28:24.631697Z"
+  },
+  "history": [
+    {
+      "id": "460d95c9-2581-4931-9c02-746bfdb5bfb3",
+      "humanDecisionId": "a4b24ef0-0b40-4a94-8489-5588288edb4a",
+      "previousVersion": 1,
+      "newVersion": 2,
+      "previousVerdict": null,
+      "newVerdict": "ACCEPT",
+      "changedBy": "e6a908bb-eed3-4b0c-a640-c6f5a75c769d",
+      "changeReason": "Reviewed the supporting evidence.",
+      "changedAt": "2026-12-04T07:28:24.631697Z"
+    }
+  ],
+  "validation": {
+    "status": "COMPLETED",
+    "result": "VALIDATED",
+    "validationRunId": "ff56402b-ef35-4b88-972b-78eb80e28f7f",
+    "validatedDecisionId": "772847fe-64e0-4488-b546-cddcf9f5d9b3",
+    "reused": false
+  },
+  "replayed": false
+}

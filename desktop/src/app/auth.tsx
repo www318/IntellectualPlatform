@@ -11,6 +11,8 @@ interface AuthValue {
   error: string | null;
   login(slug: string, email: string, password: string): Promise<void>;
   logout(): Promise<void>;
+  /** 重新拉取当前用户资料，用于头像/显示名等资料更新后同步到整个外壳。 */
+  refresh(): Promise<void>;
 }
 
 const AuthContext = createContext<AuthValue | null>(null);
@@ -23,6 +25,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     await session.clear();
     setUser(null);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    const me = await client.request<User>("/auth/me");
+    setUser(me);
   }, []);
 
   useEffect(() => {
@@ -81,8 +88,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<AuthValue>(
-    () => ({ user, ready, error, login, logout }),
-    [user, ready, error, login, logout],
+    () => ({ user, ready, error, login, logout, refresh }),
+    [user, ready, error, login, logout, refresh],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

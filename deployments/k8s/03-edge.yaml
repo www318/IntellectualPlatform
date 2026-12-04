@@ -6,9 +6,14 @@ metadata:
 data:
   nginx.conf: |
     worker_processes auto;
+    pid /tmp/nginx.pid;
     events { worker_connections 4096; }
     http {
       server_tokens off;
+      ssl_protocols TLSv1.2 TLSv1.3;
+      ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;
+      ssl_prefer_server_ciphers off;
+      ssl_session_cache shared:SSL:10m;
       log_format ipx '$remote_addr - "$request" $status upstream=$upstream_addr rt=$request_time';
       access_log /var/log/nginx/access.log ipx;
       upstream ipx_api {
@@ -17,6 +22,13 @@ data:
       }
       server {
         listen 8080;
+        location = /nginx-health { access_log off; return 200 "ok\n"; }
+        location / { return 308 https://$host$request_uri; }
+      }
+      server {
+        listen 8443 ssl;
+        ssl_certificate /etc/nginx/tls/tls.crt;
+        ssl_certificate_key /etc/nginx/tls/tls.key;
         client_max_body_size 25m;
         location = /nginx-health { access_log off; return 200 "ok\n"; }
         location / {
@@ -25,14 +37,13 @@ data:
           proxy_set_header Host $host;
           proxy_set_header X-Real-IP $remote_addr;
           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-          proxy_set_header X-Forwarded-Proto $scheme;
+          proxy_set_header X-Forwarded-Proto https;
           proxy_set_header X-Request-Id $request_id;
           proxy_connect_timeout 5s;
           proxy_send_timeout 180s;
           proxy_read_timeout 180s;
           proxy_next_upstream error timeout http_502 http_503;
           proxy_pass http://ipx_api;
-          add_header X-IPX-Upstream $upstream_addr always;
         }
       }
     }
@@ -50,10 +61,19 @@ spec:
     metadata:
       labels: { app: ipx-edge }
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        fsGroup: 101
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: nginx
           image: nginx:1.27-alpine
-          ports: [{ containerPort: 8080, name: http }]
+          ports: [{ containerPort: 8080, name: http }, { containerPort: 8443, name: https }]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+            readOnlyRootFilesystem: true
           readinessProbe:
             httpGet: { path: /nginx-health, port: http }
             periodSeconds: 10
@@ -66,9 +86,21 @@ spec:
             limits: { cpu: 500m, memory: 256Mi }
           volumeMounts:
             - { name: conf, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf }
+            - { name: tls, mountPath: /etc/nginx/tls, readOnly: true }
+            - { name: cache, mountPath: /var/cache/nginx }
+            - { name: logs, mountPath: /var/log/nginx }
+            - { name: tmp, mountPath: /tmp }
       volumes:
         - name: conf
           configMap: { name: ipx-edge-config }
+        - name: tls
+          secret: { secretName: ipx-edge-tls }
+        - name: cache
+          emptyDir: {}
+        - name: logs
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
@@ -80,3 +112,4 @@ spec:
   selector: { app: ipx-edge }
   ports:
     - { name: http, port: 80, targetPort: http }
+    - { name: https, port: 443, targetPort: https }

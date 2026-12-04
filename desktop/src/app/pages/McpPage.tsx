@@ -13,7 +13,7 @@ import type {
 } from "../../types";
 import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
-import { goBack } from "../router";
+import { goBack, navigate } from "../router";
 
 type ToolFilter = "all" | "enabled" | "disabled";
 
@@ -101,7 +101,12 @@ function AdminInsight({ text, tone = "info" }: { text: string; tone?: "info" | "
 function AdminStats({
   cells,
 }: {
-  cells: { label: string; value: string | number; tone?: "danger" | "ok" }[];
+  cells: {
+    label: string;
+    value: string | number;
+    tone?: "danger" | "ok";
+    hint?: string;
+  }[];
 }) {
   const hasValue = cells.some((cell) => {
     const numeric =
@@ -115,6 +120,7 @@ function AdminStats({
         <div key={cell.label} className={`stat-cell${cell.tone ? ` is-${cell.tone}` : ""}`}>
           <span>{cell.label}</span>
           <strong style={cell.tone ? { color: `var(--${cell.tone})` } : undefined}>{cell.value}</strong>
+          {cell.hint ? <small>{cell.hint}</small> : null}
         </div>
       ))}
     </div>
@@ -124,14 +130,16 @@ function AdminStats({
 function AdminPanel({
   title,
   more,
+  id,
   children,
 }: {
   title: string;
   more?: ReactNode;
+  id?: string;
   children: ReactNode;
 }) {
   return (
-    <section className="panel">
+    <section className="panel" id={id}>
       <div className="panel-head">
         <h2>{title}</h2>
         {more ? <span className="more">{more}</span> : null}
@@ -158,7 +166,25 @@ function AdminTabs({ active, onSelect }: { active: ToolFilter; onSelect: (id: To
   );
 }
 
-function Empty({ title, hint }: { title: string; hint: string }) {
+function AdminRowHead({ cols }: { cols: [string, string, string] }) {
+  return (
+    <div className="admin-row admin-row-head" aria-hidden="true">
+      <span>{cols[0]}</span>
+      <span>{cols[1]}</span>
+      <span>{cols[2]}</span>
+    </div>
+  );
+}
+
+function Empty({
+  title,
+  hint,
+  action,
+}: {
+  title: string;
+  hint: string;
+  action?: ReactNode;
+}) {
   return (
     <div className="empty">
       <div className="empty-mark">
@@ -175,12 +201,231 @@ function Empty({ title, hint }: { title: string; hint: string }) {
       </div>
       <strong>{title}</strong>
       <p>{hint}</p>
+      {action ? <div className="empty-actions">{action}</div> : null}
     </div>
   );
 }
 
 function endpointBad(endpoint: McpEndpoint): boolean {
   return endpoint.circuit_open || Boolean(endpoint.endpoint_last_error);
+}
+
+/** 详情浮层里展示的工具：目录行与绑定行都要能打开，字段以目录为准。 */
+type ToolDetail = {
+  tool_id: string;
+  name: string;
+  version: string | number;
+  description: string;
+  input_schema?: Record<string, unknown>;
+  risk_level: string;
+  transport: string;
+  remote_name?: string | null;
+  endpoint_url?: string | null;
+  enabled: boolean;
+  binding_count?: number;
+  requires_approval?: boolean;
+};
+
+interface SchemaParam {
+  name: string;
+  type: string;
+  required: boolean;
+  description: string;
+  constraints: string;
+}
+
+function schemaType(spec: Record<string, unknown>): string {
+  const type = spec.type;
+  if (type === "array") {
+    const items = spec.items;
+    const inner =
+      items && typeof items === "object" && typeof (items as Record<string, unknown>).type === "string"
+        ? String((items as Record<string, unknown>).type)
+        : "unknown";
+    return `${inner}[]`;
+  }
+  if (typeof type === "string") return type;
+  if (Array.isArray(type)) return type.map(String).join(" | ");
+  return "any";
+}
+
+function schemaConstraints(spec: Record<string, unknown>): string {
+  const bits: string[] = [];
+  if (typeof spec.minLength === "number" || typeof spec.maxLength === "number") {
+    bits.push(`长度 ${spec.minLength ?? 0}-${spec.maxLength ?? "不限"}`);
+  }
+  if (typeof spec.minItems === "number" || typeof spec.maxItems === "number") {
+    bits.push(`元素 ${spec.minItems ?? 0}-${spec.maxItems ?? "不限"} 项`);
+  }
+  if (typeof spec.minimum === "number" || typeof spec.maximum === "number") {
+    bits.push(`取值 ${spec.minimum ?? "不限"} ~ ${spec.maximum ?? "不限"}`);
+  }
+  if (Array.isArray(spec.enum)) {
+    bits.push(`可选值 ${(spec.enum as unknown[]).map(String).join(" / ")}`);
+  }
+  if (spec.default !== undefined) {
+    bits.push(`默认 ${JSON.stringify(spec.default)}`);
+  }
+  return bits.join("；");
+}
+
+/** 把 JSON Schema 的 properties 展平成参数行；解析不出来时返回 null，由调用方回退原始 JSON。 */
+function schemaParams(schema?: Record<string, unknown>): SchemaParam[] | null {
+  if (!schema || typeof schema !== "object") return null;
+  const props = schema.properties;
+  if (!props || typeof props !== "object" || Array.isArray(props)) return null;
+  const required = Array.isArray(schema.required) ? schema.required.map(String) : [];
+  const rows = Object.entries(props as Record<string, unknown>).map(([name, raw]) => {
+    const spec = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+    return {
+      name,
+      type: schemaType(spec),
+      required: required.includes(name),
+      description: typeof spec.description === "string" ? spec.description : "",
+      constraints: schemaConstraints(spec),
+    };
+  });
+  return rows;
+}
+
+function ToolDetailDialog({
+  tool,
+  onBind,
+  onClose,
+}: {
+  tool: ToolDetail;
+  onBind: () => void;
+  onClose: () => void;
+}) {
+  const params = schemaParams(tool.input_schema);
+  const rawSchema =
+    tool.input_schema && Object.keys(tool.input_schema).length > 0
+      ? JSON.stringify(tool.input_schema, null, 2)
+      : "";
+  return (
+    <div
+      className="admin-dialog-backdrop"
+      role="presentation"
+      onClick={onClose}
+    >
+      <div
+        className="admin-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${tool.name} 工具详情`}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="admin-dialog-head">
+          <h2>工具详情</h2>
+          <button
+            className="btn sm ghost admin-dialog-close"
+            type="button"
+            aria-label="关闭"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </div>
+        <div className="admin-dialog-body">
+          <div>
+            <div className="task-name admin-dialog-title">
+              {tool.name} <span className="admin-version">v{tool.version}</span>
+            </div>
+            <div className="admin-meta">
+              <RiskChip level={tool.risk_level} />
+              <span className={`chip${tool.enabled ? " ok" : ""}`}>
+                {tool.enabled ? "启用" : "停用"}
+              </span>
+              <span className="chip">{tool.transport}</span>
+              {typeof tool.binding_count === "number" ? (
+                <span className="chip">{tool.binding_count} 个绑定</span>
+              ) : null}
+              {tool.requires_approval ? <span className="chip warn">需审批</span> : null}
+            </div>
+            <p className="cap-detail-desc admin-dialog-desc">
+              {tool.description || "未填写说明"}
+            </p>
+          </div>
+
+          <dl className="cap-facts">
+            <div>
+              <dt>工具 ID</dt>
+              <dd className="mono">{tool.tool_id}</dd>
+            </div>
+            <div>
+              <dt>传输方式</dt>
+              <dd>{tool.transport}</dd>
+            </div>
+            <div>
+              <dt>来源端点</dt>
+              <dd className="mono">{tool.endpoint_url || tool.remote_name || "内置"}</dd>
+            </div>
+            <div>
+              <dt>风险等级</dt>
+              <dd>{RISK_META[tool.risk_level.toUpperCase()]?.label ?? tool.risk_level ?? "未分级"}</dd>
+            </div>
+            <div>
+              <dt>启用状态</dt>
+              <dd>{tool.enabled ? "启用" : "停用"}</dd>
+            </div>
+            <div>
+              <dt>绑定数量</dt>
+              <dd>{typeof tool.binding_count === "number" ? tool.binding_count : "—"}</dd>
+            </div>
+          </dl>
+
+          <section className="admin-dialog-section">
+            <h3>输入参数{params ? `（${params.length}）` : ""}</h3>
+            {params && params.length > 0 ? (
+              <table className="tbl admin-dialog-table">
+                <thead>
+                  <tr>
+                    <th>参数</th>
+                    <th>类型</th>
+                    <th>必填</th>
+                    <th>说明</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {params.map((param) => (
+                    <tr key={param.name}>
+                      <td className="mono">{param.name}</td>
+                      <td>{param.type}</td>
+                      <td>{param.required ? "是" : "否"}</td>
+                      <td>
+                        {param.description || <span className="admin-hint">—</span>}
+                        {param.constraints ? (
+                          <div className="admin-hint">{param.constraints}</div>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <p className="admin-hint">
+                {rawSchema ? "无法解析为参数表，请展开下方原始定义查看。" : "该工具没有定义输入参数。"}
+              </p>
+            )}
+            {rawSchema ? (
+              <details className="admin-dialog-raw">
+                <summary>查看原始 Schema</summary>
+                <pre className="admin-json">{rawSchema}</pre>
+              </details>
+            ) : null}
+          </section>
+        </div>
+        <div className="admin-dialog-foot">
+          <button className="btn" type="button" onClick={onClose}>
+            关闭
+          </button>
+          <button className="btn primary" type="button" onClick={onBind}>
+            绑定给 Agent
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -199,11 +444,11 @@ export function McpPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [queryDraft, setQueryDraft] = useState("");
   const [filter, setFilter] = useState<ToolFilter>("all");
   const [registerOpen, setRegisterOpen] = useState(false);
   const [bindOpen, setBindOpen] = useState(false);
   const [selectedToolId, setSelectedToolId] = useState("");
+  const [detailToolId, setDetailToolId] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
 
   const loadBindings = useCallback(async (agentId: string) => {
@@ -257,6 +502,26 @@ export function McpPage() {
     // 首屏只跑一次；后续刷新由「刷新」按钮显式触发。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!detailToolId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDetailToolId("");
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [detailToolId]);
+
+  function openDetail(toolId: string) {
+    setSelectedToolId(toolId);
+    setDetailToolId(toolId);
+  }
+
+  function bindFromDetail() {
+    setDetailToolId("");
+    setBindOpen(true);
+    document.getElementById("mcp-bindings")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 
   async function probe(endpointId: string) {
     setBusy(endpointId);
@@ -383,22 +648,22 @@ export function McpPage() {
         <div className="admin-row-main">
           <div className="task-name">{endpoint.name}</div>
           <div className="task-sub mono">{endpoint.endpoint_url}</div>
-          <div className="admin-meta">
-            <span className={`chip${bad ? " danger" : " ok"}`}>{bad ? "异常" : "正常"}</span>
-            <span className="chip">{endpoint.tool_count} 个工具</span>
-            <span className="chip">
-              {endpoint.credential_configured ? "凭证已配置" : "无凭证"}
-            </span>
-            {endpoint.protocol_version ? (
-              <span className="chip">{endpoint.protocol_version}</span>
-            ) : null}
-            {endpoint.circuit_open ? <span className="chip danger">熔断中</span> : null}
-          </div>
           <div className="task-sub">
             连续失败 {endpoint.endpoint_consecutive_failures} · 最近探测{" "}
             {fmtTime(endpoint.endpoint_last_checked_at)}
             {endpoint.endpoint_last_error ? ` · ${endpoint.endpoint_last_error}` : ""}
           </div>
+        </div>
+        <div className="admin-meta">
+          <span className={`chip${bad ? " danger" : " ok"}`}>{bad ? "异常" : "正常"}</span>
+          <span className="chip">{endpoint.tool_count} 个工具</span>
+          <span className="chip">
+            {endpoint.credential_configured ? "凭证已配置" : "无凭证"}
+          </span>
+          {endpoint.protocol_version ? (
+            <span className="chip">{endpoint.protocol_version}</span>
+          ) : null}
+          {endpoint.circuit_open ? <span className="chip danger">熔断中</span> : null}
         </div>
         <div className="admin-row-actions">
           <button
@@ -424,30 +689,51 @@ export function McpPage() {
 
   function toolRow(tool: ToolDefinition, selected: boolean) {
     return (
-      <button
+      <div
         key={tool.tool_id}
         className={`admin-row selectable${selected ? " active" : ""}`}
-        type="button"
-        onClick={() => setSelectedToolId(tool.tool_id)}
+        role="button"
+        tabIndex={0}
+        aria-label={`查看 ${tool.name} 详情`}
+        onClick={() => openDetail(tool.tool_id)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            openDetail(tool.tool_id);
+          }
+        }}
       >
         <div className="admin-row-main">
           <div className="task-name">
             {tool.name} <span className="admin-version">v{tool.version}</span>
           </div>
           <div className="task-sub">{tool.description || "无描述"}</div>
-          <div className="admin-meta">
-            <RiskChip level={tool.risk_level} />
-            <span className={`chip${tool.enabled ? " ok" : ""}`}>
-              {tool.enabled ? "启用" : "停用"}
-            </span>
-            <span className="chip">{tool.transport}</span>
-            <span className="chip">{tool.binding_count} 个绑定</span>
-          </div>
+        </div>
+        <div className="admin-meta">
+          <RiskChip level={tool.risk_level} />
+          <span className={`chip${tool.enabled ? " ok" : ""}`}>
+            {tool.enabled ? "启用" : "停用"}
+          </span>
+          <span className="chip">{tool.transport}</span>
+          <span className="chip">{tool.binding_count} 个绑定</span>
         </div>
         <div className="admin-row-actions">
-          <span className="admin-link">绑定 →</span>
+          <button className="btn sm" type="button" onClick={() => openDetail(tool.tool_id)}>
+            详情
+          </button>
+          <button
+            className="btn sm"
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              setSelectedToolId(tool.tool_id);
+              bindFromDetail();
+            }}
+          >
+            绑定
+          </button>
         </div>
-      </button>
+      </div>
     );
   }
 
@@ -510,6 +796,7 @@ export function McpPage() {
     return (
       <form
         className="admin-form admin-inline-form"
+        key={`${selectedAgentId}:${selectedToolId}`}
         onSubmit={(event) => {
           event.preventDefault();
           void submit("mcp-bind", event.currentTarget);
@@ -577,6 +864,15 @@ export function McpPage() {
   const riskyTools = tools.filter(
     (tool) => tool.enabled && (tool.risk_level === "HIGH" || tool.risk_level === "CRITICAL"),
   ).length;
+  const selectedAgentName = agents.find((agent) => agent.id === selectedAgentId)?.name;
+  const detailTool: ToolDetail | null = (() => {
+    if (!detailToolId) return null;
+    return (
+      tools.find((tool) => tool.tool_id === detailToolId) ??
+      bindings.find((item) => item.tool_id === detailToolId) ??
+      null
+    );
+  })();
 
   return (
     <section className="view active" data-panel="mcp">
@@ -585,6 +881,9 @@ export function McpPage() {
         desc="注册远程 MCP 端点，探测健康、同步工具目录，并把工具授权给 Agent。"
         actions={
           <>
+            <button className="btn" type="button" onClick={() => navigate("local-mcp")}>
+              本地 MCP
+            </button>
             <button className="btn" type="button" onClick={() => void load()}>
               刷新
             </button>
@@ -617,10 +916,27 @@ export function McpPage() {
 
       <AdminStats
         cells={[
-          { label: "MCP 端点", value: endpoints.length },
-          { label: "工具目录", value: tools.length },
-          { label: "异常端点", value: badEndpoints, tone: badEndpoints > 0 ? "danger" : undefined },
-          { label: "启用绑定", value: bindingsCount },
+          {
+            label: "MCP 端点",
+            value: endpoints.length,
+            hint: badEndpoints > 0 ? `${endpoints.length - badEndpoints} 个正常` : "远程接入服务",
+          },
+          {
+            label: "工具目录",
+            value: tools.length,
+            hint: `${enabledTools} 个已启用`,
+          },
+          {
+            label: "异常端点",
+            value: badEndpoints,
+            tone: badEndpoints > 0 ? "danger" : "ok",
+            hint: badEndpoints > 0 ? "需要重新探测" : "全部可用",
+          },
+          {
+            label: "启用绑定",
+            value: bindingsCount,
+            hint: selectedAgentName ? `当前 ${selectedAgentName}` : "当前 Agent",
+          },
         ]}
       />
 
@@ -630,15 +946,27 @@ export function McpPage() {
         <div className="panel-body muted-box">正在读取 MCP 配置……</div>
       ) : null}
 
-      <div className="admin-split">
+      <div className="admin-stack">
         <AdminPanel title="MCP 端点" more={`${endpoints.length} 个`}>
           {endpoints.length === 0 ? (
             <Empty
               title="还没有 MCP 端点"
-              hint="注册一个远程端点后可以探测健康并同步工具"
+              hint="注册一个远程端点后，可以探测健康并同步工具目录"
+              action={
+                <button
+                  className="btn primary"
+                  type="button"
+                  onClick={() => setRegisterOpen(true)}
+                >
+                  ＋ 注册端点
+                </button>
+              }
             />
           ) : (
-            <div className="admin-list">{endpoints.map((endpoint) => endpointRow(endpoint))}</div>
+            <div className="admin-list">
+              <AdminRowHead cols={["名称与地址", "状态", "操作"]} />
+              {endpoints.map((endpoint) => endpointRow(endpoint))}
+            </div>
           )}
         </AdminPanel>
 
@@ -647,75 +975,128 @@ export function McpPage() {
             <input
               id="mcp-search"
               className="admin-search"
-              value={queryDraft}
+              value={query}
               placeholder="搜索工具、能力或通道"
-              onChange={(event) => setQueryDraft(event.target.value)}
+              aria-label="搜索工具"
+              onChange={(event) => setQuery(event.target.value)}
             />
-            <button className="btn sm" type="button" onClick={() => setQuery(queryDraft)}>
-              搜索
-            </button>
+            {query ? (
+              <button className="btn sm ghost" type="button" onClick={() => setQuery("")}>
+                清除
+              </button>
+            ) : null}
+            <AdminTabs active={filter} onSelect={setFilter} />
           </div>
-          <AdminTabs active={filter} onSelect={setFilter} />
           {visibleTools.length === 0 ? (
             <Empty
               title={tools.length === 0 ? "还没有工具" : "没有匹配的工具"}
               hint={
-                tools.length === 0 ? "注册端点并同步工具清单后，这里会出现工具" : "换个关键词或筛选条件"
+                tools.length === 0
+                  ? "注册端点并同步工具清单后，这里会出现工具"
+                  : "换个关键词或筛选条件"
+              }
+              action={
+                tools.length === 0 ? (
+                  <button
+                    className="btn"
+                    type="button"
+                    onClick={() => setRegisterOpen(true)}
+                  >
+                    ＋ 注册端点
+                  </button>
+                ) : undefined
+              }
+            />
+          ) : (
+            <>
+              <div className="admin-list">
+                <AdminRowHead cols={["名称与说明", "属性", "操作"]} />
+                {visibleTools.map((tool) => toolRow(tool, tool.tool_id === selected?.tool_id))}
+              </div>
+              {selected ? (
+                <p className="table-foot">
+                  已选择 {selected.name}（{selected.tool_id}）· 风险 {selected.risk_level} · 端点{" "}
+                  {selected.endpoint_url || selected.remote_name || "本地"}
+                </p>
+              ) : null}
+            </>
+          )}
+        </AdminPanel>
+
+        <AdminPanel title="Agent 工具绑定" id="mcp-bindings" more={`${bindings.length} 个`}>
+          <div className="admin-toolbar">
+            <select
+              id="mcp-agent"
+              className="admin-select"
+              aria-label="选择 Agent"
+              value={selectedAgentId}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value) {
+                  setSelectedAgentId(value);
+                  void loadBindings(value);
+                }
+              }}
+            >
+              {agents.length === 0 ? <option value="">还没有 Agent</option> : null}
+              {agents.map((agent) => (
+                <option key={agent.id} value={agent.id}>
+                  {agent.name}
+                </option>
+              ))}
+            </select>
+            <button
+              className="btn sm"
+              type="button"
+              disabled={agents.length === 0}
+              onClick={() => setBindOpen((open) => !open)}
+            >
+              绑定工具
+            </button>
+            <span className="admin-hint">只有已绑定并启用的工具会出现在 Agent 的可用工具中。</span>
+          </div>
+          {bindOpen ? bindForm() : null}
+          {selectedAgentId === "" ? (
+            <Empty title="先选择一个 Agent" hint="绑定是 Agent 与工具之间的唯一授权入口" />
+          ) : bindings.length === 0 ? (
+            <Empty
+              title="该 Agent 还没有绑定工具"
+              hint="点击「绑定工具」把目录里的工具授权给它"
+              action={
+                <button
+                  className="btn"
+                  type="button"
+                  disabled={agents.length === 0}
+                  onClick={() => setBindOpen(true)}
+                >
+                  绑定工具
+                </button>
               }
             />
           ) : (
             <div className="admin-list">
-              {visibleTools.map((tool) => toolRow(tool, tool.tool_id === selected?.tool_id))}
-            </div>
-          )}
-        </AdminPanel>
-      </div>
-
-      <AdminPanel title="Agent 工具绑定" more={`${bindings.length} 个`}>
-        <div className="admin-toolbar">
-          <select
-            id="mcp-agent"
-            className="admin-select"
-            value={selectedAgentId}
-            onChange={(event) => {
-              const value = event.target.value;
-              if (value) {
-                setSelectedAgentId(value);
-                void loadBindings(value);
-              }
-            }}
-          >
-            {agents.length === 0 ? <option value="">还没有 Agent</option> : null}
-            {agents.map((agent) => (
-              <option key={agent.id} value={agent.id}>
-                {agent.name}
-              </option>
-            ))}
-          </select>
-          <button
-            className="btn sm"
-            type="button"
-            disabled={agents.length === 0}
-            onClick={() => setBindOpen((open) => !open)}
-          >
-            绑定工具
-          </button>
-          <span className="admin-hint">只有已绑定并启用的工具会出现在 Agent 的可用工具中。</span>
-        </div>
-        {bindOpen ? bindForm() : null}
-        {selectedAgentId === "" ? (
-          <Empty title="先选择一个 Agent" hint="绑定是 Agent 与工具之间的唯一授权入口" />
-        ) : bindings.length === 0 ? (
-          <Empty title="该 Agent 还没有绑定工具" hint="点击「绑定工具」把目录里的工具授权给它" />
-        ) : (
-          <div className="admin-list">
-            {bindings.map((item) => (
-              <div className="admin-row" key={item.tool_id}>
-                <div className="admin-row-main">
-                  <div className="task-name">
-                    {item.name} <span className="admin-version">v{item.version}</span>
+              <AdminRowHead cols={["工具与说明", "属性", "操作"]} />
+              {bindings.map((item) => (
+                <div
+                  className="admin-row"
+                  key={item.tool_id}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`查看 ${item.name} 详情`}
+                  onClick={() => openDetail(item.tool_id)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      openDetail(item.tool_id);
+                    }
+                  }}
+                >
+                  <div className="admin-row-main">
+                    <div className="task-name">
+                      {item.name} <span className="admin-version">v{item.version}</span>
+                    </div>
+                    <div className="task-sub">{item.description || "无描述"}</div>
                   </div>
-                  <div className="task-sub">{item.description || "无描述"}</div>
                   <div className="admin-meta">
                     <RiskChip level={item.risk_level} />
                     <span className={`chip${item.enabled ? " ok" : ""}`}>
@@ -728,31 +1109,45 @@ export function McpPage() {
                     )}
                     <span className="chip">{item.transport}</span>
                   </div>
-                </div>
-                <div className="admin-row-actions">
-                  {item.enabled ? (
+                  <div className="admin-row-actions">
                     <button
                       className="btn sm"
                       type="button"
-                      onClick={() => void unbind(item.tool_id)}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openDetail(item.tool_id);
+                      }}
                     >
-                      停用
+                      详情
                     </button>
-                  ) : (
-                    <span className="admin-hint">已停用</span>
-                  )}
+                    {item.enabled ? (
+                      <button
+                        className="btn sm"
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void unbind(item.tool_id);
+                        }}
+                      >
+                        停用
+                      </button>
+                    ) : (
+                      <span className="admin-hint">已停用</span>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </AdminPanel>
+              ))}
+            </div>
+          )}
+        </AdminPanel>
+      </div>
 
-      {selected ? (
-        <p className="table-foot">
-          已选择 {selected.name}（{selected.tool_id}）· 风险 {selected.risk_level} · 端点{" "}
-          {selected.endpoint_url || selected.remote_name || "本地"}
-        </p>
+      {detailTool ? (
+        <ToolDetailDialog
+          tool={detailTool}
+          onBind={bindFromDetail}
+          onClose={() => setDetailToolId("")}
+        />
       ) : null}
     </section>
   );

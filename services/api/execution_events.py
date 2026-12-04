@@ -46,9 +46,38 @@ PERSISTED = {
     "step_recovery",
     # 上下文账单：来源、估算 token 与省略条数，用于回答「模型为什么没看到某条规范」。
     "context.bill",
+    # 调用级上下文快照摘要：每次真实模型调用的预算、估算与纳入/省略条数。
+    # 正文留在 context_snapshots，事件里只有元信息。
+    "context.snapshot",
+    # 能力解析快照：实际采用的技能版本与工具状态，刷新后仍可解释。
+    "capabilities_resolved", "skill_selection_resolved",
+    # 外部 Harness 工具越界审计（G18）与 ACP 权限桥记录（G20）。
+    "tool_call.out_of_policy", "acp_permission_request",
     # 知识库检索失败：只保留阶段与异常类型，供运行详情区分失败来源。
     "knowledge.error",
 }
+
+#: 对外方案命名 → 现行事件名（G24 映射层）。方案宣称 ``capability.resolve.*`` /
+#: ``skill.selected`` / ``tool.invocation.*``，现行事件全集更全，故保留现状、
+#: 只做别名翻译：对外文档或集成方用方案名查询时经此表换成现行名。
+CAPABILITY_EVENT_ALIASES = {
+    "capability.resolve.requested": "skill_selection_resolved",
+    "capability.resolve.completed": "capabilities_resolved",
+    "skill.selected": "skill_selection_resolved",
+    "tool.invocation.started": "execution.tool.started",
+    "tool.invocation.succeeded": "execution.tool.succeeded",
+    "tool.invocation.failed": "execution.tool.failed",
+    "tool.invocation.out_of_policy": "execution.tool.out_of_policy",
+    "run.lifecycle.queued": "execution.run.queued",
+    "run.lifecycle.succeeded": "execution.run.succeeded",
+    "run.lifecycle.failed": "execution.run.failed",
+}
+
+
+def capability_event_alias(name: str) -> str:
+    """把方案事件名翻译成现行事件名；现行名原样返回。"""
+    return CAPABILITY_EVENT_ALIASES.get(name, name)
+
 
 #: Internal run/step status -> the status exposed by the execution event API.
 _STATUS = {
@@ -134,6 +163,19 @@ def map_event(
         event_type = "execution.tool.started"
         attributes["step_id"] = str(event.get("step_id") or "")
         attributes["tool"] = str(event.get("tool") or "")
+    elif kind == "tool_call.out_of_policy":
+        # 外部 Harness 原生工具不经 Tool Gateway（G18）：平台只采事件，越界
+        # 调用单独留痕，不能混进正常 tool 生命周期。
+        event_type = "execution.tool.out_of_policy"
+        attributes["step_id"] = str(event.get("step_id") or "")
+        attributes["tool"] = str(event.get("tool") or "")
+        attributes["reason"] = str(event.get("reason") or "bypasses_tool_gateway")[:80]
+    elif kind == "acp_permission_request":
+        # ACP 权限桥（G20）：请求被平台策略拒绝前先留痕，供审批面回看。
+        event_type = "execution.approval.requested"
+        attributes["tool_call_id"] = str(event.get("tool_call_id") or "")
+        attributes["tool"] = str(event.get("tool") or "")
+        attributes["outcome"] = "cancelled"
     elif kind == "tool_call_finished":
         raw = str(event.get("status") or "").strip().lower()
         status = "succeeded" if raw in {"completed", "succeeded", "success", "ok"} else "failed"
@@ -339,7 +381,39 @@ def map_event(
             }
             for item in (event.get("sections") or [])
             if isinstance(item, dict) and item.get("section")
-        ][:8]
+        ][:9]
+        # 统计范围决定这个账单能解释什么：旧事件没有该字段，前端按 legacy 处理。
+        attributes["coverage"] = str(event.get("coverage") or "legacy")[:40]
+        attributes["estimate_method"] = str(event.get("estimate_method") or "")[:40]
+        # 用户附件只保留回执元信息与摘要，正文不进事件表。
+        attributes["attachments"] = [
+            {
+                "id": str(item.get("id") or "")[:80],
+                "kind": str(item.get("kind") or "")[:20],
+                "label": str(item.get("label") or "")[:200],
+                "status": str(item.get("status") or "included")[:20],
+                "reason_code": str(item.get("reason_code") or "")[:40],
+                "estimated_tokens": max(0, int(item.get("estimated_tokens") or 0)),
+                "content_hash": str(item.get("content_hash") or "")[:100],
+            }
+            for item in (event.get("attachments") or [])
+            if isinstance(item, dict) and item.get("id")
+        ][:10]
+    elif kind == "context.snapshot":
+        # 调用级快照摘要：只留预算、计量与计数；逐项清单按需从快照接口读取。
+        event_type = "execution.context.snapshot"
+        attributes["snapshot_id"] = str(event.get("snapshot_id") or "")[:64]
+        attributes["phase"] = str(event.get("phase") or "answer")[:24]
+        attributes["attempt"] = max(1, int(event.get("attempt") or 1))
+        attributes["coverage"] = str(event.get("coverage") or "model_request")[:24]
+        attributes["estimate_method"] = str(event.get("estimate_method") or "")[:40]
+        attributes["estimated_input_tokens"] = max(0, int(event.get("estimated_input_tokens") or 0))
+        attributes["budget_tokens"] = max(0, int(event.get("budget_tokens") or 0))
+        attributes["included_count"] = max(0, int(event.get("included_count") or 0))
+        attributes["omitted_count"] = max(0, int(event.get("omitted_count") or 0))
+        attributes["truncated"] = bool(event.get("truncated"))
+        # 快照写入失败时保留异常类型，避免把「没有解释」当成「没有超限」。
+        attributes["error"] = str(event.get("error") or "")[:80]
     elif kind == "route_hint":
         event_type = "execution.route.hinted"
         attributes["bias"] = str(event.get("bias") or "")[:40]
@@ -410,6 +484,7 @@ _POINT_SPAN_TYPE = {
     "execution.answer.ready": "message",
     "execution.approval.requested": "approval",
     "execution.approval.resolved": "approval",
+    "execution.tool.out_of_policy": "tool",
     "execution.question.asked": "question",
     "execution.question.answered": "question",
     "execution.artifact.created": "artifact",
@@ -646,7 +721,11 @@ def append_run_event(
             (str(uuid.uuid4()), tenant_id, run_id, sequence, event_type, payload, trace_id, span_id),
         )
         db.execute(
-            "UPDATE execution_runs SET status=COALESCE(?,status), "
+            # Terminal runs are final: a late/duplicated event must not drag a
+            # succeeded/failed/cancelled run back into a non-terminal state.
+            "UPDATE execution_runs SET "
+            "status=CASE WHEN status IN ('succeeded','failed','cancelled') "
+            "THEN status ELSE COALESCE(?,status) END, "
             "started_at=CASE WHEN started_at IS NULL AND ? IN ('running','waiting_approval','waiting_input') "
             "THEN now() ELSE started_at END, "
             "completed_at=CASE WHEN ? IN ('succeeded','failed','cancelled') "
@@ -703,7 +782,9 @@ def ensure_execution_run(
         "project_id=COALESCE(execution_runs.project_id, EXCLUDED.project_id), "
         "task_id=COALESCE(execution_runs.task_id, EXCLUDED.task_id), "
         "schedule_id=COALESCE(execution_runs.schedule_id, EXCLUDED.schedule_id), "
-        "status=EXCLUDED.status, permission_mode=EXCLUDED.permission_mode",
+        "status=CASE WHEN execution_runs.status IN ('succeeded','failed','cancelled') "
+        "THEN execution_runs.status ELSE EXCLUDED.status END, "
+        "permission_mode=EXCLUDED.permission_mode",
         (
             run_id, tenant_id, project_id, task_id, schedule_id, kind, status,
             run_id, created_by, permission_mode,
@@ -719,7 +800,8 @@ def mark_execution_status(tenant_id: str, run_id: str, status: str) -> None:
     try:
         db = connect(tenant_id)
         db.execute(
-            "UPDATE execution_runs SET status=?, "
+            "UPDATE execution_runs SET "
+            "status=CASE WHEN status IN ('succeeded','failed','cancelled') THEN status ELSE ? END, "
             "started_at=COALESCE(started_at, now()), "
             "completed_at=CASE WHEN ? IN ('succeeded','failed','cancelled') "
             "THEN COALESCE(completed_at, now()) ELSE completed_at END "

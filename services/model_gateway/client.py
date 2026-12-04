@@ -23,6 +23,8 @@ class ChatResult:
     latency_ms: int = 0
     #: 模型返回的思考过程（DeepSeek 的 ``reasoning_content``）；不支持时为空。
     reasoning: str = ""
+    #: ``length`` 表示输出撞上 max_tokens 被截断：调用方必须显式处理。
+    finish_reason: str = ""
 
 
 class ChatClient(Protocol):
@@ -107,6 +109,7 @@ class OpenAIChatClient:
                 return ChatResult(
                     text=text,
                     model=str(payload.get("model") or self.model),
+                    finish_reason=str(choice.get("finish_reason") or ""),
                     prompt_tokens=int(usage.get("prompt_tokens") or 0),
                     completion_tokens=int(usage.get("completion_tokens") or 0),
                     cached_input_tokens=int(prompt_details.get("cached_tokens") or 0),
@@ -180,6 +183,9 @@ def _absorb_stream_stats(chunk: dict, stats: dict) -> None:
     """
     if chunk.get("model"):
         stats["model"] = str(chunk["model"])
+    choices = chunk.get("choices") or []
+    if choices and isinstance(choices[0], dict) and choices[0].get("finish_reason"):
+        stats["finish_reason"] = str(choices[0]["finish_reason"])
     usage = chunk.get("usage")
     if isinstance(usage, dict):
         stats["prompt_tokens"] = int(usage.get("prompt_tokens") or 0)

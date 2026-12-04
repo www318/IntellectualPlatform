@@ -153,6 +153,46 @@ def _term_overlap(left: str, right: str) -> float:
     return len(left_terms & right_terms) / min(len(left_terms), len(right_terms))
 
 
+def _index_memory_vector(tenant_id: str, memory_id: str, content: str, *, kind: str = "") -> None:
+    try:
+        from services.api.memory_retrieval import index_memory
+
+        index_memory(tenant_id, memory_id, content, kind=kind)
+    except Exception:
+        logger.debug("memory vector indexing failed memory=%s", memory_id, exc_info=True)
+
+
+def _remove_memory_vector(tenant_id: str, memory_id: str) -> None:
+    try:
+        from services.api.memory_retrieval import remove_memory
+
+        remove_memory(tenant_id, memory_id)
+    except Exception:
+        logger.debug("memory vector cleanup failed memory=%s", memory_id, exc_info=True)
+
+
+def propagate_memory_deletion(db, tenant_id: str, memory_id: str) -> dict[str, int]:
+    """删除传播：向量点清理 + 未决记忆候选归档（引用同一记忆的晋升指针保留审计）。
+
+    ``context_snapshots`` 是历史快照（append-only），不回改；图谱边只由事实
+    产生，记忆删除不触碰。
+    """
+    removed_vectors = 0
+    try:
+        from services.api.memory_retrieval import remove_memory
+
+        removed_vectors = remove_memory(tenant_id, memory_id)
+    except Exception:
+        logger.warning("memory vector cleanup failed memory=%s", memory_id, exc_info=True)
+    archived = db.execute(
+        "UPDATE memory_candidates SET status='rejected', decided_at=now(), "
+        "decision_note='memory deleted' "
+        "WHERE tenant_id=? AND promoted_memory_id=? AND status='pending'",
+        (tenant_id, memory_id),
+    ).rowcount
+    return {"vectors_removed": removed_vectors, "candidates_archived": archived}
+
+
 def store_memory(
     db,
     tenant_id: str,
@@ -187,6 +227,7 @@ def store_memory(
     for row in rivals:
         if str(row["content_hash"] or "") == digest:
             return None
+    superseded: list = []
     if len(content) >= SUPERSEDE_MIN_CHARS:
         for row in rivals:
             previous = str(row["content"] or "")
@@ -196,11 +237,7 @@ def store_memory(
                 continue
             if _term_overlap(content, previous) < SUPERSEDE_OVERLAP:
                 continue
-            db.execute(
-                "UPDATE agent_memories SET status='deleted', updated_at=CURRENT_TIMESTAMP "
-                "WHERE id=? AND status='active'",
-                (row["id"],),
-            )
+            superseded.append(str(row["id"]))
     memory_id = str(uuid.uuid4())
     db.execute(
         "INSERT INTO agent_memories(id,tenant_id,user_id,agent_id,conversation_id,run_id,kind,"
@@ -210,7 +247,135 @@ def store_memory(
             content, digest, max(0.0, min(1.0, float(confidence))), source, expires_at,
         ),
     )
+    for rival_id in superseded:
+        # 取代是版本化收口，不是删除：旧版本内容保留，tx 窗口关闭，
+        # superseded_by 指向新版本，审计回放沿版本链前进。
+        db.execute(
+            "UPDATE agent_memories SET status='superseded', tx_to=CURRENT_TIMESTAMP, "
+            "valid_to = CASE WHEN valid_to IS NULL OR valid_to > CURRENT_TIMESTAMP "
+            "THEN CURRENT_TIMESTAMP ELSE valid_to END, "
+            "superseded_by=?, updated_at=CURRENT_TIMESTAMP "
+            "WHERE id=? AND status='active'",
+            (memory_id, rival_id),
+        )
+        _remove_memory_vector(tenant_id, rival_id)
+    _index_memory_vector(tenant_id, memory_id, content, kind=kind)
     return memory_id
+
+
+def revise_memory(
+    db,
+    tenant_id: str,
+    user_id: str,
+    memory_id: str,
+    content: str,
+    *,
+    kind: str | None = None,
+    expires_at: datetime | None = None,
+    confidence: float | None = None,
+) -> str:
+    """版本化编辑：旧版本收口（``superseded`` + ``tx_to``），新版本继承作用域另起一行。
+
+    旧版本的 content 原样保留，审计回放沿 ``superseded_by`` 链前进；
+    已收口（``tx_to`` 非空）的记忆不可再编辑。
+    """
+    row = db.execute(
+        "SELECT * FROM agent_memories WHERE id=? AND tenant_id=? AND user_id=? AND tx_to IS NULL",
+        (memory_id, tenant_id, user_id),
+    ).fetchone()
+    if not row:
+        raise LookupError("memory not found or already closed")
+    content = (content or "").strip()[:MAX_CONTENT_CHARS]
+    if len(content) < 2:
+        raise ValueError("memory content is too short")
+    new_id = str(uuid.uuid4())
+    db.execute(
+        "INSERT INTO agent_memories(id,tenant_id,user_id,agent_id,conversation_id,run_id,kind,"
+        "content,content_hash,confidence,source,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            new_id, tenant_id, user_id, row["agent_id"], row["conversation_id"], row["run_id"],
+            kind or str(row["kind"]), content, content_hash(content),
+            float(confidence) if confidence is not None else float(row["confidence"]),
+            str(row["source"]), expires_at if expires_at is not None else row["expires_at"],
+        ),
+    )
+    db.execute(
+        "UPDATE agent_memories SET status='superseded', tx_to=CURRENT_TIMESTAMP, "
+        "valid_to = CASE WHEN valid_to IS NULL OR valid_to > CURRENT_TIMESTAMP "
+        "THEN CURRENT_TIMESTAMP ELSE valid_to END, "
+        "superseded_by=?, updated_at=CURRENT_TIMESTAMP "
+        "WHERE id=? AND tenant_id=? AND tx_to IS NULL",
+        (new_id, memory_id, tenant_id),
+    )
+    _remove_memory_vector(tenant_id, memory_id)
+    _index_memory_vector(tenant_id, new_id, content, kind=kind or str(row["kind"]))
+    return new_id
+
+
+SUMMARY_PROMPT = """你是一个会话摘要器。把给定的对话压缩成 200 字以内的中文摘要，\
+保留：用户的明确要求、已确定的结论、未完成的事项。不要引入对话之外的信息。\
+只输出摘要正文，不要标题或解释。"""
+
+
+def summarize_conversation(
+    db,
+    tenant_id: str,
+    conversation_id: str,
+    client,
+    *,
+    run_id: str | None = None,
+    created_by: str | None = None,
+) -> dict | None:
+    """生成并存一版会话摘要（Episodic 层）；同一内容幂等不落新行。"""
+    if client is None:
+        return None
+    rows = db.execute(
+        "SELECT role,content FROM agent_messages WHERE tenant_id=? AND conversation_id=? "
+        "AND role IN ('user','assistant') ORDER BY sequence_no",
+        (tenant_id, conversation_id),
+    ).fetchall()
+    transcript = [
+        {"role": str(row["role"]), "content": _redact_sensitive(str(row["content"] or "")[:5000])}
+        for row in rows if str(row["content"] or "").strip()
+    ]
+    if not transcript:
+        return None
+    response = client.complete([
+        {"role": "system", "content": SUMMARY_PROMPT},
+        {"role": "user", "content": "请摘要以下对话：\n" + json.dumps(transcript[-24:], ensure_ascii=False)},
+    ], temperature=0.0, max_tokens=400)
+    summary = (response.text if hasattr(response, "text") else str(response)).strip()[:2000]
+    if len(summary) < 2:
+        return None
+    digest = content_hash(summary)
+    summary_id = str(uuid.uuid4())
+    inserted = db.execute(
+        "INSERT INTO conversation_summaries(id,tenant_id,conversation_id,run_id,summary,message_count,"
+        "content_hash,model,created_by) VALUES(?,?,?,?,?,?,?,?,?) "
+        "ON CONFLICT (tenant_id, conversation_id, content_hash) DO NOTHING",
+        (
+            summary_id, tenant_id, conversation_id, run_id, summary,
+            len(transcript), digest, str(getattr(response, "model", "") or ""), created_by,
+        ),
+    ).rowcount
+    db.commit()
+    row = db.execute(
+        "SELECT * FROM conversation_summaries WHERE id=?", (summary_id,),
+    ).fetchone() if inserted else db.execute(
+        "SELECT * FROM conversation_summaries WHERE tenant_id=? AND conversation_id=? AND content_hash=?",
+        (tenant_id, conversation_id, digest),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def latest_summary(db, tenant_id: str, conversation_id: str) -> dict | None:
+    """最近一版会话摘要（Working Memory 的 Episodic 输入）。"""
+    row = db.execute(
+        "SELECT * FROM conversation_summaries WHERE tenant_id=? AND conversation_id=? "
+        "ORDER BY created_at DESC LIMIT 1",
+        (tenant_id, conversation_id),
+    ).fetchone()
+    return dict(row) if row else None
 
 
 def remember_from_question(
@@ -252,6 +417,9 @@ def load_memories(
     A user-global memory is always eligible; an Agent-scoped memory only when
     that Agent is the caller. Another user's memories are never loaded.
     """
+    from services.api.context_access import ensure_tenant_rows, tenant_of
+
+    tenant_id = tenant_of(tenant_id)
     if agent_id:
         clause, params = "AND (agent_id IS NULL OR agent_id=?)", [tenant_id, user_id, agent_id]
     elif all_agents:
@@ -259,7 +427,7 @@ def load_memories(
     else:
         clause, params = "AND agent_id IS NULL", [tenant_id, user_id]
     rows = db.execute(
-        "SELECT id,user_id,agent_id,conversation_id,run_id,kind,content,confidence,source,"
+        "SELECT id,tenant_id,user_id,agent_id,conversation_id,run_id,kind,content,confidence,source,"
         "status,expires_at,created_at,updated_at FROM agent_memories "
         "WHERE tenant_id=? AND user_id=? AND status='active' "
         "AND (expires_at IS NULL OR expires_at > now()) "
@@ -267,12 +435,20 @@ def load_memories(
         (*params, max(1, min(200 if query else limit, 200))),
     ).fetchall()
     result = []
-    for row in rows:
-        item = dict(row)
+    for row in ensure_tenant_rows(rows, tenant_id):
+        item = row
         for key in ("id", "user_id", "agent_id", "conversation_id", "run_id"):
             item[key] = str(item[key]) if item[key] else None
+        item["tenant_id"] = str(item["tenant_id"])
         result.append(item)
     if query:
+        try:
+            from services.api.memory_retrieval import hybrid_rank_memories, memory_retrieval_mode
+
+            if memory_retrieval_mode() != "terms":
+                return hybrid_rank_memories(result, query, min(limit, MAX_RECALL_MEMORIES))
+        except Exception:
+            logger.debug("hybrid memory ranking failed; falling back to terms", exc_info=True)
         return rank_memories(result, query, min(limit, MAX_RECALL_MEMORIES))
     return result[:max(1, min(limit, 100))]
 
@@ -329,10 +505,42 @@ def _json_payload(text: str) -> dict:
         return {}
 
 
+def _ingest_transcript_episodes(db, tenant_id: str, conversation_id: str, run_id: str, client) -> int:
+    """Episode 通道（Phase 5）：把 run 的用户轮次接入 ContextEngine.ingest。
+
+    只取用户轮次——助手输出不是事实依据；事实落候选（pending）而非直写。
+    无 LLM 时规则通道照常运行。
+    """
+    try:
+        from services.api.memory_governance import ingest_run_as_episode
+
+        rows = db.execute(
+            "SELECT content FROM agent_messages WHERE tenant_id=? AND conversation_id=? AND run_id=? "
+            "AND role='user' ORDER BY sequence_no",
+            (tenant_id, conversation_id, run_id),
+        ).fetchall()
+        user_text = "\n".join(
+            _redact_sensitive(str(row["content"] or "")) for row in rows if str(row["content"] or "").strip()
+        )
+        if not user_text.strip():
+            return 0
+        result = ingest_run_as_episode(
+            db, tenant_id,
+            source="agent_run", source_id=run_id, text=user_text,
+            conversation_id=conversation_id, run_id=run_id, client=client,
+        )
+        return int(result.get("proposed") or 0)
+    except Exception:
+        logger.warning("episode ingestion failed for run %s", run_id, exc_info=True)
+        return 0
+
+
 def extract_run_memories(db, tenant_id: str, user_id: str, agent_id: str | None,
                          conversation_id: str, run_id: str, client) -> int:
     """Extract reusable facts from one finished run without blocking its reply."""
     if client is None:
+        # 无 LLM 也要跑 Episode 的规则抽取通道。
+        _ingest_transcript_episodes(db, tenant_id, conversation_id, run_id, client)
         return 0
     from services.model_gateway.budget import BudgetExceeded, check_budget
 
@@ -400,6 +608,7 @@ def extract_run_memories(db, tenant_id: str, user_id: str, agent_id: str | None,
             expires_at=now + timedelta(days=ttl_days[kind]),
         ):
             written += 1
+    _ingest_transcript_episodes(db, tenant_id, conversation_id, run_id, client)
     if written:
         db.commit()
     return written
@@ -435,10 +644,24 @@ def _background_done(task: asyncio.Task) -> None:
 
 def schedule_run_extraction(tenant_id: str, user_id: str, agent_id: str | None,
                             conversation_id: str, run_id: str,
-                            model_profile_id: str | None = None) -> None:
-    """Queue best-effort post-run extraction so user-facing completion stays fast."""
+                            model_profile_id: str | None = None,
+                            db=None) -> None:
+    """把抽取任务写进 outbox（可靠），并起进程内任务做快速路径。
+
+    outbox 行让任务可重放：进程崩溃或 RabbitMQ 暂断时 worker 仍能补跑；
+    进程内任务只是低延迟优化，两条路径都幂等（内容哈希去重）。
+    """
     if os.getenv("IPX_AGENT_MEMORY_AUTO_EXTRACT", "true").strip().lower() not in {"1", "true", "yes", "on"}:
         return
+    try:
+        from services.api.memory_governance import enqueue_extraction_job
+
+        enqueue_extraction_job(
+            tenant_id, run_id, user_id=user_id, agent_id=agent_id,
+            conversation_id=conversation_id, model_profile_id=model_profile_id, db=db,
+        )
+    except Exception:
+        logger.warning("extraction outbox enqueue failed run=%s", run_id, exc_info=True)
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:

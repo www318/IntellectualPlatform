@@ -99,7 +99,8 @@ def expected_points(conn, *, max_details: int = 200) -> tuple[dict[str, dict[str
 
 def check_drift(conn, store: VectorStore) -> DriftReport:
     expected, _ = expected_points(conn)
-    actual = store.all_point_ids()
+    # 服务维护通道（服务身份）：孤儿检测需要全集合视图，含无租户 payload 的点。
+    actual = store.all_point_ids_service()
     report = DriftReport(
         expected=len(expected),
         actual=len(actual),
@@ -114,7 +115,8 @@ def repair(conn, store: VectorStore, report: DriftReport, *, requeue: bool = Tru
            publisher=None) -> DriftReport:
     """Delete orphan vectors and re-queue documents that lost their vectors."""
     if report.orphan_ids:
-        report.deleted = store.delete_points(report.orphan_ids)
+        # 服务维护通道（服务身份）：孤儿 id 由本 worker 从 DB 对账算出，非租户输入。
+        report.deleted = store.delete_points_service(report.orphan_ids)
         logger.warning("deleted %d orphan vectors", report.deleted)
     if not requeue or not report.missing:
         return report

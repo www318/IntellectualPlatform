@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import uuid
 from datetime import UTC, datetime
 
@@ -15,9 +16,11 @@ import httpx
 from temporalio import activity
 
 from services.api.database import connect
+from services.api.execution_events import append_run_event
 from services.api.retrieval import answer, search
 from services.agent_runtime.approval_gate import is_self_approvable_device_tool, snapshot_digest
 from services.agent_runtime.durable import record_completed_call
+from services.agent_runtime.redaction import redact_json
 from services.agent_runtime.mcp_gateway import dispatch_remote_tool
 from services.api.secrets import secret
 from services.device_gateway import protocol
@@ -71,13 +74,32 @@ async def finish_approval(request: dict, decision: str, approver_user_id: str, r
         if decision == "EXPIRED" or expires_at <= datetime.now(UTC):
             db.execute("UPDATE tool_approvals SET status='expired',resolved_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'", (row["id"],))
             db.execute("UPDATE tool_executions SET status='expired',completed_at=CURRENT_TIMESTAMP WHERE id=?", (row["execution_id"],))
-            db.execute("UPDATE agent_run_steps SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP "
-                       "WHERE run_id=? AND tool_name=? AND status='waiting_approval'",
-                       ("Approval expired before a decision", row["run_id"], row["tool_name"]))
+            if row["step_id"]:
+                db.execute("UPDATE agent_run_steps SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP "
+                           "WHERE run_id=? AND step_id=? AND status='waiting_approval'",
+                           ("Approval expired before a decision", row["run_id"], row["step_id"]))
+            else:
+                db.execute("UPDATE agent_run_steps SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP "
+                           "WHERE run_id=? AND tool_name=? AND status='waiting_approval'",
+                           ("Approval expired before a decision", row["run_id"], row["tool_name"]))
             db.execute("UPDATE agent_runs SET status='failed',error=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='waiting_approval'",
                        ("Approval expired before a decision", row["run_id"], row["tenant_id"]))
             _audit(db, row["tenant_id"], None, "tool.approval.expired", row["execution_id"], {"approval_id": row["id"]})
             db.commit()
+            if row["run_id"]:
+                append_run_event(
+                    str(row["tenant_id"]), str(row["run_id"]),
+                    {"type": "step_finished", "step_id": str(row["step_id"] or ""),
+                     "tool": row["tool_name"], "status": "failed", "duration_ms": 0,
+                     "error": "Approval expired before a decision"},
+                    created_by=str(row["requested_by"] or "") or None,
+                )
+                append_run_event(
+                    str(row["tenant_id"]), str(row["run_id"]),
+                    {"type": "run", "run_id": str(row["run_id"]), "status": "failed",
+                     "error": "Approval expired before a decision"},
+                    created_by=str(row["requested_by"] or "") or None,
+                )
             return "EXPIRED"
         if decision == "REJECTED":
             reject_reason = (reason or "").strip()[:500]
@@ -86,13 +108,31 @@ async def finish_approval(request: dict, decision: str, approver_user_id: str, r
                 message = f"{message}: {reject_reason}"
             db.execute("UPDATE tool_approvals SET status='rejected',resolved_by=?,reason=?,resolved_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'", (approver_user_id, reject_reason, row["id"]))
             db.execute("UPDATE tool_executions SET status='rejected',error=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (message, row["execution_id"]))
-            db.execute("UPDATE agent_run_steps SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP "
-                       "WHERE run_id=? AND tool_name=? AND status='waiting_approval'",
-                       (message, row["run_id"], row["tool_name"]))
+            if row["step_id"]:
+                db.execute("UPDATE agent_run_steps SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP "
+                           "WHERE run_id=? AND step_id=? AND status='waiting_approval'",
+                           (message, row["run_id"], row["step_id"]))
+            else:
+                db.execute("UPDATE agent_run_steps SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP "
+                           "WHERE run_id=? AND tool_name=? AND status='waiting_approval'",
+                           (message, row["run_id"], row["tool_name"]))
             db.execute("UPDATE agent_runs SET status='failed',error=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='waiting_approval'",
                        (message, row["run_id"], row["tenant_id"]))
             _audit(db, row["tenant_id"], approver_user_id, "tool.approval.rejected", row["execution_id"], {"approval_id": row["id"], "reason": reject_reason})
             db.commit()
+            if row["run_id"]:
+                append_run_event(
+                    str(row["tenant_id"]), str(row["run_id"]),
+                    {"type": "step_finished", "step_id": str(row["step_id"] or ""),
+                     "tool": row["tool_name"], "status": "failed", "duration_ms": 0,
+                     "error": message},
+                    created_by=approver_user_id,
+                )
+                append_run_event(
+                    str(row["tenant_id"]), str(row["run_id"]),
+                    {"type": "run", "run_id": str(row["run_id"]), "status": "failed", "error": message},
+                    created_by=approver_user_id,
+                )
             return "REJECTED"
         if decision != "APPROVED":
             raise RuntimeError("Invalid approval decision")
@@ -110,6 +150,7 @@ async def finish_approval(request: dict, decision: str, approver_user_id: str, r
         db.execute("UPDATE tool_executions SET status='running' WHERE id=? AND status='waiting_approval'", (row["execution_id"],))
         _audit(db, row["tenant_id"], approver_user_id, "tool.approval.approved", row["execution_id"], {"approval_id": row["id"], "arguments_sha256": digest})
         db.commit()
+        tool_started = time.monotonic()
         try:
             if row["transport"] == "mcp":
                 # Approved calls go through the gateway too: schema validation,
@@ -131,13 +172,17 @@ async def finish_approval(request: dict, decision: str, approver_user_id: str, r
                 # Device tools never touch the MCP gateway; the device channel
                 # is the transport and the gateway only forwards the frame.
                 from services.agent_runtime.device_tools import call_device_tool
+                from services.agent_runtime.device_catalog import route_for_tool
 
+                route = route_for_tool(db, str(row["tenant_id"]), str(row["tool_id"]))
                 result = call_device_tool(
                     str(row["tenant_id"]),
                     str(row["tool_definition_name"]),
                     args,
                     timeout_ms=int(args.get("timeout_ms") or 30_000),
                     run_id=str(row["run_id"]) if row["run_id"] else None,
+                    device_id=route.get("device_id") if route else None,
+                    route=route,
                 )
             elif row["tool_name"] == "knowledge_search":
                 kb = db.execute("SELECT id FROM knowledge_bases WHERE id=? AND tenant_id=?", (args["knowledge_base_id"], row["tenant_id"])).fetchone()
@@ -168,7 +213,7 @@ async def finish_approval(request: dict, decision: str, approver_user_id: str, r
                     logging.getLogger("ipx.approval").warning(
                         "could not record device change set", exc_info=True,
                     )
-            db.execute("UPDATE tool_executions SET status='completed',result_json=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (json.dumps(result, ensure_ascii=False, default=str), row["execution_id"]))
+            db.execute("UPDATE tool_executions SET status='completed',result_json=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (json.dumps(redact_json(result), ensure_ascii=False, default=str), row["execution_id"]))
             # The phone timeline reads agent_run_steps, not tool_executions; keep
             # the parked step in sync with the approval it was waiting for.
             if row["step_id"]:
@@ -203,11 +248,21 @@ async def finish_approval(request: dict, decision: str, approver_user_id: str, r
             })
             _audit(db, row["tenant_id"], approver_user_id, "tool.execution.completed", row["execution_id"], {"approval_id": row["id"]})
             db.commit()
+            if row["run_id"]:
+                append_run_event(
+                    str(row["tenant_id"]), str(row["run_id"]),
+                    {"type": "step_finished", "step_id": str(row["step_id"] or ""),
+                     "tool": row["tool_name"], "status": "completed",
+                     "duration_ms": max(0, int((time.monotonic() - tool_started) * 1000)),
+                     "result_summary": "批准的工具调用已完成"},
+                    created_by=approver_user_id,
+                )
             return "COMPLETED"
         except Exception as error:
             # A failed query aborts the transaction; without rollback even the
             # failure bookkeeping is lost and the execution stays "running".
             db.rollback()
+            duration_ms = max(0, int((time.monotonic() - tool_started) * 1000))
             db.execute("UPDATE tool_executions SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (str(error)[:1000], row["execution_id"]))
             if row["step_id"]:
                 db.execute("UPDATE agent_run_steps SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP "
@@ -221,6 +276,20 @@ async def finish_approval(request: dict, decision: str, approver_user_id: str, r
                        (str(error)[:1000], row["run_id"], row["tenant_id"]))
             _audit(db, row["tenant_id"], approver_user_id, "tool.execution.failed", row["execution_id"], {"approval_id": row["id"]})
             db.commit()
+            if row["run_id"]:
+                append_run_event(
+                    str(row["tenant_id"]), str(row["run_id"]),
+                    {"type": "step_finished", "step_id": str(row["step_id"] or ""),
+                     "tool": row["tool_name"], "status": "failed", "duration_ms": duration_ms,
+                     "error": str(error)[:1000]},
+                    created_by=approver_user_id,
+                )
+                append_run_event(
+                    str(row["tenant_id"]), str(row["run_id"]),
+                    {"type": "run", "run_id": str(row["run_id"]), "status": "failed",
+                     "error": str(error)[:1000]},
+                    created_by=approver_user_id,
+                )
             raise
     finally:
         db.close()

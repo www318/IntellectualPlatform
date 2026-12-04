@@ -121,12 +121,43 @@ def select_skills(skills: list[Skill], question: str, limit: int = DEFAULT_LIMIT
     return [skill for _, skill in rank_skills(skills, question, limit)]
 
 
+def render_skill_entry(
+    name: str,
+    body: str,
+    *,
+    version: int | None = None,
+    description: str = "",
+) -> str:
+    """技能注入的统一分层格式（G3）：元数据块常驻 + 正文指令。
+
+    元数据（名称/版本/用途）永远排在正文之前：正文被上下文预算截断时，模型
+    仍知道这条技能是谁、管什么。``skills.render`` 与
+    ``capabilities.render_selected`` 共用此格式，避免两处渲染漂移。
+    """
+    head = f"## {name}"
+    if version is not None:
+        head += f"（v{version}）"
+    lines = [head]
+    description = (description or "").strip()
+    if description:
+        lines.append(f"用途：{description}")
+    body = (body or "").strip()
+    if body:
+        lines.append("")
+        lines.append(body)
+    return "\n".join(lines)
+
+
 def render(skills: list[Skill]) -> str:
     if not skills:
         return ""
     parts = ["# 已加载技能", "以下技能与当前问题匹配，回答时必须遵守。"]
     for skill in skills:
-        parts.append(f"## {skill.name}\n\n{skill.body}")
+        parts.append(
+            render_skill_entry(
+                skill.name, skill.body, version=skill.version, description=skill.description,
+            )
+        )
     return "\n\n".join(parts)
 
 

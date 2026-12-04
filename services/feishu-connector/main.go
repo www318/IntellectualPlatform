@@ -1,3 +1,7 @@
+// Feishu 实时入口：验签/AES 解密后把原始事件可靠投递到 ipx.feishu.events。
+// 这里刻意不写业务与数据库逻辑；去重、问答、卡片与审批回写由
+// services/feishu_connector/worker.py 消费队列完成。两者是生产/消费关系，
+// 不是可互相替代的两种实现。
 package main
 
 import (

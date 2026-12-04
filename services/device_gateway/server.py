@@ -31,6 +31,7 @@ from services.device_gateway.registry import (
     DeviceUnavailable,
     registry,
 )
+from services.agent_runtime import device_catalog
 
 logger = logging.getLogger("ipx.device_gateway")
 
@@ -171,6 +172,14 @@ async def device_socket(websocket: WebSocket) -> None:
 
     workspace = str(hello.get("workspace") or "")
     platform = str(hello.get("platform") or "")
+    client_features = {
+        str(item) for item in (hello.get("features") or []) if isinstance(item, str)
+    }
+    features = (
+        [protocol.LOCAL_MCP_CATALOG_FEATURE]
+        if protocol.LOCAL_MCP_CATALOG_FEATURE in client_features
+        else []
+    )
     session = registry.register(DeviceSession(
         device_id=device_id, tenant_id=tenant_id, workspace=workspace,
         platform=platform, capabilities=capabilities, send=send, close=close,
@@ -189,7 +198,7 @@ async def device_socket(websocket: WebSocket) -> None:
         logger.info("device %s connected for tenant %s with %s",
                     device_id, tenant_id, sorted(capabilities))
         await send({"type": protocol.HELLO_OK, "device_id": device_id,
-                    "capabilities": sorted(capabilities)})
+                    "capabilities": sorted(capabilities), "features": features})
 
         while True:
             raw = await websocket.receive_text()
@@ -202,6 +211,29 @@ async def device_socket(websocket: WebSocket) -> None:
                 delivered = registry.deliver(session, str(frame.get("request_id") or ""), frame)
                 if not delivered:
                     logger.warning("device %s returned an unknown request id", device_id)
+            elif kind == protocol.CATALOG:
+                if protocol.LOCAL_MCP_CATALOG_FEATURE not in features:
+                    await send({"type": protocol.CATALOG_REJECTED,
+                                "code": "CATALOG_UNSUPPORTED",
+                                "reason": "client did not negotiate local_mcp_catalog"})
+                    continue
+                catalog = frame.get("catalog")
+                if not isinstance(catalog, dict):
+                    catalog = {key: frame.get(key) for key in ("revision", "services")}
+                try:
+                    summary = await asyncio.to_thread(
+                        device_catalog.publish, tenant_id, device_id, catalog,
+                    )
+                except device_catalog.CatalogError as error:
+                    await send({"type": protocol.CATALOG_REJECTED,
+                                "code": error.code, "reason": error.message})
+                except Exception:
+                    logger.exception("device %s catalog publish failed", device_id)
+                    await send({"type": protocol.CATALOG_REJECTED,
+                                "code": "CATALOG_FAILED",
+                                "reason": "catalog publish failed"})
+                else:
+                    await send({"type": protocol.CATALOG_OK, **summary})
             elif kind == protocol.PING:
                 await send({"type": protocol.PONG})
     except WebSocketDisconnect:
@@ -226,6 +258,8 @@ class InvokeBody(BaseModel):
     run_id: str | None = None
     #: 指定设备时只投递给这一台；为空保持按工具选择负载最轻设备的行为。
     device_id: str | None = None
+    #: 设备目录路由；有值时该工具只在指定设备的本地 MCP 服务里执行。
+    route: dict | None = None
 
 
 def _require_internal(token: str) -> None:
@@ -249,7 +283,8 @@ async def _dispatch(body: InvokeBody, session: DeviceSession | None,
         if strict_device and session is None:
             raise DeviceUnavailable(f"no online device with id {body.device_id}")
         result = await registry.invoke(
-            body.tenant_id, body.tool, body.arguments, body.timeout_ms, session=session,
+            body.tenant_id, body.tool, body.arguments, body.timeout_ms,
+            session=session, route=body.route,
         )
         status = "ok"
         return {"result": result, "device_id": device_id}

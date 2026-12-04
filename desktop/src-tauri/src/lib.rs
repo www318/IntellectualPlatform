@@ -4,14 +4,21 @@
 //! 访问都在 `ipx_local_runtime` 里，这里不重复实现一份——否则桌面端和服务器上
 //! 跑的无头运行时就会对"什么算越界"给出两种答案。
 
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
-use tokio::sync::Mutex;
+use tokio::sync::{mpsc, Mutex};
 
-use ipx_local_runtime::client::RuntimeEvent;
+use ipx_local_runtime::client::{
+    publish_catalog, CatalogAck, CatalogRequest, McpRequest, RuntimeEvent,
+};
+use ipx_local_runtime::mcp::{McpManager, McpServiceConfig, McpStatus};
+use ipx_local_runtime::protocol::CatalogService;
 use ipx_local_runtime::{
-    capabilities, spawn_runtime, tools, DeviceConfig, Limits, Runtime, Workspace,
+    capabilities, protocol::catalog_tool_name, protocol::CatalogPayload, spawn_runtime, tools,
+    DeviceConfig, Limits, Runtime, Workspace,
 };
 
 mod browser;
@@ -30,6 +37,8 @@ struct RuntimeState {
 struct ActiveRuntime {
     runtime: Runtime,
     device_id: String,
+    /// 运行中连接上的目录热发布通道；在锁外等待服务端确认。
+    catalog: mpsc::UnboundedSender<CatalogRequest>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -39,6 +48,9 @@ struct StartRequest {
     device_id: String,
     token: String,
     workspace: String,
+    /// 本地 MCP 目录；没有本地服务时为空。
+    #[serde(default)]
+    catalog: Option<CatalogPayload>,
 }
 
 #[derive(Debug, Serialize)]
@@ -68,7 +80,9 @@ fn runtime_agent_status() -> runtime_agent::AgentStatus {
 }
 
 #[tauri::command]
-async fn install_runtime_agent(request: runtime_agent::InstallRequest) -> Result<runtime_agent::AgentStatus, String> {
+async fn install_runtime_agent(
+    request: runtime_agent::InstallRequest,
+) -> Result<runtime_agent::AgentStatus, String> {
     tauri::async_runtime::spawn_blocking(move || runtime_agent::install(request))
         .await
         .map_err(|error| format!("install task failed: {error}"))?
@@ -103,10 +117,25 @@ async fn start_runtime(
         .map_err(|error| format!("workspace check failed: {error}"))?
         .map_err(|error| error.to_string())?;
 
-    let announced = capabilities()
+    let mut announced = capabilities()
         .iter()
         .map(|name| (*name).to_string())
         .collect::<Vec<_>>();
+    announced.extend(browser::DEVICE_TOOLS.iter().map(|name| (*name).to_string()));
+    // 本地 MCP 目录里的工具也要在握手中声明，否则网关不会把它们投递到本设备。
+    if let Some(catalog) = request.catalog.as_ref() {
+        for service in &catalog.services {
+            for tool in &service.tools {
+                announced.push(catalog_tool_name(
+                    &request.device_id,
+                    &service.local_service_id,
+                    &tool.remote_name,
+                ));
+            }
+        }
+    }
+    announced.sort();
+    announced.dedup();
     let config = DeviceConfig::new(
         request.gateway,
         request.tenant_id,
@@ -115,10 +144,47 @@ async fn start_runtime(
         request.workspace,
         announced,
         std::env::consts::OS,
-    );
+    )
+    .with_catalog(request.catalog);
+
+    let (browser_sender, mut browser_receiver) = tokio::sync::mpsc::unbounded_channel();
+    let mut config = config;
+    config.browser_sender = Some(browser_sender);
+    let browser_app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        while let Some(request) = browser_receiver.recv().await {
+            let result =
+                browser::execute_agent_tool(browser_app.clone(), &request.tool, request.arguments)
+                    .await;
+            let _ = request.response.send(result);
+        }
+    });
+
+    // 目录工具执行桥：运行时校验完路由/修订后，把调用交给本地 MCP 管理器；
+    // 首次调用会用已保存的配置启动子进程。
+    let (mcp_sender, mut mcp_receiver) = tokio::sync::mpsc::unbounded_channel::<McpRequest>();
+    let mut config = config;
+    config.mcp_sender = Some(mcp_sender);
+    let mcp_app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        while let Some(request) = mcp_receiver.recv().await {
+            let manager = mcp_app.state::<McpManager>();
+            let result = manager
+                .call_tool(
+                    &request.local_service_id,
+                    &request.remote_name,
+                    request.arguments,
+                    std::time::Duration::from_secs(30),
+                )
+                .await
+                .map_err(|error| error.to_string());
+            let _ = request.response.send(result);
+        }
+    });
 
     let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
     let runtime = spawn_runtime(config, sender);
+    let catalog = runtime.catalog_sender();
 
     // 事件泵：把运行时状态转给界面。窗口关了也不影响运行时，事件直接丢弃。
     let handle = app.clone();
@@ -135,6 +201,7 @@ async fn start_runtime(
     *guard = Some(ActiveRuntime {
         runtime,
         device_id: request.device_id.clone(),
+        catalog,
     });
 
     Ok(StatusPayload {
@@ -179,7 +246,11 @@ async fn read_backup_text(workspace: String, backup: String) -> Result<Value, St
 }
 
 #[tauri::command]
-async fn revert_local_file(workspace: String, path: String, backup: String) -> Result<Value, String> {
+async fn revert_local_file(
+    workspace: String,
+    path: String,
+    backup: String,
+) -> Result<Value, String> {
     tokio::task::spawn_blocking(move || {
         let workspace = Workspace::open(&workspace).map_err(|error| error.to_string())?;
         tools::revert_file(&workspace, &backup, &path).map_err(|error| error.to_string())
@@ -248,6 +319,150 @@ fn event_payload(event: &RuntimeEvent) -> Value {
     }
 }
 
+/// 本地 MCP 配置落盘文件；只存本机命令与参数，不进入租户数据库。
+const LOCAL_MCP_STORE: &str = "local-mcp-services.json";
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct LocalMcpStore {
+    #[serde(default)]
+    services: Vec<McpServiceConfig>,
+}
+
+fn local_mcp_store_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| format!("无法定位应用配置目录: {error}"))?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|error| format!("无法创建配置目录 {}: {error}", dir.display()))?;
+    Ok(dir.join(LOCAL_MCP_STORE))
+}
+
+fn read_local_mcp_store(app: &AppHandle) -> LocalMcpStore {
+    let Ok(path) = local_mcp_store_path(app) else {
+        return LocalMcpStore::default();
+    };
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn write_local_mcp_store(app: &AppHandle, services: &[McpServiceConfig]) -> Result<(), String> {
+    let path = local_mcp_store_path(app)?;
+    let text = serde_json::to_string_pretty(&LocalMcpStore {
+        services: services.to_vec(),
+    })
+    .map_err(|error| format!("无法序列化本地 MCP 配置: {error}"))?;
+    std::fs::write(&path, text).map_err(|error| format!("无法写入 {}: {error}", path.display()))?;
+    // 环境变量里可能有令牌：配置只允许当前用户读取。
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+            .map_err(|error| format!("无法设置 {} 权限: {error}", path.display()))?;
+    }
+    Ok(())
+}
+
+async fn persist_local_mcp(app: &AppHandle, manager: &McpManager) -> Result<(), String> {
+    write_local_mcp_store(app, &manager.configs().await)
+}
+
+/// 本地 MCP 生命周期桥接：界面只传配置，进程由运行时统一管理。
+#[tauri::command]
+async fn mcp_local_status(state: State<'_, McpManager>) -> Result<Vec<McpStatus>, String> {
+    Ok(state.list().await)
+}
+
+#[tauri::command]
+async fn mcp_local_services(state: State<'_, McpManager>) -> Result<Vec<McpServiceConfig>, String> {
+    Ok(state.configs().await)
+}
+
+#[tauri::command]
+async fn mcp_local_configure(
+    app: AppHandle,
+    state: State<'_, McpManager>,
+    config: McpServiceConfig,
+) -> Result<(), String> {
+    state
+        .configure(config)
+        .await
+        .map_err(|error| error.to_string())?;
+    persist_local_mcp(&app, &state).await
+}
+
+#[tauri::command]
+async fn mcp_local_start(
+    app: AppHandle,
+    state: State<'_, McpManager>,
+    config: McpServiceConfig,
+) -> Result<McpStatus, String> {
+    let status = state
+        .start(config, std::time::Duration::from_secs(30))
+        .await
+        .map_err(|error| error.to_string())?;
+    persist_local_mcp(&app, &state).await?;
+    Ok(status)
+}
+
+/// 删除一条本地配置并停止进程；下一次目录调用不会再自动启动它。
+#[tauri::command]
+async fn mcp_local_forget(
+    app: AppHandle,
+    state: State<'_, McpManager>,
+    id: String,
+) -> Result<(), String> {
+    state.forget(&id).await.map_err(|error| error.to_string())?;
+    persist_local_mcp(&app, &state).await
+}
+
+/// 已发现工具目录：界面据此预览并发布给服务端。
+#[tauri::command]
+async fn mcp_local_catalog(state: State<'_, McpManager>) -> Result<Vec<CatalogService>, String> {
+    Ok(state.catalog().await)
+}
+
+/// 在已连接的运行时上热发布目录；返回服务端的 added/updated/removed 摘要。
+#[tauri::command]
+async fn runtime_publish_catalog(
+    state: State<'_, RuntimeState>,
+    catalog: CatalogPayload,
+) -> Result<CatalogAck, String> {
+    let sender = {
+        let guard = state.current.lock().await;
+        guard
+            .as_ref()
+            .ok_or_else(|| "本地运行时尚未连接".to_string())?
+            .catalog
+            .clone()
+    };
+    publish_catalog(&sender, catalog).await
+}
+
+#[tauri::command]
+async fn mcp_local_stop(state: State<'_, McpManager>, id: String) -> Result<McpStatus, String> {
+    state.stop(&id).await.map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn mcp_local_tools(state: State<'_, McpManager>, id: String) -> Result<Vec<String>, String> {
+    let status = state
+        .status(&id)
+        .await
+        .ok_or_else(|| format!("MCP service {id} is not managed"))?;
+    Ok(status.tools)
+}
+
+#[tauri::command]
+async fn mcp_local_logs(state: State<'_, McpManager>, id: String) -> Result<Vec<String>, String> {
+    state
+        .logs(&id)
+        .await
+        .ok_or_else(|| format!("MCP service {id} is not managed"))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -255,6 +470,22 @@ pub fn run() {
         .setup(|app| {
             let manager = im::setup(app.handle());
             app.manage(manager);
+            app.manage(browser::BrowserState::new(app.handle().clone()));
+            // BW-11：仅调试构建 + IPX_E2E=1 时监听回环控制通道；否则不打开端口。
+            #[cfg(debug_assertions)]
+            browser::e2e_control::start(app.handle().clone());
+            app.manage(McpManager::new());
+            // 启动时把上次保存的本地 MCP 配置装回管理器；界面打开即可看到。
+            let handle = app.handle().clone();
+            let store = read_local_mcp_store(&handle);
+            tauri::async_runtime::spawn(async move {
+                let manager = handle.state::<McpManager>();
+                for config in store.services {
+                    if let Err(error) = manager.configure(config).await {
+                        eprintln!("忽略无效的本地 MCP 配置: {error}");
+                    }
+                }
+            });
             Ok(())
         })
         .manage(RuntimeState::default())
@@ -271,6 +502,16 @@ pub fn run() {
             read_backup_text,
             revert_local_file,
             default_workspace,
+            mcp_local_status,
+            mcp_local_services,
+            mcp_local_configure,
+            mcp_local_start,
+            mcp_local_stop,
+            mcp_local_forget,
+            mcp_local_tools,
+            mcp_local_logs,
+            mcp_local_catalog,
+            runtime_publish_catalog,
             secure_store::secure_store_set,
             secure_store::secure_store_get,
             secure_store::secure_store_delete,
@@ -296,6 +537,8 @@ pub fn run() {
             workspace::workspace_delete,
             workspace::workspace_git_status,
             workspace::workspace_git_diff,
+            workspace::workspace_change_digest,
+            workspace::workspace_change_digest_batches,
             workspace::workspace_git_commit,
             workspace::workspace_git_stage,
             workspace::workspace_git_unstage,
@@ -352,13 +595,51 @@ pub fn run() {
             terminal::terminal_stop,
             terminal::terminal_stop_all,
             terminal::terminal_clipboard_read,
-            browser::browser_open,
             browser::browser_check,
-            browser::browser_bounds,
-            browser::browser_show,
-            browser::browser_hide,
+            browser::browser_state,
+            browser::browser_create_tab,
+            browser::browser_ensure_tab,
+            browser::browser_open,
+            browser::browser_activate_tab,
+            browser::browser_close_tab,
+            browser::browser_reopen_tab,
+            browser::browser_close_all,
+            browser::browser_reorder_tab,
+            browser::browser_toggle_pin,
+            browser::browser_navigate,
+            browser::browser_back,
+            browser::browser_forward,
             browser::browser_reload,
-            browser::browser_close
+            browser::browser_stop,
+            browser::browser_set_bounds,
+            browser::browser_hide,
+            browser::browser_show,
+            browser::browser_sync_url,
+            browser::browser_snapshot,
+            browser::browser_history,
+            browser::browser_history_delete,
+            browser::browser_history_clear,
+            browser::browser_bookmarks,
+            browser::browser_bookmark_add,
+            browser::browser_bookmark_remove,
+            browser::browser_downloads,
+            browser::browser_download_cancel,
+            browser::browser_download_retry,
+            browser::browser_settings,
+            browser::browser_settings_save,
+            browser::browser_audit,
+            browser::browser_approval_grant,
+            browser::browser_devtools,
+            browser::browser_tasks,
+            browser::browser_task_detail,
+            browser::browser_task_pause,
+            browser::browser_task_resume,
+            browser::browser_task_cancel,
+            browser::browser_task_approve,
+            browser::browser_egress_log,
+            browser::browser_task_budget_snapshot,
+            browser::browser_navigation_integrity,
+            browser::browser_e2e_bridge
         ])
         .run(tauri::generate_context!())
         .expect("failed to run Pegasus");

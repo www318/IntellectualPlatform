@@ -3,7 +3,7 @@
         web web-dev check-acl-approval \
         build-mcp-examples test-mcp-examples mcp-examples-python mcp-examples-typescript \
         mcp-examples-go mcp-examples-rust mcp-examples-java mcp-examples-c mcp-examples-cpp \
-        capacity-smoke context-eval unit
+        capacity-smoke context-eval unit plugin-e2e
 
 run:
 	uvicorn services.api.main:app --reload --host 0.0.0.0 --port 8000
@@ -21,6 +21,13 @@ capacity-smoke:
 	docker compose $(COMPOSE_ENV) -f deployments/compose/compose.yaml exec -T api \
 		python - --documents $(DOCUMENTS) --queries $(QUERIES) --concurrency $(CONCURRENCY) < scripts/capacity_smoke.py
 
+# 插件平台端到端主链（PLG-13）：注册→打包→安装→配置→工具同步→dispatch→
+# 市场上架→启停→卸载。需重建 api 镜像（examples/ 与 PYTHONPATH 是新依赖）。
+plugin-e2e:
+	docker compose $(COMPOSE_ENV) -f deployments/compose/compose.yaml up -d --build --wait api
+	docker compose $(COMPOSE_ENV) -f deployments/compose/compose.yaml exec -T api \
+		python - < scripts/e2e_plugin_flow.py
+
 # 规则抽取 golden 集：精确率/召回率与必需用例（不连数据库）。
 context-eval:
 	python3 scripts/evaluate_context_facts.py
@@ -34,7 +41,7 @@ unit:
 
 # --- web workspace (React + TypeScript, built into services/api/static) ---
 web:
-	cd web && npm install --no-audit --no-fund && npm run build
+	cd web && npm ci --no-audit --no-fund && npm run build
 
 # Hot reload against the Compose edge (18000) or a bare `make run` (8000):
 #   IPX_API_ORIGIN is documented in web/vite.config.ts
@@ -99,6 +106,7 @@ contracts:
 check: contracts
 	python3 -m compileall -q services
 	cd services/gateway && go test ./...
+	cd services/feishu-connector && go test ./...
 
 proto:
 	./scripts/generate_proto.sh

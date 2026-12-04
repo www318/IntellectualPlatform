@@ -220,6 +220,15 @@ def _lookup_field(payload: Any, path: str) -> Any:
     """
     current = payload
     for part in path.split("."):
+        # 列表下标：搜索结果常用 ``results.0.path`` 指向第一条命中。
+        if isinstance(current, list):
+            if not part.isdigit():
+                return None
+            index = int(part)
+            if index >= len(current):
+                return None
+            current = current[index]
+            continue
         if not isinstance(current, dict):
             return None
         if part in current:
@@ -272,6 +281,12 @@ def resolve_arguments(step: PlanStep, results: dict[str, Any]) -> dict[str, Any]
     required = step.required_arguments()
     if not required:
         return resolved
+    # 空的必需参数等于没提供：清掉后仍按依赖交接补齐，否则会把空串发下去，
+    # 工具只能报"argument 'x' is required"，这一轮就白跑了。
+    for name in required:
+        value = resolved.get(name)
+        if isinstance(value, str) and not value.strip():
+            resolved.pop(name, None)
     for name in required:
         if name in resolved:
             continue
@@ -280,7 +295,14 @@ def resolve_arguments(step: PlanStep, results: dict[str, Any]) -> dict[str, Any]
             if payload is None:
                 continue
             value = _lookup_field(payload, name)
-            if value is not None:
+            if value is None:
+                # 搜索/列目录的结果是列表，字段在第一项里：这也是"依赖交接"
+                # 的一种形态，比把空串发给工具更接近用户意图。
+                for prefix in ("results", "entries", "items", "files"):
+                    value = _lookup_field(payload, f"{prefix}.0.{name}")
+                    if value is not None:
+                        break
+            if value is not None and not (isinstance(value, str) and not value.strip()):
                 resolved[name] = value
                 break
     return resolved

@@ -1,0 +1,601 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type {
+  ChangeReviewDigest,
+  ChangeReviewSession,
+  ConflictDetailResponse,
+  ConflictGroup,
+  DecisionRunSummary,
+  ReviewDetailResponse,
+  ReviewQueueResponse,
+} from "./change-reviews-api";
+
+vi.mock("./router", () => ({
+  useNavigate: () => vi.fn(),
+  goBack: vi.fn(),
+}));
+
+const useChangeReviewDigest = vi.fn();
+const useChangeReviewSession = vi.fn();
+const useHumanReviewQueue = vi.fn();
+const useHumanReviewDetail = vi.fn();
+const useHumanReviewHistory = vi.fn();
+const useConflictDetail = vi.fn();
+const useDecisionRuns = vi.fn();
+const useSessionDiff = vi.fn();
+vi.mock("./hooks/useChangeReviews", () => ({
+  useChangeReviewDigest: () => useChangeReviewDigest(),
+  useChangeReviewSession: (id: unknown) => useChangeReviewSession(id),
+  useHumanReviewQueue: (id: unknown, status: unknown) => useHumanReviewQueue(id, status),
+  useHumanReviewDetail: (id: unknown, assignment: unknown) => useHumanReviewDetail(id, assignment),
+  useHumanReviewHistory: (id: unknown, assignment: unknown) => useHumanReviewHistory(id, assignment),
+  useConflictDetail: (id: unknown, conflict: unknown) => useConflictDetail(id, conflict),
+  useDecisionRuns: (id: unknown) => useDecisionRuns(id),
+  useSessionDiff: (id: unknown) => useSessionDiff(id),
+}));
+
+const useChangeReviewEventStream = vi.fn();
+vi.mock("./change-review-events", () => ({
+  useChangeReviewEventStream: (...args: unknown[]) => useChangeReviewEventStream(...args),
+  summarizeEvents: () => ({
+    started: false,
+    finished: false,
+    failed: false,
+    runningTasks: [],
+    finishedTasks: [],
+    failedTasks: [],
+    promptTokens: 0,
+    completionTokens: 0,
+  }),
+  eventLabel: (type: string) => type,
+  connectionLabel: (state: string) => state,
+}));
+
+const submitHumanVerdict = vi.fn();
+const createHumanReview = vi.fn();
+const withdrawHumanReview = vi.fn();
+const arbitrateConflict = vi.fn();
+vi.mock("./change-reviews-api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./change-reviews-api")>();
+  return {
+    ...actual,
+    submitHumanVerdict: (...args: unknown[]) => submitHumanVerdict(...args),
+    createHumanReview: (...args: unknown[]) => createHumanReview(...args),
+    withdrawHumanReview: (...args: unknown[]) => withdrawHumanReview(...args),
+    arbitrateConflict: (...args: unknown[]) => arbitrateConflict(...args),
+  };
+});
+
+const { ChangeReviewDashboardPage } = await import("./ChangeReviewDashboardPage");
+const { ChangeReviewConflictsPage } = await import("./ChangeReviewConflictsPage");
+const { ChangeReviewHumanReviewPage } = await import("./ChangeReviewHumanReviewPage");
+const { ChangeReviewTracePage } = await import("./ChangeReviewTracePage");
+
+const SESSION: ChangeReviewSession = {
+  id: "session-1",
+  digestId: "digest-1",
+  rootRunId: null,
+  teamId: null,
+  strategy: "full",
+  status: "completed",
+  totalFiles: 2,
+  reviewedFiles: 2,
+  findingCount: 1,
+  costUsd: 0.01,
+  createdAt: "2026-12-04T00:00:00Z",
+  completedAt: "2026-12-04T00:01:00Z",
+};
+
+const RUN: DecisionRunSummary = {
+  id: "run-1",
+  sessionId: "session-1",
+  status: "SUCCEEDED",
+  totalFindings: 1,
+  confirmedCount: 1,
+  rejectedCount: 0,
+  needsHumanCount: 0,
+  decisionCount: 1,
+  startedAt: "2026-12-04T00:00:00Z",
+  completedAt: "2026-12-04T00:01:00Z",
+  createdAt: "2026-12-04T00:00:00Z",
+};
+
+const DIGEST: ChangeReviewDigest = {
+  sessions: 4,
+  runningSessions: 1,
+  decisions: { total: 9, proposed: 6, validated: 3 },
+  findings: 12,
+  conflicts: 2,
+  humanDecisions: 1,
+  needsHuman: 2,
+  recentSessions: [SESSION],
+};
+
+const CONFLICT: ConflictGroup = {
+  id: "conflict-1",
+  conflictType: "SEVERITY_DISAGREEMENT",
+  canonicalFindingId: null,
+  status: "RESOLVED",
+  resolution: "CONFIRMED",
+  resolutionReason: "diff evidence supports the higher severity",
+  version: 1,
+  createdAt: "2026-12-04T00:00:00Z",
+  members: [
+    { findingId: "finding-a", role: "security" },
+    { findingId: "finding-b", role: "performance" },
+  ],
+};
+
+const CONFLICT_DETAIL: ConflictDetailResponse = {
+  id: "conflict-1",
+  sessionId: "session-1",
+  conflictType: "SEVERITY_DISAGREEMENT",
+  status: "RESOLVED",
+  canonicalFindingId: null,
+  resolution: "CONFIRMED",
+  resolutionReason: "diff evidence supports the higher severity",
+  version: 1,
+  createdAt: "2026-12-04T00:00:00Z",
+  resolvedAt: "2026-12-04T00:01:00Z",
+  memberCount: 2,
+  members: [
+    {
+      findingId: "finding-a",
+      role: "security",
+      finding: {
+        id: "finding-a",
+        category: "SECURITY",
+        severity: "HIGH",
+        title: "Unverified token",
+        description: "d",
+        filePath: "src/auth.py",
+        startLine: 3,
+        endLine: 3,
+        quote: "verify(user)",
+        verificationStatus: "EVIDENCE_VALID",
+      },
+      decisions: [
+        {
+          id: "decision-a",
+          decisionRunId: "run-1",
+          sequence: 1,
+          verdict: "CONFIRMED",
+          severity: "HIGH",
+          confidence: 0.9,
+          stage: "PROPOSED",
+          reviewerExecutionId: null,
+          createdAt: "2026-12-04T00:00:00Z",
+        },
+      ],
+      evidence: [
+        {
+          id: "ev-1",
+          filePath: "src/auth.py",
+          startLine: 3,
+          endLine: 3,
+          quote: "verify(user)",
+          type: "diff",
+          validationStatus: "VALID",
+          excerptHash: null,
+        },
+      ],
+    },
+    {
+      findingId: "finding-b",
+      role: "performance",
+      finding: null,
+      decisions: [],
+      evidence: [],
+    },
+  ],
+  resolutions: [],
+  resolutionHistory: [],
+  arbitrations: [],
+};
+
+const QUEUE: ReviewQueueResponse = {
+  sessionId: "session-1",
+  limit: 100,
+  offset: 0,
+  items: [
+    {
+      id: "assignment-1",
+      sessionId: "session-1",
+      decisionId: "decision-1",
+      status: "PENDING",
+      assignedUserId: null,
+      version: 3,
+      createdBy: "user-1",
+      createdAt: "2026-12-04T00:00:00Z",
+      updatedAt: "2026-12-04T00:00:00Z",
+      decisionVerdict: "NEEDS_HUMAN",
+      decisionStage: "PROPOSED",
+      findingTitle: "Ambiguous authorization",
+      latestHumanDecision: null,
+    },
+  ],
+};
+
+const REVIEW_DETAIL: ReviewDetailResponse = {
+  assignment: QUEUE.items[0],
+  decision: {
+    id: "decision-1",
+    decisionRunId: "run-1",
+    findingId: "finding-1",
+    verdict: "NEEDS_HUMAN",
+    severity: "HIGH",
+    confidence: 0.5,
+    stage: "PROPOSED",
+    sequence: 3,
+    reasoningSummary: "ambiguous",
+    createdAt: "2026-12-04T00:00:00Z",
+  },
+  finding: {
+    id: "finding-1",
+    category: "SECURITY",
+    severity: "HIGH",
+    title: "Ambiguous authorization",
+    description: "d",
+    filePath: "src/auth.py",
+    startLine: 3,
+    endLine: 3,
+    quote: "verify(user)",
+    verificationStatus: "EVIDENCE_VALID",
+  },
+  evidence: [
+    {
+      id: "ev-1",
+      filePath: "src/auth.py",
+      startLine: 3,
+      endLine: 3,
+      quote: "verify(user)",
+      type: "diff",
+      validationStatus: "VALID",
+      excerptHash: null,
+    },
+  ],
+  reviewerExecution: null,
+  conflictResolutions: [],
+  humanDecisions: [],
+  history: [],
+  audit: [
+    {
+      id: "audit-1",
+      actorUserId: "user-1",
+      action: "assignment_created",
+      previousStatus: null,
+      newStatus: "PENDING",
+      version: 3,
+      requestId: null,
+      detail: {},
+      createdAt: "2026-12-04T00:00:00Z",
+    },
+  ],
+  validationHistory: [],
+  canSubmit: true,
+};
+
+function state<T>(data: T | null, loading = false, error = "") {
+  return { data, loading, error, reload: vi.fn().mockResolvedValue(undefined) };
+}
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+beforeEach(() => {
+  useChangeReviewEventStream.mockReturnValue({
+    events: [],
+    connection: "closed",
+    error: "",
+    lastSequence: 0,
+    terminal: true,
+    reconnect: vi.fn(),
+  });
+  useHumanReviewHistory.mockReturnValue(state(null));
+});
+
+describe("Dashboard", () => {
+  it("全部指标来自汇总接口", () => {
+    useChangeReviewDigest.mockReturnValue(state(DIGEST));
+    render(<ChangeReviewDashboardPage />);
+
+    expect(screen.getByText("4")).toBeTruthy();
+    expect(screen.getByText("9")).toBeTruthy();
+    expect(screen.getByText(/已提议 6 · 已验证 3/)).toBeTruthy();
+    expect(screen.getByText(/需人工 2/)).toBeTruthy();
+  });
+});
+
+describe("Conflict Workspace", () => {
+  it("展示成员、证据与裁决历史，跨会话成员如实标注不可见", () => {
+    useChangeReviewSession.mockReturnValue(
+      state({
+        session: SESSION,
+        agents: [],
+        findings: [],
+        costs: { sessionId: "session-1", totalUsd: 0, agents: [] },
+        conflicts: [CONFLICT],
+      }),
+    );
+    useConflictDetail.mockReturnValue(state(CONFLICT_DETAIL));
+
+    render(<ChangeReviewConflictsPage sessionId="session-1" />);
+
+    expect(screen.getByText("SEVERITY_DISAGREEMENT")).toBeTruthy();
+    fireEvent.click(screen.getByText("SEVERITY_DISAGREEMENT"));
+
+    expect(screen.getAllByText(/Unverified token/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/不属于当前会话，接口不返回其内容/)).toBeTruthy();
+    expect(screen.getByText(/确定性裁决历史（0）/)).toBeTruthy();
+    expect(screen.getByText(/人工裁决（0）/)).toBeTruthy();
+  });
+
+  it("无冲突组时显示空态", () => {
+    useChangeReviewSession.mockReturnValue(
+      state({
+        session: SESSION,
+        agents: [],
+        findings: [],
+        conflicts: [],
+        costs: { sessionId: "session-1", totalUsd: 0, agents: [] },
+      }),
+    );
+    useConflictDetail.mockReturnValue(state(null));
+    render(<ChangeReviewConflictsPage sessionId="session-1" />);
+
+    expect(screen.getByText("该会话没有冲突组")).toBeTruthy();
+  });
+
+  it("提交人工裁决时携带冲突组版本，409 时提示重新读取", async () => {
+    useChangeReviewSession.mockReturnValue(
+      state({
+        session: SESSION,
+        agents: [],
+        findings: [],
+        costs: { sessionId: "session-1", totalUsd: 0, agents: [] },
+        conflicts: [CONFLICT],
+      }),
+    );
+    useConflictDetail.mockReturnValue(state({ ...CONFLICT_DETAIL, status: "open" }));
+    arbitrateConflict.mockRejectedValue({
+      status: 409,
+      detail: { message: "冲突组版本已变化", latest: { version: 4 } },
+    });
+
+    render(<ChangeReviewConflictsPage sessionId="session-1" />);
+    fireEvent.click(screen.getByText("SEVERITY_DISAGREEMENT"));
+    fireEvent.change(screen.getByPlaceholderText(/说明你依据哪些证据/), {
+      target: { value: "证据对比后保留安全结论" },
+    });
+    fireEvent.change(screen.getByDisplayValue("选择一个成员 Finding"), {
+      target: { value: "finding-a" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "提交裁决" }));
+
+    await waitFor(() =>
+      expect(arbitrateConflict).toHaveBeenCalledWith("session-1", "conflict-1", {
+        action: "KEEP_MEMBER",
+        rationale: "证据对比后保留安全结论",
+        expectedVersion: 1,
+        canonicalFindingId: "finding-a",
+      }),
+    );
+    await waitFor(() => expect(screen.getByText(/最新版本 4/)).toBeTruthy());
+  });
+});
+
+describe("Human Review 提交", () => {
+  function setup() {
+    useHumanReviewQueue.mockReturnValue(state(QUEUE));
+    useHumanReviewDetail.mockReturnValue(state(REVIEW_DETAIL));
+    render(<ChangeReviewHumanReviewPage sessionId="session-1" />);
+    fireEvent.click(screen.getByText(/#decision-1|Ambiguous authorization/));
+  }
+
+  it("提交成功后分别展示人工结论与验证结果，不把提交等同于 VALIDATED", async () => {
+    setup();
+    submitHumanVerdict.mockResolvedValue({
+      assignment: { ...QUEUE.items[0], status: "APPROVED", version: 4 },
+      humanDecision: {
+        id: "hd-1",
+        decisionId: "decision-1",
+        assignmentId: "assignment-1",
+        actorUserId: "user-1",
+        verdict: "ACCEPT",
+        reason: "ok",
+        sequence: 1,
+        createdAt: "2026-12-04T00:00:00Z",
+      },
+      history: [],
+      validation: { status: "COMPLETED", result: "VALIDATED", validatedDecisionId: "decision-9" },
+      replayed: false,
+    });
+
+    fireEvent.change(screen.getByPlaceholderText(/说明你依据哪些证据/), {
+      target: { value: "证据充分" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "提交裁决" }));
+
+    await waitFor(() => expect(submitHumanVerdict).toHaveBeenCalledTimes(1));
+    expect(submitHumanVerdict).toHaveBeenCalledWith(
+      "session-1",
+      "assignment-1",
+      { verdict: "ACCEPT", reason: "证据充分", expectedVersion: 3 },
+      expect.any(String),
+    );
+    await waitFor(() =>
+      expect(screen.getByText(/人工裁决不等于验证通过/)).toBeTruthy(),
+    );
+    expect(screen.getByText(/已提交：ACCEPT/)).toBeTruthy();
+    // 任务状态是 APPROVED，界面不得显示为 VALIDATED。
+    expect(screen.queryByText(/任务状态 VALIDATED/)).toBeNull();
+  });
+
+  it("409 时保留输入并提示最新版本", async () => {
+    setup();
+    submitHumanVerdict.mockRejectedValue({
+      status: 409,
+      detail: { message: "审核任务版本已变化", latest: { version: 5, status: "APPROVED" } },
+    });
+
+    const box = screen.getByPlaceholderText(/说明你依据哪些证据/);
+    fireEvent.change(box, { target: { value: "我的理由" } });
+    fireEvent.click(screen.getByRole("button", { name: "提交裁决" }));
+
+    await waitFor(() => expect(screen.getByText(/最新版本 5/)).toBeTruthy());
+    expect((box as HTMLTextAreaElement).value).toBe("我的理由");
+    expect(screen.getByRole("button", { name: "重新读取" })).toBeTruthy();
+  });
+
+  it("理由为空时不发请求", async () => {
+    setup();
+    fireEvent.click(screen.getByRole("button", { name: "提交裁决" }));
+
+    expect(await screen.findByText("审核理由不能为空")).toBeTruthy();
+    expect(submitHumanVerdict).not.toHaveBeenCalled();
+  });
+
+  it("不可提交时禁用按钮", () => {
+    useHumanReviewQueue.mockReturnValue(state(QUEUE));
+    useHumanReviewDetail.mockReturnValue(
+      state({ ...REVIEW_DETAIL, canSubmit: false, assignment: { ...QUEUE.items[0], status: "APPROVED" } }),
+    );
+    render(<ChangeReviewHumanReviewPage sessionId="session-1" />);
+    fireEvent.click(screen.getByText(/Ambiguous authorization/));
+
+    const button = screen.getByRole("button", { name: "提交裁决" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(screen.getByText("当前状态不允许提交")).toBeTruthy();
+  });
+
+  it("撤回任务携带版本与原因，历史来自后端审计接口", async () => {
+    useHumanReviewQueue.mockReturnValue(state(QUEUE));
+    useHumanReviewDetail.mockReturnValue(state(REVIEW_DETAIL));
+    useHumanReviewHistory.mockReturnValue(
+      state({
+        assignment: QUEUE.items[0],
+        humanDecisions: [],
+        history: [
+          {
+            id: "history-1",
+            humanDecisionId: "hd-1",
+            previousVersion: 2,
+            newVersion: 3,
+            previousVerdict: null,
+            newVerdict: "ACCEPT",
+            changedBy: "user-1",
+            changeReason: "ok",
+            changedAt: "2026-12-04T00:00:00Z",
+          },
+        ],
+        audit: [],
+      }),
+    );
+    withdrawHumanReview.mockResolvedValue({ ...QUEUE.items[0], status: "WITHDRAWN", version: 4 });
+
+    render(<ChangeReviewHumanReviewPage sessionId="session-1" />);
+    fireEvent.click(screen.getByText(/Ambiguous authorization/));
+
+    expect(screen.getByText(/v2 → v3/)).toBeTruthy();
+
+    fireEvent.change(screen.getByPlaceholderText(/说明为什么撤回/), {
+      target: { value: "任务指派有误" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "撤回任务" }));
+
+    await waitFor(() =>
+      expect(withdrawHumanReview).toHaveBeenCalledWith("session-1", "assignment-1", {
+        expectedVersion: 3,
+        reason: "任务指派有误",
+      }),
+    );
+    await waitFor(() => expect(screen.getByText(/已撤回该审核任务/)).toBeTruthy());
+  });
+
+  it("撤回原因为空时不发请求", async () => {
+    useHumanReviewQueue.mockReturnValue(state(QUEUE));
+    useHumanReviewDetail.mockReturnValue(state(REVIEW_DETAIL));
+
+    render(<ChangeReviewHumanReviewPage sessionId="session-1" />);
+    fireEvent.click(screen.getByText(/Ambiguous authorization/));
+    fireEvent.click(screen.getByRole("button", { name: "撤回任务" }));
+
+    expect(await screen.findByText("撤回原因不能为空")).toBeTruthy();
+    expect(withdrawHumanReview).not.toHaveBeenCalled();
+  });
+});
+
+describe("Reviewer Execution Trace", () => {
+  it("展示 Reviewer、产出 Finding 与 Decision Run 归属", () => {
+    useChangeReviewSession.mockReturnValue(
+      state({
+        session: SESSION,
+        agents: [
+          {
+            id: "agent-1",
+            role: "security",
+            status: "succeeded",
+            findings_count: 1,
+            prompt_tokens: 100,
+            completion_tokens: 50,
+            latency_ms: 1200,
+            costUsd: 0.002,
+            runId: null,
+            completedAt: "2026-12-04T00:00:10Z",
+          },
+        ],
+        findings: [
+          {
+            id: "finding-1",
+            canonicalFindingId: null,
+            sourceAgentId: "agent-1",
+            sourceAgentRole: "security",
+            category: "SECURITY",
+            severity: "HIGH",
+            title: "Missing authorization",
+            description: "d",
+            filePath: "src/auth.py",
+            startLine: 3,
+            endLine: 3,
+            quote: "verify(user)",
+            confidence: 0.9,
+            verificationStatus: "EVIDENCE_VALID",
+            reasoning: null,
+            recommendation: null,
+            status: "validated",
+            version: 1,
+            reviewerDecision: "CONFIRMED",
+            evidence: {},
+            rawPayload: {},
+            createdAt: "2026-12-04T00:00:00Z",
+            updatedAt: "2026-12-04T00:00:00Z",
+          },
+        ],
+        conflicts: [],
+        costs: { sessionId: "session-1", totalUsd: 0.002, agents: [] },
+      }),
+    );
+    useDecisionRuns.mockReturnValue(state([RUN]));
+
+    render(<ChangeReviewTracePage sessionId="session-1" />);
+
+    expect(screen.getByText("执行关系")).toBeTruthy();
+    expect(document.body.textContent).toContain("Review Session session-");
+    expect(document.body.textContent).toContain("├─ security");
+    expect(document.body.textContent).toContain("└─ Decision Runs 1 次");
+  });
+
+  it("无 Agent 时显示空态", () => {
+    useChangeReviewSession.mockReturnValue(
+      state({ session: SESSION, agents: [], findings: [], conflicts: [], costs: { sessionId: "session-1", totalUsd: 0, agents: [] } }),
+    );
+    useDecisionRuns.mockReturnValue(state([]));
+    render(<ChangeReviewTracePage sessionId="session-1" />);
+
+    expect(screen.getByText("该会话没有 Reviewer 执行记录")).toBeTruthy();
+  });
+});

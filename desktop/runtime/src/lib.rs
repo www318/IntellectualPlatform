@@ -11,6 +11,7 @@
 
 pub mod client;
 pub mod computer_use;
+pub mod mcp;
 pub mod protocol;
 mod sandbox;
 pub mod tools;

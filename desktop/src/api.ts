@@ -20,6 +20,10 @@ import type {
   AuditLog,
   AuthResult,
   Budget,
+  ChangeDigestDetail,
+  ChangeDigestRecord,
+  ChangeReviewCoverage,
+  ChangeReviewRecord,
   ChangeSet,
   CodeReviewFileInput,
   CodeReviewResult,
@@ -415,6 +419,10 @@ export async function streamRunEvents(
   if (response.status === 401 && session.refreshToken()) {
     if (await renewSession()) response = await open();
   }
+  if (response.status === 401) {
+    // 刷新令牌也失效：回到登录页，而不是把原始 401 当成事件流错误。
+    unauthorizedHandler?.();
+  }
   if (!response.ok) throw await sseFailure(response, "事件流连接失败");
   handlers.onOpen?.();
   await consumeSse<RunEventItem>(response, handlers.onEvent, handlers.onClose);
@@ -452,6 +460,10 @@ export async function streamAgentAnswer(
   let response = await open();
   if (response.status === 401 && session.refreshToken()) {
     if (await renewSession()) response = await open();
+  }
+  if (response.status === 401) {
+    // 刷新令牌也失效：交给外壳回到登录页。
+    unauthorizedHandler?.();
   }
   if (!response.ok) throw await sseFailure(response, "Agent 流式连接失败");
   handlers.onOpen?.();
@@ -831,6 +843,12 @@ export const api = {
   revokeDevice(deviceId: string) {
     return request<{ id: string; status: string; disconnected: boolean }>(`/devices/${deviceId}`, { method: "DELETE" });
   },
+  purgeDevice(deviceId: string) {
+    return request<{ id: string; deleted: boolean; disconnected: boolean }>(
+      `/devices/${deviceId}/purge`,
+      { method: "DELETE" },
+    );
+  },
   deviceToken(deviceId: string) {
     return request<DeviceTokenResult>(`/devices/${deviceId}/token`, { method: "POST" });
   },
@@ -1095,6 +1113,52 @@ export const api = {
     files: CodeReviewFileInput[];
   }) {
     return request<CodeReviewResult>("/code-reviews", { method: "POST", body: input });
+  },
+
+  /* ---------- AI Change Digest ---------- */
+  createChangeDigest(input: {
+    branch: string;
+    signature: string;
+    stats: Record<string, number>;
+    files: CodeReviewFileInput[];
+    batches: Array<{ index: number; files: CodeReviewFileInput[] }>;
+  }) {
+    return request<ChangeDigestRecord>("/change-reviews/digests", {
+      method: "POST",
+      body: input,
+    });
+  },
+  listChangeDigests() {
+    return request<ChangeDigestRecord[]>("/change-reviews/digests");
+  },
+  getChangeDigest(id: string) {
+    return request<ChangeDigestDetail>(`/change-reviews/digests/${encodeURIComponent(id)}`);
+  },
+  deleteChangeDigest(id: string) {
+    return request<{ deleted: boolean }>(`/change-reviews/digests/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+  analyzeChangeDigestBatch(
+    digestId: string,
+    batchIndex: number,
+    input: { model_profile_id?: string } = {},
+  ) {
+    return request<ChangeReviewRecord>(
+      `/change-reviews/digests/${encodeURIComponent(digestId)}/batches/${batchIndex}/analyze`,
+      { method: "POST", body: input },
+    );
+  },
+  retryChangeReview(reviewId: string, input: { model_profile_id?: string } = {}) {
+    return request<ChangeReviewRecord>(
+      `/change-reviews/reviews/${encodeURIComponent(reviewId)}/retry`,
+      { method: "POST", body: input },
+    );
+  },
+  getChangeCoverage(digestId: string) {
+    return request<ChangeReviewCoverage>(
+      `/change-reviews/digests/${encodeURIComponent(digestId)}/coverage`,
+    );
   },
 
   /* ---------- 自动化与委派 ---------- */

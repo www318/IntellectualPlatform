@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
@@ -25,6 +25,8 @@ pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 pub const PING_INTERVAL: Duration = Duration::from_secs(30);
 /// 重连退避的上限。
 const MAX_BACKOFF_SECONDS: u64 = 30;
+/// 服务端下发的 invoke 截止时间上限；超长调用会阻塞心跳与关停。
+const MAX_INVOKE_DEADLINE_MS: u64 = 300_000;
 
 #[derive(Debug, Clone)]
 pub struct DeviceConfig {
@@ -37,6 +39,45 @@ pub struct DeviceConfig {
     pub capabilities: Vec<String>,
     pub platform: String,
     pub limits: Limits,
+    /// Optional bridge to the active Tauri webview. Standalone runtime builds
+    /// leave this unset, so they never advertise browser-control capabilities.
+    pub browser_sender: Option<mpsc::UnboundedSender<BrowserRequest>>,
+    /// 本地 MCP 目录：连接成功后按 revision 上报一次。
+    pub catalog: Option<protocol::CatalogPayload>,
+    /// 目录工具调用桥：运行时把 (service, remote) 发给桌面端 MCP 管理器。
+    pub mcp_sender: Option<mpsc::UnboundedSender<McpRequest>>,
+    /// 本次连接已上报的目录修订；设备侧据此拒绝过期路由。
+    pub catalog_revision: u64,
+}
+
+pub struct BrowserRequest {
+    pub tool: String,
+    pub arguments: Value,
+    pub response: oneshot::Sender<Result<Value, String>>,
+}
+
+pub struct McpRequest {
+    pub local_service_id: String,
+    pub remote_name: String,
+    pub arguments: Value,
+    pub revision: u64,
+    pub response: oneshot::Sender<Result<Value, String>>,
+}
+
+/// 目录热发布请求：会话把 catalog 帧发出去后，用 response 回传服务端确认。
+pub struct CatalogRequest {
+    pub payload: protocol::CatalogPayload,
+    pub response: oneshot::Sender<Result<CatalogAck, String>>,
+}
+
+/// 服务端对一次目录发布的确认，桌面端据此更新本地修订号。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct CatalogAck {
+    pub revision: u64,
+    pub added: Vec<String>,
+    pub updated: Vec<String>,
+    pub unchanged: Vec<String>,
+    pub removed: Vec<String>,
 }
 
 impl DeviceConfig {
@@ -58,7 +99,22 @@ impl DeviceConfig {
             capabilities,
             platform: platform.into(),
             limits: Limits::default(),
+            browser_sender: None,
+            catalog: None,
+            mcp_sender: None,
+            catalog_revision: 0,
         }
+    }
+
+    pub fn with_catalog(mut self, catalog: Option<protocol::CatalogPayload>) -> Self {
+        self.catalog_revision = catalog.as_ref().map(|item| item.revision).unwrap_or(0);
+        self.catalog = catalog;
+        self
+    }
+
+    pub fn with_mcp_sender(mut self, sender: mpsc::UnboundedSender<McpRequest>) -> Self {
+        self.mcp_sender = Some(sender);
+        self
     }
 }
 
@@ -99,6 +155,7 @@ pub enum RuntimeEvent {
 pub struct Runtime {
     shutdown: watch::Sender<bool>,
     task: tokio::task::JoinHandle<()>,
+    catalog: mpsc::UnboundedSender<CatalogRequest>,
 }
 
 impl Runtime {
@@ -111,10 +168,37 @@ impl Runtime {
         !self.task.is_finished()
     }
 
+    /// 目录热发布通道；连接未建立时请求会排队到握手完成。
+    pub fn catalog_sender(&self) -> mpsc::UnboundedSender<CatalogRequest> {
+        self.catalog.clone()
+    }
+
+    /// 发布目录并等待服务端确认。运行时未连接或确认超时会返回错误。
+    pub async fn publish_catalog(
+        &self,
+        payload: protocol::CatalogPayload,
+    ) -> Result<CatalogAck, String> {
+        publish_catalog(&self.catalog, payload).await
+    }
+
     /// 等待后台任务真正结束（桌面端退出时用）。
     pub async fn join(self) {
         let _ = self.task.await;
     }
+}
+
+pub async fn publish_catalog(
+    sender: &mpsc::UnboundedSender<CatalogRequest>,
+    payload: protocol::CatalogPayload,
+) -> Result<CatalogAck, String> {
+    let (response, receiver) = oneshot::channel();
+    sender
+        .send(CatalogRequest { payload, response })
+        .map_err(|_| "本地运行时尚未连接".to_string())?;
+    tokio::time::timeout(Duration::from_secs(10), receiver)
+        .await
+        .map_err(|_| "等待服务端确认目录超时".to_string())?
+        .map_err(|_| "本地运行时已断开".to_string())?
 }
 
 pub fn spawn_runtime(config: DeviceConfig, events: mpsc::UnboundedSender<RuntimeEvent>) -> Runtime {
@@ -122,8 +206,13 @@ pub fn spawn_runtime(config: DeviceConfig, events: mpsc::UnboundedSender<Runtime
     // 在这里装一次 ring，避免第一次 wss 握手时 panic。
     let _ = rustls::crypto::ring::default_provider().install_default();
     let (shutdown, receiver) = watch::channel(false);
-    let task = tokio::spawn(run(config, events, receiver));
-    Runtime { shutdown, task }
+    let (catalog, catalog_receiver) = mpsc::unbounded_channel();
+    let task = tokio::spawn(run(config, events, receiver, catalog_receiver));
+    Runtime {
+        shutdown,
+        task,
+        catalog,
+    }
 }
 
 enum Session {
@@ -154,6 +243,7 @@ async fn run(
     config: DeviceConfig,
     events: mpsc::UnboundedSender<RuntimeEvent>,
     mut shutdown: watch::Receiver<bool>,
+    mut catalog: mpsc::UnboundedReceiver<CatalogRequest>,
 ) {
     let workspace = match Workspace::open(&config.workspace) {
         Ok(workspace) => workspace,
@@ -168,6 +258,10 @@ async fn run(
         }
     };
 
+    // 已成功发布的目录要跨重连保留：否则重连会拿旧 revision 再报一次，被服务端判为过期。
+    let mut published = config.catalog.clone();
+    let mut catalog_revision = config.catalog_revision;
+
     let mut attempt: u32 = 0;
     loop {
         if *shutdown.borrow() {
@@ -181,7 +275,17 @@ async fn run(
             },
         );
 
-        match session(&config, &workspace, &events, &mut shutdown).await {
+        match session(
+            &config,
+            &workspace,
+            &events,
+            &mut shutdown,
+            &mut catalog,
+            &mut published,
+            &mut catalog_revision,
+        )
+        .await
+        {
             Session::Stopped => break,
             Session::Rejected(reason) => {
                 // 令牌错 / 设备被吊销 / 没有授权能力：重连也不会变好。
@@ -228,6 +332,9 @@ async fn session(
     workspace: &Workspace,
     events: &mpsc::UnboundedSender<RuntimeEvent>,
     shutdown: &mut watch::Receiver<bool>,
+    catalog: &mut mpsc::UnboundedReceiver<CatalogRequest>,
+    published: &mut Option<protocol::CatalogPayload>,
+    confirmed_revision: &mut u64,
 ) -> Session {
     let mut ws = tokio::select! {
         outcome = connect_async(&config.gateway) => match outcome {
@@ -256,6 +363,21 @@ async fn session(
         Handshake::Stopped => return Session::Stopped,
     }
 
+    if let Some(initial) = published.as_ref() {
+        if let Err(error) = ws
+            .send(Message::Text(protocol::catalog(initial).to_string()))
+            .await
+        {
+            return closed_after_online(format!("send catalog failed: {error}"));
+        }
+    }
+
+    // 本地修订只在服务端确认后更新：被拒的目录不会把本地路由推到服务端不认识的状态。
+    let mut catalog_revision = *confirmed_revision;
+    let mut pending_catalog: Option<(oneshot::Sender<Result<CatalogAck, String>>, protocol::CatalogPayload)> =
+        None;
+    let mut catalog_open = true;
+
     let mut ping = tokio::time::interval(PING_INTERVAL);
     ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     ping.tick().await; // interval 的第一次 tick 是立即返回的，先消费掉
@@ -263,6 +385,26 @@ async fn session(
     loop {
         tokio::select! {
             _ = shutdown.changed() => return Session::Stopped,
+            request = catalog.recv(), if catalog_open => {
+                match request {
+                    Some(request) => {
+                        // 新发布覆盖旧的等待者：旧调用方不应一直挂到超时。
+                        if let Some((previous, _)) = pending_catalog.take() {
+                            let _ = previous.send(Err("目录发布被新的请求覆盖".to_string()));
+                        }
+                        let payload = request.payload;
+                        if let Err(error) = ws
+                            .send(Message::Text(protocol::catalog(&payload).to_string()))
+                            .await
+                        {
+                            let _ = request.response.send(Err(format!("发送目录失败: {error}")));
+                            return closed_after_online(format!("send catalog failed: {error}"));
+                        }
+                        pending_catalog = Some((request.response, payload));
+                    }
+                    None => catalog_open = false,
+                }
+            }
             _ = ping.tick() => {
                 if let Err(error) = ws.send(Message::Text(protocol::ping().to_string())).await {
                     return closed_after_online(format!("ping failed: {error}"));
@@ -289,9 +431,16 @@ async fn session(
                             }
                         };
                         match frame {
-                            ServerFrame::Invoke { request_id, tool, arguments, .. } => {
+                            ServerFrame::Invoke { request_id, tool, arguments, deadline_ms, route } => {
+                                let budget = Duration::from_millis(
+                                    deadline_ms.unwrap_or(30_000).clamp(1_000, MAX_INVOKE_DEADLINE_MS),
+                                );
                                 let (outcome, elapsed_ms) =
-                                    handle_invoke(workspace, &tool, &arguments, &config.limits).await;
+                                    handle_invoke(
+                                        workspace, &tool, &arguments, &config.limits,
+                                        config.browser_sender.as_ref(), config,
+                                        route.as_ref(), catalog_revision, budget,
+                                    ).await;
                                 let frame = match &outcome {
                                     Ok(value) => {
                                         if tool == tools::LOCAL_WRITE_FILE {
@@ -329,6 +478,36 @@ async fn session(
                                 }
                             }
                             ServerFrame::Pong => {}
+                            ServerFrame::CatalogOk {
+                                revision: acked, added, updated, unchanged, removed,
+                            } => {
+                                info!(
+                                    revision = acked,
+                                    added = added.len(),
+                                    updated = updated.len(),
+                                    removed = removed.len(),
+                                    "local MCP catalog published"
+                                );
+                                catalog_revision = acked;
+                                *confirmed_revision = acked;
+                                if let Some((pending, payload)) = pending_catalog.take() {
+                                    // 重连后要重报的是最近一次被接受的目录，而不是启动时的旧目录。
+                                    *published = Some(payload);
+                                    let _ = pending.send(Ok(CatalogAck {
+                                        revision: acked,
+                                        added,
+                                        updated,
+                                        unchanged,
+                                        removed,
+                                    }));
+                                }
+                            }
+                            ServerFrame::CatalogRejected { code, reason } => {
+                                warn!(%code, %reason, "local MCP catalog rejected");
+                                if let Some((pending, _)) = pending_catalog.take() {
+                                    let _ = pending.send(Err(format!("{code}: {reason}")));
+                                }
+                            }
                             ServerFrame::HelloOk { .. } => debug!("ignoring a duplicate hello_ok"),
                             ServerFrame::HelloRejected { reason } => {
                                 return closed_after_online(format!("rejected mid-session: {reason}"))
@@ -403,13 +582,82 @@ async fn handle_invoke(
     tool: &str,
     arguments: &Value,
     limits: &Limits,
+    browser_sender: Option<&mpsc::UnboundedSender<BrowserRequest>>,
+    config: &DeviceConfig,
+    route: Option<&protocol::InvokeRoute>,
+    catalog_revision: u64,
+    budget: Duration,
 ) -> (Result<Value, String>, u64) {
     let started = Instant::now();
-    // 文件 IO 走阻塞池；受控命令由 `execute_async` 异步等待超时。
-    let outcome = tools::execute_async(workspace, tool, arguments, limits).await;
+    let outcome = if let Some(route) = route {
+        invoke_catalog_tool(route, arguments, config, catalog_revision, budget).await
+    } else if tool.starts_with("browser_") {
+        match browser_sender {
+            Some(sender) => {
+                let (response, receiver) = oneshot::channel();
+                match sender.send(BrowserRequest {
+                    tool: tool.to_string(),
+                    arguments: arguments.clone(),
+                    response,
+                }) {
+                    Ok(()) => tokio::time::timeout(Duration::from_secs(30), receiver)
+                        .await
+                        .map_err(|_| "browser 操作超时".to_string())
+                        .and_then(|result| result.map_err(|_| "浏览器面板已关闭".to_string()))
+                        .and_then(|result| result),
+                    Err(_) => Err("浏览器操作桥接不可用；请重启 Pegasus 桌面端".to_string()),
+                }
+            }
+            None => Err("此设备运行时未连接桌面浏览器面板".to_string()),
+        }
+    } else {
+        // 文件 IO 走阻塞池；受控命令由 `execute_async` 异步等待超时。
+        tools::execute_async(workspace, tool, arguments, limits)
+            .await
+            .map_err(|error| error.to_string())
+    };
     let elapsed_ms = started.elapsed().as_millis() as u64;
-    let result = outcome.map_err(|error| error.to_string());
-    (result, elapsed_ms)
+    (outcome, elapsed_ms)
+}
+
+/// 目录工具：先校验路由属于本机且 revision 未过期，再交给本地 MCP 管理器。
+async fn invoke_catalog_tool(
+    route: &protocol::InvokeRoute,
+    arguments: &Value,
+    config: &DeviceConfig,
+    catalog_revision: u64,
+    budget: Duration,
+) -> Result<Value, String> {
+    if route.device_id != config.device_id {
+        return Err("目录路由指向了另一台设备".to_string());
+    }
+    if catalog_revision == 0 {
+        return Err("本地 MCP 目录尚未发布，无法执行目录工具".to_string());
+    }
+    if route.revision != catalog_revision {
+        return Err(format!(
+            "目录修订不一致：本地 {catalog_revision}，服务端 {}；请重新发布目录后再试",
+            route.revision
+        ));
+    }
+    let sender = config
+        .mcp_sender
+        .as_ref()
+        .ok_or_else(|| "本地 MCP 管理器未连接".to_string())?;
+    let (response, receiver) = oneshot::channel();
+    sender
+        .send(McpRequest {
+            local_service_id: route.local_service_id.clone(),
+            remote_name: route.remote_name.clone(),
+            arguments: arguments.clone(),
+            revision: route.revision,
+            response,
+        })
+        .map_err(|_| "本地 MCP 管理器已退出".to_string())?;
+    tokio::time::timeout(budget, receiver)
+        .await
+        .map_err(|_| "本地 MCP 调用超时".to_string())?
+        .map_err(|_| "本地 MCP 调用被取消".to_string())?
 }
 
 fn backoff_seconds(attempt: u32) -> u64 {
@@ -432,5 +680,67 @@ mod tests {
         assert_eq!(backoff_seconds(3), 4);
         assert_eq!(backoff_seconds(5), 16);
         assert_eq!(backoff_seconds(9), 30);
+    }
+
+    fn catalog_route(revision: u64) -> protocol::InvokeRoute {
+        protocol::InvokeRoute {
+            device_id: "device-1".into(),
+            local_service_id: "files".into(),
+            remote_name: "read_file".into(),
+            revision,
+            schema_digest: "digest".into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn catalog_invoke_delegates_to_the_mcp_bridge() {
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let mut config = DeviceConfig::new(
+            "ws://example.test/device/ws", "tenant", "device-1", "token", "/tmp", vec![], "macos",
+        );
+        config.mcp_sender = Some(sender);
+        config.catalog_revision = 2;
+        let worker = tokio::spawn(async move {
+            let request = receiver.recv().await.unwrap();
+            assert_eq!(request.local_service_id, "files");
+            assert_eq!(request.remote_name, "read_file");
+            assert_eq!(request.revision, 2);
+            let _ = request.response.send(Ok(serde_json::json!({"ok": true})));
+        });
+        let result = invoke_catalog_tool(&catalog_route(2), &serde_json::json!({"path": "/tmp/a"}), &config, 2, Duration::from_secs(5)).await;
+        worker.await.unwrap();
+        assert_eq!(result.unwrap(), serde_json::json!({"ok": true}));
+    }
+
+    #[tokio::test]
+    async fn publish_catalog_reports_a_closed_runtime() {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        drop(receiver);
+        let error = publish_catalog(
+            &sender,
+            protocol::CatalogPayload {
+                revision: 1,
+                services: vec![],
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("尚未连接"));
+    }
+
+    #[tokio::test]
+    async fn catalog_invoke_rejects_stale_revision_and_wrong_device() {
+        let config = DeviceConfig::new(
+            "ws://example.test/device/ws", "tenant", "device-1", "token", "/tmp", vec![], "macos",
+        );
+        let mut current = config;
+        current.catalog_revision = 2;
+        let stale = invoke_catalog_tool(&catalog_route(1), &serde_json::json!({}), &current, 2, Duration::from_secs(5)).await;
+        assert!(stale.unwrap_err().contains("修订"));
+
+        let mut other_route = catalog_route(2);
+        other_route.device_id = "device-2".into();
+        let wrong = invoke_catalog_tool(&other_route, &serde_json::json!({}), &current, 2, Duration::from_secs(5)).await;
+        assert!(wrong.unwrap_err().contains("另一台设备"));
     }
 }

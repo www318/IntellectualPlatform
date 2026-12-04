@@ -8,6 +8,17 @@ from temporalio.client import Client
 from temporalio.worker import Worker
 
 from services.approval_workflow.agent_workflow import AgentRunWorkflow, execute_agent_activity
+from services.approval_workflow.child_agent_workflow import (
+    ChildAgentWorkflow,
+    execute_delegated_child_activity,
+)
+from services.approval_workflow.parent_agent_workflow import (
+    ParentAgentWorkflow,
+    aggregate_children_activity,
+    build_delegation_plan_activity,
+    finalize_parent_activity,
+    reserve_child_run_activity,
+)
 
 
 async def main() -> None:
@@ -23,7 +34,19 @@ async def main() -> None:
         raise RuntimeError("Temporal did not become ready within two minutes")
     await Worker(
         client, task_queue=os.getenv("IPX_AGENT_TASK_QUEUE", "ipx-agent-runs"),
-        workflows=[AgentRunWorkflow], activities=[execute_agent_activity],
+        workflows=[
+            AgentRunWorkflow,
+            ParentAgentWorkflow,
+            ChildAgentWorkflow,
+        ],
+        activities=[
+            execute_agent_activity,
+            execute_delegated_child_activity,
+            build_delegation_plan_activity,
+            aggregate_children_activity,
+            finalize_parent_activity,
+            reserve_child_run_activity,
+        ],
     ).run()
 
 

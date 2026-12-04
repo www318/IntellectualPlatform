@@ -204,9 +204,11 @@ export function SkillsPage() {
   const [candidatesLoading, setCandidatesLoading] = useState(false);
   const [candidateBusy, setCandidateBusy] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [packageBusy, setPackageBusy] = useState(false);
 
   const searchRef = useRef<HTMLInputElement | null>(null);
   const previewInputRef = useRef<HTMLInputElement | null>(null);
+  const packageInputRef = useRef<HTMLInputElement | null>(null);
   const reasonRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
 
   const loadList = useCallback(async (alive: () => boolean = () => true) => {
@@ -359,6 +361,59 @@ export function SkillsPage() {
       URL.revokeObjectURL(url);
     } catch (cause) {
       toast(messageOf(cause), "error");
+    }
+  }
+
+  async function importPackage(fileList: FileList) {
+    const files = await Promise.all(
+      Array.from(fileList).map(async (file) => {
+        const relative =
+          (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+        return { path: relative, content: await file.text() };
+      }),
+    );
+    if (files.length === 0) return;
+    const totalKb = Math.max(1, Math.round(files.reduce((sum, file) => sum + file.content.length, 0) / 1024));
+    if (
+      !window.confirm(
+        `将读取 ${files.length} 个文件（约 ${totalKb} KB），并把文本内容发送到服务端用于校验与导入。` +
+          "不会执行脚本或安装依赖。继续？",
+      )
+    ) {
+      return;
+    }
+    setPackageBusy(true);
+    try {
+      const payload = { files, scope: "personal", status: "draft" };
+      const preview = await client.request<{
+        valid: boolean;
+        errors: string[];
+        warnings: string[];
+        name: string;
+        files: unknown[];
+      }>("/skills/package/preview", { method: "POST", body: payload });
+      if (!preview.valid) {
+        toast(`技能包校验失败：${preview.errors.join("；")}`, "error");
+        return;
+      }
+      const warning = preview.warnings.length ? `\n\n提示：${preview.warnings.join("；")}` : "";
+      if (
+        !window.confirm(
+          `技能 ${preview.name}（${preview.files.length} 个文件）校验通过。${warning}\n\n导入为个人草稿？`,
+        )
+      ) {
+        return;
+      }
+      await client.request("/skills/package/import", {
+        method: "POST",
+        body: { ...payload, change_note: "local SKILL.md package" },
+      });
+      toast("技能包已导入为个人草稿", "ok");
+      await loadList();
+    } catch (cause) {
+      toast(messageOf(cause), "error");
+    } finally {
+      setPackageBusy(false);
     }
   }
 
@@ -627,6 +682,29 @@ export function SkillsPage() {
             <button className="btn" type="button" onClick={() => void loadList()}>刷新</button>
             <button className="btn" type="button" onClick={() => void exportSkills()}>导出</button>
             <button className="btn" type="button" onClick={() => setImportOpen((open) => !open)}>导入</button>
+            <button
+              className="btn"
+              type="button"
+              disabled={packageBusy}
+              title="选择包含 SKILL.md 的目录，先预览再导入"
+              onClick={() => packageInputRef.current?.click()}
+            >
+              {packageBusy ? "导入中…" : "导入本地技能包"}
+            </button>
+            <input
+              ref={(element) => {
+                packageInputRef.current = element;
+                element?.setAttribute("webkitdirectory", "");
+              }}
+              type="file"
+              multiple
+              hidden
+              onChange={(event) => {
+                const files = event.target.files;
+                if (files) void importPackage(files);
+                event.target.value = "";
+              }}
+            />
             <button className="btn" type="button" onClick={() => setPreviewOpen((open) => !open)}>匹配预览</button>
             <button className="btn" type="button" onClick={toggleCandidates}>学习候选</button>
             <button

@@ -39,8 +39,8 @@
       "title": "住宿标准追问",
       "endpoint": "kb",
       "turns": [
-        {"question": "出差住宿标准是多少？", "expect_points": ["600", "400"], "expect_tools": ["knowledge_search"], "needs_evidence": true},
-        {"question": "如果去上海呢？", "expect_points": ["600", "一线"], "expect_tools": ["knowledge_search"], "needs_evidence": true}
+        {"question": "出差住宿标准是多少？", "expect_points": ["600", "400"], "expect_tools": ["knowledge_search"], "needs_evidence": true, "allow_direct_answer_with_citations": true},
+        {"question": "如果去上海呢？", "expect_points": ["600", "一线"], "expect_tools": ["knowledge_search"], "needs_evidence": true, "allow_direct_answer_with_citations": true}
       ]
     },
     {

@@ -73,6 +73,29 @@ def test_protocol_rejects_oversized_frame():
         protocol.encode({"type": "result", "result": "x" * (protocol.MAX_FRAME_BYTES + 1)})
 
 
+def test_registry_forwards_catalog_route_to_the_device():
+    sent: list[dict] = []
+    session = _session("t1", "d1", {"device_abc_files_read"}, sent)
+    registry.register(session)
+    route = {
+        "device_id": "d1", "local_service_id": "files", "remote_name": "read_file",
+        "revision": 3, "schema_digest": "digest",
+    }
+
+    async def run():
+        task = asyncio.create_task(
+            registry.invoke("t1", "device_abc_files_read", {"path": "/tmp"}, 5_000,
+                            session=session, route=route)
+        )
+        await asyncio.sleep(0)
+        frame = sent[-1]
+        assert frame["route"] == route
+        assert registry.deliver(session, frame["request_id"], {"ok": True, "result": {"ok": 1}})
+        return await task
+
+    assert asyncio.run(run()) == {"ok": 1}
+
+
 def test_registry_picks_the_least_loaded_capable_device():
     registry.register(_session("t1", "d1", {"local_read_file"}, []))
     busy = _session("t1", "d2", {"local_read_file"}, [])
@@ -203,6 +226,7 @@ def test_websocket_handshake_ping_and_disconnect(monkeypatch):
             assert hello == {
                 "type": protocol.HELLO_OK, "device_id": device_id,
                 "capabilities": ["local_read_file"],
+                "features": [],
             }
 
             ws.send_json({"type": protocol.PING})
@@ -462,12 +486,15 @@ class _FakeResult:
 class _FakeDb:
     """只回答 executor 需要的两条 SELECT，避免为一个分支起数据库。"""
 
-    def __init__(self, tool_row: dict, binding=None) -> None:
+    def __init__(self, tool_row: dict, binding=None, route=None) -> None:
         self.tool_row = tool_row
         self.binding = binding
+        self.route = route
         self.commits = 0
 
     def execute(self, sql: str, params=()):
+        if "FROM device_tool_routes" in sql:
+            return _FakeResult(self.route)
         if "FROM tool_definitions" in sql:
             return _FakeResult(self.tool_row)
         if "FROM agent_tool_bindings" in sql:
@@ -491,7 +518,8 @@ def test_agent_executor_sends_device_tools_to_the_gateway(monkeypatch):
 
     captured: dict = {}
 
-    def fake_call(tenant_id, tool_name, arguments, timeout_ms=None, run_id=None):
+    def fake_call(tenant_id, tool_name, arguments, timeout_ms=None, run_id=None,
+                  device_id=None, route=None):
         captured.update(tenant_id=tenant_id, tool=tool_name, arguments=arguments,
                         timeout_ms=timeout_ms, run_id=run_id)
         return {"content": "hi"}
@@ -512,6 +540,35 @@ def test_agent_executor_sends_device_tools_to_the_gateway(monkeypatch):
         # 设备期限严格小于这一步 30s 的总预算。
         "timeout_ms": 29_500, "run_id": "run-1",
     }
+
+
+def test_agent_executor_passes_catalog_route_to_the_gateway(monkeypatch):
+    from services.agent_runtime import device_tools, execution
+    from services.agent_runtime.orchestrator import PlanStep
+
+    route = {
+        "device_id": "device-1", "local_service_id": "files",
+        "remote_name": "read_file", "revision": 3, "schema_digest": "digest",
+    }
+    captured: dict = {}
+
+    def fake_call(tenant_id, tool_name, arguments, timeout_ms=None, run_id=None,
+                  device_id=None, route=None):
+        captured.update(device_id=device_id, route=route)
+        return {"ok": True}
+
+    monkeypatch.setattr(device_tools, "call_device_tool", fake_call)
+    executor = execution.make_executor(
+        _FakeDb(_device_tool_row(), route={**route, "name": "local_read_file"}),
+        "t1", {"agent_id": "a1", "user_id": "u1"}, "secret", run_id="run-1",
+    )
+    result = asyncio.run(executor(PlanStep(step_id="s1", tool="local_read_file"),
+                                  {"path": "notes.md"}))
+    assert result == {"ok": True}
+    assert captured["device_id"] == "device-1"
+    assert captured["route"]["local_service_id"] == "files"
+    assert captured["route"]["remote_name"] == "read_file"
+    assert captured["route"]["revision"] == 3
 
 
 def test_agent_executor_marks_an_offline_device_non_retryable(monkeypatch):

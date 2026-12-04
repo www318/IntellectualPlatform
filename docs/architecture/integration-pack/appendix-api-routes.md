@@ -40,6 +40,7 @@
 | --- | --- | --- |
 | GET | `/api/agent/conversations` | `agent.py` |
 | GET | `/api/agent/conversations/{conversation_id}` | `agent.py` |
+| DELETE | `/api/agent/conversations/{conversation_id}` | `agent.py` |
 | GET | `/api/agent/runs` | `agent.py` |
 | POST | `/api/agent/runs` | `agent.py` |
 | GET | `/api/agent/runs/{run_id}` | `agent.py` |

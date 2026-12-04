@@ -9,5 +9,8 @@
 - [本地开发指南](development/local-setup.md)
 - [WP11.12 Workflow Studio](wp11-12-workflow-studio.md)
 - [IPX Desktop 与本地运行时（设备通道）](desktop-local-runtime.md)
+- [桌面端 Skills、MCP 与工具能力中心实现方案](desktop/skills-mcp-tools-implementation.md)
+- [AI 对话上下文详细实现设计](desktop/chat-context-implementation.md)
+- [B3-06-00 Reviewer API 工程审计](progress/reviewer-b3-06-00-api-engineering-audit.md)
 - [数据库统一迁移状态](database-unification.md)
 - [API 概览](api/overview.md)

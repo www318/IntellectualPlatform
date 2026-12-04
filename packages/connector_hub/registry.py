@@ -38,12 +38,14 @@ def builtin_registry() -> ConnectorRegistry:
     from packages.connector_hub.connectors.filesystem import FilesystemConnector
     from packages.connector_hub.connectors.github import GithubConnector
     from packages.connector_hub.connectors.s3 import S3Connector
+    from packages.connector_hub.connectors.web import WebConnector
     from packages.connector_hub.connectors.webdav import WebdavConnector
 
     registry = ConnectorRegistry()
     registry.register("filesystem", lambda config, credentials: FilesystemConnector(config))
     registry.register("s3", lambda config, credentials: S3Connector(config))
     registry.register("webdav", lambda config, credentials: WebdavConnector(config))
+    registry.register("web", lambda config, credentials: WebConnector(config))
     registry.register("postgres", lambda config, credentials: DatabaseConnector(config))
     registry.register("github", lambda config, credentials: GithubConnector(
         config, token=(credentials or {}).get("access_token", ""),

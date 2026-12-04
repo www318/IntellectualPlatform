@@ -114,6 +114,14 @@ def _percentiles(values: list[float]) -> dict[str, float]:
     }
 
 
+def _assert_p95(label: str, stats: dict) -> None:
+    """Make the capacity baseline a gate, not just a printed number."""
+    budget = float(os.getenv("IPX_MAX_P95_MS", "5000"))
+    p95 = float(stats.get("p95_ms") or 0)
+    if p95 > budget:
+        raise AssertionError(f"{label} p95 {p95}ms exceeds budget {budget}ms")
+
+
 def _retrieval_load(tenant_id: str, kb_id: str, requests: int, concurrency: int) -> dict:
     def one(_: int) -> tuple[int, float]:
         db = connect(tenant_id)
@@ -350,6 +358,7 @@ def run(documents: int, requests: int, concurrency: int, keep: bool) -> None:
         print(f"retrieval load: {requests} requests / {concurrency} concurrent")
         retrieval = _retrieval_load(tenant_id, kb_id, requests, concurrency)
         print(f"retrieval={json.dumps(retrieval)}")
+        _assert_p95("retrieval", retrieval)
 
         # 1k 文档的内联索引可能超过 access token 有效期，查询前重新登录。
         session = _request(client, "POST", "/api/auth/login", json={
@@ -360,6 +369,7 @@ def run(documents: int, requests: int, concurrency: int, keep: bool) -> None:
         print(f"http query load: {requests} requests / {concurrency} concurrent")
         query = _http_query_load(client, headers, kb_id, requests, concurrency)
         print(f"query={json.dumps(query)}")
+        _assert_p95("http query", query)
 
         if not keep:
             _cleanup_tenant(client, tenant_id)

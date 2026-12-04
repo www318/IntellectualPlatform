@@ -240,6 +240,34 @@ def test_revoke_blocks_pairing_and_closes_the_socket(monkeypatch):
             assert closed.value.code == 4403
 
 
+def test_purge_requires_revocation_and_removes_audit_rows(monkeypatch):
+    """物理删除只对已吊销设备开放，并级联清掉能力授权和调用审计。"""
+    account = register_account()
+    tenant_id = account["user"]["tenant_id"]
+    calls: list[str] = []
+
+    with TestClient(app) as client:
+        device = _register(client, account)
+        early = client.delete(f"/api/devices/{device['id']}/purge", headers=_headers(account))
+        assert early.status_code == 409
+
+        _insert_request(tenant_id, device["id"])
+        client.delete(f"/api/devices/{device['id']}", headers=_headers(account))
+        monkeypatch.setattr(devices_router, "disconnect_device",
+                            lambda tenant_id, device_id, timeout=3.0: calls.append(device_id) or True)
+        purged = client.delete(f"/api/devices/{device['id']}/purge", headers=_headers(account))
+
+    assert purged.status_code == 200, purged.text
+    assert purged.json() == {"id": device["id"], "deleted": True, "disconnected": True}
+    assert calls == [device["id"]]
+    assert _db_row(tenant_id, "SELECT count(*) AS n FROM devices WHERE id=?",
+                   (device["id"],))["n"] == 0
+    assert _db_row(tenant_id, "SELECT count(*) AS n FROM device_capabilities WHERE device_id=?",
+                   (device["id"],))["n"] == 0
+    assert _db_row(tenant_id, "SELECT count(*) AS n FROM device_requests WHERE device_id=?",
+                   (device["id"],))["n"] == 0
+
+
 def test_patch_updates_fields_and_can_revoke():
     account = register_account()
 

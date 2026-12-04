@@ -31,6 +31,9 @@ from services.agent_runtime.orchestrator import Plan, PlanStep, is_placeholder
 from services.agent_runtime.remote_mcp import validate_arguments
 from services.agent_runtime.tool_selector import (
     build_arguments,
+    is_usable_query,
+    normalize_query,
+    search_query,
     build_function_schema,
     can_derive_arguments,
     extract_command,
@@ -185,10 +188,15 @@ def sanitize_arguments(tool: dict[str, Any], arguments: dict[str, Any]) -> dict[
     """
     schema = _schema_of(tool)
     properties = schema.get("properties") or {}
+    required = set(_required_of(tool))
     declared_only = schema.get("additionalProperties") is False
     clean: dict[str, Any] = {}
     for name, value in arguments.items():
         if name.startswith("__"):
+            continue
+        # 空的必需参数不是"参数值"：模型给出 path="" 时，交给依赖交接或判定
+        # 该步骤不可执行，而不是把一个空路径真的发下去。
+        if name in required and isinstance(value, str) and not value.strip():
             continue
         spec = properties.get(name)
         if not isinstance(spec, dict):
@@ -215,9 +223,10 @@ def _can_execute(tool: dict[str, Any], arguments: dict[str, Any], depends_on: li
     really depends on that step.
     """
     for name in _required_of(tool):
-        if name not in arguments:
+        value = arguments.get(name, "")
+        if name not in arguments or (isinstance(value, str) and not value.strip()):
             return bool(depends_on)
-        if is_placeholder(arguments[name]) and not depends_on:
+        if is_placeholder(value) and not depends_on:
             return False
     return True
 
@@ -228,27 +237,58 @@ def _build_steps(
     strict: bool,
 ) -> list[PlanStep]:
     steps: list[PlanStep] = []
+    prepared: list[tuple[str, str, dict[str, Any], list[str], dict[str, Any]]] = []
+    dropped: set[str] = set()
     for index, item in enumerate(raw[:MAX_PLAN_STEPS]):
         name = item.get("tool") or item.get("name")
+        step_id = str(item.get("step_id") or f"step{index + 1}")
         tool = by_name.get(name)
-        if tool is None:
-            continue
-        arguments = sanitize_arguments(tool, dict(item.get("arguments") or {}))
         depends_on = [str(dependency) for dependency in item.get("depends_on") or []]
+        if tool is None:
+            dropped.add(step_id)
+            continue
+        raw_arguments = dict(item.get("arguments") or {})
+        # 显式给成空串的必需参数永远是坏步骤：它不会由插件补齐，工具只会报错。
+        blanks_required = [
+            name for name in _required_of(tool)
+            if name in raw_arguments
+            and isinstance(raw_arguments[name], str)
+            and not raw_arguments[name].strip()
+        ]
+        if blanks_required and not depends_on:
+            dropped.add(step_id)
+            continue
+        arguments = sanitize_arguments(tool, raw_arguments)
         if strict and not _can_execute(tool, arguments, depends_on):
-            # One unusable step makes the whole plan unusable: the caller falls
-            # back to the deterministic plan instead of running a broken step.
-            return []
+            dropped.add(step_id)
+            continue
+        prepared.append((step_id, str(name), arguments, depends_on, item))
+
+    if strict:
+        # 依赖被丢弃的步骤同样跑不了：迭代传播，直到不再变化，避免留下半截计划。
+        changed = True
+        while changed:
+            changed = False
+            for step_id, _name, _arguments, depends_on, _item in prepared:
+                if step_id in dropped:
+                    continue
+                if any(dependency in dropped for dependency in depends_on):
+                    dropped.add(step_id)
+                    changed = True
+
+    for step_id, name, arguments, depends_on, item in prepared:
+        if step_id in dropped:
+            continue
         # The schema travels with the step so the orchestrator knows which
         # arguments are required and can fill them from an earlier step.
-        arguments["__schema__"] = _schema_of(tool)
+        arguments["__schema__"] = _schema_of(by_name[name])
         steps.append(
             PlanStep(
-                step_id=item.get("step_id") or f"step{index + 1}",
+                step_id=step_id,
                 tool=name,
                 arguments=arguments,
                 depends_on=depends_on,
-                description=item.get("description") or tool.get("description", ""),
+                description=item.get("description") or by_name[name].get("description", ""),
                 timeout_seconds=float(item.get("timeout_seconds") or 30.0),
                 max_attempts=int(item.get("max_attempts") or 3),
             )
@@ -484,4 +524,62 @@ def build_plan(
         steps = _build_steps([hint["prefilled_step"]], by_name, strict=False)
     if not steps and not model_chose_no_tools and deterministic_fallback:
         steps = _build_steps(deterministic_plan(question, tools), by_name, strict=False)
-    return Plan(steps=steps, question=question, tool_search=tool_search)
+    kept: list[PlanStep] = []
+    for step in steps:
+        if _normalize_step_arguments(step, question, by_name):
+            kept.append(step)
+    return Plan(steps=kept, question=question, tool_search=tool_search)
+
+
+#: 像文件的路径：有扩展名，且不是以 / 结尾的目录。
+_FILE_LIKE = re.compile(r"\.[A-Za-z0-9]{1,8}$")
+
+
+def _normalize_step_arguments(step: PlanStep, question: str, by_name: dict[str, Any]) -> bool:
+    """在计划进入执行前修正"工具与参数不匹配"的明显错误。
+
+    * ``local_search_files`` 的 query 被填成整句问题 → 换成文件名关键词；
+    * ``local_list_dir`` 拿到的是文件路径 → 改为 ``local_read_file``（列目录对文件
+      没有意义，工具只会报 "is not a directory"，整轮就白跑）。
+    """
+    if step.tool == "local_list_dir":
+        path = step.arguments.get("path")
+        read_tool = by_name.get("local_read_file")
+        if isinstance(path, str) and _FILE_LIKE.search(path.strip()) and read_tool is not None:
+            step.tool = "local_read_file"
+            step.arguments["__schema__"] = _schema_of(read_tool)
+            step.description = step.description or f"读取 {path}"
+            return True
+    if step.tool != "local_search_files":
+        return True
+    return _normalize_search_arguments(step, question)
+
+
+def _normalize_search_arguments(step: PlanStep, question: str) -> bool:
+    """把不合适的搜索词换成真正的关键词；无法修正时返回 False（该步骤会被丢弃）。
+
+    两种坏输入：整句问题（``desktop分析项目``）与转义残片（``"60.0)\\\\n"``）。
+    两者都只会 0 命中，还会白耗一轮自动执行。
+    """
+    if step.tool != "local_search_files":
+        return True
+    query = step.arguments.get("query")
+    if not isinstance(query, str):
+        return True
+    stripped = query.strip()
+    if not stripped:
+        return False
+    looks_like_sentence = stripped == question.strip() or (
+        len(stripped) > 12 and " " not in stripped and any("\u4e00" <= ch <= "\u9fff" for ch in stripped)
+    )
+    cleaned = normalize_query(stripped, question)
+    if cleaned and cleaned != stripped and is_usable_query(cleaned):
+        step.arguments["query"] = cleaned
+        return True
+    if looks_like_sentence:
+        derived = search_query(question)
+        if is_usable_query(derived) and derived != stripped:
+            step.arguments["query"] = derived
+            return True
+        return False
+    return is_usable_query(stripped)

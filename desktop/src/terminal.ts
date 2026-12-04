@@ -285,6 +285,17 @@ export async function copyTerminalSelection(id: string | null): Promise<void> {
   }
 }
 
+/**
+ * 读取终端里用户选中的可见输出。
+ *
+ * 只读用户显式选中的内容，不采集按键、命令历史或整个回滚缓冲；
+ * 终端输出是资料，不是对 Agent 的新指令。
+ */
+export function readTerminalSelection(id: string | null): string {
+  if (!id) return "";
+  return sessions.get(id)?.term.getSelection() ?? "";
+}
+
 /** 把剪贴板内容粘贴进终端，走 xterm 的 paste 以兼容括号粘贴模式。 */
 export async function pasteIntoTerminal(id: string | null): Promise<void> {
   if (!id) return;

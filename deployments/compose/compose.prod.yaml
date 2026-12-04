@@ -9,6 +9,16 @@
 # abort startup, malware scanning becomes mandatory, TLS terminates at the edge
 # and traces are exported.
 services:
+  # The identity service mints JWTs while the API verifies them. Both must read
+  # the same secret files, otherwise production rejects every valid token.
+  identity:
+    environment:
+      IPX_ENV: prod
+      IPX_JWT_SECRET_FILE: /run/secrets/ipx_jwt_secret
+      IPX_INTERNAL_HMAC_SECRET_FILE: /run/secrets/ipx_internal_hmac_secret
+    secrets:
+      - ipx_jwt_secret
+      - ipx_internal_hmac_secret
   api:
     restart: always
     environment:
@@ -22,10 +32,12 @@ services:
       IPX_CLAMAV_HOST: clamav
       IPX_OTEL_ENABLED: "true"
       IPX_OTEL_ENDPOINT: http://otel-collector:4318/v1/traces
+      IPX_INTERNAL_TOKEN_FILE: /run/secrets/ipx_internal_token
     secrets:
       - ipx_jwt_secret
       - ipx_secret_key
       - ipx_internal_hmac_secret
+      - ipx_internal_token
     deploy:
       resources:
         limits: { cpus: "2", memory: 2g }
@@ -34,6 +46,19 @@ services:
       clamav: { condition: service_started }
       otel-collector: { condition: service_started }
 
+  # Development defaults are convenient locally; production must supply real
+  # credentials instead of silently inheriting the repository values.
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in production}
+  rabbitmq:
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?RABBITMQ_USER must be set in production}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set in production}
+  rustfs:
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?RUSTFS_ACCESS_KEY must be set in production}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?RUSTFS_SECRET_KEY must be set in production}
   mcp-server:
     restart: always
     environment:
@@ -83,6 +108,34 @@ services:
     restart: unless-stopped
     profiles: [core, observability]
 
+  browser-runtime:
+    restart: always
+    environment:
+      IPX_ENV: prod
+      IPX_STRICT_SECRETS: "true"
+      IPX_INTERNAL_TOKEN_FILE: /run/secrets/ipx_internal_token
+      IPX_OTEL_ENABLED: "true"
+      IPX_OTEL_ENDPOINT: http://otel-collector:4318/v1/traces
+    secrets:
+      - ipx_internal_token
+    deploy:
+      resources:
+        limits: { cpus: "2", memory: 2g }
+        reservations: { memory: 512m }
+
+  browser-worker:
+    restart: always
+    environment:
+      IPX_ENV: prod
+      IPX_STRICT_SECRETS: "true"
+      IPX_INTERNAL_TOKEN_FILE: /run/secrets/ipx_internal_token
+    secrets:
+      - ipx_internal_token
+    deploy:
+      resources:
+        limits: { cpus: "1", memory: 1g }
+        reservations: { memory: 256m }
+
 volumes:
   clamav-data:
 
@@ -93,3 +146,5 @@ secrets:
     file: ../../secrets/ipx_secret_key
   ipx_internal_hmac_secret:
     file: ../../secrets/ipx_internal_hmac_secret
+  ipx_internal_token:
+    file: ../../secrets/ipx_internal_token

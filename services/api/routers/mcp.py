@@ -29,6 +29,7 @@ from services.api.routers.common import audit, knowledge_answer, owned_kb, requi
 from services.api.routers.models import McpEndpointCreateRequest, McpServerCreateRequest
 from services.api.security import current_user
 from services.api.tool_sync import synchronize_server_tools
+from services.agent_runtime.redaction import redact_json
 from services.api.secrets import secret
 
 router = APIRouter()
@@ -83,7 +84,7 @@ async def sync_mcp_server(server_id: str, auth=Depends(current_user), db=Depends
         validate_server_url(server["endpoint_url"])
         protocol, tools = await discover_tools(server["endpoint_url"], server["auth_env"])
         summary = synchronize_server_tools(db, auth["tenant"], server, tools)
-        db.execute("UPDATE mcp_servers SET protocol_version=?,status='active' WHERE id=?", (protocol, server_id))
+        db.execute("UPDATE mcp_servers SET protocol_version=?,status='ready' WHERE id=?", (protocol, server_id))
         audit(db, auth, "mcp.server.sync", "mcp_server", server_id, {"tool_count": len(tools), **summary})
         db.commit()
     except Exception as error:
@@ -195,6 +196,11 @@ def install_mcp_manifest(body: dict, auth=Depends(current_user), db=Depends(get_
         raise HTTPException(error.status_code, str(error)) from error
 
     policy = apply_manifest_policy(db, auth["tenant"], server_id, manifest)
+    # 保存 manifest 策略，供每次 /sync 后重新收敛 allow 白名单（G12）。
+    db.execute(
+        "UPDATE mcp_servers SET manifest_policy_json=? WHERE id=? AND tenant_id=?",
+        (json.dumps(manifest, ensure_ascii=False, sort_keys=True), server_id, auth["tenant"]),
+    )
     audit(db, auth, "mcp.manifest.install", "mcp_server", server_id,
           {"name": manifest["name"], "tools": len(synced["tools"]), **policy})
     db.commit()
@@ -278,7 +284,7 @@ async def mcp_endpoint(request: Request, auth=Depends(current_user), db=Depends(
                 "INSERT INTO tool_executions(id,tenant_id,agent_id,tool_id,requested_by,tool_name,status,arguments_json,endpoint_url) "
                 "VALUES(?,?,?,?,?,?,?,?,?)",
                 (execution_id, auth["tenant"], agent["id"], tool_row["id"], auth["sub"], tool_name,
-                 "waiting_approval" if approval_required else "running", json.dumps(arguments, ensure_ascii=False),
+                 "waiting_approval" if approval_required else "running", json.dumps(redact_json(arguments), ensure_ascii=False),
                  tool_row["endpoint_url"] or ""),
             )
             if approval_required:
@@ -347,14 +353,19 @@ async def mcp_endpoint(request: Request, auth=Depends(current_user), db=Depends(
                     elif tool_row["transport"] == "device":
                         # 设备离线时这里抛 DeviceError，落成一次失败的执行记录，
                         # 而不是静默回退到服务端执行。
+                        from services.agent_runtime.device_catalog import route_for_tool
+
+                        route = route_for_tool(db, auth["tenant"], str(tool_row["id"]))
                         payload = call_device_tool(
                             auth["tenant"], tool_name, arguments, run_id=execution_id,
+                            device_id=route.get("device_id") if route else None,
+                            route=route,
                         )
                     else:
                         raise RuntimeError("Tool transport is unavailable")
                     duration_ms = int((time.monotonic() - started) * 1000)
                     encoded = json.dumps(payload, ensure_ascii=False, default=str)
-                    db.execute("UPDATE tool_executions SET status='completed',result_json=?,duration_ms=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (encoded, duration_ms, execution_id))
+                    db.execute("UPDATE tool_executions SET status='completed',result_json=?,duration_ms=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (json.dumps(redact_json(payload), ensure_ascii=False, default=str), duration_ms, execution_id))
                     audit(db, auth, "tool.execution.completed", "tool_execution", execution_id, {"tool": tool_name, "duration_ms": duration_ms})
                     db.commit()
                     result = {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, default=str)}], "structuredContent": payload, "isError": False}

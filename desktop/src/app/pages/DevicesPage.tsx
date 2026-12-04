@@ -9,6 +9,7 @@ import type {
 import { fmtTime, toast } from "../../ui";
 import { nativeWorkspace } from "../../workspace";
 import { client } from "../api";
+import { useConfirm } from "../confirm";
 import { goBack } from "../router";
 
 type DeviceFilter = "all" | "online" | "offline" | "revoked";
@@ -195,6 +196,7 @@ export function DevicesPage() {
   const [error, setError] = useState<string | null>(null);
 
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const confirm = useConfirm();
 
   const load = useCallback(async (alive: () => boolean = () => true) => {
     try {
@@ -312,6 +314,32 @@ export function DevicesPage() {
     }
   }
 
+  async function purgeDevice(device: DeviceItem) {
+    if (busy) return;
+    const ok = await confirm({
+      title: `永久删除「${device.name}」？`,
+      body: "设备、能力授权与全部调用审计都会被删除，无法恢复。若只想断开连接并保留审计，请改用「吊销」。",
+      confirmLabel: "永久删除",
+      tone: "danger",
+    });
+    if (!ok) return;
+    setBusy(device.id);
+    try {
+      await client.request(`/devices/${encodeURIComponent(device.id)}/purge`, { method: "DELETE" });
+      toast("设备已永久删除", "ok");
+      if (selectedId === device.id) {
+        setSelectedId(null);
+        setRequests([]);
+      }
+      if (token?.deviceId === device.id) setToken(null);
+      await load();
+    } catch (cause) {
+      toast(messageOf(cause), "error");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   function refresh() {
     void load();
   }
@@ -421,7 +449,10 @@ export function DevicesPage() {
           <div className="admin-row-actions">
             <button className="btn sm" type="button" onClick={() => openRequests(device.id)}>调用明细</button>
             {isRevoked ? (
-              <button className="btn sm" type="button" disabled={working} onClick={() => void patchDevice(device.id, { status: "active" }, "设备已恢复")}>重新启用</button>
+              <>
+                <button className="btn sm" type="button" disabled={working} onClick={() => void patchDevice(device.id, { status: "active" }, "设备已恢复")}>重新启用</button>
+                <button className="btn sm danger" type="button" disabled={working} onClick={() => void purgeDevice(device)}>删除</button>
+              </>
             ) : isPending ? (
               <>
                 <button className="btn sm" type="button" onClick={() => setEditing({ id: device.id, kind: "rename" })}>改名</button>
@@ -691,7 +722,7 @@ export function DevicesPage() {
         ) : null}
       </div>
 
-      <p className="table-foot">设备通道仍只读；吊销是软删除，保留调用审计。调用明细只展示最近 50 条。</p>
+      <p className="table-foot">设备通道仍只读；吊销是软删除，保留调用审计；删除用于已吊销设备，会连同授权与调用记录一起移除。调用明细只展示最近 50 条。</p>
     </section>
   );
 }

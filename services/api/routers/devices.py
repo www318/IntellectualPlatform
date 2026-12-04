@@ -12,14 +12,17 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime
+from typing import Iterator
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 
+from services.agent_runtime import device_catalog
 from services.agent_runtime.device_tools import disconnect_device, online_device_ids
-from services.api.database import get_db
+from services.api.database import connect, get_db
 from services.api.routers.common import audit, require_admin
 from services.api.routers.models import (
     DeviceCapabilitiesRequest,
+    DeviceCatalogRequest,
     DeviceCreateRequest,
     DeviceUpdateRequest,
 )
@@ -87,6 +90,81 @@ def _token(tenant_id: str, device_id: str) -> str:
 
 def _iso(value) -> str | None:
     return value.isoformat() if isinstance(value, datetime) else value
+
+
+def device_identity(
+    x_device_tenant: str = Header(default="", alias="X-Device-Tenant"),
+    x_device_id: str = Header(default="", alias="X-Device-Id"),
+    x_device_token: str = Header(default="", alias="X-Device-Token"),
+) -> Iterator[dict]:
+    """设备身份认证：令牌与租户+设备 ID 在 HMAC 上绑定，客户端不能自报其它租户。
+
+    与网关 ``hello`` 使用同一套派生规则，因此设备不需要额外的 API 账号；设备
+    必须是 ``active``，待批准或已吊销都拒绝。
+    """
+    tenant_id = x_device_tenant.strip()
+    device_id = x_device_id.strip()
+    token = x_device_token.strip()
+    if not tenant_id or not device_id or not token:
+        raise HTTPException(401, "device credentials are required")
+    try:
+        uuid.UUID(device_id)
+    except ValueError:
+        raise HTTPException(401, "invalid device token") from None
+    if not protocol.verify_device_token(tenant_id, device_id, token):
+        raise HTTPException(401, "invalid device token")
+    db = connect(tenant_id)
+    try:
+        row = db.execute(
+            "SELECT id,status FROM devices WHERE id=? AND tenant_id=?",
+            (device_id, tenant_id),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(401, "invalid device token")
+        if str(row["status"]) != "active":
+            raise HTTPException(403, "device is not active")
+        yield {"tenant_id": tenant_id, "device_id": device_id, "db": db}
+    finally:
+        db.close()
+
+
+@router.post("/api/devices/{device_id}/tool-catalog")
+def publish_device_tool_catalog(
+    device_id: str,
+    body: DeviceCatalogRequest,
+    identity=Depends(device_identity),
+):
+    """设备上报本地 MCP 目录；revision 必须递增，登记后默认不绑定 Agent。"""
+    if device_id != identity["device_id"]:
+        raise HTTPException(403, "device id does not match the authenticated device")
+    db = identity["db"]
+    try:
+        result = device_catalog.apply_catalog(
+            db, identity["tenant_id"], device_id, body.model_dump(),
+        )
+        db.commit()
+    except device_catalog.CatalogError as error:
+        db.rollback()
+        raise HTTPException(
+            error.status_code,
+            {"code": error.code, "message": error.message},
+        ) from error
+    except Exception:
+        db.rollback()
+        raise
+    return result
+
+
+@router.get("/api/devices/{device_id}/tool-catalog")
+def get_device_tool_catalog(
+    device_id: str,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """查看设备最近一次发布的目录；普通租户用户可读，写操作仍需设备身份。"""
+    row = _device(db, auth["tenant"], device_id)
+    snapshot = device_catalog.catalog_snapshot(db, auth["tenant"], device_id)
+    return {**snapshot, "device_id": str(row["id"]), "device_name": row["name"]}
 
 
 def _describe(row, capabilities: list[str], online: bool | None) -> dict:
@@ -260,6 +338,25 @@ def revoke_device(device_id: str, auth=Depends(current_user), db=Depends(get_db)
         "status": "revoked",
         "disconnected": disconnect_device(auth["tenant"], device_id),
     }
+
+
+@router.delete("/api/devices/{device_id}/purge")
+def purge_device(device_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    """物理删除设备：只允许删除已吊销的设备。
+
+    与 ``DELETE /api/devices/{id}``（软吊销）不同，这里会真正删掉 devices 行；
+    device_capabilities 与 device_requests 通过 ON DELETE CASCADE 一起清空，
+    调用审计也随之消失。因此要求先吊销，给误操作留一道确认。
+    """
+    require_admin(db, auth)
+    row = _device(db, auth["tenant"], device_id)
+    if row["status"] != "revoked":
+        raise HTTPException(409, "Revoke the device before deleting it")
+    dropped = disconnect_device(auth["tenant"], device_id)
+    audit(db, auth, "device.purge", "device", device_id, {"name": row["name"]})
+    db.execute("DELETE FROM devices WHERE id=? AND tenant_id=?", (device_id, auth["tenant"]))
+    db.commit()
+    return {"id": device_id, "deleted": True, "disconnected": dropped}
 
 
 @router.post("/api/devices/{device_id}/token")

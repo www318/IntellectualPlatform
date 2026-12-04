@@ -66,7 +66,7 @@ flowchart LR
 | outbox-relay | Python | `services/outbox_relay/relay.py` | 事务性发件箱投递 | ✅ |
 | ingestion-worker | Python | `services/ingestion_worker/worker.py` | 解析、分块、索引、对账 | ✅ |
 | connector_hub | Python 包 + worker | `services/connector_hub`、`packages/connector_hub` | 六类数据源连接器、OAuth、同步 | ✅ |
-| Feishu connector | Python（另有 Go 版） | `services/feishu_connector`、`services/feishu-connector` | 事件、卡片、审批回调 | ⚠️ 双实现 |
+| Feishu connector | Go 入口 + Python worker | `services/feishu-connector`（验签/WS/入队）、`services/feishu_connector`（去重/业务/回写） | 事件、卡片、审批回调 | ✅ 流水线：Go 生产 `ipx.feishu.events`，Python 消费；不是双实现 |
 | Workflow | Python + Temporal | `services/workflow_engine` | DAG 编译、节点执行、补偿 | ✅ |
 | Agent Team | Python + Temporal | `services/team` | 多 Agent 协作运行 | 🟡 与 collaboration 重叠 |
 | Collaboration | Python（DB / Temporal 双模式） | `services/api/routers/collaboration*.py` | 协作 run 状态机 | ⚠️ 两套状态持有者 |

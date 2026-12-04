@@ -43,6 +43,7 @@
 | POST | `/api/agent/runs` | 启动 Agent Run，可延续用户自己的会话 |
 | GET | `/api/agent/runs/{runId}` | 查询持久化运行状态与步骤检查点 |
 | GET | `/api/agent/conversations/{conversationId}` | 读取当前用户会话记忆与消息引用 |
+| DELETE | `/api/agent/conversations/{conversationId}` | 删除当前用户的一条历史对话，级联清理消息与其运行记录 |
 | POST | `/api/mcp` | MCP Streamable HTTP JSON-RPC 初始化、工具列表和工具调用 |
 | GET/POST | `/api/tool-registry` | 列出租户内工具目录/注册工具（管理员） |
 | GET/POST | `/api/agents` | 列出租户 Agent/创建 Agent（管理员） |
@@ -54,6 +55,7 @@
 | POST | `/api/tool-approvals/{approvalId}/decision` | 批准/拒绝；必须由不同于请求人的租户管理员处理 |
 | GET/POST | `/api/devices` | 列出/注册本地设备（管理员）；注册同时授权能力并返回设备令牌 |
 | PATCH/DELETE | `/api/devices/{id}` | 改名、改平台/工作区/状态；删除即软吊销并断开在线连接 |
+| DELETE | `/api/devices/{id}/purge` | 永久删除已吊销设备，级联移除能力授权与调用审计 |
 | PUT | `/api/devices/{id}/capabilities` | 用完整集合覆盖本地工具授权（需重新握手） |
 | POST | `/api/devices/{id}/token` | 重新配对，取回确定性派生的设备令牌 |
 | GET | `/api/devices/{id}/requests` | 设备调用明细：下发审计（参数、状态、错误、耗时），支持 `status`/`limit` |

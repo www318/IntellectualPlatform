@@ -337,3 +337,56 @@ def cost_summary(
         {"key": str(row["key"]), "amount": float(row["amount"] or 0), "entries": int(row["entries"] or 0)}
         for row in rows
     ]
+
+
+@router.get("/api/costs/tools")
+def tool_cost_summary(
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """工具执行成本汇总（G22）：第三方服务费按 tool_executions.cost_usd 记账。
+
+    模型 Token 成本在 model_usage/cost_entries；工具与外部服务费用是独立科目，
+    ``unpriced`` 是尚未拿到账单的调用次数。
+    """
+    rows = db.execute(
+        "SELECT tool_name, COUNT(*) AS calls, COALESCE(SUM(cost_usd),0) AS amount, "
+        "SUM(CASE WHEN cost_usd IS NULL THEN 1 ELSE 0 END) AS unpriced "
+        "FROM tool_executions WHERE tenant_id=? GROUP BY tool_name ORDER BY amount DESC",
+        (auth["tenant"],),
+    ).fetchall()
+    return [
+        {
+            "tool": str(row["tool_name"]),
+            "calls": int(row["calls"] or 0),
+            "amount_usd": float(row["amount"] or 0),
+            "unpriced_calls": int(row["unpriced"] or 0),
+        }
+        for row in rows
+    ]
+
+
+@router.post("/api/costs/tools/{execution_id}")
+def record_tool_cost(
+    execution_id: str,
+    body: dict,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """为一次工具调用登记外部成本（管理员）；金额单位 USD。"""
+    require_admin(db, auth)
+    try:
+        amount = float(body.get("amount_usd"))
+    except (TypeError, ValueError):
+        raise HTTPException(422, "amount_usd must be a number")
+    if amount < 0:
+        raise HTTPException(422, "amount_usd must be >= 0")
+    updated = db.execute(
+        "UPDATE tool_executions SET cost_usd=? WHERE id=? AND tenant_id=?",
+        (amount, execution_id, auth["tenant"]),
+    ).rowcount
+    if not updated:
+        raise HTTPException(404, "Tool execution not found")
+    audit(db, auth, "tool.cost.recorded", "tool_execution", execution_id, {"amount_usd": amount})
+    db.commit()
+    return {"execution_id": execution_id, "amount_usd": amount}

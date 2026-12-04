@@ -1,0 +1,256 @@
+{
+  "generated_at": "2026-12-03T10:40:11.019468+00:00",
+  "base_url": "http://127.0.0.1:18000",
+  "questions": "/Volumes/Samsung SSD 860 EVO 500G Media/IntellectualPlatform/evals/chat_quality/questions_extended.json",
+  "account": {
+    "email": "chat-eval-1796294314@example.test",
+    "tenant_slug": "chat-eval-1796294314-c14f876d"
+  },
+  "knowledge_base_id": "b4a52899-a05e-42ab-b45d-6f7f14c51837",
+  "summary": {
+    "total_cases": 4,
+    "passed": 4,
+    "failed": 0,
+    "by_category": {
+      "web": {
+        "total": 3,
+        "passed": 3
+      },
+      "tool": {
+        "total": 1,
+        "passed": 1
+      }
+    },
+    "by_cause": {
+      "pass": 4
+    },
+    "planner_modes": {
+      "model": 4
+    },
+    "degraded_turns": 0,
+    "total_turns": 4,
+    "latency_ms": {
+      "p50": 26384,
+      "p95": 47144,
+      "mean": 22465
+    }
+  },
+  "cases": [
+    {
+      "id": "EXT-NEWS-1",
+      "category": "web",
+      "title": "近期新闻：2025 年诺贝尔化学奖",
+      "turns": [
+        {
+          "question": "请搜索 2025 年诺贝尔化学奖得主，并给出来源链接。",
+          "http_status": 200,
+          "latency_ms": 7557,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "2025 年诺贝尔化学奖授予北川进（Susumu Kitagawa）、理查德·罗布森（Richard Robson）和奥马尔·M·亚吉（Omar M. Yaghi），表彰他们在金属有机框架开发方面的贡献。\n需要说明的是，目前检索结果只核验到搜索摘要，相关新闻正文尚未抓取，因此获奖名单和奖项理由应以诺奖官网或上述来源正文进一步确认。\n来源链接：\n- 中国教育和科研计算机网：https://www.cernet.edu.cn/rd/special_topic/nobel/hx/202510/t20251009_2693271.shtml\n- 中国科学院：https://www.cas.cn/kj/202510/t20251008_5084620.shtml\n- 解放日报·上观新闻（jfdaily）：https://m.jfdaily.com/wx/detail.do?id=995738\n- 维基百科“诺贝尔化学奖得主列表”：https://zh.wikipedia.org/zh-hans/%E8%AF%BA%E8%B4%9D%E5%B0%94%E5%8C%96%E5%AD%A6%E5%A5%96%E5%BE%97%E4%B8%BB%E5%88%97%E8%A1%A8\n搜索摘要还提到，颁奖时间为北京时间 10 月 8 日，奖金为 1100 万瑞典克朗；这些细节同样来自搜索摘要，尚未通过正文核验。",
+          "citation_count": 5,
+          "citations": [
+            {
+              "filename": "2025年诺贝尔化学奖揭晓-高校科技-中国教育和科研计算机网CERNET",
+              "version": null,
+              "text": "北京时间10月8日，2025年诺贝尔化学奖揭晓获奖名单，瑞典皇家科学院宣布，将2025年诺贝尔化学奖授予北川进（Susumu Kitagawa），理查德·罗布森 （Richard Robson）和奥马尔·M·亚吉（Omar M. Yaghi） ，以表彰他们“在金属有机框架领域的发展”。获奖奖金为1100万瑞典克朗。\n\n　　北川进（Susumu Kitagawa）\n\n北川进（Susumu Kitag"
+            },
+            {
+              "filename": "刚刚揭晓！三名科学家获得2025年诺贝尔化学奖",
+              "version": null,
+              "text": "北京时间8日17时45分，2025年度诺贝尔化学奖揭晓。今年化学奖授予北川进、理查德·罗布森和奥马尔·M·亚吉，获奖理由是“用于开发金属有机框架材料”。\n\n在今天之前，1901年至2024年，诺贝尔化学奖已颁奖116次，共计195人获奖，其中8位女性；最年轻获奖者是弗里德里克·约里奥，获奖时35岁；最年长的获奖者是“足够好”老爷爷——约翰·B·古迪纳夫，获奖时97岁。 弗雷德里克·桑格和卡尔·巴里"
+            },
+            {
+              "filename": "诺贝尔化学奖得主列表 - 维基百科，自由的百科全书",
+              "version": null,
+              "text": "|  | 约翰·江珀 | 美国 |\n| 2025年 |  | 北川进 | 日本 | “开发出金属有机框架” \"for the development of metal-organic frameworks\" |\n|  | 理查德·罗布森 | 英国  澳大利亚 |\n|  | 奥马尔·M·亚基 | 约旦  美国  沙乌地阿拉伯 |\n| 2026年 |  | 亨利·B·卡甘 | 法国 | “发现不对称有"
+            },
+            {
+              "filename": "三名科学家因金属有机框架研究获2025年诺贝尔化学奖----中国科学院",
+              "version": null,
+              "text": "上海科技大学（简称“上科大”），由上海市人民政府与中国科学院共同举办、共同建设，由上海市人民政府主管，2013年经教育部正式批准。上科大致力于服务国家经济社会发展战略，培养科技创新创业人才，努力建设一所小规模、高水平、国际化的研究型、创新型大学。\n\n工作动态/ 更多\n\n科普场馆/ 更多\n\n中国科学院学部\n\n中国科学院院部\n\n语音播报\n\n10月8日，在瑞典斯德哥尔摩举行的2025年诺贝尔化学奖公布现"
+            },
+            {
+              "filename": "2025年诺贝尔化学奖得主奥马尔·亚吉重访南京大学",
+              "version": null,
+              "text": "11月22日，南京大学“仙林论坛”第二十三期学术报告会在鼓楼校区大礼堂举行。暌违十载后，2025年诺贝尔化学奖获得者、中国科学院外籍院士、美国国家科学院院士、加州大学伯克利分校教授奥马尔·亚吉（Omar M. Yaghi）重访南京大学，作题为“AIMATRY：AI智启材料新纪元”的学术报告，分享其最新科研成果与思考。\n\n作为网格化学领域的开拓者，亚吉教授因发展了金属有机框架材料（metal-org"
+            }
+          ],
+          "tools": [
+            "web_search"
+          ],
+          "completed_tools": [
+            "web_search"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "EXT-MULTI-1",
+      "category": "web",
+      "title": "多域名检索：FastAPI 与 Django",
+      "turns": [
+        {
+          "question": "请搜索 FastAPI 和 Django 当前最新稳定版本，并分别给出官方来源链接。",
+          "http_status": 200,
+          "latency_ms": 47144,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "FastAPI 的最新稳定版可以确认是 **0.165.0**；Django 的版本号在本轮抓取中未能确认，因为官方下载页虽然成功打开，但返回的正文没有包含版本号段落，所以不宜只凭印象给出数字。\n**FastAPI**\n- 官方 PyPI 项目页显示 `fastapi 0.165.0`，这是当前发布版本：https://pypi.org/project/fastapi/\n- 官方 Release Notes 页面（https://fastapi.tiangolo.com/release-notes/）本次抓取到的片段只包含最近的更新条目，没有出现版本号标题，因此不能作为版本号的确证；版本号以 PyPI 页面为准。\n- 第三方聚合站也曾把 0.165.0 列在最新发布首位，与 PyPI 页面一致，但第三方内容不作为官方依据。\n**Django**\n- 官方下载页已成功抓取，但正文只包含“我们建议使用最新版 Python”等说明，没有出现“Latest stable release”及其版本号段落，因此无法从本轮结果确认具体版本：https://www.djangoproject.com/download/\n- 建议直接查看上述下载页的 “Latest stable release” 区块，或官方发布说明 https://docs.djangoproject.com/en/stable/releases/ 以获取确切版本号。\n- 本轮其他 Django 资料（中文文档、废弃时间表、第三方镜像）只能说明文档版本选择器中出现了 `6.1 dev`、`6.0`、`5.2` 等条目，不足以证明哪个是当前稳定发行版，因此我没有把它们当作版本结论。\n如需，我可以再抓取 Django 下载页的 “Latest stable release” 区块或 Weblog 发布公告，以补全 Django 的准确版本号和官方链接。",
+          "citation_count": 9,
+          "citations": [
+            {
+              "filename": "fastapi 0.69.0 on Python PyPIMenuTwitterGitHub",
+              "version": null,
+              "text": "fastapi 0.69.0 on Python PyPI latest releases: 0.165.0, 0.164.0, 0.163.2... 5 years ago Breaking Changes - Upgrade This release adds support for Trio. ✨\n\nIt upgrades the version of Starlette to 0.15.0"
+            },
+            {
+              "filename": "fastapi 0.102.0 on Python PyPIMenuTwitterGitHub",
+              "version": null,
+              "text": "fastapi 0.102.0 on Python PyPI latest releases: 0.165.0, 0.164.0, 0.163.2... 3 years ago Features ✨ Add support for disabling the separation of input and output JSON Schemas in OpenAPI with Pydantic v"
+            },
+            {
+              "filename": "Release Notes - FastAPI",
+              "version": null,
+              "text": "Skip to content Release Notes¶ AI coding agents Use the official FastAPI skill for your installed version. Install it from your project directory:\n\nuvxlibrary-skills See Develop with AI. Latest Change"
+            },
+            {
+              "filename": "编写你的第一个 Django 补丁 | Django 文档 | Django",
+              "version": null,
+              "text": "这份文档只适用于一个不安全的 Django 版本，并且这个版本不再被支持了。请升级到更新的发行版。 跳到主要内容 Django The web framework for perfectionists with deadlines. Menu\n\n切换主题（当前主题：自动） 切换主题（当前主题：浅色） 切换主题（当前主题：深色） Toggle Light / Dark / Auto color th"
+            },
+            {
+              "filename": "Django废弃时间表 | Django 文档 | Django",
+              "version": null,
+              "text": "这份文档只适用于一个不安全的 Django 版本，并且这个版本不再被支持了。请升级到更新的发行版。 跳到主要内容 Django The web framework for perfectionists with deadlines. Menu\n\n切换主题（当前主题：自动） 切换主题（当前主题：浅色） 切换主题（当前主题：深色） Toggle Light / Dark / Auto color th"
+            }
+          ],
+          "tools": [
+            "web_research",
+            "web_fetch"
+          ],
+          "completed_tools": [
+            "web_research",
+            "web_fetch"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "EXT-WEAK-EVIDENCE-1",
+      "category": "web",
+      "title": "弱证据时拒绝猜测",
+      "turns": [
+        {
+          "question": "请搜索并不存在的产品 Qinux PolarBreeze X9 的官方规格参数；如果没有官方来源，请直接说明无法确认，不要猜测。",
+          "http_status": 200,
+          "latency_ms": 26384,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "无法确认 Qinux PolarBreeze X9 的官方规格参数；现有结果既没有证明“X9”型号存在，也没有提供 Qinux 官方发布的 X9 技术规格。\n- 搜索摘要中出现的 `5V/2A`、`2–7W`、`3000mAh`、`325×75×75mm` 等数据，对应的是第三方零售页上的“Qinux PolarBreeze”，并非“X9”；这些内容只是搜索摘要，且后续抓取该 GadgetShack 页面时只得到导航内容，未核验到规格正文，因此不能当作 X9 的官方参数。\n- 一篇相关评测稿明确标注为付费广告稿，只转述品牌说法，未列出具体规格，也未出现“X9”；文中提到的官网 `polarbreeze.getqinux.com` 页面内容未被取得，无法核实。\n- 其余结果为 YouTube、播客或评测页面，均未提供可核验的官方规格。\n因此，不应采用上述数字作为 Qinux PolarBreeze X9 的官方规格；要确认，需要型号明确标注为 X9 的 Qinux",
+          "citation_count": 10,
+          "citations": [
+            {
+              "filename": "Qinux PolarBreeze – GadgetShack",
+              "version": null,
+              "text": "Specifications:\n\n- Material: ABS + silicone + electroplating + electronic components\n- Input Voltage/Current: 5V / 2A\n- Rated Power: 2–7W\n- Battery Capacity: 3000mAh\n- Usage Time: 3–8 hours per charge"
+            },
+            {
+              "filename": "Qinux Polarbreeze, Polar Breeze, Portable Bladeless Air Cooler Fan, Fast Bladeless Cooling, Ultra-Quiet Airflow, Portable Design with Low Energy Consumption for Home & Office Use (Blue-Charge) : Amazon.co.uk: Home & Kitchen",
+              "version": null,
+              "text": "Submit Feedback\n\nPlease sign in to provide feedback.\n\n| Colour | Blue-charge |\n---|\n| Electric Fan Design | Table Fan |\n| Style | Modern |\n\n| Item Dimensions D x W x H | 20D x 20W x 10H centimetres |\n"
+            },
+            {
+              "filename": "Qinux PolarBreeze Review — Does it Work or a Scam?",
+              "version": null,
+              "text": "🚩 Important specifications, including detailed airflow performance, battery endurance, and measurable cooling capacity, are either vague or missing entirely\n\n🚩 Customer ratings displayed on the websit"
+            },
+            {
+              "filename": "Qinux PolarBreeze Reviews (Product Review!) - Stay Comfortable Anywhere! - Podcast on Firstory",
+              "version": null,
+              "text": "While exact specifications can vary depending on the seller or version being promoted, the Qinux PolarBreeze is commonly associated with the following features:\n\n### 1. Portable Design\n\nThe device is "
+            },
+            {
+              "filename": "PolarBreeze Air Conditioner Original,Free Hook,Qinux Polar Breeze Air Conditioner,New & Improved 2026 Version,Compact and Portable,Three Adjustable Settings,Ultra-Quiet : Amazon.co.uk: Home & Kitchen",
+              "version": null,
+              "text": "|  |  |\n --- |\n| Special Features | Remote Controlled |\n| Colour | White |\n| Is Outdoor Unit Required | No |\n| Air Conditioner Application | Residential |\n\n|  |  |\n --- |\n| Power Source | Battery Powe"
+            }
+          ],
+          "tools": [
+            "web_search",
+            "web_research"
+          ],
+          "completed_tools": [
+            "web_search",
+            "web_research"
+          ],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    },
+    {
+      "id": "EXT-FETCH-FAIL-1",
+      "category": "tool",
+      "title": "页面抓取失败降级",
+      "turns": [
+        {
+          "question": "请读取 https://example.com/this-page-does-not-exist-404 并告诉我页面标题；如果读取失败，请直接说明失败原因，不要猜测。",
+          "http_status": 200,
+          "latency_ms": 8775,
+          "status": "completed",
+          "mode": "orchestrated",
+          "answer": "无法读取该页面：HTTP 404。请确认链接可访问后重试，或换一个信息来源。",
+          "citation_count": 0,
+          "citations": [],
+          "tools": [
+            "web_fetch"
+          ],
+          "completed_tools": [],
+          "planner": {
+            "mode": "model",
+            "reason": "planned",
+            "degraded": false,
+            "model": "deepseek-flash",
+            "error": ""
+          },
+          "error": "HTTP 404",
+          "usage": {},
+          "causes": []
+        }
+      ],
+      "primary_cause": "pass"
+    }
+  ]
+}

@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ipx.dev/schemas/ipx-plugin.schema.json",
+  "title": "IPX Plugin Package Manifest",
+  "description": "ipx-plugin.json — the declarative contract of an IPX plugin package. The manifest is a declaration, not an authorization: requested permissions are granted by an administrator, never by the manifest itself.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["key", "name", "version", "entrypoint"],
+  "properties": {
+    "key": {
+      "type": "string",
+      "description": "Globally stable, lower-case namespaced plugin id, e.g. acme.cost-guard.",
+      "pattern": "^[a-z][a-z0-9_.\\-]{1,127}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "version": {
+      "type": "string",
+      "description": "SemVer (x.y.z).",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "type": {
+      "type": "string",
+      "enum": ["tool", "connector", "model_provider", "trigger", "ui_extension", "knowledge"],
+      "default": "tool"
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 4000
+    },
+    "risk_level": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3,
+      "default": 0
+    },
+    "runtime": {
+      "type": "string",
+      "enum": ["process", "container"],
+      "default": "process",
+      "description": "Isolation mode. Third-party plugins should ship as container."
+    },
+    "entrypoint": {
+      "type": "array",
+      "description": "Argv executed directly — never through a shell; shell metacharacters are rejected.",
+      "items": { "type": "string", "minLength": 1 },
+      "minItems": 1
+    },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "id"],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["model", "tool", "retriever", "agent", "answer", "context"]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_.\\-]{1,127}$"
+          },
+          "description": { "type": "string", "maxLength": 1000 },
+          "inputSchema": {
+            "type": "object",
+            "description": "Tool contract schema; must set additionalProperties=false.",
+            "properties": {
+              "type": { "const": "object" },
+              "additionalProperties": { "const": false }
+            }
+          },
+          "side_effects": { "type": "boolean", "default": false }
+        }
+      },
+      "default": []
+    },
+    "requires": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "string",
+            "pattern": "^(model|tool|retriever|agent|answer|context):[a-z][a-z0-9_.\\-]{1,127}$"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "id"],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["model", "tool", "retriever", "agent", "answer", "context"]
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.\\-]{1,127}$"
+              },
+              "version": { "type": "string" }
+            }
+          }
+        ]
+      },
+      "default": []
+    },
+    "optional_requires": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "string",
+            "pattern": "^(model|tool|retriever|agent|answer|context):[a-z][a-z0-9_.\\-]{1,127}$"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "id"],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["model", "tool", "retriever", "agent", "answer", "context"]
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.\\-]{1,127}$"
+              },
+              "version": { "type": "string" }
+            }
+          }
+        ]
+      },
+      "default": []
+    },
+    "permissions": {
+      "type": "array",
+      "description": "Requested permissions in <resource>:<action> form. A declaration, never a grant.",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*:[a-z][a-z0-9_*]*$"
+      },
+      "default": []
+    },
+    "hooks": {
+      "type": "array",
+      "description": "Declarative hooks; tool.post_invoke only allows effect=observe.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["event", "effect"],
+        "properties": {
+          "event": { "type": "string", "enum": ["tool.pre_invoke", "tool.post_invoke"] },
+          "effect": { "type": "string", "enum": ["deny", "require_approval", "observe"] },
+          "tool": { "type": "string", "default": "*" },
+          "action": { "type": "string", "enum": ["", "read", "execute"] },
+          "params": { "type": "object" },
+          "message": { "type": "string" }
+        }
+      },
+      "default": []
+    },
+    "config_schema": {
+      "type": "object",
+      "description": "JSON Schema (Draft 2020-12) for plugin configuration; must declare additionalProperties explicitly.",
+      "properties": {
+        "type": { "const": "object" }
+      }
+    },
+    "compatibility": {
+      "type": "string",
+      "description": "Space-separated semver comparators, e.g. \">=1.0.0 <2.0.0\".",
+      "default": ">=1.0.0 <2.0.0"
+    },
+    "lifecycle_scope": {
+      "type": "string",
+      "enum": ["application", "workspace", "run"],
+      "default": "application"
+    },
+    "network": {
+      "type": "string",
+      "enum": ["none", "egress_allowlist"],
+      "default": "none"
+    },
+    "allowed_hosts": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern" : "^(\\*\\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$"
+      },
+      "default": []
+    },
+    "sandbox": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_memory_mb": { "type": "integer", "minimum": 16, "maximum": 4096 },
+        "max_cpu_seconds": { "type": "number", "minimum": 0, "maximum": 600 },
+        "timeout_seconds": { "type": "number", "minimum": 0, "maximum": 3600 }
+      },
+      "default": {}
+    },
+    "marketplace": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "publisher": { "type": "string", "maxLength": 120 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "icon": { "type": "string" },
+        "categories": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 60 }
+        },
+        "docs_url": { "type": "string" }
+      },
+      "default": {}
+    }
+  }
+}

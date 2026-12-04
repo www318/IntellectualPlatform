@@ -70,6 +70,8 @@ class ExternalAgentRuntime:
             agent_id=self.agent_id,
             permission_mode=request.permission_mode,
             emit=emit,
+            # G17：IPX 技能注入外部 Harness（渲染好的技能段落）。
+            skills_text=str(request.metadata.get("skills_text") or ""),
         )
 
 

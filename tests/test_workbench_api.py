@@ -83,3 +83,24 @@ def test_conversations_and_runs_are_scoped_to_the_caller():
 
         peer_runs = client.get("/api/agent/runs", headers=peer_headers).json()
         assert [item["question"] for item in peer_runs] == ["别人的任务"]
+
+        # 只有所有者能删除；删除会话会级联清掉消息与归属该会话的运行记录。
+        assert client.delete(f"/api/agent/conversations/{conversation_id}",
+                             headers=peer_headers).status_code == 404
+        deleted = client.delete(f"/api/agent/conversations/{conversation_id}",
+                                headers=_headers(account))
+        assert deleted.status_code == 200
+        assert deleted.json() == {"id": conversation_id, "deleted": True}
+        assert client.get("/api/agent/conversations", headers=_headers(account)).json() == []
+
+    db = database.connect(tenant_id)
+    try:
+        assert db.execute("SELECT count(*) AS n FROM agent_messages WHERE conversation_id=?",
+                          (conversation_id,)).fetchone()["n"] == 0
+        assert db.execute("SELECT count(*) AS n FROM agent_runs WHERE conversation_id=?",
+                          (conversation_id,)).fetchone()["n"] == 0
+        # 别人不归属该会话的运行记录不受影响。
+        assert db.execute("SELECT count(*) AS n FROM agent_runs WHERE question='别人的任务'"
+                          ).fetchone()["n"] == 1
+    finally:
+        db.close()

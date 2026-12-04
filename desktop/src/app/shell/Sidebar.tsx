@@ -1,23 +1,50 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 
 import { PRIMARY_GROUPS } from "../../modes";
 import type { ViewName } from "../../router";
 import { resolvedTheme, setThemeChoice, themeChoice, type ThemeChoice } from "../../theme";
+import { client } from "../api";
 import { useAuth } from "../auth";
 
+const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+const AVATAR_TYPES = ["image/png", "image/jpeg", "image/webp"];
+
+function errorText(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
 /**
- * 顶部导航：与经典界面 `renderSidebarNav()` 输出同一份标记。
+ * 图标栏：全局导航 + 工作区工具栏宿主 + 账号区。
  *
- * 只保留 PRIMARY_GROUPS 的扁平列表（经典实现同样如此），class 名、层级、
- * `data-view` 与 svg 尺寸都不变，所以 `style.css` / `herdr.css` 里已有的
- * 顶部导航规则原样生效，没有任何新增样式。
+ * 它不再固定贴在标题栏，而是由 Shell 放进上/下/左/右四个停靠位中的一处；
+ * 导航仍只渲染 PRIMARY_GROUPS 的扁平列表，class 名、层级、`data-view`
+ * 与 svg 尺寸保持不变，横向/纵向排列由 `herdr.css` 按停靠位切换。
  */
 export function Sidebar({ current, onNavigate }: { current: ViewName; onNavigate(view: ViewName): void }) {
-  const { user, logout } = useAuth();
+  const { user, logout, refresh } = useAuth();
   const initials = (user?.display_name || user?.email || "IP").slice(0, 2).toUpperCase();
+  const avatarUrl = user?.avatar_url ?? null;
   const [profileOpen, setProfileOpen] = useState(false);
   const [theme, setTheme] = useState<ThemeChoice>(themeChoice);
+  const [displayName, setDisplayName] = useState(user?.display_name ?? "");
+  const [bio, setBio] = useState(user?.bio ?? "");
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [notice, setNotice] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const [editing, setEditing] = useState(false);
+  // 记录加载失败的地址；换新头像后旧地址不再生效，自动回退到首字母。
+  const [brokenAvatar, setBrokenAvatar] = useState<string | null>(null);
   const profileRowRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  // 用户开始编辑后，后台资料刷新不再覆盖输入框。
+  const dirtyRef = useRef(false);
+  const showAvatar = Boolean(avatarUrl) && brokenAvatar !== avatarUrl;
+
+  useEffect(() => {
+    if (dirtyRef.current) return;
+    setDisplayName(user?.display_name ?? "");
+    setBio(user?.bio ?? "");
+  }, [user?.display_name, user?.bio]);
 
   // 账号菜单点击外部或按 Esc 关闭，行为与经典实现一致。
   useEffect(() => {
@@ -40,6 +67,112 @@ export function Sidebar({ current, onNavigate }: { current: ViewName; onNavigate
   function chooseTheme(next: ThemeChoice) {
     setThemeChoice(next);
     setTheme(next);
+  }
+
+  function toggleProfile() {
+    if (!profileOpen) {
+      setNotice(null);
+      setEditing(false);
+      dirtyRef.current = false;
+      // 头像地址是带时效的预签名链接，打开菜单时顺手刷新一次。
+      void refresh().catch(() => undefined);
+    }
+    setProfileOpen((open) => !open);
+  }
+
+  function startEditing() {
+    dirtyRef.current = false;
+    setDisplayName(user?.display_name ?? "");
+    setBio(user?.bio ?? "");
+    setNotice(null);
+    setEditing(true);
+  }
+
+  function cancelEditing() {
+    dirtyRef.current = false;
+    setDisplayName(user?.display_name ?? "");
+    setBio(user?.bio ?? "");
+    setNotice(null);
+    setEditing(false);
+  }
+
+  async function saveProfile(event: FormEvent) {
+    event.preventDefault();
+    const name = displayName.trim();
+    if (!name) {
+      setNotice({ tone: "error", text: "显示名不能为空" });
+      return;
+    }
+    setSaving(true);
+    setNotice(null);
+    try {
+      await client.request("/auth/me", {
+        method: "PATCH",
+        body: { display_name: name, bio: bio.trim() },
+      });
+      await refresh().catch(() => undefined);
+      dirtyRef.current = false;
+      setNotice({ tone: "ok", text: "资料已保存" });
+    } catch (cause) {
+      setNotice({ tone: "error", text: errorText(cause) });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function uploadAvatar(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!AVATAR_TYPES.includes(file.type)) {
+      setNotice({ tone: "error", text: "头像仅支持 PNG、JPEG 或 WebP" });
+      return;
+    }
+    if (file.size > MAX_AVATAR_BYTES) {
+      setNotice({ tone: "error", text: "头像不能超过 2 MB" });
+      return;
+    }
+    setUploading(true);
+    setNotice(null);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      await client.request("/auth/me/avatar", { method: "POST", form });
+      await refresh().catch(() => undefined);
+      setBrokenAvatar(null);
+      setNotice({ tone: "ok", text: "头像已更新" });
+    } catch (cause) {
+      setNotice({ tone: "error", text: errorText(cause) });
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function removeAvatar() {
+    setUploading(true);
+    setNotice(null);
+    try {
+      await client.request("/auth/me/avatar", { method: "DELETE" });
+      await refresh().catch(() => undefined);
+      setBrokenAvatar(null);
+      setNotice({ tone: "ok", text: "已移除头像" });
+    } catch (cause) {
+      setNotice({ tone: "error", text: errorText(cause) });
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  function avatarNode(size: "sm" | "lg") {
+    const className = size === "lg" ? "avatar avatar-lg" : "avatar";
+    if (showAvatar && avatarUrl) {
+      return (
+        <span className={className}>
+          <img src={avatarUrl} alt="" onError={() => setBrokenAvatar(avatarUrl)} />
+        </span>
+      );
+    }
+    return <span className={className}>{size === "lg" ? initials.slice(0, 1) : initials}</span>;
   }
 
   return (
@@ -70,7 +203,7 @@ export function Sidebar({ current, onNavigate }: { current: ViewName; onNavigate
         ))}
       </div>
 
-      <div className="titlebar-dock" id="titlebar-dock" />
+      <div className="chrome-dock" id="chrome-dock" />
 
       <div className="sidebar-foot">
         <div className="profile-row" ref={profileRowRef}>
@@ -81,11 +214,9 @@ export function Sidebar({ current, onNavigate }: { current: ViewName; onNavigate
             aria-haspopup="dialog"
             aria-expanded={profileOpen}
             title="账号菜单"
-            onClick={() => setProfileOpen((open) => !open)}
+            onClick={toggleProfile}
           >
-            <span className="avatar" id="profile-avatar">
-              {initials}
-            </span>
+            <span id="profile-avatar">{avatarNode("sm")}</span>
             <span className="meta">
               <strong id="profile-name">{user?.display_name || "—"}</strong>
               <small id="profile-email">{user?.email || "—"}</small>
@@ -100,11 +231,47 @@ export function Sidebar({ current, onNavigate }: { current: ViewName; onNavigate
 
           <div className="profile-pop" id="profile-pop" role="dialog" aria-label="账号菜单" hidden={!profileOpen}>
             <div className="status-pop-head">
-              <span className="avatar">{initials.slice(0, 1)}</span>
+              <button
+                className="profile-avatar-btn"
+                type="button"
+                title="更换头像"
+                aria-label="更换头像"
+                disabled={uploading}
+                onClick={() => fileRef.current?.click()}
+              >
+                {avatarNode("lg")}
+                <span className="profile-avatar-badge" aria-hidden="true">
+                  <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                    <path d="M4 8h3l1.5-2h7L17 8h3v11H4z" />
+                    <circle cx="12" cy="13" r="3.2" />
+                  </svg>
+                </span>
+              </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                hidden
+                onChange={(event) => void uploadAvatar(event)}
+              />
               <span className="profile-pop-id">
                 <strong>{user?.display_name || "—"}</strong>
                 <small>{user?.email || "—"}</small>
               </span>
+              {editing ? null : (
+                <button
+                  className="profile-edit-btn"
+                  type="button"
+                  title="编辑资料"
+                  aria-label="编辑资料"
+                  onClick={startEditing}
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+                    <path d="M4 20h4l10-10-4-4L4 16v4Z" />
+                    <path d="m13 7 4 4" />
+                  </svg>
+                </button>
+              )}
               <button
                 className="status-pop-close"
                 type="button"
@@ -114,41 +281,106 @@ export function Sidebar({ current, onNavigate }: { current: ViewName; onNavigate
                 ×
               </button>
             </div>
-            <div className="profile-theme">
-              <span className="profile-theme-label">外观</span>
-              <div className="profile-theme-options" role="radiogroup" aria-label="外观主题">
-                <button
-                  className="profile-theme-option"
-                  type="button"
-                  role="radio"
-                  aria-checked={theme === "system"}
-                  data-theme-choice="system"
-                  onClick={() => chooseTheme("system")}
-                >
-                  跟随系统（当前{resolvedTheme(theme) === "dark" ? "深色" : "浅色"}）
-                </button>
-                <button
-                  className="profile-theme-option"
-                  type="button"
-                  role="radio"
-                  aria-checked={theme === "light"}
-                  data-theme-choice="light"
-                  onClick={() => chooseTheme("light")}
-                >
-                  浅色
-                </button>
-                <button
-                  className="profile-theme-option"
-                  type="button"
-                  role="radio"
-                  aria-checked={theme === "dark"}
-                  data-theme-choice="dark"
-                  onClick={() => chooseTheme("dark")}
-                >
-                  深色
-                </button>
+
+            {editing ? (
+              <form className="profile-form" onSubmit={(event) => void saveProfile(event)}>
+                <label className="profile-field">
+                  <span>显示名</span>
+                  <input
+                    value={displayName}
+                    maxLength={160}
+                    placeholder="你的名字"
+                    onChange={(event) => {
+                      dirtyRef.current = true;
+                      setDisplayName(event.target.value);
+                    }}
+                  />
+                </label>
+                <label className="profile-field">
+                  <span>个人简介</span>
+                  <textarea
+                    value={bio}
+                    maxLength={500}
+                    rows={2}
+                    placeholder="一句话介绍自己"
+                    onChange={(event) => {
+                      dirtyRef.current = true;
+                      setBio(event.target.value);
+                    }}
+                  />
+                </label>
+                <div className="profile-form-row">
+                  {avatarUrl ? (
+                    <button
+                      className="profile-text-btn danger"
+                      type="button"
+                      disabled={uploading}
+                      onClick={() => void removeAvatar()}
+                    >
+                      {uploading ? "处理中…" : "移除头像"}
+                    </button>
+                  ) : (
+                    <span className="profile-form-spacer" />
+                  )}
+                  <div className="profile-form-buttons">
+                    <button className="profile-text-btn" type="button" onClick={cancelEditing}>
+                      取消
+                    </button>
+                    <button
+                      className="profile-save"
+                      type="submit"
+                      disabled={saving || uploading || !displayName.trim()}
+                    >
+                      {saving ? "保存中…" : "保存"}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            ) : (
+              <div className="profile-theme">
+                <div className="profile-theme-head">
+                  <span className="profile-theme-label">外观</span>
+                  <small>{theme === "system" ? `当前${resolvedTheme(theme) === "dark" ? "深色" : "浅色"}` : "手动选择"}</small>
+                </div>
+                <div className="profile-theme-seg" role="radiogroup" aria-label="外观主题">
+                  <button
+                    className="profile-theme-option"
+                    type="button"
+                    role="radio"
+                    aria-checked={theme === "system"}
+                    data-theme-choice="system"
+                    onClick={() => chooseTheme("system")}
+                  >
+                    跟随系统
+                  </button>
+                  <button
+                    className="profile-theme-option"
+                    type="button"
+                    role="radio"
+                    aria-checked={theme === "light"}
+                    data-theme-choice="light"
+                    onClick={() => chooseTheme("light")}
+                  >
+                    浅色
+                  </button>
+                  <button
+                    className="profile-theme-option"
+                    type="button"
+                    role="radio"
+                    aria-checked={theme === "dark"}
+                    data-theme-choice="dark"
+                    onClick={() => chooseTheme("dark")}
+                  >
+                    深色
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
+            {notice ? (
+              <p className={`profile-hint ${notice.tone}`} role={notice.tone === "error" ? "alert" : undefined}>
+                {notice.text}
+              </p>
+            ) : null}
           </div>
         </div>
       </div>

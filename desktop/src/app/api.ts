@@ -68,12 +68,23 @@ class DesktopTokenStorage implements TokenStorage {
       if (pair.refresh) localStorage.setItem(REFRESH_KEY, pair.refresh);
       return;
     }
-    try {
-      if (pair.access) await invoke("secure_store_set", { key: SECURE_ACCESS, value: pair.access });
-      if (pair.refresh) await invoke("secure_store_set", { key: SECURE_REFRESH, value: pair.refresh });
-    } catch {
-      if (pair.access) localStorage.setItem(TOKEN_KEY, pair.access);
-      if (pair.refresh) localStorage.setItem(REFRESH_KEY, pair.refresh);
+    // Each token is persisted independently: a partial keychain failure must not
+    // duplicate an already-securely-stored token into localStorage.
+    if (pair.access) {
+      try {
+        await invoke("secure_store_set", { key: SECURE_ACCESS, value: pair.access });
+        localStorage.removeItem(TOKEN_KEY);
+      } catch {
+        localStorage.setItem(TOKEN_KEY, pair.access);
+      }
+    }
+    if (pair.refresh) {
+      try {
+        await invoke("secure_store_set", { key: SECURE_REFRESH, value: pair.refresh });
+        localStorage.removeItem(REFRESH_KEY);
+      } catch {
+        localStorage.setItem(REFRESH_KEY, pair.refresh);
+      }
     }
   }
 

@@ -1,0 +1,117 @@
+{
+  "assignment": {
+    "id": "e5736e8c-1fbb-4dc0-abc2-50c2447df02d",
+    "sessionId": "4139acac-8175-4128-a573-4acdd98da933",
+    "decisionId": "2224a882-6c52-4a4f-8d76-cd72b282e783",
+    "status": "APPROVED",
+    "assignedUserId": "e6a908bb-eed3-4b0c-a640-c6f5a75c769d",
+    "version": 2,
+    "createdBy": "e6a908bb-eed3-4b0c-a640-c6f5a75c769d",
+    "createdAt": "2026-12-04T07:28:24.592342Z",
+    "updatedAt": "2026-12-04T07:28:24.631697Z"
+  },
+  "decision": {
+    "id": "2224a882-6c52-4a4f-8d76-cd72b282e783",
+    "decisionRunId": "a6331bd3-9908-4e4a-93ca-5ee8f8dcf506",
+    "findingId": "aa4dfe47-8f49-4f5a-b9ac-cdc5b2dc893a",
+    "verdict": "CONFIRMED",
+    "severity": "HIGH",
+    "confidence": 0.9,
+    "stage": "PROPOSED",
+    "sequence": 1,
+    "reasoningSummary": "diff verified",
+    "createdAt": "2026-12-04T07:28:24.502401Z"
+  },
+  "finding": {
+    "id": "aa4dfe47-8f49-4f5a-b9ac-cdc5b2dc893a",
+    "category": "SECURITY",
+    "severity": "HIGH",
+    "title": "Missing authorization",
+    "description": "description",
+    "filePath": "src/auth.py",
+    "startLine": 3,
+    "endLine": 3,
+    "quote": "verify(user)",
+    "verificationStatus": "EVIDENCE_VALID"
+  },
+  "evidence": [
+    {
+      "id": "4cec0c5b-39e2-47b8-9b1f-90b1fac06b67",
+      "filePath": "src/auth.py",
+      "startLine": 3,
+      "endLine": 3,
+      "quote": "verify(user)",
+      "type": "diff",
+      "validationStatus": "VALID",
+      "excerptHash": null
+    },
+    {
+      "id": "9e2c9d05-97be-4889-858e-261de16f8a66",
+      "filePath": "src/auth.py",
+      "startLine": 4,
+      "endLine": 3,
+      "quote": "return 1",
+      "type": "diff",
+      "validationStatus": "VALID",
+      "excerptHash": null
+    }
+  ],
+  "reviewerExecution": null,
+  "conflictResolutions": [],
+  "humanDecisions": [
+    {
+      "id": "a4b24ef0-0b40-4a94-8489-5588288edb4a",
+      "decisionId": "2224a882-6c52-4a4f-8d76-cd72b282e783",
+      "assignmentId": "e5736e8c-1fbb-4dc0-abc2-50c2447df02d",
+      "actorUserId": "e6a908bb-eed3-4b0c-a640-c6f5a75c769d",
+      "verdict": "ACCEPT",
+      "reason": "Reviewed the supporting evidence.",
+      "sequence": 1,
+      "createdAt": "2026-12-04T07:28:24.631697Z"
+    }
+  ],
+  "history": [
+    {
+      "id": "460d95c9-2581-4931-9c02-746bfdb5bfb3",
+      "humanDecisionId": "a4b24ef0-0b40-4a94-8489-5588288edb4a",
+      "previousVersion": 1,
+      "newVersion": 2,
+      "previousVerdict": null,
+      "newVerdict": "ACCEPT",
+      "changedBy": "e6a908bb-eed3-4b0c-a640-c6f5a75c769d",
+      "changeReason": "Reviewed the supporting evidence.",
+      "changedAt": "2026-12-04T07:28:24.631697Z"
+    }
+  ],
+  "audit": [
+    {
+      "id": "4ffd144c-da6b-4e7c-ab7f-8326fc4f0e62",
+      "actorUserId": "e6a908bb-eed3-4b0c-a640-c6f5a75c769d",
+      "action": "assignment_created",
+      "previousStatus": null,
+      "newStatus": "PENDING",
+      "version": 1,
+      "requestId": null,
+      "detail": {
+        "decisionId": "2224a882-6c52-4a4f-8d76-cd72b282e783",
+        "assignedUserId": null
+      },
+      "createdAt": "2026-12-04T07:28:24.592342Z"
+    },
+    {
+      "id": "61bd90ff-e7be-4c62-8bf0-09091158b236",
+      "actorUserId": "e6a908bb-eed3-4b0c-a640-c6f5a75c769d",
+      "action": "verdict_submitted",
+      "previousStatus": "PENDING",
+      "newStatus": "APPROVED",
+      "version": 2,
+      "requestId": null,
+      "detail": {
+        "verdict": "ACCEPT",
+        "reasonLength": 33
+      },
+      "createdAt": "2026-12-04T07:28:24.631697Z"
+    }
+  ],
+  "canSubmit": false
+}

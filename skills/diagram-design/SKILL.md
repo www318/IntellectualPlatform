@@ -1,6 +1,6 @@
 ---
 name: diagram-design
-description: Create clear, branded architecture diagrams, flowcharts, sequences, state machines, data models, timelines, swimlanes, charts, Gantt plans, dependency graphs, and other technical or editorial diagrams as self-contained HTML/SVG. Use when users ask to design, generate, explain, or redraw a diagram, system architecture, data flow, process, or chart.
+description: Create clear, branded architecture diagrams, flowcharts, sequences, state machines, data models, timelines, swimlanes, charts, Gantt plans and dependency graphs as self-contained HTML/SVG. 生成架构图、流程图、时序图、状态机、ER数据模型、时间轴、泳道图、甘特图、依赖图、四象限图、雷达图、树形图、组织架构图等技术与编辑类图表。用户要求画图、绘图、作图、重画、可视化流程或把 Mermaid/PlantUML/draw.io/Excalidraw 转成图表时使用。
 ---
 
 # Diagram Design for IPX

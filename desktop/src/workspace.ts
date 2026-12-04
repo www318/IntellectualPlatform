@@ -141,6 +141,64 @@ export interface GitDiff {
   modified_preview: string | null;
 }
 
+/** AI Change Digest：本地采集并脱敏后的单文件变更。 */
+export interface ChangeFile {
+  path: string;
+  status: string;
+  additions: number;
+  deletions: number;
+  diff: string;
+}
+
+export interface ChangeDigestStats {
+  total: number;
+  included: number;
+  additions: number;
+  deletions: number;
+  diffChars: number;
+  sensitive: number;
+  binary: number;
+  tooLarge: number;
+  undecodable: number;
+  unreadable: number;
+  truncated: number;
+  omittedByFileLimit: number;
+  partial: number;
+  withDiff: number;
+  redacted: number;
+  submodules: number;
+}
+
+export interface ChangeDigest {
+  files: ChangeFile[];
+  stats: ChangeDigestStats;
+  signature: string;
+  branch: string;
+}
+
+export interface ChangeDigestBatch {
+  index: number;
+  files: ChangeFile[];
+  additions: number;
+  deletions: number;
+  diffChars: number;
+  withDiff: number;
+  pathOnly: number;
+  partial: number;
+}
+
+export interface ChangeDigestOptions {
+  maxFileDiffChars?: number;
+  maxFileBytes?: number;
+  maxFiles?: number;
+}
+
+export interface ChangeDigestChunkOptions {
+  maxChars?: number;
+  maxFiles?: number;
+  minFileDiffChars?: number;
+}
+
 export interface GitStash {
   index: number;
   reference: string;
@@ -235,6 +293,14 @@ export const workspaceApi = {
   },
   gitDiff(path: string, mode: "head" | "worktree" | "staged" | "commit" = "head", commit: string | null = null) {
     return invoke<GitDiff>("workspace_git_diff", { path: relativePath(path), mode, commit });
+  },
+  changeDigest(options: ChangeDigestOptions = {}) {
+    return invoke<ChangeDigest>("workspace_change_digest", { options });
+  },
+  changeDigestBatches(digest: ChangeDigest, options: ChangeDigestChunkOptions = {}) {
+    return invoke<ChangeDigestBatch[]>("workspace_change_digest_batches", {
+      request: { digest, options },
+    });
   },
   gitCommit(message: string) {
     return invoke<GitStatus>("workspace_git_commit", { message });

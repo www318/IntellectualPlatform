@@ -1,6 +1,9 @@
 package com.ipx.identity.security;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Instant;
 import javax.crypto.Mac;
@@ -26,8 +29,14 @@ public class InternalServiceAuthenticator {
 
     private final byte[] secret;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public InternalServiceAuthenticator(
-            @Value("${ipx.internal.hmac-secret:${IPX_INTERNAL_HMAC_SECRET:}}") String secret) {
+            @Value("${ipx.internal.hmac-secret:${IPX_INTERNAL_HMAC_SECRET:}}") String secret,
+            @Value("${IPX_INTERNAL_HMAC_SECRET_FILE:}") String secretFile) {
+        this(resolveSecret(secret, secretFile));
+    }
+
+    public InternalServiceAuthenticator(String secret) {
         byte[] bytes = secret == null ? new byte[0] : secret.getBytes(StandardCharsets.UTF_8);
         if (bytes.length < 16) {
             // Fail closed: booting without the secret would either reject every
@@ -35,6 +44,18 @@ public class InternalServiceAuthenticator {
             throw new IllegalStateException("IPX_INTERNAL_HMAC_SECRET must be at least 16 characters");
         }
         this.secret = bytes;
+    }
+
+    private static String resolveSecret(String secret, String secretFile) {
+        if (secretFile != null && !secretFile.isBlank()) {
+            try {
+                String fromFile = Files.readString(Path.of(secretFile)).trim();
+                if (!fromFile.isEmpty()) return fromFile;
+            } catch (IOException error) {
+                throw new IllegalStateException("IPX_INTERNAL_HMAC_SECRET_FILE could not be read", error);
+            }
+        }
+        return secret == null ? "" : secret.trim();
     }
 
     public void verify(String timestamp, String signature, String... parts) {

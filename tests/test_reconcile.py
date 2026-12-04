@@ -86,14 +86,14 @@ def test_orphan_vectors_are_detected_and_deleted(tmp_path, monkeypatch):
     store = _store(DOC, [0, 1])
     # A point whose chunk rows no longer exist (document deleted while Qdrant was down).
     store.upsert(TENANT, [VectorPoint(id=point_id("gone", 1, 0), vector=[0.1, 0.2, 0.3],
-                                    payload={"tenant_id": "t1"})])
+                                    payload={"tenant_id": TENANT})])
 
     summary = reconcile.run_once(connection, store)
 
     assert summary["orphans"] == 1
     assert summary["deleted"] == 1
     assert summary["missing"] == 0
-    assert point_id("gone", 1, 0) not in store.all_point_ids()
+    assert point_id("gone", 1, 0) not in store.all_point_ids(TENANT)
 
 
 def test_missing_vectors_requeue_the_document(tmp_path, monkeypatch):
@@ -162,7 +162,7 @@ def test_chunks_of_a_reindexing_document_are_never_treated_as_orphans(tmp_path, 
 
     assert report.expected == 2
     assert report.consistent
-    assert point_id(DOC, 1, 0) in store.all_point_ids()
+    assert point_id(DOC, 1, 0) in store.all_point_ids(TENANT)
 
 
 def test_vectors_of_a_deleted_document_are_orphans(tmp_path, monkeypatch):
@@ -183,10 +183,11 @@ def test_repair_can_be_disabled_to_report_only(tmp_path, monkeypatch):
     connection = _db(tmp_path, monkeypatch)
     _document(connection, DOC, chunks=2)
     store = _store(DOC, [0, 1])
-    store.upsert(TENANT, [VectorPoint(id=point_id("gone", 1, 0), vector=[0.1, 0.2, 0.3], payload={})])
+    store.upsert(TENANT, [VectorPoint(id=point_id("gone", 1, 0), vector=[0.1, 0.2, 0.3],
+                                     payload={"tenant_id": TENANT})])
 
     summary = reconcile.run_once(connection, store, repair_drift=False)
 
     assert summary["orphans"] == 1
     assert summary["deleted"] == 0
-    assert point_id("gone", 1, 0) in store.all_point_ids()
+    assert point_id("gone", 1, 0) in store.all_point_ids(TENANT)

@@ -157,14 +157,17 @@ def test_near_duplicate_memory_replaces_the_older_row():
         db.commit()
         assert older and newer and older != newer
         statuses = {
-            str(row["id"]): str(row["status"])
+            str(row["id"]): dict(row)
             for row in db.execute(
-                "SELECT id,status FROM agent_memories WHERE tenant_id=? AND user_id=?",
+                "SELECT id,status,tx_to,superseded_by FROM agent_memories WHERE tenant_id=? AND user_id=?",
                 (tenant_id, user_id),
             ).fetchall()
         }
-        assert statuses[older] == "deleted"
-        assert statuses[newer] == "active"
+        assert statuses[older]["status"] == "superseded"
+        assert statuses[older]["tx_to"] is not None
+        assert str(statuses[older]["superseded_by"]) == newer
+        assert statuses[newer]["status"] == "active"
+        assert statuses[newer]["tx_to"] is None
         assert [item["content"] for item in memory_service.load_memories(db, tenant_id, user_id)] == [
             "每周五下午做版本回归与压测",
         ]

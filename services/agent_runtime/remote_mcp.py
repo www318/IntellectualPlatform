@@ -18,13 +18,18 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
 from services.mcp_server.auth import McpContext, sign_headers
 
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
+#: 老式 HTTP+SSE 传输（MCP 2024-11-05）：GET 流 + 独立消息端点。
+LEGACY_SSE_PROTOCOL = "2024-11-05"
+LEGACY_SSE_TRANSPORTS = frozenset({"sse", "http+sse", "legacy_sse"})
+#: Streamable HTTP POST 拒收这些状态码时回退老式 SSE 流程（G8 最小实现）。
+LEGACY_SSE_FALLBACK_STATUSES = frozenset({404, 405, 501})
 DEFAULT_TIMEOUT_SECONDS = 20.0
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 
@@ -33,6 +38,26 @@ ERR_UNAUTHORIZED = -32001
 ERR_TOOL_NOT_FOUND = -32002
 ERR_CIRCUIT_OPEN = -32004
 ERR_APPROVAL_REQUIRED = -32005
+
+
+def _iter_sse(lines, deadline: float):
+    """把 SSE 行流累积成 ``(event_name, data)`` 帧；空行分帧，超时即断。"""
+    name, chunks = "", []
+    for raw in lines:
+        if time.monotonic() > deadline:
+            raise RemoteMcpError("legacy SSE stream timed out")
+        line = raw.rstrip("\r")
+        if not line:
+            if chunks:
+                yield name or "message", "\n".join(chunks)
+            name, chunks = "", []
+            continue
+        if line.startswith("event:"):
+            name = line[6:].strip()
+        elif line.startswith("data:"):
+            chunks.append(line[5:].strip())
+    if chunks:
+        yield name or "message", "\n".join(chunks)
 
 
 class RemoteMcpError(RuntimeError):
@@ -67,6 +92,18 @@ def validate_endpoint_url(url: str, allowed_hosts: list[str] | None = None) -> s
     if parsed.hostname.lower() not in allowed:
         raise ValueError(f"MCP endpoint host is not allowed: {parsed.hostname}")
     return url
+
+
+def validate_result(schema: dict[str, Any], result: Any) -> None:
+    """Validate a tool result against its declared ``output_schema`` (G13).
+
+    Same object-schema subset as ``validate_arguments``: a tool that declares an
+    output contract but returns something else is a broken tool, so the call is
+    reported as failed instead of silently forwarding malformed data.
+    """
+    if not isinstance(result, dict):
+        raise ValueError("tool result must be an object to satisfy output_schema")
+    validate_arguments(schema, result)
 
 
 def validate_arguments(schema: dict[str, Any], arguments: dict[str, Any]) -> None:
@@ -209,8 +246,12 @@ class RemoteMcpClient:
         self.auth_token = auth_token
         self.auth_header = auth_header
         self.auth_scheme = auth_scheme
+        #: "" = 自动（Streamable HTTP 优先，POST 被拒收时回退老式 SSE）；
+        #: 显式 "sse" 则直接走老式 HTTP+SSE（G8）。
+        self.transport = ""
         self._session_id = ""
         self._protocol = PROTOCOL_VERSIONS[0]
+        self._messages_url = ""
 
     def _headers(self, body: bytes, identity: dict[str, str], method: str = "POST", path: str = "/mcp") -> dict[str, str]:
         context = McpContext(
@@ -239,28 +280,100 @@ class RemoteMcpClient:
             headers["Idempotency-Key"] = identity["idempotency_key"]
         return headers
 
+    #: 瞬时故障重试一次：传输错误与网关类 5xx。带 Idempotency-Key 时 tools/call 可安全重放。
+    RETRYABLE_STATUS = frozenset({502, 503, 504})
+    RETRY_BACKOFF_SECONDS = 0.2
+
     def _post(self, payload: dict[str, Any], identity: dict[str, str]) -> dict[str, Any]:
+        if self.transport in LEGACY_SSE_TRANSPORTS:
+            return self._post_legacy_sse(payload, identity)
         body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        with httpx.Client(timeout=self.timeout, follow_redirects=False, trust_env=False) as client:
-            response = client.post(self.endpoint_url, content=body, headers=self._headers(body, identity))
-            session_id = response.headers.get("MCP-Session-Id")
-            if session_id:
-                self._session_id = session_id
-            response.raise_for_status()
-            raw = response.content[:MAX_RESPONSE_BYTES]
-            if "application/json" in response.headers.get("content-type", ""):
-                message = json.loads(raw.decode("utf-8"))
-            else:
-                events = [line[6:].strip() for line in raw.decode("utf-8").splitlines() if line.startswith("data:") and line[6:].strip()]
-                if not events:
-                    raise RemoteMcpError("remote MCP server returned no JSON-RPC result")
-                message = json.loads(events[-1])
+        attempts = 2
+        last_error: Exception | None = None
+        message: Any = None
+        for attempt in range(attempts):
+            try:
+                with httpx.Client(timeout=self.timeout, follow_redirects=False, trust_env=False) as client:
+                    response = client.post(self.endpoint_url, content=body, headers=self._headers(body, identity))
+                    session_id = response.headers.get("MCP-Session-Id")
+                    if session_id:
+                        self._session_id = session_id
+                    if response.status_code in self.RETRYABLE_STATUS and attempt < attempts - 1:
+                        time.sleep(self.RETRY_BACKOFF_SECONDS)
+                        continue
+                    # G8：老式 HTTP+SSE 服务拒收 POST（404/405/501）时回退 GET 流 + 消息端点。
+                    if response.status_code in LEGACY_SSE_FALLBACK_STATUSES:
+                        return self._post_legacy_sse(payload, identity)
+                    response.raise_for_status()
+                    raw = response.content[:MAX_RESPONSE_BYTES]
+                    if "application/json" in response.headers.get("content-type", ""):
+                        message = json.loads(raw.decode("utf-8"))
+                    else:
+                        events = [line[6:].strip() for line in raw.decode("utf-8").splitlines() if line.startswith("data:") and line[6:].strip()]
+                        if not events:
+                            raise RemoteMcpError("remote MCP server returned no JSON-RPC result")
+                        message = json.loads(events[-1])
+                break
+            except httpx.TransportError as error:
+                last_error = error
+                if attempt < attempts - 1:
+                    time.sleep(self.RETRY_BACKOFF_SECONDS)
+                    continue
+                raise RemoteMcpError(f"remote MCP transport failure: {error}") from error
+        if message is None:
+            raise RemoteMcpError(f"remote MCP call failed: {last_error}")
         if not isinstance(message, dict):
             raise RemoteMcpError("remote MCP server returned a non-object JSON-RPC response")
         if message.get("error"):
             error = message["error"]
             raise RemoteMcpError(error.get("message", "remote MCP call failed"), error.get("code"), error.get("data"))
         return message.get("result") or {}
+
+    def _post_legacy_sse(self, payload: dict[str, Any], identity: dict[str, str]) -> dict[str, Any]:
+        """老式 HTTP+SSE（MCP 2024-11-05）最小传输（G8）。
+
+        流程：GET ``endpoint_url`` 拿 ``event: endpoint``（消息端点）→ POST JSON-RPC
+        到消息端点 → 在同一条 GET 流上读匹配 ``id`` 的响应。每次调用开一条新流，
+        不做断线重连（老式 SSE 的 session/resume 语义超出 Tool Gateway 需求，
+        明确不支持而不是假装支持）。
+        """
+        request_id = str(payload.get("id") or "")
+        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        stream_path = urlparse(self.endpoint_url).path or "/"
+        with httpx.Client(timeout=self.timeout, follow_redirects=False, trust_env=False) as client:
+            with client.stream("GET", self.endpoint_url, headers=self._headers(b"", identity, "GET", stream_path)) as stream:
+                stream.raise_for_status()
+                deadline = time.monotonic() + self.timeout
+                messages_url = ""
+                for name, data in _iter_sse(stream.iter_lines(), deadline):
+                    if name == "endpoint" and data:
+                        messages_url = urljoin(self.endpoint_url, data)
+                        break
+                if not messages_url:
+                    raise RemoteMcpError("legacy SSE stream closed before announcing a message endpoint")
+                self._messages_url = messages_url
+                messages_path = urlparse(messages_url).path or "/"
+                posted = client.post(messages_url, content=body, headers=self._headers(body, identity, "POST", messages_path))
+                if posted.status_code >= 400:
+                    raise RemoteMcpError(f"legacy SSE message endpoint returned HTTP {posted.status_code}")
+                for name, data in _iter_sse(stream.iter_lines(), deadline):
+                    if name not in {"message", ""} or not data:
+                        continue
+                    try:
+                        message = json.loads(data)
+                    except ValueError:
+                        continue
+                    if not isinstance(message, dict) or str(message.get("id") or "") != request_id:
+                        continue
+                    if message.get("error"):
+                        error = message["error"]
+                        raise RemoteMcpError(
+                            error.get("message", "remote MCP call failed") if isinstance(error, dict) else str(error),
+                            error.get("code") if isinstance(error, dict) else None,
+                            error.get("data") if isinstance(error, dict) else None,
+                        )
+                    return message.get("result") or {}
+        raise RemoteMcpError("legacy SSE stream closed before the response arrived")
 
     def request(self, method: str, params: dict[str, Any] | None = None, identity: dict[str, str] | None = None) -> dict[str, Any]:
         identity = identity or {}
@@ -277,6 +390,8 @@ class RemoteMcpClient:
             identity,
         )
         self._protocol = result.get("protocolVersion", PROTOCOL_VERSIONS[0])
+        if self._protocol == LEGACY_SSE_PROTOCOL:
+            self.transport = "sse"
         return result
 
     def list_tools(self, identity: dict[str, str] | None = None) -> list[dict[str, Any]]:

@@ -3,6 +3,8 @@
 
     python3 scripts/evaluate_context_facts.py
     python3 scripts/evaluate_context_facts.py --json
+    # LLM 通道：用录制的模型回复评测解析+仲裁链路（不连真实 LLM）
+    python3 scripts/evaluate_context_facts.py --llm-records evaluation/context_facts/llm_records.json
 """
 from __future__ import annotations
 
@@ -17,15 +19,37 @@ if str(ROOT) not in sys.path:
 
 from packages.context_engine.evaluation import evaluate, load_cases  # noqa: E402
 
+# evaluation/ 是结构化 golden 集与评测器；evals/ 只保留 chat 质量历史结果。
 DEFAULT = ROOT / "evaluation/context_facts/golden.json"
+
+
+def llm_record_extractor(records_path: str):
+    """按 case 名取录制回复，走 parse_extraction_response 的完整解析链路。"""
+    from packages.context_engine.llm_extractor import parse_extraction_response
+
+    records = json.loads(Path(records_path).read_text(encoding="utf-8"))
+    responses = records.get("responses") or {}
+
+    def extract(text: str):
+        # 评测器按 case 顺序调用；用 text 前缀匹配录制回复（键为 case 名）。
+        for name, response in responses.items():
+            case_text = (records.get("case_texts") or {}).get(name)
+            if case_text == text or (case_text is None and text.startswith(name)):
+                return parse_extraction_response(response)
+        return parse_extraction_response(responses.get(text, "{}"))
+
+    return extract
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="IPX Context 事实抽取 golden 评测")
     parser.add_argument("--cases", default=str(DEFAULT))
+    parser.add_argument("--llm-records", default=None,
+                        help="录制的 LLM 回复（JSON，responses: {case_name: text}）")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
-    summary = evaluate(load_cases(args.cases))
+    extract = llm_record_extractor(args.llm_records) if args.llm_records else None
+    summary = evaluate(load_cases(args.cases), extract=extract)
     if args.json:
         print(json.dumps(summary, ensure_ascii=False, indent=2))
     else:

@@ -146,11 +146,19 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   }
 
   async function* stream(path: string, payload: RequestOptions = {}): AsyncGenerator<StreamEvent, void, void> {
-    const response = await send(path, {
-      ...payload,
-      method: payload.method ?? "GET",
-      headers: { ...payload.headers, Accept: "text/event-stream" },
-    });
+    const open = () =>
+      send(path, {
+        ...payload,
+        method: payload.method ?? "GET",
+        headers: { ...payload.headers, Accept: "text/event-stream" },
+      });
+    let response = await open();
+    // 访问令牌 15 分钟过期：SSE 与普通请求必须共享同一条刷新路径，
+    // 否则面板里发的第一条流式请求会在过期瞬间直接 401。
+    if (response.status === 401 && !isAnonymous(path, payload.anonymous)) {
+      if (await renew()) response = await open();
+      if (response.status === 401) unauthorizedHandler?.();
+    }
     if (!response.ok) await fail(response);
     if (!response.body) return;
 

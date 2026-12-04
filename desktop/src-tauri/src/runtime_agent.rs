@@ -55,7 +55,9 @@ fn home() -> Result<PathBuf, String> {
 }
 
 fn plist_path() -> Result<PathBuf, String> {
-    Ok(home()?.join("Library/LaunchAgents").join(format!("{LABEL}.plist")))
+    Ok(home()?
+        .join("Library/LaunchAgents")
+        .join(format!("{LABEL}.plist")))
 }
 
 fn config_path() -> Result<PathBuf, String> {
@@ -74,7 +76,10 @@ fn runtime_binary() -> Result<PathBuf, String> {
         if path.is_file() {
             return Ok(path);
         }
-        return Err(format!("IPX_RUNTIME_BIN does not exist: {}", path.display()));
+        return Err(format!(
+            "IPX_RUNTIME_BIN does not exist: {}",
+            path.display()
+        ));
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
@@ -164,12 +169,22 @@ fn is_running() -> bool {
 
 #[cfg(target_os = "macos")]
 fn write_private(path: &Path, contents: &str) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
-    std::fs::write(path, contents)
+    // Create with 0600 from the first open: write-then-chmod leaves a window
+    // where the device token is readable under the default umask.
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)
         .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-        .map_err(|error| format!("cannot chmod {}: {error}", path.display()))
+        .map_err(|error| format!("cannot chmod {}: {error}", path.display()))?;
+    file.write_all(contents.as_bytes())
+        .map_err(|error| format!("cannot write {}: {error}", path.display()))
 }
 
 #[cfg(target_os = "macos")]
@@ -217,8 +232,12 @@ pub fn install(request: InstallRequest) -> Result<AgentStatus, String> {
 
     bootout();
     let uid = uid()?;
-    let output = launchctl(&["bootstrap", &format!("gui/{uid}"), &plist_path.to_string_lossy()])
-        .map_err(|error| format!("cannot run launchctl: {error}"))?;
+    let output = launchctl(&[
+        "bootstrap",
+        &format!("gui/{uid}"),
+        &plist_path.to_string_lossy(),
+    ])
+    .map_err(|error| format!("cannot run launchctl: {error}"))?;
     if !output.status.success() {
         let message = String::from_utf8_lossy(&output.stderr).trim().to_string();
         return Err(if message.is_empty() {

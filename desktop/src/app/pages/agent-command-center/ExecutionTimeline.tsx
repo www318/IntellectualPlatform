@@ -1,0 +1,96 @@
+/**
+ * 全局执行时间线。
+ *
+ * 并行执行的子 Agent 不能被硬压成一条顺序流水，所以这里按 Agent 分泳道：
+ * 同一时刻谁在跑、谁在等、谁失败了，一眼可见。事件顺序由服务端 sequence
+ * 保证，客户端只做增量追加，断线重连按 sequence 续订。
+ */
+
+import { useMemo } from "react";
+
+import { fmtTime } from "../../../ui";
+import type { AgentNode, TimelineEntry } from "./types";
+
+interface Props {
+  entries: TimelineEntry[];
+  runs: AgentNode[];
+  filter: "all" | "errors" | "tools";
+  onFilterChange: (filter: "all" | "errors" | "tools") => void;
+  onJumpToRun: (runId: string) => void;
+}
+
+const FILTERS: Array<{ key: "all" | "errors" | "tools"; label: string }> = [
+  { key: "all", label: "全部" },
+  { key: "errors", label: "仅错误" },
+  { key: "tools", label: "仅工具" },
+];
+
+export function ExecutionTimeline({
+  entries,
+  runs,
+  filter,
+  onFilterChange,
+  onJumpToRun,
+}: Props) {
+  const lanes = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const run of runs) names.set(run.run_id, run.agent_name || run.run_id.slice(0, 8));
+    return names;
+  }, [runs]);
+
+  const visible = useMemo(() => {
+    const sorted = [...entries].sort((a, b) => a.sequence - b.sequence);
+    if (filter === "errors") {
+      return sorted.filter(
+        (entry) => entry.type.includes("error") || entry.status === "failed" || Boolean(entry.detail && entry.type.includes("failed")),
+      );
+    }
+    if (filter === "tools") {
+      return sorted.filter((entry) => entry.type.includes("step") || Boolean(entry.tool));
+    }
+    return sorted;
+  }, [entries, filter]);
+
+  return (
+    <section className="acc-timeline">
+      <header className="acc-timeline-head">
+        <strong>执行时间线</strong>
+        <span className="acc-timeline-count">{visible.length} 条</span>
+        <div className="acc-timeline-filters">
+          {FILTERS.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              className={filter === item.key ? "acc-tab active" : "acc-tab"}
+              onClick={() => onFilterChange(item.key)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      {visible.length ? (
+        <ol className="acc-lane-list">
+          {visible.map((entry) => (
+            <li key={`${entry.run_id}-${entry.sequence}`} className="acc-lane-row">
+              <span className="acc-lane-time">{fmtTime(entry.timestamp)}</span>
+              <button
+                type="button"
+                className="linklike acc-lane-agent"
+                onClick={() => onJumpToRun(entry.run_id)}
+              >
+                {lanes.get(entry.run_id) ?? entry.run_id.slice(0, 8)}
+              </button>
+              <span className="acc-lane-type">{entry.type}</span>
+              <span className="acc-lane-detail">{entry.detail || entry.tool || ""}</span>
+              {entry.duration_ms ? <span className="acc-lane-ms">{entry.duration_ms}ms</span> : null}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="acc-empty">没有符合筛选条件的事件。</p>
+      )}
+    </section>
+  );
+}

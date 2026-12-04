@@ -20,8 +20,16 @@ def test_web_tools_are_registered_but_gated(monkeypatch):
     with TestClient(app) as client:
         builtin = client.get("/api/agent/tools", headers=_headers(account))
         assert builtin.status_code == 200
-        names = {tool["name"] for tool in builtin.json()["tools"]}
+        tools = builtin.json()["tools"]
+        names = {tool["name"] for tool in tools}
         assert {"web_search", "web_fetch", "web_research"} <= names
+        browser_names = {
+            "web_browser_fetch", "web_browser_extract",
+            "web_browser_navigate", "web_browser_interact",
+        }
+        assert browser_names <= names
+        interact = next(tool for tool in tools if tool["name"] == "web_browser_interact")
+        assert interact["annotations"]["readOnlyHint"] is False
 
         agents = client.get("/api/agents", headers=_headers(account)).json()
         assistant = next(agent for agent in agents if agent["name"] == "Knowledge Assistant")
@@ -29,6 +37,7 @@ def test_web_tools_are_registered_but_gated(monkeypatch):
         assert bindings.status_code == 200
         bound = {item["name"] for item in bindings.json()}
         assert {"web_search", "web_fetch", "web_research"} <= bound
+        assert browser_names <= bound
 
     # 开关只影响运行时可见性；定义与绑定保留，便于开启后立即生效。
     monkeypatch.setenv("IPX_WEB_SEARCH_ENABLED", "true")

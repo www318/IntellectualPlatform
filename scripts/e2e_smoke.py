@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import statistics
 import subprocess
 import sys
@@ -96,6 +97,13 @@ def _load(client: httpx.Client, headers: dict, kb_id: str, requests: int, concur
         "p95_ms": round(latencies[min(len(latencies) - 1, int(len(latencies) * 0.95))], 2),
         "max_ms": round(latencies[-1], 2),
     }
+
+
+def _assert_p95(metrics: dict) -> None:
+    budget = float(os.getenv("IPX_MAX_P95_MS", "5000"))
+    p95 = float(metrics.get("p95_ms") or 0)
+    if p95 > budget:
+        raise AssertionError(f"load p95 {p95}ms exceeds budget {budget}ms")
 
 
 def _qdrant_container() -> str:
@@ -192,6 +200,7 @@ def run(base_url: str, keep: bool, load: int, concurrency: int, fault_qdrant: bo
             print(f"load={json.dumps(metrics)}")
             if metrics["errors"]:
                 raise RuntimeError(f"load produced {metrics['errors']} errors")
+            _assert_p95(metrics)
 
         if fault_qdrant:
             qdrant = _qdrant_container()

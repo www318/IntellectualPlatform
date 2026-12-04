@@ -26,13 +26,16 @@ from typing import Any
 import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
+# evals/ 存放 chat 质量题库与历史结果证据；evaluation/ 存放 golden 集与
+# 评测器（见 scripts/evaluate_context_facts.py）。两者用途不同，勿合并路径。
 QUESTIONS = Path(os.getenv(
     "IPX_EVAL_QUESTIONS", ROOT / "evals/chat_quality/questions.json",
 )).resolve()
 OUTPUT_DIR = ROOT / "evals/chat_quality"
 BASE_URL = os.getenv("IPX_EVAL_BASE_URL", "http://127.0.0.1:18000").rstrip("/")
 
-PASSWORD = "IpX-Eval-Password-2026"
+# Eval-only tenant password; override in environments that disallow the default.
+PASSWORD = os.getenv("IPX_EVAL_PASSWORD", "IpX-Eval-Password-2026")
 TIMEOUT = httpx.Timeout(180.0, connect=20.0)
 
 
@@ -210,12 +213,20 @@ def evaluate_turn(case: dict, turn: dict, body: dict, events: list[dict],
         causes.append("execution_failed")
 
     expected_tools = [str(item) for item in (turn.get("expect_tools") or [])]
-    if expected_tools and not set(expected_tools).intersection(tools):
+    # 题目允许“带引用的直答”时，知识库已经通过检索参与回答，无需再调用工具。
+    direct_with_citations = bool(
+        turn.get("allow_direct_answer_with_citations")
+    ) and bool(citations) and not tools
+    if expected_tools and not set(expected_tools).intersection(tools) and not direct_with_citations:
         causes.append("tool_missing")
     expected_any_completed = [
         str(item) for item in (turn.get("expect_any_completed_tools") or [])
     ]
-    if expected_any_completed and not set(expected_any_completed).intersection(completed_tools):
+    if (
+        expected_any_completed
+        and not set(expected_any_completed).intersection(completed_tools)
+        and not direct_with_citations
+    ):
         causes.append("tool_missing")
     if turn.get("expect_no_tools") and tools:
         causes.append("unexpected_tool")

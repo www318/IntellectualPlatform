@@ -16,12 +16,19 @@ from fastapi import Header, HTTPException
 
 from services.api.secrets import secret
 
-FALLBACK_SECRET = "development-only-change-me"
-
 
 def secret_key() -> str:
-    """Resolved per call so ``*_FILE`` container secrets work and rotation is possible."""
-    return secret("IPX_JWT_SECRET") or secret("IPX_SECRET_KEY", FALLBACK_SECRET)
+    """Resolve the signing key per call so ``*_FILE`` secrets and rotation work.
+
+    There is deliberately no built-in fallback: a misconfigured verifier must
+    fail closed instead of accepting tokens signed with a public constant.
+    """
+    value = secret("IPX_JWT_SECRET") or secret("IPX_SECRET_KEY")
+    if not value:
+        raise RuntimeError(
+            "IPX_JWT_SECRET (or IPX_SECRET_KEY) is required to verify access tokens"
+        )
+    return value
 
 
 def decode_token(token: str) -> dict[str, str]:

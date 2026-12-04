@@ -56,7 +56,7 @@ def test_rag_answer_uses_step_scoped_database_override(monkeypatch):
     )
     monkeypatch.setattr(
         rag_knowledge, "hybrid_retrieve",
-        lambda db, *args: seen.append(db) or [{"document_id": "doc"}],
+        lambda db, *args, **kwargs: seen.append(db) or [{"document_id": "doc"}],
     )
     monkeypatch.setattr(
         rag_knowledge, "filter_visible_hits",

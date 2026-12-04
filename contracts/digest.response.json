@@ -1,0 +1,43 @@
+{
+  "sessions": 2,
+  "runningSessions": 0,
+  "decisions": {
+    "total": 3,
+    "proposed": 3,
+    "validated": 0
+  },
+  "findings": 3,
+  "conflicts": 1,
+  "humanDecisions": 0,
+  "needsHuman": 0,
+  "recentSessions": [
+    {
+      "id": "d26e5746-681f-46ee-b683-e051f1855b11",
+      "digestId": "773f6ab1-a6e1-4747-8aad-8f3b164b855a",
+      "rootRunId": null,
+      "teamId": null,
+      "strategy": "full",
+      "status": "completed",
+      "totalFiles": 0,
+      "reviewedFiles": 0,
+      "findingCount": 0,
+      "costUsd": 0.0,
+      "createdAt": "2026-12-04T07:28:24.519670Z",
+      "completedAt": ""
+    },
+    {
+      "id": "4139acac-8175-4128-a573-4acdd98da933",
+      "digestId": "1167393d-9b86-4863-ba54-04132916462f",
+      "rootRunId": null,
+      "teamId": null,
+      "strategy": "full",
+      "status": "completed",
+      "totalFiles": 0,
+      "reviewedFiles": 0,
+      "findingCount": 0,
+      "costUsd": 0.0,
+      "createdAt": "2026-12-04T07:28:24.502401Z",
+      "completedAt": ""
+    }
+  ]
+}

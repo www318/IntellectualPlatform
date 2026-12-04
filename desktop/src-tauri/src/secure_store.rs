@@ -52,7 +52,10 @@ mod backend {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let text = stderr.trim();
         if text.is_empty() {
-            format!("钥匙串操作失败（退出码 {}）", output.status.code().unwrap_or(-1))
+            format!(
+                "钥匙串操作失败（退出码 {}）",
+                output.status.code().unwrap_or(-1)
+            )
         } else {
             text.to_string()
         }
@@ -62,6 +65,14 @@ mod backend {
     fn not_found(output: &Output) -> bool {
         output.status.code() == Some(44)
             || String::from_utf8_lossy(&output.stderr).contains("could not be found")
+    }
+
+    /// Only an explicit user cancellation should suppress further prompts.
+    /// Transient keychain failures must not poison the session permanently.
+    fn user_denied(output: &Output) -> bool {
+        let text = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();
+        text.contains("user canceled") || text.contains("user cancelled")
+            || text.contains("user interaction is not allowed")
     }
 
     fn run(args: &[&str]) -> Result<Output, String> {
@@ -99,7 +110,10 @@ mod backend {
         if !output.status.success() {
             return Err(error_text(&output));
         }
-        cache().lock().unwrap().insert(key.to_string(), Some(value.to_string()));
+        cache()
+            .lock()
+            .unwrap()
+            .insert(key.to_string(), Some(value.to_string()));
         *denied().lock().unwrap() = false;
         Ok(())
     }
@@ -116,15 +130,19 @@ mod backend {
             let value = String::from_utf8_lossy(&output.stdout)
                 .trim_end_matches(['\r', '\n'])
                 .to_string();
-            cache().lock().unwrap().insert(key.to_string(), Some(value.clone()));
+            cache()
+                .lock()
+                .unwrap()
+                .insert(key.to_string(), Some(value.clone()));
             Ok(Some(value))
         } else if not_found(&output) {
             // 没有条目是正常的“未登录”状态，不是错误。
             cache().lock().unwrap().insert(key.to_string(), None);
             Ok(None)
         } else {
-            // 钥匙串不可用时不再重试，交给前端按未登录处理。
-            *denied().lock().unwrap() = true;
+            if user_denied(&output) {
+                *denied().lock().unwrap() = true;
+            }
             Err(error_text(&output))
         }
     }
@@ -160,7 +178,10 @@ mod backend {
         entry(key)?
             .set_password(value)
             .map_err(|error| error.to_string())?;
-        cache().lock().unwrap().insert(key.to_string(), Some(value.to_string()));
+        cache()
+            .lock()
+            .unwrap()
+            .insert(key.to_string(), Some(value.to_string()));
         *denied().lock().unwrap() = false;
         Ok(())
     }
@@ -174,7 +195,10 @@ mod backend {
         }
         match entry(key)?.get_password() {
             Ok(value) => {
-                cache().lock().unwrap().insert(key.to_string(), Some(value.clone()));
+                cache()
+                    .lock()
+                    .unwrap()
+                    .insert(key.to_string(), Some(value.clone()));
                 Ok(Some(value))
             }
             // No entry is the normal "not logged in" state, not an error.
@@ -183,8 +207,12 @@ mod backend {
                 Ok(None)
             }
             Err(error) => {
-                // 凭据管理器拒绝/不可用时不再重试，交给前端回退到本地存储。
-                *denied().lock().unwrap() = true;
+                let text = error.to_string().to_ascii_lowercase();
+                // Only an explicit cancellation suppresses further prompts;
+                // transient errors are retried on the next load.
+                if text.contains("cancel") || text.contains("denied") {
+                    *denied().lock().unwrap() = true;
+                }
                 Err(error.to_string())
             }
         }
@@ -244,10 +272,16 @@ mod tests {
         let key = "ipx-test-session-access";
         backend::delete(key).expect("cleanup");
         backend::set(key, "token-value").expect("write");
-        assert_eq!(backend::get(key).expect("read").as_deref(), Some("token-value"));
+        assert_eq!(
+            backend::get(key).expect("read").as_deref(),
+            Some("token-value")
+        );
 
         backend::set(key, "rotated-value").expect("rotate");
-        assert_eq!(backend::get(key).expect("read rotated").as_deref(), Some("rotated-value"));
+        assert_eq!(
+            backend::get(key).expect("read rotated").as_deref(),
+            Some("rotated-value")
+        );
 
         backend::delete(key).expect("delete");
         assert_eq!(backend::get(key).expect("read after delete"), None);

@@ -19,25 +19,36 @@ logger = logging.getLogger("ipx.ingestion")
 def _finish_index(db, tenant_id: str, document: dict, count: int) -> int:
     document_id = str(document["id"])
     content = document.get("content") or ""
+    # 图谱构建（实体、事实、关系证据）是独立可重试的阶段：这里只投递构建
+    # 请求，由 knowledge_graph.worker 消费；与索引状态同一事务提交。
     try:
-        from services.api.graph_index import index_document_entities
+        from services.knowledge_graph.builder import enqueue_build_request
 
-        index_document_entities(db, tenant_id, document_id, content)
+        enqueue_build_request(
+            db, tenant_id, document_id, int(document["version"]),
+            knowledge_base_id=str(document.get("knowledge_base_id") or "") or None,
+            reason="indexed",
+        )
     except Exception as error:
-        logger.warning("graph entity indexing failed document=%s: %s", document_id, error)
+        logger.warning("graph build request failed document=%s: %s", document_id, error)
     try:
         from datetime import datetime
 
-        from services.api.context_facts import extract_and_store, extraction_enabled
+        from services.api.memory_governance import llm_extraction_enabled, propose_llm_candidates
 
-        if extraction_enabled():
-            created_at = document.get("created_at")
-            extract_and_store(
-                db, tenant_id, document_id, content,
-                default_from=created_at if isinstance(created_at, datetime) else None,
-            )
+        created_at = document.get("created_at")
+        default_from = created_at if isinstance(created_at, datetime) else None
+        if llm_extraction_enabled():
+            from services.model_gateway.client import get_chat_client
+
+            client = get_chat_client()
+            if client is not None:
+                propose_llm_candidates(
+                    db, tenant_id, document_id, content, client,
+                    default_from=default_from,
+                )
     except Exception as error:
-        logger.warning("context fact extraction failed document=%s: %s", document_id, error)
+        logger.warning("llm fact extraction failed document=%s: %s", document_id, error)
     db.execute("UPDATE documents SET status='indexed',index_error='' WHERE id=? AND tenant_id=?", (document_id, tenant_id))
     db.commit()
     logger.info("indexed document %s version %s chunks=%d", document_id, document["version"], count)

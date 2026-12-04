@@ -8,11 +8,13 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, HTTPException
 
 from services.agent_runtime import skills as skill_service
+from services.api import skill_package
 from services.api.database import get_db, is_integrity_error
 from services.api.routers.common import audit, require_admin
 from services.api.routers.models import (
     SkillCreateRequest,
     SkillImportRequest,
+    SkillPackageRequest,
     SkillPreviewRequest,
     SkillRollbackRequest,
     SkillUpdateRequest,
@@ -474,3 +476,54 @@ def delete_skill(skill_id: str, auth=Depends(current_user), db=Depends(get_db)):
     db.execute("DELETE FROM skill_definitions WHERE id=? AND tenant_id=?", (skill_id, auth["tenant"]))
     audit(db, auth, "skill.delete", "skill", skill_id, {})
     db.commit()
+
+
+@router.post("/api/skills/package/preview")
+def preview_skill_package(body: SkillPackageRequest, auth=Depends(current_user)):
+    """解析本地 SKILL.md 技能包，只返回清单与校验结果，不写库。"""
+    return skill_package.preview([item.model_dump() for item in body.files])
+
+
+@router.post("/api/skills/package/import", status_code=201)
+def import_skill_package(
+    body: SkillPackageRequest,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """导入已通过预览的技能包；企业/部门/Agent 作用域仍要求管理员。"""
+    parsed = skill_package.preview([item.model_dump() for item in body.files])
+    if not parsed["valid"]:
+        raise HTTPException(422, "；".join(parsed["errors"]))
+    scope = body.scope
+    if scope != "personal":
+        require_admin(db, auth)
+    owner, agent, department = _resolve_targets(
+        db, auth["tenant"], auth["sub"], scope,
+        auth["sub"] if scope == "personal" else body.owner_user_id,
+        body.agent_id, body.department_id,
+    )
+    existing = db.execute(
+        "SELECT 1 FROM skill_definitions WHERE tenant_id=? AND name=?",
+        (auth["tenant"], parsed["name"]),
+    ).fetchone()
+    if existing:
+        raise HTTPException(409, "Skill name already exists")
+    try:
+        created = skill_package.create_skill(
+            db, auth["tenant"], auth["sub"], parsed,
+            scope=scope, status=body.status, enabled=body.enabled,
+            owner_user_id=owner, agent_id=agent, department_id=department,
+            change_note=body.change_note,
+        )
+        audit(db, auth, "skill.package.import", "skill", created["id"], {
+            "package_digest": parsed["package_digest"],
+            "files": len(parsed["files"]),
+            "scope": scope,
+        })
+        db.commit()
+    except Exception as error:
+        db.rollback()
+        if is_integrity_error(error):
+            raise HTTPException(409, "Skill name already exists") from error
+        raise
+    return {**parsed, "skill": created}

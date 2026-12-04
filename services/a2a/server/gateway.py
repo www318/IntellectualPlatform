@@ -18,6 +18,7 @@ import json
 import logging
 import time
 from typing import Any
+from urllib.parse import parse_qs
 
 from a2a.server.request_handlers.default_request_handler_v2 import DefaultRequestHandlerV2
 from a2a.server.routes.agent_card_routes import create_agent_card_routes
@@ -31,7 +32,7 @@ from jsonrpc.jsonrpc2 import JSONRPC20Response
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 
-from services.a2a.server import auth, authorization, card, config, tasks
+from services.a2a.server import auth, authorization, card, config, events, tasks
 from services.a2a.server.executor import IpxAgentExecutor
 
 logger = logging.getLogger("ipx.a2a.gateway")
@@ -88,6 +89,9 @@ class A2AGateway:
         tenant = self._resolve_tenant(slug)
         if tenant is None:
             await self._json(send, 404, None, -32004, "未知的租户")
+            return
+        if scope.get("method") == "GET" and len(parts) == 4 and parts[1] == "tasks" and parts[3] == "events":
+            await self._handle_events(scope, receive, send, tenant, parts[2])
             return
         if scope.get("method") == "GET" and remainder == constants.AGENT_CARD_WELL_KNOWN_PATH:
             try:
@@ -283,6 +287,71 @@ class A2AGateway:
         except A2AError as error:
             if not response_started:
                 await self._json(send, 200, request_id, -32603, str(error))
+
+    async def _handle_events(self, scope, receive, send, tenant: dict[str, Any], task_id: str) -> None:
+        """按序号恢复订阅：``GET /a2a/{slug}/tasks/{task_id}/events?after=<序号>``。
+
+        这是 IPX 自己的扩展端点，不是 A2A 1.0 的方法：标准协议只有
+        ``SubscribeToTask``，而它依赖事件流在当前进程的内存里。任务落到另一个
+        副本、或者服务重启之后，客户端需要的是「我上次读到第 N 条，把 N 之后的
+        给我」——事件存在 PostgreSQL 里，任何实例都能回答。
+        """
+        headers = {
+            key.decode("latin-1").lower(): value.decode("latin-1")
+            for key, value in scope.get("headers", [])
+        }
+        query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
+        try:
+            after = int((query.get("after") or ["0"])[0])
+        except ValueError:
+            await self._json(send, 400, None, -32602, "after 必须是整数序号")
+            return
+        follow_stream = (query.get("follow") or ["false"])[0].lower() in ("1", "true", "yes")
+
+        tenant_id = str(tenant["id"])
+        db = self._connect(tenant_id)
+        try:
+            try:
+                identity_context = auth.authenticate(db, tenant_id=tenant_id, headers=headers)
+            except auth.GatewayError as error:
+                await self._json(send, error.status, None, error.code, error.message)
+                return
+            from services.api import ratelimit
+
+            allowed, _remaining, retry_after = ratelimit.check(
+                f"a2a:{tenant_id}:{identity_context.organization_id}",
+                limit=config.rate_limit_per_minute(),
+            )
+            if not allowed:
+                await self._json(send, 429, None, -32029, "请求过于频繁",
+                                 extra_headers={"Retry-After": str(retry_after)})
+                return
+            task = tasks.get_task(db, tenant_id, task_id)
+            # 别的组织的任务 id 在这里等同于不存在：存在性本身不该泄露。
+            if task is None or task["organization_id"] != identity_context.organization_id:
+                await self._json(send, 404, None, -32001, "任务不存在")
+                return
+            if not follow_stream:
+                events_payload = events.replay(db, tenant_id=tenant_id, task_id=task_id, after=after)
+                await JSONResponse(
+                    {
+                        "taskId": task_id,
+                        "events": events_payload,
+                        "lastSequence": events.last_sequence(db, tenant_id=tenant_id, task_id=task_id),
+                        "terminal": task["state"] in tasks.TERMINAL_STATES,
+                    }
+                )(_empty_scope(), _unused_receive(), send)
+                return
+        finally:
+            db.close()
+
+        async def content():
+            async for event in events.follow(
+                self._connect, tenant_id=tenant_id, task_id=task_id, after=after
+            ):
+                yield {"id": str(event["sequence"]), "data": json.dumps(event, ensure_ascii=False)}
+
+        await create_event_source_response(content())(scope, receive, send)
 
     def _prepare_submission(
         self, db, tenant_id: str, identity_context, headers: dict[str, str],

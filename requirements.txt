@@ -5,6 +5,10 @@ python-multipart>=0.0.18,<1
 boto3>=1.35,<2
 Pillow>=11,<13
 httpx>=0.27,<1
+# A2A 协议基线：Agent Card / Message / Task / Artifact 的官方协议对象。
+a2a-sdk>=1.4,<2
+# 跨组织入站令牌的验签与声明校验。
+PyJWT>=2,<3
 mcp>=1.23,<2
 pika>=1.3,<2
 # 可选事件总线：仅在 IPX_KAFKA_BROKERS 配置时导入。
@@ -20,5 +24,7 @@ redis>=5,<7
 opentelemetry-api>=1.27,<2
 opentelemetry-sdk>=1.27,<2
 opentelemetry-exporter-otlp-proto-http>=1.27,<2
-opentelemetry-instrumentation-fastapi>=0.48b0
-opentelemetry-instrumentation-httpx>=0.48b0
+opentelemetry-instrumentation-fastapi>=0.48b0,<1
+opentelemetry-instrumentation-httpx>=0.48b0,<1
+# Stateful Browser Runtime connects to Moli Serve over CDP.
+playwright>=1.49,<2

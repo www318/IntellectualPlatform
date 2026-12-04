@@ -8,8 +8,8 @@ read-only Explore/Plan subagents. The presets below take the same shape:
   second execution loop — the native harness stays the only loop;
 * read-only roles simply never bind write or command tools, so the planner
   cannot emit a side effect even when it hallucinates one;
-* write roles keep the existing approval gate for ``workspace_write`` and
-  ``local_run_command``.
+* write roles keep the existing approval gate for workspace/device writes and
+  local commands.
 
 Presets are declarative on purpose: seeding turns them into normal tenant Agent
 rows, so versioning, tool policy, snapshots and the runtime need no special
@@ -77,13 +77,14 @@ WORKSPACE_CODER = AgentPreset(
     key="workspace_coder",
     name="Workspace Coder",
     description=(
-        "Implements changes in the workspace with read/write tools; file writes and commands "
-        "always require approval."
+        "Implements changes in the authorized local workspace with read/write tools; "
+        "file writes and commands require approval."
     ),
     system_prompt=(
-        "你是工作区编码 Agent：在用户授权的工作区内完成代码修改。\n"
-        "工作方式：先读相关文件与项目约定；小步修改并保持现有风格；写入或执行命令前说明意图。\n"
-        "完成后：列出改动文件、关键差异和验证方式；不要声称运行过实际未运行的工具。"
+        "你是编码 Agent：在用户授权的本机工作区内完成代码修改。\n"
+        "用户明确要求创建或修改文件时，必须先检查项目上下文，再调用本地写入工具实际落盘；不能用代码块或‘请复制运行’代替文件操作，也不能在未写入时声称完成。\n"
+        "新建文件使用 local_write_file；修改现有文件优先使用 local_apply_patch。写入或执行命令前说明意图，并按审批流程等待授权。\n"
+        "完成后列出实际改动文件、关键差异和验证结果；不要声称运行过实际未运行的工具。"
     ),
     max_steps=10,
     tools=(
@@ -93,10 +94,12 @@ WORKSPACE_CODER = AgentPreset(
         "local_list_dir",
         "local_read_file",
         "local_search_files",
+        "local_write_file",
+        "local_apply_patch",
         "local_run_command",
         "ask_user",
     ),
-    approval_tools=("workspace_write", "local_run_command"),
+    approval_tools=("workspace_write", "local_write_file", "local_apply_patch", "local_run_command"),
 )
 
 BUILTIN_AGENT_PRESETS: tuple[AgentPreset, ...] = (

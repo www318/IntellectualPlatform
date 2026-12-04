@@ -117,6 +117,61 @@ describe("createApiClient", () => {
     });
   });
 
+  it("refreshes the token on a 401 from a stream and retries once", async () => {
+    const storage = memoryStorage({ access: "stale", refresh: "refresh-1" });
+    const session = new SessionStore(storage);
+    await session.hydrate();
+
+    let refreshCalls = 0;
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/auth/refresh")) {
+        refreshCalls += 1;
+        return new Response(JSON.stringify({ access_token: "fresh" }), { status: 200 });
+      }
+      const auth = new Headers(init?.headers).get("Authorization");
+      if (auth !== "Bearer fresh") {
+        return new Response(JSON.stringify({ detail: "Invalid or expired access token" }), { status: 401 });
+      }
+      return sseResponse('data: {"n":1}\n\n');
+    }) as unknown as typeof fetch;
+
+    const client = createApiClient({ baseUrl: "http://api/api", session, fetchImpl });
+
+    const seen: string[] = [];
+    for await (const event of client.stream("/agent/chat/stream", { method: "POST" })) {
+      seen.push(event.data);
+    }
+
+    expect(refreshCalls).toBe(1);
+    expect(seen).toEqual(['{"n":1}']);
+  });
+
+  it("returns to login when a stream 401 cannot be refreshed", async () => {
+    const storage = memoryStorage({ access: "stale", refresh: "refresh-1" });
+    const session = new SessionStore(storage);
+    await session.hydrate();
+
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.endsWith("/auth/refresh")) {
+        return new Response(JSON.stringify({ detail: "refresh revoked" }), { status: 401 });
+      }
+      return new Response(JSON.stringify({ detail: "Invalid or expired access token" }), { status: 401 });
+    }) as unknown as typeof fetch;
+
+    const client = createApiClient({ baseUrl: "http://api/api", session, fetchImpl });
+    const onUnauthorized = vi.fn();
+    client.setUnauthorizedHandler(onUnauthorized);
+
+    await expect(
+      (async () => {
+        for await (const _event of client.stream("/agent/chat/stream", { method: "POST" })) {
+          // no frames expected
+        }
+      })(),
+    ).rejects.toMatchObject({ status: 401, message: "Invalid or expired access token" });
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
   it("reads SSE frames across chunk boundaries", async () => {
     const session = new SessionStore(memoryStorage({ access: "t", refresh: null }));
     const fetchImpl = async () => sseResponse("id: 1\nevent: plan\ndata: {\"n\":1}\n\nid: 2\ndata: {\"n\":2}\n\n");

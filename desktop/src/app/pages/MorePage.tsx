@@ -46,7 +46,9 @@ export function MorePage() {
                       dangerouslySetInnerHTML={{ __html: item.icon }}
                     />
                   </span>
-                  <span className="more-card-state"><i></i>可用</span>
+                  <span className={`more-card-state${item.availability === "planned" ? " is-planned" : ""}`}>
+                    <i></i>{item.availability === "planned" ? "规划中" : "可用"}
+                  </span>
                 </span>
                 <strong>{item.label}</strong>
                 <span className="more-card-desc">{item.desc ?? ""}</span>
@@ -57,7 +59,7 @@ export function MorePage() {
         </section>
       ))}
 
-      <p className="table-foot">需要管理员权限；普通成员访问会收到 403。高风险操作会写入审计，不会越过审批。</p>
+      <p className="table-foot">模块是否可见和可操作取决于当前账户权限；高风险操作会按策略进入审批并记录审计。</p>
     </section>
   );
 }

@@ -178,7 +178,12 @@ def test_merge_moves_facts_records_alias_and_keeps_history(tenant):
     result = merge_entities(db, tenant_id, target, source)
 
     assert result["facts_repointed"] == 1
-    assert db.execute("SELECT count(*) AS c FROM entities WHERE id=?", (source,)).fetchone()["c"] == 0
+    # 合并是软合并：source 实体保留并标记 merged_into，支持后续撤销。
+    source_row = db.execute(
+        "SELECT status,merged_into_id FROM entities WHERE id=?", (source,),
+    ).fetchone()
+    assert source_row["status"] == "MERGED"
+    assert str(source_row["merged_into_id"]) == target
     alias = db.execute("SELECT entity_id FROM entity_aliases WHERE alias='IPX 平台'").fetchone()
     assert str(alias["entity_id"]) == target
 

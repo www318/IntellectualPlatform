@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import type { PluginItem } from "../../types";
+import { routeHash } from "../../router";
 import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
+import { installPlugin, pollPluginJob } from "../plugins-api";
 
 const DEFAULT_CONFIG = "{}";
 
@@ -82,6 +84,22 @@ export function PluginsPage() {
       toast("插件配置不是合法 JSON", "error");
       return;
     }
+    const permissions = String(form.get("permissions") ?? "")
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+    const hooksRaw = String(form.get("hooks") ?? "").trim();
+    let hooks: object[] = [];
+    if (hooksRaw) {
+      try {
+        const parsed: unknown = JSON.parse(hooksRaw);
+        if (!Array.isArray(parsed)) throw new Error("not an array");
+        hooks = parsed as object[];
+      } catch {
+        toast("Hooks 不是合法 JSON 数组", "error");
+        return;
+      }
+    }
     setBusy("注册插件");
     setError(null);
     try {
@@ -94,6 +112,8 @@ export function PluginsPage() {
           version: String(form.get("version") ?? "").trim() || undefined,
           description: String(form.get("description") ?? "").trim() || undefined,
           config,
+          permissions,
+          hooks,
         },
       });
       setFormOpen(false);
@@ -101,6 +121,31 @@ export function PluginsPage() {
       toast("插件已注册", "ok");
     } catch (cause) {
       const text = `注册插件：${message(cause)}`;
+      setError(text);
+      toast(text, "error");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** 安装是异步任务：202 后轮询到终态再刷新列表。 */
+  async function installRow(plugin: PluginItem) {
+    if (busy) return;
+    setBusy("安装插件");
+    setError(null);
+    try {
+      const accepted = await installPlugin(plugin.id);
+      const job = await pollPluginJob(accepted.job_id);
+      if (job.status === "succeeded") {
+        toast("插件安装完成", "ok");
+      } else {
+        const text = `安装插件：${job.error || job.status}`;
+        setError(text);
+        toast(text, "error");
+      }
+      await load();
+    } catch (cause) {
+      const text = `安装插件：${message(cause)}`;
       setError(text);
       toast(text, "error");
     } finally {
@@ -214,6 +259,20 @@ export function PluginsPage() {
             <input name="description" />
           </label>
           <label className="ep-field">
+            <span>权限（逗号分隔，如 tool:read, tool:execute）</span>
+            <input name="permissions" placeholder="tool:read, tool:execute" spellCheck={false} />
+          </label>
+          <label className="ep-field">
+            <span>Hooks（JSON 数组，可选）</span>
+            <textarea
+              name="hooks"
+              rows={3}
+              spellCheck={false}
+              placeholder='[{"event": "tool.pre_invoke", "effect": "observe", "tool": "*"}]'
+              defaultValue=""
+            />
+          </label>
+          <label className="ep-field">
             <span>配置（JSON）</span>
             <textarea
               name="config"
@@ -260,17 +319,40 @@ export function PluginsPage() {
                   {list.map((plugin) => (
                     <tr key={plugin.id}>
                       <td>
-                        <strong>{plugin.name}</strong>
+                        <a href={routeHash("plugin-detail", plugin.id)}>
+                          <strong>{plugin.name}</strong>
+                        </a>
                         <div className="ep-muted">{plugin.description}</div>
                       </td>
                       <td><code>{plugin.key}</code></td>
                       <td>{plugin.kind}</td>
                       <td>v{plugin.version}</td>
                       <td>
+                        {plugin.state && (
+                          <span
+                            className={`chip${
+                              plugin.state === "running"
+                                ? " ok"
+                                : plugin.state === "failed"
+                                  ? " danger"
+                                  : ""
+                            }`}
+                          >
+                            {plugin.state}
+                          </span>
+                        )}{" "}
                         {plugin.enabled ? <span className="chip ok">启用</span> : <span className="chip">停用</span>}
                       </td>
                       <td>{fmtTime(plugin.updated_at)}</td>
                       <td className="ep-actions-cell">
+                        <button
+                          className="btn small"
+                          type="button"
+                          disabled={Boolean(busy)}
+                          onClick={() => void installRow(plugin)}
+                        >
+                          安装
+                        </button>
                         <button
                           className="btn small"
                           type="button"

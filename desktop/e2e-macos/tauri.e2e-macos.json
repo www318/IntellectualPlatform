@@ -1,0 +1,5 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Pegasus E2E",
+  "identifier": "ai.ipx.desktop.e2e"
+}

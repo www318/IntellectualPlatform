@@ -256,6 +256,80 @@ class PluginUpdateRequest(BaseModel):
     hooks: list[dict] | None = None
 
 
+class PluginVersionRequest(BaseModel):
+    """登记一个插件版本（PLG-02）。
+
+    ``manifest`` 是完整的 ipx-plugin.json 内容，服务端用
+    PluginPackageManifest 做结构 + 语义校验；``digest`` 可省略，
+    省略时由服务端按规范化 JSON 计算。
+    """
+
+    manifest: dict
+    source: Literal["upload", "marketplace", "builtin"] = "upload"
+    artifact_ref: str = Field(default="", max_length=2000)
+    digest: str | None = Field(default=None, min_length=64, max_length=64)
+    signature: dict | None = None
+
+
+class PluginConfigRequest(BaseModel):
+    """插件配置（PLG-04）：按 manifest.config_schema 校验，凭证用 $secret 引用。"""
+
+    values: dict
+
+
+class MarketplaceSubmissionRequest(BaseModel):
+    """上架提交（PLG-11）：指向本租户已注册的插件与版本。"""
+
+    plugin_id: str
+    version_id: str | None = None
+    note: str = Field(default="", max_length=4000)
+
+
+class MarketplaceDecisionRequest(BaseModel):
+    """审核决策：approved / rejected（幂等由状态机保证）。"""
+
+    decision: Literal["approved", "rejected"]
+    note: str = Field(default="", max_length=4000)
+
+
+class SkillSelectionRequest(BaseModel):
+    """一轮对话里显式或自动选择技能的方式。"""
+
+    mode: Literal["auto", "explicit", "off"] = "auto"
+    skill_ids: list[str] = Field(default_factory=list, max_length=20)
+    skill_versions: dict[str, int] = Field(default_factory=dict)
+    limit: int = Field(default=2, ge=1, le=10)
+
+
+class ChatContextAttachmentRequest(BaseModel):
+    """用户主动提供的一项材料。
+
+    只允许用户来源（文件/选区/Diff/终端）；服务端来源（规范、技能、记忆）不能由
+    客户端伪造，必须通过授权引用在服务端加载。``content_hash`` 由服务端重算，
+    这里只用于对比客户端是否改动过内容。
+    """
+
+    id: str = Field(min_length=1, max_length=80)
+    kind: Literal["file", "selection", "git_diff", "terminal"]
+    label: str = Field(default="", max_length=200)
+    relative_path: str | None = Field(default=None, max_length=1024)
+    content: str = Field(min_length=1, max_length=200_000)
+    content_hash: str | None = Field(default=None, max_length=100)
+    line_range: dict | None = None
+    origin: Literal["editor_buffer", "disk", "git", "terminal"] = "disk"
+    truncated: bool = False
+
+
+class ChatContextRequest(BaseModel):
+    """一轮对话的结构化上下文。缺省时保持旧行为。"""
+
+    version: Literal[1] = 1
+    draft_revision: int = Field(default=0, ge=0, le=100_000)
+    workspace_id: str | None = Field(default=None, max_length=64)
+    device_id: str | None = Field(default=None, max_length=64)
+    attachments: list[ChatContextAttachmentRequest] = Field(default_factory=list, max_length=10)
+
+
 class QueryRequest(BaseModel):
     question: str = Field(min_length=2, max_length=2000)
     limit: int = Field(default=5, ge=1, le=20)
@@ -271,6 +345,11 @@ class QueryRequest(BaseModel):
     Harness default, then the deployment default model). An explicit id is
     validated against the tenant: a profile of another tenant is rejected.
     """
+    skill_selection: SkillSelectionRequest = Field(default_factory=SkillSelectionRequest)
+    capability_context: dict | None = None
+    """仅用于展示的能力快照备注，不参与授权或技能选择。"""
+    context: ChatContextRequest | None = None
+    """本轮附带的结构化材料（问题与附件分开传输）。"""
 
     @field_validator("conversation_id", "agent_id", mode="before")
     @classmethod
@@ -292,6 +371,10 @@ class AgentRunRequest(BaseModel):
     schedule_id: str | None = Field(default=None, max_length=64)
     permission_mode: Literal["default", "auto", "read_only"] = "default"
     model_profile_id: str | None = Field(default=None, max_length=64)
+    skill_selection: SkillSelectionRequest = Field(default_factory=SkillSelectionRequest)
+    capability_context: dict | None = None
+    context: ChatContextRequest | None = None
+    """排队/恢复路径同样携带结构化材料，重建运行时不丢失附件。"""
 
 
 class TaskPreviewRequest(BaseModel):
@@ -442,6 +525,32 @@ class SkillImportRequest(BaseModel):
     skills: list[SkillCreateRequest] = Field(min_length=1, max_length=200)
 
 
+class SkillPackageFile(BaseModel):
+    path: str = Field(min_length=1, max_length=300)
+    content: str = Field(max_length=200_000)
+
+
+class SkillPackageRequest(BaseModel):
+    """本地技能包导入：只传相对路径与文本内容。"""
+
+    files: list[SkillPackageFile] = Field(min_length=1, max_length=500)
+    scope: SkillScope = "personal"
+    status: SkillStatus = "draft"
+    enabled: bool = True
+    owner_user_id: str | None = None
+    agent_id: str | None = None
+    department_id: str | None = None
+    change_note: str = Field(default="", max_length=500)
+
+
+class CapabilityResolveRequest(BaseModel):
+    """解析当前用户/Agent 的有效能力快照。"""
+
+    agent_id: str | None = None
+    question: str = Field(default="", max_length=2000)
+    skill_selection: SkillSelectionRequest = Field(default_factory=SkillSelectionRequest)
+
+
 class AgentScheduleCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     agent_id: str
@@ -498,8 +607,24 @@ class MemoryCreateRequest(BaseModel):
         return value
 
 
+class MemoryUpdateRequest(BaseModel):
+    """记忆的版本化编辑：旧版本收口保留，新版本另起一行。"""
+    content: str = Field(min_length=2, max_length=2000)
+    kind: Literal["user", "feedback", "project", "reference", "preference", "instruction", "fact"] | None = None
+    expires_at: datetime | None = None
+
+    @field_validator("content")
+    @classmethod
+    def strip_content(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("memory content is required")
+        return value
+
+
 class EntityAliasRequest(BaseModel):
     alias: str = Field(min_length=1, max_length=200)
+    source_document_id: UUID | None = None
 
     @field_validator("alias")
     @classmethod
@@ -727,6 +852,28 @@ class DeviceUpdateRequest(BaseModel):
 
 class DeviceCapabilitiesRequest(BaseModel):
     capabilities: list[str] = Field(default_factory=list)
+
+
+class DeviceCatalogTool(BaseModel):
+    """设备目录里的一个 MCP 工具；工具名由服务端派生，``name`` 仅作展示。"""
+
+    remote_name: str = Field(min_length=1, max_length=200)
+    name: str | None = Field(default=None, max_length=200)
+    description: str = Field(default="", max_length=1000)
+    input_schema: dict[str, Any] = Field(default_factory=lambda: {"type": "object"})
+    risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"] = "MEDIUM"
+
+
+class DeviceCatalogService(BaseModel):
+    local_service_id: str = Field(min_length=1, max_length=128)
+    tools: list[DeviceCatalogTool] = Field(default_factory=list, max_length=200)
+
+
+class DeviceCatalogRequest(BaseModel):
+    """设备目录上报；revision 必须严格大于已发布版本。"""
+
+    revision: int = Field(ge=1)
+    services: list[DeviceCatalogService] = Field(default_factory=list, max_length=20)
 
 
 class ProjectMemberRequest(BaseModel):

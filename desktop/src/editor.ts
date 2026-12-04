@@ -133,6 +133,26 @@ export function mountEditor(
   });
 }
 
+/**
+ * 读取当前编辑器选区（文本 + 行范围）。
+ *
+ * 只返回用户真正选中的内容：没有选区时返回 null，不拿整个文件冒充选区；
+ * 行号只描述来源，不构成文件真实性证明。
+ */
+export function readEditorSelection(): { text: string; start: number; end: number } | null {
+  if (!editor) return null;
+  const selection = editor.getSelection();
+  const model = editor.getModel();
+  if (!selection || !model || selection.isEmpty()) return null;
+  const text = model.getValueInRange(selection);
+  if (!text.trim()) return null;
+  return {
+    text,
+    start: selection.startLineNumber,
+    end: selection.endLineNumber,
+  };
+}
+
 export interface DiffStats {
   added: number;
   removed: number;

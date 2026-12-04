@@ -52,10 +52,21 @@ def _seed_uncertain(account: dict, *, child_status: str = "completed",
     target = child_tenant or tenant
     db = database.connect(target)
     try:
+        child_agent_id = agent_id
+        if target != tenant:
+            # V099 起 agent_runs 复合外键要求 (tenant_id, agent_id) 必须落在
+            # 本租户 agent_definitions 里——跨租户 agent 绑定已无法写入。
+            # 被测攻击面是「执行记录的 child_run_id 指向他租户的 run」，所以
+            # 子 run 以目标租户自己的 agent 合法落库，保持指针跨租户即可。
+            child_agent_id = str(uuid.uuid4())
+            db.execute(
+                "INSERT INTO agent_definitions(id,tenant_id,name,status) VALUES(?,?,?,'active')",
+                (child_agent_id, target, "Foreign Reconcile Agent"),
+            )
         db.execute(
             "INSERT INTO agent_runs(id,tenant_id,user_id,agent_id,question,status,answer,error) "
             "VALUES(?,?,?,?,?,?,?,?)",
-            (child_id, target, None, agent_id, "question", child_status, answer, error),
+            (child_id, target, None, child_agent_id, "question", child_status, answer, error),
         )
         db.commit()
     finally:

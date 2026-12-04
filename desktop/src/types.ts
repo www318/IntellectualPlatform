@@ -14,6 +14,9 @@ export interface User {
   tenant_id: string;
   email: string;
   display_name: string;
+  bio?: string | null;
+  avatar_url?: string | null;
+  profile_updated_at?: string;
   roles?: string[];
 }
 
@@ -92,6 +95,7 @@ export type RunEventConnection =
 
 export interface AgentRunStep {
   step_index: number;
+  step_id?: string | null;
   tool_name: string;
   status: string;
   arguments: Record<string, unknown>;
@@ -449,6 +453,7 @@ export interface AgentToolBinding {
   name: string;
   version: string | number;
   description: string;
+  input_schema?: Record<string, unknown>;
   risk_level: string;
   transport: string;
   remote_name?: string | null;
@@ -704,6 +709,7 @@ export interface DeviceRequestListResponse {
 export interface ToolApproval {
   id: string;
   execution_id: string;
+  run_id?: string | null;
   requested_by: string;
   resolved_by?: string | null;
   approver_user_id?: string | null;
@@ -1287,6 +1293,84 @@ export interface CodeReviewResult {
   ungrouped: string[];
 }
 
+/** AI Change Digest：服务端持久化的变更快照。 */
+export interface ChangeDigestRecord {
+  id: string;
+  branch: string;
+  signature: string;
+  stats: Record<string, number>;
+  fileCount: number;
+  batchCount: number;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** 审阅记录与 CodeReviewResult 同形，可直接送进结果区。 */
+export interface ChangeReviewRecord extends CodeReviewResult {
+  digestId: string;
+  batchIndex: number;
+  status: "ok" | "failed";
+  error: string;
+  latencyMs: number;
+  promptTokens: number;
+  completionTokens: number;
+  estimatedCostUsd: number;
+  retryOf: string | null;
+  createdAt: string;
+  result: CodeReviewResult | null;
+}
+
+export interface ChangeReviewCoverage {
+  totalFiles: number;
+  coveredFiles: number;
+  missingFiles: number;
+  percent: number;
+  /** 所有所属批次都成功的文件数：完整审阅率。 */
+  completeFiles: number;
+  completePercent: number;
+  totalBatches: number;
+  completedBatches: number;
+  batchPercent: number;
+  missingBatches: number[];
+  files: Array<{
+    path: string;
+    status: "covered" | "missing";
+    complete: boolean;
+    batches: number[];
+    requiredBatches: number[];
+    additions: number;
+    deletions: number;
+  }>;
+  batches: Array<{ batchIndex: number; title: string; files: string[] }>;
+}
+
+export interface ChangeDigestDetail extends ChangeDigestRecord {
+  digest: {
+    files: CodeReviewFileInput[];
+    batches: Array<{
+      index: number;
+      files: CodeReviewFileInput[];
+      additions: number;
+      deletions: number;
+      diffChars: number;
+      withDiff: number;
+      pathOnly: number;
+      partial: number;
+    }>;
+  };
+  reviews: ChangeReviewRecord[];
+  coverage: ChangeReviewCoverage;
+}
+
+export interface ChangeDigestCostEstimate {
+  method: string;
+  promptTokens: number;
+  completionTokens: number;
+  costUsd: number;
+  currency: string;
+}
+
 export interface AgentSchedule {
   id: string;
   name: string;
@@ -1475,8 +1559,165 @@ export interface PluginItem {
   description: string;
   enabled: boolean;
   config: Record<string, unknown>;
+  /** 生命周期状态（PLG-05 状态机；列表/详情都返回）。 */
+  state?: string;
+  /** 运行时形态：none | process | container（PLG-06）。 */
+  runtime_kind?: string;
+  /** L1 声明式权限（`<resource>:<action>`）。 */
+  permissions?: string[];
+  /** L1 声明式 hook 声明。 */
+  hooks?: PluginHookInfo[];
   created_at: string;
   updated_at: string;
+}
+
+export interface PluginCapabilityInfo {
+  type?: string;
+  id?: string;
+  description?: string;
+  inputSchema?: Record<string, unknown>;
+  side_effects?: boolean;
+}
+
+export interface PluginHookInfo {
+  event?: string;
+  effect?: string;
+  tool?: string;
+  action?: string;
+  message?: string;
+}
+
+/** 插件包清单（ipx-plugin.json / plugin_versions.manifest_json）。 */
+export interface PluginManifestInfo {
+  key?: string;
+  name?: string;
+  version?: string;
+  type?: string;
+  runtime?: string;
+  entrypoint?: string[];
+  description?: string;
+  capabilities?: PluginCapabilityInfo[];
+  permissions?: string[];
+  hooks?: PluginHookInfo[];
+  config_schema?: Record<string, unknown>;
+  network?: string;
+  sandbox?: Record<string, unknown>;
+}
+
+export interface PluginVersionItem {
+  id: string;
+  plugin_id: string;
+  version: string;
+  manifest: PluginManifestInfo;
+  digest: string;
+  source: string;
+  artifact_ref: string;
+  signature: Record<string, unknown> | null;
+  status: string;
+  created_at: string;
+}
+
+/** GET /api/plugins/{id}：注册表详情（含当前安装版本）。 */
+export interface PluginDetail extends PluginItem {
+  current_version: PluginVersionItem | null;
+}
+
+export interface PluginInstallJob {
+  id: string;
+  plugin_id: string;
+  version_id: string | null;
+  action: string;
+  status: string;
+  attempts: number;
+  max_attempts: number;
+  progress: Record<string, unknown>;
+  error: string | null;
+  created_at: string;
+}
+
+export interface PluginAcceptedJob {
+  job_id: string;
+  status: string;
+  created: boolean;
+}
+
+export interface PluginRuntimeInstance {
+  id: string;
+  mode: string;
+  state: string;
+  pid: number | null;
+  container_id: string | null;
+  restarts: number;
+  last_error: string;
+  started_at: string | null;
+  last_health_at: string | null;
+  stopped_at: string | null;
+}
+
+export interface PluginRuntimeView {
+  instance: PluginRuntimeInstance | null;
+}
+
+export interface PluginConfigView {
+  config_version: number | null;
+  values: Record<string, unknown>;
+  schema: Record<string, unknown>;
+  /** 引用了但环境缺失的 secret 名称（读取时即报，而非运行时静默为空）。 */
+  missing_secrets?: string[];
+}
+
+export interface PluginConfigVersion {
+  config_version: number;
+  values: Record<string, unknown>;
+  created_by: string | null;
+  created_at: string;
+  activated_at: string | null;
+}
+
+export interface PluginToolSyncResult {
+  tools: string[];
+  count: number;
+}
+
+/** 市场上架条目（PLG-11）。 */
+export interface PluginMarketListing {
+  id: string;
+  plugin_id: string;
+  title: string;
+  summary: string;
+  category: string;
+  visibility: string;
+  published: boolean;
+  latest_version: string | null;
+  latest_version_id: string | null;
+  publisher: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** 上架提交与审核时间线（PLG-11）。 */
+export interface PluginSubmission {
+  id: string;
+  plugin_id: string;
+  version_id: string | null;
+  status: string;
+  note: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** 用量汇总（PLG-12）。 */
+export interface PluginUsageSummary {
+  plugin_id: string;
+  calls: number;
+  errors: number;
+  p50_ms: number;
+  p95_ms: number;
+  cost_usd: number;
+  by_tool: Array<{ tool: string; calls: number; errors: number }>;
+  recent_traces: Array<{ trace_id: string; tool: string; status: string; created_at: string }>;
 }
 
 /* ---------------- 现代 Web 规范（guidance） ---------------- */

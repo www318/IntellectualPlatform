@@ -22,7 +22,7 @@ from a2a.server.tasks.task_updater import TaskUpdater
 from a2a.types.a2a_pb2 import Message, Part, Role, Task, TaskState
 
 from services.a2a import identity, trust
-from services.a2a.server import authorization, card, config, tasks
+from services.a2a.server import authorization, card, config, events, tasks
 
 logger = logging.getLogger("ipx.a2a.executor")
 
@@ -57,6 +57,7 @@ class IpxAgentExecutor(AgentExecutor):
             raise RuntimeError("调用上下文不完整，拒绝执行")
 
         db = self._connect(tenant_id)
+        journal = events.EventJournal(self._connect, tenant_id=tenant_id, task_id=task_id)
         try:
             existing = tasks.get_task(db, tenant_id, task_id)
             nonce = str(state.get("request_nonce") or "")
@@ -78,35 +79,40 @@ class IpxAgentExecutor(AgentExecutor):
                     correlation_id=str(state.get("correlation_id") or ""),
                 )
                 fresh = True
-            elif existing["state"] in tasks.TERMINAL_STATES:
+            # 协议事件在进 SDK 队列之前先落库：事件流是持久化的，跨副本与重启之后
+            # 仍然可以按序号恢复，而不是只活在当前进程的内存里。
+            journal.__enter__()
+            queue = events.JournalingEventQueue(event_queue, journal)
+            if existing is not None and existing["state"] in tasks.TERMINAL_STATES:
                 # 任务已经结束：把落库的协议任务原样回放，不重新执行。
-                await _replay_terminal(event_queue, db, tenant_id, task_id)
+                await _replay_terminal(queue, db, tenant_id, task_id)
                 return
-            elif existing["state"] == "paused":
+            if existing is not None and existing["state"] == "paused":
                 # 内部审批或内部提问尚未解决：外部消息不能推进它。但「暂停」不等于
                 # 「授权还在」——恢复之前必须重新评估一次，暂停期间被撤销的信任
                 # 不能因为任务还在等内部处理就被继续保留。
-                updater = TaskUpdater(event_queue, task_id, context_id)
+                updater = TaskUpdater(queue, task_id, context_id)
                 await self._resume_paused(
                     db, updater, tenant_id, task_id, context_id,
                     identity_context, skill_id, classification,
                 )
                 return
-            elif not fresh:
+            if existing is not None and not fresh:
                 # 任务在别的请求里还在执行：并发提交已经被网关挡住，这里是防御性
                 # 分支，绝不能再起一次 Run。
                 raise RuntimeError("任务正在执行，拒绝重复执行")
 
-            updater = TaskUpdater(event_queue, task_id, context_id)
+            updater = TaskUpdater(queue, task_id, context_id)
             if existing is None:
                 # 网关正常情况下已经写好初始协议任务；这里只是兜底：任务行不存在
                 # 时必须先发一个完整的 Task，否则后续状态更新无处可落。
-                await _enqueue_initial_task(event_queue, task_id, context_id)
+                await _enqueue_initial_task(queue, task_id, context_id)
             await self._run_lifecycle(
                 db, updater, context, tenant_id, identity_context, task_id, context_id,
                 skill_id, classification, resume=not fresh,
             )
         finally:
+            journal.__exit__()
             db.close()
 
     async def _run_lifecycle(
@@ -460,18 +466,23 @@ class IpxAgentExecutor(AgentExecutor):
         tenant_id = str(state.get("tenant_id") or "")
         task_id = str(context.task_id or "")
         context_id = str(context.context_id or "")
-        updater = TaskUpdater(event_queue, task_id, context_id)
         db = self._connect(tenant_id)
+        journal = events.EventJournal(self._connect, tenant_id=tenant_id, task_id=task_id)
         try:
+            journal.__enter__()
+            updater = TaskUpdater(
+                events.JournalingEventQueue(event_queue, journal), task_id, context_id
+            )
             current = tasks.get_task(db, tenant_id, task_id)
             if current is not None and current["state"] not in tasks.TERMINAL_STATES:
                 tasks.transition(
                     db, tenant_id=tenant_id, task_id=task_id, state="canceled",
                     reason="调用方取消",
                 )
+            await updater.cancel()
         finally:
+            journal.__exit__()
             db.close()
-        await updater.cancel()
 
 
 class _EventBridge:

@@ -90,11 +90,22 @@ def retrieve(
     question: str,
     limit: int = 5,
     *,
+    user_id: str | None = None,
     embedder: Embedder | None = None,
     store: VectorStore | None = None,
     reranker: Reranker | None = None,
 ) -> list[dict]:
-    """Hybrid retrieval with graceful degradation to legacy BM25."""
+    """Hybrid retrieval with graceful degradation to legacy BM25.
+
+    租户过滤统一入口（P0）：``tenant_id`` 经 ``tenant_of`` 规范化（可传
+    ``ContextAccess``），出口经 ``ensure_tenant_rows`` 校验结果行租户。
+    传入 ``user_id`` 时按文档 ACL 再收口（fail-closed）——用户面调用必传，
+    系统/Worker 路径（``user_id=None``）不做过滤。
+    """
+    from services.api.context_access import ensure_tenant_rows, tenant_of
+    from services.api.document_acl import filter_visible_hits
+
+    tenant_id = tenant_of(tenant_id)
     with span("ipx.retrieval.hybrid", {
         "ipx.tenant_id": tenant_id,
         "ipx.knowledge_base_id": knowledge_base_id,
@@ -105,11 +116,14 @@ def retrieve(
             hits = _retrieve_hits(
                 db, tenant_id, knowledge_base_id, question, limit,
                 embedder=embedder, store=store, reranker=reranker, current=current,
+                user_id=user_id,
             )
+            if user_id:
+                hits = filter_visible_hits(db, tenant_id, user_id, hits)
             if current is not None:
                 current.set_attribute("ipx.hit_count", len(hits))
                 current.set_attribute("ipx.top_score", float(hits[0].get("score", 0)) if hits else 0.0)
-            return hits
+            return ensure_tenant_rows(hits, tenant_id, key="tenant_id")
         except Exception as error:
             record_exception(current, error)
             raise
@@ -126,6 +140,7 @@ def _retrieve_hits(
     store: VectorStore | None,
     reranker: Reranker | None,
     current=None,
+    user_id: str | None = None,
 ) -> list[dict]:
     def attribute(name: str, value) -> None:
         if current is not None:
@@ -137,6 +152,7 @@ def _retrieve_hits(
             return expand_hits(
                 db, tenant_id, knowledge_base_id, question,
                 _legacy_hits(db, tenant_id, knowledge_base_id, question, limit), limit,
+                user_id=user_id,
             )
         attribute("ipx.retrieval.mode", "hybrid")
         documents = active_documents(db, tenant_id, knowledge_base_id)
@@ -148,6 +164,7 @@ def _retrieve_hits(
             return expand_hits(
                 db, tenant_id, knowledge_base_id, question,
                 _legacy_hits(db, tenant_id, knowledge_base_id, question, limit), limit,
+                user_id=user_id,
             )
 
         embedder = embedder or get_embedder()
@@ -213,7 +230,10 @@ def _retrieve_hits(
             return []
         ranked = reranker.rerank(question, prioritize_query_entities(question, fused), limit)
         ranked = attach_parent_context(db, tenant_id, knowledge_base_id, ranked)
-        return expand_hits(db, tenant_id, knowledge_base_id, question, ranked, limit)
+        return expand_hits(
+            db, tenant_id, knowledge_base_id, question, ranked, limit,
+            user_id=user_id,
+        )
     except Exception as error:
         logger.warning("hybrid retrieval failed; falling back to legacy search: %s", error)
         if current is not None:
@@ -221,4 +241,5 @@ def _retrieve_hits(
         return expand_hits(
             db, tenant_id, knowledge_base_id, question,
             _legacy_hits(db, tenant_id, knowledge_base_id, question, limit), limit,
+            user_id=user_id,
         )

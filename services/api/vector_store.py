@@ -30,9 +30,25 @@ class VectorStore(Protocol):
 
     def search(self, tenant_id: str, kb_id: str, vector: list[float], limit: int, document_keys: set[str] | None = None) -> list[VectorHit]: ...
 
-    def all_point_ids(self) -> set[str]: ...
+    def all_point_ids(self, tenant_id: str) -> set[str]: ...
 
-    def delete_points(self, ids: list[str]) -> int: ...
+    def delete_points(self, tenant_id: str, ids: list[str]) -> int: ...
+
+    #: 服务维护通道（漂移对账专用，服务身份调用）；租户代码禁止使用。
+    def all_point_ids_service(self) -> set[str]: ...
+
+    def delete_points_service(self, ids: list[str]) -> int: ...
+
+
+def _validate_payload_tenants(tenant_id: str, points: list[VectorPoint]) -> None:
+    """payload.tenant_id 必须等于写入参数（Batch 2：向量写入不许跨租户）。"""
+    for point in points:
+        payload_tenant = point.payload.get("tenant_id")
+        if str(payload_tenant) != str(tenant_id):
+            raise ValueError(
+                f"vector point {point.id} payload tenant {payload_tenant} "
+                f"does not match write tenant {tenant_id}"
+            )
 
 
 def point_id(document_id: str, version: int, chunk_index: int) -> str:
@@ -56,6 +72,7 @@ class MemoryVectorStore:
         self.dim = dim
 
     def upsert(self, tenant_id: str, points: list[VectorPoint]) -> None:
+        _validate_payload_tenants(tenant_id, points)
         for point in points:
             self.points[point.id] = point
 
@@ -77,10 +94,25 @@ class MemoryVectorStore:
         hits.sort(key=lambda hit: (-hit.score, hit.id))
         return hits[:limit]
 
-    def all_point_ids(self) -> set[str]:
+    def all_point_ids(self, tenant_id: str) -> set[str]:
+        return {
+            key for key, point in self.points.items()
+            if point.payload.get("tenant_id") == tenant_id
+        }
+
+    def delete_points(self, tenant_id: str, ids: list[str]) -> int:
+        removed = 0
+        for identifier in ids:
+            point = self.points.get(identifier)
+            if point is not None and point.payload.get("tenant_id") == tenant_id:
+                del self.points[identifier]
+                removed += 1
+        return removed
+
+    def all_point_ids_service(self) -> set[str]:
         return set(self.points)
 
-    def delete_points(self, ids: list[str]) -> int:
+    def delete_points_service(self, ids: list[str]) -> int:
         removed = 0
         for identifier in ids:
             if self.points.pop(identifier, None) is not None:
@@ -120,6 +152,7 @@ class QdrantVectorStore:
 
     def upsert(self, tenant_id: str, points: list[VectorPoint]) -> None:
         from qdrant_client.http import models as qmodels
+        _validate_payload_tenants(tenant_id, points)
         client = self._connect()
         client.upsert(
             self.collection_name,
@@ -141,12 +174,7 @@ class QdrantVectorStore:
             wait=True,
         )
 
-    def all_point_ids(self) -> set[str]:
-        """Every point id in the collection, for drift reconciliation.
-
-        Deliberately does not depend on ``self.dim``: a fresh process has not
-        embedded anything yet, and reconciliation must still see the collection.
-        """
+    def _scroll_ids(self, tenant_filter) -> set[str]:
         client = self._connect()
         if not client.collection_exists(self.collection_name):
             return set()
@@ -157,6 +185,7 @@ class QdrantVectorStore:
                 self.collection_name,
                 limit=512,
                 offset=offset,
+                scroll_filter=tenant_filter,
                 with_payload=False,
                 with_vectors=False,
             )
@@ -165,7 +194,45 @@ class QdrantVectorStore:
                 break
         return identifiers
 
-    def delete_points(self, ids: list[str]) -> int:
+    def all_point_ids(self, tenant_id: str) -> set[str]:
+        """租户域内的全部点 id（payload.tenant_id 过滤，point id 不能绕过租户）。"""
+        from qdrant_client.http import models as qmodels
+        return self._scroll_ids(qmodels.Filter(must=[
+            qmodels.FieldCondition(key="tenant_id", match=qmodels.MatchValue(value=tenant_id)),
+        ]))
+
+    def all_point_ids_service(self) -> set[str]:
+        """Every point id in the collection, for drift reconciliation.
+
+        Service-maintenance channel (service identity only). Deliberately does
+        not depend on ``self.dim``: a fresh process has not embedded anything
+        yet, and reconciliation must still see the collection.
+        """
+        return self._scroll_ids(None)
+
+    def delete_points(self, tenant_id: str, ids: list[str]) -> int:
+        """按 id 删除，但强制叠加租户过滤：id 命中他租户点时不动。"""
+        from qdrant_client.http import models as qmodels
+        if not ids:
+            return 0
+        client = self._connect()
+        if not client.collection_exists(self.collection_name):
+            return 0
+        scoped = qmodels.Filter(must=[
+            qmodels.HasIdCondition(has_id=list(ids)),
+            qmodels.FieldCondition(key="tenant_id", match=qmodels.MatchValue(value=tenant_id)),
+        ])
+        matched = self._scroll_ids(scoped)
+        if not matched:
+            return 0
+        client.delete(
+            self.collection_name,
+            points_selector=qmodels.FilterSelector(filter=scoped),
+            wait=True,
+        )
+        return len(matched)
+
+    def delete_points_service(self, ids: list[str]) -> int:
         from qdrant_client.http import models as qmodels
         if not ids:
             return 0

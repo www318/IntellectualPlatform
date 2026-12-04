@@ -1,12 +1,13 @@
 """规则抽取的 golden 集评测：精确率、召回率、禁止命中与必需用例。
 
 评测只依赖抽取器本身，不连数据库；时间线取代由存储层单测覆盖。
+``extract`` 可注入任意抽取通道（如 LLM 通道的解析链路），缺省为规则通道。
 """
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from packages.context_engine.extractor import extract_facts
 
@@ -46,13 +47,17 @@ def _forbidden_hit(predicted: dict[str, Any], rule: dict[str, Any]) -> bool:
     return True
 
 
-def evaluate(cases: list[dict[str, Any]]) -> dict[str, Any]:
+def evaluate(
+    cases: list[dict[str, Any]],
+    extract: Callable[[str], list] | None = None,
+) -> dict[str, Any]:
+    extract_fn = extract or extract_facts
     results = []
     total_expected = total_matched = total_predicted = 0
     forbidden_hits = 0
     required_failures: list[str] = []
     for case in cases:
-        predicted = [_predicted(fact) for fact in extract_facts(case["text"])]
+        predicted = [_predicted(fact) for fact in extract_fn(case["text"])]
         expected = list(case.get("expected") or [])
         unused = list(range(len(predicted)))
         matched = 0

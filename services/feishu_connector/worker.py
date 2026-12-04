@@ -1,3 +1,9 @@
+"""飞书事件消费 worker（流水线的下游）。
+
+上游由 services/feishu-connector/main.go 验签后写入 ipx.feishu.events；本进程
+只负责去重/租约、问答、卡片与审批回写。不要在这里重复实现验签或 WebSocket
+入口，也不要把 Go 入口合并进来：两者依赖不同（无状态 ingress vs 有状态 DB）。
+"""
 from __future__ import annotations
 
 import hashlib

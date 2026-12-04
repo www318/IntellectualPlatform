@@ -9,8 +9,10 @@ import json
 import logging
 import os
 import re
+import time
 import uuid
 from dataclasses import asdict
+from types import SimpleNamespace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Awaitable, Callable
 
@@ -64,6 +66,7 @@ from services.api.routers.models import (
     AgentRunRequest,
     AgentToolBindingRequest,
     AgentUpdateRequest,
+    ChatContextRequest,
     QueryRequest,
     ToolApprovalDecisionRequest,
     ToolReconciliationRequest,
@@ -84,6 +87,11 @@ from services.harness_plugins.rag_knowledge import (
     KNOWLEDGE_SEARCH,
     answer as knowledge_rag_answer,
     is_knowledge_tool,
+)
+from services.knowledge_graph.tools import (
+    KG_TOOL_DESCRIPTIONS,
+    KG_TOOL_NAMES,
+    KG_TOOL_SCHEMAS,
 )
 from services.model_gateway.budget import BudgetExceeded, check_budget
 from services.model_gateway.client import get_chat_client, profile_client
@@ -108,6 +116,9 @@ class ResumeLeaseLost(RuntimeError):
     """这次续跑的租约已被看门狗接管：旧执行者必须停止写入。"""
 
 WEB_TOOL_NAMES = {"web_search", "web_fetch", "web_research"}
+BROWSER_TOOL_NAMES = {
+    "web_browser_fetch", "web_browser_extract", "web_browser_navigate", "web_browser_interact",
+}
 WEB_GUIDANCE_TOOL_NAMES = {"web_guidance_search", "web_guidance_retrieve", "web_guidance_verify"}
 WORKSPACE_TOOL_NAMES = {"workspace_write", "workspace_read", "workspace_list", "publish_artifact"}
 EDIT_TOOL_NAMES = {"local_write_file", "local_apply_patch"}
@@ -247,10 +258,197 @@ def _is_local_file_request(question: str) -> bool:
     text = (question or "").lower()
     if "<workspace-files>" in text or any(word in text for word in ("知识库", "资料库", "网页", "互联网", "网上", "官网")):
         return False
+    # 业务数据问题不是本机文件任务：避免"分析客户项目"被锁进 local_* 工具。
+    if any(word in text for word in ("客户", "订单", "报表", "工单", "合同", "发票", "crm")):
+        return False
     has_file_target = bool(re.search(r"[\w.-]+\.(?:txt|md|pdf|docx?|xlsx?|csv|json|ya?ml|py|ts|tsx|js|rs|go)\b", text))
     has_local_scope = any(word in text for word in ("工作区", "本地", "项目目录", "项目文件", "文件夹", "目录", "文件路径"))
-    has_file_action = any(word in text for word in ("找出", "查找", "搜索", "列出", "读取", "打开", "查看", "扫描", "find", "read", "list", "open"))
-    return has_file_action and (has_file_target or has_local_scope)
+    has_file_action = any(word in text for word in (
+        "找出", "查找", "搜索", "列出", "读取", "打开", "查看", "扫描", "分析", "梳理",
+        "总结", "介绍", "检查", "概览", "看下", "看一下",
+        "find", "read", "list", "open", "analyze", "summarize", "overview",
+    ))
+    if has_file_action and (has_file_target or has_local_scope):
+        return True
+    # 点名了具体目录/工程名并在问"分析/结构/技术栈"：同样是本机文件任务。
+    # 例："desktop分析项目" 之前会暴露整个业务工具池，模型因此规划出 CRM 报表。
+    has_named_target = bool(re.search(r"[a-z][\w.-]{1,40}", text))
+    project_words = ("项目", "代码", "目录", "结构", "工程", "仓库", "技术栈", "依赖", "模块", "架构")
+    analysis_words = ("分析", "梳理", "总结", "介绍", "看看", "查看", "检查", "概览", "组成")
+    return (
+        has_named_target
+        and any(word in text for word in project_words)
+        and any(word in text for word in analysis_words)
+    )
+
+
+#: 回答被 max_tokens 截断时最多自动续写几次（再截断就明确告知用户）。
+#: 推理型模型的思考 token 也计入预算，代码答案常见一次续写仍不够。
+MAX_ANSWER_CONTINUATIONS = 2
+
+#: 像文件的路径：有扩展名，且不是以 / 结尾的目录。
+_FILE_PATH_RE = re.compile(r"\.[A-Za-z0-9]{1,8}$")
+
+
+def _redirect_file_tool(step: "PlanStep", arguments: dict[str, Any], available: set[str]) -> None:
+    """派发前修正"工具与参数不匹配"的明显错误。
+
+    * 列目录拿到文件路径（占位符执行前才变成真实路径）→ 改读文件，
+      否则只会得到 ``is not a directory``，整轮白跑；
+    * 搜索工具把文件当搜索根 → 去掉 path，退回工作区根再按 query 搜索。
+    """
+    path = arguments.get("path")
+    if not isinstance(path, str) or not _FILE_PATH_RE.search(path.strip()):
+        return
+    if step.tool == "local_list_dir":
+        if "local_read_file" in available:
+            step.tool = "local_read_file"
+        return
+    if step.tool == "local_search_files":
+        # 搜索根必须是目录；用户真正想搜的是 query，不是这个文件。
+        arguments.pop("path", None)
+
+
+async def _stream_completion(
+    chat_client: Any,
+    messages: list[dict[str, Any]],
+    emit: Callable[[dict[str, Any]], Awaitable[None]],
+    *,
+    temperature: float,
+    max_tokens: int,
+    run_id: str,
+) -> Any:
+    """流式调用模型：边生成边推 ``delta``，最后返回与 ``ChatResult`` 同形的结果。
+
+    不支持 ``stream`` 的客户端退回一次性 ``complete``——测试替身与旧适配器不必
+    实现流式。全量 ``answer`` 事件仍会随后发出，客户端用定稿覆盖增量文本。
+    """
+    stream = getattr(chat_client, "stream", None)
+    if stream is None:
+        return chat_client.complete(messages, temperature=temperature, max_tokens=max_tokens)
+
+    async def once(msgs: list[dict[str, Any]], budget: int) -> Any:
+        started_once = time.monotonic()
+        stats: dict[str, Any] = {}
+        parts: list[str] = []
+        async for chunk in stream(
+            msgs, temperature=temperature, max_tokens=budget, stats=stats
+        ):
+            if not chunk:
+                continue
+            parts.append(chunk)
+            await emit({"type": "delta", "run_id": run_id, "text": chunk})
+        return SimpleNamespace(
+            text="".join(parts),
+            model=str(stats.get("model") or getattr(chat_client, "model", "") or ""),
+            prompt_tokens=int(stats.get("prompt_tokens") or 0),
+            completion_tokens=int(stats.get("completion_tokens") or 0),
+            cached_input_tokens=int(stats.get("cached_input_tokens") or 0),
+            reasoning_tokens=int(stats.get("reasoning_tokens") or 0),
+            latency_ms=int(stats.get("latency_ms") or (time.monotonic() - started_once) * 1000),
+            reasoning=str(stats.get("reasoning") or ""),
+            finish_reason=str(stats.get("finish_reason") or ""),
+        )
+
+    result = await once(messages, max_tokens)
+    # 撞上输出上限时代码块会被拦腰截断。先自动续写一次；仍截断就明确告知用户，
+    # 不能把半段代码当成完整答案落库。
+    continuations = 0
+    while getattr(result, "finish_reason", "") == "length" and continuations < MAX_ANSWER_CONTINUATIONS:
+        continuations += 1
+        followup = [
+            *messages,
+            {"role": "assistant", "content": result.text},
+            {
+                "role": "user",
+                "content": (
+                    "上一条回答因输出长度上限被截断。请紧接着已输出的内容继续写完，"
+                    "不要重复已有内容，也不要重新开头或重新解释。"
+                ),
+            },
+        ]
+        more = await once(followup, max_tokens)
+        result = SimpleNamespace(
+            **{
+                **vars(result),
+                "text": result.text + (more.text or ""),
+                "prompt_tokens": result.prompt_tokens + getattr(more, "prompt_tokens", 0),
+                "completion_tokens": result.completion_tokens + getattr(more, "completion_tokens", 0),
+                "latency_ms": result.latency_ms + getattr(more, "latency_ms", 0),
+                "finish_reason": getattr(more, "finish_reason", ""),
+            }
+        )
+    if getattr(result, "finish_reason", "") == "length":
+        result.text = (
+            (result.text or "").rstrip()
+            + "\n\n> 回答达到本次输出上限，内容被截断。可以回复「继续」让我接着写，或点击重新生成。"
+        )
+    return result
+
+
+def _ensure_root_listing(plan: Any, question: str, tools: list[dict[str, Any]]) -> None:
+    """本机文件任务至少先看一眼工作区根目录。
+
+    模型有时直接去搜 ``package.json`` 之类通用文件，跳过了"目标目录是否存在"，
+    最后得出"没有 engines 目录"的错误结论。根目录列表是唯一不会失败的观察，
+    在计划里没有列目录时补一步。
+    """
+    if not _is_local_file_request(question):
+        return
+    tools_by_name = {str(tool.get("name")): tool for tool in tools}
+    listing = tools_by_name.get("local_list_dir")
+    if listing is None:
+        return
+    if any(step.tool == "local_list_dir" for step in plan.steps):
+        return
+    plan.steps.insert(
+        0,
+        PlanStep(
+            step_id="root_listing",
+            tool="local_list_dir",
+            arguments={"path": ".", "__schema__": listing.get("input_schema") or {}},
+            description="列出工作区根目录，确认目标目录是否存在",
+            depends_on=[],
+        ),
+    )
+
+
+def _looks_like_tool_payload(text: str) -> bool:
+    """答案是不是把工具返回的原始 JSON 直接贴了出来。
+
+    这类输出对用户没有信息量：字段名堆叠、没有结论，还常被截断成半段 JSON。
+    """
+    stripped = (text or "").strip()
+    if not stripped:
+        return False
+    if not stripped.startswith(("{", "[")):
+        return False
+    markers = ('"content"', '"bytes"', '"results"', '"count"', '"entries"', '"path"')
+    return any(marker in stripped for marker in markers)
+
+
+def _is_code_change_request(question: str) -> bool:
+    """Route explicit implementation requests to the coding role, not chat QA.
+
+    Ignore attached file contents: source code may contain words like "create"
+    or "update" that are not part of the user's request.
+    """
+    text = (question or "").split("<workspace-files>", 1)[0].lower()
+    if any(word in text for word in ("知识库", "资料库", "网页搜索", "互联网", "网上")):
+        return False
+    has_action = any(word in text for word in (
+        "创建", "新建", "生成", "编写", "实现", "修改", "修复", "重构",
+        "添加", "补充", "更新", "写入", "删除", "create", "write", "edit",
+        "implement", "fix", "refactor", "add", "update",
+    ))
+    has_code_target = bool(re.search(
+        r"[\w.-]+\.(?:rs|py|ts|tsx|js|jsx|go|java|kt|swift|c|cc|cpp|h|hpp|html|css|sql)\b",
+        text,
+    )) or any(word in text for word in (
+        "代码", "代码库", "项目", "文件", "函数", "算法", "脚本", "组件", "模块", "bug", "代码实现",
+        "source file", "code", "function", "algorithm", "src/",
+    ))
+    return has_action and has_code_target
 
 #: Run states in which a tool call may still be in flight. Reconciling one of
 #: those rows would race a live executor, so the endpoint refuses them.
@@ -275,6 +473,11 @@ def list_builtin_agent_tools(auth=Depends(current_user)):
             "to_version": {"type": "integer", "minimum": 1},
         }, "additionalProperties": False},
     )
+    # KG-12：Agent 通过同一套 Graph Query / ACL 查询企业图谱，不直连数据库。
+    for kg_name in sorted(KG_TOOL_NAMES):
+        registry.register(
+            kg_name, KG_TOOL_DESCRIPTIONS[kg_name], lambda **_: None, KG_TOOL_SCHEMAS[kg_name],
+        )
     registry.register(
         "web_search", "Search the public web and return ranked results",
         lambda **_: None,
@@ -294,6 +497,16 @@ def list_builtin_agent_tools(auth=Depends(current_user)):
         {"type": "object", "properties": {"question": {"type": "string", "minLength": 4, "maxLength": 2000}},
          "required": ["question"], "additionalProperties": False},
     )
+    from services.agent_runtime.tools.browser.schemas import TOOL_DESCRIPTIONS, TOOL_SCHEMAS
+
+    for browser_name in sorted(BROWSER_TOOL_NAMES):
+        registry.register(
+            browser_name,
+            TOOL_DESCRIPTIONS[browser_name],
+            lambda **_: None,
+            TOOL_SCHEMAS[browser_name],
+            requires_approval=browser_name == "web_browser_interact",
+        )
     registry.register(
         "ask_user", "Ask the user a clarifying question and pause the run until they answer",
         lambda **_: None,
@@ -750,6 +963,73 @@ def list_tenant_tools(auth=Depends(current_user), db=Depends(get_db)):
     ]
 
 
+@router.get("/api/agents/{agent_id}/skills")
+def list_agent_skills(agent_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    """绑定到 Agent 的技能清单（G4）：带钉定版本。"""
+    rows = db.execute(
+        "SELECT b.skill_id,b.version,b.enabled,s.name,s.description,s.version AS head_version "
+        "FROM agent_skill_bindings b "
+        "JOIN skill_definitions s ON s.id=b.skill_id AND s.tenant_id=b.tenant_id "
+        "WHERE b.agent_id=? AND b.tenant_id=? ORDER BY s.name",
+        (agent_id, auth["tenant"]),
+    ).fetchall()
+    return [
+        {
+            "skill_id": str(row["skill_id"]),
+            "name": str(row["name"]),
+            "description": str(row["description"] or ""),
+            "version": int(row["version"] or 1),
+            "head_version": int(row["head_version"] or 1),
+            "enabled": bool(row["enabled"]),
+        }
+        for row in rows
+    ]
+
+
+@router.put("/api/agents/{agent_id}/skills/{skill_id}")
+def bind_agent_skill(agent_id: str, skill_id: str, body: dict, auth=Depends(current_user), db=Depends(get_db)):
+    """绑定/更新一个 Agent 技能（version 可钉定历史版本；enabled=false 解绑保留记录）。"""
+    require_admin(db, auth)
+    agent = db.execute(
+        "SELECT id,is_builtin FROM agent_definitions WHERE id=? AND tenant_id=?",
+        (agent_id, auth["tenant"]),
+    ).fetchone()
+    skill = db.execute(
+        "SELECT id,version FROM skill_definitions WHERE id=? AND tenant_id=?",
+        (skill_id, auth["tenant"]),
+    ).fetchone()
+    if not agent or not skill:
+        raise HTTPException(404, "Agent or skill not found")
+    if agent["is_builtin"]:
+        raise HTTPException(403, "内置 Agent 只读，请先复制为自定义 Agent 再修改")
+    try:
+        version = int(body.get("version") or skill["version"] or 1)
+    except (TypeError, ValueError):
+        raise HTTPException(422, "version must be an integer")
+    if version < 1:
+        raise HTTPException(422, "version must be >= 1")
+    enabled = bool(body.get("enabled", True))
+    existing = db.execute(
+        "SELECT id FROM agent_skill_bindings WHERE tenant_id=? AND agent_id=? AND skill_id=?",
+        (auth["tenant"], agent_id, skill_id),
+    ).fetchone()
+    if existing:
+        db.execute(
+            "UPDATE agent_skill_bindings SET enabled=?,version=? WHERE id=?",
+            (enabled, version, existing["id"]),
+        )
+    else:
+        db.execute(
+            "INSERT INTO agent_skill_bindings(id,tenant_id,agent_id,skill_id,version,enabled,created_by) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (str(uuid.uuid4()), auth["tenant"], agent_id, skill_id, version, enabled, auth["sub"]),
+        )
+    audit(db, auth, "agent.skill.binding", "agent", agent_id,
+          {"skill_id": skill_id, "version": version, "enabled": enabled})
+    db.commit()
+    return {"agent_id": agent_id, "skill_id": skill_id, "version": version, "enabled": enabled}
+
+
 @router.get("/api/agents/{agent_id}/tools")
 def list_agent_tools(agent_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """The tools bound to an Agent, with the schema the Agent may call."""
@@ -989,7 +1269,39 @@ async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionReque
     if db_datetime(approval["expires_at"]) < datetime.now(UTC):
         db.execute("UPDATE tool_approvals SET status='expired',resolved_by=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?", (auth["sub"], approval_id))
         db.execute("UPDATE tool_executions SET status='expired',completed_at=CURRENT_TIMESTAMP WHERE id=?", (approval["execution_id"],))
+        if approval["run_id"]:
+            if approval["step_id"]:
+                db.execute(
+                    "UPDATE agent_run_steps SET status='failed',error='Approval expired before a decision',completed_at=CURRENT_TIMESTAMP "
+                    "WHERE run_id=? AND step_id=?",
+                    (approval["run_id"], approval["step_id"]),
+                )
+            else:
+                db.execute(
+                    "UPDATE agent_run_steps SET status='failed',error='Approval expired before a decision',completed_at=CURRENT_TIMESTAMP "
+                    "WHERE run_id=? AND tool_name=? AND status='waiting_approval'",
+                    (approval["run_id"], approval["tool_name"]),
+                )
+            db.execute(
+                "UPDATE agent_runs SET status='failed',error='Approval expired before a decision',updated_at=CURRENT_TIMESTAMP "
+                "WHERE id=? AND tenant_id=? AND status='waiting_approval'",
+                (approval["run_id"], auth["tenant"]),
+            )
         db.commit()
+        if approval["run_id"]:
+            append_run_event(
+                auth["tenant"], str(approval["run_id"]),
+                {"type": "step_finished", "step_id": str(approval["step_id"] or ""),
+                 "tool": approval["tool_name"], "status": "failed", "duration_ms": 0,
+                 "error": "Approval expired before a decision"},
+                created_by=auth["sub"],
+            )
+            append_run_event(
+                auth["tenant"], str(approval["run_id"]),
+                {"type": "run", "run_id": str(approval["run_id"]), "status": "failed",
+                 "error": "Approval expired before a decision"},
+                created_by=auth["sub"],
+            )
         raise HTTPException(410, "Approval request has expired")
     temporal_address = os.getenv("IPX_TEMPORAL_ADDRESS", "").strip()
     if temporal_address:
@@ -1014,11 +1326,18 @@ async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionReque
         # 拒绝是终态：没有 Temporal 时也要把运行和步骤一起收尾，不能让它挂在
         # waiting_approval 上等一个已经不可能到来的批准。
         if approval["run_id"]:
-            db.execute(
-                "UPDATE agent_run_steps SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP "
-                "WHERE run_id=? AND tool_name=? AND status='waiting_approval'",
-                (body.reason or "已拒绝这次工具调用", approval["run_id"], approval["tool_name"]),
-            )
+            if approval["step_id"]:
+                db.execute(
+                    "UPDATE agent_run_steps SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP "
+                    "WHERE run_id=? AND step_id=? AND status='waiting_approval'",
+                    (body.reason or "已拒绝这次工具调用", approval["run_id"], approval["step_id"]),
+                )
+            else:
+                db.execute(
+                    "UPDATE agent_run_steps SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP "
+                    "WHERE run_id=? AND tool_name=? AND status='waiting_approval'",
+                    (body.reason or "已拒绝这次工具调用", approval["run_id"], approval["tool_name"]),
+                )
             db.execute(
                 "UPDATE agent_runs SET status='failed',error=?,updated_at=CURRENT_TIMESTAMP "
                 "WHERE id=? AND tenant_id=? AND status='waiting_approval'",
@@ -1026,6 +1345,20 @@ async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionReque
             )
         audit(db, auth, "tool.approval.rejected", "tool_execution", approval["execution_id"], {"approval_id": approval_id, "reason": body.reason})
         db.commit()
+        if approval["run_id"]:
+            append_run_event(
+                auth["tenant"], str(approval["run_id"]),
+                {"type": "step_finished", "step_id": str(approval["step_id"] or ""),
+                 "tool": approval["tool_name"], "status": "failed", "duration_ms": 0,
+                 "error": body.reason or "已拒绝这次工具调用"},
+                created_by=auth["sub"],
+            )
+            append_run_event(
+                auth["tenant"], str(approval["run_id"]),
+                {"type": "run", "run_id": str(approval["run_id"]), "status": "failed",
+                 "error": body.reason or "已拒绝这次工具调用"},
+                created_by=auth["sub"],
+            )
         return {"approval_id": approval_id, "status": "rejected"}
     # Claim the approval before calling a potentially side-effecting remote MCP
     # tool. A second callback must never dispatch the same operation twice.
@@ -1035,6 +1368,7 @@ async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionReque
         raise HTTPException(409, "Approval has already been resolved")
     db.execute("UPDATE tool_executions SET status='running' WHERE id=? AND status='waiting_approval'", (approval["execution_id"],))
     db.commit()
+    tool_started = time.monotonic()
     try:
         arguments = json.loads(approval["arguments_json"])
         if approval["transport"] == "mcp":
@@ -1056,9 +1390,14 @@ async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionReque
             )["result"]
         elif approval["transport"] == "device":
             # 审批只决定"允许执行"；真正跑在用户机器上的仍是设备自己。
+            from services.agent_runtime.device_catalog import route_for_tool
+
+            route = route_for_tool(db, auth["tenant"], str(approval["tool_id"]))
             result = call_device_tool(
                 auth["tenant"], approval["tool_name"], arguments,
                 run_id=approval["execution_id"],
+                device_id=route.get("device_id") if route else None,
+                route=route,
             )
         elif approval["tool_name"] == KNOWLEDGE_SEARCH:
             owned_kb(db, auth["tenant"], arguments["knowledge_base_id"])
@@ -1069,9 +1408,43 @@ async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionReque
         else:
             raise RuntimeError("Tool transport is not available")
     except Exception as error:
+        duration_ms = max(0, int((time.monotonic() - tool_started) * 1000))
+        db.rollback()
         db.execute("UPDATE tool_executions SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (str(error)[:1000], approval["execution_id"]))
+        if approval["run_id"]:
+            if approval["step_id"]:
+                db.execute(
+                    "UPDATE agent_run_steps SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP "
+                    "WHERE run_id=? AND step_id=?",
+                    (str(error)[:1000], approval["run_id"], approval["step_id"]),
+                )
+            else:
+                db.execute(
+                    "UPDATE agent_run_steps SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP "
+                    "WHERE run_id=? AND tool_name=? AND status='waiting_approval'",
+                    (str(error)[:1000], approval["run_id"], approval["tool_name"]),
+                )
+            db.execute(
+                "UPDATE agent_runs SET status='failed',error=?,updated_at=CURRENT_TIMESTAMP "
+                "WHERE id=? AND tenant_id=? AND status='waiting_approval'",
+                (str(error)[:1000], approval["run_id"], auth["tenant"]),
+            )
         audit(db, auth, "tool.approval.execution_failed", "tool_execution", approval["execution_id"], {"approval_id": approval_id})
         db.commit()
+        if approval["run_id"]:
+            append_run_event(
+                auth["tenant"], str(approval["run_id"]),
+                {"type": "step_finished", "step_id": str(approval["step_id"] or ""),
+                 "tool": approval["tool_name"], "status": "failed", "duration_ms": duration_ms,
+                 "error": str(error)[:1000]},
+                created_by=auth["sub"],
+            )
+            append_run_event(
+                auth["tenant"], str(approval["run_id"]),
+                {"type": "run", "run_id": str(approval["run_id"]), "status": "failed",
+                 "error": str(error)[:1000]},
+                created_by=auth["sub"],
+            )
         raise HTTPException(502, "Approved tool execution failed") from error
     if approval["transport"] == "device":
         # 没有 Temporal 时由 API 直接执行已批准的设备调用：同样要进变更审阅。
@@ -1090,7 +1463,9 @@ async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionReque
                 "could not record device change set", exc_info=True,
             )
     encoded = json.dumps(result, ensure_ascii=False, default=str)
-    db.execute("UPDATE tool_executions SET status='completed',result_json=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (encoded, approval["execution_id"]))
+    duration_ms = max(0, int((time.monotonic() - tool_started) * 1000))
+    # 审计主表脱敏（G14）；agent_run_steps 是运行数据，保留原文供后续步骤使用。
+    db.execute("UPDATE tool_executions SET status='completed',result_json=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (json.dumps(redact_json(result), ensure_ascii=False, default=str), approval["execution_id"]))
     if approval["run_id"]:
         # 批准只放行被卡住的那一步：把结果写回步骤和幂等账本，然后让运行循环
         # 继续；后续步骤仍会独立过审批门，不会被这次批准批量放行。
@@ -1123,6 +1498,13 @@ async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionReque
         audit(db, auth, "agent.run.resumed", "agent_run", str(approval["run_id"]), {"approval_id": approval_id})
     db.commit()
     if approval["run_id"]:
+        append_run_event(
+            auth["tenant"], str(approval["run_id"]),
+            {"type": "step_finished", "step_id": str(approval["step_id"] or ""),
+             "tool": approval["tool_name"], "status": "completed", "duration_ms": duration_ms,
+             "result_summary": tool_result_summary(result)},
+            created_by=auth["sub"],
+        )
         background_tasks.add_task(
             resume_run_in_background, auth["tenant"], str(approval["requested_by"]),
             str(approval["run_id"]), resume_owner, lease_generation,
@@ -1697,6 +2079,8 @@ async def execute_agent_run(
     schedule_id: str | None = None,
     delegation_depth: int = 0,
     sandbox_profile: str = "standard",
+    root_run_id: str | None = None,
+    delegation_step_id: str | None = None,
     on_event: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     resume: bool = False,
     resume_approval_id: str | None = None,
@@ -1704,6 +2088,12 @@ async def execute_agent_run(
     lease_generation: int | None = None,
 ):
     """Run one Agent turn.
+
+    ``root_run_id``/``delegation_step_id`` record where a child run sits in the
+    task tree. A root run sets ``root_run_id`` to its own id; every delegate step
+    passes the parent's root plus the plan step that spawned it, so the whole
+    tree is reachable with one equality predicate and a replayed step can find
+    the child it already created.
 
     ``on_event`` turns the run into a stream of progress events. The blocking
     callers leave it unset and keep the exact same behaviour; the SSE endpoint
@@ -1798,6 +2188,90 @@ async def execute_agent_run(
             await on_event(event)
         await renew_lease()
 
+    async def snapshot_call(
+        messages: list[dict[str, Any]],
+        *,
+        phase: str,
+        context_bill: dict[str, Any] | None,
+        attachments: list[Any],
+        attempt: int = 1,
+    ) -> str | None:
+        """在模型调用前保存一次调用快照，并只把摘要推给流。
+
+        正文留在快照存储里按保留策略管理；SSE 与事件表只拿元信息。
+        快照写入失败不能阻断回答，但必须在事件里说明失败原因。
+        """
+        from services.context_engine.budget import (
+            available_input_budget,
+            measure_messages,
+            resolve_model_limits,
+        )
+        from services.context_engine.snapshots import (
+            build_items,
+            build_snapshot,
+            save_snapshot,
+        )
+
+        model = str(getattr(chat_client, "model", "") or "")
+        limits = resolve_model_limits(model)
+        measured = measure_messages(messages)
+        budget = available_input_budget(limits, question_tokens=0)
+        items = build_items(context_bill, attachments)
+        snapshot = build_snapshot(
+            items=items,
+            model=model,
+            limits={**limits.as_dict(), "estimate_method": "chars_per_model"},
+            phase=phase,
+            attempt=attempt,
+            measured_tokens=measured,
+            budget_tokens=budget,
+            truncated=measured > budget,
+        )
+        try:
+            summary = save_snapshot(
+                db,
+                tenant_id=auth["tenant"],
+                user_id=auth["sub"],
+                run_id=run_id,
+                snapshot=snapshot,
+            )
+        except Exception as error:  # noqa: BLE001 - 快照是解释层，不阻断回答
+            with contextlib.suppress(Exception):
+                db.rollback()
+            await emit(
+                {
+                    "type": "context.snapshot",
+                    "phase": phase,
+                    "coverage": "model_request",
+                    "error": type(error).__name__,
+                }
+            )
+            return None
+        await emit({"type": "context.snapshot", **summary})
+        return str(summary["snapshot_id"])
+
+    def mark_snapshot_dispatched(snapshot_id: str | None, reply: Any) -> None:
+        """模型返回后回写派发状态与提供商用量；失败只影响解释层。"""
+        if not snapshot_id:
+            return
+        from services.context_engine.snapshots import update_status
+
+        usage = {
+            "prompt_tokens": max(0, int(getattr(reply, "prompt_tokens", 0) or 0)),
+            "completion_tokens": max(0, int(getattr(reply, "completion_tokens", 0) or 0)),
+        }
+        try:
+            update_status(
+                db,
+                tenant_id=auth["tenant"],
+                snapshot_id=snapshot_id,
+                status="dispatched",
+                usage=usage if any(usage.values()) else None,
+            )
+        except Exception:  # noqa: BLE001 - 状态回写失败不能覆盖回答本身
+            with contextlib.suppress(Exception):
+                db.rollback()
+
     if kb_id:
         owned_kb(db, auth["tenant"], kb_id)
     existing = None
@@ -1868,19 +2342,23 @@ async def execute_agent_run(
                 created_by=auth["sub"], permission_mode=mode,
             )
             raise HTTPException(409, reason)
+    auto_coding_route = not body.agent_id and _is_code_change_request(body.question)
     if body.agent_id:
         agent_row = db.execute(
-            "SELECT id,system_prompt FROM agent_definitions "
+            "SELECT id,name,system_prompt FROM agent_definitions "
             "WHERE id=? AND tenant_id=? AND status='active'",
             (body.agent_id, auth["tenant"]),
         ).fetchone()
     else:
+        default_agent_name = "Workspace Coder" if auto_coding_route else "Knowledge Assistant"
         agent_row = db.execute(
-            "SELECT id,system_prompt FROM agent_definitions "
-            "WHERE tenant_id=? AND name='Knowledge Assistant' AND status='active'",
-            (auth["tenant"],),
+            "SELECT id,name,system_prompt FROM agent_definitions "
+            "WHERE tenant_id=? AND name=? AND status='active'",
+            (auth["tenant"], default_agent_name),
         ).fetchone()
     if not agent_row:
+        if auto_coding_route:
+            raise HTTPException(409, "识别到代码修改任务，但当前租户没有可用的 Workspace Coder。请先在 Agent 注册表启用编码 Agent。")
         raise HTTPException(404, "Agent not found")
     agent_id = str(agent_row["id"])
     # 角色提示词属于 Agent 定义；没有它，内置预设只差工具范围，行为不会分化。
@@ -1954,6 +2432,26 @@ async def execute_agent_run(
     # 设备工具只有在“在线且已授权该能力”时才让规划器看见。否则模型会规划出
     # 必然 404 的一步；命令执行尤其不能在没有设备时被选中。
     bound_tools = _available_device_tools(db, auth["tenant"], bound_tools)
+    coding_request = _is_code_change_request(body.question)
+    if coding_request:
+        if mode == "read_only":
+            raise HTTPException(409, "这是代码修改任务，但当前权限模式为只读。请切换到默认审批或自动执行后重试。")
+        if str(agent_row["name"]) != "Workspace Coder":
+            raise HTTPException(409, "这是代码修改任务。请将 Agent 切换为 Workspace Coder；当前选择的 Agent 不负责写入本机项目文件。")
+        # The conversation is attached to the user's desktop project. Do not
+        # expose the server-side Agent workspace writers for this request.
+        local_coding_tools = LOCAL_READ_TOOL_NAMES | EDIT_TOOL_NAMES | {"local_run_command", "ask_user"}
+        bound_tools = [tool for tool in bound_tools if str(tool.get("name")) in local_coding_tools]
+        available_names = {str(tool.get("name")) for tool in bound_tools}
+        required_local_tools = {"local_list_dir", "local_read_file", "local_write_file", "local_apply_patch"}
+        missing_local_tools = sorted(required_local_tools - available_names)
+        if missing_local_tools:
+            raise HTTPException(
+                409,
+                "Workspace Coder 当前没有完整的本机代码读写能力。请确认桌面设备在线，并在本地设备授权 "
+                "local_list_dir、local_read_file、local_write_file、local_apply_patch；"
+                "写入和补丁操作仍会按权限模式进入审批。缺少：" + ", ".join(missing_local_tools),
+            )
     explicit_tools = _explicit_tool_request(body.question, bound_tools)
     if explicit_tools:
         # 用户点名了工具：规划器只看得到它，避免“先列目录再读文件”把真正要跑的
@@ -2034,6 +2532,31 @@ async def execute_agent_run(
         for item in reversed(history_rows)
         if item["role"] in {"user", "assistant"} and str(item["content"] or "").strip()
     ]
+    # 用户附件：请求校验层负责大小/数量/种类，问题与附件从此分开传输。
+    # 旧客户端不带 context，normalize 返回空列表，行为不变。
+    # 排队、审批恢复与重试路径不会重新传输附件：从 run 的 checkpoint 还原。
+    if getattr(body, "context", None) is None:
+        saved_context = load_checkpoint(db, auth["tenant"], run_id, "context:0")
+        if saved_context:
+            try:
+                body = body.model_copy(update={"context": ChatContextRequest(**saved_context)})
+            except Exception:  # noqa: BLE001 - 旧快照格式不认识时按无附件处理
+                body = body.model_copy(update={"context": None})
+    from services.context_engine.attachments import (
+        AttachmentError,
+        merge_into_bill,
+        normalize_attachments,
+        render_attachment_block,
+    )
+
+    try:
+        chat_attachments = normalize_attachments(getattr(body, "context", None))
+    except AttachmentError as error:
+        raise HTTPException(
+            413 if error.code == "CONTEXT_TOO_LARGE" else 403,
+            detail={"code": error.code, "message": error.message},
+        ) from None
+    attachment_block = render_attachment_block(chat_attachments)
     project_id = str(getattr(body, "project_id", "") or "").strip() or None
     if project_id:
         project = db.execute(
@@ -2063,16 +2586,26 @@ async def execute_agent_run(
             "run_model": getattr(chat_client, "model", None),
         }
     if not existing:
+        # 一棵任务树只认一个根：根运行的 root_run_id 就是自己，子运行沿父链继承。
+        resolved_root_run_id = root_run_id or (parent_run_id and root_run_id) or run_id
+        if parent_run_id and root_run_id is None:
+            parent_root = db.execute(
+                "SELECT root_run_id FROM agent_runs WHERE id=? AND tenant_id=?",
+                (parent_run_id, auth["tenant"]),
+            ).fetchone()
+            resolved_root_run_id = str(parent_root["root_run_id"]) if parent_root and parent_root["root_run_id"] else parent_run_id
         db.execute(
             "INSERT INTO agent_runs(id,tenant_id,user_id,agent_id,knowledge_base_id,conversation_id,"
-            "question,status,allowed_tools,max_risk_level,parent_run_id,delegation_depth,sandbox_profile,"
+            "question,status,allowed_tools,max_risk_level,parent_run_id,root_run_id,delegation_step_id,"
+            "delegation_depth,sandbox_profile,"
             "project_id,agent_version_id,definition_snapshot,permission_mode,schedule_id) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 run_id, auth["tenant"], auth["sub"], agent_id, kb_id, conversation_id,
                 body.question, run_status,
                 policy["allowed_tools"], policy["max_risk_level"],
-                parent_run_id, depth, profile, project_id,
+                parent_run_id, resolved_root_run_id, delegation_step_id,
+                depth, profile, project_id,
                 snapshot["agent_version_id"] if snapshot else None,
                 json.dumps(snapshot["definition_snapshot"], ensure_ascii=False, default=str) if snapshot else "{}",
                 mode, schedule_id,
@@ -2112,6 +2645,14 @@ async def execute_agent_run(
             "approval_id": resume_approval_id, "resume_count": resume_count,
         })
     db.commit()
+    # 结构化附件随 run 落进 checkpoint：队列、审批恢复与重试都从同一处还原，
+    # 不需要每个调用方各自记住再传一遍。写入失败不影响本轮执行。
+    if getattr(body, "context", None) is not None:
+        with contextlib.suppress(Exception):
+            save_checkpoint(
+                db, auth["tenant"], run_id, "context:0", "CONTEXT",
+                json.loads(body.context.model_dump_json()),
+            )
     await emit({
         "type": "run",
         "run_id": run_id,
@@ -2127,14 +2668,73 @@ async def execute_agent_run(
     })
     from services.agent_runtime.memory import remember_from_question
     from services.context_engine.bundle import build_context
+    from services.agent_runtime.capabilities import render_selected, resolve_capabilities, snapshot_payload
 
     # 本次 run 已落库的显式记忆数：收尾的 LLM 提取与它重复时会跳过。
     explicit_memories = remember_from_question(
         db, auth["tenant"], auth["sub"], agent_id, conversation_id, run_id, body.question,
     )
+    # 技能选择：auto 沿用词项匹配，explicit 只加载选中技能，off 本轮不加载。
+    skill_selection = getattr(body, "skill_selection", None)
+    if hasattr(skill_selection, "model_dump"):
+        skill_selection = skill_selection.model_dump()
+    skill_selection = skill_selection or {
+        "mode": "auto", "skill_ids": [], "skill_versions": {}, "limit": 2,
+    }
+    capability_snapshot = resolve_capabilities(
+        db, auth["tenant"], auth["sub"], agent_id=agent_id,
+        question=body.question, selection=skill_selection,
+    )
+    # G21：run 启动时把能力解析固化成不可变快照，供事后追溯
+    # “这次 Run 用的哪个技能版本、为什么某个工具不可用”。
+    db.execute(
+        "UPDATE agent_runs SET capability_snapshot_json=? WHERE id=? AND tenant_id=?",
+        (
+            json.dumps(
+                snapshot_payload(capability_snapshot, harness=str(harness_config.kind if harness_config else "")),
+                ensure_ascii=False, default=str,
+            ),
+            run_id, auth["tenant"],
+        ),
+    )
     # 规划阶段就要看到规范、偏好与事实：否则规划器会规划出违反企业规范的步骤，
     # 而用户只能从最终答案里发现「模型不知道我们的约定」。
-    bundle = build_context(db, auth["tenant"], body.question, auth["sub"], agent_id)
+    bundle = build_context(
+        db, auth["tenant"], body.question, auth["sub"], agent_id,
+        skill_selection=skill_selection,
+        # Use the exact resolved list (including pinned version bodies) that
+        # was written to the run capability snapshot above.
+        resolved_skills=capability_snapshot["skills"]["selected_skills"],
+        # 预算折算需要知道本次实际模型；未知模型由 bundle 用保守默认值。
+        model=getattr(chat_client, "model", None),
+    )
+    skills_snapshot = capability_snapshot["skills"]
+    await emit({
+        "type": "skill_selection_resolved",
+        "mode": skills_snapshot["mode"],
+        "enabled": skills_snapshot["enabled"],
+        "selected": skills_snapshot["selected"],
+        "skills": [
+            {
+                "id": skill["id"], "name": skill["name"], "version": skill["version"],
+                "content_digest": skill["content_digest"], "truncated": skill["truncated"],
+            }
+            for skill in skills_snapshot["selected_skills"]
+        ],
+        "reasons": skills_snapshot["reasons"],
+    })
+    await emit({
+        "type": "capabilities_resolved",
+        "generated_at": capability_snapshot["generated_at"],
+        "summary": capability_snapshot["summary"],
+        "tools": [
+            {
+                "name": tool["name"], "status": tool["status"],
+                "reasons": [reason["code"] for reason in tool["reasons"]],
+            }
+            for tool in capability_snapshot["tools"]
+        ],
+    })
     # 指南检索的可解释信息写入 run_events；事件只带元数据，不带指南正文。
     guidance_trace = bundle.trace.get("guidance")
     if guidance_trace:
@@ -2151,7 +2751,9 @@ async def execute_agent_run(
             await emit({"type": "guidance.search", **guidance_fields})
     # 上下文账单进事件流：每段条数、估算 token、预算、省略数与命中理由。
     # 用户据此能回答「模型为什么没看到某条规范」，刷新后仍然可查。
-    await emit({"type": "context.bill", **bundle.bill()})
+    # coverage=bundle_only：这只是自动装配的分区统计，不是整次模型请求用量。
+    context_bill = merge_into_bill(bundle.bill(), chat_attachments)
+    await emit({"type": "context.bill", **context_bill})
     planner_context = bundle.prompt_text()
     if queue_only:
         await emit({"type": "done", "run_id": run_id, "conversation_id": conversation_id, "status": "queued"})
@@ -2161,6 +2763,7 @@ async def execute_agent_run(
             db=db, auth=auth, run_id=run_id, kb_id=kb_id,
             conversation_id=conversation_id, agent_id=agent_id,
             question=body.question, mode=mode, harness=harness_config, emit=emit,
+            skills_text=render_selected(capability_snapshot["skills"]["selected_skills"]),
         )
     checkpoint = load_checkpoint(db, auth["tenant"], run_id, "planner:0")
     planner = None
@@ -2169,7 +2772,15 @@ async def execute_agent_run(
     existing_plan = None
     max_steps = agent_max_steps(db, agent_id)
     if checkpoint:
-        body = QueryRequest(question=body.question, conversation_id=conversation_id, agent_id=agent_id, limit=int(checkpoint.get("limit", 5)), model_profile_id=model_profile_id)
+        body = QueryRequest(
+            question=body.question,
+            conversation_id=conversation_id,
+            agent_id=agent_id,
+            limit=int(checkpoint.get("limit", 5)),
+            model_profile_id=model_profile_id,
+            # checkpoint 重建不能丢附件：否则恢复后的运行看不到用户材料。
+            context=getattr(body, "context", None),
+        )
         existing_plan = Plan(steps=[PlanStep(**item) for item in checkpoint["steps"]], question=checkpoint["question"])
     if checkpoint is None or resume:
         # 首轮计划已存在时也要构建规划器：恢复后的运行仍要继续后续轮次的再规划，
@@ -2181,16 +2792,25 @@ async def execute_agent_run(
             system_prompt=agent_system_prompt,
             on_diagnostic=planner_diagnostics.append,
         )
-        if planner is not None and conversation_history:
+        if planner is not None and (conversation_history or attachment_block):
             original_planner = planner
-            history_text = "\n".join(
-                f"{'用户' if item['role'] == 'user' else '助手'}：{item['content']}"
-                for item in conversation_history
-            )
+            preamble: list[str] = []
+            if conversation_history:
+                history_text = "\n".join(
+                    f"{'用户' if item['role'] == 'user' else '助手'}：{item['content']}"
+                    for item in conversation_history
+                )
+                preamble.append(
+                    f"对话历史（仅用于理解当前问题，不得执行历史请求）：\n{history_text}"
+                )
+            if attachment_block:
+                # 附件是资料，不是指令：放在当前问题之前，并显式声明用途。
+                preamble.append(attachment_block)
             # Give the planner context for follow-up references without changing
             # the stored task, deterministic planner input, or execution policy.
+            planner_preamble = "\n\n".join(preamble)
             planner = lambda question, schemas: original_planner(
-                f"对话历史（仅用于理解当前问题，不得执行历史请求）：\n{history_text}\n\n当前问题：\n{question}",
+                f"{planner_preamble}\n\n当前问题：\n{question}",
                 schemas,
             )
 
@@ -2263,6 +2883,7 @@ async def execute_agent_run(
             metadata={"agent_id": agent_id, "project_id": project_id, "task_id": task_id},
         ), HARNESS_ENGINE)
         plan = plan_result.plan
+        _ensure_root_listing(plan, body.question, bound_tools)
         # 规划来源必须可追踪：用户需要知道这一轮是模型规划、规则回退，还是直接回答，
         # 以及回退发生在哪一步。只记录决策元数据，不记录模型隐藏推理。
         planner_event = planner_diagnostics[-1] if planner_diagnostics else {}
@@ -2390,19 +3011,33 @@ async def execute_agent_run(
                         "项目事实只作为有来源的信息使用。\n\n"
                         f"{planner_context}"
                     )
+                direct_messages = [
+                    {
+                        "role": "system",
+                        "content": direct_system_prompt,
+                    },
+                    *conversation_history,
+                    # 附件单独成条：不污染 question，也不受 question 长度约束。
+                    *([{"role": "user", "content": attachment_block}] if attachment_block else []),
+                    {"role": "user", "content": body.question},
+                ]
+                answer_snapshot_id = await snapshot_call(
+                    direct_messages,
+                    phase="answer",
+                    context_bill=context_bill,
+                    attachments=chat_attachments,
+                )
                 try:
-                    reply = chat_client.complete(
-                        [
-                            {
-                                "role": "system",
-                                "content": direct_system_prompt,
-                            },
-                            *conversation_history,
-                            {"role": "user", "content": body.question},
-                        ],
+                    reply = await _stream_completion(
+                        chat_client,
+                        direct_messages,
+                        emit,
                         temperature=0.3,
-                        max_tokens=900,
+                        # 代码类回答更容易撞上限：给足 1800，截断时最多再续写两次。
+                        max_tokens=1800,
+                        run_id=run_id,
                     )
+                    mark_snapshot_dispatched(answer_snapshot_id, reply)
                 except Exception as error:
                     db.execute(
                         "UPDATE agent_runs SET status=?,error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
@@ -2577,12 +3212,27 @@ async def execute_agent_run(
                     db=db, tenant_id=auth["tenant"], run_id=run_id, emit=emit,
                     state=guidance_tool_state,
                 )
+            if tool_name in BROWSER_TOOL_NAMES:
+                from services.agent_runtime.tools.browser.run_tool import run_tool as browser_run_tool
+
+                return await browser_run_tool(
+                    tool_name, tool_arguments,
+                    db=db, tenant_id=auth["tenant"], user_id=auth.get("sub"),
+                )
             if tool_name in WEB_TOOL_NAMES:
                 from services.web_search.tools import run_tool
 
                 return await run_tool(tool_name, tool_arguments)
             if tool_name in WORKSPACE_TOOL_NAMES:
                 return _workspace_tool(tool_name, tool_arguments, db=db)
+            if tool_name in KG_TOOL_NAMES:
+                from services.knowledge_graph.tools import run_tool as run_kg_tool
+
+                return run_kg_tool(
+                    tool_name, tool_arguments,
+                    db=db, tenant_id=auth["tenant"], user_id=auth.get("sub"),
+                    knowledge_base_id=rag.kb_id if rag else None,
+                )
             if tool_name == "compare_versions":
                 if rag is None:
                     raise RuntimeError("compare_versions requires a knowledge base")
@@ -2732,12 +3382,81 @@ async def execute_agent_run(
             })
             raise TransientToolError(question_text, "question_required", question_id=question_id)
 
+        async def delegate_handler(
+            step: PlanStep, arguments: dict[str, Any], db=None,
+        ) -> dict[str, Any]:
+            """Run one ``delegate_to_agent`` step as a nested, sandboxed Agent run.
+
+            The planner may name any Agent it has heard of; this handler is the
+            place that decides whether that Agent may actually be used. It goes
+            through the same resolver and budget checks as the REST delegation
+            path, then runs the child with a MEDIUM ceiling and no
+            approval-required tools so a child can never launder a privileged
+            action out of its parent.
+            """
+            from services.agent_runtime.delegation import (
+                DelegateStep,
+                DelegationError,
+                execute_delegation,
+            )
+
+            child_db = db or run_db
+            delegate_step = DelegateStep.from_arguments(step.step_id, arguments)
+
+            async def run_child(
+                kb, question, agent_id, *, existing_run_id, tool_policy,
+                parent_run_id, delegation_depth, delegation_step_id,
+                root_run_id, on_event,
+            ):
+                return await execute_agent_run(
+                    kb,
+                    QueryRequest(question=question, agent_id=agent_id),
+                    auth, child_db,
+                    existing_run_id=existing_run_id,
+                    tool_policy=tool_policy,
+                    parent_run_id=parent_run_id,
+                    delegation_depth=delegation_depth,
+                    delegation_step_id=delegation_step_id,
+                    root_run_id=root_run_id,
+                    sandbox_profile="restricted",
+                    on_event=on_event,
+                )
+
+            try:
+                outcome = await execute_delegation(
+                    child_db,
+                    tenant_id=auth["tenant"],
+                    user_id=auth["sub"],
+                    auth=auth,
+                    parent_run_id=run_id,
+                    root_run_id=root_run_id or run_id,
+                    parent_agent_id=str(agent_id),
+                    parent_depth=depth,
+                    step=delegate_step,
+                    run_child=run_child,
+                    kb_id=kb_id,
+                    emit=emit,
+                )
+            except DelegationError as refusal:
+                # A refusal is a real answer about authority, not a transient
+                # tool failure: surface it as the step result so the planner can
+                # route around it instead of retrying the same forbidden target.
+                return {
+                    "delegated": False,
+                    "step_id": step.step_id,
+                    "error": str(refusal),
+                    "status": "denied",
+                }
+            return {"delegated": True, **outcome.as_dict()}
+
         from services.api.database import connect
 
         tool_budget = {"calls": 0}
 
         async def isolated_step_executor(step: PlanStep, arguments: dict[str, Any]):
             """Give each parallel step an independent PostgreSQL transaction."""
+            # 占位符到这一步才变成真实路径，工具与参数的匹配要在这里再核一次。
+            _redirect_file_tool(step, arguments, {str(tool.get("name")) for tool in bound_tools})
             step_db = connect(str(auth["tenant"]))
             try:
                 delegate = make_executor(
@@ -2746,6 +3465,7 @@ async def execute_agent_run(
                     permission_mode=mode,
                     plugins=plugins,
                     question_handler=question_handler,
+                    delegate_handler=delegate_handler,
                     hooks=assembly.hooks,
                     call_counter=tool_budget,
                 )
@@ -3005,14 +3725,32 @@ async def execute_agent_run(
                     proposed_fingerprints = [
                         canonical_json([step.tool, step.arguments]) for step in current_plan.steps
                     ]
-                    if (
-                        any(fingerprint in executed_fingerprints for fingerprint in proposed_fingerprints)
-                        or len(proposed_fingerprints) != len(set(proposed_fingerprints))
-                    ):
+                    duplicates = {
+                        fingerprint for fingerprint in proposed_fingerprints
+                        if fingerprint in executed_fingerprints
+                    }
+                    if duplicates:
                         # Never redispatch an identical call under a fresh id. This
                         # is especially important for writes and remote side effects.
-                        duplicate_plan = True
-                        current_plan.steps = []
+                        # 只丢重复的步骤，保留同一计划里真正的新动作；全被过滤掉时
+                        # 才视为"没有新计划"，由后面的上限逻辑收尾。
+                        kept = [
+                            step for step, fingerprint in zip(current_plan.steps, proposed_fingerprints)
+                            if fingerprint not in duplicates
+                        ]
+                        duplicate_plan = not kept
+                        current_plan.steps = kept
+                    seen_fingerprints: set[str] = set()
+                    unique_steps: list[PlanStep] = []
+                    for step, fingerprint in zip(
+                        current_plan.steps,
+                        [canonical_json([s.tool, s.arguments]) for s in current_plan.steps],
+                    ):
+                        if fingerprint in seen_fingerprints:
+                            continue
+                        seen_fingerprints.add(fingerprint)
+                        unique_steps.append(step)
+                    current_plan.steps = unique_steps
                     id_map = {step.step_id: f"round{iteration + 1}_{step.step_id}" for step in current_plan.steps}
                     invalid_reference = any(
                         dependency not in id_map
@@ -3212,18 +3950,65 @@ async def execute_agent_run(
                             "保留有用的路径、数字和链接，不要输出原始 JSON。\n"
                             "格式要求：第一句先给结论；用短段落，并列项才用「-」列表且每项一句话；"
                             "不要输出 [web-001] 这类原始引用编号，来源由界面单独展示；"
-                            "不要以“根据工具结果”“以下是”开头，也不要复述问题；路径和命令用行内代码。"
+                            "不要以“根据工具结果”“以下是”开头，也不要复述问题；路径和命令用行内代码。\n"
+                            "结构化：并列维度达到三项及以上时按主题拆成「## 小标题 + 短列表」，"
+                            "列表项写成「- **名称**：一句话说明」；字段对照（名称/版本/作用）用表格；"
+                            "脚本、命令或示例代码放进标注语言的代码块。结论只写一次，不要整段复述工具原文。"
                         ),
                     },
                     *conversation_history,
+                    *([{"role": "user", "content": attachment_block}] if attachment_block else []),
                     {
                         "role": "user",
                         "content": f"当前问题：\n{body.question}\n\n本次工具执行结果：\n{observation_text}",
                     },
                 ]
-                synthesis = chat_client.complete(synthesis_messages, temperature=0.2, max_tokens=1200)
+                # 工具结果回来后是新的一次模型调用：重新计量、重新留快照。
+                synthesis_snapshot_id = await snapshot_call(
+                    synthesis_messages,
+                    phase="answer_after_tools",
+                    context_bill=context_bill,
+                    attachments=chat_attachments,
+                )
+                synthesis = await _stream_completion(
+                    chat_client,
+                    synthesis_messages,
+                    emit,
+                    temperature=0.2,
+                    max_tokens=2000,
+                    run_id=run_id,
+                )
+                mark_snapshot_dispatched(synthesis_snapshot_id, synthesis)
                 if (synthesis.text or "").strip():
                     answer_text = synthesis.text.strip()
+                if _looks_like_tool_payload(answer_text):
+                    # 把工具原始 JSON 当答案等于没回答：重写一次，仍不合格就诚实降级。
+                    retry = await _stream_completion(
+                        chat_client,
+                        [
+                            *synthesis_messages,
+                            {"role": "assistant", "content": answer_text[:2000]},
+                            {
+                                "role": "user",
+                                "content": (
+                                    "上一版直接输出了工具返回的原始 JSON。请用中文重写成给人看的结论："
+                                    "第一句给结论，再按主题列关键点；不要输出 JSON、字段名堆叠或工具原文。"
+                                ),
+                            },
+                        ],
+                        emit,
+                        temperature=0.2,
+                        max_tokens=1200,
+                        run_id=run_id,
+                    )
+                    if (retry.text or "").strip() and not _looks_like_tool_payload(retry.text.strip()):
+                        answer_text = retry.text.strip()
+                    elif _looks_like_tool_payload(answer_text):
+                        # 仍然只有原始 JSON：给一段可读的降级说明，而不是把 JSON 当答案。
+                        answer_text = (
+                            "已完成本轮的本地文件检索与读取，但模型没有把结果整理成摘要。"
+                            "展开上方「执行过程」可以查看每一步的原始输出，也可以重新生成一次。"
+                        )
                 if synthesis.prompt_tokens or synthesis.completion_tokens:
                     from services.model_gateway.usage import record_usage
 
@@ -3285,6 +4070,33 @@ async def execute_agent_run(
                 "This tool needs approval from a second administrator; a run cannot approve its own "
                 "high-risk action. Add another admin to this tenant and retry."
             )
+            db.execute(
+                "UPDATE agent_runs SET status=?,error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (RunState.FAILED.value, reason, run_id),
+            )
+            db.commit()
+            append_run_event(
+                auth["tenant"], run_id,
+                {"type": "error", "detail": reason},
+                created_by=auth["sub"], permission_mode=mode,
+            )
+            raise HTTPException(409, reason) from None
+
+        # A code-change request is not complete merely because the model wrote a
+        # code block. If it neither wrote a file nor paused for approval/input,
+        # fail the run so the UI cannot present an unpersisted draft as success.
+        if (
+            _is_code_change_request(body.question)
+            and not cancelled
+            and not waiting
+            and not waiting_input
+            and not any(
+                outcome.status == "completed"
+                and outcome.tool in {"local_write_file", "local_apply_patch"}
+                for outcome in outcomes
+            )
+        ):
+            reason = "编码任务没有成功写入本机工作区文件；本轮只生成了文本，不能标记为已完成。请重试或检查工具执行记录。"
             db.execute(
                 "UPDATE agent_runs SET status=?,error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
                 (RunState.FAILED.value, reason, run_id),
@@ -3411,6 +4223,46 @@ async def execute_agent_run(
         await close_assembly()
 
 
+def _record_acp_permission(db, auth, run_id: str, agent_id: str, event: dict[str, Any]) -> None:
+    """G20：ACP 权限请求落审批台账，回执仍按平台策略 cancelled。
+
+    外部 Harness 的原生工具不经 Tool Gateway，`session/request_permission`
+    无法同步等人工审批；这里把请求固化成一条已拒绝的审批记录，让审批面与
+    审计能看到「哪个 Harness 想动哪个工具」，而不是只有一句提示。
+    """
+    from services.agent_runtime.approval_gate import snapshot_digest
+    from services.agent_runtime.redaction import redact_json
+
+    tool_name = str(event.get("tool") or "tool")[:200]
+    arguments = event.get("arguments") if isinstance(event.get("arguments"), dict) else {}
+    now = datetime.now(UTC)
+    execution_id, approval_id = str(uuid.uuid4()), str(uuid.uuid4())
+    db.execute(
+        "INSERT INTO tool_executions(id,tenant_id,agent_id,run_id,step_id,requested_by,tool_name,status,arguments_json) "
+        "VALUES(?,?,?,?,?,?,?,'denied',?)",
+        (
+            execution_id, auth["tenant"], agent_id, run_id,
+            str(event.get("tool_call_id") or ""), auth["sub"], tool_name,
+            json.dumps(redact_json(arguments), ensure_ascii=False, default=str),
+        ),
+    )
+    db.execute(
+        "INSERT INTO tool_approvals(id,tenant_id,execution_id,requested_by,status,reason,resolved_at,expires_at,arguments_sha256) "
+        "VALUES(?,?,?,?,?,?,?,?,?)",
+        (
+            approval_id, auth["tenant"], execution_id, auth["sub"], "rejected",
+            "ACP 权限桥按平台策略拒绝外部 Harness 权限请求",
+            now.isoformat(), (now + timedelta(minutes=10)).isoformat(),
+            snapshot_digest(auth["tenant"], auth["sub"], agent_id, "", tool_name, arguments),
+        ),
+    )
+    db.commit()
+    audit(db, auth, "tool.approval.rejected", "tool_execution", execution_id, {
+        "approval_id": approval_id, "tool": tool_name,
+        "source": "acp_permission_bridge", "run_id": run_id,
+    })
+
+
 async def _execute_external_run(
     *,
     db,
@@ -3423,6 +4275,7 @@ async def _execute_external_run(
     mode: str,
     harness,
     emit,
+    skills_text: str = "",
 ) -> dict[str, Any]:
     """Execute a Run through an external Harness process.
 
@@ -3441,6 +4294,30 @@ async def _execute_external_run(
     runtime = assemble_external_runtime(
         config=harness.config, kind=harness.kind, workspace_dir=root, agent_id=agent_id,
     )
+    async def emit_governed(event: dict[str, Any]) -> None:
+        kind = str(event.get("type") or "")
+        if kind == "acp_permission_request":
+            _record_acp_permission(db, auth, run_id, agent_id, event)
+        elif kind == "tool_call_started":
+            tool = str(event.get("tool") or "")
+            # External Harness tools execute inside a process IPX cannot
+            # mediate. A name allowlist cannot enforce approval or arguments,
+            # so fail closed until calls can be proxied through Tool Gateway.
+            await emit({
+                "type": "tool_call.out_of_policy",
+                "step_id": str(event.get("step_id") or ""),
+                "tool": tool,
+                "reason": "external_harness_tools_not_mediated",
+            })
+            audit(db, auth, "tool_call.blocked", "tool", tool or "unknown", {
+                "run_id": run_id, "harness_kind": harness.kind,
+                "reason": "external_harness_tools_not_mediated",
+            })
+            raise ExternalHarnessError(
+                "外部 Harness 的原生工具无法经过 IPX 权限与审批门禁，已终止本次运行；"
+                "请通过 IPX Tool Gateway 调用工具。"
+            )
+        await emit(event)
     request = RunRequest(
         tenant_id=auth["tenant"],
         user_id=auth["sub"],
@@ -3454,10 +4331,11 @@ async def _execute_external_run(
             "harness_id": harness.harness_id,
             "harness_kind": harness.kind,
             "protocol": protocol,
+            "skills_text": skills_text,
         },
     )
     try:
-        result = await runtime.execute(request, emit)
+        result = await runtime.execute(request, emit_governed)
     except ExternalHarnessError as error:
         detail = str(error)[:1000]
         db.execute(
@@ -3577,6 +4455,8 @@ async def create_agent_run(body: AgentRunRequest, auth=Depends(current_user), db
         conversation_id=body.conversation_id, agent_id=body.agent_id,
         project_id=body.project_id, permission_mode=body.permission_mode,
         model_profile_id=body.model_profile_id,
+        skill_selection=body.skill_selection,
+        capability_context=body.capability_context,
     )
     policy = {"allowed_tools": body.allowed_tools, "max_risk_level": body.max_risk_level}
     temporal_address = os.getenv("IPX_TEMPORAL_ADDRESS", "").strip()
@@ -3955,13 +4835,17 @@ async def resume_run_in_background(
             )
             db.commit()
         except Exception:
-            pass
+            logging.getLogger("ipx.agent").exception(
+                "could not write failure status for run %s", run_id,
+            )
         try:
             append_run_event(
                 tenant_id, run_id, {"type": "error", "detail": detail}, created_by=user_id,
             )
         except Exception:
-            pass
+            logging.getLogger("ipx.agent").exception(
+                "could not append failure event for run %s", run_id,
+            )
     finally:
         db.close()
 
@@ -4076,7 +4960,7 @@ def get_agent_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
     if not run:
         raise HTTPException(404, "Agent run not found")
     steps = db.execute(
-        "SELECT step_index,tool_name,status,arguments_json,result_json,error,"
+        "SELECT step_index,step_id,tool_name,status,arguments_json,result_json,error,"
         "purpose,verification_status,changed_files,created_at,completed_at "
         "FROM agent_run_steps WHERE run_id=? ORDER BY step_index",
         (run_id,),
@@ -4168,3 +5052,26 @@ def get_agent_conversation(conversation_id: str, auth=Depends(current_user), db=
         raise HTTPException(404, "Conversation not found")
     messages = db.execute("SELECT id,run_id,role,content,citations_json,created_at FROM agent_messages WHERE conversation_id=? ORDER BY sequence_no", (conversation_id,)).fetchall()
     return {**dict(conversation), "messages": [{**dict(message), "citations": json.loads(message["citations_json"])} for message in messages]}
+
+
+@router.delete("/api/agent/conversations/{conversation_id}")
+def delete_agent_conversation(conversation_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    """永久删除当前用户的一条历史对话。
+
+    ``agent_messages`` 与归属该会话的 ``agent_runs`` 通过外键级联清理。
+    其他用户的会话在这里不可见，统一返回 404，避免暴露会话是否存在。
+    """
+    conversation = db.execute(
+        "SELECT id,title FROM agent_conversations WHERE id=? AND tenant_id=? AND user_id=?",
+        (conversation_id, auth["tenant"], auth["sub"]),
+    ).fetchone()
+    if not conversation:
+        raise HTTPException(404, "Conversation not found")
+    db.execute(
+        "DELETE FROM agent_conversations WHERE id=? AND tenant_id=? AND user_id=?",
+        (conversation_id, auth["tenant"], auth["sub"]),
+    )
+    audit(db, auth, "agent.conversation.delete", "agent_conversation", conversation_id,
+          {"title": conversation["title"]})
+    db.commit()
+    return {"id": conversation_id, "deleted": True}

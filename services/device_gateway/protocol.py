@@ -23,6 +23,14 @@ INVOKE = "invoke"
 RESULT = "result"
 PING = "ping"
 PONG = "pong"
+#: 设备 → 服务端：上报本地 MCP 目录（§6.5）
+CATALOG = "catalog"
+#: 服务端 → 设备
+CATALOG_OK = "catalog_ok"
+CATALOG_REJECTED = "catalog_rejected"
+
+#: 握手能力位：只有声明该能力的客户端才允许发送 catalog 帧。
+LOCAL_MCP_CATALOG_FEATURE = "local_mcp_catalog"
 
 #: 单帧上限。结果本身另有一层字节预算（IPX_TOOL_MAX_RESULT_BYTES）。
 MAX_FRAME_BYTES = 2_000_000

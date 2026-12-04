@@ -10,9 +10,14 @@ spec:
   template:
     spec:
       restartPolicy: Never
+      securityContext:
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: flyway
           image: flyway/flyway:10-alpine
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
           args:
             - -url=jdbc:postgresql://postgres.ipx.svc.cluster.local:5432/ipx
             - -user=ipx
@@ -49,9 +54,14 @@ spec:
       template:
         spec:
           restartPolicy: OnFailure
+          securityContext:
+            seccompProfile: { type: RuntimeDefault }
           containers:
             - name: pgdump
               image: postgres:16-alpine
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities: { drop: ["ALL"] }
               command:
                 - sh
                 - -c

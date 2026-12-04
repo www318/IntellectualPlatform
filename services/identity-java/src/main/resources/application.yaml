@@ -14,7 +14,7 @@ spring:
     oauth2:
       resourceserver:
         jwt:
-          secret: ${IPX_JWT_SECRET:local-dev-secret-change-this-at-least-32-characters}
+          secret: ${IPX_JWT_SECRET:}
 ipx:
   jwt:
     issuer: ${IPX_JWT_ISSUER:http://localhost:8081}

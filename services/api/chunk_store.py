@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import uuid
+from collections import OrderedDict
 
 from services.api.embeddings import Embedder
 from services.api.vector_store import VectorPoint, VectorStore, document_key, point_id
@@ -9,8 +11,11 @@ from services.api.vector_store import VectorPoint, VectorStore, document_key, po
 
 def active_documents(db, tenant_id: str, knowledge_base_id: str) -> list[dict]:
     """Latest indexed version per filename, so older uploads never pollute retrieval."""
+    from services.api.context_access import ensure_tenant_rows, tenant_of
+
+    tenant_id = tenant_of(tenant_id)
     rows = db.execute(
-        "SELECT d.id,d.filename,d.version,d.content,d.checksum,d.object_key,d.status,d.chunk_count "
+        "SELECT d.id,d.tenant_id,d.filename,d.version,d.content,d.checksum,d.object_key,d.status,d.chunk_count "
         "FROM documents d JOIN ("
         "  SELECT filename, MAX(version) AS version FROM documents "
         "  WHERE tenant_id=? AND knowledge_base_id=? AND status='indexed' GROUP BY filename"
@@ -18,7 +23,20 @@ def active_documents(db, tenant_id: str, knowledge_base_id: str) -> list[dict]:
         "WHERE d.tenant_id=? AND d.knowledge_base_id=? AND d.status='indexed'",
         (tenant_id, knowledge_base_id, tenant_id, knowledge_base_id),
     ).fetchall()
-    return [dict(row) for row in rows]
+    return ensure_tenant_rows(rows, tenant_id)
+
+
+#: Chunk rows are immutable for a document version, so the version tuple is a
+#: safe cache key. Bounded LRU avoids holding every historical knowledge base.
+_CHUNK_CACHE: OrderedDict[tuple, list[dict]] = OrderedDict()
+_CHUNK_CACHE_LIMIT = max(1, int(os.getenv("IPX_CHUNK_CACHE_ENTRIES", "64")))
+
+
+def _chunk_cache_key(tenant_id: str, knowledge_base_id: str, documents: list[dict]) -> tuple:
+    return (
+        str(tenant_id), str(knowledge_base_id),
+        tuple(sorted((str(document["id"]), int(document["version"])) for document in documents)),
+    )
 
 
 def load_chunks(db, tenant_id: str, knowledge_base_id: str, documents: list[dict]) -> list[dict]:
@@ -26,14 +44,23 @@ def load_chunks(db, tenant_id: str, knowledge_base_id: str, documents: list[dict
         return []
     versions = {str(document["id"]): int(document["version"]) for document in documents}
     placeholders = ",".join("?" for _ in documents)
+    from services.api.context_access import ensure_tenant_rows, tenant_of
+
+    tenant_id = tenant_of(tenant_id)
+    cache_key = _chunk_cache_key(tenant_id, knowledge_base_id, documents)
+    cached = _CHUNK_CACHE.get(cache_key)
+    if cached is not None:
+        _CHUNK_CACHE.move_to_end(cache_key)
+        return list(cached)
     rows = db.execute(
-        "SELECT c.id,c.document_id,c.version,c.chunk_index,c.text,c.start_offset,c.end_offset,c.page_start,c.page_end,"
+        "SELECT c.id,c.tenant_id,c.document_id,c.version,c.chunk_index,c.text,c.start_offset,c.end_offset,c.page_start,c.page_end,"
         "c.token_count,c.chunk_kind,c.parent_chunk_index,d.filename "
         "FROM document_chunks c JOIN documents d ON d.id=c.document_id AND d.tenant_id=c.tenant_id "
         f"WHERE c.tenant_id=? AND c.knowledge_base_id=? AND c.document_id IN ({placeholders}) "
         "AND c.chunk_kind <> 'parent'",
         (tenant_id, knowledge_base_id, *versions.keys()),
     ).fetchall()
+    rows = ensure_tenant_rows(rows, tenant_id)
     chunks = []
     for row in rows:
         item = dict(row)
@@ -41,7 +68,11 @@ def load_chunks(db, tenant_id: str, knowledge_base_id: str, documents: list[dict
             continue
         chunks.append(item)
     chunks.sort(key=lambda item: (str(item["filename"]).casefold(), item["chunk_index"]))
-    return chunks
+    _CHUNK_CACHE[cache_key] = chunks
+    _CHUNK_CACHE.move_to_end(cache_key)
+    while len(_CHUNK_CACHE) > _CHUNK_CACHE_LIMIT:
+        _CHUNK_CACHE.popitem(last=False)
+    return list(chunks)
 
 
 def replace_document_chunks(

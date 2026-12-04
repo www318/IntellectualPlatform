@@ -1,6 +1,9 @@
 package com.ipx.identity.security;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
@@ -28,7 +31,22 @@ import com.nimbusds.jose.jwk.source.ImmutableSecret;
 public class SecurityConfig {
     @Bean PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(12); }
 
-    @Bean SecretKey jwtSecretKey(@Value("${spring.security.oauth2.resourceserver.jwt.secret}") String value) {
+    /** Resolve the key from a Docker/Kubernetes secret file when present. */
+    @Bean SecretKey resolvedJwtSecretKey(
+            @Value("${IPX_JWT_SECRET_FILE:}") String secretFile,
+            @Value("${spring.security.oauth2.resourceserver.jwt.secret:}") String value) {
+        if (secretFile != null && !secretFile.isBlank()) {
+            try {
+                String fromFile = Files.readString(Path.of(secretFile)).trim();
+                if (!fromFile.isEmpty()) return jwtSecretKey(fromFile);
+            } catch (IOException error) {
+                throw new IllegalStateException("IPX_JWT_SECRET_FILE could not be read", error);
+            }
+        }
+        return jwtSecretKey(value == null ? "" : value.trim());
+    }
+
+    SecretKey jwtSecretKey(String value) {
         byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
         if (bytes.length < 32) throw new IllegalStateException("IPX_JWT_SECRET must be at least 32 bytes");
         return new SecretKeySpec(bytes, "HmacSHA256");

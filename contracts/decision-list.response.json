@@ -1,0 +1,16 @@
+[
+  {
+    "id": "2224a882-6c52-4a4f-8d76-cd72b282e783",
+    "decisionRunId": "a6331bd3-9908-4e4a-93ca-5ee8f8dcf506",
+    "findingId": "aa4dfe47-8f49-4f5a-b9ac-cdc5b2dc893a",
+    "verdict": "CONFIRMED",
+    "severity": "HIGH",
+    "confidence": 0.9,
+    "stage": "PROPOSED",
+    "reviewerExecutionId": null,
+    "canonicalFindingId": null,
+    "reasoningSummary": "diff verified",
+    "sequence": 1,
+    "createdAt": "2026-12-04T07:28:24.502401Z"
+  }
+]

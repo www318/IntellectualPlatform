@@ -1,0 +1,21 @@
+[
+  {
+    "id": "c3373285-e547-436e-a60f-ed60fe33537c",
+    "conflictType": "severity_disagreement",
+    "canonicalFindingId": "66576ab7-bd89-43c0-886f-4bc3c8b75a11",
+    "status": "open",
+    "resolution": "",
+    "resolutionReason": "",
+    "createdAt": "2026-12-04T07:28:24.519670+00:00",
+    "members": [
+      {
+        "findingId": "66576ab7-bd89-43c0-886f-4bc3c8b75a11",
+        "role": "reviewer"
+      },
+      {
+        "findingId": "9b0f8b85-691b-441b-a5ce-5d9ff848e443",
+        "role": "reviewer"
+      }
+    ]
+  }
+]

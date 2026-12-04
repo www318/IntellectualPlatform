@@ -1,0 +1,130 @@
+{
+  "id": "c3373285-e547-436e-a60f-ed60fe33537c",
+  "sessionId": "d26e5746-681f-46ee-b683-e051f1855b11",
+  "conflictType": "severity_disagreement",
+  "status": "open",
+  "canonicalFindingId": "66576ab7-bd89-43c0-886f-4bc3c8b75a11",
+  "resolution": "",
+  "resolutionReason": "",
+  "createdAt": "2026-12-04T07:28:24.519670Z",
+  "resolvedAt": null,
+  "memberCount": 2,
+  "members": [
+    {
+      "findingId": "66576ab7-bd89-43c0-886f-4bc3c8b75a11",
+      "role": "reviewer",
+      "finding": {
+        "id": "66576ab7-bd89-43c0-886f-4bc3c8b75a11",
+        "category": "SECURITY",
+        "severity": "HIGH",
+        "title": "Missing authorization",
+        "description": "description",
+        "filePath": "src/auth.py",
+        "startLine": 3,
+        "endLine": 3,
+        "quote": "verify(user)",
+        "verificationStatus": "EVIDENCE_VALID"
+      },
+      "decisions": [
+        {
+          "id": "e0208458-3101-47e1-b7d4-91fbb80990a3",
+          "decisionRunId": "0420820b-c3ec-4033-a580-bb8ce14dd472",
+          "sequence": 2,
+          "verdict": "CONFIRMED",
+          "severity": "HIGH",
+          "confidence": 0.9,
+          "stage": "PROPOSED",
+          "reviewerExecutionId": null,
+          "createdAt": "2026-12-04T07:28:24.519670Z"
+        }
+      ],
+      "evidence": []
+    },
+    {
+      "findingId": "9b0f8b85-691b-441b-a5ce-5d9ff848e443",
+      "role": "reviewer",
+      "finding": {
+        "id": "9b0f8b85-691b-441b-a5ce-5d9ff848e443",
+        "category": "SECURITY",
+        "severity": "LOW",
+        "title": "Minor auth overhead",
+        "description": "description",
+        "filePath": "src/auth.py",
+        "startLine": 3,
+        "endLine": 3,
+        "quote": "verify(user)",
+        "verificationStatus": "EVIDENCE_VALID"
+      },
+      "decisions": [
+        {
+          "id": "82911bee-9dcf-41bb-aba1-a4dfa9d88bd7",
+          "decisionRunId": "0420820b-c3ec-4033-a580-bb8ce14dd472",
+          "sequence": 3,
+          "verdict": "REJECTED",
+          "severity": "LOW",
+          "confidence": 0.9,
+          "stage": "PROPOSED",
+          "reviewerExecutionId": null,
+          "createdAt": "2026-12-04T07:28:24.519670Z"
+        }
+      ],
+      "evidence": []
+    }
+  ],
+  "resolutions": [
+    {
+      "id": "76e18d91-2123-4a55-b3ab-0a21b70e0d75",
+      "decisionRunId": "0420820b-c3ec-4033-a580-bb8ce14dd472",
+      "conflictType": "severity_disagreement",
+      "resolution": "severity_adopted",
+      "status": "RESOLVED",
+      "canonicalFindingId": null,
+      "rationale": "diff evidence supports HIGH",
+      "resolverVersion": "v1",
+      "createdAt": "2026-12-04T07:28:24.519670Z",
+      "evidenceSnapshot": [],
+      "members": [
+        {
+          "findingId": "66576ab7-bd89-43c0-886f-4bc3c8b75a11",
+          "suggestedVerdict": "CONFIRMED",
+          "suggestedSeverity": "HIGH",
+          "reason": "unverified token"
+        },
+        {
+          "findingId": "9b0f8b85-691b-441b-a5ce-5d9ff848e443",
+          "suggestedVerdict": "CONFIRMED",
+          "suggestedSeverity": "LOW",
+          "reason": "overhead only"
+        }
+      ]
+    }
+  ],
+  "resolutionHistory": [
+    {
+      "id": "76e18d91-2123-4a55-b3ab-0a21b70e0d75",
+      "decisionRunId": "0420820b-c3ec-4033-a580-bb8ce14dd472",
+      "conflictType": "severity_disagreement",
+      "resolution": "severity_adopted",
+      "status": "RESOLVED",
+      "canonicalFindingId": null,
+      "rationale": "diff evidence supports HIGH",
+      "resolverVersion": "v1",
+      "createdAt": "2026-12-04T07:28:24.519670Z",
+      "evidenceSnapshot": [],
+      "members": [
+        {
+          "findingId": "66576ab7-bd89-43c0-886f-4bc3c8b75a11",
+          "suggestedVerdict": "CONFIRMED",
+          "suggestedSeverity": "HIGH",
+          "reason": "unverified token"
+        },
+        {
+          "findingId": "9b0f8b85-691b-441b-a5ce-5d9ff848e443",
+          "suggestedVerdict": "CONFIRMED",
+          "suggestedSeverity": "LOW",
+          "reason": "overhead only"
+        }
+      ]
+    }
+  ]
+}

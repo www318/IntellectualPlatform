@@ -12,6 +12,6 @@ index.html → src/app/main.tsx → React 19
 
 ## 旧文件与当前共享代码的边界
 
-`src/api.ts`、`src/types.ts`、`src/router.ts`、`src/ui.ts`、`src/workspace.ts`、`src/editor.ts`、`src/terminal.ts` 等 `.ts` 文件仍被 React 页面或宿主适配层使用。它们是当前应用的共享基础代码，不属于已退役的 TypeScript 界面，不应因扩展名而被移动或删除。
+`src/api.ts`、`src/types.ts`、`src/router.ts`、`src/ui.ts`、`src/workspace.ts`、`src/editor.ts`、`src/terminal.ts`、`src/browser.ts`、`src/im.ts`、`src/pair.ts`、`src/chrome.ts`、`src/modes.ts`、`src/theme.ts`、`src/file-history.ts` 等 `.ts` 文件仍被 React 页面或宿主适配层使用。它们是当前应用的共享基础代码，不属于已退役的 TypeScript 界面，不应因扩展名而被移动或删除。
 
-`src/main.tsx` 是不再使用的入口残留。Vite 的 `index.html` 明确加载 `src/app/main.tsx`；不要将该残留当作应用启动入口。
+旧入口 `src/main.tsx` 残留已删除，空目录 `src/views/` 也已移除。`index.html` 只加载 `src/app/main.tsx`；不要再新增任何其他启动入口。

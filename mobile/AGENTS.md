@@ -1,5 +1,7 @@
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
+Version note: `react` / `react-native` / `typescript` are pinned to Expo-SDK-compatible versions (e.g. React 19.3.0, RN 0.88.1, TS ~6.0.3) and intentionally differ from `web/` and `desktop/` (React ^19.1.1, TS ^5.9.2). Do not “align” them manually; use `npx expo install --fix` after an SDK upgrade.
+
 ## Expo has changed — do not trust your training data
 
 Expo ships breaking changes every SDK release. APIs you remember are likely renamed, moved, or removed. Before writing any code that touches an Expo, EAS, or React Native API:

@@ -11,6 +11,7 @@ export type ViewName =
   | "agent-board"
   | "agent-timeline"
   | "agent-internals"
+  | "agent-command-center"
   | "workspace"
   | "inbox"
   | "teams"
@@ -19,7 +20,9 @@ export type ViewName =
   | "more"
   | "harnesses"
   | "mcp"
+  | "local-mcp"
   | "skills"
+  | "tools"
   | "web-guidance"
   | "workflows"
   | "devices"
@@ -45,7 +48,19 @@ export type ViewName =
   | "policies"
   | "audit"
   | "templates"
-  | "plugins";
+  | "plugins"
+  | "plugin-detail"
+  | "plugin-market"
+  | "change-reviews"
+  | "change-review-new"
+  | "change-review-session"
+  | "change-review-decisions"
+  | "change-review-decision"
+  | "change-review-conflicts"
+  | "change-review-human-review"
+  | "change-review-trace"
+  | "change-review-report"
+  | "change-review-dashboard";
 
 export interface Route {
   view: ViewName;
@@ -59,6 +74,7 @@ const APP_SLUGS: Record<string, ViewName> = {
   tasks: "tasks",
   "agent-board": "agent-board",
   "agent-timeline": "agent-timeline",
+  "agent-command-center": "agent-command-center",
   "agent-internals": "agent-internals",
   inbox: "inbox",
   teams: "teams",
@@ -68,7 +84,9 @@ const APP_SLUGS: Record<string, ViewName> = {
   extensions: "more",
   harnesses: "harnesses",
   mcp: "mcp",
+  "local-mcp": "local-mcp",
   skills: "skills",
+  tools: "tools",
   "web-guidance": "web-guidance",
   workflows: "workflows",
   devices: "devices",
@@ -95,6 +113,18 @@ const APP_SLUGS: Record<string, ViewName> = {
   audit: "audit",
   templates: "templates",
   plugins: "plugins",
+  "plugin-detail": "plugin-detail",
+  "plugin-market": "plugin-market",
+  "change-reviews": "change-reviews",
+  "change-review-new": "change-review-new",
+  "change-review-session": "change-review-session",
+  "change-review-decisions": "change-review-decisions",
+  "change-review-decision": "change-review-decision",
+  "change-review-conflicts": "change-review-conflicts",
+  "change-review-human-review": "change-review-human-review",
+  "change-review-trace": "change-review-trace",
+  "change-review-report": "change-review-report",
+  "change-review-dashboard": "change-review-dashboard",
 };
 
 const APP_VIEW_SLUG: Record<string, string> = Object.fromEntries(
@@ -125,7 +155,7 @@ const LEGACY_PROFESSIONAL_SLUGS: Record<string, ViewName> = {
   agents: "agent-board",
   harnesses: "harnesses",
   workflows: "workflows",
-  tools: "mcp",
+  tools: "tools",
   skills: "skills",
   devices: "devices",
   approvals: "approvals",
@@ -154,16 +184,43 @@ const LEGACY_PROFESSIONAL_SLUGS: Record<string, ViewName> = {
   plugins: "plugins",
 };
 
+/**
+ * 需要携带 id 的视图。
+ *
+ * 其余视图即使地址里带了第二段也忽略它——路由只有 ``view + 单 id`` 的能力，
+ * 复合键（如 ``sid:rid``）由页面自行编码/解码。
+ */
+const ID_VIEWS: ReadonlySet<ViewName> = new Set<ViewName>([
+  "task-detail",
+  "plugin-detail",
+  "change-review-session",
+  "change-review-decisions",
+  "change-review-decision",
+  "change-review-conflicts",
+  "change-review-human-review",
+  "change-review-trace",
+  "change-review-report",
+]);
+
+function decodeId(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 function parseSegments(
   segments: string[],
   table: Record<string, ViewName>,
   taskSlug: string,
 ): Route | null {
-  const [slug, id] = segments;
+  const [slug, rawId] = segments;
   if (!slug) return { view: "workspace", id: null };
-  if (id && slug === taskSlug) return { view: "task-detail", id };
-  const view = table[slug];
-  return view ? { view, id: null } : null;
+  const view = slug === taskSlug ? "task-detail" : table[slug];
+  if (!view) return null;
+  if (rawId && ID_VIEWS.has(view)) return { view, id: decodeId(rawId) };
+  return { view, id: null };
 }
 
 export function parseRoute(hash: string): Route | null {
@@ -178,7 +235,7 @@ export function parseRoute(hash: string): Route | null {
 
 export function routeHash(view: ViewName, id?: string | null): string {
   const slug = view === "task-detail" ? "tasks" : APP_VIEW_SLUG[view] ?? "overview";
-  const suffix = view === "task-detail" && id ? `/${encodeURIComponent(id)}` : "";
+  const suffix = id && ID_VIEWS.has(view) ? `/${encodeURIComponent(id)}` : "";
   return `#/app/${slug}${suffix}`;
 }
 

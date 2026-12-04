@@ -28,6 +28,7 @@ from services.mcp_server.auth import (
     verify_signature,
 )
 from services.agent_runtime.approval_gate import needs_approval
+from services.agent_runtime.redaction import redact_json
 from services.api.secrets import secret
 
 Principal = dict[str, str]
@@ -251,9 +252,10 @@ async def knowledge_search(
         if not kb:
             raise PermissionError("Knowledge base is not available to this tenant")
         tool = db.execute("SELECT id FROM tool_definitions WHERE tenant_id=? AND name='knowledge_search' AND version='1.0.0'", (principal["tenant"],)).fetchone()
-        db.execute("INSERT INTO tool_executions(id,tenant_id,agent_id,tool_id,requested_by,tool_name,status,arguments_json) VALUES(?,?,?,?,?,'knowledge_search','running',?)", (execution_id, principal["tenant"], agent_id, tool["id"] if tool else None, principal["sub"], json.dumps(arguments)))
+        db.execute("INSERT INTO tool_executions(id,tenant_id,agent_id,tool_id,requested_by,tool_name,status,arguments_json) VALUES(?,?,?,?,?,'knowledge_search','running',?)", (execution_id, principal["tenant"], agent_id, tool["id"] if tool else None, principal["sub"], json.dumps(redact_json(arguments))))
         db.commit()
-        citations = retrieve(db, principal["tenant"], knowledge_base_id, query, limit)
+        citations = retrieve(db, principal["tenant"], knowledge_base_id, query, limit,
+                             user_id=principal.get("sub"))
         from services.api.document_acl import filter_visible_hits
 
         citations = filter_visible_hits(db, principal["tenant"], principal.get("sub"), citations)
@@ -274,7 +276,7 @@ async def knowledge_search(
         )
         result = {"query": query, **answer}
         elapsed = int((time.monotonic() - started) * 1000)
-        db.execute("UPDATE tool_executions SET status='completed',result_json=?,duration_ms=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (json.dumps(result, ensure_ascii=False, default=str), elapsed, execution_id))
+        db.execute("UPDATE tool_executions SET status='completed',result_json=?,duration_ms=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (json.dumps(redact_json(result), ensure_ascii=False, default=str), elapsed, execution_id))
         db.commit()
         return result
     except Exception as error:

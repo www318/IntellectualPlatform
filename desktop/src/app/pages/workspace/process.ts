@@ -8,6 +8,8 @@
  *
  * Only pure logic lives here — React renders the timeline in `ChatPanel`.
  */
+import type { ContextBill, ContextItemReceipt, ContextSnapshotSummary } from "@ipx/ui-contract";
+
 import type {
   AgentStreamEvent,
   ChatProcessKind,
@@ -326,7 +328,7 @@ export function processFromRunEvents(events: RunEventItem[]): ChatProcessStep[] 
         if (id) {
           steps = upsert(steps, id, tool, {
             status: "completed",
-            durationMs: Number(payload.latency_ms ?? 0) || undefined,
+            durationMs: typeof payload.latency_ms === "number" ? Math.max(0, payload.latency_ms) : undefined,
             detail,
           });
         }
@@ -335,7 +337,7 @@ export function processFromRunEvents(events: RunEventItem[]): ChatProcessStep[] 
         if (id) {
           steps = upsert(steps, id, tool, {
             status: "failed",
-            durationMs: Number(payload.latency_ms ?? 0) || undefined,
+            durationMs: typeof payload.latency_ms === "number" ? Math.max(0, payload.latency_ms) : undefined,
             detail: detail || "工具执行失败",
           });
         }
@@ -378,6 +380,119 @@ export function processUsage(events: RunEventItem[]): ChatUsage | undefined {
     };
   }
   return usage;
+}
+
+/**
+ * Rebuild the context bill from persisted ``run_events``.
+ *
+ * Persisted events keep the same numeric shape as ``context.bill`` but use the
+ * ``execution.context.bill`` type and wrap fields in ``payload``. Older runs have
+ * no bill at all — callers must treat ``null`` as "not recorded", never as zero.
+ */
+export function contextBillFromRunEvents(events: RunEventItem[]): ContextBill | null {
+  let bill: ContextBill | null = null;
+  for (const event of events) {
+    if (event.event_type !== "execution.context.bill") continue;
+    const payload = (event.payload ?? {}) as Record<string, unknown>;
+    const coverage = payload.coverage === "model_request"
+      ? "model_request"
+      : payload.coverage === "bundle_only"
+        ? "bundle_only"
+        : "legacy";
+    const sections = Array.isArray(payload.sections)
+      ? (payload.sections as Record<string, unknown>[]).map((section) => ({
+          section: String(section.section ?? ""),
+          items: Number(section.items ?? 0),
+          tokens: Number(section.tokens ?? 0),
+          budgetTokens: Number(section.budget_tokens ?? 0),
+          dropped: Number(section.dropped ?? 0),
+          truncated: Boolean(section.truncated),
+          reasons: Array.isArray(section.reasons) ? section.reasons.map(String) : [],
+        }))
+      : [];
+    const attachments = Array.isArray(payload.attachments)
+      ? (payload.attachments as Record<string, unknown>[]).map((item) => ({
+          id: String(item.id ?? ""),
+          kind: String(item.kind ?? "file") as ContextItemReceipt["kind"],
+          label: String(item.label ?? ""),
+          status: String(item.status ?? "included") as ContextItemReceipt["status"],
+          ...(item.reason_code ? { reasonCode: String(item.reason_code) } : {}),
+          ...(typeof item.estimated_tokens === "number"
+            ? { estimatedTokens: item.estimated_tokens }
+            : {}),
+        }))
+      : [];
+    bill = {
+      ...(payload.model ? { model: String(payload.model) } : {}),
+      tokens: Number(payload.tokens ?? 0),
+      budgetTokens: Number(payload.budget_tokens ?? 0),
+      truncated: Boolean(payload.truncated),
+      sections,
+      coverage,
+      ...(payload.estimate_method ? { estimateMethod: String(payload.estimate_method) } : {}),
+      ...(attachments.length ? { attachments } : {}),
+    };
+  }
+  return bill;
+}
+
+/**
+ * Rebuild call-level snapshots from persisted ``run_events``.
+ *
+ * Only summaries are stored in the event; per-item receipts live behind the
+ * snapshot API. An empty list means "this run recorded no snapshot", which is
+ * different from "the budget was fine".
+ */
+export function contextSnapshotsFromRunEvents(events: RunEventItem[]): ContextSnapshotSummary[] {
+  const byId = new Map<string, ContextSnapshotSummary>();
+  for (const event of events) {
+    if (event.event_type !== "execution.context.snapshot") continue;
+    const payload = (event.payload ?? {}) as Record<string, unknown>;
+    const snapshotId = String(payload.snapshot_id ?? "");
+    if (!snapshotId) continue;
+    // 同一快照可能被重复广播或分批补齐：新事件只覆盖它确实带上的字段，
+    // 缺字段时沿用已有值，不能把「未知」写成 0。
+    const previous = byId.get(snapshotId);
+    byId.set(snapshotId, {
+      snapshotId,
+      phase:
+        payload.phase === undefined ? previous?.phase ?? "answer" : String(payload.phase),
+      attempt:
+        payload.attempt === undefined ? previous?.attempt ?? 1 : Number(payload.attempt),
+      model: payload.model === undefined ? previous?.model ?? "" : String(payload.model),
+      coverage:
+        payload.coverage === undefined
+          ? previous?.coverage ?? "model_request"
+          : String(payload.coverage),
+      estimateMethod:
+        payload.estimate_method === undefined
+          ? previous?.estimateMethod ?? ""
+          : String(payload.estimate_method),
+      estimatedInputTokens:
+        payload.estimated_input_tokens === undefined
+          ? previous?.estimatedInputTokens ?? 0
+          : Number(payload.estimated_input_tokens),
+      budgetTokens:
+        payload.budget_tokens === undefined
+          ? previous?.budgetTokens ?? 0
+          : Number(payload.budget_tokens),
+      contextWindow: previous?.contextWindow ?? 0,
+      maxOutputTokens: previous?.maxOutputTokens ?? 0,
+      truncated:
+        payload.truncated === undefined
+          ? previous?.truncated ?? false
+          : Boolean(payload.truncated),
+      includedCount:
+        payload.included_count === undefined
+          ? previous?.includedCount ?? 0
+          : Number(payload.included_count),
+      omittedCount:
+        payload.omitted_count === undefined
+          ? previous?.omittedCount ?? 0
+          : Number(payload.omitted_count),
+    });
+  }
+  return [...byId.values()];
 }
 
 export function usageFromEvent(event: AgentStreamEvent): ChatUsage | undefined {

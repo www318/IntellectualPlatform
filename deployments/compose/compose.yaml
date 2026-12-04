@@ -41,6 +41,10 @@ services:
       IPX_COLLABORATION_ENGINE: ${IPX_COLLABORATION_ENGINE:-database}
       IPX_COLLABORATION_TASK_QUEUE: ${IPX_COLLABORATION_TASK_QUEUE:-ipx-collaboration}
       IPX_MCP_ALLOWED_HOSTS: ${IPX_MCP_ALLOWED_HOSTS:-}
+      # 插件平台：数据目录与插件子进程的 SDK 导入路径（E2E 脚本与
+      # process 内联派发都在 API 进程里跑）。
+      IPX_PLUGIN_DATA_DIR: /app/data/plugins
+      PYTHONPATH: /app
       IPX_MCP_ALLOWED_ORIGINS: ${IPX_MCP_ALLOWED_ORIGINS:-http://localhost:8000}
       IPX_MCP_TOKEN_DEMO: ${IPX_MCP_TOKEN_DEMO:-}
       # Async by default: uploads must not block on parsing and embedding.
@@ -87,6 +91,10 @@ services:
       IPX_WEB_SEARCH_FETCH_TIMEOUT: ${IPX_WEB_SEARCH_FETCH_TIMEOUT:-15}
       # 仅本地实验可放行内网地址；生产必须保持 false。
       IPX_WEB_SEARCH_ALLOW_PRIVATE_HOSTS: ${IPX_WEB_SEARCH_ALLOW_PRIVATE_HOSTS:-false}
+      # Browser Runtime：Agent 通过内部 HTTP 调用独立浏览器服务，不在 API 进程内启动 Moli。
+      IPX_BROWSER_RUNTIME_ENABLED: ${IPX_BROWSER_RUNTIME_ENABLED:-true}
+      IPX_BROWSER_RUNTIME_URL: http://browser-runtime:8000
+      IPX_INTERNAL_TOKEN: ${IPX_INTERNAL_TOKEN:-}
       # Agent 工作区：本地目录隔离；api / mcp-server / agent-worker 共用同一卷。
       IPX_WORKSPACE_ROOT: /var/lib/ipx/workspaces
       IPX_WORKSPACE_MAX_FILES: ${IPX_WORKSPACE_MAX_FILES:-200}
@@ -252,7 +260,8 @@ services:
       # The application connects as a non-superuser role so that RLS is
       # actually enforced; a superuser bypasses row level security.
       IPX_DB_APP_USER: ${IPX_DB_APP_USER:-ipx_app}
-    ports: ["${IPX_POSTGRES_PORT:-55432}:5432"]
+    # Internal services bind to loopback by default; the edge is the only public port.
+    ports: ["127.0.0.1:${IPX_POSTGRES_PORT:-55432}:5432"]
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ../postgres/init:/docker-entrypoint-initdb.d:ro
@@ -271,7 +280,7 @@ services:
     profiles: [core]
   redis:
     image: redis:7-alpine
-    ports: ["6379:6379"]
+    ports: ["127.0.0.1:6379:6379"]
     volumes: ["redis-data:/data"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -281,7 +290,7 @@ services:
     profiles: [core]
   qdrant:
     image: qdrant/qdrant:latest
-    ports: ["6333:6333", "6334:6334"]
+    ports: ["127.0.0.1:6333:6333", "127.0.0.1:6334:6334"]
     volumes: ["qdrant-data:/qdrant/storage"]
     healthcheck:
       test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/6333'"]
@@ -295,7 +304,7 @@ services:
       discovery.type: single-node
       xpack.security.enabled: "false"
       ES_JAVA_OPTS: -Xms512m -Xmx512m
-    ports: ["9200:9200"]
+    ports: ["127.0.0.1:9200:9200"]
     volumes: ["elasticsearch-data:/usr/share/elasticsearch/data"]
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow >/dev/null"]
@@ -316,7 +325,7 @@ services:
       RUSTFS_CONSOLE_CORS_ALLOWED_ORIGINS: ${IPX_S3_CORS_ORIGINS:-http://localhost:8000}
       RUSTFS_OBS_LOGGER_LEVEL: error
       RUSTFS_OBS_LOG_DIRECTORY: /var/log/rustfs/
-    ports: ["9000:9000", "9001:9001"]
+    ports: ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
     volumes: ["rustfs-data:/data", "rustfs-logs:/var/log/rustfs"]
     profiles: [core]
   rustfs-probe:
@@ -427,7 +436,7 @@ services:
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-ipx}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-change-this-rabbitmq-password}
-    ports: ["5672:5672", "15672:15672"]
+    ports: ["127.0.0.1:5672:5672", "127.0.0.1:15672:15672"]
     volumes: ["rabbitmq-data:/var/lib/rabbitmq"]
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
@@ -454,7 +463,7 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
-    ports: ["${IPX_KAFKA_PORT:-9092}:9092"]
+    ports: ["127.0.0.1:${IPX_KAFKA_PORT:-9092}:9092"]
     volumes: ["kafka-data:/var/lib/kafka/data"]
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server 127.0.0.1:9092 >/dev/null 2>&1"]
@@ -613,6 +622,31 @@ services:
       qdrant: { condition: service_healthy }
       rustfs-probe: { condition: service_healthy }
     profiles: [core]
+  # KG-05：索引完成后由 outbox 触发的增量图谱构建；独立进程便于重试与观测。
+  knowledge-graph-worker:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/api.Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    command: ["python", "-m", "services.knowledge_graph.worker"]
+    environment:
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_GRAPH_ENABLED: ${IPX_GRAPH_ENABLED:-false}
+      IPX_GRAPH_MAX_ENTITIES: ${IPX_GRAPH_MAX_ENTITIES:-64}
+      IPX_CONTEXT_FACTS: ${IPX_CONTEXT_FACTS:-false}
+      IPX_KG_BUILD_QUEUE: ${IPX_KG_BUILD_QUEUE:-ipx.knowledge_graph.jobs}
+      IPX_KG_BUILD_RETRY_QUEUE: ${IPX_KG_BUILD_RETRY_QUEUE:-ipx.knowledge_graph.retry}
+      IPX_KG_BUILD_DLQ: ${IPX_KG_BUILD_DLQ:-ipx.knowledge_graph.dlq}
+      IPX_KG_BUILD_MAX_RETRIES: ${IPX_KG_BUILD_MAX_RETRIES:-5}
+      IPX_KAFKA_BROKERS: ${IPX_KAFKA_BROKERS:-}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-ipx}:${RABBITMQ_PASSWORD:-change-this-rabbitmq-password}@rabbitmq:5672/
+    volumes: ["ipx-data:/app/data"]
+    depends_on:
+      api: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    restart: unless-stopped
+    profiles: [core]
   # Delivers transactional outbox rows written by the Java identity service.
   # Several replicas are safe: claiming is a lease, so no row is published twice
   # concurrently. Run `--scale outbox-relay=2` to verify that.
@@ -698,7 +732,7 @@ services:
       IPX_LITELLM_PRIMARY_KEY: ${DEEPSEEK_API_KEY:-}
       IPX_LITELLM_FALLBACK: ${IPX_LITELLM_FALLBACK:-openai/gpt-4o-mini}
       IPX_LITELLM_FALLBACK_KEY: ${OPENAI_API_KEY:-}
-    ports: ["${IPX_LITELLM_PORT:-4000}:4000"]
+    ports: ["127.0.0.1:${IPX_LITELLM_PORT:-4000}:4000"]
     profiles: [models]
   n8n:
     image: docker.n8n.io/n8nio/n8n:latest
@@ -793,6 +827,26 @@ services:
     depends_on:
       temporal: { condition: service_started }
     profiles: [workflow]
+  # PLG-03 插件安装 worker：消费 plugin_install_jobs（租约式，无 MQ 依赖）。
+  plugin-worker:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/api.Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    command: ["python", "-m", "services.plugin_platform.worker"]
+    restart: unless-stopped
+    environment:
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${IPX_DB_NAME:-ipx}}
+      IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
+      IPX_PLUGIN_DATA_DIR: /app/data/plugins
+      IPX_PLUGIN_CONTAINER_ENABLED: ${IPX_PLUGIN_CONTAINER_ENABLED:-false}
+      IPX_PLUGIN_POLL_SECONDS: ${IPX_PLUGIN_POLL_SECONDS:-2}
+      # 插件子进程要能 import packages.plugin_sdk（SDK 在仓库根的 packages/）。
+      PYTHONPATH: /app
+      # DOCKER_HOST: ${DOCKER_HOST:-unix:///var/run/docker.sock}  # 容器运行时按需显式开启
+    volumes: ["ipx-data:/app/data"]
+    profiles: [workflow]
   agent-worker:
     build:
       context: ../..
@@ -809,6 +863,9 @@ services:
       IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
       IPX_MCP_ALLOWED_HOSTS: ${IPX_MCP_ALLOWED_HOSTS:-mcp-server,localhost}
       IPX_MCP_TOKEN_DEMO: ${IPX_MCP_TOKEN_DEMO:-}
+      # 队列内运行经 rag_knowledge harness 组装上下文，技能总开关必须与 api
+      # 一致：否则 Context Engine 的 _skill_items 会直接返回空，技能静默丢失。
+      IPX_SKILLS_ENABLED: ${IPX_SKILLS_ENABLED:-false}
       # 工具执行预算对队列内运行同样生效。
       IPX_RUN_MAX_TOOL_CALLS: ${IPX_RUN_MAX_TOOL_CALLS:-12}
       IPX_TOOL_MAX_RESULT_BYTES: ${IPX_TOOL_MAX_RESULT_BYTES:-262144}
@@ -1084,8 +1141,68 @@ services:
       retries: 10
     profiles: [mcp-examples]
 
+  # Browser Runtime：Moli 进程、CDP 会话与内部 HTTP 接口。9222 只 expose，
+  # 不映射到宿主机，更不能经过 nginx 暴露到公网。
+  browser-runtime:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/browser-runtime.Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    restart: unless-stopped
+    environment:
+      IPX_BROWSER_RUNTIME_ENABLED: "true"
+      IPX_BROWSER_RUNTIME_SERVE_ENABLED: ${IPX_BROWSER_RUNTIME_SERVE_ENABLED:-false}
+      IPX_MOLI_BIN: /usr/local/bin/moli
+      IPX_BROWSER_PROFILE_ROOT: /var/lib/ipx/browser-profiles
+      IPX_BROWSER_RUNTIME_OBEY_ROBOTS: "true"
+      IPX_BROWSER_RUNTIME_ALLOW_PRIVATE_HOSTS: "false"
+      IPX_BROWSER_RUNTIME_TENANT_BUDGET: ${IPX_BROWSER_RUNTIME_TENANT_BUDGET:-60}
+      IPX_INTERNAL_TOKEN: ${IPX_INTERNAL_TOKEN:-}
+      IPX_REDIS_URL: redis://redis:6379/0
+    expose: ["8000", "9222"]
+    volumes: ["browser-profiles:/var/lib/ipx/browser-profiles"]
+    depends_on:
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/health > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    profiles: [core]
+
+  # Web Crawl Temporal Worker：定时/批量抓取，文档去重与索引仍走原有链路。
+  browser-worker:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/browser-runtime.Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    command: ["python", "-m", "services.browser_runtime.worker"]
+    restart: unless-stopped
+    environment:
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_TEMPORAL_ADDRESS: temporal:7233
+      IPX_WEB_CRAWL_TASK_QUEUE: ipx-web-crawl
+      IPX_BROWSER_RUNTIME_ENABLED: "true"
+      IPX_BROWSER_RUNTIME_URL: http://browser-runtime:8000
+      IPX_INTERNAL_TOKEN: ${IPX_INTERNAL_TOKEN:-}
+      IPX_REDIS_URL: redis://redis:6379/0
+      IPX_CONNECTOR_INGEST: ${IPX_CONNECTOR_INGEST:-dispatch}
+      IPX_CONNECTOR_MAX_BYTES: ${IPX_CONNECTOR_MAX_BYTES:-20971520}
+      IPX_INGEST_QUEUE: ${IPX_INGEST_QUEUE:-ipx.document.events}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-ipx}:${RABBITMQ_PASSWORD:-change-this-rabbitmq-password}@rabbitmq:5672/
+    volumes: ["ipx-data:/app/data", "browser-profiles:/var/lib/ipx/browser-profiles"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      temporal: { condition: service_started }
+      redis: { condition: service_healthy }
+      browser-runtime: { condition: service_healthy }
+    profiles: [workflow]
+
 volumes:
   ipx-data:
+  browser-profiles:
   workspace-data:
   postgres-data:
   redis-data:

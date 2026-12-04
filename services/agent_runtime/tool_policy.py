@@ -43,10 +43,17 @@ _READS = frozenset({
     "knowledge_search", "compare_versions", "web_search", "web_fetch",
 })
 _FILE_WRITES = frozenset({"local_write_file", "local_apply_patch"})
+_BROWSER_READS = frozenset({"web_browser_fetch", "web_browser_extract"})
+_BROWSER_TOOLS = frozenset({
+    "web_browser_fetch", "web_browser_extract", "web_browser_navigate", "web_browser_interact",
+})
 
 
 def policy_for(tool: str, arguments: dict) -> ToolPolicy:
     """Conservative built-in registry, independent of LLM supplied metadata."""
+    if tool in _BROWSER_TOOLS:
+        # 浏览器会话是有状态资源：写操作不能与其他浏览器步骤并行。
+        return ToolPolicy(tool in _BROWSER_READS, tool in _BROWSER_READS, ("browser",))
     if tool.startswith("computer_"):
         return ToolPolicy(tool in _READS, tool in _READS, ("desktop",))
     if tool in {"local_read_file", *_FILE_WRITES}:

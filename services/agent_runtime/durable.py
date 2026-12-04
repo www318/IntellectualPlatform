@@ -17,6 +17,7 @@ from services.agent_runtime.orchestrator import PlanStep, StepExecutor, Transien
 
 REPLAY_SAFE_TOOLS = frozenset({
     "web_fetch", "web_search", "knowledge_search", "compare_versions",
+    "web_browser_fetch", "web_browser_extract",
     "workspace_read", "workspace_list", "local_read_file", "local_list_dir",
     "local_search_files",
 })

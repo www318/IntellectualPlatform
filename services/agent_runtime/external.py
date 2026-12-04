@@ -21,6 +21,7 @@ import os
 import signal
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 LINE_LIMIT = 2 * 1024 * 1024
@@ -334,6 +335,7 @@ async def _run_jsonl(
     permission_mode: str,
     workspace_dir: str,
     heartbeat_timeout: int | None = None,
+    skills_text: str = "",
 ) -> None:
     request = {
         "type": "run",
@@ -344,6 +346,7 @@ async def _run_jsonl(
         "question": question,
         "permission_mode": permission_mode,
         "workspace": workspace_dir,
+        "skills": skills_text,
     }
     try:
         assert process.stdin is not None
@@ -475,6 +478,17 @@ async def _handle_server_request(
     method = str(message.get("method") or "")
     request_id = message.get("id")
     if method == "session/request_permission":
+        # ACP 权限桥（G20）：先把请求留痕（事件 + 审批台账由 API 层落库），
+        # 再按平台策略回 cancelled——子进程会话内无法同步等人工审批。
+        params = message.get("params") if isinstance(message.get("params"), dict) else {}
+        tool_call = params.get("toolCall") if isinstance(params.get("toolCall"), dict) else {}
+        raw_input = tool_call.get("rawInput")
+        await state.emit({
+            "type": "acp_permission_request",
+            "tool_call_id": str(tool_call.get("toolCallId") or ""),
+            "tool": str(tool_call.get("title") or tool_call.get("kind") or "tool"),
+            "arguments": raw_input if isinstance(raw_input, dict) else {},
+        })
         await _send(process, {
             "jsonrpc": "2.0",
             "id": request_id,
@@ -526,6 +540,7 @@ async def _run_acp(
     question: str,
     workspace_dir: str,
     heartbeat_timeout: int | None = None,
+    skills_text: str = "",
 ) -> None:
     invalid = [0]
     await _request(process, state, 1, "initialize", {
@@ -542,9 +557,10 @@ async def _run_acp(
     session_id = session.get("sessionId") or session.get("session_id")
     if not session_id:
         raise ExternalHarnessError("ACP session/new 没有返回 sessionId")
+    prompt_text = f"{skills_text.strip()}\n\n{question}" if skills_text.strip() else question
     result = await _request(process, state, 3, "session/prompt", {
         "sessionId": session_id,
-        "prompt": [{"type": "text", "text": question}],
+        "prompt": [{"type": "text", "text": prompt_text}],
     }, invalid, heartbeat_timeout)
     stop_reason = str(result.get("stopReason") or "")
     if stop_reason == "cancelled":
@@ -563,6 +579,7 @@ async def run_external_harness(
     agent_id: str,
     permission_mode: str,
     emit: Callable[[dict[str, Any]], Awaitable[None]],
+    skills_text: str = "",
 ) -> ExternalResult:
     """Run one external Harness turn and return its normalized result."""
     command = _command(config)
@@ -573,6 +590,13 @@ async def run_external_harness(
         config, run_id=run_id, tenant_id=tenant_id, agent_id=agent_id,
         permission_mode=permission_mode,
     )
+    if skills_text.strip():
+        try:
+            skills_file = Path(workspace_dir) / ".ipx" / "skills.md"
+            skills_file.parent.mkdir(parents=True, exist_ok=True)
+            skills_file.write_text(skills_text, encoding="utf-8")
+        except OSError:
+            pass
     try:
         process = await asyncio.create_subprocess_exec(
             *command,
@@ -594,7 +618,7 @@ async def run_external_harness(
             await asyncio.wait_for(
                 _run_acp(
                     process, state, question=question, workspace_dir=workspace_dir,
-                    heartbeat_timeout=heartbeat_timeout,
+                    heartbeat_timeout=heartbeat_timeout, skills_text=skills_text,
                 ),
                 timeout=timeout,
             )
@@ -605,6 +629,7 @@ async def run_external_harness(
                     question=question, run_id=run_id, tenant_id=tenant_id,
                     agent_id=agent_id, permission_mode=permission_mode,
                     workspace_dir=workspace_dir, heartbeat_timeout=heartbeat_timeout,
+                    skills_text=skills_text,
                 ),
                 timeout=timeout,
             )

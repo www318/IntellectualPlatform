@@ -280,6 +280,72 @@ def select_tool(
     return None
 
 
+#: 搜索类工具里出现这些词，说明整句问题被当成了文件名。
+_SEARCH_INTENT_WORDS = (
+    "分析", "查看", "看看", "列出", "读取", "搜索", "查找", "梳理", "总结", "介绍",
+    "检查", "确认", "项目", "目录", "结构", "代码", "文件", "技术栈", "依赖", "模块",
+    "架构", "工程", "仓库", "一下", "帮我", "请", "的", "吗", "呢",
+)
+
+#: 英文里不算"文件名"的高频词。
+_SEARCH_STOP_WORDS = {
+    "the", "a", "an", "and", "or", "of", "for", "please", "find", "search",
+    "list", "read", "open", "show", "me", "what", "which", "how", "project",
+    "code", "files", "file",
+}
+
+_SEARCH_TOKEN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.\-/]{1,}")
+
+
+def search_query(question: str) -> str:
+    """从问题里抽出可作为文件名的查询词，而不是把整句问题当 query。
+
+    ``desktop分析项目`` 应该搜索 ``desktop``；直接把整句当文件名只会 0 命中，
+    再让模型得出"没有这个目录"的错误结论。
+    """
+    text = (question or "").split("<workspace-files>", 1)[0].strip()
+    if not text:
+        return ""
+    tokens = [
+        token for token in _SEARCH_TOKEN.findall(text)
+        if token.lower() not in _SEARCH_STOP_WORDS
+    ]
+    if tokens:
+        unique = list(dict.fromkeys(tokens))
+        # 长 token 更可能是路径/文件名；保留最多两个，避免查询过窄。
+        unique.sort(key=len, reverse=True)
+        return " ".join(unique[:2])[:120]
+    # 纯中文：去掉意图词后剩下的片段才是要搜的关键词。
+    stripped = text
+    for word in _SEARCH_INTENT_WORDS:
+        stripped = stripped.replace(word, " ")
+    stripped = re.sub(r"[\s，。、：；！？,.:;!?]+", " ", stripped).strip()
+    return (stripped or text)[:80]
+
+
+def normalize_query(query: str, question: str = "") -> str:
+    """把带 JSON 外壳/转义残渣的查询清理成可用的搜索词。
+
+    模型常把上一步的工具结果片段塞进 query，例如
+    ``"tests/test_native_engines.py"}}``——直接搜这个字符串几乎必然 0 命中。
+    这里优先取出其中真正的路径/文件名；取不到就退回问题里的关键词。
+    """
+    text = (query or "").strip()
+    if not text:
+        return ""
+    if is_usable_query(text) and not any(ch in text for ch in '{}[]"\\'):
+        return text
+    candidates = [
+        token for token in _SEARCH_TOKEN.findall(text)
+        if any(ch.isalpha() or "\u4e00" <= ch <= "\u9fff" for ch in token)
+    ]
+    if candidates:
+        # 带扩展名/路径分隔符的 token 更可能是用户要的文件。
+        candidates.sort(key=lambda token: ("." in token or "/" in token, len(token)), reverse=True)
+        return candidates[0][:120]
+    return search_query(question)
+
+
 def build_arguments(tool: dict[str, Any], question: str) -> dict[str, Any]:
     """Derive tool arguments from the question for the deterministic mode.
 
@@ -296,11 +362,13 @@ def build_arguments(tool: dict[str, Any], question: str) -> dict[str, Any]:
     properties = schema.get("properties") or {}
     arguments: dict[str, Any] = {}
     identifier = _first_identifier(question)
+    # 搜索类工具要的是文件名/关键字，不是整句问题（整句只会 0 命中）。
+    is_file_search = str(tool.get("name") or "") == "local_search_files"
     for name, spec in properties.items():
         if spec.get("type") != "string":
             continue
         if name in {"question", "query"}:
-            arguments[name] = question
+            arguments[name] = search_query(question) if is_file_search else question
         elif name == "command":
             command = extract_command(question)
             if command:
@@ -368,3 +436,16 @@ def _first_identifier(text: str) -> str:
     """The first identifier-like token in the text, for example ``C-10086``."""
     match = _IDENTIFIER.search(text or "")
     return match.group(0) if match else ""
+
+
+def is_usable_query(query: str) -> bool:
+    """搜索词是否像"能命中的名字"，而不是转义残片。
+
+    真实出现过 ``"60.0)\\\\n"`` 这种从文件正文里截出来的搜索词：字符几乎全是
+    标点与转义，搜不到任何东西，却会白白消耗一轮自动执行。
+    """
+    text = (query or "").strip()
+    if len(text) < 2:
+        return False
+    meaningful = sum(1 for ch in text if ch.isalnum() or "\u4e00" <= ch <= "\u9fff")
+    return meaningful >= 2 and meaningful / len(text) >= 0.5

@@ -1,10 +1,34 @@
 from __future__ import annotations
 
 import math
+import os
 import re
-from collections import Counter
+from collections import Counter, OrderedDict
 
 WORD = re.compile(r"[\w\u4e00-\u9fff]+", re.UNICODE)
+
+#: Tokenising every chunk on every query dominates local BM25 latency. Chunk
+#: text is immutable per (tenant, document, version, chunk_index), so cache the
+#: token list together with its term counts.
+_TOKEN_CACHE: OrderedDict[tuple, tuple[list[str], Counter]] = OrderedDict()
+_TOKEN_CACHE_LIMIT = max(100, int(os.getenv("IPX_TOKEN_CACHE_ENTRIES", "20000")))
+
+
+def _tokens_of(chunk: dict) -> tuple[list[str], Counter]:
+    key = (
+        str(chunk.get("tenant_id", "")), str(chunk.get("document_id", "")),
+        int(chunk.get("version") or 0), int(chunk.get("chunk_index") or 0),
+    )
+    cached = _TOKEN_CACHE.get(key)
+    if cached is not None:
+        _TOKEN_CACHE.move_to_end(key)
+        return cached
+    tokens = [token.lower() for token in WORD.findall(chunk["text"])]
+    value = (tokens, Counter(tokens))
+    _TOKEN_CACHE[key] = value
+    while len(_TOKEN_CACHE) > _TOKEN_CACHE_LIMIT:
+        _TOKEN_CACHE.popitem(last=False)
+    return value
 
 
 def split_chunks(text: str, size: int = 900, overlap: int = 120) -> list[str]:
@@ -157,17 +181,13 @@ def bm25_rank(query: str, chunks: list[dict], limit: int = 30) -> list[dict]:
     if not terms or not chunks:
         return []
     query_counts = Counter(terms)
-    corpus = []
-    for chunk in chunks:
-        tokens = [token.lower() for token in WORD.findall(chunk["text"])]
-        corpus.append({**chunk, "tokens": tokens})
-    avg_length = sum(len(item["tokens"]) for item in corpus) / len(corpus) or 1
-    document_frequency = Counter(term for item in corpus for term in set(item["tokens"]))
+    corpus = [(chunk, *_tokens_of(chunk)) for chunk in chunks]
+    avg_length = sum(len(tokens) for _, tokens, _ in corpus) / len(corpus) or 1
+    document_frequency = Counter(term for _, tokens, _ in corpus for term in set(tokens))
     query_chars = set("".join(terms))
     scored = []
-    for item in corpus:
-        counts = Counter(item["tokens"])
-        length = len(item["tokens"]) or 1
+    for item, tokens, counts in corpus:
+        length = len(tokens) or 1
         bm25 = 0.0
         for term, qcount in query_counts.items():
             tf = counts[term]
@@ -175,10 +195,10 @@ def bm25_rank(query: str, chunks: list[dict], limit: int = 30) -> list[dict]:
                 idf = math.log(1 + (len(corpus) - document_frequency[term] + 0.5) / (document_frequency[term] + 0.5))
                 denominator = tf + 1.2 * (1 - 0.75 + 0.75 * length / avg_length)
                 bm25 += idf * tf * 2.2 / denominator * min(qcount, 2)
-        chunk_chars = set("".join(item["tokens"]))
+        chunk_chars = set("".join(tokens))
         semantic = len(query_chars & chunk_chars) / math.sqrt(max(1, len(query_chars) * len(chunk_chars)))
         if bm25 > 0 or semantic > 0:
-            hit = {key: value for key, value in item.items() if key != "tokens"}
+            hit = dict(item)
             hit["score"] = round(bm25 + semantic * 0.35, 4)
             hit["score_breakdown"] = {"bm25": round(bm25, 4), "character_similarity": round(semantic, 4)}
             scored.append(hit)

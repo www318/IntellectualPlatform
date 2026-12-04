@@ -42,6 +42,34 @@ function toItem(envelope: Envelope, fallbackVersion: number): RunEventItem {
   };
 }
 
+function stepDurationLabel(step: AgentRunStep, events: RunEventItem[]): string {
+  if (step.step_id) {
+    let durationMs: number | undefined;
+    for (const event of events) {
+      const payload = event.payload ?? {};
+      if (String(payload.step_id ?? "") !== step.step_id) continue;
+      if (![
+        "execution.step.succeeded",
+        "execution.step.failed",
+        "execution.step.waiting_approval",
+        "execution.step.waiting_input",
+      ].includes(event.event_type)) continue;
+      if (typeof payload.latency_ms === "number" && Number.isFinite(payload.latency_ms)) {
+        durationMs = Math.max(0, payload.latency_ms);
+      }
+    }
+    if (durationMs !== undefined) {
+      if (durationMs < 1000) return `${Math.round(durationMs)}ms`;
+      if (durationMs < 60_000) return `${(durationMs / 1000).toFixed(1)}s`;
+      const minutes = Math.floor(durationMs / 60_000);
+      const seconds = Math.round((durationMs % 60_000) / 1000);
+      return `${minutes}m${String(seconds).padStart(2, "0")}s`;
+    }
+  }
+  // 升级前的旧事件没有 step_id/latency_ms，继续用历史时间戳降级显示。
+  return fmtDuration(step.created_at, step.completed_at);
+}
+
 const CONNECTION_LABEL: Record<RunEventConnection, { label: string; tone: string }> = {
   idle: { label: "未连接", tone: "" },
   connecting: { label: "连接事件流…", tone: "brand" },
@@ -808,7 +836,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
                     <div className={`tl-item${stepStatusClass(step.status)}`} key={step.step_index}>
                       <strong>
                         {step.tool_name}
-                        <span className="dur">{fmtDuration(step.created_at, step.completed_at)}</span>
+                        <span className="dur">{stepDurationLabel(step, events)}</span>
                       </strong>
                       <small>
                         {`第 ${step.step_index} 步 · ${statusMeta(step.status).label}${
@@ -852,7 +880,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
                       </td>
                       <td className="mono">{preview(step.arguments, 90) || "—"}</td>
                       <td className="mono" style={{ textAlign: "right" }}>
-                        {fmtDuration(step.created_at, step.completed_at)}
+                        {stepDurationLabel(step, events)}
                       </td>
                     </tr>
                   ))}

@@ -46,6 +46,9 @@ FEISHU_OUTBOX_TABLE = "feishu_outbox_events"
 DEFAULT_ROUTES: dict[str, str] = {
     "ipx.document.uploaded.v1": "ipx.document.events",
     "ipx.document.deleted.v1": "ipx.document.events",
+    "ipx.memory.extraction.requested.v1": "ipx.memory.events",
+    "ipx.knowledge_graph.build_requested.v1": "ipx.knowledge_graph.jobs",
+    "ipx.knowledge_graph.acl_recalculation_requested.v1": "ipx.knowledge_graph.jobs",
 }
 
 

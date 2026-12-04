@@ -42,6 +42,16 @@ def is_admin(db, auth) -> bool:
 
 def require_admin(db, auth):
     if not is_admin(db, auth):
+        # 安全审计：记录「非管理员访问管理面」的拒绝（尽力而为，不阻断 403）。
+        from services.api.audit_log import record_security_event
+
+        record_security_event(
+            db,
+            tenant_id=auth.get("tenant"),
+            event="admin_access_denied",
+            outcome="denied",
+            actor=auth.get("sub"),
+        )
         raise HTTPException(403, "Tenant administrator role required")
 
 

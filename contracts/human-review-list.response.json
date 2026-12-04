@@ -1,0 +1,22 @@
+{
+  "sessionId": "4139acac-8175-4128-a573-4acdd98da933",
+  "items": [
+    {
+      "id": "e5736e8c-1fbb-4dc0-abc2-50c2447df02d",
+      "sessionId": "4139acac-8175-4128-a573-4acdd98da933",
+      "decisionId": "2224a882-6c52-4a4f-8d76-cd72b282e783",
+      "status": "PENDING",
+      "assignedUserId": null,
+      "version": 1,
+      "createdBy": "e6a908bb-eed3-4b0c-a640-c6f5a75c769d",
+      "createdAt": "2026-12-04T07:28:24.592342Z",
+      "updatedAt": "2026-12-04T07:28:24.592342Z",
+      "decisionVerdict": "CONFIRMED",
+      "decisionStage": "PROPOSED",
+      "findingTitle": "Missing authorization",
+      "latestHumanDecision": null
+    }
+  ],
+  "limit": 50,
+  "offset": 0
+}

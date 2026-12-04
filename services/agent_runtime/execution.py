@@ -30,6 +30,7 @@ from services.agent_runtime.approval_gate import (
 from services.agent_runtime.orchestrator import PlanStep, StepExecutor, TransientToolError
 from services.agent_runtime.remote_mcp import RemoteMcpError
 from services.agent_runtime.durable import idempotency_key
+from services.agent_runtime.redaction import redact_json
 from services.harness_kernel import (
     HookExecutionError,
     HookRunner,
@@ -99,7 +100,7 @@ def open_tool_approval(db, tenant_id: str, identity: dict[str, str], row, argume
         "INSERT INTO tool_executions(id,tenant_id,agent_id,tool_id,requested_by,run_id,step_id,tool_name,status,arguments_json) "
         "VALUES(?,?,?,?,?,?,?,?,'waiting_approval',?)",
         (execution_id, tenant_id, agent_id, row["id"], requested_by, run_id, step_id, row["name"],
-         json.dumps(arguments, ensure_ascii=False, default=str)),
+         json.dumps(redact_json(arguments), ensure_ascii=False, default=str)),
     )
     if run_id:
         # 一次运行可以多次进出审批门；计数是运营侧观察审批摩擦的入口。
@@ -174,6 +175,7 @@ def make_executor(
     permission_mode: str = "default",
     plugins: PluginRuntime | None = None,
     question_handler=None,
+    delegate_handler=None,
     hooks: HookRunner | None = None,
     call_counter: dict[str, int] | None = None,
 ) -> StepExecutor:
@@ -193,6 +195,11 @@ def make_executor(
     @param question_handler optional callable for ``ask_user``; it either
         returns the answer recorded for this step or raises
         ``TransientToolError(..., "question_required")`` to pause the run
+    @param delegate_handler optional callable for ``delegate_to_agent``; it
+        resolves the target Agent, creates an idempotent child run and returns
+        that child's structured result. Delegation is not a transport call: it
+        is a nested run, so it gets its own dispatch branch rather than falling
+        through to ``builtin_handler``
     @param hooks kernel extension points; a decision there can only deny, and
         transformers run before the approval gate so the approved arguments
         are the ones that actually execute
@@ -282,7 +289,22 @@ def make_executor(
             for observation in pre.observations:
                 _record_plugin_observation(db, tenant_id, identity, observation, step.tool)
 
-        if row["name"] == "ask_user":
+        if row["name"] == "delegate_to_agent":
+            # 委派不是一次 transport 调用：它创建并运行一个受限子 Agent 运行，
+            # 因此走自己的分支。handler 负责目标解析、策略校验、幂等子运行创建
+            # 与结果回传；缺 handler 时直接拒绝，不能回落到 builtin_handler。
+            if delegate_handler is None:
+                raise TransientToolError(
+                    "delegation handler is not configured", "not_found",
+                )
+            parameters = inspect.signature(delegate_handler).parameters
+            if "db" in parameters or any(
+                item.kind == inspect.Parameter.VAR_KEYWORD for item in parameters.values()
+            ):
+                result = await delegate_handler(step, arguments, db=db)
+            else:
+                result = await delegate_handler(step, arguments)
+        elif row["name"] == "ask_user":
             # A question is not a transport call: it pauses the run until the
             # user answers. The handler owns the question row and raises
             # ``question_required`` while no answer exists yet.
@@ -308,13 +330,18 @@ def make_executor(
             # 本地工具绝不能落到 builtin_handler 上：那会在服务端执行用户的文件操作。
             # 网关调用是同步 HTTP，放进线程以免卡住这一轮的事件循环。
             from services.agent_runtime.device_tools import DeviceError, call_device_tool
+            from services.agent_runtime.device_catalog import route_for_tool
 
+            # 目录工具必须带路由执行：服务端只登记过 (device, service, remote, revision)，
+            # 设备侧再用 revision 做一次本地校验。
+            route = route_for_tool(db, tenant_id, str(row["id"]))
             # 设备期限必须严格小于这一步的总预算，否则先到的是编排器超时，
             # 失败原因会变成含糊的 "tool call timed out"。
             timeout_ms = max(1_000, int(step.timeout_seconds * 1000) - 500)
             try:
                 result = await asyncio.to_thread(
-                    call_device_tool, tenant_id, row["name"], arguments, timeout_ms, run_id,
+                    call_device_tool, tenant_id, row["name"], arguments, timeout_ms,
+                    run_id, route.get("device_id") if route else None, route,
                 )
             except DeviceError as error:
                 message = str(error)
@@ -341,6 +368,24 @@ def make_executor(
                     logging.getLogger("ipx.agent").warning(
                         "could not record device change set", exc_info=True,
                     )
+                # BW-09-02：浏览器任务的预算用量由网关权威推送。推送是旁路：
+                # 失败只记日志，绝不能让这次工具调用被判失败。
+                if str(row["name"] or "").startswith("browser_task_"):
+                    try:
+                        from services.agent_runtime.browser_budget import (
+                            publish_from_tool_result,
+                        )
+
+                        publish_from_tool_result(
+                            db, tenant_id, row["name"], result,
+                            device_id=route.get("device_id") if route else None,
+                        )
+                    except Exception:
+                        import logging
+
+                        logging.getLogger("ipx.agent").warning(
+                            "could not push browser task budget", exc_info=True,
+                        )
         elif builtin_handler is not None:
             parameters = inspect.signature(builtin_handler).parameters
             if "db" in parameters or any(
@@ -354,6 +399,18 @@ def make_executor(
         else:
             raise TransientToolError(f"tool {step.tool} has no executable transport", "not_found")
 
+        # G13：声明了 output_schema 的工具，返回不符合契约按失败处理（fail-closed），
+        # 避免把畸形结果继续喂给模型。
+        output_schema_raw = row["output_schema_json"] if "output_schema_json" in row.keys() else None
+        if output_schema_raw:
+            from services.agent_runtime.remote_mcp import validate_result
+
+            try:
+                validate_result(json.loads(output_schema_raw), result)
+            except (ValueError, TypeError) as error:
+                raise TransientToolError(
+                    f"tool result violated its output_schema: {error}", "invalid_output",
+                ) from error
         if payload_size(result) > max_result_bytes:
             raise TransientToolError(
                 f"tool result exceeds the {max_result_bytes} byte budget", "result_too_large",

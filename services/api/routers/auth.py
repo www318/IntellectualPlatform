@@ -238,7 +238,12 @@ def create_organization(body: OrganizationRequest, auth=Depends(current_user), d
         db.commit()
     except Exception as exc:
         db.rollback()
-        raise HTTPException(409, "Organization name already exists") from exc
+        sqlstate = getattr(exc, "sqlstate", None)
+        message = str(exc).lower()
+        if sqlstate == "23505" or "unique" in message or "duplicate key" in message:
+            raise HTTPException(409, "Organization name already exists") from exc
+        logger.exception("create_organization failed")
+        raise HTTPException(500, "Could not create organization") from exc
     return {"id": org_id, "name": body.name}
 
 
