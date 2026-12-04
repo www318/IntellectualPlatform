@@ -1,13 +1,11 @@
 import { useState, type FormEvent } from "react";
 
-import { API_ORIGIN } from "../api";
+import { API_ORIGIN, readTenantSlug } from "../api";
 import { useAuth } from "../auth";
-
-const LAST_SLUG = "ipx.desktop.tenant_slug";
 
 export function LoginPage() {
   const { login, error } = useAuth();
-  const [slug, setSlug] = useState(() => localStorage.getItem(LAST_SLUG) ?? "");
+  const [slug, setSlug] = useState(readTenantSlug);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -20,7 +18,6 @@ export function LoginPage() {
     setLocalError(null);
     try {
       await login(slug.trim(), email.trim(), password);
-      localStorage.setItem(LAST_SLUG, slug.trim());
     } catch {
       // 错误文本由 AuthProvider 归一化后通过 error 暴露。
     } finally {

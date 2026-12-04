@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { ApiError } from "@ipx/ui-contract";
 
 import type { AuthResult, User } from "../types";
-import { client, session } from "./api";
+import { client, session, writeTenantSlug } from "./api";
 
 interface AuthValue {
   user: User | null;
@@ -78,6 +78,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         anonymous: true,
       });
       await session.set(result.access_token, result.refresh_token);
+      writeTenantSlug(slug);
       const me = await client.request<User>("/auth/me");
       setUser(me);
     } catch (cause) {

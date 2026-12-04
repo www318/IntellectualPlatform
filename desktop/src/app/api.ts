@@ -29,6 +29,17 @@ export function readTenantSlug(): string {
   }
 }
 
+/** 登录成功后记住租户 slug；存储不可用时忽略，不影响本次会话。 */
+export function writeTenantSlug(slug: string): void {
+  const trimmed = slug.trim();
+  if (!trimmed) return;
+  try {
+    localStorage.setItem(TENANT_SLUG_KEY, trimmed);
+  } catch {
+    // 浏览器禁用 localStorage 时只是下次要重新输入。
+  }
+}
+
 const TOKEN_KEY = "ipx.desktop.token";
 const REFRESH_KEY = "ipx.desktop.refresh";
 const SECURE_ACCESS = "session.access";
