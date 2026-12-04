@@ -30,6 +30,8 @@
 
 禁止：12/16px 卡片圆角；同一页面出现两种以上卡片圆角；给表格行加圆角。
 
+桌面端（UI-01）在覆盖块里提供两个语义别名，取值与上表一致：控件用 `--ipx-radius-control`（6），面板与卡片用 `--ipx-radius-card`（8）。
+
 ## 阴影
 
 只允许 `--ipx-shadow-overlay`，用于 Dialog、Dropdown、Command Palette、Toast。
@@ -50,5 +52,5 @@
 ## 布局节奏
 
 - Web：页面 H1 下 4px 副标题，再 24px 进入内容；区块之间 24px；列表行 36px。
-- Desktop：titlebar 40 / main / statusbar 30；面板间距 8-12；列表行 32-36。
+- Desktop：titlebar 42 / main / statusbar 26；面板间距 8-12；列表行 32-36。
 - 卡片内不再嵌套卡片；需要分组时使用 1px 分隔线或 `--ipx-surface-2` 次级背景。

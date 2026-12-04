@@ -75,6 +75,15 @@ DESIGN_PHILOSOPHY.md
 
 禁止：静态面板阴影、12/16px 卡片圆角、卡片嵌套。
 
+### 3.4 桌面端覆盖层（UI-01）
+
+`desktop/src/tokens.css` 与 `web/src/styles/tokens.css` 是生成物，禁止手改。桌面端的色板、字体与新增层级放在 `desktop/src/style.css` 的覆盖块里：`:root` 与 `:root[data-theme="dark"]` 各一份，必须成对修改。
+
+- 覆盖既有 `--ipx-*`（仅桌面端生效）：neutrals、brand、semantic、data、focus、selected、`--ipx-font`、`--ipx-mono`。
+- 新增（共享源没有）：`--ipx-text-14/16/22`、`--ipx-fs-*` 语义别名、`--ipx-radius-control/card`、`--ipx-control-h/-sm/-lg`、`--ipx-header-h`、`--ipx-tabbar-h`、`--ipx-sidebar-w`、`--ipx-inspector-w/-min/-max`。
+- 圆角沿用共享源取值（xs 4 / sm 6 / md 8 / lg 10），桌面端不覆盖。
+- 代价：Web 与 Desktop 色板会不一致。要统一必须另开一次共享令牌变更，并重跑 `python3 scripts/sync_design_tokens.py`（`--check` 必须保持通过）。
+
 ## 4. 组件契约（两端一致）
 
 | 组件 | 高度 | 圆角 | 关键规则 |
@@ -97,7 +106,7 @@ DESIGN_PHILOSOPHY.md
 
 | 维度 | Web | Desktop |
 | --- | --- | --- |
-| 导航 | 侧栏 224px，<900px 抽屉 | 侧栏 228px，可折叠 64px |
+| 导航 | 侧栏 224px，<900px 抽屉 | 侧栏 216px（`--ipx-sidebar-w`），≤900px 隐藏 Inspector |
 | 画布 | 最大 1280px，页面留白 24/28px | 全宽多面板，无内容最大宽度 |
 | 交互重心 | 浏览、检索、表单 | 快捷键、命令面板、Inspector、终端 |
 | 浮层 | Dialog / Dropdown | 增加 Command Palette 与多面板 |

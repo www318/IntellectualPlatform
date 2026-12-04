@@ -97,6 +97,22 @@
 - 禁止渐变填充、3D、装饰性阴影。
 - 图表必须有标题与单位；空数据展示 EmptyState，不画空坐标系。
 
+## 桌面端尺寸令牌（UI-01）
+
+桌面端覆盖块提供控件与外壳尺寸令牌，外壳与页面只引用令牌：
+
+| Token | 值 | 用途 |
+| --- | --- | --- |
+| `--ipx-control-h` | 34px | 输入、选择器 |
+| `--ipx-control-h-sm` | 32px | 按钮、紧凑控件、侧栏搜索 |
+| `--ipx-control-h-lg` | 38px | 大号控件 |
+| `--ipx-header-h` | 42px | titlebar、面板头部最小高度 |
+| `--ipx-tabbar-h` | 40px | 标签栏 |
+| `--ipx-sidebar-w` | 216px | 左侧工作区导航 |
+| `--ipx-inspector-w` / `-min` / `-max` | 320 / 300 / 340px | Inspector |
+
+UI-01/UI-02 只改造了令牌层与外壳；`app/ui` 组件（Button、Input、Select、Dialog、DataTable 等）自身的高度与圆角**本批未改**，仍按上表各节的历史值渲染，后续批次再对齐到令牌。
+
 ## 实现约束
 
 1. 同类组件只允许一个实现；页面私有重复实现必须删除。

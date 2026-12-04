@@ -50,6 +50,120 @@
   color-scheme: light dark;
 }
 
+/* ---------------------------------------------------------------------------
+   Desktop-only token layer (UI-01).
+
+   `tokens.css` is generated from packages/design-tokens and must not be edited,
+   so the desktop palette and type scale live here on top of it. Web keeps the
+   shared source untouched. Light values below, dark values in the
+   `[data-theme="dark"]` block; both must be edited together.
+   --------------------------------------------------------------------------- */
+:root {
+  /* Neutrals */
+  --ipx-bg: #f3f5f8;
+  --ipx-surface: #ffffff;
+  --ipx-surface-2: #f8f9fb;
+  --ipx-raised: #ffffff;
+  --ipx-hover: #edf1f6;
+  --ipx-line: #e1e5eb;
+  --ipx-line-strong: #cbd2dc;
+  --ipx-ink: #18202b;
+  --ipx-ink-2: #354152;
+  --ipx-ink-3: #536174;
+  --ipx-muted: #737f90;
+  --ipx-muted-2: #9aa4b2;
+
+  /* Brand */
+  --ipx-brand: #397ed8;
+  --ipx-brand-hover: #2d6fc5;
+  --ipx-brand-active: #235da9;
+  --ipx-brand-soft: #edf4fc;
+  --ipx-brand-line: #bad2f0;
+
+  /* Semantic */
+  --ipx-ok: #16845f;
+  --ipx-ok-soft: #e9f6f0;
+  --ipx-warn: #a86d19;
+  --ipx-warn-soft: #fbf3e4;
+  --ipx-danger: #c2413a;
+  --ipx-danger-soft: #fbeeed;
+  --ipx-info: #2869b2;
+  --ipx-info-soft: #edf4fc;
+
+  --ipx-focus: 0 0 0 2px #ffffff, 0 0 0 4px rgba(57, 126, 216, 0.42);
+  --ipx-selected: rgba(37, 99, 235, 0.08);
+
+  /* Typography: bundled Inter / JetBrains Mono, CJK falls back to the platform. */
+  --ipx-font: Inter, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --ipx-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Type scale additions; existing --ipx-text-11/12/13/15/20/24 stay untouched. */
+  --ipx-text-14: 14px;
+  --ipx-text-16: 16px;
+  --ipx-text-22: 22px;
+  --ipx-fs-page: var(--ipx-text-22);
+  --ipx-fs-section: var(--ipx-text-16);
+  --ipx-fs-body: var(--ipx-text-14);
+  --ipx-fs-aux: var(--ipx-text-12);
+  --ipx-fs-table: var(--ipx-text-13);
+  --ipx-fs-code: var(--ipx-text-13);
+
+  /* Shape and control metrics */
+  --ipx-radius-control: 6px;
+  --ipx-radius-card: 8px;
+  --ipx-control-h: 34px;
+  --ipx-control-h-sm: 32px;
+  --ipx-control-h-lg: 38px;
+
+  /* Shell metrics */
+  --ipx-header-h: 42px;
+  --ipx-tabbar-h: 40px;
+  --ipx-sidebar-w: 216px;
+  --ipx-inspector-w: 320px;
+  --ipx-inspector-w-min: 300px;
+  --ipx-inspector-w-max: 340px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --ipx-bg: #171b24;
+  --ipx-surface: #202630;
+  --ipx-surface-2: #252c37;
+  --ipx-raised: #2b3442;
+  --ipx-hover: #303a49;
+  --ipx-line: #343d4a;
+  --ipx-line-strong: #465263;
+  --ipx-ink: #e6ebf2;
+  --ipx-ink-2: #c1cad7;
+  --ipx-ink-3: #a5b0bf;
+  --ipx-muted: #8996a8;
+  --ipx-muted-2: #6e7b8e;
+
+  --ipx-brand: #5b9bea;
+  --ipx-brand-hover: #78adef;
+  --ipx-brand-active: #9ac2f3;
+  --ipx-brand-soft: rgba(57, 126, 216, 0.16);
+  --ipx-brand-line: rgba(91, 155, 234, 0.38);
+
+  --ipx-ok: #52bf91;
+  --ipx-ok-soft: rgba(38, 150, 109, 0.16);
+  --ipx-warn: #dfad5c;
+  --ipx-warn-soft: rgba(214, 155, 67, 0.16);
+  --ipx-danger: #ec8078;
+  --ipx-danger-soft: rgba(194, 65, 58, 0.16);
+  --ipx-info: #78adef;
+  --ipx-info-soft: rgba(57, 126, 216, 0.16);
+
+  --ipx-data-1: #5b9bea;
+  --ipx-data-2: #52bf91;
+  --ipx-data-3: #dfad5c;
+  --ipx-data-4: #a5b0bf;
+
+  --ipx-focus: 0 0 0 2px #202630, 0 0 0 4px rgba(91, 155, 234, 0.52);
+  --ipx-selected: rgba(57, 126, 216, 0.18);
+}
+
 * {
   box-sizing: border-box;
 }
@@ -5681,6 +5795,124 @@ button.ws-result:hover {
   width: 1px;
   height: 12px;
   background: var(--line);
+}
+
+/* IPX Desktop shell surfaces (UI-02). Shell geometry lives in first-session.css
+   so the grid has a single source; this block only styles the chrome. */
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("./assets/fonts/JetBrainsMono-Variable.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Inter;
+  src: url("./assets/fonts/Geist.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+.titlebar { background: var(--ipx-surface); }
+.titlebar-title { font-size: var(--ipx-fs-aux); gap: var(--ipx-space-2); }
+.titlebar-title strong { color: var(--ipx-ink); font-weight: 600; }
+.titlebar-brand { width: 20px; height: 20px; display: grid; place-items: center; }
+
+.sidebar { padding: 10px 9px 8px; background: var(--ipx-surface); }
+.sidebar-brand {
+  width: 100%; height: var(--ipx-control-h); padding: 0 6px 8px; margin: 0 0 var(--ipx-space-2);
+  border: 0; text-align: left; cursor: pointer;
+}
+.sidebar-brand .brand-mark {
+  width: 24px; height: 24px; border-radius: var(--ipx-radius-control); box-shadow: none;
+  font-size: 9px; font-weight: 750; letter-spacing: -.04em; color: #fff;
+}
+.sidebar-brand .brand-text { display: flex; align-items: baseline; gap: 5px; }
+.sidebar-brand .brand-text strong { font-size: var(--ipx-text-13); }
+.sidebar-brand .brand-text small { font-size: var(--ipx-text-11); color: var(--ipx-muted); }
+.sidebar-workspace-menu { margin-left: auto; color: var(--ipx-muted); font-size: var(--ipx-text-13); }
+.sidebar-search {
+  display: flex; align-items: center; gap: var(--ipx-space-2); width: 100%;
+  height: var(--ipx-control-h-sm); margin-bottom: 17px; padding: 0 var(--ipx-space-2);
+  border: 1px solid var(--ipx-line); border-radius: var(--ipx-radius-control);
+  color: var(--ipx-muted); text-align: left; font-size: var(--ipx-text-11); cursor: pointer;
+}
+.sidebar-search:hover { border-color: var(--ipx-line-strong); background: var(--ipx-surface-2); }
+.sidebar-search kbd {
+  margin-left: auto; padding: 1px 4px; border: 1px solid var(--ipx-line);
+  border-radius: 3px; color: var(--ipx-muted-2); font: 10px var(--font);
+}
+.sidebar-section-label {
+  padding: 0 var(--ipx-space-2) 5px; color: var(--ipx-muted); font-size: 10px;
+  font-weight: 600; letter-spacing: .045em; text-transform: uppercase;
+}
+.sidebar-nav { gap: 1px; }
+.sidebar-nav .nav-item {
+  height: 30px; gap: 9px; padding: 0 var(--ipx-space-2);
+  border-radius: var(--ipx-radius-control); color: var(--ipx-ink-2);
+  font-size: var(--ipx-text-12);
+}
+.sidebar-nav .nav-item svg { width: 15px; height: 15px; opacity: .78; }
+.sidebar-nav .nav-item.active {
+  background: var(--ipx-brand-soft); color: var(--ipx-brand-active); font-weight: 600;
+}
+.sidebar-nav .nav-item.active::before { display: none; }
+.sidebar-nav .nav-item.active svg { color: var(--ipx-brand); }
+.nav-chevron { margin-left: auto; color: var(--ipx-muted); font-size: var(--ipx-text-12); }
+.sidebar-projects { display: grid; gap: 1px; margin-top: 20px; }
+.sidebar-projects .sidebar-section-label { margin-bottom: 3px; }
+.sidebar-project {
+  display: flex; align-items: center; gap: var(--ipx-space-2); width: 100%; height: 27px;
+  padding: 0 var(--ipx-space-2); border-radius: var(--ipx-radius-control);
+  color: var(--ipx-ink-3); font-size: var(--ipx-text-11); text-align: left; cursor: pointer;
+}
+.sidebar-project:hover { background: var(--ipx-hover); color: var(--ipx-ink); }
+.sidebar-project.active { color: var(--ipx-ink); }
+.project-glyph {
+  display: grid; place-items: center; width: 15px; height: 15px; flex: none;
+  border: 1px solid var(--ipx-line-strong); border-radius: 4px;
+  color: var(--ipx-muted); font-size: 8px; font-weight: 650;
+}
+
+.main { background: var(--ipx-bg); }
+.main-tabs { height: var(--ipx-tabbar-h); background: var(--ipx-surface); border-bottom-color: var(--ipx-line); }
+.main-tab { border-radius: 0; }
+.main-tab.active { background: var(--ipx-bg); }
+.main-tab.active::before { height: 2px; border-radius: 0; }
+.main-tab-title, .main-tabs-menu { font-size: var(--ipx-fs-aux); }
+
+.view { padding: 20px 24px 26px; }
+.page-head { margin-bottom: var(--ipx-space-4); }
+.page-head h1 { font-size: var(--ipx-fs-page); font-weight: 620; letter-spacing: -.02em; }
+.panel, .dash-summary { border-radius: var(--ipx-radius-card); box-shadow: none; }
+.panel-head { min-height: var(--ipx-header-h); }
+.panel-head h2 { font-size: var(--ipx-fs-section); }
+.tbl th { height: var(--ipx-control-h-sm); background: var(--ipx-surface-2); color: var(--ipx-muted); }
+.tbl td { padding-top: var(--ipx-space-2); padding-bottom: var(--ipx-space-2); }
+
+.inspector { background: var(--ipx-surface); }
+.insp-head { height: 38px; padding: 0 var(--ipx-space-3); }
+.insp-head h2 { font-size: var(--ipx-text-11); letter-spacing: .035em; text-transform: uppercase; }
+.insp-body { padding: var(--ipx-space-3); }
+.insp-section { padding-bottom: var(--ipx-space-3); border-bottom: 1px solid var(--ipx-line); }
+.insp-section:last-child { border-bottom: 0; }
+.insp-shortcuts { display: grid; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; }
+.insp-shortcuts li { display: flex; align-items: center; gap: var(--ipx-space-2); color: var(--ipx-ink-3); font-size: var(--ipx-text-12); }
+.insp-shortcuts kbd {
+  padding: 1px 5px; border: 1px solid var(--ipx-line); border-radius: 3px;
+  color: var(--ipx-muted-2); font: 10px var(--font);
+}
+
+.statusbar { background: var(--ipx-surface); font-size: 10px; }
+.service-status { cursor: pointer; }
+
+@media (max-width: 1120px) {
+  .view { padding: 18px 18px 22px; }
+}
+@media (max-width: 900px) {
+  .sidebar-projects { margin-top: var(--ipx-space-3); }
 }
 
 /* ---------------- empty / toast ---------------- */
