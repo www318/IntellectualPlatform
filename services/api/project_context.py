@@ -149,9 +149,6 @@ def resolve_run_worktree(
         raise HTTPException(409, "Task files_scope is invalid") from error
     return {
         "id": str(row["id"]),
-        # 执行器按 worktree_id 读取授权上下文；只返回 id 会让 scoped run 在
-        # 第一次文件工具调用时被判定为“没有授权 Worktree”。
-        "worktree_id": str(row["id"]),
         "tenant_id": str(row["tenant_id"]),
         "project_id": str(row["project_id"]),
         "repository_id": str(row["repository_id"]),
@@ -165,3 +162,5 @@ def resolve_run_worktree(
         "base_commit": str(row["base_commit"]),
         "files_scope": scope,
     }
+
+# e2e-05d delivery baseline marker
