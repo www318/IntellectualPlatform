@@ -331,3 +331,242 @@ def expire_stale_applies(db, tenant_id: str, session_id: str, authorization_id: 
         "AND status='applying' AND created_at <= ?",
         (tenant_id, session_id, authorization_id, stale_before),
     )
+
+
+# --------------------------------------------------------------------------- #
+# E2E-05d：受控 Commit / CI 门禁 / Merge 记录
+# --------------------------------------------------------------------------- #
+
+
+def commit_row(row) -> dict[str, Any]:
+    return {
+        "id": str(row["id"]),
+        "sessionId": str(row["session_id"]),
+        "digestId": str(row["digest_id"]),
+        "applyId": str(row["apply_id"]),
+        "authorizationId": str(row["authorization_id"]),
+        "gateFingerprint": row["gate_fingerprint"],
+        "worktreeId": str(row["worktree_id"]),
+        "deviceId": str(row["device_id"]),
+        "branch": row["branch"],
+        "parentHead": str(row["parent_head"] or "").strip(),
+        "commitHash": str(row["commit_hash"] or "").strip(),
+        "message": row["message"],
+        "fileCount": int(row["file_count"] or 0),
+        "status": row["status"],
+        "actorUserId": str(row["actor_user_id"]),
+        "requestId": row["request_id"],
+        "requestHash": row["request_hash"],
+        "createdAt": stamp(row["created_at"]),
+    }
+
+
+def find_commit_by_hash(db, tenant_id: str, request_hash: str):
+    return db.execute(
+        "SELECT * FROM change_review_delivery_commits WHERE tenant_id=? AND request_hash=?",
+        (tenant_id, request_hash),
+    ).fetchone()
+
+
+def get_commit(db, tenant_id: str, session_id: str, commit_id: str):
+    return db.execute(
+        "SELECT * FROM change_review_delivery_commits "
+        "WHERE tenant_id=? AND session_id=? AND id=?",
+        (tenant_id, session_id, commit_id),
+    ).fetchone()
+
+
+def insert_commit(
+    db,
+    *,
+    tenant_id: str,
+    session_id: str,
+    digest_id: str,
+    apply_id: str,
+    authorization_id: str,
+    gate_fingerprint: str,
+    worktree_id: str,
+    device_id: str,
+    branch: str,
+    parent_head: str,
+    commit_hash: str,
+    message: str,
+    file_count: int,
+    actor_user_id: str,
+    request_id: str | None,
+    request_hash: str,
+):
+    return db.execute(
+        "INSERT INTO change_review_delivery_commits("
+        "id,tenant_id,session_id,digest_id,apply_id,authorization_id,gate_fingerprint,"
+        "worktree_id,device_id,branch,parent_head,commit_hash,message,file_count,"
+        "actor_user_id,request_id,request_hash"
+        ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *",
+        (
+            str(uuid.uuid4()),
+            tenant_id,
+            session_id,
+            digest_id,
+            apply_id,
+            authorization_id,
+            gate_fingerprint,
+            worktree_id,
+            device_id,
+            branch,
+            parent_head,
+            commit_hash,
+            message,
+            file_count,
+            actor_user_id,
+            (request_id or "")[:128] or None,
+            request_hash,
+        ),
+    ).fetchone()
+
+def ci_row(row) -> dict[str, Any]:
+    raw = row["checks"]
+    if isinstance(raw, str):
+        try:
+            checks = json.loads(raw)
+        except json.JSONDecodeError:
+            checks = []
+    else:
+        checks = raw or []
+    return {
+        "id": str(row["id"]),
+        "sessionId": str(row["session_id"]),
+        "commitId": str(row["commit_id"]),
+        "worktreeId": str(row["worktree_id"]),
+        "deviceId": str(row["device_id"]),
+        "result": row["result"],
+        "checks": checks,
+        "error": row["error"] or "",
+        "actorUserId": str(row["actor_user_id"]),
+        "requestId": row["request_id"],
+        "requestHash": row["request_hash"],
+        "createdAt": stamp(row["created_at"]),
+    }
+
+
+def find_ci_by_hash(db, tenant_id: str, request_hash: str):
+    return db.execute(
+        "SELECT * FROM change_review_delivery_ci_runs WHERE tenant_id=? AND request_hash=?",
+        (tenant_id, request_hash),
+    ).fetchone()
+
+
+def latest_ci_run(db, tenant_id: str, commit_id: str):
+    return db.execute(
+        "SELECT * FROM change_review_delivery_ci_runs "
+        "WHERE tenant_id=? AND commit_id=? ORDER BY created_at DESC, id DESC LIMIT 1",
+        (tenant_id, commit_id),
+    ).fetchone()
+
+
+def insert_ci_run(
+    db,
+    *,
+    tenant_id: str,
+    session_id: str,
+    commit_id: str,
+    worktree_id: str,
+    device_id: str,
+    result: str,
+    checks: list[dict[str, Any]],
+    error: str = "",
+    actor_user_id: str = "",
+    request_id: str | None = None,
+    request_hash: str = "",
+):
+    return db.execute(
+        "INSERT INTO change_review_delivery_ci_runs("
+        "id,tenant_id,session_id,commit_id,worktree_id,device_id,result,checks,error,"
+        "actor_user_id,request_id,request_hash"
+        ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *",
+        (
+            str(uuid.uuid4()),
+            tenant_id,
+            session_id,
+            commit_id,
+            worktree_id,
+            device_id,
+            result,
+            json.dumps(checks, ensure_ascii=False),
+            error[:4000],
+            actor_user_id,
+            (request_id or "")[:128] or None,
+            request_hash,
+        ),
+    ).fetchone()
+
+
+def merge_row(row) -> dict[str, Any]:
+    return {
+        "id": str(row["id"]),
+        "sessionId": str(row["session_id"]),
+        "commitId": str(row["commit_id"]),
+        "ciRunId": str(row["ci_run_id"]),
+        "worktreeId": str(row["worktree_id"]),
+        "deviceId": str(row["device_id"]),
+        "targetBranch": row["target_branch"],
+        "branch": row["branch"],
+        "mergedCommit": str(row["merged_commit"] or "").strip(),
+        "headAfter": str(row["head_after"] or "").strip(),
+        "message": row["message"],
+        "status": row["status"],
+        "actorUserId": str(row["actor_user_id"]),
+        "requestId": row["request_id"],
+        "requestHash": row["request_hash"],
+        "createdAt": stamp(row["created_at"]),
+    }
+
+
+def find_merge_by_hash(db, tenant_id: str, request_hash: str):
+    return db.execute(
+        "SELECT * FROM change_review_delivery_merges WHERE tenant_id=? AND request_hash=?",
+        (tenant_id, request_hash),
+    ).fetchone()
+
+
+def insert_merge(
+    db,
+    *,
+    tenant_id: str,
+    session_id: str,
+    commit_id: str,
+    ci_run_id: str,
+    worktree_id: str,
+    device_id: str,
+    target_branch: str,
+    branch: str,
+    merged_commit: str,
+    head_after: str,
+    message: str,
+    actor_user_id: str,
+    request_id: str | None,
+    request_hash: str,
+):
+    return db.execute(
+        "INSERT INTO change_review_delivery_merges("
+        "id,tenant_id,session_id,commit_id,ci_run_id,worktree_id,device_id,"
+        "target_branch,branch,merged_commit,head_after,message,"
+        "actor_user_id,request_id,request_hash"
+        ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *",
+        (
+            str(uuid.uuid4()),
+            tenant_id,
+            session_id,
+            commit_id,
+            ci_run_id,
+            worktree_id,
+            device_id,
+            target_branch,
+            branch,
+            merged_commit,
+            head_after,
+            message,
+            actor_user_id,
+            (request_id or "")[:128] or None,
+            request_hash,
+        ),
+    ).fetchone()

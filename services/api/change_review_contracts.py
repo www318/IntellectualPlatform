@@ -896,6 +896,110 @@ class DeliveryApplyHistory(ContractModel):
     items: list[DeliveryApplyRecord]
 
 
+class DeliveryCommitRecord(ContractModel):
+    """``delivery.commit``：追加式 Worktree Commit 记录。"""
+
+    id: str
+    sessionId: str
+    digestId: str
+    applyId: str
+    authorizationId: str
+    gateFingerprint: str
+    worktreeId: str
+    deviceId: str
+    branch: str
+    parentHead: str
+    commitHash: str
+    message: str
+    fileCount: int
+    status: str
+    actorUserId: str
+    requestId: str | None
+    requestHash: str
+    createdAt: str
+
+
+class DeliveryCommitRequest(ContractModel):
+    applyId: str
+    message: str
+
+
+class DeliveryCommitResponse(ContractModel):
+    commit: DeliveryCommitRecord
+    reused: bool
+
+
+class DeliveryCiCheck(ContractModel):
+    path: str
+    expectedSha256: str
+    actualSha256: str
+    ok: bool
+    error: str
+
+
+class DeliveryCiRecord(ContractModel):
+    """``delivery.run_ci``：本地受控校验记录（merge 门禁）。"""
+
+    id: str
+    sessionId: str
+    commitId: str
+    worktreeId: str
+    deviceId: str
+    result: str
+    checks: list[DeliveryCiCheck]
+    error: str
+    actorUserId: str
+    requestId: str | None
+    requestHash: str
+    createdAt: str
+
+
+class DeliveryCiRequest(ContractModel):
+    commitId: str
+
+
+class DeliveryCiResponse(ContractModel):
+    ci: DeliveryCiRecord
+    reused: bool
+
+
+class DeliveryMergeRecord(ContractModel):
+    """``delivery.execute_merge``：追加式 Merge 记录。"""
+
+    id: str
+    sessionId: str
+    commitId: str
+    ciRunId: str
+    worktreeId: str
+    deviceId: str
+    targetBranch: str
+    branch: str
+    mergedCommit: str
+    headAfter: str
+    message: str
+    status: str
+    actorUserId: str
+    requestId: str | None
+    requestHash: str
+    createdAt: str
+
+
+class DeliveryMergeRequest(ContractModel):
+    commitId: str
+    targetBranch: str
+    message: str
+
+
+class DeliveryMergeResponse(ContractModel):
+    merge: DeliveryMergeRecord
+    reused: bool
+
+
+class DeliveryCommitHistory(ContractModel):
+    sessionId: str
+    items: list[dict[str, Any]]
+
+
 # --------------------------------------------------------------------------- #
 # 报告 / 成本 / 汇总 / Diff
 # --------------------------------------------------------------------------- #

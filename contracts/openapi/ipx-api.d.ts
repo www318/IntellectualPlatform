@@ -2052,6 +2052,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/change-reviews/sessions/{session_id}/delivery-ci": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Delivery Ci
+         * @description 本地受控校验门禁：逐文件比对 HEAD 内容 SHA-256 与 Apply 计划。
+         *
+         *     结果写入追加式 CI 记录；merge 必须引用 result='verified' 的记录。
+         */
+        post: operations["run_delivery_ci_api_change_reviews_sessions__session_id__delivery_ci_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/delivery-commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Execute Delivery Commit
+         * @description 受控 Commit：把一条已成功的 Apply 提交为 Worktree commit。
+         *
+         *     设备端逐路径过 files_scope 并校验 expected_head；提交成功后回写
+         *     worktree base_commit。不 push 远端。
+         */
+        post: operations["execute_delivery_commit_api_change_reviews_sessions__session_id__delivery_commit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/delivery-commits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Delivery Commits
+         * @description Commit / CI / Merge 历史（追加式）。
+         */
+        get: operations["list_delivery_commits_api_change_reviews_sessions__session_id__delivery_commits_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/change-reviews/sessions/{session_id}/delivery-gate": {
         parameters: {
             query?: never;
@@ -2096,6 +2161,29 @@ export interface paths {
          *     - REJECT：随时可追加，撤销此前的放行意图。
          */
         post: operations["authorize_session_delivery_api_change_reviews_sessions__session_id__delivery_gate_authorizations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/delivery-merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Execute Delivery Merge
+         * @description 受控 Merge：目标分支由请求显式指定，设备端复核后 --no-ff 合并。
+         *
+         *     前置条件：commit 已提交且 CI 校验 verified；冲突时设备端自动 abort，
+         *     服务端以 409 留痕。不 push 远端。
+         */
+        post: operations["execute_delivery_merge_api_change_reviews_sessions__session_id__delivery_merge_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9257,6 +9345,124 @@ export interface components {
             /** Reused */
             reused: boolean;
         };
+        /** DeliveryCiBody */
+        DeliveryCiBody: {
+            /** Commitid */
+            commitId: string;
+        };
+        /** DeliveryCiCheck */
+        DeliveryCiCheck: {
+            /** Actualsha256 */
+            actualSha256: string;
+            /** Error */
+            error: string;
+            /** Expectedsha256 */
+            expectedSha256: string;
+            /** Ok */
+            ok: boolean;
+            /** Path */
+            path: string;
+        };
+        /**
+         * DeliveryCiRecord
+         * @description ``delivery.run_ci``：本地受控校验记录（merge 门禁）。
+         */
+        DeliveryCiRecord: {
+            /** Actoruserid */
+            actorUserId: string;
+            /** Checks */
+            checks: components["schemas"]["DeliveryCiCheck"][];
+            /** Commitid */
+            commitId: string;
+            /** Createdat */
+            createdAt: string;
+            /** Deviceid */
+            deviceId: string;
+            /** Error */
+            error: string;
+            /** Id */
+            id: string;
+            /** Requesthash */
+            requestHash: string;
+            /** Requestid */
+            requestId: string | null;
+            /** Result */
+            result: string;
+            /** Sessionid */
+            sessionId: string;
+            /** Worktreeid */
+            worktreeId: string;
+        };
+        /** DeliveryCiResponse */
+        DeliveryCiResponse: {
+            ci: components["schemas"]["DeliveryCiRecord"];
+            /** Reused */
+            reused: boolean;
+        };
+        /** DeliveryCommitBody */
+        DeliveryCommitBody: {
+            /** Applyid */
+            applyId: string;
+            /** Message */
+            message: string;
+        };
+        /** DeliveryCommitHistory */
+        DeliveryCommitHistory: {
+            /** Items */
+            items: {
+                [key: string]: unknown;
+            }[];
+            /** Sessionid */
+            sessionId: string;
+        };
+        /**
+         * DeliveryCommitRecord
+         * @description ``delivery.commit``：追加式 Worktree Commit 记录。
+         */
+        DeliveryCommitRecord: {
+            /** Actoruserid */
+            actorUserId: string;
+            /** Applyid */
+            applyId: string;
+            /** Authorizationid */
+            authorizationId: string;
+            /** Branch */
+            branch: string;
+            /** Commithash */
+            commitHash: string;
+            /** Createdat */
+            createdAt: string;
+            /** Deviceid */
+            deviceId: string;
+            /** Digestid */
+            digestId: string;
+            /** Filecount */
+            fileCount: number;
+            /** Gatefingerprint */
+            gateFingerprint: string;
+            /** Id */
+            id: string;
+            /** Message */
+            message: string;
+            /** Parenthead */
+            parentHead: string;
+            /** Requesthash */
+            requestHash: string;
+            /** Requestid */
+            requestId: string | null;
+            /** Sessionid */
+            sessionId: string;
+            /** Status */
+            status: string;
+            /** Worktreeid */
+            worktreeId: string;
+        };
+        /** DeliveryCommitResponse */
+        DeliveryCommitResponse: {
+            commit: components["schemas"]["DeliveryCommitRecord"];
+            /** Reused */
+            reused: boolean;
+        };
         /** DeliveryGateBlocker */
         DeliveryGateBlocker: {
             /** Code */
@@ -9306,6 +9512,59 @@ export interface components {
             summary: {
                 [key: string]: unknown;
             };
+        };
+        /** DeliveryMergeBody */
+        DeliveryMergeBody: {
+            /** Commitid */
+            commitId: string;
+            /** Message */
+            message: string;
+            /** Targetbranch */
+            targetBranch: string;
+        };
+        /**
+         * DeliveryMergeRecord
+         * @description ``delivery.execute_merge``：追加式 Merge 记录。
+         */
+        DeliveryMergeRecord: {
+            /** Actoruserid */
+            actorUserId: string;
+            /** Branch */
+            branch: string;
+            /** Cirunid */
+            ciRunId: string;
+            /** Commitid */
+            commitId: string;
+            /** Createdat */
+            createdAt: string;
+            /** Deviceid */
+            deviceId: string;
+            /** Headafter */
+            headAfter: string;
+            /** Id */
+            id: string;
+            /** Mergedcommit */
+            mergedCommit: string;
+            /** Message */
+            message: string;
+            /** Requesthash */
+            requestHash: string;
+            /** Requestid */
+            requestId: string | null;
+            /** Sessionid */
+            sessionId: string;
+            /** Status */
+            status: string;
+            /** Targetbranch */
+            targetBranch: string;
+            /** Worktreeid */
+            worktreeId: string;
+        };
+        /** DeliveryMergeResponse */
+        DeliveryMergeResponse: {
+            merge: components["schemas"]["DeliveryMergeRecord"];
+            /** Reused */
+            reused: boolean;
         };
         /** DeviceCapabilitiesRequest */
         DeviceCapabilitiesRequest: {
@@ -16602,6 +16861,113 @@ export interface operations {
             };
         };
     };
+    run_delivery_ci_api_change_reviews_sessions__session_id__delivery_ci_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryCiBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryCiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    execute_delivery_commit_api_change_reviews_sessions__session_id__delivery_commit_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryCommitBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryCommitResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_delivery_commits_api_change_reviews_sessions__session_id__delivery_commits_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryCommitHistory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     session_delivery_gate_api_change_reviews_sessions__session_id__delivery_gate_get: {
         parameters: {
             query?: never;
@@ -16692,6 +17058,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeliveryAuthorizationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    execute_delivery_merge_api_change_reviews_sessions__session_id__delivery_merge_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryMergeBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryMergeResponse"];
                 };
             };
             /** @description Validation Error */

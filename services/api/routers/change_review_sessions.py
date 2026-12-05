@@ -42,6 +42,16 @@ from services.api.change_review_contracts import (
     DeliveryApplyRequest,
     DeliveryApplyResponse,
     DeliveryApplyFileResult,
+    DeliveryCommitHistory,
+    DeliveryCommitRecord,
+    DeliveryCommitRequest,
+    DeliveryCommitResponse,
+    DeliveryCiRecord,
+    DeliveryCiRequest,
+    DeliveryCiResponse,
+    DeliveryMergeRecord,
+    DeliveryMergeRequest,
+    DeliveryMergeResponse,
     DeliveryGateView,
     FeedbackResponse,
     FindingRecord,
@@ -76,6 +86,7 @@ from services.change_review.analysis_batch import (
 from services.change_review.conflict_resolution import human_review as conflict_human_review
 from services.change_review.delivery import service as delivery_service
 from services.change_review.delivery import apply as delivery_apply
+from services.change_review.delivery import commit as delivery_commit
 from services.change_review.delivery import exceptions as delivery_apply_exceptions
 from services.change_review.delivery.exceptions import DeliveryError
 from services.change_review.conflict.persistence import load_groups as load_conflict_groups
@@ -192,6 +203,27 @@ class DeliveryAuthorizationRequest(BaseModel):
 
 class DeliveryApplyPlanRequest(BaseModel):
     worktree_id: str = Field(min_length=1, max_length=64, alias="worktreeId")
+
+    model_config = {"populate_by_name": True}
+
+
+class DeliveryCommitBody(BaseModel):
+    apply_id: str = Field(min_length=1, max_length=64, alias="applyId")
+    message: str = Field(min_length=1, max_length=2000)
+
+    model_config = {"populate_by_name": True}
+
+
+class DeliveryCiBody(BaseModel):
+    commit_id: str = Field(min_length=1, max_length=64, alias="commitId")
+
+    model_config = {"populate_by_name": True}
+
+
+class DeliveryMergeBody(BaseModel):
+    commit_id: str = Field(min_length=1, max_length=64, alias="commitId")
+    target_branch: str = Field(min_length=1, max_length=200, alias="targetBranch")
+    message: str = Field(min_length=1, max_length=2000)
 
     model_config = {"populate_by_name": True}
 
@@ -820,6 +852,177 @@ def execute_delivery_apply(
         )
         db.commit()
     return result
+
+
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/delivery-commit",
+    responses={200: {"model": DeliveryCommitResponse}},
+)
+def execute_delivery_commit(
+    session_id: str,
+    body: DeliveryCommitBody,
+    request: Request,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """受控 Commit：把一条已成功的 Apply 提交为 Worktree commit。
+
+    设备端逐路径过 files_scope 并校验 expected_head；提交成功后回写
+    worktree base_commit。不 push 远端。
+    """
+    try:
+        result = delivery_commit.execute_commit(
+            db,
+            tenant_id=auth["tenant"],
+            session_id=session_id,
+            actor_user_id=auth["sub"],
+            apply_id=body.apply_id,
+            message=body.message,
+            request_id=request.headers.get("X-Request-Id"),
+        )
+    except DeliveryError as error:
+        db.rollback()
+        detail: Any = str(error)
+        if error.latest is not None:
+            detail = {"message": str(error), "latest": error.latest}
+        raise HTTPException(error.status_code, detail) from None
+    if not result.get("reused"):
+        record = result["commit"]
+        audit(
+            db,
+            auth,
+            "change_review.delivery_commit",
+            "change_review_delivery_commit",
+            record["id"],
+            {
+                "session_id": session_id,
+                "apply_id": record["applyId"],
+                "worktree_id": record["worktreeId"],
+                "commit_hash": record["commitHash"],
+                "branch": record["branch"],
+                "file_count": record["fileCount"],
+            },
+        )
+        db.commit()
+    return result
+
+
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/delivery-ci",
+    responses={200: {"model": DeliveryCiResponse}},
+)
+def run_delivery_ci(
+    session_id: str,
+    body: DeliveryCiBody,
+    request: Request,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """本地受控校验门禁：逐文件比对 HEAD 内容 SHA-256 与 Apply 计划。
+
+    结果写入追加式 CI 记录；merge 必须引用 result='verified' 的记录。
+    """
+    try:
+        result = delivery_commit.run_ci(
+            db,
+            tenant_id=auth["tenant"],
+            session_id=session_id,
+            actor_user_id=auth["sub"],
+            commit_id=body.commit_id,
+            request_id=request.headers.get("X-Request-Id"),
+        )
+    except DeliveryError as error:
+        db.rollback()
+        detail = str(error)
+        if error.latest is not None:
+            detail = {"message": str(error), "latest": error.latest}
+        raise HTTPException(error.status_code, detail) from None
+    if not result.get("reused"):
+        record = result["ci"]
+        audit(
+            db,
+            auth,
+            "change_review.delivery_ci",
+            "change_review_delivery_ci_run",
+            record["id"],
+            {
+                "session_id": session_id,
+                "commit_id": record["commitId"],
+                "result": record["result"],
+                "checks": len(record["checks"]),
+            },
+        )
+        db.commit()
+    return result
+
+
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/delivery-merge",
+    responses={200: {"model": DeliveryMergeResponse}},
+)
+def execute_delivery_merge(
+    session_id: str,
+    body: DeliveryMergeBody,
+    request: Request,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """受控 Merge：目标分支由请求显式指定，设备端复核后 --no-ff 合并。
+
+    前置条件：commit 已提交且 CI 校验 verified；冲突时设备端自动 abort，
+    服务端以 409 留痕。不 push 远端。
+    """
+    try:
+        result = delivery_commit.execute_merge(
+            db,
+            tenant_id=auth["tenant"],
+            session_id=session_id,
+            actor_user_id=auth["sub"],
+            commit_id=body.commit_id,
+            target_branch=body.target_branch,
+            message=body.message,
+            request_id=request.headers.get("X-Request-Id"),
+        )
+    except DeliveryError as error:
+        db.rollback()
+        detail = str(error)
+        if error.latest is not None:
+            detail = {"message": str(error), "latest": error.latest}
+        raise HTTPException(error.status_code, detail) from None
+    if not result.get("reused"):
+        record = result["merge"]
+        audit(
+            db,
+            auth,
+            "change_review.delivery_merge",
+            "change_review_delivery_merge",
+            record["id"],
+            {
+                "session_id": session_id,
+                "commit_id": record["commitId"],
+                "target_branch": record["targetBranch"],
+                "head_after": record["headAfter"],
+            },
+        )
+        db.commit()
+    return result
+
+
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/delivery-commits",
+    responses={200: {"model": DeliveryCommitHistory}},
+)
+def list_delivery_commits(
+    session_id: str,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """Commit / CI / Merge 历史（追加式）。"""
+    try:
+        return delivery_commit.history(db, tenant_id=auth["tenant"], session_id=session_id)
+    except DeliveryError as error:
+        db.rollback()
+        raise HTTPException(error.status_code, str(error)) from None
 
 
 @router.get(

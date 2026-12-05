@@ -624,8 +624,7 @@ async fn handle_invoke(
             },
             None => workspace.clone(),
         };
-        let scope = execution_context.and_then(|context| context.get("files_scope"));
-        tools::execute_async_scoped(&invocation_workspace, tool, arguments, limits, scope)
+        tools::execute_async_scoped(&invocation_workspace, tool, arguments, limits, execution_context)
             .await
             .map_err(|error| error.to_string())
     };

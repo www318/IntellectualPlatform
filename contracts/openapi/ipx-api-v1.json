@@ -4501,6 +4501,317 @@
         "title": "DeliveryAuthorizationResponse",
         "type": "object"
       },
+      "DeliveryCiBody": {
+        "properties": {
+          "commitId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Commitid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "commitId"
+        ],
+        "title": "DeliveryCiBody",
+        "type": "object"
+      },
+      "DeliveryCiCheck": {
+        "properties": {
+          "actualSha256": {
+            "title": "Actualsha256",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "expectedSha256": {
+            "title": "Expectedsha256",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "expectedSha256",
+          "actualSha256",
+          "ok",
+          "error"
+        ],
+        "title": "DeliveryCiCheck",
+        "type": "object"
+      },
+      "DeliveryCiRecord": {
+        "description": "``delivery.run_ci``：本地受控校验记录（merge 门禁）。",
+        "properties": {
+          "actorUserId": {
+            "title": "Actoruserid",
+            "type": "string"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryCiCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "commitId": {
+            "title": "Commitid",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "deviceId": {
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "requestHash": {
+            "title": "Requesthash",
+            "type": "string"
+          },
+          "requestId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requestid"
+          },
+          "result": {
+            "title": "Result",
+            "type": "string"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "worktreeId": {
+            "title": "Worktreeid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "commitId",
+          "worktreeId",
+          "deviceId",
+          "result",
+          "checks",
+          "error",
+          "actorUserId",
+          "requestId",
+          "requestHash",
+          "createdAt"
+        ],
+        "title": "DeliveryCiRecord",
+        "type": "object"
+      },
+      "DeliveryCiResponse": {
+        "properties": {
+          "ci": {
+            "$ref": "#/components/schemas/DeliveryCiRecord"
+          },
+          "reused": {
+            "title": "Reused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ci",
+          "reused"
+        ],
+        "title": "DeliveryCiResponse",
+        "type": "object"
+      },
+      "DeliveryCommitBody": {
+        "properties": {
+          "applyId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Applyid",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "applyId",
+          "message"
+        ],
+        "title": "DeliveryCommitBody",
+        "type": "object"
+      },
+      "DeliveryCommitHistory": {
+        "properties": {
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "items"
+        ],
+        "title": "DeliveryCommitHistory",
+        "type": "object"
+      },
+      "DeliveryCommitRecord": {
+        "description": "``delivery.commit``：追加式 Worktree Commit 记录。",
+        "properties": {
+          "actorUserId": {
+            "title": "Actoruserid",
+            "type": "string"
+          },
+          "applyId": {
+            "title": "Applyid",
+            "type": "string"
+          },
+          "authorizationId": {
+            "title": "Authorizationid",
+            "type": "string"
+          },
+          "branch": {
+            "title": "Branch",
+            "type": "string"
+          },
+          "commitHash": {
+            "title": "Commithash",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "deviceId": {
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "digestId": {
+            "title": "Digestid",
+            "type": "string"
+          },
+          "fileCount": {
+            "title": "Filecount",
+            "type": "integer"
+          },
+          "gateFingerprint": {
+            "title": "Gatefingerprint",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "parentHead": {
+            "title": "Parenthead",
+            "type": "string"
+          },
+          "requestHash": {
+            "title": "Requesthash",
+            "type": "string"
+          },
+          "requestId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requestid"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "worktreeId": {
+            "title": "Worktreeid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "digestId",
+          "applyId",
+          "authorizationId",
+          "gateFingerprint",
+          "worktreeId",
+          "deviceId",
+          "branch",
+          "parentHead",
+          "commitHash",
+          "message",
+          "fileCount",
+          "status",
+          "actorUserId",
+          "requestId",
+          "requestHash",
+          "createdAt"
+        ],
+        "title": "DeliveryCommitRecord",
+        "type": "object"
+      },
+      "DeliveryCommitResponse": {
+        "properties": {
+          "commit": {
+            "$ref": "#/components/schemas/DeliveryCommitRecord"
+          },
+          "reused": {
+            "title": "Reused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "commit",
+          "reused"
+        ],
+        "title": "DeliveryCommitResponse",
+        "type": "object"
+      },
       "DeliveryGateBlocker": {
         "properties": {
           "code": {
@@ -4638,6 +4949,148 @@
           "allowedActions"
         ],
         "title": "DeliveryGateView",
+        "type": "object"
+      },
+      "DeliveryMergeBody": {
+        "properties": {
+          "commitId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Commitid",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "targetBranch": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Targetbranch",
+            "type": "string"
+          }
+        },
+        "required": [
+          "commitId",
+          "targetBranch",
+          "message"
+        ],
+        "title": "DeliveryMergeBody",
+        "type": "object"
+      },
+      "DeliveryMergeRecord": {
+        "description": "``delivery.execute_merge``：追加式 Merge 记录。",
+        "properties": {
+          "actorUserId": {
+            "title": "Actoruserid",
+            "type": "string"
+          },
+          "branch": {
+            "title": "Branch",
+            "type": "string"
+          },
+          "ciRunId": {
+            "title": "Cirunid",
+            "type": "string"
+          },
+          "commitId": {
+            "title": "Commitid",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "deviceId": {
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "headAfter": {
+            "title": "Headafter",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mergedCommit": {
+            "title": "Mergedcommit",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "requestHash": {
+            "title": "Requesthash",
+            "type": "string"
+          },
+          "requestId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requestid"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "targetBranch": {
+            "title": "Targetbranch",
+            "type": "string"
+          },
+          "worktreeId": {
+            "title": "Worktreeid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "commitId",
+          "ciRunId",
+          "worktreeId",
+          "deviceId",
+          "targetBranch",
+          "branch",
+          "mergedCommit",
+          "headAfter",
+          "message",
+          "status",
+          "actorUserId",
+          "requestId",
+          "requestHash",
+          "createdAt"
+        ],
+        "title": "DeliveryMergeRecord",
+        "type": "object"
+      },
+      "DeliveryMergeResponse": {
+        "properties": {
+          "merge": {
+            "$ref": "#/components/schemas/DeliveryMergeRecord"
+          },
+          "reused": {
+            "title": "Reused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "merge",
+          "reused"
+        ],
+        "title": "DeliveryMergeResponse",
         "type": "object"
       },
       "DeviceCapabilitiesRequest": {
@@ -20071,6 +20524,194 @@
         "summary": "Build Delivery Apply Plan"
       }
     },
+    "/api/change-reviews/sessions/{session_id}/delivery-ci": {
+      "post": {
+        "description": "本地受控校验门禁：逐文件比对 HEAD 内容 SHA-256 与 Apply 计划。\n\n结果写入追加式 CI 记录；merge 必须引用 result='verified' 的记录。",
+        "operationId": "run_delivery_ci_api_change_reviews_sessions__session_id__delivery_ci_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryCiBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryCiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Delivery Ci"
+      }
+    },
+    "/api/change-reviews/sessions/{session_id}/delivery-commit": {
+      "post": {
+        "description": "受控 Commit：把一条已成功的 Apply 提交为 Worktree commit。\n\n设备端逐路径过 files_scope 并校验 expected_head；提交成功后回写\nworktree base_commit。不 push 远端。",
+        "operationId": "execute_delivery_commit_api_change_reviews_sessions__session_id__delivery_commit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryCommitBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryCommitResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Execute Delivery Commit"
+      }
+    },
+    "/api/change-reviews/sessions/{session_id}/delivery-commits": {
+      "get": {
+        "description": "Commit / CI / Merge 历史（追加式）。",
+        "operationId": "list_delivery_commits_api_change_reviews_sessions__session_id__delivery_commits_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryCommitHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Delivery Commits"
+      }
+    },
     "/api/change-reviews/sessions/{session_id}/delivery-gate": {
       "get": {
         "description": "交付门禁：阻断项 + 当前授权 + 当前用户可执行动作。\n\n确定性评估，不调用模型；``fingerprint`` 会随任何审查状态变化而改变。",
@@ -20245,6 +20886,72 @@
           }
         },
         "summary": "Authorize Session Delivery"
+      }
+    },
+    "/api/change-reviews/sessions/{session_id}/delivery-merge": {
+      "post": {
+        "description": "受控 Merge：目标分支由请求显式指定，设备端复核后 --no-ff 合并。\n\n前置条件：commit 已提交且 CI 校验 verified；冲突时设备端自动 abort，\n服务端以 409 留痕。不 push 远端。",
+        "operationId": "execute_delivery_merge_api_change_reviews_sessions__session_id__delivery_merge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryMergeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryMergeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Execute Delivery Merge"
       }
     },
     "/api/change-reviews/sessions/{session_id}/diff": {
