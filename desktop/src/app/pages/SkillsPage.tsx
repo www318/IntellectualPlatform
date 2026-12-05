@@ -12,7 +12,7 @@ import type {
 import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { goBack } from "../router";
-import { EmptyState } from "../ui";
+import { EmptyState, Tabs } from "../ui";
 
 type SkillFilter = "all" | SkillStatus;
 
@@ -139,23 +139,6 @@ function AdminHead({
         <button className="btn ghost" type="button" onClick={onMore}>← 返回</button>
         {actions}
       </div>
-    </div>
-  );
-}
-
-function Tabs({ active, onSelect }: { active: SkillFilter; onSelect: (id: SkillFilter) => void }) {
-  return (
-    <div className="tabs admin-tabs">
-      {FILTERS.map((tab) => (
-        <button
-          key={tab.id}
-          className={`tab${tab.id === active ? " active" : ""}`}
-          type="button"
-          onClick={() => onSelect(tab.id)}
-        >
-          {tab.label}
-        </button>
-      ))}
     </div>
   );
 }
@@ -859,7 +842,12 @@ export function SkillsPage() {
             <input id="skill-search" className="admin-search" defaultValue={query} ref={searchRef} placeholder="搜索名称、描述或归属" />
             <button className="btn sm" type="button" onClick={() => setQuery(searchRef.current?.value ?? "")}>搜索</button>
           </div>
-          <Tabs active={statusFilter} onSelect={setStatusFilter} />
+          <Tabs
+            items={FILTERS}
+            active={statusFilter}
+            onSelect={(id) => setStatusFilter(id as SkillFilter)}
+            ariaLabel="技能筛选"
+          />
           {visible.length === 0 ? (
             <EmptyState
               title={skills.length === 0 ? "还没有技能" : "没有匹配的技能"}

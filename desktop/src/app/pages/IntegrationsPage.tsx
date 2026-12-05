@@ -13,7 +13,7 @@ import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
 import { fmtTime, statusMeta, toast } from "../../ui";
-import { DataTable, PageHead } from "../ui";
+import { DataTable, PageHead, Tabs } from "../ui";
 
 type Tab = "oauth" | "feishu" | "mapping" | "conventions";
 
@@ -520,16 +520,17 @@ export function IntegrationsPage() {
       />
       {error && <div className="ep-error">{error}</div>}
       {busy && <div className="ep-busy">正在处理：{busy}…</div>}
-      <div className="tabs ep-tabs">
-        {([
-          ["oauth", "OAuth 连接"],
-          ["feishu", "飞书集成"],
-          ["mapping", "身份映射"],
-          ["conventions", "上下文规范"],
-        ] as [Tab, string][]).map(([id, label]) => (
-          <button key={id} className={`tab${tab === id ? " active" : ""}`} type="button" onClick={() => setTab(id)}>{label}</button>
-        ))}
-      </div>
+      <Tabs
+        items={[
+          { id: "oauth", label: "OAuth 连接" },
+          { id: "feishu", label: "飞书集成" },
+          { id: "mapping", label: "身份映射" },
+          { id: "conventions", label: "上下文规范" },
+        ]}
+        active={tab}
+        onSelect={(id) => setTab(id as Tab)}
+        ariaLabel="集成分区"
+      />
       {loading ? <section className="panel"><div className="panel-body ep-loading">加载中…</div></section> : body}
     </section>
   );

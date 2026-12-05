@@ -10,7 +10,7 @@ import { fmtTime } from "../../ui";
 import { client } from "../api";
 import { goBack, useNavigate } from "../router";
 import type { ViewName } from "../../router";
-import { EmptyState } from "../ui";
+import { EmptyState, Tabs } from "../ui";
 
 /**
  * 运行监控。
@@ -307,22 +307,15 @@ export function MonitorPage() {
         <AdminInsight text="当前时间窗还没有调用记录；换一个范围，或先从工作台发起一次任务。" />
       )}
 
-      <div className="tabs admin-tabs">
-        {DAY_TABS.map((tab) => (
-          <button
-            key={tab.id}
-            className={`tab${tab.id === String(days) ? " active" : ""}`}
-            type="button"
-            data-monitor-days={tab.id}
-            onClick={() => {
-              const next = Number(tab.id);
-              if (Number.isFinite(next) && next > 0) setDays(next);
-            }}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        items={DAY_TABS}
+        active={String(days)}
+        onSelect={(id) => {
+          const next = Number(id);
+          if (Number.isFinite(next) && next > 0) setDays(next);
+        }}
+        ariaLabel="时间范围"
+      />
 
       <AdminStats
         cells={[

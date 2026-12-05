@@ -5,7 +5,7 @@ import { fmtTime } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { useNavigate } from "../router";
-import { EmptyState, PageHead } from "../ui";
+import { EmptyState, PageHead, Tabs } from "../ui";
 
 /**
  * 「需要你」收件箱。
@@ -257,19 +257,12 @@ export function InboxPage() {
           ? <AdminInsight text={`${counts.approval} 个工具调用等待审批，批准后会立即执行。`} tone="warn" />
           : <AdminInsight text="当前没有待审批；下方可以查看等待确认的运行与近期失败。" tone="info" />}
 
-      <div className="tabs admin-tabs">
-        {FILTERS.map((tab) => (
-          <button
-            key={tab.id}
-            className={`tab${tab.id === filter ? " active" : ""}`}
-            type="button"
-            data-inbox-filter={tab.id}
-            onClick={() => setFilter(tab.id)}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        items={FILTERS}
+        active={filter}
+        onSelect={(id) => setFilter(id as typeof filter)}
+        ariaLabel="收件箱筛选"
+      />
 
       <AdminPanel title="收件箱" actions={`${visible.length} 条`}>
         {visible.length === 0 ? (

@@ -11,7 +11,7 @@ import type {
 import { fmtTime, statusMeta, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
-import { DataTable, PageHead } from "../ui";
+import { DataTable, PageHead, Tabs } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -175,18 +175,12 @@ export function CostsPage() {
 
       {error && <div className="ep-error" role="alert">{error}</div>}
 
-      <div className="tabs ep-tabs">
-        {GROUPS.map((group) => (
-          <button
-            key={group.id}
-            className={`tab${group.id === groupBy ? " active" : ""}`}
-            type="button"
-            onClick={() => setGroupBy(group.id)}
-          >
-            {group.label}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        items={GROUPS}
+        active={groupBy}
+        onSelect={(id) => setGroupBy(id as typeof groupBy)}
+        ariaLabel="成本分组"
+      />
 
       {loading ? (
         <section className="panel"><div className="panel-body ep-loading">加载中…</div></section>

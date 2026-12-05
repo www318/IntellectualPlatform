@@ -126,12 +126,12 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
           current ? (
             <>
               {current.cancelLabel === null ? null : (
-                <button className="btn small" type="button" onClick={() => settle(false)}>
+                <button className="btn sm" type="button" onClick={() => settle(false)}>
                   {current.cancelLabel ?? "取消"}
                 </button>
               )}
               <button
-                className={`btn small${current.tone === "danger" ? " danger" : " primary"}`}
+                className={`btn sm${current.tone === "danger" ? " danger" : " primary"}`}
                 type="button"
                 onClick={() => settle(true)}
               >

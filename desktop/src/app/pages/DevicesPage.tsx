@@ -11,7 +11,7 @@ import { nativeWorkspace } from "../../workspace";
 import { client } from "../api";
 import { useConfirm } from "../confirm";
 import { goBack } from "../router";
-import { EmptyState } from "../ui";
+import { EmptyState, Tabs } from "../ui";
 
 type DeviceFilter = "all" | "online" | "offline" | "revoked";
 
@@ -641,18 +641,12 @@ export function DevicesPage() {
             <input id="dev-search" className="admin-search" defaultValue={query} ref={searchRef} placeholder="搜索名称、平台或工作区" />
             <button className="btn sm" type="button" onClick={applySearch}>搜索</button>
           </div>
-          <div className="tabs admin-tabs">
-            {FILTERS.map((tab) => (
-              <button
-                key={tab.id}
-                className={`tab${tab.id === filter ? " active" : ""}`}
-                type="button"
-                onClick={() => setFilter(tab.id)}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+          <Tabs
+            items={FILTERS}
+            active={filter}
+            onSelect={(id) => setFilter(id as typeof filter)}
+            ariaLabel="设备筛选"
+          />
           {visible.length === 0 ? (
             <EmptyState
               title={devices.length === 0 ? "还没有注册设备" : "没有匹配的设备"}
@@ -670,18 +664,15 @@ export function DevicesPage() {
               <span className="more">网关下发审计，只读</span>
             </div>
             <div className="panel-body">
-              <div className="tabs admin-tabs">
-                {REQUEST_FILTERS.map((tab) => (
-                  <button
-                    key={tab.id || "all"}
-                    className={`tab${tab.id === requestStatus ? " active" : ""}`}
-                    type="button"
-                    onClick={() => selectRequestStatus(tab.id)}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
+              <Tabs
+                items={REQUEST_FILTERS.map((tab) => ({
+                  id: tab.id || "all",
+                  label: tab.label,
+                }))}
+                active={requestStatus || "all"}
+                onSelect={(id) => selectRequestStatus(id === "all" ? "" : id)}
+                ariaLabel="调用状态"
+              />
               {requestsLoading ? (
                 <div className="muted-box">正在读取调用明细……</div>
               ) : requests.length === 0 ? (

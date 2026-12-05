@@ -4,7 +4,7 @@ import type { AgentRunSummary, InboxResponse } from "../../types";
 import { fmtTime } from "../../ui";
 import { client } from "../api";
 import { useNavigate } from "../router";
-import { DataTable, EmptyState, PageHead, useLocalPagination } from "../ui";
+import { DataTable, EmptyState, ErrorState, PageHead, Tabs, useLocalPagination } from "../ui";
 
 type ActivityFilter = "all" | "approval" | "question" | "failure" | "run";
 
@@ -69,8 +69,19 @@ export function ActivityPage() {
         <button className="btn" type="button" onClick={() => void load()}>刷新</button>
       </>}
     />
-    {error && <p className="form-error" role="alert">{error}</p>}
-    <div className="tabs ep-tabs">{([ ["all", "全部"], ["approval", "审批"], ["question", "待确认"], ["failure", "失败"], ["run", "运行"] ] as const).map(([id,label]) => <button key={id} className={`tab${filter === id ? " active" : ""}`} type="button" onClick={() => setFilter(id)}>{label}</button>)}</div>
+    {error && <ErrorState title="活动加载失败" message={error} retry={() => void load()} />}
+    <Tabs
+      items={[
+        { id: "all", label: "全部" },
+        { id: "approval", label: "审批" },
+        { id: "question", label: "待确认" },
+        { id: "failure", label: "失败" },
+        { id: "run", label: "运行" },
+      ]}
+      active={filter}
+      onSelect={(id) => setFilter(id as typeof filter)}
+      ariaLabel="活动筛选"
+    />
     <div className="note"><strong>当前可用范围</strong><p>活动流聚合「需要你」与最近 Agent 运行；文档、成员和系统配置变更事件尚未进入此视图。</p></div>
     <section className="panel"><div className="panel-head"><h2>时间线</h2><span className="more">{items.length}</span></div>
       <DataTable

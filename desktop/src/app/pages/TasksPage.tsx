@@ -5,7 +5,7 @@ import { fmtTime, statusMeta } from "../../ui";
 import { cancelControlTask, client, listControlTasks } from "../api";
 import type { TaskControlSnapshot } from "../api";
 import { useNavigate } from "../router";
-import { DataTable, EmptyState, PageHead, TablePager, useLocalPagination } from "../ui";
+import { DataTable, EmptyState, ErrorState, PageHead, TablePager, Tabs, useLocalPagination } from "../ui";
 import type { DataTableColumn } from "../ui";
 
 /**
@@ -139,7 +139,7 @@ export function TasksPage() {
 
   return (
     <section className="view active" data-panel="tasks" aria-busy={loading}>
-      {error ? <p className="form-error" role="alert">{error}</p> : null}
+      {error ? <ErrorState title="任务加载失败" message={error} retry={() => void load(() => true)} /> : null}
 
       <PageHead
         title="任务中心"
@@ -164,19 +164,12 @@ export function TasksPage() {
         </div>
       ) : null}
 
-      <div className="tabs">
-        {FILTERS.map((item) => (
-          <button
-            key={item.key}
-            className={`tab${item.key === filter ? " active" : ""}`}
-            type="button"
-            data-filter={item.key}
-            onClick={() => setFilter(item.key)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        items={FILTERS.map((item) => ({ id: item.key, label: item.label }))}
+        active={filter}
+        onSelect={setFilter}
+        ariaLabel="任务筛选"
+      />
 
       <section className="panel task-table">
         <DataTable<AgentRunSummary>

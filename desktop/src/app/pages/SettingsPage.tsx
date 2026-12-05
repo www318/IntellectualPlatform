@@ -9,7 +9,7 @@ import type {
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { fmtTime, statusMeta, toast } from "../../ui";
-import { DataTable, PageHead } from "../ui";
+import { DataTable, ErrorState, PageHead, Tabs } from "../ui";
 
 type Tab = "organization" | "delegation" | "learning" | "account";
 
@@ -263,11 +263,11 @@ export function SettingsPage() {
                   cellClassName: "ep-actions-cell",
                   render: (candidate) => (
                     <>
-                      {candidate.status === "pending" && <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void evaluateCandidate(candidate)}>评估</button>}
+                      {candidate.status === "pending" && <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void evaluateCandidate(candidate)}>评估</button>}
                       {candidate.status !== "published" && candidate.status !== "rejected" ? (
                         <>
-                          <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void approveCandidate(candidate)}>批准</button>
-                          <button className="btn small danger" type="button" disabled={Boolean(busy)} onClick={() => void rejectCandidate(candidate)}>驳回</button>
+                          <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void approveCandidate(candidate)}>批准</button>
+                          <button className="btn sm danger" type="button" disabled={Boolean(busy)} onClick={() => void rejectCandidate(candidate)}>驳回</button>
                         </>
                       ) : "—"}
                     </>
@@ -310,18 +310,19 @@ export function SettingsPage() {
           <button className="btn" type="button" onClick={() => void load()}>刷新</button>
         </>}
       />
-      {error && <div className="ep-error">{error}</div>}
+      {error && <ErrorState title="设置加载失败" message={error} retry={() => void load()} />}
       {busy && <div className="ep-busy">正在处理：{busy}…</div>}
-      <div className="tabs ep-tabs">
-        {([
-          ["organization", "组织与成员"],
-          ["delegation", "Agent 委派"],
-          ["learning", "学习候选"],
-          ["account", "当前账户"],
-        ] as [Tab, string][]).map(([id, label]) => (
-          <button key={id} className={`tab${tab === id ? " active" : ""}`} type="button" onClick={() => setTab(id)}>{label}</button>
-        ))}
-      </div>
+      <Tabs
+        items={[
+          { id: "organization", label: "组织与成员" },
+          { id: "delegation", label: "Agent 委派" },
+          { id: "learning", label: "学习候选" },
+          { id: "account", label: "当前账户" },
+        ]}
+        active={tab}
+        onSelect={(id) => setTab(id as Tab)}
+        ariaLabel="设置分区"
+      />
       {loading ? <section className="panel"><div className="panel-body ep-loading">加载中…</div></section> : body}
     </section>
   );

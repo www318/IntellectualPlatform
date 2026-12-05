@@ -14,7 +14,7 @@ import type {
 import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { goBack, navigate } from "../router";
-import { Dialog, EmptyState, TablePager, useLocalPagination } from "../ui";
+import { Dialog, EmptyState, TablePager, Tabs, useLocalPagination } from "../ui";
 
 type ToolFilter = "all" | "enabled" | "disabled";
 
@@ -125,18 +125,12 @@ function AdminPanel({
 
 function AdminTabs({ active, onSelect }: { active: ToolFilter; onSelect: (id: ToolFilter) => void }) {
   return (
-    <div className="tabs admin-tabs">
-      {FILTERS.map((tab) => (
-        <button
-          key={tab.id}
-          className={`tab${tab.id === active ? " active" : ""}`}
-          type="button"
-          onClick={() => onSelect(tab.id)}
-        >
-          {tab.label}
-        </button>
-      ))}
-    </div>
+    <Tabs
+      items={FILTERS}
+      active={active}
+      onSelect={(id) => onSelect(id as ToolFilter)}
+      ariaLabel="工具筛选"
+    />
   );
 }
 

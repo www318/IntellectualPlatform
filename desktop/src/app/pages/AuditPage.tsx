@@ -4,7 +4,7 @@ import type { AuditLog, User } from "../../types";
 import { fmtTime } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
-import { DataTable, EmptyState, PageHead, useLocalPagination } from "../ui";
+import { DataTable, EmptyState, ErrorState, PageHead, useLocalPagination } from "../ui";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -113,7 +113,7 @@ export function AuditPage() {
         <p>展示最近 200 条审计记录，支持按操作、资源与用户关键词过滤；导出、保留期限与告警规则尚未提供界面。</p>
       </div>
 
-      {error && <div className="ep-error" role="alert">{error}</div>}
+      {error && <ErrorState title="审计加载失败" message={error} retry={() => void load()} />}
 
       <form className="ep-filter" onSubmit={applyFilter}>
         <input name="q" defaultValue={query} placeholder="操作、资源类型、资源 ID 或用户" />

@@ -6900,14 +6900,6 @@ button.ws-result:hover {
   box-shadow: 0 0 0 3px var(--brand-soft);
 }
 
-.admin-tabs {
-  margin: 10px 14px 0;
-}
-
-.panel-body > .admin-tabs {
-  margin: 0 0 10px;
-}
-
 .admin-form-panel {
   margin-bottom: 12px;
 }
@@ -7346,36 +7338,6 @@ button.ws-result:hover {
 .admin-select:focus {
   border-color: var(--ipx-brand-line);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.08);
-}
-
-.admin-tabs {
-  display: inline-flex;
-  gap: 4px;
-  margin: 10px 14px 0;
-  padding: 4px;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  background: var(--ipx-surface-2);
-}
-
-.panel-body > .admin-tabs {
-  margin: 0 0 10px;
-}
-
-.admin-tabs .tab {
-  height: 24px;
-  border-radius: 7px;
-  color: var(--muted);
-}
-
-.admin-tabs .tab:hover {
-  color: var(--ink-3);
-}
-
-.admin-tabs .tab.active {
-  background: var(--ipx-surface);
-  color: var(--brand-deep);
-  box-shadow: none;
 }
 
 /* --- 行与元信息 --- */
@@ -8680,7 +8642,7 @@ select.ipx-select.is-open {
   text-align: right;
 }
 
-[data-panel="mcp"] .admin-toolbar .admin-tabs {
+[data-panel="mcp"] .admin-toolbar .tabs {
   margin: 0 0 0 auto;
 }
 

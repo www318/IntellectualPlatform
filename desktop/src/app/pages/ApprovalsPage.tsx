@@ -7,7 +7,7 @@ import { useAuth } from "../auth";
 import { goBack } from "../router";
 import { previewProposedWrite } from "../../file-history";
 import { currentWorkspaceRoot } from "../workspace-root";
-import { EmptyState } from "../ui";
+import { EmptyState, Tabs } from "../ui";
 
 /**
  * 审批中心。
@@ -434,19 +434,12 @@ export function ApprovalsPage() {
         />
       ) : null}
 
-      <div className="tabs admin-tabs">
-        {FILTERS.map((tab) => (
-          <button
-            key={tab.id}
-            className={`tab${tab.id === filter ? " active" : ""}`}
-            type="button"
-            data-approval-filter={tab.id}
-            onClick={() => setFilter(tab.id)}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        items={FILTERS}
+        active={filter}
+        onSelect={(id) => setFilter(id as typeof filter)}
+        ariaLabel="审批筛选"
+      />
 
       <div className="admin-stack">
         <AdminPanel title="审批队列" actions={`${rows.length} 条`}>

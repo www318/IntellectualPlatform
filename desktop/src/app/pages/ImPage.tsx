@@ -5,7 +5,7 @@ import type { AgentDirectoryEntry, KnowledgeBase } from "../../types";
 import { client } from "../api";
 import { toast } from "../../ui";
 import { PairingDialog } from "./PairingDialog";
-import { DataTable, PageHead } from "../ui";
+import { DataTable, PageHead, Tabs } from "../ui";
 
 interface PlatformMeta {
   id: string;
@@ -394,18 +394,12 @@ export function ImPage() {
       <section className="panel ep-panel">
         <div className="panel-head"><h2>平台</h2><span className="more">当前版本仅 Telegram 可用</span></div>
         <div className="panel-body">
-          <div className="tabs ep-tabs">
-            {PLATFORMS.map((platform) => (
-              <button
-                key={platform.id}
-                className={`tab${platform.id === tab ? " active" : ""}`}
-                type="button"
-                onClick={() => setTab(platform.id)}
-              >
-                {platform.label}
-              </button>
-            ))}
-          </div>
+          <Tabs
+            items={PLATFORMS}
+            active={tab}
+            onSelect={(id) => setTab(id as typeof tab)}
+            ariaLabel="IM 平台"
+          />
           {tab === "telegram" ? (
             <Panel title="Telegram">
               <p className="ep-muted">{PLATFORMS[0].note}只处理私聊，不处理群聊。</p>
