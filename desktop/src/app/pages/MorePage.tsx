@@ -1,6 +1,7 @@
 import { EXTENSION_GROUPS } from "../../modes";
 import type { ViewName } from "../../router";
 import { useNavigate } from "../router";
+import { PageHead } from "../ui";
 
 export function MorePage() {
   const navigate = useNavigate();
@@ -12,17 +13,15 @@ export function MorePage() {
 
   return (
     <section className="view active" data-panel="more">
-      <div className="more-hero">
-        <div className="more-hero-copy">
-          <h1>扩展中心</h1>
-          <p>侧边栏按五个工作区组织；这里汇总所有可浏览模块。共 {total} 个模块，按工作区浏览，或直接用 ⌘K 搜索跳转。</p>
-          <div className="more-hero-tags">
-            <span className="chip brand">{total} 个模块</span>
-            <span className="chip">⌘K 直达</span>
-            <span className="chip">租户隔离</span>
-          </div>
-        </div>
-      </div>
+      <PageHead
+        title="扩展中心"
+        description={`侧边栏按五个工作区组织；这里汇总所有可浏览模块。共 ${total} 个模块，按工作区浏览，或直接用 ⌘K 搜索跳转。`}
+        meta={<>
+          <span className="chip brand">{total} 个模块</span>
+          <span className="chip">⌘K 直达</span>
+          <span className="chip">租户隔离</span>
+        </>}
+      />
 
       {EXTENSION_GROUPS.map((group) => (
         <section className="more-group" key={group.label}>

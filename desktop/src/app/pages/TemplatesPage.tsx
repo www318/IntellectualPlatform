@@ -5,7 +5,7 @@ import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
-import { EmptyState, DataTable, PageHead } from "../ui";
+import { Button, EmptyState, DataTable, ErrorState, Input, LoadingState, PageHead, Textarea } from "../ui";
 
 const DEFAULT_DEFINITION = '{"steps":[]}';
 
@@ -144,49 +144,38 @@ export function TemplatesPage() {
         title="模板管理"
         description="复用工作流、Agent 与任务定义，减少重复配置。"
         actions={<>
-          <button className="btn" type="button" onClick={() => void load()}>刷新</button>
-          <button className="btn primary" type="button" onClick={() => setFormOpen((value) => !value)}>
+          <Button onClick={() => void load()}>刷新</Button>
+          <Button variant="primary" onClick={() => setFormOpen((value) => !value)}>
             {formOpen ? "取消" : "＋ 新建模板"}
-          </button>
+          </Button>
         </>}
       />
 
-      {error && <div className="ep-error" role="alert">{error}</div>}
+      {error && <ErrorState title="模板操作失败" message={error} retry={() => void load()} />}
       {busy && <div className="ep-busy" role="status">正在处理：{busy}…</div>}
 
       {formOpen && (
         <form className="ep-form" onSubmit={createTemplate}>
-          <label className="ep-field">
-            <span>名称</span>
-            <input name="name" required />
-          </label>
-          <label className="ep-field">
-            <span>类型</span>
-            <input name="kind" defaultValue="workflow" placeholder="workflow / agent / task" />
-          </label>
-          <label className="ep-field">
-            <span>描述</span>
-            <input name="description" />
-          </label>
-          <label className="ep-field">
-            <span>定义（JSON）</span>
-            <textarea
-              name="definition"
-              rows={6}
-              spellCheck={false}
-              placeholder={DEFAULT_DEFINITION}
-              defaultValue={DEFAULT_DEFINITION}
-            />
-          </label>
+          <Input label="名称" name="name" required />
+          <Input label="类型" name="kind" defaultValue="workflow" placeholder="workflow / agent / task" />
+          <Input label="描述" name="description" />
+          <Textarea
+            label="定义（JSON）"
+            name="definition"
+            rows={6}
+            spellCheck={false}
+            placeholder={DEFAULT_DEFINITION}
+            defaultValue={DEFAULT_DEFINITION}
+          />
           <div className="ep-form-actions">
-            <button className="btn primary" type="submit" disabled={Boolean(busy)}>创建模板</button>
+            <Button variant="primary" type="submit" disabled={Boolean(busy)}>创建模板</Button>
           </div>
         </form>
       )}
 
       {loading ? (
         <section className="panel">
-          <div className="panel-body ep-loading">加载中…</div>
+          <div className="panel-body"><LoadingState rows={3} label="正在加载模板" /></div>
         </section>
       ) : (
         <section className="panel ep-panel">
@@ -221,14 +210,14 @@ export function TemplatesPage() {
                   key: "actions",
                   header: "操作",
                   render: (template) => (
-                    <button
-                      className="btn sm danger"
-                      type="button"
+                    <Button
+                      size="sm"
+                      variant="danger"
                       disabled={Boolean(busy)}
                       onClick={() => void removeTemplate(template)}
                     >
                       删除
-                    </button>
+                    </Button>
                   ),
                 },
               ]}

@@ -1,6 +1,8 @@
-import { PageHead } from "../ui";
+import { useNavigate } from "../router";
+import { Button, PageHead } from "../ui";
 
 export function ExperimentsPage() {
+  const navigate = useNavigate();
   return (
     <section className="view active" data-panel="experiments">
       <PageHead
@@ -26,7 +28,9 @@ export function ExperimentsPage() {
       <section className="panel ep-panel">
         <div className="panel-head"><h2>当前可用的替代能力</h2></div>
         <p className="ep-muted">「评估」页可以执行一次无状态评估并查看指标与阈值失败原因，但结果不会保存，也无法创建实验或对比历史基线。</p>
-        <div className="ep-plan-actions"><a className="btn primary" href="#/app/evaluations">打开评估</a></div>
+        <div className="ep-plan-actions">
+          <Button variant="primary" onClick={() => navigate("evaluations")}>打开评估</Button>
+        </div>
       </section>
     </section>
   );

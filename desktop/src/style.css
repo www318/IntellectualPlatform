@@ -8148,6 +8148,8 @@ button.ws-result:hover {
 .stat-line strong { font-size: var(--ipx-text-20); font-weight: 600; font-variant-numeric: tabular-nums; }
 .stat-cell strong { font-size: var(--ipx-text-20); font-weight: 600; font-variant-numeric: tabular-nums; }
 .stat-cell span { font-size: var(--ipx-text-11); }
+.admin-stats .stat-cell.is-ok strong { color: var(--ipx-ok); }
+.admin-stats .stat-cell.is-danger strong { color: var(--ipx-danger); }
 
 .empty-actions { margin-top: var(--ipx-space-3); }
 

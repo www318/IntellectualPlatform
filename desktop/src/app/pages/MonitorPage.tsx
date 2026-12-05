@@ -10,7 +10,7 @@ import { fmtTime } from "../../ui";
 import { client } from "../api";
 import { goBack, useNavigate } from "../router";
 import type { ViewName } from "../../router";
-import { EmptyState, Tabs } from "../ui";
+import { Button, EmptyState, ErrorState, LoadingState, PageHead, Tabs } from "../ui";
 
 /**
  * 运行监控。
@@ -43,33 +43,6 @@ function ExecutionChip({ status }: { status?: string | null }) {
   return <span className={`chip${meta.tone ? ` ${meta.tone}` : ""}`}>{meta.label}</span>;
 }
 
-function AdminHead({ title, desc, actions, onMore }: {
-  title: string;
-  desc: string;
-  actions: ReactNode;
-  onMore: () => void;
-}) {
-  return (
-    <div className="page-head admin-head">
-      <div className="admin-head-main">
-        <div className="admin-eyebrow">
-          <span className="admin-eyebrow-glyph">{SPARK}</span>
-          扩展中心 · 智能管理
-        </div>
-        <div className="admin-title-line">
-          <h1>{title}</h1>
-          <span className="admin-scope"><i></i>租户级</span>
-        </div>
-        <p>{desc}</p>
-      </div>
-      <div className="actions admin-actions">
-        <button className="btn ghost" type="button" data-nav="more" onClick={onMore}>← 返回</button>
-        {actions}
-      </div>
-    </div>
-  );
-}
-
 function AdminInsight({ text, tone = "info" }: { text: string; tone?: "info" | "warn" | "ok" }) {
   const label = tone === "warn" ? "需要关注" : tone === "ok" ? "运行良好" : "智能提示";
   return (
@@ -91,7 +64,7 @@ function AdminStats({ cells }: { cells: { label: string; value: string | number;
       {cells.map((cell) => (
         <div key={cell.label} className={`stat-cell${cell.tone ? ` is-${cell.tone}` : ""}`}>
           <span>{cell.label}</span>
-          <strong style={cell.tone ? { color: `var(--${cell.tone})` } : undefined}>{cell.value}</strong>
+          <strong>{cell.value}</strong>
         </div>
       ))}
     </div>
@@ -275,19 +248,18 @@ export function MonitorPage() {
 
   return (
     <section className="view active" data-panel="monitor">
-      <AdminHead
+      <PageHead
         title="运行监控"
-        desc="模型用量、工具执行与数据源健康；异常会合并成一条处理清单。"
-        onMore={() => goBack("more")}
-        actions={
-          <>
-            <button className="btn" type="button" data-refresh onClick={() => void load(days)}>刷新</button>
-            <button className="btn" type="button" data-monitor-export onClick={exportReport}>导出报告</button>
-          </>
-        }
+        description="模型用量、工具执行与数据源健康；异常会合并成一条处理清单。"
+        meta={<span className="admin-scope"><i></i>租户级</span>}
+        actions={<>
+          <Button onClick={() => goBack("more")}>← 返回</Button>
+          <Button data-refresh onClick={() => void load(days)}>刷新</Button>
+          <Button data-monitor-export onClick={exportReport}>导出报告</Button>
+        </>}
       />
 
-      {error ? <div className="io-block danger admin-error">{error}</div> : null}
+      {error ? <ErrorState title="监控数据加载失败" message={error} retry={() => void load(days)} /> : null}
 
       {brokenSources.length + failed.length + pendingApprovals.length > 0 ? (
         <AdminInsight
@@ -329,7 +301,7 @@ export function MonitorPage() {
       <div className="admin-split">
         <AdminPanel title="模型用量" actions={`最近 ${days} 天`}>
           <div className="panel-body admin-table-wrap">
-            {loading ? <div className="muted-box">正在读取用量……</div> : <UsageTable usage={usage} />}
+            {loading ? <LoadingState rows={3} label="正在读取用量" /> : <UsageTable usage={usage} />}
           </div>
         </AdminPanel>
         <AdminPanel title="工具执行" actions={`最近 ${executions.length} 条`}>

@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 import type { EvaluationReport } from "../../types";
 import { toast } from "../../ui";
 import { client } from "../api";
-import { PageHead } from "../ui";
+import { Button, EmptyState, ErrorState, Input, PageHead, Textarea } from "../ui";
 
 const DEFAULT_SAMPLES = `[
   {
@@ -86,38 +86,31 @@ export function EvaluationsPage() {
         <p>评估结果不会持久化，也无法创建实验或对比历史基线；实验页仍为规划中。</p>
       </div>
 
-      {error && <div className="ep-error" role="alert">{error}</div>}
+      {error && <ErrorState title="评估未完成" message={error} />}
 
       <form className="ep-form" onSubmit={runEvaluation}>
-        <label className="ep-field">
-          <span>样本（JSON 数组）</span>
-          <textarea
-            name="samples"
-            rows={8}
-            spellCheck={false}
-            placeholder={SAMPLES_PLACEHOLDER}
-            defaultValue={DEFAULT_SAMPLES}
-          />
-        </label>
+        <Textarea
+          label="样本（JSON 数组）"
+          name="samples"
+          rows={8}
+          spellCheck={false}
+          placeholder={SAMPLES_PLACEHOLDER}
+          defaultValue={DEFAULT_SAMPLES}
+        />
         <div className="ep-grid-2">
-          <label className="ep-field">
-            <span>k（检索条数）</span>
-            <input name="k" type="number" min={1} max={20} defaultValue={5} />
-          </label>
-          <label className="ep-field">
-            <span>阈值（JSON，可选）</span>
-            <textarea
-              name="thresholds"
-              rows={3}
-              spellCheck={false}
-              placeholder={'{"precision":0.6}'}
-            />
-          </label>
+          <Input label="k（检索条数）" name="k" type="number" min={1} max={20} defaultValue={5} />
+          <Textarea
+            label="阈值（JSON，可选）"
+            name="thresholds"
+            rows={3}
+            spellCheck={false}
+            placeholder={'{"precision":0.6}'}
+          />
         </div>
         <div className="ep-form-actions">
-          <button className="btn primary" type="submit" disabled={busy}>
+          <Button variant="primary" type="submit" loading={busy}>
             {busy ? "评估中…" : "运行评估"}
-          </button>
+          </Button>
         </div>
       </form>
 
@@ -148,7 +141,9 @@ export function EvaluationsPage() {
                 ))}
               </ul>
             ) : (
-              <p className="ep-muted">没有失败样本。</p>
+              <div className="panel-body">
+                <EmptyState title="没有失败样本" description="本次评估的所有样本都满足阈值" />
+              </div>
             )}
           </section>
         </>

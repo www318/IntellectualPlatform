@@ -9,7 +9,7 @@ import type {
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { fmtTime, statusMeta, toast } from "../../ui";
-import { DataTable, ErrorState, PageHead, Tabs } from "../ui";
+import { Button, DataTable, EmptyState, ErrorState, Input, LoadingState, PageHead, Tabs } from "../ui";
 
 type Tab = "organization" | "delegation" | "learning" | "account";
 
@@ -176,12 +176,18 @@ export function SettingsPage() {
                 rows={organizations}
                 rowKey={(org) => org.id}
               />
-            ) : <p className="ep-muted">还没有组织</p>}
+            ) : (
+              <div className="panel-body">
+                <EmptyState title="还没有组织" description="创建组织后，成员与部门会归入该组织" />
+              </div>
+            )}
           </Panel>
           <Panel title="新建组织">
             <form className="ep-form" onSubmit={createOrganization}>
-              <label className="ep-field"><span>组织名称</span><input name="name" required /></label>
-              <div className="ep-form-actions"><button className="btn primary" type="submit" disabled={Boolean(busy)}>创建组织</button></div>
+              <Input label="组织名称" name="name" required />
+              <div className="ep-form-actions">
+                <Button variant="primary" type="submit" disabled={Boolean(busy)}>创建组织</Button>
+              </div>
             </form>
           </Panel>
         </div>
@@ -205,7 +211,11 @@ export function SettingsPage() {
               rows={users}
               rowKey={(item) => item.id}
             />
-          ) : <p className="ep-muted">暂无成员</p>}
+          ) : (
+            <div className="panel-body">
+              <EmptyState title="暂无成员" description="在 Web 端邀请成员后，这里会显示成员与角色" />
+            </div>
+          )}
         </Panel>
       </>
     );
@@ -229,7 +239,11 @@ export function SettingsPage() {
               rows={delegations}
               rowKey={(item) => item.id}
             />
-          ) : <p className="ep-muted">暂无委派记录</p>}
+          ) : (
+            <div className="panel-body">
+              <EmptyState title="暂无委派记录" description="主 Agent 委派子任务后，这里会显示委派目标与耗时" />
+            </div>
+          )}
         </Panel>
       </>
     );
@@ -263,11 +277,11 @@ export function SettingsPage() {
                   cellClassName: "ep-actions-cell",
                   render: (candidate) => (
                     <>
-                      {candidate.status === "pending" && <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void evaluateCandidate(candidate)}>评估</button>}
+                      {candidate.status === "pending" && <Button size="sm" disabled={Boolean(busy)} onClick={() => void evaluateCandidate(candidate)}>评估</Button>}
                       {candidate.status !== "published" && candidate.status !== "rejected" ? (
                         <>
-                          <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void approveCandidate(candidate)}>批准</button>
-                          <button className="btn sm danger" type="button" disabled={Boolean(busy)} onClick={() => void rejectCandidate(candidate)}>驳回</button>
+                          <Button size="sm" disabled={Boolean(busy)} onClick={() => void approveCandidate(candidate)}>批准</Button>
+                          <Button size="sm" variant="danger" disabled={Boolean(busy)} onClick={() => void rejectCandidate(candidate)}>驳回</Button>
                         </>
                       ) : "—"}
                     </>
@@ -277,12 +291,18 @@ export function SettingsPage() {
               rows={candidates}
               rowKey={(candidate) => candidate.id}
             />
-          ) : <p className="ep-muted">暂无候选</p>}
+          ) : (
+            <div className="panel-body">
+              <EmptyState title="暂无候选" description="从已完成的运行中提取候选技能后，可在此评估与审批" />
+            </div>
+          )}
         </Panel>
         <Panel title="从运行创建候选">
           <form className="ep-form" onSubmit={createCandidate}>
-            <label className="ep-field"><span>运行 ID</span><input name="run_id" required placeholder="已完成运行的 ID" spellCheck={false} /></label>
-            <div className="ep-form-actions"><button className="btn" type="submit" disabled={Boolean(busy)}>提取候选</button></div>
+            <Input label="运行 ID" name="run_id" required placeholder="已完成运行的 ID" spellCheck={false} />
+            <div className="ep-form-actions">
+              <Button type="submit" disabled={Boolean(busy)}>提取候选</Button>
+            </div>
           </form>
         </Panel>
       </>
@@ -291,14 +311,18 @@ export function SettingsPage() {
     body = user ? (
       <Panel title="当前账户">
         <div className="ep-grid-2">
-          <label className="ep-field"><span>显示名</span><input value={user.display_name} readOnly /></label>
-          <label className="ep-field"><span>邮箱</span><input value={user.email} readOnly /></label>
-          <label className="ep-field"><span>租户</span><input value={user.tenant_id} readOnly /></label>
-          <label className="ep-field"><span>角色</span><input value={(user.roles ?? []).join(", ") || "member"} readOnly /></label>
+          <Input label="显示名" value={user.display_name} readOnly />
+          <Input label="邮箱" value={user.email} readOnly />
+          <Input label="租户" value={user.tenant_id} readOnly />
+          <Input label="角色" value={(user.roles ?? []).join(", ") || "member"} readOnly />
         </div>
         <p className="ep-muted">账户资料与密码修改请在 Web 端完成。</p>
       </Panel>
-    ) : <p className="ep-muted">未获取到当前账户信息</p>;
+    ) : (
+      <div className="panel-body">
+        <EmptyState title="未获取到当前账户信息" description="重新登录后再打开此页" />
+      </div>
+    );
   }
 
   return (
@@ -307,11 +331,11 @@ export function SettingsPage() {
         title="系统设置"
         description="组织、成员、委派与经验学习的租户级配置。"
         actions={<>
-          <button className="btn" type="button" onClick={() => void load()}>刷新</button>
+          <Button onClick={() => void load()}>刷新</Button>
         </>}
       />
       {error && <ErrorState title="设置加载失败" message={error} retry={() => void load()} />}
-      {busy && <div className="ep-busy">正在处理：{busy}…</div>}
+      {busy && <div className="ep-busy" role="status" aria-live="polite">正在处理：{busy}…</div>}
       <Tabs
         items={[
           { id: "organization", label: "组织与成员" },
@@ -323,7 +347,9 @@ export function SettingsPage() {
         onSelect={(id) => setTab(id as Tab)}
         ariaLabel="设置分区"
       />
-      {loading ? <section className="panel"><div className="panel-body ep-loading">加载中…</div></section> : body}
+      {loading ? (
+        <section className="panel"><div className="panel-body"><LoadingState rows={3} label="正在加载设置" /></div></section>
+      ) : body}
     </section>
   );
 }

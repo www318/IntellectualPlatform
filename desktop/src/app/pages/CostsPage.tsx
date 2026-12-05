@@ -11,7 +11,7 @@ import type {
 import { fmtTime, statusMeta, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
-import { DataTable, PageHead, Tabs } from "../ui";
+import { Button, DataTable, EmptyState, ErrorState, LoadingState, PageHead, Tabs } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -161,7 +161,14 @@ export function CostsPage() {
         )}
       </div>
     )
-    : <p className="ep-muted">{`近 ${integrity?.days ?? 7} 天没有模型调用，暂无完整性数据。`}</p>;
+    : (
+      <div className="panel-body">
+        <EmptyState
+          title="近 7 天没有模型调用"
+          description={`近 ${integrity?.days ?? 7} 天没有模型调用，暂无完整性数据。运行一次问答后再查看。`}
+        />
+      </div>
+    );
 
   return (
     <section className="view active" data-panel="costs">
@@ -169,11 +176,11 @@ export function CostsPage() {
         title="Token 与成本"
         description="按模型、项目与运行查看用量成本，核对预算与价格版本。"
         actions={<>
-          <button className="btn" type="button" onClick={() => void load()}>刷新</button>
+          <Button onClick={() => void load()}>刷新</Button>
         </>}
       />
 
-      {error && <div className="ep-error" role="alert">{error}</div>}
+      {error && <ErrorState title="成本数据加载失败" message={error} retry={() => void load()} />}
 
       <Tabs
         items={GROUPS}
@@ -183,7 +190,7 @@ export function CostsPage() {
       />
 
       {loading ? (
-        <section className="panel"><div className="panel-body ep-loading">加载中…</div></section>
+        <section className="panel"><div className="panel-body"><LoadingState rows={4} label="正在加载成本数据" /></div></section>
       ) : (
         <>
           <div className="ep-kpi-grid">
@@ -225,7 +232,9 @@ export function CostsPage() {
                 rowKey={(item, index) => `${item.key}-${index}`}
               />
             ) : (
-              <p className="ep-muted">暂无汇总数据</p>
+              <div className="panel-body">
+                <EmptyState title="暂无汇总数据" description="产生模型调用后，按当前分组查看成本汇总" />
+              </div>
             )}
           </Panel>
 
@@ -245,7 +254,9 @@ export function CostsPage() {
                 rowKey={(entry) => entry.id}
               />
             ) : (
-              <p className="ep-muted">暂无成本条目</p>
+              <div className="panel-body">
+                <EmptyState title="暂无成本条目" description="模型调用产生用量后，成本明细会记录在这里" />
+              </div>
             )}
           </Panel>
 
@@ -288,6 +299,7 @@ export function CostsPage() {
                       render: (budget) => (
                         <select
                           className="ep-inline-select"
+                          aria-label={`预算 ${budget.id} 的超额策略`}
                           value={budget.policy}
                           disabled={Boolean(busy)}
                           onChange={(event) => void updatePolicy(budget.id, event.target.value)}
@@ -305,7 +317,9 @@ export function CostsPage() {
                   rowKey={(budget) => budget.id}
                 />
               ) : (
-                <p className="ep-muted">暂无预算</p>
+                <div className="panel-body">
+                  <EmptyState title="暂无预算" description="在 Web 端或 API 创建租户/项目预算后，这里会显示限额与超额策略" />
+                </div>
               )}
             </Panel>
 
@@ -332,7 +346,9 @@ export function CostsPage() {
                   rowKey={(price) => price.id}
                 />
               ) : (
-                <p className="ep-muted">暂无价格</p>
+                <div className="panel-body">
+                  <EmptyState title="暂无价格" description="模型价格表为空；配置价格版本后才能计算实际成本" />
+                </div>
               )}
             </Panel>
           </div>

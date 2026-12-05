@@ -4,7 +4,7 @@ import type { AuditLog, User } from "../../types";
 import { fmtTime } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
-import { DataTable, EmptyState, ErrorState, PageHead, useLocalPagination } from "../ui";
+import { Button, DataTable, EmptyState, ErrorState, Input, LoadingState, PageHead, useLocalPagination } from "../ui";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -104,7 +104,7 @@ export function AuditPage() {
         title="审计日志"
         description="关键写操作的只读记录，用于追溯配置、权限与执行变更。"
         actions={<>
-          <button className="btn" type="button" onClick={() => void load()}>刷新</button>
+          <Button onClick={() => void load()}>刷新</Button>
         </>}
       />
 
@@ -116,14 +116,14 @@ export function AuditPage() {
       {error && <ErrorState title="审计加载失败" message={error} retry={() => void load()} />}
 
       <form className="ep-filter" onSubmit={applyFilter}>
-        <input name="q" defaultValue={query} placeholder="操作、资源类型、资源 ID 或用户" />
-        <button className="btn" type="submit">过滤</button>
+        <Input name="q" defaultValue={query} placeholder="操作、资源类型、资源 ID 或用户" aria-label="过滤审计记录" />
+        <Button type="submit">过滤</Button>
         <span className="ep-muted">{filtered.length} / {logs.length} 条</span>
       </form>
 
       {loading ? (
         <section className="panel">
-          <div className="panel-body ep-loading">加载中…</div>
+          <div className="panel-body"><LoadingState rows={4} label="正在加载审计记录" /></div>
         </section>
       ) : (
         <section className="panel ep-panel">
