@@ -1689,6 +1689,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/change-reviews/sessions/{session_id}/conflict-resolutions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Conflict Human Reviews
+         * @description 待人工处理的冲突裁决（确定性 Resolver 判定为 NEEDS_HUMAN 的记录）。
+         */
+        get: operations["list_conflict_human_reviews_api_change_reviews_sessions__session_id__conflict_resolutions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/conflict-resolutions/{resolution_id}/human-decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Conflict Human Decision
+         * @description 对 NEEDS_HUMAN 冲突裁决追加人工动作，并立即重新执行确定性验证。
+         *
+         *     人工动作只追加 ``change_review_human_decisions``（带 resolution_id），
+         *     不改写 Reviewer 的 PROPOSED 行；验证结果由 Validator 独立决定。
+         */
+        post: operations["apply_conflict_human_decision_api_change_reviews_sessions__session_id__conflict_resolutions__resolution_id__human_decisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/conflict-resolutions/{resolution_id}/human-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Conflict Human Review Packet
+         * @description 冲突复核包：成员建议、冻结证据、关联 Decision 历史一次给全。
+         */
+        get: operations["conflict_human_review_packet_api_change_reviews_sessions__session_id__conflict_resolutions__resolution_id__human_review_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/change-reviews/sessions/{session_id}/conflicts": {
         parameters: {
             query?: never;
@@ -1940,6 +2003,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/change-reviews/sessions/{session_id}/delivery-gate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Session Delivery Gate
+         * @description 交付门禁：阻断项 + 当前授权 + 当前用户可执行动作。
+         *
+         *     确定性评估，不调用模型；``fingerprint`` 会随任何审查状态变化而改变。
+         */
+        get: operations["session_delivery_gate_api_change_reviews_sessions__session_id__delivery_gate_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/delivery-gate/authorizations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Delivery Authorizations
+         * @description 交付授权历史（追加式）。最新一条即当前授权。
+         */
+        get: operations["list_delivery_authorizations_api_change_reviews_sessions__session_id__delivery_gate_authorizations_get"];
+        put?: never;
+        /**
+         * Authorize Session Delivery
+         * @description 人工放行 / 豁免 / 拒绝交付。
+         *
+         *     - APPROVE：门禁无阻断项时成立；
+         *     - WAIVE：逐项列出可豁免的阻断项，并给出理由；
+         *     - REJECT：随时可追加，撤销此前的放行意图。
+         */
+        post: operations["authorize_session_delivery_api_change_reviews_sessions__session_id__delivery_gate_authorizations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/change-reviews/sessions/{session_id}/diff": {
         parameters: {
             query?: never;
@@ -2063,9 +2176,10 @@ export interface paths {
         };
         /**
          * Session Human Decisions
-         * @description 人工审核队列：需要人工处理的决策 + 已存在的追加式人工裁决。
+         * @description 人工审核队列：待人工处理的决策 + 审核任务 + 已成立的追加式裁决。
          *
-         *     只读。正式提交人工裁决的写入端点尚未提供，返回的 `canSubmit` 恒为 false，
+         *     `canSubmit=true` 表示当前用户可直接对已有 assignment 提交裁决；
+         *     `canCreateAssignment=true` 表示该 Decision 需要先创建审核任务。
          *     UI 不得把 Finding 级 feedback 当成人工裁决。
          */
         get: operations["session_human_decisions_api_change_reviews_sessions__session_id__human_decisions_get"];
@@ -7877,6 +7991,8 @@ export interface components {
             id: string;
             /** Reason */
             reason: string;
+            /** Resolutionid */
+            resolutionId: string | null;
             /** Sequence */
             sequence: number;
             /** Verdict */
@@ -8251,6 +8367,125 @@ export interface components {
             status: string;
             /** Version */
             version: number;
+        };
+        /** ConflictHumanDecisionRequest */
+        ConflictHumanDecisionRequest: {
+            /** Action */
+            action: string;
+            /** Decisionid */
+            decisionId: string;
+            /**
+             * Newdecision
+             * @default
+             */
+            newDecision: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
+        /**
+         * ConflictHumanDecisionResponse
+         * @description ``conflict_resolution.human_review.apply_human_review`` + 自动验证。
+         */
+        ConflictHumanDecisionResponse: {
+            /** Action */
+            action: string;
+            /** Autovalidation */
+            autoValidation?: {
+                [key: string]: unknown;
+            } | null;
+            /** Createdat */
+            createdAt: string;
+            /** Decisionid */
+            decisionId: string;
+            /** Decisionrunid */
+            decisionRunId: string;
+            /** Humandecisionid */
+            humanDecisionId: string;
+            /** Newdecision */
+            newDecision: string;
+            /** Previousdecision */
+            previousDecision: string;
+            /** Reason */
+            reason: string;
+            /** Resolutionid */
+            resolutionId: string;
+        };
+        /**
+         * ConflictHumanReviewMember
+         * @description 冲突复核包的成员建议（``load_resolution_members`` + decisionId）。
+         */
+        ConflictHumanReviewMember: {
+            /** Decisionid */
+            decisionId: string;
+            /** Findingid */
+            findingId: string;
+            /** Id */
+            id: string;
+            /** Reason */
+            reason: string;
+            /** Suggestedseverity */
+            suggestedSeverity: string | null;
+            /** Suggestedverdict */
+            suggestedVerdict: string | null;
+        };
+        /**
+         * ConflictHumanReviewPacket
+         * @description ``conflict_resolution.human_review.human_review_packet``。
+         */
+        ConflictHumanReviewPacket: {
+            /** Canonicalfindingid */
+            canonicalFindingId: string | null;
+            /** Conflictgroupid */
+            conflictGroupId: string;
+            /** Conflicttype */
+            conflictType: string;
+            /** Createdat */
+            createdAt: string;
+            /** Decisionhistories */
+            decisionHistories: unknown[];
+            /** Decisionrunid */
+            decisionRunId: string;
+            /** Evidencesnapshot */
+            evidenceSnapshot: unknown[];
+            /** Id */
+            id: string;
+            /** Members */
+            members: components["schemas"]["ConflictHumanReviewMember"][];
+            /** Rationale */
+            rationale: string;
+            /** Requesthash */
+            requestHash: string;
+            /** Resolution */
+            resolution: string;
+            /** Resolverversion */
+            resolverVersion: string;
+            /** Sessionid */
+            sessionId: string;
+            /** Status */
+            status: string;
+        };
+        /** ConflictHumanReviewQueue */
+        ConflictHumanReviewQueue: {
+            /** Items */
+            items: components["schemas"]["ConflictHumanReviewQueueItem"][];
+            /** Sessionid */
+            sessionId: string;
+        };
+        /** ConflictHumanReviewQueueItem */
+        ConflictHumanReviewQueueItem: {
+            /** Conflictgroupid */
+            conflictGroupId: string;
+            /** Conflicttype */
+            conflictType: string;
+            /** Decisionrunid */
+            decisionRunId: string;
+            /** Rationale */
+            rationale: string;
+            /** Resolutionid */
+            resolutionId: string;
         };
         /** ConflictMemberDecision */
         ConflictMemberDecision: {
@@ -8751,6 +8986,119 @@ export interface components {
         DeleteDigestResponse: {
             /** Deleted */
             deleted: boolean;
+        };
+        /** DeliveryAuthorizationHistory */
+        DeliveryAuthorizationHistory: {
+            current: components["schemas"]["DeliveryAuthorizationRecord"] | null;
+            /** Deliverygranted */
+            deliveryGranted: boolean;
+            /** Gatefingerprint */
+            gateFingerprint: string;
+            /** Items */
+            items: components["schemas"]["DeliveryAuthorizationRecord"][];
+            /** Sessionid */
+            sessionId: string;
+        };
+        /**
+         * DeliveryAuthorizationRecord
+         * @description ``delivery.repository.authorization_row``。
+         */
+        DeliveryAuthorizationRecord: {
+            /** Action */
+            action: string;
+            /** Actoruserid */
+            actorUserId: string;
+            /** Createdat */
+            createdAt: string;
+            /** Decisionrunid */
+            decisionRunId: string | null;
+            /** Digestid */
+            digestId: string;
+            /** Gatefingerprint */
+            gateFingerprint: string;
+            /** Id */
+            id: string;
+            /** Reason */
+            reason: string;
+            /** Requesthash */
+            requestHash: string;
+            /** Requestid */
+            requestId: string | null;
+            /** Sessionid */
+            sessionId: string;
+            /** Waivedblockers */
+            waivedBlockers: string[];
+        };
+        /** DeliveryAuthorizationRequest */
+        DeliveryAuthorizationRequest: {
+            /** Action */
+            action: string;
+            /** Expectedfingerprint */
+            expectedFingerprint?: string | null;
+            /** Reason */
+            reason: string;
+            /** Waivedblockers */
+            waivedBlockers?: string[];
+        };
+        /** DeliveryAuthorizationResponse */
+        DeliveryAuthorizationResponse: {
+            authorization: components["schemas"]["DeliveryAuthorizationRecord"];
+            /** Gate */
+            gate: {
+                [key: string]: unknown;
+            };
+            /** Reused */
+            reused: boolean;
+        };
+        /** DeliveryGateBlocker */
+        DeliveryGateBlocker: {
+            /** Code */
+            code: string;
+            /** Count */
+            count: number;
+            /** Detail */
+            detail: string;
+            /** Items */
+            items: string[];
+            /** Waivable */
+            waivable: boolean;
+        };
+        /**
+         * DeliveryGateView
+         * @description ``delivery.service.gate_view``：门禁 + 当前授权 + 可执行动作。
+         */
+        DeliveryGateView: {
+            /** Agentstatuses */
+            agentStatuses: {
+                [key: string]: unknown;
+            }[];
+            /** Allowedactions */
+            allowedActions: string[];
+            authorization: components["schemas"]["DeliveryAuthorizationRecord"] | null;
+            /** Blockers */
+            blockers: components["schemas"]["DeliveryGateBlocker"][];
+            /** Canauthorize */
+            canAuthorize: boolean;
+            /** Decisionrunid */
+            decisionRunId: string | null;
+            /** Deliverygranted */
+            deliveryGranted: boolean;
+            /** Digestid */
+            digestId: string;
+            /** Evaluatedat */
+            evaluatedAt: string;
+            /** Fingerprint */
+            fingerprint: string;
+            /** Openassignmentcount */
+            openAssignmentCount: number;
+            /** Ready */
+            ready: boolean;
+            /** Sessionid */
+            sessionId: string;
+            /** Summary */
+            summary: {
+                [key: string]: unknown;
+            };
         };
         /** DeviceCapabilitiesRequest */
         DeviceCapabilitiesRequest: {
@@ -9387,6 +9735,8 @@ export interface components {
             previousDecision: string | null;
             /** Reason */
             reason: string;
+            /** Resolutionid */
+            resolutionId: string | null;
             /** Sequence */
             sequence: number;
             /** Verdict */
@@ -9394,6 +9744,8 @@ export interface components {
         };
         /** HumanReviewQueue */
         HumanReviewQueue: {
+            /** Cancreateassignment */
+            canCreateAssignment: boolean;
             /** Cansubmit */
             canSubmit: boolean;
             /** Items */
@@ -9403,9 +9755,14 @@ export interface components {
         };
         /**
          * HumanReviewQueueItem
-         * @description ``session_human_decisions`` 的列表项（只读旧队列）。
+         * @description 人工审核队列条目：Decision + 可选审核任务 + 已成立裁决。
          */
         HumanReviewQueueItem: {
+            assignment: components["schemas"]["QueueAssignment"] | null;
+            /** Cancreateassignment */
+            canCreateAssignment: boolean;
+            /** Cansubmit */
+            canSubmit: boolean;
             /** Confidence */
             confidence: number | null;
             /** Createdat */
@@ -10259,6 +10616,22 @@ export interface components {
             workspace_id?: string | null;
             /** Worktree Id */
             worktree_id?: string | null;
+        };
+        /**
+         * QueueAssignment
+         * @description 队列里可直接提交的审核任务摘要（``human_review.service.queue``）。
+         */
+        QueueAssignment: {
+            /** Assigneduserid */
+            assignedUserId: string | null;
+            /** Cansubmit */
+            canSubmit: boolean;
+            /** Id */
+            id: string;
+            /** Status */
+            status: string;
+            /** Version */
+            version: number;
         };
         /**
          * ReconcileBody
@@ -15326,6 +15699,111 @@ export interface operations {
             };
         };
     };
+    list_conflict_human_reviews_api_change_reviews_sessions__session_id__conflict_resolutions_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictHumanReviewQueue"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_conflict_human_decision_api_change_reviews_sessions__session_id__conflict_resolutions__resolution_id__human_decisions_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+                resolution_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConflictHumanDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictHumanDecisionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    conflict_human_review_packet_api_change_reviews_sessions__session_id__conflict_resolutions__resolution_id__human_review_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+                resolution_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictHumanReviewPacket"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     session_conflicts_api_change_reviews_sessions__session_id__conflicts_get: {
         parameters: {
             query?: never;
@@ -15797,6 +16275,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ValidateDecisionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    session_delivery_gate_api_change_reviews_sessions__session_id__delivery_gate_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryGateView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_delivery_authorizations_api_change_reviews_sessions__session_id__delivery_gate_authorizations_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryAuthorizationHistory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    authorize_session_delivery_api_change_reviews_sessions__session_id__delivery_gate_authorizations_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryAuthorizationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryAuthorizationResponse"];
                 };
             };
             /** @description Validation Error */

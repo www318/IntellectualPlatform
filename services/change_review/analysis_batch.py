@@ -88,7 +88,7 @@ def _session_row(db, tenant_id: str, session_id: str) -> dict[str, Any]:
     return dict(row)
 
 
-def _auto_validate_decision_run(
+def auto_validate_decision_run(
     db,
     *,
     tenant_id: str,
@@ -298,7 +298,7 @@ def execute_analysis_batch(
         )
     auto_validation: dict[str, Any] = {"status": "SKIPPED", "counts": {}, "total": 0}
     if result.get("status") == "SUCCEEDED":
-        auto_validation = _auto_validate_decision_run(
+        auto_validation = auto_validate_decision_run(
             db,
             tenant_id=tenant_id,
             session_id=session_id,
@@ -340,7 +340,7 @@ def resolve_batch_conflicts(
     db.commit()
     # 裁决写入后重新验证：冲突 fingerprint 变化，NEEDS_HUMAN 可推进到
     # VALIDATED / REJECTED；已 VALIDATED 的决策不再出现在待验证集合里。
-    auto_validation = _auto_validate_decision_run(
+    auto_validation = auto_validate_decision_run(
         db,
         tenant_id=tenant_id,
         session_id=session_id,

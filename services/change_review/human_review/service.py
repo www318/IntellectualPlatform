@@ -276,6 +276,116 @@ def withdraw(
     return repository.assignment_row(updated)
 
 
+#: 进入人工队列的决策结论：需要人工判断，或证据不足无法自动收敛。
+QUEUE_VERDICTS = ("NEEDS_HUMAN", "INSUFFICIENT_EVIDENCE")
+
+
+def queue(
+    db,
+    *,
+    tenant_id: str,
+    session_id: str,
+    user_id: str,
+) -> dict[str, Any]:
+    """人工审核队列：待人工处理的 Decision + 其审核任务与历史。
+
+    与只读视图的区别：这里把 assignment 一起带出，并给出当前用户是否真的
+    可以提交裁决（``canSubmit``）或需要先开审核任务（``canCreateAssignment``）。
+    """
+    decision_rows = db.execute(
+        "SELECT d.id,d.sequence,d.finding_id,d.decision,d.severity,d.confidence,d.stage,"
+        "d.created_at,f.title,f.file_path,f.start_line,f.end_line "
+        "FROM change_review_decisions d "
+        "JOIN change_review_findings f "
+        "  ON f.tenant_id=d.tenant_id AND f.id=d.finding_id "
+        "WHERE d.tenant_id=? AND d.session_id=? ORDER BY d.sequence",
+        (tenant_id, session_id),
+    ).fetchall()
+    human_rows = db.execute(
+        "SELECT h.* FROM change_review_human_decisions h "
+        "JOIN change_review_decisions d "
+        "  ON d.tenant_id=h.tenant_id AND d.id=h.decision_id "
+        "WHERE h.tenant_id=? AND d.session_id=? ORDER BY h.sequence",
+        (tenant_id, session_id),
+    ).fetchall()
+    by_decision: dict[str, list[dict[str, Any]]] = {}
+    for row in human_rows:
+        by_decision.setdefault(str(row["decision_id"]), []).append(
+            repository.human_decision_row(row)
+        )
+
+    assignments = repository.list_assignments(
+        db, tenant_id, session_id, limit=200
+    )
+    open_by_decision: dict[str, dict[str, Any]] = {}
+    for assignment in assignments:
+        decision_id = assignment["decisionId"]
+        if (
+            assignment["status"] in {status.value for status in SUBMITTABLE_STATUSES}
+            and decision_id not in open_by_decision
+        ):
+            open_by_decision[decision_id] = assignment
+
+    items = []
+    for row in decision_rows:
+        decision_id = str(row["id"])
+        history = by_decision.get(decision_id, [])
+        open_assignment = open_by_decision.get(decision_id)
+        verdict = row["decision"]
+        if verdict not in QUEUE_VERDICTS and not history and not open_assignment:
+            continue
+        can_submit = bool(
+            open_assignment
+            and policies.can_review(
+                db,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                assignment={
+                    "assigned_user_id": open_assignment["assignedUserId"],
+                },
+            )
+        )
+        can_create = bool(
+            verdict in QUEUE_VERDICTS and open_assignment is None
+        )
+        items.append(
+            {
+                "decisionId": decision_id,
+                "sequence": int(row["sequence"] or 0),
+                "verdict": verdict,
+                "severity": row["severity"],
+                "confidence": float(row["confidence"])
+                if row["confidence"] is not None
+                else None,
+                "stage": row["stage"],
+                "findingId": str(row["finding_id"]),
+                "findingTitle": row["title"],
+                "filePath": row["file_path"],
+                "startLine": row["start_line"],
+                "endLine": row["end_line"],
+                "createdAt": repository.stamp(row["created_at"]),
+                "humanDecisions": history,
+                "assignment": {
+                    "id": open_assignment["id"],
+                    "status": open_assignment["status"],
+                    "version": int(open_assignment["version"]),
+                    "assignedUserId": open_assignment["assignedUserId"],
+                    "canSubmit": can_submit,
+                }
+                if open_assignment
+                else None,
+                "canSubmit": can_submit,
+                "canCreateAssignment": can_create,
+            }
+        )
+    return {
+        "sessionId": session_id,
+        "canSubmit": any(item["canSubmit"] for item in items),
+        "canCreateAssignment": any(item["canCreateAssignment"] for item in items),
+        "items": items,
+    }
+
+
 def list_assignments(
     db,
     *,

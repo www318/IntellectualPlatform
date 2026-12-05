@@ -50,12 +50,21 @@ def human_review_queue(
     ]
 
 
-def human_review_packet(
+def _resolution_row(
     db,
     tenant_id: str,
     resolution_id: str,
-) -> dict[str, Any]:
-    """复核包：裁决 + 成员建议 + 冻结证据 + 决策历史一次给全。"""
+    session_id: str | None = None,
+):
+    if session_id:
+        row = db.execute(
+            "SELECT * FROM change_review_conflict_resolutions "
+            "WHERE tenant_id=? AND session_id=? AND id=?",
+            (tenant_id, session_id, resolution_id),
+        ).fetchone()
+        if row is None:
+            raise HumanReviewError(f"冲突裁决不存在或不属于该会话：{resolution_id}")
+        return row
     row = db.execute(
         "SELECT * FROM change_review_conflict_resolutions "
         "WHERE tenant_id=? AND id=?",
@@ -63,6 +72,18 @@ def human_review_packet(
     ).fetchone()
     if row is None:
         raise HumanReviewError(f"冲突裁决不存在：{resolution_id}")
+    return row
+
+
+def human_review_packet(
+    db,
+    tenant_id: str,
+    resolution_id: str,
+    *,
+    session_id: str | None = None,
+) -> dict[str, Any]:
+    """复核包：裁决 + 成员建议 + 冻结证据 + 决策历史一次给全。"""
+    row = _resolution_row(db, tenant_id, resolution_id, session_id)
     stored = persistence._resolution_from_row(row)
     stored["members"] = persistence.load_resolution_members(db, tenant_id, resolution_id)
     history = []
@@ -100,25 +121,38 @@ def apply_human_review(
     action: str,
     new_decision: str = "",
     reason: str = "",
+    session_id: str | None = None,
 ) -> dict[str, Any]:
     """对 NEEDS_HUMAN 裁决关联的 PROPOSED decision 追加人工裁决。
 
-    人工产物写 ``change_review_human_decisions``（追加式）；
+    人工产物写 ``change_review_human_decisions``（追加式，携带 resolution_id）；
     决不修改 Reviewer 的 PROPOSED 行本身。
     """
     if action not in HUMAN_ACTIONS:
         raise HumanReviewError(f"非法人工动作：{action}")
     if not actor_user_id:
         raise HumanReviewError("actor_user_id 不能为空")
-    row = db.execute(
-        "SELECT id, status FROM change_review_conflict_resolutions "
-        "WHERE tenant_id=? AND id=?",
-        (tenant_id, resolution_id),
-    ).fetchone()
-    if row is None:
-        raise HumanReviewError(f"冲突裁决不存在：{resolution_id}")
+    row = _resolution_row(db, tenant_id, resolution_id, session_id)
     if row["status"] != "NEEDS_HUMAN":
         raise HumanReviewError(f"裁决不是 NEEDS_HUMAN 状态：{row['status']}")
+
+    decision = db.execute(
+        "SELECT id,session_id,finding_id,decision_run_id FROM change_review_decisions "
+        "WHERE tenant_id=? AND id=?",
+        (tenant_id, decision_id),
+    ).fetchone()
+    if decision is None or str(decision["session_id"]) != str(row["session_id"]):
+        raise HumanReviewError("Decision 不存在或不属于该裁决所在会话")
+    member_ids = {
+        str(item["finding_id"])
+        for item in db.execute(
+            "SELECT finding_id FROM change_review_conflict_resolution_members "
+            "WHERE tenant_id=? AND resolution_id=?",
+            (tenant_id, resolution_id),
+        ).fetchall()
+    }
+    if member_ids and str(decision["finding_id"]) not in member_ids:
+        raise HumanReviewError("Decision 不属于该冲突裁决的成员 Finding")
 
     human = append_human_decision(
         db,
@@ -128,10 +162,13 @@ def apply_human_review(
         action=action,
         new_decision=new_decision,
         reason=reason,
+        resolution_id=resolution_id,
     )
     return {
         "humanDecisionId": human.id,
         "decisionId": human.decision_id,
+        "resolutionId": resolution_id,
+        "decisionRunId": str(decision["decision_run_id"]),
         "action": human.action,
         "previousDecision": human.previous_decision,
         "newDecision": human.new_decision,

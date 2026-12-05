@@ -238,6 +238,7 @@ class HumanDecisionRecord(ContractModel):
     reason: str
     verdict: str | None
     assignmentId: str | None
+    resolutionId: str | None
     createdAt: str
 
 
@@ -528,6 +529,7 @@ class AssignmentHumanDecision(ContractModel):
     id: str
     decisionId: str
     assignmentId: str | None
+    resolutionId: str | None
     actorUserId: str
     verdict: str
     reason: str
@@ -652,8 +654,18 @@ class ReviewHistoryResponse(ContractModel):
     audit: list[ReviewAuditEntry]
 
 
+class QueueAssignment(ContractModel):
+    """队列里可直接提交的审核任务摘要（``human_review.service.queue``）。"""
+
+    id: str
+    status: str
+    version: int
+    assignedUserId: str | None
+    canSubmit: bool
+
+
 class HumanReviewQueueItem(ContractModel):
-    """``session_human_decisions`` 的列表项（只读旧队列）。"""
+    """人工审核队列条目：Decision + 可选审核任务 + 已成立裁决。"""
 
     decisionId: str
     sequence: int
@@ -668,12 +680,133 @@ class HumanReviewQueueItem(ContractModel):
     endLine: int | None
     createdAt: str
     humanDecisions: list[HumanDecisionRecord]
+    assignment: QueueAssignment | None
+    canSubmit: bool
+    canCreateAssignment: bool
 
 
 class HumanReviewQueue(ContractModel):
     sessionId: str
     canSubmit: bool
+    canCreateAssignment: bool
     items: list[HumanReviewQueueItem]
+
+
+class ConflictHumanReviewMember(ContractModel):
+    """冲突复核包的成员建议（``load_resolution_members`` + decisionId）。"""
+
+    id: str
+    findingId: str
+    suggestedVerdict: str | None
+    suggestedSeverity: str | None
+    reason: str
+    decisionId: str
+
+
+class ConflictHumanReviewPacket(ContractModel):
+    """``conflict_resolution.human_review.human_review_packet``。"""
+
+    id: str
+    sessionId: str
+    decisionRunId: str
+    conflictGroupId: str
+    conflictType: str
+    resolution: str
+    status: str
+    canonicalFindingId: str | None
+    rationale: str
+    evidenceSnapshot: list[Any]
+    resolverVersion: str
+    requestHash: str
+    createdAt: str
+    members: list[ConflictHumanReviewMember]
+    decisionHistories: list[Any]
+
+
+class ConflictHumanReviewQueueItem(ContractModel):
+    resolutionId: str
+    decisionRunId: str
+    conflictGroupId: str
+    conflictType: str
+    rationale: str
+
+
+class ConflictHumanReviewQueue(ContractModel):
+    sessionId: str
+    items: list[ConflictHumanReviewQueueItem]
+
+
+class ConflictHumanDecisionResponse(ContractModel):
+    """``conflict_resolution.human_review.apply_human_review`` + 自动验证。"""
+
+    humanDecisionId: str
+    decisionId: str
+    resolutionId: str
+    decisionRunId: str
+    action: str
+    previousDecision: str
+    newDecision: str
+    reason: str
+    createdAt: str
+    autoValidation: dict[str, Any] | None = None
+
+
+class DeliveryGateBlocker(ContractModel):
+    code: str
+    waivable: bool
+    count: int
+    items: list[str]
+    detail: str
+
+
+class DeliveryAuthorizationRecord(ContractModel):
+    """``delivery.repository.authorization_row``。"""
+
+    id: str
+    sessionId: str
+    digestId: str
+    decisionRunId: str | None
+    action: str
+    gateFingerprint: str
+    waivedBlockers: list[str]
+    reason: str
+    actorUserId: str
+    requestId: str | None
+    requestHash: str
+    createdAt: str
+
+
+class DeliveryGateView(ContractModel):
+    """``delivery.service.gate_view``：门禁 + 当前授权 + 可执行动作。"""
+
+    sessionId: str
+    digestId: str
+    decisionRunId: str | None
+    ready: bool
+    fingerprint: str
+    summary: dict[str, Any]
+    blockers: list[DeliveryGateBlocker]
+    evaluatedAt: str
+    agentStatuses: list[dict[str, Any]]
+    openAssignmentCount: int
+    authorization: DeliveryAuthorizationRecord | None
+    deliveryGranted: bool
+    canAuthorize: bool
+    allowedActions: list[str]
+
+
+class DeliveryAuthorizationResponse(ContractModel):
+    authorization: DeliveryAuthorizationRecord
+    gate: dict[str, Any]
+    reused: bool
+
+
+class DeliveryAuthorizationHistory(ContractModel):
+    sessionId: str
+    gateFingerprint: str
+    deliveryGranted: bool
+    current: DeliveryAuthorizationRecord | None
+    items: list[DeliveryAuthorizationRecord]
 
 
 # --------------------------------------------------------------------------- #

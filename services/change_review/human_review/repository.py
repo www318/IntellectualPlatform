@@ -34,6 +34,7 @@ def human_decision_row(row) -> dict[str, Any]:
         "id": str(row["id"]),
         "decisionId": str(row["decision_id"]),
         "assignmentId": str(row["assignment_id"]) if row["assignment_id"] else None,
+        "resolutionId": str(row["resolution_id"]) if row["resolution_id"] else None,
         "actorUserId": str(row["actor_user_id"]),
         "verdict": row["verdict"],
         "reason": row["reason"] or "",
