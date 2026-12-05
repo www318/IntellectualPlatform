@@ -48,7 +48,10 @@ export function fmtDuration(from?: string | null, to?: string | null): string {
 const STATUS: Record<string, { label: string; tone: string }> = {
   queued: { label: "排队中", tone: "" },
   running: { label: "运行中", tone: "brand" },
+  in_progress: { label: "进行中", tone: "brand" },
   waiting_approval: { label: "等待审批", tone: "warn" },
+  waiting_input: { label: "等待输入", tone: "warn" },
+  paused: { label: "已暂停", tone: "" },
   completed: { label: "已完成", tone: "ok" },
   failed: { label: "失败", tone: "danger" },
   // Agent 步骤的恢复语义：重试是过程态，结果未知需要人工核实，都不是「失败」。

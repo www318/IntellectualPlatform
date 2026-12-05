@@ -4,10 +4,12 @@ import type { AgentConfig, AgentDirectoryEntry, AgentRunSummary, AgentTool, Cost
 import { fmtTime, statusMeta, toast } from "../../ui";
 import { client } from "../api";
 import { useNavigate } from "../router";
-import { EmptyState, PageHead } from "../ui";
+import { Button, EmptyState, ErrorState, Input, LoadingState, PageHead, Select, Tabs } from "../ui";
 
 /** 看板是"当前正在发生什么"，所以保持与经典界面一致的轮询节奏。 */
 const REFRESH_MS = 20_000;
+
+type DetailTab = "overview" | "tools" | "config" | "runs";
 
 const NEEDS_STATUSES = new Set(["waiting_approval", "waiting_input", "paused"]);
 const WORKING_STATUSES = new Set(["queued", "running", "in_progress"]);
@@ -16,6 +18,13 @@ const DONE_STATUSES = new Set(["completed", "succeeded", "failed", "cancelled", 
 function isActiveRunStatus(status: string | null | undefined): boolean {
   if (!status) return false;
   return NEEDS_STATUSES.has(status) || WORKING_STATUSES.has(status);
+}
+
+/** Agent 目录状态与运行状态不是同一套枚举，单独映射，避免详情直接显示 `active`。 */
+function agentStatusLabel(status: string): string {
+  if (status === "active") return "待命";
+  if (status === "inactive" || status === "disabled") return "已停用";
+  return statusMeta(status).label;
 }
 
 function compareTime(a: string | null | undefined, b: string | null | undefined): number {
@@ -161,6 +170,11 @@ function RiskChip({ level }: { level?: string | null }) {
   return <span className={`chip${meta.tone ? ` ${meta.tone}` : ""}`}>{meta.label}</span>;
 }
 
+function riskLabel(level?: string | null): string {
+  const meta = RISK[(level ?? "").toUpperCase()];
+  return meta?.label ?? level ?? "未分级";
+}
+
 function activityText(
   run: AgentRunSummary,
   approvals: ToolApproval[],
@@ -239,13 +253,13 @@ function RunCard({
         <span className="agent-card-time">{fmtTime(run.updated_at)}</span>
         <span className="agent-card-buttons">
           {approvals.length > 0 ? (
-            <button className="btn sm" type="button" onClick={onApproval}>
+            <Button size="sm" onClick={onApproval}>
               去审批
-            </button>
+            </Button>
           ) : null}
-          <button className="btn sm" type="button" onClick={onDetail}>
+          <Button size="sm" onClick={onDetail}>
             详情
-          </button>
+          </Button>
         </span>
       </div>
     </article>
@@ -274,9 +288,9 @@ function ApprovalCard({ approval, onApproval }: { approval: ToolApproval; onAppr
       <div className="agent-card-actions">
         <span className="agent-card-time">需要你的决定</span>
         <span className="agent-card-buttons">
-          <button className="btn sm" type="button" onClick={onApproval}>
+          <Button size="sm" onClick={onApproval}>
             去审批
-          </button>
+          </Button>
         </span>
       </div>
     </article>
@@ -301,7 +315,9 @@ function Column({
           <h2>{title}</h2>
           <p>{hint}</p>
         </div>
-        <span className="agent-col-count">{count}</span>
+        <span className="agent-col-count" aria-label={`${count} 项`}>
+          {count}
+        </span>
       </header>
       <div className="agent-col-body">{body}</div>
     </section>
@@ -321,7 +337,11 @@ export function AgentBoardPage() {
   const [agentConfig, setAgentConfig] = useState<AgentConfig | null>(null);
   const [harnesses, setHarnesses] = useState<Harness[]>([]);
   const [profiles, setProfiles] = useState<ModelProfile[]>([]);
-  const [detailTab, setDetailTab] = useState<"overview" | "tools" | "config" | "runs">("overview");
+  const [detailTab, setDetailTab] = useState<DetailTab>("overview");
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [detailNonce, setDetailNonce] = useState(0);
+  const [saving, setSaving] = useState(false);
   const [runs, setRuns] = useState<AgentRunSummary[]>([]);
   const [approvals, setApprovals] = useState<ToolApproval[]>([]);
   const [executions, setExecutions] = useState<ToolExecution[]>([]);
@@ -330,8 +350,8 @@ export function AgentBoardPage() {
   const [error, setError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
 
-  const load = useCallback(async (alive: () => boolean) => {
-    setLoading(true);
+  const load = useCallback(async (alive: () => boolean, silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [runList, pending, ledger, spend, directory, harnessList, profileList] = await Promise.all([
         client.request<AgentRunSummary[]>("/agent/runs?limit=50"),
@@ -363,7 +383,7 @@ export function AgentBoardPage() {
   useEffect(() => {
     let live = true;
     void load(() => live);
-    const timer = window.setInterval(() => void load(() => live), REFRESH_MS);
+    const timer = window.setInterval(() => void load(() => live, true), REFRESH_MS);
     return () => {
       live = false;
       window.clearInterval(timer);
@@ -371,24 +391,42 @@ export function AgentBoardPage() {
   }, [load]);
 
   useEffect(() => {
-    if (!selectedAgentId) { setAgentTools([]); setAgentConfig(null); return; }
+    if (!selectedAgentId) {
+      setAgentTools([]);
+      setAgentConfig(null);
+      setDetailError(null);
+      setDetailLoading(false);
+      return;
+    }
     let live = true;
+    setAgentTools([]);
+    setAgentConfig(null);
+    setDetailError(null);
+    setDetailLoading(true);
     void Promise.all([
       client.request<AgentTool[]>(`/agents/${encodeURIComponent(selectedAgentId)}/tools`),
       client.request<AgentConfig>(`/agents/${encodeURIComponent(selectedAgentId)}/config`),
-    ]).then(([tools, config]) => {
-      if (!live) return;
-      setAgentTools(tools);
-      setAgentConfig(config);
-    }).catch((cause: unknown) => {
-      if (live) toast(cause instanceof Error ? cause.message : String(cause), "error");
-    });
-    return () => { live = false; };
-  }, [selectedAgentId]);
+    ])
+      .then(([tools, config]) => {
+        if (!live) return;
+        setAgentTools(tools);
+        setAgentConfig(config);
+      })
+      .catch((cause: unknown) => {
+        if (live) setDetailError(cause instanceof Error ? cause.message : String(cause));
+      })
+      .finally(() => {
+        if (live) setDetailLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [selectedAgentId, detailNonce]);
 
   async function saveAgentConfig(form: HTMLFormElement) {
     const data = new FormData(form);
-    if (!selectedAgentId) return;
+    if (!selectedAgentId || saving) return;
+    setSaving(true);
     try {
       await client.request(`/agents/${encodeURIComponent(selectedAgentId)}`, { method: "PATCH", body: {
         harness_id: String(data.get("harness_id") ?? "") || null,
@@ -399,7 +437,11 @@ export function AgentBoardPage() {
       const fresh = await client.request<AgentConfig>(`/agents/${encodeURIComponent(selectedAgentId)}/config`);
       setAgentConfig(fresh);
       toast(`执行配置已保存为 v${fresh.agent_version}`, "ok");
-    } catch (cause) { toast(cause instanceof Error ? cause.message : String(cause), "error"); }
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : String(cause), "error");
+    } finally {
+      setSaving(false);
+    }
   }
 
   const { needsRuns, standaloneApprovals, working, done } = groupRuns(runs, approvals, executions);
@@ -407,9 +449,23 @@ export function AgentBoardPage() {
   const latestByRun = latestExecutionByRun(executions);
   const costByRunId = costByRun(costs);
   const needsCount = needsRuns.length + standaloneApprovals.length;
+  const runningCount = working.filter((run) => run.status === "running" || run.status === "in_progress").length;
+  const queuedCount = working.filter((run) => run.status === "queued").length;
   const empty = runs.length === 0 && approvals.length === 0;
   const selectedAgent = agents.find((agent) => agent.id === selectedAgentId) ?? null;
   const agentRuns = selectedAgent ? runs.filter((run) => run.agent_id === selectedAgent.id).slice(0, 6) : [];
+  const harnessOptions = harnesses
+    .filter((item) => item.enabled)
+    .map((item) => ({ value: item.id, label: `${item.name} · ${item.kind}` }));
+  const profileOptions = profiles
+    .filter((item) => item.enabled)
+    .map((item) => ({ value: item.id, label: `${item.name} · ${item.model}` }));
+  const detailTabs = [
+    { id: "overview", label: "概览" },
+    { id: "tools", label: `工具绑定 ${agentTools.length}` },
+    { id: "config", label: "执行配置" },
+    { id: "runs", label: `最近运行 ${agentRuns.length}` },
+  ];
 
   function cardFor(run: AgentRunSummary) {
     return (
@@ -439,58 +495,114 @@ export function AgentBoardPage() {
         title="Agent 目录与协作看板"
         description="统一管理 Agent 能力、执行配置、工具绑定与运行状态。"
         actions={<>
-          <button className="btn" type="button" onClick={() => void load(() => true)}>
-            刷新
-          </button>
-          <button className="btn" type="button" onClick={() => navigate("tasks")}>
-            所有任务
-          </button>
-          <button className="btn primary" type="button" onClick={() => navigate("workspace")}>新建 Agent 任务</button>
+          <Button onClick={() => void load(() => true, true)}>刷新</Button>
+          <Button onClick={() => navigate("tasks")}>所有任务</Button>
+          <Button variant="primary" onClick={() => navigate("workspace")}>新建 Agent 任务</Button>
         </>}
       />
 
-      {error ? <div className="io-block danger admin-error">{error}</div> : null}
+      {error && !empty ? (
+        <div className="agent-board-error" role="alert">
+          <span>{error}</span>
+          <Button size="sm" onClick={() => void load(() => true, true)}>重试</Button>
+        </div>
+      ) : null}
 
       <section className="agent-board-directory panel">
         <header className="agent-board-directory-head">
           <div><span className="agent-board-kicker">AGENT WORKSPACE</span><h2>协作团队</h2><p>查看数字员工能力、当前状态与运行记录，选择一个 Agent 管理详情。</p></div>
           <span className="agent-board-total">{agents.length} 个 Agent</span>
         </header>
-        {agents.length ? <div className="agent-board-agent-grid">
-          {agents.map((agent, index) => {
+        {agents.length ? <div className="agent-board-agent-grid" role="group" aria-label="Agent 目录">
+          {agents.map((agent) => {
             const activeRuns = runs.filter((run) => run.agent_id === agent.id && isActiveRunStatus(run.status));
-            const latest = runs.find((run) => run.agent_id === agent.id);
-            return <button key={agent.id} type="button" className={`agent-board-agent${selectedAgentId === agent.id ? " is-selected" : ""}`} onClick={() => { setSelectedAgentId(agent.id); setDetailTab("overview"); }}>
-              <span className={`agent-board-agent-mark tone-${index % 4}`}>{agent.name.slice(0, 1).toUpperCase()}</span>
+            const lastRun = runs.find((run) => run.agent_id === agent.id);
+            const lastStatus = agent.last_run_status ?? lastRun?.status ?? null;
+            const lastAt = agent.last_run_at ?? lastRun?.updated_at ?? null;
+            const selected = selectedAgentId === agent.id;
+            return <button key={agent.id} type="button" className={`agent-board-agent${selected ? " is-selected" : ""}`} aria-pressed={selected} onClick={() => { setSelectedAgentId(agent.id); setDetailTab("overview"); }}>
+              <span className="agent-board-agent-mark" aria-hidden="true">{agent.name.slice(0, 1).toUpperCase()}</span>
               <span className="agent-board-agent-copy"><strong>{agent.name}</strong><small>{agent.description || "企业数字员工"}</small></span>
-              <span className={`agent-board-agent-state${activeRuns.length ? " is-running" : ""}`}><i />{activeRuns.length ? "运行中" : agent.status === "active" ? "待命" : agent.status}</span>
+              <span className={`agent-board-agent-state${activeRuns.length ? " is-running" : ""}`}><i aria-hidden="true" />{activeRuns.length ? "运行中" : agentStatusLabel(agent.status)}</span>
               <span className="agent-board-agent-meta">{agent.tool_count} 工具 · {agent.skill_count} 技能 · {agent.run_count} 次运行</span>
-              <span className="agent-board-agent-last">{latest ? `${statusMeta(latest.status).label} · ${fmtTime(latest.updated_at)}` : "尚无运行记录"}</span>
+              <span className="agent-board-agent-last">{lastStatus ? `${statusMeta(lastStatus).label} · ${fmtTime(lastAt)}` : "尚无运行记录"}</span>
             </button>;
           })}
-        </div> : <EmptyState title="还没有可用 Agent" description="先在 IPX Web 中创建 Agent 并绑定工具，创建后会显示在这里。" />}
+        </div> : error ? <p className="agent-board-inline-hint">Agent 目录暂时不可用，稍后重试。</p> : loading ? <LoadingState rows={2} label="正在读取 Agent 目录" /> : <EmptyState title="还没有可用 Agent" description="先在 IPX Web 中创建 Agent 并绑定工具，创建后会显示在这里。" />}
         {selectedAgent ? <div className="agent-board-detail">
-          <header className="agent-board-detail-head"><div><span className="agent-board-kicker">AGENT DETAIL</span><h3>{selectedAgent.name}</h3><p>{selectedAgent.description || "未填写 Agent 描述"}</p></div><button className="btn primary" type="button" onClick={() => navigate("workspace")}>开始对话</button></header>
-          <nav className="agent-board-detail-tabs" aria-label="Agent 详情标签">{([['overview','概览'],['tools','工具绑定'],['config','执行配置'],['runs','最近运行']] as const).map(([key,label]) => <button key={key} type="button" className={detailTab === key ? "is-active" : ""} onClick={() => setDetailTab(key)}>{label}{key === "tools" ? ` ${agentTools.length}` : key === "runs" ? ` ${agentRuns.length}` : ""}</button>)}</nav>
-          {detailTab === "overview" ? <div className="agent-board-detail-grid"><div className="agent-board-detail-metrics"><span><small>状态</small><strong>{statusMeta(selectedAgent.status).label}</strong></span><span><small>工具</small><strong>{selectedAgent.tool_count}</strong></span><span><small>技能</small><strong>{selectedAgent.skill_count}</strong></span><span><small>累计运行</small><strong>{selectedAgent.run_count}</strong></span></div><p className="agent-board-detail-note">每次运行都会保留当时的 Agent 配置快照。选择“执行配置”可以查看或更新后续运行使用的提示词、Harness 和模型。</p></div> : null}
-          {detailTab === "tools" ? <div className="agent-board-tool-list">{agentTools.length ? agentTools.map((tool) => <div key={tool.tool_id}><strong>{tool.name}</strong><small>{tool.description || "无描述"}</small><span>{tool.risk_level || "未分级"}{tool.requires_approval ? " · 需审批" : " · 自动执行"}</span></div>) : <p className="muted-box">该 Agent 暂无可用工具绑定。</p>}</div> : null}
-          {detailTab === "config" ? agentConfig ? agentConfig.is_builtin ? <div className="agent-board-detail-note">内置 Agent 使用平台托管配置。提示词：{agentConfig.system_prompt || "（无）"}</div> : <form className="agent-board-config" onSubmit={(event) => { event.preventDefault(); void saveAgentConfig(event.currentTarget); }}><label>Harness<select name="harness_id" defaultValue={agentConfig.harness_id ?? ""}><option value="">内置 native（默认）</option>{harnesses.filter((item) => item.enabled).map((item) => <option key={item.id} value={item.id}>{item.name} · {item.kind}</option>)}</select></label><label>模型 Profile<select name="model_profile_id" defaultValue={agentConfig.model_profile_id ?? ""}><option value="">跟随 Harness / 全局默认</option>{profiles.filter((item) => item.enabled).map((item) => <option key={item.id} value={item.id}>{item.name} · {item.model}</option>)}</select></label><label>最大步数<input type="number" min="1" max="32" name="max_steps" defaultValue={agentConfig.max_steps} /></label><label className="span-2">系统提示词<textarea name="system_prompt" rows={4} defaultValue={agentConfig.system_prompt} maxLength={8000} /></label><button className="btn primary" type="submit">保存并生成新版本</button></form> : <p className="muted-box">正在加载执行配置…</p> : null}
-          {detailTab === "runs" ? agentRuns.length ? <div className="agent-board-run-list">{agentRuns.map((run) => <button key={run.id} type="button" onClick={() => navigate("task-detail", run.id)}><span><strong>{run.question || "（无问题描述）"}</strong><small>{run.step_count} 步 · {fmtTime(run.updated_at)}</small></span><StatusChip status={run.status} /></button>)}</div> : <p className="muted-box">该 Agent 尚无运行记录。</p> : null}
+          <header className="agent-board-detail-head"><div><span className="agent-board-kicker">AGENT DETAIL</span><h3>{selectedAgent.name}</h3><p>{selectedAgent.description || "未填写 Agent 描述"}</p></div><Button variant="primary" onClick={() => navigate("workspace")}>开始对话</Button></header>
+          <Tabs
+            items={detailTabs}
+            active={detailTab}
+            onSelect={(id) => setDetailTab(id as DetailTab)}
+            ariaLabel="Agent 详情标签"
+            className="agent-board-detail-tabs"
+          />
+          <div className="agent-board-detail-panel" role="tabpanel" aria-label={`${selectedAgent.name} 详情`}>
+            {detailTab === "overview" ? <div className="agent-board-detail-grid"><div className="agent-board-detail-metrics"><span><small>状态</small><strong>{agentStatusLabel(selectedAgent.status)}</strong></span><span><small>工具</small><strong>{selectedAgent.tool_count}</strong></span><span><small>技能</small><strong>{selectedAgent.skill_count}</strong></span><span><small>累计运行</small><strong>{selectedAgent.run_count}</strong></span></div><p className="agent-board-detail-note">每次运行都会保留当时的 Agent 配置快照。选择“执行配置”可以查看或更新后续运行使用的提示词、Harness 和模型。</p></div> : null}
+            {detailTab === "tools" ? (
+              detailLoading ? <LoadingState rows={2} label="正在加载工具绑定" />
+                : detailError ? <ErrorState title="工具绑定加载失败" message={detailError} retry={() => setDetailNonce((value) => value + 1)} />
+                  : agentTools.length ? <div className="agent-board-tool-list">{agentTools.map((tool) => <div key={tool.tool_id}><strong>{tool.name}</strong><small>{tool.description || "无描述"}</small><span>{riskLabel(tool.risk_level)}{tool.requires_approval ? " · 需审批" : " · 自动执行"}</span></div>)}</div>
+                    : <EmptyState title="该 Agent 暂无可用工具绑定" description="在 IPX Web 的 Agent 设置中绑定工具后，这里会显示工具名、风险等级与审批要求。" />
+            ) : null}
+            {detailTab === "config" ? (
+              agentConfig ? (agentConfig.is_builtin
+                ? <div className="agent-board-detail-note">内置 Agent 使用平台托管配置。提示词：{agentConfig.system_prompt || "（无）"}</div>
+                : <form className="agent-board-config" onSubmit={(event) => { event.preventDefault(); void saveAgentConfig(event.currentTarget); }}>
+                    <Select
+                      label="Harness"
+                      name="harness_id"
+                      defaultValue={agentConfig.harness_id ?? ""}
+                      placeholder="内置 native（默认）"
+                      options={harnessOptions}
+                    />
+                    <Select
+                      label="模型 Profile"
+                      name="model_profile_id"
+                      defaultValue={agentConfig.model_profile_id ?? ""}
+                      placeholder="跟随 Harness / 全局默认"
+                      options={profileOptions}
+                    />
+                    <Input
+                      label="最大步数"
+                      type="number"
+                      min="1"
+                      max="32"
+                      name="max_steps"
+                      defaultValue={agentConfig.max_steps}
+                    />
+                    <label className="agent-board-config-prompt span-2">系统提示词<textarea name="system_prompt" rows={4} defaultValue={agentConfig.system_prompt} maxLength={8000} /></label>
+                    <div className="agent-board-config-actions span-2"><Button type="submit" variant="primary" loading={saving}>保存并生成新版本</Button></div>
+                  </form>)
+                : detailLoading ? <LoadingState rows={3} label="正在加载执行配置" />
+                  : detailError ? <ErrorState title="执行配置加载失败" message={detailError} retry={() => setDetailNonce((value) => value + 1)} />
+                    : <EmptyState title="执行配置不可用" description="请稍后重试，或切换到其他 Agent。" />
+            ) : null}
+            {detailTab === "runs" ? (
+              agentRuns.length ? <div className="agent-board-run-list">{agentRuns.map((run) => <button key={run.id} type="button" onClick={() => navigate("task-detail", run.id)}><span><strong>{run.question || "（无问题描述）"}</strong><small>{run.step_count} 步 · {fmtTime(run.updated_at)}</small></span><StatusChip status={run.status} /></button>)}</div>
+                : <EmptyState title="该 Agent 尚无运行记录" description="从工作台发起一次任务后，运行记录会出现在这里。" action={<Button size="sm" onClick={() => navigate("workspace")}>发起任务</Button>} />
+            ) : null}
+          </div>
         </div> : null}
       </section>
 
       {empty ? (
-        <EmptyState
-          title={loading ? "正在读取 Agent 运行…" : "还没有 Agent 运行"}
-          description={
-            loading ? "从运行列表、审批与工具执行聚合数据" : "先在任务中心发起一次任务，Board 会自动出现卡片"
-          }
-          action={
-            <button className="btn primary" type="button" onClick={() => navigate("tasks")}>
-              去任务中心
-            </button>
-          }
-        />
+        loading ? (
+          <LoadingState rows={4} label="正在读取 Agent 运行" />
+        ) : error ? (
+          <ErrorState title="无法读取 Agent 运行" message={error} retry={() => void load(() => true)} />
+        ) : (
+          <EmptyState
+            title="还没有 Agent 运行"
+            description="先在任务中心发起一次任务，Board 会自动出现卡片"
+            action={
+              <Button variant="primary" onClick={() => navigate("tasks")}>
+                去任务中心
+              </Button>
+            }
+          />
+        )
       ) : (
         <>
           <div className="stat-row">
@@ -500,7 +612,11 @@ export function AgentBoardPage() {
             </div>
             <div className="stat-cell">
               <span>运行中</span>
-              <strong>{working.length}</strong>
+              <strong>{runningCount}</strong>
+            </div>
+            <div className="stat-cell">
+              <span>排队中</span>
+              <strong>{queuedCount}</strong>
             </div>
             <div className="stat-cell">
               <span>已结束</span>
@@ -529,19 +645,27 @@ export function AgentBoardPage() {
                 working.length > 0 ? (
                   working.map(cardFor)
                 ) : (
-                  <EmptyState title="当前没有运行中的 Agent" description="从工作台发起任务后会出现在这里" />
+                  <EmptyState
+                    title="当前没有运行中的 Agent"
+                    description="从工作台发起任务后会出现在这里"
+                    action={<Button size="sm" onClick={() => navigate("workspace")}>去工作台</Button>}
+                  />
                 )
               }
             />
             <Column
               title="Done"
-              hint="最近结束的运行"
+              hint="最近结束的运行（最多 20 条）"
               count={done.length}
               body={
                 done.length > 0 ? (
                   done.map(cardFor)
                 ) : (
-                  <EmptyState title="还没有完成的运行" description="运行成功、失败或取消后会归档到这里" />
+                  <EmptyState
+                    title="还没有完成的运行"
+                    description="运行成功、失败或取消后会归档到这里"
+                    action={<Button size="sm" onClick={() => navigate("tasks")}>查看所有任务</Button>}
+                  />
                 )
               }
             />
@@ -549,7 +673,7 @@ export function AgentBoardPage() {
         </>
       )}
 
-      <p className="table-foot">
+      <p className="agent-board-foot">
         数据来自运行、审批、工具执行与成本记录 · 只读视图 · 更新于{" "}
         {updatedAt ? fmtTime(new Date(updatedAt).toISOString()) : "—"}
       </p>
