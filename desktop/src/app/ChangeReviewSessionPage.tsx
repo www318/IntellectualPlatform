@@ -408,7 +408,7 @@ export function ChangeReviewSessionPage({ sessionId: routeId }: { sessionId: str
                     {group.conflictType} · {group.status} · 成员 {group.members.length} · v
                     {group.version} · ID {group.id.slice(0, 8)}{" "}
                     <button
-                      className="btn small"
+                      className="btn sm"
                       type="button"
                       onClick={() =>
                         navigate(

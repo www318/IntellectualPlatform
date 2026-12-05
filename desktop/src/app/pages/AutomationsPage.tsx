@@ -343,7 +343,7 @@ export function AutomationsPage() {
                   render: (schedule) => (
                     <>
                       <button
-                        className="btn small"
+                        className="btn sm"
                         type="button"
                         disabled={Boolean(busy)}
                         onClick={() => void runSchedule(schedule.id)}
@@ -351,7 +351,7 @@ export function AutomationsPage() {
                         运行
                       </button>
                       <button
-                        className="btn small"
+                        className="btn sm"
                         type="button"
                         disabled={Boolean(busy)}
                         onClick={() => void toggleSchedule(schedule)}
@@ -359,7 +359,7 @@ export function AutomationsPage() {
                         {schedule.enabled ? "停用" : "启用"}
                       </button>
                       <button
-                        className="btn small"
+                        className="btn sm"
                         type="button"
                         disabled={Boolean(busy)}
                         onClick={() => editSchedule(schedule.id)}
@@ -367,7 +367,7 @@ export function AutomationsPage() {
                         编辑
                       </button>
                       <button
-                        className="btn small danger"
+                        className="btn sm danger"
                         type="button"
                         disabled={Boolean(busy)}
                         onClick={() => void deleteSchedule(schedule)}

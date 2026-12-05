@@ -243,7 +243,7 @@ export function FirstSessionPage() {
       </div>
       <div className="fs-workspace-side">
         <span className="chip">非 Git 目录</span>
-        <button className="btn small" type="button" onClick={gotoWorkspace}>
+        <button className="btn sm" type="button" onClick={gotoWorkspace}>
           更换目录
         </button>
       </div>
@@ -307,7 +307,7 @@ export function FirstSessionPage() {
         onChange={(event) => setGoalDraft(event.target.value)}
       ></textarea>
       <div className="fs-goal-actions">
-        <button className="btn small" type="button" onClick={useExample}>
+        <button className="btn sm" type="button" onClick={useExample}>
           填入示例
         </button>
         <span className="spacer"></span>
@@ -349,7 +349,7 @@ export function FirstSessionPage() {
   ) : (
     <div className="fs-empty-inline">
       <span>还没有运行记录。先完成上一步，发送第一条消息。</span>
-      <button className="btn small" type="button" onClick={prefill}>
+      <button className="btn sm" type="button" onClick={prefill}>
         去发送
       </button>
     </div>

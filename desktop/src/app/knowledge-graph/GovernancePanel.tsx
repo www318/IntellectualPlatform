@@ -104,7 +104,7 @@ export function GovernancePanel() {
         <div className="panel-head">
           <h2>合并候选</h2>
           <div className="actions">
-            <button className="btn small" type="button" disabled={Boolean(busy)}
+            <button className="btn sm" type="button" disabled={Boolean(busy)}
               onClick={() => void run("刷新候选", () => refreshMergeCandidates(50))}>
               重新检测
             </button>
@@ -125,11 +125,11 @@ export function GovernancePanel() {
                 cellClassName: "ep-actions-cell",
                 render: (item) => (
                   <>
-                    <button className="btn small primary" type="button" disabled={Boolean(busy)}
+                    <button className="btn sm primary" type="button" disabled={Boolean(busy)}
                       onClick={() => void run("批准合并", () => decideMergeCandidate(item.id, true, reason))}>
                       批准
                     </button>
-                    <button className="btn small" type="button" disabled={Boolean(busy)}
+                    <button className="btn sm" type="button" disabled={Boolean(busy)}
                       onClick={() => void run("拒绝合并", () => decideMergeCandidate(item.id, false, reason))}>
                       拒绝
                     </button>
@@ -187,7 +187,7 @@ export function GovernancePanel() {
                 header: "操作",
                 render: (event) => (
                   event.action === "MERGE" && !event.undone_at ? (
-                    <button className="btn small danger" type="button" disabled={Boolean(busy)}
+                    <button className="btn sm danger" type="button" disabled={Boolean(busy)}
                       onClick={() => void run("撤销合并", () => undoMerge(event.id, reason))}>
                       撤销
                     </button>
@@ -209,7 +209,7 @@ export function GovernancePanel() {
               <span>实体 id</span>
               <input value={aliasEntity} onChange={(event) => setAliasEntity(event.target.value)} />
             </label>
-            <button className="btn small" type="button" disabled={Boolean(busy)}
+            <button className="btn sm" type="button" disabled={Boolean(busy)}
               onClick={() => void loadAliases(aliasEntity)}>加载别名</button>
           </div>
           {aliases.length > 0 && (
@@ -226,7 +226,7 @@ export function GovernancePanel() {
                   key: "actions",
                   header: "操作",
                   render: (item) => (
-                    <button className="btn small danger" type="button" disabled={Boolean(busy)}
+                    <button className="btn sm danger" type="button" disabled={Boolean(busy)}
                       onClick={() => void run("移除别名", async () => {
                         await removeEntityAlias(aliasEntity, item.alias);
                         await loadAliases(aliasEntity);
@@ -249,7 +249,7 @@ export function GovernancePanel() {
               <span>来源文档 id（可选）</span>
               <input value={aliasDocument} onChange={(event) => setAliasDocument(event.target.value)} />
             </label>
-            <button className="btn small primary" type="button"
+            <button className="btn sm primary" type="button"
               disabled={Boolean(busy) || !aliasEntity.trim() || !aliasName.trim()}
               onClick={() => void run("新增别名", async () => {
                 await addEntityAlias(aliasEntity.trim(), {
@@ -275,7 +275,7 @@ export function GovernancePanel() {
               <span>关系 id</span>
               <input value={relationId} onChange={(event) => setRelationId(event.target.value)} />
             </label>
-            <button className="btn small" type="button" disabled={Boolean(busy)}
+            <button className="btn sm" type="button" disabled={Boolean(busy)}
               onClick={() => void loadRelation(relationId)}>加载关系</button>
           </div>
           {relationship && (
@@ -295,7 +295,7 @@ export function GovernancePanel() {
                       {item.excerpt ? ` · ${item.excerpt}` : ""}
                     </span>
                     <span className="actions">
-                      <button className="btn small" type="button" disabled={Boolean(busy)}
+                      <button className="btn sm" type="button" disabled={Boolean(busy)}
                         onClick={() => void run("通过证据", async () => {
                           await reviewRelationshipEvidence(relationship.id, {
                             evidence_id: item.id, action: "approve", reason,
@@ -304,7 +304,7 @@ export function GovernancePanel() {
                         })}>
                         通过
                       </button>
-                      <button className="btn small danger" type="button" disabled={Boolean(busy)}
+                      <button className="btn sm danger" type="button" disabled={Boolean(busy)}
                         onClick={() => void run("撤回证据", async () => {
                           await reviewRelationshipEvidence(relationship.id, {
                             evidence_id: item.id, action: "retract", reason,

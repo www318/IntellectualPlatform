@@ -310,7 +310,7 @@ export function KnowledgeGraphPage() {
                 placeholder="搜索实体名称或别名"
                 aria-label="搜索实体"
               />
-              <button className="btn small" type="submit">搜索</button>
+              <button className="btn sm" type="submit">搜索</button>
             </form>
 
             <TypeFilter
@@ -394,9 +394,9 @@ export function KnowledgeGraphPage() {
                 <span><small>终点</small>{label(pathTo)}</span>
               </div>
               <div className="kg-path-actions">
-                <button className="btn small" type="button" disabled={!selectedId}
+                <button className="btn sm" type="button" disabled={!selectedId}
                   onClick={() => setPathFrom(selectedId)}>设为起点</button>
-                <button className="btn small" type="button" disabled={!selectedId}
+                <button className="btn sm" type="button" disabled={!selectedId}
                   onClick={() => setPathTo(selectedId)}>设为终点</button>
               </div>
               {pathResult && (
@@ -485,8 +485,8 @@ function EntityPanel({
         </div>
         {detail.description && <p className="ep-meta">{detail.description}</p>}
         <div className="kg-actions">
-          <button className="btn small" type="button" onClick={onSetFrom}>设为路径起点</button>
-          <button className="btn small" type="button" onClick={onSetTo}>设为路径终点</button>
+          <button className="btn sm" type="button" onClick={onSetFrom}>设为路径起点</button>
+          <button className="btn sm" type="button" onClick={onSetTo}>设为路径终点</button>
         </div>
 
         <h3 className="kg-section-title">属性</h3>

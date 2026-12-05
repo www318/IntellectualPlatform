@@ -184,7 +184,7 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
                       <>
                         {" "}
                         <button
-                          className="btn small"
+                          className="btn sm"
                           type="button"
                           onClick={() =>
                             navigate(

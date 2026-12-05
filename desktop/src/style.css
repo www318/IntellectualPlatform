@@ -53,10 +53,14 @@
 /* ---------------------------------------------------------------------------
    Desktop-only token layer (UI-01).
 
-   `tokens.css` is generated from packages/design-tokens and must not be edited,
-   so the desktop palette and type scale live here on top of it. Web keeps the
-   shared source untouched. Light values below, dark values in the
-   `[data-theme="dark"]` block; both must be edited together.
+   `tokens.css` is generated from packages/design-tokens and must not be edited.
+   Governance (docs/design/COLOR_TOKENS.md):
+   - Shared foundation: neutral scale, semantic ok/warn/danger/info, font stack,
+     type scale, spacing, radius, shadow. Desktop must not fork these.
+   - Allowed desktop overrides: brand palette, desktop neutral surfaces for the
+     bundled Inter/JetBrains Mono look, and shell/control metrics.
+   Light values below, dark values in the `[data-theme="dark"]` block; both must
+   be edited together.
    --------------------------------------------------------------------------- */
 :root {
   /* Neutrals */
@@ -80,15 +84,8 @@
   --ipx-brand-soft: #edf4fc;
   --ipx-brand-line: #bad2f0;
 
-  /* Semantic */
-  --ipx-ok: #16845f;
-  --ipx-ok-soft: #e9f6f0;
-  --ipx-warn: #a86d19;
-  --ipx-warn-soft: #fbf3e4;
-  --ipx-danger: #c2413a;
-  --ipx-danger-soft: #fbeeed;
-  --ipx-info: #2869b2;
-  --ipx-info-soft: #edf4fc;
+  /* Semantic colors come from the shared foundation (ok/warn/danger/info); see
+     docs/design/COLOR_TOKENS.md. Do not fork them here. */
 
   --ipx-focus: 0 0 0 2px #ffffff, 0 0 0 4px rgba(57, 126, 216, 0.42);
   --ipx-selected: rgba(37, 99, 235, 0.08);
@@ -97,13 +94,10 @@
   --ipx-font: Inter, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --ipx-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 
-  /* Type scale additions; existing --ipx-text-11/12/13/15/20/24 stay untouched. */
-  --ipx-text-14: 14px;
-  --ipx-text-16: 16px;
-  --ipx-text-22: 22px;
-  --ipx-fs-page: var(--ipx-text-22);
-  --ipx-fs-section: var(--ipx-text-16);
-  --ipx-fs-body: var(--ipx-text-14);
+  /* Type aliases only map to the shared scale (11/12/13/15/20/24); no new steps. */
+  --ipx-fs-page: var(--ipx-text-20);
+  --ipx-fs-section: var(--ipx-text-15);
+  --ipx-fs-body: var(--ipx-text-13);
   --ipx-fs-aux: var(--ipx-text-12);
   --ipx-fs-table: var(--ipx-text-13);
   --ipx-fs-code: var(--ipx-text-13);
@@ -145,15 +139,6 @@
   --ipx-brand-active: #9ac2f3;
   --ipx-brand-soft: rgba(57, 126, 216, 0.16);
   --ipx-brand-line: rgba(91, 155, 234, 0.38);
-
-  --ipx-ok: #52bf91;
-  --ipx-ok-soft: rgba(38, 150, 109, 0.16);
-  --ipx-warn: #dfad5c;
-  --ipx-warn-soft: rgba(214, 155, 67, 0.16);
-  --ipx-danger: #ec8078;
-  --ipx-danger-soft: rgba(194, 65, 58, 0.16);
-  --ipx-info: #78adef;
-  --ipx-info-soft: rgba(57, 126, 216, 0.16);
 
   --ipx-data-1: #5b9bea;
   --ipx-data-2: #52bf91;
@@ -8416,11 +8401,13 @@ select.ipx-select.is-open {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   margin: 8px 0;
-  border: 1px solid var(--ipx-danger, #c0392b);
-  border-radius: var(--ipx-radius-md, 8px);
-  background: var(--ipx-danger-soft, rgba(192, 57, 43, 0.08));
+  border: 1px solid var(--ipx-danger-soft);
+  border-radius: var(--ipx-radius-card);
+  background: var(--ipx-danger-soft);
+  color: var(--ipx-danger);
+  font-size: var(--ipx-fs-aux);
 }
 
 .cap-error span {

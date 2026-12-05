@@ -328,7 +328,7 @@ export function PluginsPage() {
                   render: (plugin) => (
                     <>
                       <button
-                        className="btn small"
+                        className="btn sm"
                         type="button"
                         disabled={Boolean(busy)}
                         onClick={() => void installRow(plugin)}
@@ -336,7 +336,7 @@ export function PluginsPage() {
                         安装
                       </button>
                       <button
-                        className="btn small"
+                        className="btn sm"
                         type="button"
                         disabled={Boolean(busy)}
                         onClick={() => void togglePlugin(plugin)}
@@ -344,7 +344,7 @@ export function PluginsPage() {
                         {plugin.enabled ? "停用" : "启用"}
                       </button>
                       <button
-                        className="btn small danger"
+                        className="btn sm danger"
                         type="button"
                         disabled={Boolean(busy)}
                         onClick={() => void removePlugin(plugin)}

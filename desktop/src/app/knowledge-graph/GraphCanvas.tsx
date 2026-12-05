@@ -189,9 +189,9 @@ export function GraphCanvas({
   return (
     <div className="kg-canvas">
       <div className="kg-canvas-tools">
-        <button className="btn small" type="button" onClick={() => cyRef.current?.fit(undefined, 36)}>适应</button>
-        <button className="btn small" type="button" onClick={() => zoom(1.25)}>放大</button>
-        <button className="btn small" type="button" onClick={() => zoom(0.8)}>缩小</button>
+        <button className="btn sm" type="button" onClick={() => cyRef.current?.fit(undefined, 36)}>适应</button>
+        <button className="btn sm" type="button" onClick={() => zoom(1.25)}>放大</button>
+        <button className="btn sm" type="button" onClick={() => zoom(0.8)}>缩小</button>
         <span className="kg-canvas-count">{nodes.length} 节点 · {edges.length} 边</span>
       </div>
       <div className="kg-canvas-stage" ref={containerRef} />

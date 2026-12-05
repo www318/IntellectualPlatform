@@ -228,7 +228,7 @@ export function ProjectsPage() {
                           render: (task) => {
                             const next = task.status === "done" ? null : task.status === "in_progress" ? "done" : "in_progress";
                             return next ? (
-                              <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void updateTask(task, next)}>
+                              <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void updateTask(task, next)}>
                                 {next === "done" ? "完成" : task.status === "blocked" ? "恢复" : "开始"}
                               </button>
                             ) : <span className="chip ok">已完成</span>;
@@ -239,7 +239,7 @@ export function ProjectsPage() {
                       rowKey={(task) => task.id}
                     />
                   ) : <p className="ep-muted">还没有任务</p>}
-                  {canManage && <form className="ep-inline-form" onSubmit={addTask}><input value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} required placeholder="新任务标题"/><select name="priority" defaultValue="medium"><option value="medium">中优先级</option><option value="high">高</option><option value="low">低</option></select><button className="btn small" type="submit" disabled={Boolean(busy)}>添加任务</button></form>}
+                  {canManage && <form className="ep-inline-form" onSubmit={addTask}><input value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} required placeholder="新任务标题"/><select name="priority" defaultValue="medium"><option value="medium">中优先级</option><option value="high">高</option><option value="low">低</option></select><button className="btn sm" type="submit" disabled={Boolean(busy)}>添加任务</button></form>}
                 </section>
               </div>
             )}

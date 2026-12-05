@@ -61,6 +61,37 @@ describe("style guard", () => {
   });
 });
 
+describe("design token guard", () => {
+  const root = join(APP_DIR, "..");
+  // tokens.css 是生成物，允许定义共享 Token；其余平台样式只能引用。
+  const platformCss = readdirSync(root)
+    .filter((entry) => entry.endsWith(".css") && entry !== "tokens.css")
+    .map((entry) => ({
+      file: entry,
+      text: readFileSync(join(root, entry), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""),
+    }));
+
+  it("平台样式不得重定义共享语义色", () => {
+    const offenders: string[] = [];
+    for (const { file, text } of platformCss) {
+      for (const match of text.matchAll(/--ipx-(?:ok|warn|danger|info)(?:-soft)?\s*:/g)) {
+        offenders.push(`${file}: ${match[0]}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("字号只使用共享阶梯，不新增 14/16/22", () => {
+    const offenders: string[] = [];
+    for (const { file, text } of platformCss) {
+      for (const match of text.matchAll(/--ipx-text-(?:14|16|22)\s*:/g)) {
+        offenders.push(`${file}: ${match[0]}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+});
+
 describe("ui kit guard", () => {
   const uiDir = join(APP_DIR, "ui");
 

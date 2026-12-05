@@ -123,9 +123,9 @@ export function OntologyPanel({ canManage }: { canManage: boolean }) {
         <div className="panel-head">
           <h2>本体</h2>
           <div className="actions">
-            <button className="btn small" type="button" onClick={() => void loadList()}>刷新</button>
+            <button className="btn sm" type="button" onClick={() => void loadList()}>刷新</button>
             {canManage && (
-              <button className="btn small primary" type="button" onClick={() => setFormOpen((value) => !value)}>
+              <button className="btn sm primary" type="button" onClick={() => setFormOpen((value) => !value)}>
                 {formOpen ? "取消" : "新建版本"}
               </button>
             )}
@@ -202,13 +202,13 @@ export function OntologyPanel({ canManage }: { canManage: boolean }) {
                 render: (version) => (
                   <>
                     {canManage && version.status !== "ACTIVE" && (
-                      <button className="btn small" type="button" disabled={Boolean(busy)}
+                      <button className="btn sm" type="button" disabled={Boolean(busy)}
                         onClick={() => void run(`激活 v${version.version}`, () => activateOntology(detail.name, version.version, reason))}>
                         激活
                       </button>
                     )}
                     {canManage && version.status === "ACTIVE" && (
-                      <button className="btn small danger" type="button" disabled={Boolean(busy)}
+                      <button className="btn sm danger" type="button" disabled={Boolean(busy)}
                         onClick={() => void run(`退役 v${version.version}`, () => retireOntology(detail.name, version.version, reason))}>
                         退役
                       </button>
@@ -236,7 +236,7 @@ export function OntologyPanel({ canManage }: { canManage: boolean }) {
                 <input type="number" min={1} value={toVersion}
                   onChange={(event) => setToVersion(Number(event.target.value))} />
               </label>
-              <button className="btn small" type="button" disabled={Boolean(busy)}
+              <button className="btn sm" type="button" disabled={Boolean(busy)}
                 onClick={() => void run("比较版本", async () => setDiff(await diffOntology(detail.name, fromVersion, toVersion)), false)}>
                 比较版本
               </button>

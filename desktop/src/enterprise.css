@@ -577,6 +577,7 @@
 }
 
 .ep-error {
+  border: 1px solid var(--ipx-danger-soft);
   background: var(--ipx-danger-soft);
   color: var(--ipx-danger);
 }

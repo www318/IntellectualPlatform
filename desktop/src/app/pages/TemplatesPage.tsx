@@ -222,7 +222,7 @@ export function TemplatesPage() {
                   header: "操作",
                   render: (template) => (
                     <button
-                      className="btn small danger"
+                      className="btn sm danger"
                       type="button"
                       disabled={Boolean(busy)}
                       onClick={() => void removeTemplate(template)}

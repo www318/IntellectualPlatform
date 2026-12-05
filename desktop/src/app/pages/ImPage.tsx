@@ -344,7 +344,7 @@ export function ImPage() {
                   cellClassName: "ep-actions-cell",
                   render: (user) => (
                     <button
-                      className="btn small danger"
+                      className="btn sm danger"
                       type="button"
                       disabled={Boolean(busy)}
                       onClick={() => void revoke(user.platform, user.user_id)}

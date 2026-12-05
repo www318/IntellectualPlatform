@@ -2,6 +2,16 @@
 
 来源：`packages/design-tokens/tokens.css`。本文件解释用途，不重复定义数值以外的规则。
 
+## 双端共享与平台覆盖
+
+- **共享 Foundation（两端必须一致）**：中性色、语义色 `--ipx-ok / --ipx-warn / --ipx-danger / --ipx-info` 及对应 `-soft`、字体栈、字号阶梯、间距、圆角、阴影、布局基准。改动只发生在 `packages/design-tokens/tokens.css`，再通过 `scripts/sync_design_tokens.py` 下发到两端。
+- **Desktop 允许覆盖**：品牌色（浅色 `#397ed8`、深色 `#5b9bea`）、桌面中性表面与深色底（配合本地打包的 Inter / JetBrains Mono）、外壳与控件尺寸（`--ipx-sidebar-w`、`--ipx-inspector-w`、`--ipx-header-h`、`--ipx-control-h*` 等）。这些写在 `desktop/src/style.css` 的覆盖块，浅色/深色必须成对维护。
+- **禁止**：
+  1. 在平台样式里重定义语义四色及其 `-soft`；
+  2. 新增共享阶梯以外的字号（字号只取 11/12/13/15/20/24）；
+  3. 在页面 CSS 中覆盖 Token。
+- 第 1、2 条由 `desktop/src/app/style-guard.test.ts` 校验。
+
 ## 使用比例
 
 - 90% 中性色：画布、表面、文本、边框。

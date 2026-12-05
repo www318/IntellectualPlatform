@@ -435,7 +435,7 @@ export function CollaborationsPage() {
             {directoryError ? (
               <div className="collab-hint-error">
                 {directoryError}
-                <button className="btn small" type="button" onClick={() => void loadDirectory()}>重试</button>
+                <button className="btn sm" type="button" onClick={() => void loadDirectory()}>重试</button>
               </div>
             ) : directoryLoading ? (
               <p className="ep-muted">加载 Agent 目录…</p>
@@ -484,14 +484,14 @@ export function CollaborationsPage() {
           <div className="collab-section">
             <div className="collab-section-head">
               <strong>任务</strong>
-              <button className="btn small" type="button" onClick={addTask}>＋ 添加任务</button>
+              <button className="btn sm" type="button" onClick={addTask}>＋ 添加任务</button>
             </div>
             <div className="collab-tasks">
               {taskDrafts.map((task, index) => (
                 <div className="collab-task" key={task.uid}>
                   <div className="collab-task-head">
                     <span className="collab-task-index">任务 {index + 1}</span>
-                    <button className="btn small" type="button" onClick={() => removeTask(task.uid)} disabled={taskDrafts.length === 1}>移除</button>
+                    <button className="btn sm" type="button" onClick={() => removeTask(task.uid)} disabled={taskDrafts.length === 1}>移除</button>
                   </div>
                   <div className="ep-grid-2">
                     <label className="ep-field">
@@ -654,14 +654,14 @@ export function CollaborationsPage() {
                                         {execution.reconcile_note ? ` · ${execution.reconcile_note}` : ""}
                                       </div>
                                       <div style={{ display: "flex", gap: 6, marginTop: 4, flexWrap: "wrap" }}>
-                                        <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void reconcileExecution(task.spec.task_id, execution, "recheck")}>重查</button>
+                                        <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void reconcileExecution(task.spec.task_id, execution, "recheck")}>重查</button>
                                         {reconcileChecks[execution.id] === "completed" ? (
-                                          <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void reconcileExecution(task.spec.task_id, execution, "accept")}>接受结果</button>
+                                          <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void reconcileExecution(task.spec.task_id, execution, "accept")}>接受结果</button>
                                         ) : null}
                                         {reconcileChecks[execution.id] === "failed" ? (
-                                          <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void reconcileExecution(task.spec.task_id, execution, "mark_failed")}>标记失败</button>
+                                          <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void reconcileExecution(task.spec.task_id, execution, "mark_failed")}>标记失败</button>
                                         ) : null}
-                                        <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void reconcileExecution(task.spec.task_id, execution, "defer")}>稍后处理</button>
+                                        <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void reconcileExecution(task.spec.task_id, execution, "defer")}>稍后处理</button>
                                       </div>
                                     </div>
                                   ) : null}
@@ -682,7 +682,7 @@ export function CollaborationsPage() {
                               const id = task.spec.task_id;
                               const startable = (task.status === "pending" || task.status === "ASSIGNED") && ready.includes(id);
                               return startable ? (
-                                <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void startTask(run.run_id, id)}>开始执行</button>
+                                <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void startTask(run.run_id, id)}>开始执行</button>
                               ) : "—";
                             },
                           },
@@ -702,7 +702,7 @@ export function CollaborationsPage() {
                         ))}
                       </select>
                       <input name="result" placeholder={'结果 JSON，例如 {"output":"..."}'} />
-                      <button className="btn small" type="submit" disabled={Boolean(busy)}>标记完成</button>
+                      <button className="btn sm" type="submit" disabled={Boolean(busy)}>标记完成</button>
                     </form>
                     <form className="ep-inline-form" onSubmit={failTask}>
                       <select name="task_id">
@@ -711,7 +711,7 @@ export function CollaborationsPage() {
                         ))}
                       </select>
                       <input name="error" required placeholder="失败原因" />
-                      <button className="btn small" type="submit" disabled={Boolean(busy)}>标记失败</button>
+                      <button className="btn sm" type="submit" disabled={Boolean(busy)}>标记失败</button>
                     </form>
                   </section>
 

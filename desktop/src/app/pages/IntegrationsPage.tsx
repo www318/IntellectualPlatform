@@ -341,9 +341,9 @@ export function IntegrationsPage() {
                   cellClassName: "ep-actions-cell",
                   render: (conn) => (
                     <>
-                      <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void authorize(conn)}>授权</button>
-                      <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void refreshConnection(conn)}>刷新</button>
-                      <button className="btn small danger" type="button" disabled={Boolean(busy)} onClick={() => void deleteConnection(conn)}>删除</button>
+                      <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void authorize(conn)}>授权</button>
+                      <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void refreshConnection(conn)}>刷新</button>
+                      <button className="btn sm danger" type="button" disabled={Boolean(busy)} onClick={() => void deleteConnection(conn)}>删除</button>
                     </>
                   ),
                 },
@@ -385,7 +385,7 @@ export function IntegrationsPage() {
                   key: "actions",
                   header: "操作",
                   render: (binding) => (
-                    <button className="btn small danger" type="button" disabled={Boolean(busy)} onClick={() => void unbindChat(binding)}>解绑</button>
+                    <button className="btn sm danger" type="button" disabled={Boolean(busy)} onClick={() => void unbindChat(binding)}>解绑</button>
                   ),
                 },
               ]}
@@ -425,7 +425,7 @@ export function IntegrationsPage() {
                   key: "actions",
                   header: "操作",
                   render: (mapping) => (
-                    <button className="btn small danger" type="button" disabled={Boolean(busy)} onClick={() => void unmapUser(mapping)}>解除</button>
+                    <button className="btn sm danger" type="button" disabled={Boolean(busy)} onClick={() => void unmapUser(mapping)}>解除</button>
                   ),
                 },
               ]}
@@ -471,8 +471,8 @@ export function IntegrationsPage() {
                   cellClassName: "ep-actions-cell",
                   render: (item) => (
                     <>
-                      {item.status !== "archived" && <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void archiveConvention(item)}>归档</button>}
-                      <button className="btn small danger" type="button" disabled={Boolean(busy)} onClick={() => void deleteConvention(item)}>删除</button>
+                      {item.status !== "archived" && <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void archiveConvention(item)}>归档</button>}
+                      <button className="btn sm danger" type="button" disabled={Boolean(busy)} onClick={() => void deleteConvention(item)}>删除</button>
                     </>
                   ),
                 },

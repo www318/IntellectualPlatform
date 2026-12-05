@@ -355,7 +355,7 @@ export function PluginMarketPage() {
                   cellClassName: "ep-actions-cell",
                   render: (listing) => (
                     <button
-                      className="btn small primary"
+                      className="btn sm primary"
                       type="button"
                       disabled={Boolean(busy) || !canManage}
                       onClick={() => void runInstall(listing)}
@@ -397,7 +397,7 @@ export function PluginMarketPage() {
                       {pending && (
                         <>
                           <button
-                            className="btn small primary"
+                            className="btn sm primary"
                             type="button"
                             disabled={Boolean(busy)}
                             onClick={() => void decide(submission, "approved")}
@@ -405,7 +405,7 @@ export function PluginMarketPage() {
                             通过
                           </button>
                           <button
-                            className="btn small danger"
+                            className="btn sm danger"
                             type="button"
                             disabled={Boolean(busy)}
                             onClick={() => void decide(submission, "rejected")}
@@ -416,7 +416,7 @@ export function PluginMarketPage() {
                       )}
                       {approved && (
                         <button
-                          className="btn small"
+                          className="btn sm"
                           type="button"
                           disabled={Boolean(busy)}
                           onClick={() => void publish(submission)}

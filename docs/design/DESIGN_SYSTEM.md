@@ -79,10 +79,11 @@ DESIGN_PHILOSOPHY.md
 
 `desktop/src/tokens.css` 与 `web/src/styles/tokens.css` 是生成物，禁止手改。桌面端的色板、字体与新增层级放在 `desktop/src/style.css` 的覆盖块里：`:root` 与 `:root[data-theme="dark"]` 各一份，必须成对修改。
 
-- 覆盖既有 `--ipx-*`（仅桌面端生效）：neutrals、brand、semantic、data、focus、selected、`--ipx-font`、`--ipx-mono`。
-- 新增（共享源没有）：`--ipx-text-14/16/22`、`--ipx-fs-*` 语义别名、`--ipx-radius-control/card`、`--ipx-control-h/-sm/-lg`、`--ipx-header-h`、`--ipx-tabbar-h`、`--ipx-sidebar-w`、`--ipx-inspector-w/-min/-max`。
+- 覆盖既有 `--ipx-*`（仅桌面端生效）：neutrals、brand、data、focus、selected、`--ipx-font`、`--ipx-mono`。
+- 新增（共享源没有）：`--ipx-fs-*` 语义别名（只映射共享阶梯）、`--ipx-radius-control/card`、`--ipx-control-h/-sm/-lg`、`--ipx-header-h`、`--ipx-tabbar-h`、`--ipx-sidebar-w`、`--ipx-inspector-w/-min/-max`。
+- 不可覆盖：语义色 `--ipx-ok/warn/danger/info` 及 `-soft`、字号阶梯（11/12/13/15/20/24）。规则见 `COLOR_TOKENS.md`，由 `style-guard.test.ts` 校验。
 - 圆角沿用共享源取值（xs 4 / sm 6 / md 8 / lg 10），桌面端不覆盖。
-- 代价：Web 与 Desktop 色板会不一致。要统一必须另开一次共享令牌变更，并重跑 `python3 scripts/sync_design_tokens.py`（`--check` 必须保持通过）。
+- 代价：Web 与 Desktop 的品牌色与桌面中性表面不一致；语义色与字号已统一。要再统一品牌需另开一次共享令牌变更，并重跑 `python3 scripts/sync_design_tokens.py`（`--check` 必须保持通过）。
 
 ## 4. 组件契约（两端一致）
 

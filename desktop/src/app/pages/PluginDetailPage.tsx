@@ -595,7 +595,7 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
                       <div className="admin-row-actions">
                         {version.config_version !== config?.config_version && (
                           <button
-                            className="btn small"
+                            className="btn sm"
                             type="button"
                             disabled={Boolean(busy)}
                             onClick={() => void activateConfigVersion(version)}

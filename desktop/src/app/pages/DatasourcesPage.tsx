@@ -354,10 +354,10 @@ export function DatasourcesPage() {
                   cellClassName: "ep-actions-cell",
                   render: (source) => (
                     <>
-                      <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void syncSource(source.id)}>同步</button>
-                      <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => void queueSource(source.id)}>排队</button>
-                      <button className="btn small" type="button" disabled={Boolean(busy)} onClick={() => editSource(source.id)}>编辑</button>
-                      <button className="btn small danger" type="button" disabled={Boolean(busy)} onClick={() => void deleteSource(source)}>删除</button>
+                      <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void syncSource(source.id)}>同步</button>
+                      <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void queueSource(source.id)}>排队</button>
+                      <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => editSource(source.id)}>编辑</button>
+                      <button className="btn sm danger" type="button" disabled={Boolean(busy)} onClick={() => void deleteSource(source)}>删除</button>
                     </>
                   ),
                 },
