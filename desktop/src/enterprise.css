@@ -1778,57 +1778,6 @@
   padding: 20px 12px;
 }
 
-.acc-lane-list {
-  list-style: none;
-  margin: 0;
-  padding: 6px 12px 10px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.acc-lane-row {
-  display: grid;
-  grid-template-columns: 88px 130px 150px minmax(0, 1fr) auto;
-  gap: 10px;
-  align-items: baseline;
-  font-size: 11px;
-  padding: 3px 0;
-  border-bottom: 1px solid var(--ipx-line);
-}
-
-.acc-lane-time {
-  color: var(--ipx-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.acc-lane-agent {
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.acc-lane-type {
-  font-family: var(--ipx-mono);
-  color: var(--ipx-brand);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.acc-lane-detail {
-  color: var(--ipx-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.acc-lane-ms {
-  color: var(--ipx-muted);
-  font-variant-numeric: tabular-nums;
-}
-
 @media (max-width: 760px) {
   .acc-kv {
     grid-template-columns: 72px minmax(0, 1fr);
@@ -1845,21 +1794,6 @@
   .acc-timeline-filters {
     margin-left: 0;
   }
-
-  .acc-lane-row {
-    grid-template-columns: 72px minmax(0, 1fr) auto;
-    grid-template-areas:
-      "time agent ms"
-      "time type ms"
-      "time detail ms";
-    row-gap: 2px;
-  }
-
-  .acc-lane-time { grid-area: time; }
-  .acc-lane-agent { grid-area: agent; }
-  .acc-lane-type { grid-area: type; }
-  .acc-lane-detail { grid-area: detail; }
-  .acc-lane-ms { grid-area: ms; }
 }
 
 .linklike {

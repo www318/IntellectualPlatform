@@ -329,7 +329,7 @@
 
 ### 本轮未做
 
-- 未删除已无引用的 `.acc-lane-*` 与 `.agent-event*` 历史 CSS，留待下一轮样式清理。
+- `.acc-lane-*` 与 `.agent-event*` 历史 CSS 在 Phase 4 后续清理中删除。
 - 未对 Agent Timeline 与 Change Review 做逐页截图；两页由 `ChangeReviewWorkbenches` 等 30 个相关用例与类型检查覆盖。
 - 不做事件级虚拟滚动；单视图最多渲染 200 条。
 
@@ -382,6 +382,15 @@
 | 1024px | 无横向溢出 |
 | 截图 | `.screenshots/ui16-phase4/`（本地产物，不入库） |
 | 控制台 | 截图脚本无 `pageerror` 与 console error |
+
+## 附加清理：执行事件历史样式（已完成）
+
+| 文件 | 变更 |
+| --- | --- |
+| `enterprise.css` | 删除 `.acc-lane-list`、`.acc-lane-row`、`.acc-lane-time/agent/type/detail/ms` 及 760px 媒体查询中的对应规则 |
+| `herdr.css` | 删除 `.agent-event*` 共 11 组规则 |
+
+全仓已无 `acc-lane-` / `agent-event` 引用。清理后 TypeScript、54 个测试文件 / 365 个用例与 Vite Build 全部通过。
 
 ## 风险与明确不做
 
