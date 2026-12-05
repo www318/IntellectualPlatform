@@ -4,7 +4,7 @@ import type { WorkflowRun, WorkflowRunSummary, WorkflowSummary } from "../../typ
 import { fmtDuration, fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { goBack } from "../router";
-import { EmptyState } from "../ui";
+import { Button, EmptyState, ErrorState, Input, LoadingState, PageHead, Textarea } from "../ui";
 
 /** 终态判定：只有非终态才需要继续轮询。 */
 const TERMINAL = new Set(["completed", "failed", "cancelled", "succeeded", "rejected"]);
@@ -111,41 +111,9 @@ function Stats({ cells }: { cells: { label: string; value: string | number; tone
       {cells.map((cell) => (
         <div key={cell.label} className={`stat-cell${cell.tone ? ` is-${cell.tone}` : ""}`}>
           <span>{cell.label}</span>
-          <strong style={cell.tone ? { color: `var(--${cell.tone})` } : undefined}>{cell.value}</strong>
+          <strong style={cell.tone ? { color: `var(--ipx-${cell.tone})` } : undefined}>{cell.value}</strong>
         </div>
       ))}
-    </div>
-  );
-}
-
-function AdminHead({
-  title,
-  description,
-  onMore,
-  actions,
-}: {
-  title: string;
-  description: string;
-  onMore: () => void;
-  actions: ReactNode;
-}) {
-  return (
-    <div className="page-head admin-head">
-      <div className="admin-head-main">
-        <div className="admin-eyebrow">
-          <span className="admin-eyebrow-glyph">{SPARK}</span>
-          扩展中心 · 智能管理
-        </div>
-        <div className="admin-title-line">
-          <h1>{title}</h1>
-          <span className="admin-scope"><i></i>租户级</span>
-        </div>
-        <p>{description}</p>
-      </div>
-      <div className="actions admin-actions">
-        <button className="btn ghost" type="button" onClick={onMore}>← 返回</button>
-        {actions}
-      </div>
     </div>
   );
 }
@@ -351,7 +319,7 @@ export function WorkflowsPage() {
     return (
       <Panel title="运行历史" more={`${runs.length} 条`}>
         {runsLoading ? (
-          <div className="panel-body muted-box">正在读取运行记录……</div>
+          <div className="panel-body"><LoadingState label="正在读取运行记录" rows={2} /></div>
         ) : runs.length === 0 ? (
           <EmptyState title="还没有运行记录" description="发起一次运行后，节点状态会实时出现在这里" />
         ) : (
@@ -379,7 +347,7 @@ export function WorkflowsPage() {
   function runDetailPanel() {
     if (!run && !runLoading) return null;
     if (runLoading && !run) {
-      return <Panel title="运行详情"><div className="panel-body muted-box">正在读取运行详情……</div></Panel>;
+      return <Panel title="运行详情"><div className="panel-body"><LoadingState label="正在读取运行详情" rows={3} /></div></Panel>;
     }
     if (!run) return null;
     return (
@@ -395,7 +363,7 @@ export function WorkflowsPage() {
             <span className="chip">耗时 {fmtDuration(run.started_at, run.completed_at)}</span>
             {run.nodes.length > 0 ? <span className="chip">{run.nodes.length} 个节点</span> : null}
           </div>
-          {run.error ? <div className="io-block danger admin-error">{run.error}</div> : null}
+          {run.error ? <div className="io-block danger admin-error" role="alert">{run.error}</div> : null}
           {run.nodes.length === 0 ? (
             <EmptyState title="还没有节点记录" description="工作流调度后，节点会逐个写入执行状态" />
           ) : (
@@ -428,19 +396,20 @@ export function WorkflowsPage() {
 
   return (
     <section className="view active" data-panel="workflows">
-      <AdminHead
+      <PageHead
         title="工作流"
         description="发布 DAG 定义与版本，发起运行并检查每个节点的执行结果。"
-        onMore={() => goBack("more")}
+        meta={<span className="admin-scope"><i />租户级</span>}
         actions={(
           <>
-            <button className="btn" type="button" onClick={refreshAll}>刷新</button>
-            <button className="btn primary" type="button" onClick={() => setForm("create")}>＋ 新建工作流</button>
+            <Button variant="ghost" type="button" onClick={() => goBack("more")}>← 返回</Button>
+            <Button type="button" onClick={refreshAll}>刷新</Button>
+            <Button variant="primary" type="button" onClick={() => setForm("create")}>＋ 新建工作流</Button>
           </>
         )}
       />
 
-      {error ? <div className="io-block danger admin-error">{error}</div> : null}
+      {error ? <ErrorState title="工作流读取失败" message={error} retry={refreshAll} /> : null}
 
       {workflows.length === 0 ? (
         <Insight text="还没有工作流：以 JSON 定义创建后会自动发布 v1，再选版本发起运行。" />
@@ -464,14 +433,20 @@ export function WorkflowsPage() {
             <button className="more" type="button" onClick={() => setForm(null)}>收起</button>
           </div>
           <form className="admin-form" onSubmit={(event) => void handleCreate(event)}>
-            <label>名称<input name="name" required minLength={2} maxLength={160} placeholder="周报生成" /></label>
-            <label>描述<input name="description" maxLength={1000} placeholder="这条流程做什么（可选）" /></label>
-            <label className="span-2">定义（JSON）
-              <textarea name="definition" required rows={12} placeholder={'{"nodes":[...]}'} defaultValue={SAMPLE} />
-            </label>
+            <Input label="名称" name="name" required minLength={2} maxLength={160} placeholder="周报生成" />
+            <Input label="描述" name="description" maxLength={1000} placeholder="这条流程做什么（可选）" />
+            <Textarea
+              label="定义（JSON）"
+              fieldClassName="span-2"
+              name="definition"
+              required
+              rows={12}
+              placeholder={'{"nodes":[...]}'}
+              defaultValue={SAMPLE}
+            />
             <div className="admin-form-actions">
-              <button className="btn" type="button" onClick={() => setForm(null)}>取消</button>
-              <button className="btn primary" type="submit">创建并发布 v1</button>
+              <Button type="button" onClick={() => setForm(null)}>取消</Button>
+              <Button variant="primary" type="submit">创建并发布 v1</Button>
             </div>
             <p className="admin-hint">创建会在同一事务里发布第一个版本；节点类型支持 DATA_SET / DATA_COPY / DATA_MERGE / DATA_SUM / AGENT_QUERY。</p>
           </form>
@@ -486,12 +461,18 @@ export function WorkflowsPage() {
           </div>
           <form className="admin-form" onSubmit={(event) => void handlePublish(event)}>
             <input type="hidden" name="workflow_id" value={selected.id} />
-            <label className="span-2">新版定义（JSON）
-              <textarea name="definition" required rows={12} placeholder={'{"nodes":[...]}'} defaultValue={SAMPLE} />
-            </label>
+            <Textarea
+              label="新版定义（JSON）"
+              fieldClassName="span-2"
+              name="definition"
+              required
+              rows={12}
+              placeholder={'{"nodes":[...]}'}
+              defaultValue={SAMPLE}
+            />
             <div className="admin-form-actions">
-              <button className="btn" type="button" onClick={() => setForm(null)}>取消</button>
-              <button className="btn primary" type="submit">发布 v{selected.active_version + 1}</button>
+              <Button type="button" onClick={() => setForm(null)}>取消</Button>
+              <Button variant="primary" type="submit">发布 v{selected.active_version + 1}</Button>
             </div>
             <p className="admin-hint">发布只追加版本，不覆盖历史；正在运行的实例仍按启动时的版本执行。</p>
           </form>
@@ -506,12 +487,17 @@ export function WorkflowsPage() {
           </div>
           <form className="admin-form" onSubmit={(event) => void handleRun(event)}>
             <input type="hidden" name="workflow_id" value={selected.id} />
-            <label className="span-2">输入（JSON，可留空为 {'{}'}）
-              <textarea name="input" rows={6} placeholder="{}" defaultValue="{}" />
-            </label>
+            <Textarea
+              label="输入（JSON，可留空为 {}）"
+              fieldClassName="span-2"
+              name="input"
+              rows={6}
+              placeholder="{}"
+              defaultValue="{}"
+            />
             <div className="admin-form-actions">
-              <button className="btn" type="button" onClick={() => setForm(null)}>取消</button>
-              <button className="btn primary" type="submit">发起运行</button>
+              <Button type="button" onClick={() => setForm(null)}>取消</Button>
+              <Button variant="primary" type="submit">发起运行</Button>
             </div>
             <p className="admin-hint">运行需要当前版本已发布，且 Temporal 可用；调度失败会把错误写回运行记录。</p>
           </form>
@@ -567,9 +553,7 @@ export function WorkflowsPage() {
                   <span className="chip">更新 {fmtTime(selected.updated_at)}</span>
                 </div>
                 <div className="admin-row-actions">
-                  <button
-                    className="btn sm primary"
-                    type="button"
+                  <Button variant="primary" size="sm" type="button"
                     disabled={selected.active_version <= 0}
                     onClick={() => {
                       setSelectedId(selected.id);
@@ -577,18 +561,16 @@ export function WorkflowsPage() {
                     }}
                   >
                     发起运行
-                  </button>
-                  <button
-                    className="btn sm"
-                    type="button"
+                  </Button>
+                  <Button size="sm" type="button"
                     onClick={() => {
                       setSelectedId(selected.id);
                       setForm("publish");
                     }}
                   >
                     发布新版本
-                  </button>
-                  <button className="btn sm" type="button" onClick={() => void loadRuns(selected.id)}>刷新运行</button>
+                  </Button>
+                  <Button size="sm" type="button" onClick={() => void loadRuns(selected.id)}>刷新运行</Button>
                 </div>
               </div>
             </section>

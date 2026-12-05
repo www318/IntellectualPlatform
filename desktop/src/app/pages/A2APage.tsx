@@ -1,4 +1,5 @@
-import { PageHead } from "../ui";
+import { navigate } from "../router";
+import { Button, PageHead } from "../ui";
 
 export function A2APage() {
   return (
@@ -26,7 +27,7 @@ export function A2APage() {
       <section className="panel ep-panel">
         <div className="panel-head"><h2>当前可用的替代能力</h2></div>
         <p className="ep-muted">当前多 Agent 协作通过「Agent 团队」与「协作运行」在租户内完成；跨组织 A2A 协议尚未接入。</p>
-        <div className="ep-plan-actions"><a className="btn primary" href="#/app/teams">打开 Agent 团队</a></div>
+        <div className="ep-plan-actions"><Button variant="primary" onClick={() => navigate("teams")}>打开 Agent 团队</Button></div>
       </section>
     </section>
   );

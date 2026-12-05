@@ -7,10 +7,12 @@ export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElemen
   hint?: string;
   error?: string;
   fieldId?: string;
+  /** 包裹层的类名，用于页面级布局（例如栅格跨列）。 */
+  fieldClassName?: string;
 }
 
 /** 统一多行输入：字段语义与 Input 一致，错误用 aria-invalid + aria-describedby 暴露。 */
-export function Textarea({ label, hint, error, fieldId, id, className, ...rest }: TextareaProps) {
+export function Textarea({ label, hint, error, fieldId, fieldClassName, id, className, ...rest }: TextareaProps) {
   const autoId = useId();
   const fieldIdValue = id ?? fieldId ?? autoId;
   const describedBy =
@@ -22,7 +24,7 @@ export function Textarea({ label, hint, error, fieldId, id, className, ...rest }
       .join(" ") || undefined;
 
   return (
-    <div className={cn("ui-field", error ? "has-error" : null)}>
+    <div className={cn("ui-field", fieldClassName, error ? "has-error" : null)}>
       {label ? (
         <label className="ui-label" htmlFor={fieldIdValue}>
           {label}

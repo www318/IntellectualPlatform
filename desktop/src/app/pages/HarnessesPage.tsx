@@ -4,7 +4,7 @@ import type { Harness, ModelProfile, ModelProvider } from "../../types";
 import { toast } from "../../ui";
 import { client } from "../api";
 import { goBack } from "../router";
-import { EmptyState } from "../ui";
+import { Button, EmptyState, ErrorState, Input, LoadingState, PageHead, Select, Textarea } from "../ui";
 
 const CAPABILITY_LABEL: Record<string, string> = {
   streaming: "流式",
@@ -43,35 +43,6 @@ function Spark() {
   );
 }
 
-function AdminHead({ title, desc, actions }: { title: string; desc: string; actions: ReactNode }) {
-  return (
-    <div className="page-head admin-head">
-      <div className="admin-head-main">
-        <div className="admin-eyebrow">
-          <span className="admin-eyebrow-glyph">
-            <Spark />
-          </span>
-          扩展中心 · 智能管理
-        </div>
-        <div className="admin-title-line">
-          <h1>{title}</h1>
-          <span className="admin-scope">
-            <i />
-            租户级
-          </span>
-        </div>
-        <p>{desc}</p>
-      </div>
-      <div className="actions admin-actions">
-        <button className="btn ghost" type="button" onClick={() => goBack("more")}>
-          ← 返回
-        </button>
-        {actions}
-      </div>
-    </div>
-  );
-}
-
 function AdminInsight({ text, tone = "info" }: { text: string; tone?: "info" | "warn" | "ok" }) {
   const label = tone === "warn" ? "需要关注" : tone === "ok" ? "运行良好" : "智能提示";
   return (
@@ -103,7 +74,7 @@ function AdminStats({
       {cells.map((cell) => (
         <div key={cell.label} className={`stat-cell${cell.tone ? ` is-${cell.tone}` : ""}`}>
           <span>{cell.label}</span>
-          <strong style={cell.tone ? { color: `var(--${cell.tone})` } : undefined}>{cell.value}</strong>
+          <strong style={cell.tone ? { color: `var(--ipx-${cell.tone})` } : undefined}>{cell.value}</strong>
         </div>
       ))}
     </div>
@@ -349,9 +320,7 @@ export function HarnessesPage() {
           </div>
           <div className="admin-row-actions">
             {harness.kind === "native" ? null : (
-              <button
-                className="btn sm"
-                type="button"
+              <Button size="sm" type="button"
                 disabled={busy === harness.id}
                 onClick={() => {
                   setEditingConfigId(harness.id);
@@ -359,16 +328,14 @@ export function HarnessesPage() {
                 }}
               >
                 配置
-              </button>
+              </Button>
             )}
-            <button
-              className="btn sm"
-              type="button"
+            <Button size="sm" type="button"
               disabled={busy === harness.id}
               onClick={() => void toggleHarness(harness)}
             >
               {harness.enabled ? "停用" : "启用"}
-            </button>
+            </Button>
           </div>
         </div>
         {editingConfigId === harness.id ? (
@@ -379,30 +346,27 @@ export function HarnessesPage() {
               void submit("harness-config-update", event.currentTarget, harness.id);
             }}
           >
-            <label className="span-2">
-              运行配置（JSON）
-              <textarea
-                name="config"
-                rows={5}
-                spellCheck={false}
-                value={configDraft}
-                onChange={(event) => setConfigDraft(event.target.value)}
-              />
-            </label>
+            <Textarea
+              label="运行配置（JSON）"
+              fieldClassName="span-2"
+              name="config"
+              rows={5}
+              spellCheck={false}
+              value={configDraft}
+              onChange={(event) => setConfigDraft(event.target.value)}
+            />
             <div className="admin-form-actions">
-              <button
-                className="btn"
-                type="button"
+              <Button type="button"
                 onClick={() => {
                   setEditingConfigId(null);
                   setConfigDraft("");
                 }}
               >
                 取消
-              </button>
-              <button className="btn primary" type="submit" disabled={configSaving}>
+              </Button>
+              <Button variant="primary" type="submit" disabled={configSaving}>
                 {configSaving ? "保存中…" : "保存配置"}
-              </button>
+              </Button>
             </div>
             <p className="admin-hint">保存后立即影响新启动的 Run；已运行中的 Run 不会改变。</p>
           </form>
@@ -427,49 +391,33 @@ export function HarnessesPage() {
             void submit("harness-create", event.currentTarget);
           }}
         >
-          <label>
-            名称
-            <input name="name" required maxLength={120} placeholder="例如 Native Loop" />
-          </label>
-          <label>
-            类型
-            <select name="kind">
-              <option value="native">native · 内置执行循环</option>
-              <option value="openhands">openhands</option>
-              <option value="codex">codex</option>
-              <option value="custom">custom</option>
-            </select>
-          </label>
-          <label>
-            版本
-            <input name="version" required maxLength={32} defaultValue="1" />
-          </label>
-          <label>
-            默认模型 Profile
-            <select name="default_model_profile_id">
-              <option value="">暂不绑定</option>
-              {profiles
-                .filter((profile) => profile.enabled)
-                .map((profile) => (
-                  <option key={profile.id} value={profile.id}>
-                    {profile.name} · {profile.model}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <label className="span-2">
-            描述
-            <input name="description" maxLength={1000} placeholder="这个 Harness 适合什么任务" />
-          </label>
-          <label className="span-2">
-            运行配置（JSON，仅外部 Harness 必填）
-            <textarea
-              name="config"
-              rows={4}
-              spellCheck={false}
-              placeholder='{"command": ["python3", "/path/to/harness.py"], "protocol": "ipx-jsonl", "timeout_seconds": 600}'
-            />
-          </label>
+          <Input label="名称" name="name" required maxLength={120} placeholder="例如 Native Loop" />
+          <Select label="类型" name="kind">
+            <option value="native">native · 内置执行循环</option>
+            <option value="openhands">openhands</option>
+            <option value="codex">codex</option>
+            <option value="custom">custom</option>
+          </Select>
+          <Input label="版本" name="version" required maxLength={32} defaultValue="1" />
+          <Select label="默认模型 Profile" name="default_model_profile_id">
+            <option value="">暂不绑定</option>
+            {profiles
+              .filter((profile) => profile.enabled)
+              .map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {profile.name} · {profile.model}
+                </option>
+              ))}
+          </Select>
+          <Input label="描述" fieldClassName="span-2" name="description" maxLength={1000} placeholder="这个 Harness 适合什么任务" />
+          <Textarea
+            label="运行配置（JSON，仅外部 Harness 必填）"
+            fieldClassName="span-2"
+            name="config"
+            rows={4}
+            spellCheck={false}
+            placeholder='{"command": ["python3", "/path/to/harness.py"], "protocol": "ipx-jsonl", "timeout_seconds": 600}'
+          />
           <div className="span-2">
             <span className="admin-field-label">能力</span>
             <div className="admin-checks">
@@ -487,12 +435,12 @@ export function HarnessesPage() {
             </div>
           </div>
           <div className="admin-form-actions">
-            <button className="btn" type="button" onClick={() => setFormOpen((open) => !open)}>
+            <Button type="button" onClick={() => setFormOpen((open) => !open)}>
               取消
-            </button>
-            <button className="btn primary" type="submit" disabled={busy === "harness"}>
+            </Button>
+            <Button variant="primary" type="submit" disabled={busy === "harness"}>
               创建 Harness
-            </button>
+            </Button>
           </div>
           <p className="admin-hint">
             Harness 只描述执行框架与能力；模型由 Model Profile 单独配置。凭证只保存引用名，不保存密钥值。
@@ -522,45 +470,35 @@ export function HarnessesPage() {
             void submit("model-provider-create", event.currentTarget);
           }}
         >
-          <label>
-            名称
-            <input name="name" required maxLength={120} placeholder="例如 OpenAI" />
-          </label>
-          <label>
-            协议
-            <select name="kind">
-              <option value="openai-compatible">openai-compatible</option>
-              <option value="anthropic">anthropic</option>
-              <option value="custom">custom</option>
-            </select>
-          </label>
-          <label className="span-2">
-            Base URL
-            <input
-              name="base_url"
-              maxLength={1024}
-              placeholder="https://api.example.com/v1（可留空）"
-            />
-          </label>
-          <label className="span-2">
-            凭证引用
-            <input
-              name="auth_ref"
-              maxLength={200}
-              placeholder="OPENAI_API_KEY（环境变量名，不是密钥）"
-            />
-          </label>
+          <Input label="名称" name="name" required maxLength={120} placeholder="例如 OpenAI" />
+          <Select label="协议" name="kind">
+            <option value="openai-compatible">openai-compatible</option>
+            <option value="anthropic">anthropic</option>
+            <option value="custom">custom</option>
+          </Select>
+          <Input
+            label="Base URL"
+            fieldClassName="span-2"
+            name="base_url"
+            maxLength={1024}
+            placeholder="https://api.example.com/v1（可留空）"
+          />
+          <Input
+            label="凭证引用"
+            fieldClassName="span-2"
+            name="auth_ref"
+            maxLength={200}
+            placeholder="OPENAI_API_KEY（环境变量名，不是密钥）"
+          />
           <div className="admin-form-actions">
-            <button
-              className="btn"
-              type="button"
+            <Button type="button"
               onClick={() => setProviderFormOpen((open) => !open)}
             >
               取消
-            </button>
-            <button className="btn primary" type="submit">
+            </Button>
+            <Button variant="primary" type="submit">
               保存供应商
-            </button>
+            </Button>
           </div>
         </form>
       </section>
@@ -583,39 +521,25 @@ export function HarnessesPage() {
             void submit("model-profile-create", event.currentTarget);
           }}
         >
-          <label>
-            供应商
-            <select name="provider_id" required>
-              {providers.map((provider) => (
-                <option key={provider.id} value={provider.id}>
-                  {provider.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            名称
-            <input name="name" required maxLength={120} placeholder="例如 default" />
-          </label>
-          <label>
-            模型
-            <input name="model" required maxLength={160} placeholder="例如 doubao-seed-1.6" />
-          </label>
-          <label>
-            上下文窗口
-            <input name="context_window" type="number" min="0" defaultValue={0} />
-          </label>
+          <Select label="供应商" name="provider_id" required>
+            {providers.map((provider) => (
+              <option key={provider.id} value={provider.id}>
+                {provider.name}
+              </option>
+            ))}
+          </Select>
+          <Input label="名称" name="name" required maxLength={120} placeholder="例如 default" />
+          <Input label="模型" name="model" required maxLength={160} placeholder="例如 doubao-seed-1.6" />
+          <Input label="上下文窗口" name="context_window" type="number" min="0" defaultValue={0} />
           <div className="admin-form-actions">
-            <button
-              className="btn"
-              type="button"
+            <Button type="button"
               onClick={() => setProfileFormOpen((open) => !open)}
             >
               取消
-            </button>
-            <button className="btn primary" type="submit" disabled={providers.length === 0}>
+            </Button>
+            <Button variant="primary" type="submit" disabled={providers.length === 0}>
               保存 Profile
-            </button>
+            </Button>
           </div>
           <p className="admin-hint">
             先添加供应商，再创建 Profile。Harness 绑定 Profile 后，Agent 版本才能固定具体模型。
@@ -630,36 +554,36 @@ export function HarnessesPage() {
 
   return (
     <section className="view active" data-panel="harnesses">
-      <AdminHead
+      <PageHead
         title="Harness Center"
-        desc="配置执行框架与模型 Profile；两者解耦，Agent 版本再决定具体组合。"
+        description="配置执行框架与模型 Profile；两者解耦，Agent 版本再决定具体组合。"
+        meta={<span className="admin-scope"><i />租户级</span>}
         actions={
           <>
-            <button className="btn" type="button" onClick={() => void load()}>
+            <Button variant="ghost" type="button" onClick={() => goBack("more")}>
+              ← 返回
+            </Button>
+            <Button type="button" onClick={() => void load()}>
               刷新
-            </button>
-            <button
-              className="btn"
-              type="button"
+            </Button>
+            <Button type="button"
               onClick={() => setProviderFormOpen((open) => !open)}
             >
               模型供应商
-            </button>
-            <button
-              className="btn"
-              type="button"
+            </Button>
+            <Button type="button"
               onClick={() => setProfileFormOpen((open) => !open)}
             >
               模型 Profile
-            </button>
-            <button className="btn primary" type="button" onClick={() => setFormOpen((open) => !open)}>
+            </Button>
+            <Button variant="primary" type="button" onClick={() => setFormOpen((open) => !open)}>
               ＋ 新建 Harness
-            </button>
+            </Button>
           </>
         }
       />
 
-      {error ? <div className="io-block danger admin-error">{error}</div> : null}
+      {error ? <ErrorState title="Harness 配置读取失败" message={error} retry={() => void load()} /> : null}
 
       {providers.length === 0 ? (
         <AdminInsight text="还没有模型供应商：先添加供应商和 Profile，Harness 才有可绑定的模型。" />
@@ -694,7 +618,7 @@ export function HarnessesPage() {
         <div className="admin-stack">
           <AdminPanel title="Harness 注册表" more={`${harnesses.length} 个`}>
             {loading && harnesses.length === 0 ? (
-              <div className="muted-box">正在读取 Harness…</div>
+              <LoadingState label="正在读取 Harness" rows={3} />
             ) : harnesses.length === 0 ? (
               <EmptyState title="还没有 Harness" description="创建 native Harness 即可让 Agent 绑定执行框架" />
             ) : (

@@ -11,7 +11,7 @@ import { nativeWorkspace } from "../../workspace";
 import { client } from "../api";
 import { useConfirm } from "../confirm";
 import { goBack } from "../router";
-import { EmptyState, Tabs } from "../ui";
+import { Button, EmptyState, ErrorState, Input, LoadingState, PageHead, Tabs } from "../ui";
 
 type DeviceFilter = "all" | "online" | "offline" | "revoked";
 
@@ -113,41 +113,9 @@ function Stats({ cells }: { cells: { label: string; value: string | number; tone
       {cells.map((cell) => (
         <div key={cell.label} className={`stat-cell${cell.tone ? ` is-${cell.tone}` : ""}`}>
           <span>{cell.label}</span>
-          <strong style={cell.tone ? { color: `var(--${cell.tone})` } : undefined}>{cell.value}</strong>
+          <strong style={cell.tone ? { color: `var(--ipx-${cell.tone})` } : undefined}>{cell.value}</strong>
         </div>
       ))}
-    </div>
-  );
-}
-
-function AdminHead({
-  title,
-  description,
-  onMore,
-  actions,
-}: {
-  title: string;
-  description: string;
-  onMore: () => void;
-  actions: ReactNode;
-}) {
-  return (
-    <div className="page-head admin-head">
-      <div className="admin-head-main">
-        <div className="admin-eyebrow">
-          <span className="admin-eyebrow-glyph">{SPARK}</span>
-          扩展中心 · 智能管理
-        </div>
-        <div className="admin-title-line">
-          <h1>{title}</h1>
-          <span className="admin-scope"><i></i>租户级</span>
-        </div>
-        <p>{description}</p>
-      </div>
-      <div className="actions admin-actions">
-        <button className="btn ghost" type="button" onClick={onMore}>← 返回</button>
-        {actions}
-      </div>
     </div>
   );
 }
@@ -434,25 +402,25 @@ export function DevicesPage() {
             ) : null}
           </div>
           <div className="admin-row-actions">
-            <button className="btn sm" type="button" onClick={() => openRequests(device.id)}>调用明细</button>
+            <Button size="sm" type="button" onClick={() => openRequests(device.id)}>调用明细</Button>
             {isRevoked ? (
               <>
-                <button className="btn sm" type="button" disabled={working} onClick={() => void patchDevice(device.id, { status: "active" }, "设备已恢复")}>重新启用</button>
-                <button className="btn sm danger" type="button" disabled={working} onClick={() => void purgeDevice(device)}>删除</button>
+                <Button size="sm" type="button" disabled={working} onClick={() => void patchDevice(device.id, { status: "active" }, "设备已恢复")}>重新启用</Button>
+                <Button variant="danger" size="sm" type="button" disabled={working} onClick={() => void purgeDevice(device)}>删除</Button>
               </>
             ) : isPending ? (
               <>
-                <button className="btn sm" type="button" onClick={() => setEditing({ id: device.id, kind: "rename" })}>改名</button>
-                <button className="btn sm" type="button" onClick={() => setEditing({ id: device.id, kind: "caps" })}>授权</button>
-                <button className="btn sm primary" type="button" disabled={working} onClick={() => approve(device.id)}>批准配对</button>
-                <button className="btn sm danger" type="button" disabled={working} onClick={() => void patchDevice(device.id, { status: "revoked" }, "已拒绝该设备")}>拒绝</button>
+                <Button size="sm" type="button" onClick={() => setEditing({ id: device.id, kind: "rename" })}>改名</Button>
+                <Button size="sm" type="button" onClick={() => setEditing({ id: device.id, kind: "caps" })}>授权</Button>
+                <Button variant="primary" size="sm" type="button" disabled={working} onClick={() => approve(device.id)}>批准配对</Button>
+                <Button variant="danger" size="sm" type="button" disabled={working} onClick={() => void patchDevice(device.id, { status: "revoked" }, "已拒绝该设备")}>拒绝</Button>
               </>
             ) : (
               <>
-                <button className="btn sm" type="button" disabled={working} onClick={() => requestToken(device.id)}>配对令牌</button>
-                <button className="btn sm" type="button" onClick={() => setEditing({ id: device.id, kind: "rename" })}>改名</button>
-                <button className="btn sm" type="button" onClick={() => setEditing({ id: device.id, kind: "caps" })}>授权</button>
-                <button className="btn sm danger" type="button" disabled={working} onClick={() => void patchDevice(device.id, { status: "revoked" }, "设备已吊销")}>吊销</button>
+                <Button size="sm" type="button" disabled={working} onClick={() => requestToken(device.id)}>配对令牌</Button>
+                <Button size="sm" type="button" onClick={() => setEditing({ id: device.id, kind: "rename" })}>改名</Button>
+                <Button size="sm" type="button" onClick={() => setEditing({ id: device.id, kind: "caps" })}>授权</Button>
+                <Button variant="danger" size="sm" type="button" disabled={working} onClick={() => void patchDevice(device.id, { status: "revoked" }, "设备已吊销")}>吊销</Button>
               </>
             )}
           </div>
@@ -460,12 +428,12 @@ export function DevicesPage() {
         {editingKind === "rename" ? (
           <form className="admin-form admin-inline-form" onSubmit={(event) => void submitRename(event)}>
             <input type="hidden" name="device_id" value={device.id} />
-            <label>名称<input name="name" required maxLength={120} defaultValue={device.name} /></label>
-            <label>平台<input name="platform" maxLength={40} defaultValue={device.platform} placeholder="macOS / Windows / Linux" /></label>
-            <label>工作区<input name="workspace" maxLength={2000} defaultValue={device.workspace} placeholder="/Users/me/project" /></label>
+            <Input label="名称" name="name" required maxLength={120} defaultValue={device.name} />
+            <Input label="平台" name="platform" maxLength={40} defaultValue={device.platform} placeholder="macOS / Windows / Linux" />
+            <Input label="工作区" name="workspace" maxLength={2000} defaultValue={device.workspace} placeholder="/Users/me/project" />
             <div className="admin-form-actions">
-              <button className="btn" type="button" onClick={() => setEditing(null)}>取消</button>
-              <button className="btn primary" type="submit">保存</button>
+              <Button type="button" onClick={() => setEditing(null)}>取消</Button>
+              <Button variant="primary" type="submit">保存</Button>
             </div>
           </form>
         ) : null}
@@ -493,8 +461,8 @@ export function DevicesPage() {
               )}
             </div>
             <div className="admin-form-actions">
-              <button className="btn" type="button" onClick={() => setEditing(null)}>取消</button>
-              <button className="btn primary" type="submit">保存授权</button>
+              <Button type="button" onClick={() => setEditing(null)}>取消</Button>
+              <Button variant="primary" type="submit">保存授权</Button>
             </div>
           </form>
         ) : null}
@@ -539,22 +507,23 @@ export function DevicesPage() {
 
   return (
     <section className="view active" data-panel="devices">
-      <AdminHead
+      <PageHead
         title="本地设备"
         description="注册本机运行时，覆盖式授权工具能力，查看网关下发的调用明细。"
-        onMore={() => goBack("more")}
+        meta={<span className="admin-scope"><i />租户级</span>}
         actions={(
           <>
-            <button className="btn" type="button" onClick={refresh}>刷新</button>
-            <button className="btn" type="button" onClick={autoRegister}>自动注册本机</button>
-            <button className="btn primary" type="button" onClick={() => setFormOpen((open) => !open)}>＋ 注册设备</button>
+            <Button variant="ghost" type="button" onClick={() => goBack("more")}>← 返回</Button>
+            <Button type="button" onClick={refresh}>刷新</Button>
+            <Button type="button" onClick={autoRegister}>自动注册本机</Button>
+            <Button variant="primary" type="button" onClick={() => setFormOpen((open) => !open)}>＋ 注册设备</Button>
           </>
         )}
       />
 
-      {error ? <div className="io-block danger admin-error">{error}</div> : null}
+      {error ? <ErrorState title="设备列表读取失败" message={error} retry={refresh} /> : null}
       {gateway === "unreachable" ? (
-        <div className="io-block danger admin-error">设备网关不可达：无法判断在线状态，注册与授权仍会写库，但要等网关恢复后设备才能连上。</div>
+        <div className="io-block danger admin-error" role="alert">设备网关不可达：无法判断在线状态，注册与授权仍会写库，但要等网关恢复后设备才能连上。</div>
       ) : null}
 
       {devices.length === 0 ? (
@@ -582,9 +551,9 @@ export function DevicesPage() {
             <button className="more" type="button" onClick={() => setFormOpen(false)}>收起</button>
           </div>
           <form className="admin-form" onSubmit={(event) => void submitRegister(event)}>
-            <label>名称<input name="name" required maxLength={120} placeholder="我的 MacBook" /></label>
-            <label>平台<input name="platform" maxLength={40} placeholder="macOS" /></label>
-            <label className="span-2">工作区<input name="workspace" maxLength={2000} placeholder="/Users/me/Documents/project" /></label>
+            <Input label="名称" name="name" required maxLength={120} placeholder="我的 MacBook" />
+            <Input label="平台" name="platform" maxLength={40} placeholder="macOS" />
+            <Input label="工作区" fieldClassName="span-2" name="workspace" maxLength={2000} placeholder="/Users/me/Documents/project" />
             <div className="span-2">
               <span className="admin-field-label">授权能力（至少一项）</span>
               {deviceTools.length === 0 ? (
@@ -606,8 +575,8 @@ export function DevicesPage() {
               )}
             </div>
             <div className="admin-form-actions">
-              <button className="btn" type="button" onClick={() => setFormOpen(false)}>取消</button>
-              <button className="btn primary" type="submit">提交配对请求</button>
+              <Button type="button" onClick={() => setFormOpen(false)}>取消</Button>
+              <Button variant="primary" type="submit">提交配对请求</Button>
             </div>
             <p className="admin-hint">令牌只在提交时返回一次，请立即填入本地运行时；提交后设备处于待批准状态，管理员批准之前无法握手。</p>
           </form>
@@ -626,7 +595,7 @@ export function DevicesPage() {
               <dt>令牌</dt><dd className="mono admin-token">{token.token}</dd>
             </dl>
             <div className="admin-row-actions">
-              <button className="btn sm" type="button" onClick={copyToken}>复制令牌</button>
+              <Button size="sm" type="button" onClick={copyToken}>复制令牌</Button>
             </div>
             <p className="admin-hint">
               {"本地运行时启动参数：--gateway ws://127.0.0.1:8110/device/ws --tenant <tenant> --device-id <上方 ID> --token <上方令牌>"}
@@ -639,7 +608,7 @@ export function DevicesPage() {
         <Panel title="设备列表" more={`显示 ${visible.length} / ${devices.length}`}>
           <div className="admin-toolbar">
             <input id="dev-search" className="admin-search" defaultValue={query} ref={searchRef} placeholder="搜索名称、平台或工作区" />
-            <button className="btn sm" type="button" onClick={applySearch}>搜索</button>
+            <Button size="sm" type="button" onClick={applySearch}>搜索</Button>
           </div>
           <Tabs
             items={FILTERS}
@@ -674,7 +643,7 @@ export function DevicesPage() {
                 ariaLabel="调用状态"
               />
               {requestsLoading ? (
-                <div className="muted-box">正在读取调用明细……</div>
+                <LoadingState label="正在读取调用明细" rows={2} />
               ) : requests.length === 0 ? (
                 <EmptyState title="还没有下发记录" description="Agent 调用这台设备上的工具后，这里会出现参数、结果大小与耗时" />
               ) : (

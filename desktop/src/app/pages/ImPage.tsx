@@ -5,7 +5,7 @@ import type { AgentDirectoryEntry, KnowledgeBase } from "../../types";
 import { client } from "../api";
 import { toast } from "../../ui";
 import { PairingDialog } from "./PairingDialog";
-import { DataTable, PageHead, Tabs } from "../ui";
+import { Button, DataTable, EmptyState, ErrorState, Input, LoadingState, PageHead, Select, Tabs } from "../ui";
 
 interface PlatformMeta {
   id: string;
@@ -273,13 +273,13 @@ export function ImPage() {
         title="手机与 IM"
         description="手机扫码接入桌面端；也可以把飞书、Telegram 等私聊接到同一条会话。"
         actions={<>
-          <button className="btn" type="button" disabled={Boolean(busy)} onClick={() => void startAll()}>启动已启用平台</button>
-          <button className="btn" type="button" disabled={Boolean(busy)} onClick={() => void load()}>刷新</button>
+          <Button type="button" disabled={Boolean(busy)} onClick={() => void startAll()}>启动已启用平台</Button>
+          <Button type="button" disabled={Boolean(busy)} onClick={() => void load()}>刷新</Button>
         </>}
       />
-      {error && <div className="ep-error" role="alert">{error}</div>}
-      {busy && <div className="ep-busy"><span className="spinner"></span>{busy}</div>}
-      {loading && <section className="panel"><div className="panel-body">加载 IM 配置…</div></section>}
+      {error && <ErrorState title="IM 配置读取失败" message={error} retry={() => void load()} />}
+      {busy && <div className="ep-busy" role="status" aria-live="polite"><span className="spinner"></span>{busy}</div>}
+      {loading && <section className="panel"><div className="panel-body"><LoadingState label="正在读取 IM 配置" rows={3} /></div></section>}
 
       <Panel title="手机连接">
         <div className="im-phone">
@@ -291,13 +291,11 @@ export function ImPage() {
               <strong>手机 App 扫码登录</strong>
               <p>用 IPX 手机 App 扫描一次性二维码，即可用同一账号查看任务、处理审批，数据仍留在当前租户。</p>
             </div>
-            <button
-              className="btn primary"
-              type="button"
+            <Button variant="primary" type="button"
               onClick={() => setPairingOpen(true)}
             >
               生成配对二维码
-            </button>
+            </Button>
           </div>
           <dl className="im-phone-meta">
             <div><dt>配对方式</dt><dd>一次性二维码</dd></div>
@@ -312,7 +310,7 @@ export function ImPage() {
         <Panel title="IM 账号配对">
           {pairingCode}
           <div className="ep-form-actions">
-            <button className="btn primary" type="button" disabled={Boolean(busy)} onClick={() => void generatePairing()}>生成配对码</button>
+            <Button variant="primary" type="button" disabled={Boolean(busy)} onClick={() => void generatePairing()}>生成配对码</Button>
             <span className="ep-muted">把 6 位码发给你自己的机器人私聊即可完成配对。</span>
           </div>
           {config.paired_users.length ? (
@@ -343,48 +341,40 @@ export function ImPage() {
                   header: "操作",
                   cellClassName: "ep-actions-cell",
                   render: (user) => (
-                    <button
-                      className="btn sm danger"
-                      type="button"
+                    <Button variant="danger" size="sm" type="button"
                       disabled={Boolean(busy)}
                       onClick={() => void revoke(user.platform, user.user_id)}
                     >
                       解绑
-                    </button>
+                    </Button>
                   ),
                 },
               ]}
               rows={config.paired_users}
               rowKey={(user) => `${user.platform}-${user.user_id}`}
             />
-          ) : <p className="ep-muted">还没有已配对账号。</p>}
+          ) : <EmptyState title="还没有已配对账号" description="生成配对码并在机器人私聊中发送后，账号会出现在这里" />}
         </Panel>
       )}
 
       {config && (
         <Panel title="默认目标">
           <form className="ep-form" onSubmit={(event) => { event.preventDefault(); void saveTarget(); }}>
-            <label className="ep-field"><span>知识库（必填）</span>
-              <select value={targetKb} onChange={(event) => setTargetKb(event.target.value)}>
-                <option value="">请选择知识库</option>
-                {kbs.map((kb) => <option key={kb.id} value={kb.id}>{`${kb.name} · ${kb.document_count} 篇`}</option>)}
-              </select>
-            </label>
-            <label className="ep-field"><span>Agent</span>
-              <select value={targetAgent} onChange={(event) => setTargetAgent(event.target.value)}>
-                <option value="">自动路由 Agent</option>
-                {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
-              </select>
-            </label>
-            <label className="ep-field"><span>权限模式</span>
-              <select value={permissionMode} onChange={(event) => setPermissionMode(event.target.value)}>
-                <option value="default">默认审批</option>
-                <option value="auto">自动执行（仅关键操作审批）</option>
-                <option value="read_only">只读（仅低风险工具）</option>
-              </select>
-            </label>
+            <Select label="知识库（必填）" value={targetKb} onChange={(event) => setTargetKb(event.target.value)}>
+              <option value="">请选择知识库</option>
+              {kbs.map((kb) => <option key={kb.id} value={kb.id}>{`${kb.name} · ${kb.document_count} 篇`}</option>)}
+            </Select>
+            <Select label="Agent" value={targetAgent} onChange={(event) => setTargetAgent(event.target.value)}>
+              <option value="">自动路由 Agent</option>
+              {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+            </Select>
+            <Select label="权限模式" value={permissionMode} onChange={(event) => setPermissionMode(event.target.value)}>
+              <option value="default">默认审批</option>
+              <option value="auto">自动执行（仅关键操作审批）</option>
+              <option value="read_only">只读（仅低风险工具）</option>
+            </Select>
             <div className="ep-form-actions">
-              <button className="btn primary" type="submit" disabled={Boolean(busy)}>保存默认目标</button>
+              <Button variant="primary" type="submit" disabled={Boolean(busy)}>保存默认目标</Button>
               <span className="ep-muted">IM 里的新会话会在这个知识库下执行；留空会提示先配置。</span>
             </div>
           </form>
@@ -407,21 +397,15 @@ export function ImPage() {
                 <StatusChips status={telegramStatus} configured={Boolean(telegramPlatform?.configured)} />
               </div>
               <form className="ep-form" onSubmit={(event) => { event.preventDefault(); void saveTelegram(); }}>
-                <label className="ep-field"><span>Bot Token</span>
-                  <input type="password" spellCheck={false} placeholder={tokenPlaceholder} value={botToken} onChange={(event) => setBotToken(event.target.value)} />
-                </label>
-                <label className="ep-field"><span>API 地址（可选）</span>
-                  <input spellCheck={false} placeholder="https://api.telegram.org" value={apiBase} onChange={(event) => setApiBase(event.target.value)} />
-                </label>
-                <label className="ep-field"><span>允许的用户（可选，逗号分隔）</span>
-                  <input spellCheck={false} placeholder="Telegram 用户 ID" value={allowedUsers} onChange={(event) => setAllowedUsers(event.target.value)} />
-                </label>
+                <Input label="Bot Token" type="password" spellCheck={false} placeholder={tokenPlaceholder} value={botToken} onChange={(event) => setBotToken(event.target.value)} />
+                <Input label="API 地址（可选）" spellCheck={false} placeholder="https://api.telegram.org" value={apiBase} onChange={(event) => setApiBase(event.target.value)} />
+                <Input label="允许的用户（可选，逗号分隔）" spellCheck={false} placeholder="Telegram 用户 ID" value={allowedUsers} onChange={(event) => setAllowedUsers(event.target.value)} />
                 <label className="ep-check">
                   <input type="checkbox" checked={telegramEnabled} onChange={(event) => setTelegramEnabled(event.target.checked)} /> <span>启用 Telegram 适配器</span>
                 </label>
                 <div className="ep-form-actions">
-                  <button className="btn primary" type="submit" disabled={Boolean(busy)}>保存并启动</button>
-                  <button className="btn" type="button" disabled={Boolean(busy)} onClick={() => void stop("telegram")}>停止</button>
+                  <Button variant="primary" type="submit" disabled={Boolean(busy)}>保存并启动</Button>
+                  <Button type="button" disabled={Boolean(busy)} onClick={() => void stop("telegram")}>停止</Button>
                 </div>
               </form>
             </Panel>

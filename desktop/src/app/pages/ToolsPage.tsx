@@ -5,7 +5,7 @@ import { client } from "../api";
 import type { CapabilityItem, CapabilityStatus } from "../capabilities-api";
 import { useCapabilities } from "../hooks/useCapabilities";
 import { goBack, useNavigate } from "../router";
-import { PageHead, TablePager, useLocalPagination } from "../ui";
+import { Button, EmptyState, LoadingState, PageHead, TablePager, useLocalPagination } from "../ui";
 
 const SOURCE_LABEL: Record<string, string> = {
   builtin: "内置",
@@ -97,15 +97,15 @@ export function ToolsPage() {
         title="能力中心"
         description="统一查看内置、远程 MCP、本地设备与 Skill 的当前有效状态，以及不可用的原因。"
         actions={<>
-          <button className="btn sm" type="button" onClick={() => navigate("skills")}>
+          <Button size="sm" type="button" onClick={() => navigate("skills")}>
             Skills
-          </button>
-          <button className="btn sm" type="button" onClick={() => navigate("mcp")}>
+          </Button>
+          <Button size="sm" type="button" onClick={() => navigate("mcp")}>
             MCP 服务
-          </button>
-          <button className="btn sm" type="button" onClick={() => goBack("more")}>
+          </Button>
+          <Button size="sm" type="button" onClick={() => goBack("more")}>
             返回
-          </button>
+          </Button>
         </>}
       />
 
@@ -160,18 +160,18 @@ export function ToolsPage() {
             </option>
           ))}
         </select>
-        <button className="btn sm" type="button" onClick={() => void reload()} disabled={loading}>
+        <Button size="sm" type="button" onClick={() => void reload()} disabled={loading}>
           {loading ? "刷新中…" : "刷新"}
-        </button>
+        </Button>
       </div>
 
       {error ? (
         <div className="cap-error" role="alert">
           <strong>能力目录读取失败</strong>
           <span>{error}</span>
-          <button className="btn sm" type="button" onClick={() => void reload()}>
+          <Button size="sm" type="button" onClick={() => void reload()}>
             重试
-          </button>
+          </Button>
         </div>
       ) : null}
 
@@ -182,20 +182,20 @@ export function ToolsPage() {
             <span className="more">显示 {visible.length} / {tools.length}</span>
           </div>
           {loading && tools.length === 0 ? (
-            <div className="panel-body muted-box">正在读取能力目录……</div>
+            <div className="panel-body"><LoadingState label="正在读取能力目录" rows={3} /></div>
           ) : visible.length === 0 ? (
-            <div className="panel-body muted-box">
-              {tools.length === 0 ? "当前租户还没有登记工具。" : "没有匹配筛选条件的工具。"}
-            </div>
+            <EmptyState
+              title={tools.length === 0 ? "还没有登记工具" : "没有匹配的工具"}
+              description={tools.length === 0 ? "工具在 MCP、插件或设备接入后会自动出现在这里" : "换个关键词或筛选条件"}
+            />
           ) : (
             <div className="cap-list" role="list">
               {paged.rows.map((item) => (
                 <button
                   key={`${item.id}:${item.version}`}
                   type="button"
-                  role="listitem"
                   className={`cap-row${selected?.id === item.id ? " is-active" : ""}`}
-                  aria-current={selected?.id === item.id}
+                  aria-current={selected?.id === item.id ? "true" : undefined}
                   onClick={() => setSelectedId(item.id)}
                 >
                   <span className="cap-row-main">
@@ -260,7 +260,7 @@ export function ToolsPage() {
               ) : null}
             </div>
           ) : (
-            <div className="panel-body muted-box">从左侧选择一个工具查看参数与状态。</div>
+            <EmptyState title="从左侧选择一个工具" description="选中后可查看输入参数、绑定数与不可用原因" />
           )}
         </section>
       </div>

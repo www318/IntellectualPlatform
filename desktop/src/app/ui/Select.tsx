@@ -1,4 +1,4 @@
-import { useId, type SelectHTMLAttributes } from "react";
+import { useId, type ReactNode, type SelectHTMLAttributes } from "react";
 
 import { cn } from "./primitives";
 
@@ -8,13 +8,16 @@ export interface SelectOption {
   disabled?: boolean;
 }
 
-export interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, "children"> {
+export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
   label?: string;
   hint?: string;
   error?: string;
   fieldId?: string;
-  options: SelectOption[];
+  /** 包裹层的类名，用于页面级布局（例如栅格跨列）。 */
+  fieldClassName?: string;
+  options?: SelectOption[];
   placeholder?: string;
+  children?: ReactNode;
 }
 
 /** 统一下拉框：选项由调用方提供，错误与提示语义与 Input 一致。 */
@@ -23,9 +26,11 @@ export function Select({
   hint,
   error,
   fieldId,
+  fieldClassName,
   id,
-  options,
+  options = [],
   placeholder,
+  children,
   className,
   ...rest
 }: SelectProps) {
@@ -36,7 +41,7 @@ export function Select({
     undefined;
 
   return (
-    <div className={cn("ui-field", error ? "has-error" : null)}>
+    <div className={cn("ui-field", fieldClassName, error ? "has-error" : null)}>
       {label ? (
         <label className="ui-label" htmlFor={selectId}>
           {label}
@@ -55,6 +60,7 @@ export function Select({
             {option.label}
           </option>
         ))}
+        {children}
       </select>
       {hint ? (
         <p className="ui-hint" id={`${selectId}-hint`}>

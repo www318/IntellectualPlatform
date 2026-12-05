@@ -12,7 +12,7 @@ import type {
 import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { goBack } from "../router";
-import { EmptyState, Tabs } from "../ui";
+import { Button, EmptyState, ErrorState, Input, LoadingState, PageHead, Select, Tabs, Textarea } from "../ui";
 
 type SkillFilter = "all" | SkillStatus;
 
@@ -104,41 +104,9 @@ function Stats({ cells }: { cells: { label: string; value: string | number; tone
       {cells.map((cell) => (
         <div key={cell.label} className={`stat-cell${cell.tone ? ` is-${cell.tone}` : ""}`}>
           <span>{cell.label}</span>
-          <strong style={cell.tone ? { color: `var(--${cell.tone})` } : undefined}>{cell.value}</strong>
+          <strong style={cell.tone ? { color: `var(--ipx-${cell.tone})` } : undefined}>{cell.value}</strong>
         </div>
       ))}
-    </div>
-  );
-}
-
-function AdminHead({
-  title,
-  description,
-  onMore,
-  actions,
-}: {
-  title: string;
-  description: string;
-  onMore: () => void;
-  actions: ReactNode;
-}) {
-  return (
-    <div className="page-head admin-head">
-      <div className="admin-head-main">
-        <div className="admin-eyebrow">
-          <span className="admin-eyebrow-glyph">{SPARK}</span>
-          扩展中心 · 智能管理
-        </div>
-        <div className="admin-title-line">
-          <h1>{title}</h1>
-          <span className="admin-scope"><i></i>租户级</span>
-        </div>
-        <p>{description}</p>
-      </div>
-      <div className="actions admin-actions">
-        <button className="btn ghost" type="button" onClick={onMore}>← 返回</button>
-        {actions}
-      </div>
     </div>
   );
 }
@@ -513,7 +481,7 @@ export function SkillsPage() {
       return <Panel title="技能详情"><EmptyState title="选择一个技能" description="左侧列表里点一条技能，查看内容、版本与操作" /></Panel>;
     }
     if (detailLoading) {
-      return <Panel title="技能详情"><div className="panel-body muted-box">正在读取技能内容……</div></Panel>;
+      return <Panel title="技能详情"><div className="panel-body"><LoadingState label="正在读取技能内容" rows={3} /></div></Panel>;
     }
     if (!detail) {
       return <Panel title="技能详情"><EmptyState title="技能不可用" description="它可能已被删除，刷新列表后再试" /></Panel>;
@@ -535,9 +503,7 @@ export function SkillsPage() {
           <p className="admin-desc">{skill.description || "无描述"}</p>
           <pre className="admin-content">{skill.content || "（没有内容）"}</pre>
           <div className="admin-row-actions">
-            <button
-              className="btn sm primary"
-              type="button"
+            <Button variant="primary" size="sm" type="button"
               onClick={() => {
                 setSelectedId(skill.id);
                 setEditorId(skill.id);
@@ -545,10 +511,10 @@ export function SkillsPage() {
               }}
             >
               编辑
-            </button>
-            <button className="btn sm" type="button" onClick={() => toggleSkill(skill.id)}>{skill.enabled ? "停用" : "启用"}</button>
-            <button className="btn sm" type="button" onClick={toggleVersions}>版本历史</button>
-            <button className="btn sm danger" type="button" onClick={() => deleteSkill(skill.id)}>删除</button>
+            </Button>
+            <Button size="sm" type="button" onClick={() => toggleSkill(skill.id)}>{skill.enabled ? "停用" : "启用"}</Button>
+            <Button size="sm" type="button" onClick={toggleVersions}>版本历史</Button>
+            <Button variant="danger" size="sm" type="button" onClick={() => deleteSkill(skill.id)}>删除</Button>
           </div>
           {versionsOpen ? (
             <div className="admin-subpanel">
@@ -564,14 +530,12 @@ export function SkillsPage() {
                         <div className="task-sub">{version.change_note || "无版本说明"} · {fmtTime(version.created_at)}</div>
                       </div>
                       <div className="admin-row-actions">
-                        <button
-                          className="btn sm"
-                          type="button"
+                        <Button size="sm" type="button"
                           disabled={busy === "rollback"}
                           onClick={() => rollback(version.version)}
                         >
                           回滚到此版本
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   ))}
@@ -612,12 +576,12 @@ export function SkillsPage() {
           </div>
           <div className="admin-row-actions">
             {candidate.status === "pending" ? (
-              <button className="btn sm" type="button" disabled={working} onClick={() => evaluateCandidate(candidate.id)}>评测</button>
+              <Button size="sm" type="button" disabled={working} onClick={() => evaluateCandidate(candidate.id)}>评测</Button>
             ) : null}
             {candidate.status === "evaluated" ? (
               <>
-                <button className="btn sm primary" type="button" disabled={working} onClick={() => void decideCandidate(candidate.id, "approved")}>发布为技能</button>
-                <button className="btn sm danger" type="button" disabled={working} onClick={() => void decideCandidate(candidate.id, "rejected")}>拒绝</button>
+                <Button variant="primary" size="sm" type="button" disabled={working} onClick={() => void decideCandidate(candidate.id, "approved")}>发布为技能</Button>
+                <Button variant="danger" size="sm" type="button" disabled={working} onClick={() => void decideCandidate(candidate.id, "rejected")}>拒绝</Button>
               </>
             ) : null}
           </div>
@@ -643,24 +607,23 @@ export function SkillsPage() {
 
   return (
     <section className="view active" data-panel="skills">
-      <AdminHead
+      <PageHead
         title="Skills"
         description="维护企业技能的内容、启停与版本，并在发布前预览命中情况。"
-        onMore={() => goBack("more")}
+        meta={<span className="admin-scope"><i />租户级</span>}
         actions={(
           <>
-            <button className="btn" type="button" onClick={() => void loadList()}>刷新</button>
-            <button className="btn" type="button" onClick={() => void exportSkills()}>导出</button>
-            <button className="btn" type="button" onClick={() => setImportOpen((open) => !open)}>导入</button>
-            <button
-              className="btn"
-              type="button"
+            <Button variant="ghost" type="button" onClick={() => goBack("more")}>← 返回</Button>
+            <Button type="button" onClick={() => void loadList()}>刷新</Button>
+            <Button type="button" onClick={() => void exportSkills()}>导出</Button>
+            <Button type="button" onClick={() => setImportOpen((open) => !open)}>导入</Button>
+            <Button type="button"
               disabled={packageBusy}
               title="选择包含 SKILL.md 的目录，先预览再导入"
               onClick={() => packageInputRef.current?.click()}
             >
               {packageBusy ? "导入中…" : "导入本地技能包"}
-            </button>
+            </Button>
             <input
               ref={(element) => {
                 packageInputRef.current = element;
@@ -675,23 +638,21 @@ export function SkillsPage() {
                 event.target.value = "";
               }}
             />
-            <button className="btn" type="button" onClick={() => setPreviewOpen((open) => !open)}>匹配预览</button>
-            <button className="btn" type="button" onClick={toggleCandidates}>学习候选</button>
-            <button
-              className="btn primary"
-              type="button"
+            <Button type="button" onClick={() => setPreviewOpen((open) => !open)}>匹配预览</Button>
+            <Button type="button" onClick={toggleCandidates}>学习候选</Button>
+            <Button variant="primary" type="button"
               onClick={() => {
                 setEditorId(null);
                 setEditorOpen(true);
               }}
             >
               ＋ 新建技能
-            </button>
+            </Button>
           </>
         )}
       />
 
-      {error ? <div className="io-block danger admin-error">{error}</div> : null}
+      {error ? <ErrorState title="Skills 读取失败" message={error} retry={() => void loadList()} /> : null}
 
       {!masterEnabled ? (
         <Insight text="技能运行时总开关已关闭，所有技能都不会参与匹配；确认后再重新开启。" tone="warn" />
@@ -715,12 +676,17 @@ export function SkillsPage() {
             <button className="more" type="button" onClick={() => setImportOpen(false)}>收起</button>
           </div>
           <form className="admin-form" onSubmit={(event) => void importSkills(event)}>
-            <label className="span-2">粘贴导出的 JSON（数组或 {'{ "skills": [...] }'}）
-              <textarea name="payload" required rows={10} placeholder={'{"skills":[{"name":"...","content":"..."}]}'} />
-            </label>
+            <Textarea
+              label={'粘贴导出的 JSON（数组或 { "skills": [...] }）'}
+              fieldClassName="span-2"
+              name="payload"
+              required
+              rows={10}
+              placeholder={'{"skills":[{"name":"...","content":"..."}]}'}
+            />
             <div className="admin-form-actions">
-              <button className="btn" type="button" onClick={() => setImportOpen(false)}>取消</button>
-              <button className="btn primary" type="submit">导入并合并</button>
+              <Button type="button" onClick={() => setImportOpen(false)}>取消</Button>
+              <Button variant="primary" type="submit">导入并合并</Button>
             </div>
             <p className="admin-hint">同名技能会按内容更新或跳过；导入结果会返回新增、更新与跳过的数量。</p>
           </form>
@@ -741,54 +707,48 @@ export function SkillsPage() {
               onSubmit={(event) => void saveSkill(event)}
             >
               <input type="hidden" name="skill_id" value={editorId ?? ""} />
-              <label>名称
-                <input name="name" required pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{1,119}" defaultValue={skill?.name ?? ""} placeholder="refund-playbook" />
-              </label>
-              <label>版本说明<input name="change_note" maxLength={500} placeholder="这次改动改了什么（可选）" /></label>
-              <label className="span-2">描述
-                <input name="description" maxLength={500} defaultValue={skill?.description ?? ""} placeholder="给 Agent 看的一句话说明" />
-              </label>
-              <label>范围
-                <select name="scope" defaultValue={skill?.scope ?? "enterprise"}>
-                  {SKILL_SCOPES.map((scope) => (
-                    <option key={scope} value={scope}>{SKILL_SCOPE_LABEL[scope]}</option>
-                  ))}
-                </select>
-              </label>
-              <label>状态
-                <select name="status" defaultValue={skill?.status ?? "published"}>
-                  {(["draft", "published", "archived"] as SkillStatus[]).map((status) => (
-                    <option key={status} value={status}>
-                      {status === "draft" ? "草稿" : status === "archived" ? "已归档" : "已发布"}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>归属 Agent（范围为 Agent 时必填）
-                <select name="agent_id" defaultValue={skill?.agent_id ?? ""}>
-                  <option value="">按范围自动</option>
-                  {agents.map((agent) => (
-                    <option key={agent.id} value={agent.id}>{agent.name}</option>
-                  ))}
-                </select>
-              </label>
-              <label>归属部门（范围为部门时必填）
-                <select name="department_id" defaultValue={skill?.department_id ?? ""}>
-                  <option value="">按范围自动</option>
-                  {departments.map((department) => (
-                    <option key={department.id} value={department.id}>{department.name}</option>
-                  ))}
-                </select>
-              </label>
+              <Input label="名称" name="name" required pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{1,119}" defaultValue={skill?.name ?? ""} placeholder="refund-playbook" />
+              <Input label="版本说明" name="change_note" maxLength={500} placeholder="这次改动改了什么（可选）" />
+              <Input label="描述" fieldClassName="span-2" name="description" maxLength={500} defaultValue={skill?.description ?? ""} placeholder="给 Agent 看的一句话说明" />
+              <Select label="范围" name="scope" defaultValue={skill?.scope ?? "enterprise"}>
+                {SKILL_SCOPES.map((scope) => (
+                  <option key={scope} value={scope}>{SKILL_SCOPE_LABEL[scope]}</option>
+                ))}
+              </Select>
+              <Select label="状态" name="status" defaultValue={skill?.status ?? "published"}>
+                {(["draft", "published", "archived"] as SkillStatus[]).map((status) => (
+                  <option key={status} value={status}>
+                    {status === "draft" ? "草稿" : status === "archived" ? "已归档" : "已发布"}
+                  </option>
+                ))}
+              </Select>
+              <Select label="归属 Agent（范围为 Agent 时必填）" name="agent_id" defaultValue={skill?.agent_id ?? ""}>
+                <option value="">按范围自动</option>
+                {agents.map((agent) => (
+                  <option key={agent.id} value={agent.id}>{agent.name}</option>
+                ))}
+              </Select>
+              <Select label="归属部门（范围为部门时必填）" name="department_id" defaultValue={skill?.department_id ?? ""}>
+                <option value="">按范围自动</option>
+                {departments.map((department) => (
+                  <option key={department.id} value={department.id}>{department.name}</option>
+                ))}
+              </Select>
               <label className="admin-check span-2">
                 <input type="checkbox" name="enabled" defaultChecked={skill?.enabled !== false} /> 启用（关闭后运行时不注入）
               </label>
-              <label className="span-2">技能内容
-                <textarea name="content" required rows={10} placeholder="触发条件、步骤、约束与示例。保存后版本号 +1。" defaultValue={skill?.content ?? ""} />
-              </label>
+              <Textarea
+                label="技能内容"
+                fieldClassName="span-2"
+                name="content"
+                required
+                rows={10}
+                placeholder="触发条件、步骤、约束与示例。保存后版本号 +1。"
+                defaultValue={skill?.content ?? ""}
+              />
               <div className="admin-form-actions">
-                <button className="btn" type="button" onClick={closeEditor}>取消</button>
-                <button className="btn primary" type="submit" disabled={busy === "save"}>保存技能</button>
+                <Button type="button" onClick={closeEditor}>取消</Button>
+                <Button variant="primary" type="submit" disabled={busy === "save"}>保存技能</Button>
               </div>
               <p className="admin-hint">同名技能在租户内唯一；内容变化会生成新版本，无变化不升版。</p>
             </form>
@@ -811,7 +771,7 @@ export function SkillsPage() {
                 ref={previewInputRef}
                 placeholder="输入一个真实问题，看看会命中哪些技能"
               />
-              <button className="btn sm primary" type="button" disabled={busy === "preview"} onClick={() => void runPreview()}>预览</button>
+              <Button variant="primary" size="sm" type="button" disabled={busy === "preview"} onClick={() => void runPreview()}>预览</Button>
             </div>
             {preview === null ? (
               <p className="admin-hint">预览只读，不会改动技能或运行记录；总开关关闭时不会命中任何技能。</p>
@@ -840,7 +800,7 @@ export function SkillsPage() {
         <Panel title="技能目录" more={`显示 ${visible.length} / ${skills.length}`}>
           <div className="admin-toolbar">
             <input id="skill-search" className="admin-search" defaultValue={query} ref={searchRef} placeholder="搜索名称、描述或归属" />
-            <button className="btn sm" type="button" onClick={() => setQuery(searchRef.current?.value ?? "")}>搜索</button>
+            <Button size="sm" type="button" onClick={() => setQuery(searchRef.current?.value ?? "")}>搜索</Button>
           </div>
           <Tabs
             items={FILTERS}
@@ -893,11 +853,11 @@ export function SkillsPage() {
           <div className="panel-body">
             <div className="admin-toolbar admin-toolbar-flat">
               <input id="candidate-run-id" className="admin-search" placeholder="粘贴一次已完成运行的 ID 生成候选" />
-              <button className="btn sm" type="button">生成候选</button>
-              <button className="btn sm" type="button" onClick={() => void loadCandidates()}>刷新</button>
+              <Button size="sm" type="button">生成候选</Button>
+              <Button size="sm" type="button" onClick={() => void loadCandidates()}>刷新</Button>
             </div>
             {candidatesLoading ? (
-              <div className="muted-box">正在读取学习候选……</div>
+              <LoadingState label="正在读取学习候选" rows={2} />
             ) : candidates.length === 0 ? (
               <EmptyState title="还没有学习候选" description="运行的步骤足够完整时，可以把它提炼成技能候选" />
             ) : (

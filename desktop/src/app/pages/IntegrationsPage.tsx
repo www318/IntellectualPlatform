@@ -13,7 +13,7 @@ import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
 import { fmtTime, statusMeta, toast } from "../../ui";
-import { DataTable, PageHead, Tabs } from "../ui";
+import { Button, DataTable, EmptyState, ErrorState, Input, LoadingState, PageHead, Select, Tabs, Textarea } from "../ui";
 
 type Tab = "oauth" | "feishu" | "mapping" | "conventions";
 
@@ -341,9 +341,9 @@ export function IntegrationsPage() {
                   cellClassName: "ep-actions-cell",
                   render: (conn) => (
                     <>
-                      <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void authorize(conn)}>授权</button>
-                      <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void refreshConnection(conn)}>刷新</button>
-                      <button className="btn sm danger" type="button" disabled={Boolean(busy)} onClick={() => void deleteConnection(conn)}>删除</button>
+                      <Button size="sm" type="button" disabled={Boolean(busy)} onClick={() => void authorize(conn)}>授权</Button>
+                      <Button size="sm" type="button" disabled={Boolean(busy)} onClick={() => void refreshConnection(conn)}>刷新</Button>
+                      <Button variant="danger" size="sm" type="button" disabled={Boolean(busy)} onClick={() => void deleteConnection(conn)}>删除</Button>
                     </>
                   ),
                 },
@@ -351,16 +351,16 @@ export function IntegrationsPage() {
               rows={oauth}
               rowKey={(conn) => conn.id}
             />
-          ) : <p className="ep-muted">还没有 OAuth 连接</p>}
+          ) : <EmptyState title="还没有 OAuth 连接" description="在下方新建连接后，才能授权第三方服务" />}
         </Panel>
         <Panel title="新建连接">
           <form className="ep-form" onSubmit={createOAuth}>
-            <label className="ep-field"><span>提供方</span><select name="provider"><option value="github">GitHub</option><option value="google">Google</option><option value="feishu">飞书</option></select></label>
-            <label className="ep-field"><span>名称</span><input name="name" required placeholder="GitHub 仓库连接" /></label>
-            <label className="ep-field"><span>Client ID 环境变量</span><input name="client_id_env" required placeholder="GITHUB_CLIENT_ID" spellCheck={false} /></label>
-            <label className="ep-field"><span>Client Secret 环境变量</span><input name="client_secret_env" required placeholder="GITHUB_CLIENT_SECRET" spellCheck={false} /></label>
-            <label className="ep-field"><span>Scopes</span><input name="scopes" placeholder="repo, read:user" /></label>
-            <div className="ep-form-actions"><button className="btn primary" type="submit" disabled={Boolean(busy)}>创建连接</button></div>
+            <Select label="提供方" name="provider"><option value="github">GitHub</option><option value="google">Google</option><option value="feishu">飞书</option></Select>
+            <Input label="名称" name="name" required placeholder="GitHub 仓库连接" />
+            <Input label="Client ID 环境变量" name="client_id_env" required placeholder="GITHUB_CLIENT_ID" spellCheck={false} />
+            <Input label="Client Secret 环境变量" name="client_secret_env" required placeholder="GITHUB_CLIENT_SECRET" spellCheck={false} />
+            <Input label="Scopes" name="scopes" placeholder="repo, read:user" />
+            <div className="ep-form-actions"><Button variant="primary" type="submit" disabled={Boolean(busy)}>创建连接</Button></div>
           </form>
         </Panel>
       </>
@@ -385,20 +385,20 @@ export function IntegrationsPage() {
                   key: "actions",
                   header: "操作",
                   render: (binding) => (
-                    <button className="btn sm danger" type="button" disabled={Boolean(busy)} onClick={() => void unbindChat(binding)}>解绑</button>
+                    <Button variant="danger" size="sm" type="button" disabled={Boolean(busy)} onClick={() => void unbindChat(binding)}>解绑</Button>
                   ),
                 },
               ]}
               rows={bindings}
               rowKey={(binding) => binding.id}
             />
-          ) : <p className="ep-muted">还没有绑定</p>}
+          ) : <EmptyState title="还没有绑定" description="把飞书群与知识库绑定后，群消息会进入对应知识库" />}
         </Panel>
         <Panel title="绑定群聊">
           <form className="ep-form" onSubmit={bindChat}>
-            <label className="ep-field"><span>群 ID</span><input name="chat_id" required placeholder="oc_xxx" spellCheck={false} /></label>
-            <label className="ep-field"><span>知识库</span><select name="knowledge_base_id">{kbOptions}</select></label>
-            <div className="ep-form-actions"><button className="btn primary" type="submit" disabled={Boolean(busy)}>绑定</button></div>
+            <Input label="群 ID" name="chat_id" required placeholder="oc_xxx" spellCheck={false} />
+            <Select label="知识库" name="knowledge_base_id">{kbOptions}</Select>
+            <div className="ep-form-actions"><Button variant="primary" type="submit" disabled={Boolean(busy)}>绑定</Button></div>
           </form>
         </Panel>
       </>
@@ -425,21 +425,21 @@ export function IntegrationsPage() {
                   key: "actions",
                   header: "操作",
                   render: (mapping) => (
-                    <button className="btn sm danger" type="button" disabled={Boolean(busy)} onClick={() => void unmapUser(mapping)}>解除</button>
+                    <Button variant="danger" size="sm" type="button" disabled={Boolean(busy)} onClick={() => void unmapUser(mapping)}>解除</Button>
                   ),
                 },
               ]}
               rows={mappings}
               rowKey={(mapping) => mapping.id}
             />
-          ) : <p className="ep-muted">还没有身份映射</p>}
+          ) : <EmptyState title="还没有身份映射" description="新增映射后，飞书账号会对应到 IPX 用户" />}
         </Panel>
         <Panel title="新增映射">
           <form className="ep-form" onSubmit={createMapping}>
-            <label className="ep-field"><span>Open ID</span><input name="open_id" required placeholder="ou_xxx" spellCheck={false} /></label>
-            <label className="ep-field"><span>IPX 用户</span><select name="user_id">{userOptions}</select></label>
-            <label className="ep-field"><span>默认知识库</span><select name="default_knowledge_base_id"><option value="">不指定</option>{kbOptions}</select></label>
-            <div className="ep-form-actions"><button className="btn primary" type="submit" disabled={Boolean(busy)}>保存映射</button></div>
+            <Input label="Open ID" name="open_id" required placeholder="ou_xxx" spellCheck={false} />
+            <Select label="IPX 用户" name="user_id">{userOptions}</Select>
+            <Select label="默认知识库" name="default_knowledge_base_id"><option value="">不指定</option>{kbOptions}</Select>
+            <div className="ep-form-actions"><Button variant="primary" type="submit" disabled={Boolean(busy)}>保存映射</Button></div>
           </form>
         </Panel>
       </>
@@ -471,8 +471,8 @@ export function IntegrationsPage() {
                   cellClassName: "ep-actions-cell",
                   render: (item) => (
                     <>
-                      {item.status !== "archived" && <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void archiveConvention(item)}>归档</button>}
-                      <button className="btn sm danger" type="button" disabled={Boolean(busy)} onClick={() => void deleteConvention(item)}>删除</button>
+                      {item.status !== "archived" && <Button size="sm" type="button" disabled={Boolean(busy)} onClick={() => void archiveConvention(item)}>归档</Button>}
+                      <Button variant="danger" size="sm" type="button" disabled={Boolean(busy)} onClick={() => void deleteConvention(item)}>删除</Button>
                     </>
                   ),
                 },
@@ -480,29 +480,29 @@ export function IntegrationsPage() {
               rows={conventions}
               rowKey={(item) => item.id}
             />
-          ) : <p className="ep-muted">还没有规范</p>}
+          ) : <EmptyState title="还没有规范" description="新增规范或经验后，Agent 会按范围与优先级引用" />}
         </Panel>
         <Panel title="新增规范">
           <form className="ep-form" onSubmit={createConvention}>
             <div className="ep-grid-2">
-              <label className="ep-field"><span>类型</span><select name="kind"><option value="convention">规范</option><option value="experience">经验</option></select></label>
-              <label className="ep-field"><span>范围</span><select name="scope"><option value="tenant">租户</option><option value="department">部门</option><option value="agent">Agent</option></select></label>
+              <Select label="类型" name="kind"><option value="convention">规范</option><option value="experience">经验</option></Select>
+              <Select label="范围" name="scope"><option value="tenant">租户</option><option value="department">部门</option><option value="agent">Agent</option></Select>
             </div>
-            <label className="ep-field"><span>标题</span><input name="title" required /></label>
-            <label className="ep-field"><span>内容</span><textarea name="content" rows={4} spellCheck={false} placeholder="例如：涉及客户数据时必须引用授权来源" /></label>
-            <label className="ep-field"><span>优先级</span><input name="priority" type="number" min="0" max="100" defaultValue="50" /></label>
-            <label className="ep-field"><span>部门（部门范围时填写）</span><select name="department_id"><option value="">不指定</option>{deptOptions}</select></label>
-            <div className="ep-form-actions"><button className="btn primary" type="submit" disabled={Boolean(busy)}>保存规范</button></div>
+            <Input label="标题" name="title" required />
+            <Textarea label="内容" name="content" rows={4} spellCheck={false} placeholder="例如：涉及客户数据时必须引用授权来源" />
+            <Input label="优先级" name="priority" type="number" min="0" max="100" defaultValue="50" />
+            <Select label="部门（部门范围时填写）" name="department_id"><option value="">不指定</option>{deptOptions}</Select>
+            <div className="ep-form-actions"><Button variant="primary" type="submit" disabled={Boolean(busy)}>保存规范</Button></div>
           </form>
         </Panel>
         <Panel title="调整规范">
           <form className="ep-form" onSubmit={updateConvention}>
-            <label className="ep-field"><span>规范</span><select name="id" required>{conventions.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
+            <Select label="规范" name="id" required>{conventions.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</Select>
             <div className="ep-grid-2">
-              <label className="ep-field"><span>优先级</span><input name="priority" type="number" min="0" max="100" defaultValue="50" /></label>
-              <label className="ep-field"><span>状态</span><select name="status"><option value="active">启用</option><option value="archived">归档</option></select></label>
+              <Input label="优先级" name="priority" type="number" min="0" max="100" defaultValue="50" />
+              <Select label="状态" name="status"><option value="active">启用</option><option value="archived">归档</option></Select>
             </div>
-            <div className="ep-form-actions"><button className="btn" type="submit" disabled={Boolean(busy)}>更新规范</button></div>
+            <div className="ep-form-actions"><Button type="submit" disabled={Boolean(busy)}>更新规范</Button></div>
           </form>
         </Panel>
       </>
@@ -515,11 +515,11 @@ export function IntegrationsPage() {
         title="外部系统"
         description="管理 OAuth 连接、飞书消息入口、身份映射与上下文规范。"
         actions={<>
-          <button className="btn" type="button" onClick={() => void load()}>刷新</button>
+          <Button type="button" onClick={() => void load()}>刷新</Button>
         </>}
       />
-      {error && <div className="ep-error">{error}</div>}
-      {busy && <div className="ep-busy">正在处理：{busy}…</div>}
+      {error && <ErrorState title="外部系统读取失败" message={error} retry={() => void load()} />}
+      {busy && <div className="ep-busy" role="status" aria-live="polite">正在处理：{busy}…</div>}
       <Tabs
         items={[
           { id: "oauth", label: "OAuth 连接" },
@@ -531,7 +531,7 @@ export function IntegrationsPage() {
         onSelect={(id) => setTab(id as Tab)}
         ariaLabel="集成分区"
       />
-      {loading ? <section className="panel"><div className="panel-body ep-loading">加载中…</div></section> : body}
+      {loading ? <section className="panel"><div className="panel-body"><LoadingState label="正在读取外部系统配置" rows={3} /></div></section> : body}
     </section>
   );
 }

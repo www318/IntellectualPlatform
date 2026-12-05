@@ -7,7 +7,7 @@ import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
 import { installPlugin, pollPluginJob } from "../plugins-api";
-import { EmptyState, DataTable, PageHead } from "../ui";
+import { Button, DataTable, EmptyState, ErrorState, Input, LoadingState, PageHead, Textarea } from "../ui";
 
 const DEFAULT_CONFIG = "{}";
 
@@ -209,71 +209,54 @@ export function PluginsPage() {
         title="插件管理"
         description="注册与启停租户级扩展，配置以 JSON 保存。"
         actions={<>
-          <button className="btn" type="button" onClick={() => void load()}>刷新</button>
-          <button className="btn primary" type="button" onClick={() => setFormOpen((value) => !value)}>
+          <Button type="button" onClick={() => void load()}>刷新</Button>
+          <Button variant="primary" type="button" onClick={() => setFormOpen((value) => !value)}>
             {formOpen ? "取消" : "＋ 注册插件"}
-          </button>
+          </Button>
         </>}
       />
 
-      {error && <div className="ep-error" role="alert">{error}</div>}
-      {busy && <div className="ep-busy" role="status">正在处理：{busy}…</div>}
+      {error && <ErrorState title="插件列表读取失败" message={error} retry={() => void load()} />}
+      {busy && <div className="ep-busy" role="status" aria-live="polite">正在处理：{busy}…</div>}
 
       {formOpen && (
         <form className="ep-form" onSubmit={registerPlugin}>
-          <label className="ep-field">
-            <span>名称</span>
-            <input name="name" required />
-          </label>
-          <label className="ep-field">
-            <span>Key</span>
-            <input name="key" required placeholder="my-plugin" spellCheck={false} />
-          </label>
-          <label className="ep-field">
-            <span>类型</span>
-            <input name="kind" defaultValue="product" />
-          </label>
-          <label className="ep-field">
-            <span>版本</span>
-            <input name="version" defaultValue="1.0.0" />
-          </label>
-          <label className="ep-field">
-            <span>描述</span>
-            <input name="description" />
-          </label>
-          <label className="ep-field">
-            <span>权限（逗号分隔，如 tool:read, tool:execute）</span>
-            <input name="permissions" placeholder="tool:read, tool:execute" spellCheck={false} />
-          </label>
-          <label className="ep-field">
-            <span>Hooks（JSON 数组，可选）</span>
-            <textarea
-              name="hooks"
-              rows={3}
-              spellCheck={false}
-              placeholder='[{"event": "tool.pre_invoke", "effect": "observe", "tool": "*"}]'
-              defaultValue=""
-            />
-          </label>
-          <label className="ep-field">
-            <span>配置（JSON）</span>
-            <textarea
-              name="config"
-              rows={4}
-              spellCheck={false}
-              placeholder={DEFAULT_CONFIG}
-              defaultValue={DEFAULT_CONFIG}
-            />
-          </label>
+          <Input label="名称" name="name" required />
+          <Input label="Key" name="key" required placeholder="my-plugin" spellCheck={false} />
+          <Input label="类型" name="kind" defaultValue="product" />
+          <Input label="版本" name="version" defaultValue="1.0.0" />
+          <Input label="描述" name="description" />
+          <Input
+            label="权限（逗号分隔，如 tool:read, tool:execute）"
+            name="permissions"
+            placeholder="tool:read, tool:execute"
+            spellCheck={false}
+          />
+          <Textarea
+            label="Hooks（JSON 数组，可选）"
+            name="hooks"
+            rows={3}
+            spellCheck={false}
+            placeholder='[{"event": "tool.pre_invoke", "effect": "observe", "tool": "*"}]'
+            defaultValue=""
+          />
+          <Textarea
+            label="配置（JSON）"
+            name="config"
+            rows={4}
+            spellCheck={false}
+            placeholder={DEFAULT_CONFIG}
+            defaultValue={DEFAULT_CONFIG}
+          />
           <div className="ep-form-actions">
-            <button className="btn primary" type="submit" disabled={Boolean(busy)}>注册插件</button>
+            <Button variant="primary" type="submit" disabled={Boolean(busy)}>注册插件</Button>
           </div>
         </form>
       )}
 
       {loading ? (
         <section className="panel">
-          <div className="panel-body ep-loading">加载中…</div>
+          <div className="panel-body"><LoadingState label="正在读取插件列表" rows={3} /></div>
         </section>
       ) : (
         <section className="panel ep-panel">
@@ -327,30 +310,24 @@ export function PluginsPage() {
                   cellClassName: "ep-actions-cell",
                   render: (plugin) => (
                     <>
-                      <button
-                        className="btn sm"
-                        type="button"
+                      <Button size="sm" type="button"
                         disabled={Boolean(busy)}
                         onClick={() => void installRow(plugin)}
                       >
                         安装
-                      </button>
-                      <button
-                        className="btn sm"
-                        type="button"
+                      </Button>
+                      <Button size="sm" type="button"
                         disabled={Boolean(busy)}
                         onClick={() => void togglePlugin(plugin)}
                       >
                         {plugin.enabled ? "停用" : "启用"}
-                      </button>
-                      <button
-                        className="btn sm danger"
-                        type="button"
+                      </Button>
+                      <Button variant="danger" size="sm" type="button"
                         disabled={Boolean(busy)}
                         onClick={() => void removePlugin(plugin)}
                       >
                         删除
-                      </button>
+                      </Button>
                     </>
                   ),
                 },

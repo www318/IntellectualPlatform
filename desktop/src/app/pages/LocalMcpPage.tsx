@@ -9,7 +9,7 @@ import {
 
 import type { DeviceItem, DeviceListResponse } from "../../types";
 import { toast } from "../../ui";
-import { EmptyState, PageHead } from "../ui";
+import { Button, EmptyState, ErrorState, Input, LoadingState, PageHead, Textarea } from "../ui";
 import {
   defaultWorkspace,
   localMcp,
@@ -387,55 +387,55 @@ export function LocalMcpPage() {
           </button>
         </div>
         <form className="admin-form" key={editing?.id ?? "new"} onSubmit={(event) => void submit(event)}>
-          <label>
-            服务 ID
-            <input
-              name="id"
-              defaultValue={editing?.id ?? ""}
-              readOnly={Boolean(editing)}
-              placeholder="local-files"
-            />
-          </label>
-          <label>
-            显示名称
-            <input name="name" required defaultValue={editing?.name ?? ""} placeholder="本地文件服务" />
-          </label>
-          <label className="span-2">
-            启动命令（可执行文件路径）
-            <input
-              name="command"
-              required
-              defaultValue={editing?.command ?? ""}
-              placeholder="/usr/local/bin/mcp-server"
-            />
-          </label>
-          <label className="span-2">
-            参数（每行一个，不经过 shell）
-            <textarea name="args" rows={4} defaultValue={editing?.args.join("\n") ?? ""} placeholder="--stdio" />
-          </label>
-          <label className="span-2">
-            工作目录
-            <input name="cwd" defaultValue={editing?.cwd ?? ""} placeholder="/Users/me/project（可留空）" />
-          </label>
-          <label className="span-2">
-            环境变量（每行 KEY=VALUE）
-            <textarea
-              name="env"
-              rows={4}
-              defaultValue={editing ? envText(editing.env) : ""}
-              placeholder="LOG_LEVEL=debug"
-            />
-          </label>
+          <Input
+            label="服务 ID"
+            name="id"
+            defaultValue={editing?.id ?? ""}
+            readOnly={Boolean(editing)}
+            placeholder="local-files"
+          />
+          <Input label="显示名称" name="name" required defaultValue={editing?.name ?? ""} placeholder="本地文件服务" />
+          <Input
+            label="启动命令（可执行文件路径）"
+            fieldClassName="span-2"
+            name="command"
+            required
+            defaultValue={editing?.command ?? ""}
+            placeholder="/usr/local/bin/mcp-server"
+          />
+          <Textarea
+            label="参数（每行一个，不经过 shell）"
+            fieldClassName="span-2"
+            name="args"
+            rows={4}
+            defaultValue={editing?.args.join("\n") ?? ""}
+            placeholder="--stdio"
+          />
+          <Input
+            label="工作目录"
+            fieldClassName="span-2"
+            name="cwd"
+            defaultValue={editing?.cwd ?? ""}
+            placeholder="/Users/me/project（可留空）"
+          />
+          <Textarea
+            label="环境变量（每行 KEY=VALUE）"
+            fieldClassName="span-2"
+            name="env"
+            rows={4}
+            defaultValue={editing ? envText(editing.env) : ""}
+            placeholder="LOG_LEVEL=debug"
+          />
           <label className="admin-check">
             <input type="checkbox" name="enabled" defaultChecked={editing?.enabled ?? true} /> 启用
           </label>
           <div className="admin-form-actions">
-            <button className="btn" type="button" onClick={() => setFormOpen(false)}>
+            <Button type="button" onClick={() => setFormOpen(false)}>
               取消
-            </button>
-            <button className="btn primary" type="submit" disabled={busy === "save"}>
+            </Button>
+            <Button variant="primary" type="submit" disabled={busy === "save"}>
               保存配置
-            </button>
+            </Button>
           </div>
           <p className="admin-hint">
             保存只写入本机配置文件，不会自动启动进程；启动后才执行 initialize 与 tools/list。
@@ -474,28 +474,26 @@ export function LocalMcpPage() {
           </div>
           <div className="admin-row-actions">
             {running ? (
-              <button className="btn sm" type="button" disabled={working} onClick={() => void stop(config)}>
+              <Button size="sm" type="button" disabled={working} onClick={() => void stop(config)}>
                 停止
-              </button>
+              </Button>
             ) : (
-              <button
-                className="btn sm primary"
-                type="button"
+              <Button variant="primary" size="sm" type="button"
                 disabled={working || !config.enabled}
                 onClick={() => void start(config)}
               >
                 启动
-              </button>
+              </Button>
             )}
-            <button className="btn sm" type="button" onClick={() => void showLogs(config.id)}>
+            <Button size="sm" type="button" onClick={() => void showLogs(config.id)}>
               {logsFor === config.id ? "收起日志" : "日志"}
-            </button>
-            <button className="btn sm" type="button" onClick={() => openEdit(config)}>
+            </Button>
+            <Button size="sm" type="button" onClick={() => openEdit(config)}>
               编辑
-            </button>
-            <button className="btn sm danger" type="button" disabled={working} onClick={() => void forget(config)}>
+            </Button>
+            <Button variant="danger" size="sm" type="button" disabled={working} onClick={() => void forget(config)}>
               删除
-            </button>
+            </Button>
           </div>
         </div>
         {logsFor === config.id ? (
@@ -518,14 +516,12 @@ export function LocalMcpPage() {
                 本地工具调用与目录发布都走这条出站连接；停止后服务端不会再向这台机器下发本地工具。
               </p>
               <div className="admin-row-actions">
-                <button
-                  className="btn sm danger"
-                  type="button"
+                <Button variant="danger" size="sm" type="button"
                   disabled={busy === "disconnect"}
                   onClick={() => void disconnectRuntime()}
                 >
                   断开运行时
-                </button>
+                </Button>
               </div>
             </>
           ) : (
@@ -551,20 +547,18 @@ export function LocalMcpPage() {
                   placeholder="/Users/me/project"
                   onChange={(event) => setWorkspace(event.target.value)}
                 />
-                <button
-                  className="btn sm primary"
-                  type="button"
+                <Button variant="primary" size="sm" type="button"
                   disabled={busy === "connect" || devices.length === 0}
                   onClick={() => void connectRuntime()}
                 >
                   连接设备运行时
-                </button>
+                </Button>
               </div>
               <p className="admin-hint">
                 运行时主动出站连接设备网关；设备令牌只在本机内存中使用，不写入磁盘。需要管理员权限读取设备列表。
               </p>
               {devicesError ? (
-                <div className="io-block danger admin-error">无法读取设备列表：{devicesError}</div>
+                <div className="io-block danger admin-error" role="alert">无法读取设备列表：{devicesError}</div>
               ) : null}
             </>
           )}
@@ -580,9 +574,9 @@ export function LocalMcpPage() {
           title="本地 MCP"
           description="配置本机 MCP 子进程，并把工具目录发布给服务端。"
           actions={<>
-            <button className="btn ghost" type="button" onClick={() => goBack("more")}>
+            <Button variant="ghost" type="button" onClick={() => goBack("more")}>
               ← 返回
-            </button>
+            </Button>
           </>}
         />
         <section className="panel admin-form-panel">
@@ -602,32 +596,26 @@ export function LocalMcpPage() {
 
   return (
     <section className="view active" data-panel="local-mcp">
-      <div className="page-head admin-head">
-        <div className="admin-head-main">
-          <div className="admin-eyebrow">扩展中心 · 本机能力</div>
-          <div className="admin-title-line">
-            <h1>本地 MCP</h1>
-            <span className="admin-scope">
-              <i />
-              仅本机
-            </span>
-          </div>
-          <p>配置本机 MCP 子进程（命令、参数、工作目录与环境变量），启停服务并发布工具目录。</p>
-        </div>
-        <div className="actions admin-actions">
-          <button className="btn ghost" type="button" onClick={() => goBack("more")}>
+      <PageHead
+        title="本地 MCP"
+        description="配置本机 MCP 子进程（命令、参数、工作目录与环境变量），启停服务并发布工具目录。"
+        meta={<span className="admin-scope"><i />仅本机</span>}
+        actions={<>
+          <Button variant="ghost" type="button" onClick={() => goBack("more")}>
             ← 返回
-          </button>
-          <button className="btn" type="button" onClick={() => void load()}>
+          </Button>
+          <Button type="button" onClick={() => void load()}>
             刷新
-          </button>
-          <button className="btn primary" type="button" onClick={openCreate}>
+          </Button>
+          <Button variant="primary" type="button" onClick={openCreate}>
             ＋ 新增服务
-          </button>
-        </div>
-      </div>
+          </Button>
+        </>}
+      />
 
-      {error ? <div className="io-block danger admin-error">{error}</div> : null}
+      {error ? (
+        <ErrorState title="本地 MCP 读取失败" message={error} retry={() => void load()} />
+      ) : null}
 
       <div className="stat-row admin-stats">
         <div className="stat-cell">
@@ -644,7 +632,7 @@ export function LocalMcpPage() {
         </div>
         <div className="stat-cell">
           <span>运行时</span>
-          <strong style={{ color: runtime.running ? "var(--ok)" : undefined }}>
+          <strong style={{ color: runtime.running ? "var(--ipx-ok)" : undefined }}>
             {runtime.running ? "已连接" : "未连接"}
           </strong>
         </div>
@@ -656,7 +644,7 @@ export function LocalMcpPage() {
 
       <Panel title="本地 MCP 服务" more={`${configs.length} 个`}>
         {loading && configs.length === 0 ? (
-          <div className="panel-body muted-box">正在读取本机配置……</div>
+          <div className="panel-body"><LoadingState label="正在读取本机配置" rows={3} /></div>
         ) : configs.length === 0 ? (
           <EmptyState
             title="还没有本地 MCP 服务"
@@ -695,14 +683,12 @@ export function LocalMcpPage() {
             </div>
           )}
           <div className="admin-row-actions">
-            <button
-              className="btn sm primary"
-              type="button"
+            <Button variant="primary" size="sm" type="button"
               disabled={busy === "publish" || !runtime.running || toolCount === 0}
               onClick={() => void publish()}
             >
               发布目录
-            </button>
+            </Button>
             <span className="admin-hint">
               发布使用服务端当前修订 +1；发布成功后服务端才能把调用路由到本机服务。
             </span>

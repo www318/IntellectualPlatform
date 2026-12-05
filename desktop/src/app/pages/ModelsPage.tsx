@@ -6,30 +6,7 @@ import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
 import { goBack } from "../router";
-import { EmptyState } from "../ui";
-
-function AdminHead({ title, desc, actions }: { title: string; desc: string; actions: ReactNode }) {
-  return (
-    <div className="page-head admin-head">
-      <div className="admin-head-main">
-        <div className="admin-title-line">
-          <h1>{title}</h1>
-          <span className="admin-scope">
-            <i />
-            租户级
-          </span>
-        </div>
-        <p>{desc}</p>
-      </div>
-      <div className="actions admin-actions">
-        <button className="btn ghost" type="button" onClick={() => goBack("more")}>
-          ← 返回
-        </button>
-        {actions}
-      </div>
-    </div>
-  );
-}
+import { Button, EmptyState, ErrorState, Input, LoadingState, PageHead, Select } from "../ui";
 
 function AdminInsight({ text, tone = "info" }: { text: string; tone?: "info" | "warn" | "ok" }) {
   const label = tone === "warn" ? "需要关注" : tone === "ok" ? "运行良好" : "智能提示";
@@ -59,7 +36,7 @@ function AdminStats({
       {cells.map((cell) => (
         <div key={cell.label} className={`stat-cell${cell.tone ? ` is-${cell.tone}` : ""}`}>
           <span>{cell.label}</span>
-          <strong style={cell.tone ? { color: `var(--${cell.tone})` } : undefined}>{cell.value}</strong>
+          <strong style={cell.tone ? { color: `var(--ipx-${cell.tone})` } : undefined}>{cell.value}</strong>
         </div>
       ))}
     </div>
@@ -313,20 +290,18 @@ export function ModelsPage() {
           </div>
           {canManage ? (
             <div className="admin-row-actions">
-              <button className="btn sm" type="button" onClick={() => openProviderEdit(provider)}>
+              <Button size="sm" type="button" onClick={() => openProviderEdit(provider)}>
                 编辑
-              </button>
-              <button className="btn sm" type="button" onClick={() => openProfileCreate(provider.id)}>
+              </Button>
+              <Button size="sm" type="button" onClick={() => openProfileCreate(provider.id)}>
                 ＋ Profile
-              </button>
-              <button
-                className="btn sm danger"
-                type="button"
+              </Button>
+              <Button variant="danger" size="sm" type="button"
                 disabled={busy === provider.id}
                 onClick={() => void removeProvider(provider, own.length)}
               >
                 删除
-              </button>
+              </Button>
             </div>
           ) : null}
         </div>
@@ -391,50 +366,40 @@ export function ModelsPage() {
             void submit("model-provider-create", event.currentTarget);
           }}
         >
-          <label>
-            名称
-            <input name="name" required maxLength={120} placeholder="例如 OpenAI" />
-          </label>
-          <label>
-            协议
-            <select name="kind">
-              <option value="openai-compatible">openai-compatible</option>
-              <option value="anthropic">anthropic</option>
-              <option value="custom">custom</option>
-            </select>
-          </label>
-          <label className="span-2">
-            Base URL
-            <input
-              name="base_url"
-              maxLength={1024}
-              placeholder="https://api.example.com/v1（可留空）"
-            />
-          </label>
-          <label className="span-2">
-            凭证引用
-            <input
-              name="auth_ref"
-              maxLength={200}
-              pattern="[A-Z][A-Z0-9_]{2,80}"
-              placeholder="OPENAI_API_KEY（环境变量名，不是密钥）"
-              title="必须以大写字母开头，只包含大写字母、数字和下划线"
-            />
-          </label>
+          <Input label="名称" name="name" required maxLength={120} placeholder="例如 OpenAI" />
+          <Select label="协议" name="kind">
+            <option value="openai-compatible">openai-compatible</option>
+            <option value="anthropic">anthropic</option>
+            <option value="custom">custom</option>
+          </Select>
+          <Input
+            label="Base URL"
+            fieldClassName="span-2"
+            name="base_url"
+            maxLength={1024}
+            placeholder="https://api.example.com/v1（可留空）"
+          />
+          <Input
+            label="凭证引用"
+            fieldClassName="span-2"
+            name="auth_ref"
+            maxLength={200}
+            pattern="[A-Z][A-Z0-9_]{2,80}"
+            placeholder="OPENAI_API_KEY（环境变量名，不是密钥）"
+            title="必须以大写字母开头，只包含大写字母、数字和下划线"
+          />
           <div className="admin-form-actions">
-            <button
-              className="btn"
-              type="button"
+            <Button type="button"
               onClick={() => {
                 setEditingProvider(null);
                 setProviderFormOpen(false);
               }}
             >
               取消
-            </button>
-            <button className="btn primary" type="submit">
+            </Button>
+            <Button variant="primary" type="submit">
               保存供应商
-            </button>
+            </Button>
           </div>
           <p className="admin-hint">
             只保存凭证引用名；真实密钥放在部署环境的 Secret 中，不会写入数据库。
@@ -468,56 +433,41 @@ export function ModelsPage() {
           }}
         >
           <input type="hidden" name="provider_id" defaultValue={provider.id} />
-          <label>
-            名称
-            <input name="name" required maxLength={120} defaultValue={provider.name} />
-          </label>
-          <label>
-            协议
-            <select name="kind" defaultValue={provider.kind}>
-              {KINDS.map((kind) => (
-                <option key={kind} value={kind}>
-                  {kind}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="span-2">
-            Base URL
-            <input name="base_url" maxLength={1024} defaultValue={provider.base_url} />
-          </label>
-          <label className="span-2">
-            凭证引用
-            <input
-              name="auth_ref"
-              maxLength={200}
-              pattern="[A-Z][A-Z0-9_]{2,80}"
-              defaultValue={provider.auth_ref}
-              placeholder="OPENAI_API_KEY"
-              title="必须以大写字母开头，只包含大写字母、数字和下划线"
-            />
-          </label>
-          <label>
-            状态
-            <select name="status" defaultValue={provider.status}>
-              <option value="active">启用</option>
-              <option value="disabled">停用</option>
-            </select>
-          </label>
+          <Input label="名称" name="name" required maxLength={120} defaultValue={provider.name} />
+          <Select label="协议" name="kind" defaultValue={provider.kind}>
+            {KINDS.map((kind) => (
+              <option key={kind} value={kind}>
+                {kind}
+              </option>
+            ))}
+          </Select>
+          <Input label="Base URL" fieldClassName="span-2" name="base_url" maxLength={1024} defaultValue={provider.base_url} />
+          <Input
+            label="凭证引用"
+            fieldClassName="span-2"
+            name="auth_ref"
+            maxLength={200}
+            pattern="[A-Z][A-Z0-9_]{2,80}"
+            defaultValue={provider.auth_ref}
+            placeholder="OPENAI_API_KEY"
+            title="必须以大写字母开头，只包含大写字母、数字和下划线"
+          />
+          <Select label="状态" name="status" defaultValue={provider.status}>
+            <option value="active">启用</option>
+            <option value="disabled">停用</option>
+          </Select>
           <div className="admin-form-actions">
-            <button
-              className="btn"
-              type="button"
+            <Button type="button"
               onClick={() => {
                 setEditingProvider(null);
                 setProviderFormOpen(false);
               }}
             >
               取消
-            </button>
-            <button className="btn primary" type="submit">
+            </Button>
+            <Button variant="primary" type="submit">
               保存修改
-            </button>
+            </Button>
           </div>
         </form>
       </section>
@@ -547,42 +497,28 @@ export function ModelsPage() {
             void submit("model-profile-create", event.currentTarget);
           }}
         >
-          <label>
-            供应商
-            <select name="provider_id" required defaultValue={profileProviderId}>
-              {providers.map((provider) => (
-                <option key={provider.id} value={provider.id}>
-                  {provider.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            名称
-            <input name="name" required maxLength={120} placeholder="例如 default" />
-          </label>
-          <label>
-            模型 ID
-            <input name="model" required maxLength={160} placeholder="例如 deepseek-flash" />
-          </label>
-          <label>
-            上下文窗口
-            <input name="context_window" type="number" min="0" defaultValue={0} />
-          </label>
+          <Select label="供应商" name="provider_id" required defaultValue={profileProviderId}>
+            {providers.map((provider) => (
+              <option key={provider.id} value={provider.id}>
+                {provider.name}
+              </option>
+            ))}
+          </Select>
+          <Input label="名称" name="name" required maxLength={120} placeholder="例如 default" />
+          <Input label="模型 ID" name="model" required maxLength={160} placeholder="例如 deepseek-flash" />
+          <Input label="上下文窗口" name="context_window" type="number" min="0" defaultValue={0} />
           <div className="admin-form-actions">
-            <button
-              className="btn"
-              type="button"
+            <Button type="button"
               onClick={() => {
                 setEditingProfile(null);
                 setProfileFormOpen(false);
               }}
             >
               取消
-            </button>
-            <button className="btn primary" type="submit" disabled={providers.length === 0}>
+            </Button>
+            <Button variant="primary" type="submit" disabled={providers.length === 0}>
               保存 Profile
-            </button>
+            </Button>
           </div>
           <p className="admin-hint">
             先有供应商再创建 Profile；Harness 绑定 Profile 后，Agent 版本才能固定具体模型。
@@ -619,35 +555,24 @@ export function ModelsPage() {
           }}
         >
           <input type="hidden" name="profile_id" defaultValue={profile.id} />
-          <label>
-            名称
-            <input name="name" required maxLength={120} defaultValue={profile.name} />
-          </label>
-          <label>
-            模型 ID
-            <input name="model" required maxLength={160} defaultValue={profile.model} />
-          </label>
-          <label>
-            上下文窗口
-            <input name="context_window" type="number" min="0" defaultValue={profile.context_window} />
-          </label>
+          <Input label="名称" name="name" required maxLength={120} defaultValue={profile.name} />
+          <Input label="模型 ID" name="model" required maxLength={160} defaultValue={profile.model} />
+          <Input label="上下文窗口" name="context_window" type="number" min="0" defaultValue={profile.context_window} />
           <label className="admin-check span-2">
             <input type="checkbox" name="enabled" defaultChecked={profile.enabled} /> 启用该 Profile
           </label>
           <div className="admin-form-actions">
-            <button
-              className="btn"
-              type="button"
+            <Button type="button"
               onClick={() => {
                 setEditingProfile(null);
                 setProfileFormOpen(false);
               }}
             >
               取消
-            </button>
-            <button className="btn primary" type="submit">
+            </Button>
+            <Button variant="primary" type="submit">
               保存修改
-            </button>
+            </Button>
           </div>
           <p className="admin-hint">
             模型 ID 填供应商 API 的标识（如 deepseek-flash），不是界面上的展示名。
@@ -662,27 +587,27 @@ export function ModelsPage() {
 
   return (
     <section className="view active" data-panel="models">
-      <AdminHead
+      <PageHead
         title="模型服务"
-        desc="管理模型供应商与 Model Profile；Harness 与 Agent 版本只引用 Profile，不直接持有密钥。"
+        description="管理模型供应商与 Model Profile；Harness 与 Agent 版本只引用 Profile，不直接持有密钥。"
+        meta={<span className="admin-scope"><i />租户级</span>}
         actions={
           <>
+            <Button variant="ghost" type="button" onClick={() => goBack("more")}>
+              ← 返回
+            </Button>
             {canManage ? (
-              <button
-                className="btn"
-                type="button"
+              <Button type="button"
                 onClick={() => {
                   setEditingProvider(null);
                   setProviderFormOpen(true);
                 }}
               >
                 添加供应商
-              </button>
+              </Button>
             ) : null}
             {canManage ? (
-              <button
-                className="btn"
-                type="button"
+              <Button type="button"
                 disabled={providers.length === 0}
                 onClick={() => {
                   setEditingProfile(null);
@@ -691,16 +616,16 @@ export function ModelsPage() {
                 }}
               >
                 添加 Profile
-              </button>
+              </Button>
             ) : null}
-            <button className="btn" type="button" onClick={() => void load()}>
+            <Button type="button" onClick={() => void load()}>
               刷新
-            </button>
+            </Button>
           </>
         }
       />
 
-      {error ? <div className="io-block danger admin-error">{error}</div> : null}
+      {error ? <ErrorState title="模型配置读取失败" message={error} retry={() => void load()} /> : null}
       {!canManage ? <AdminInsight text="你是普通成员：可以查看模型配置，写操作仅限租户管理员。" /> : null}
 
       <AdminStats
@@ -725,7 +650,7 @@ export function ModelsPage() {
 
       <AdminPanel title="模型供应商" more={`${providers.length} 个`}>
         {loading && providers.length === 0 ? (
-          <div className="panel-body muted-box">正在读取模型供应商…</div>
+          <div className="panel-body"><LoadingState label="正在读取模型供应商" rows={3} /></div>
         ) : providers.length === 0 ? (
           <EmptyState
             title="还没有模型供应商"

@@ -11,7 +11,6 @@ import type {
   PluginUsageSummary,
   PluginVersionItem,
 } from "../../types";
-import { routeHash } from "../../router";
 import { fmtTime, toast } from "../../ui";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
@@ -33,9 +32,9 @@ import {
   syncPluginTools,
   uninstallPlugin,
 } from "../plugins-api";
-import { goBack } from "../router";
+import { goBack, navigate } from "../router";
 import { client } from "../api";
-import { DataTable, PageHead } from "../ui";
+import { Button, DataTable, EmptyState, ErrorState, LoadingState, PageHead, Textarea } from "../ui";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -364,15 +363,19 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
   if (loading && !detail) {
     return (
       <section className="view active" data-panel="plugin-detail">
-        <div className="detail-head">
-          <button className="btn sm" type="button" onClick={() => goBack("plugins")}>返回</button>
-          <div style={{ minWidth: 0 }}>
-            <h1>读取插件…</h1>
-            <p>{pluginId}</p>
-          </div>
-        </div>
+        <PageHead
+          title="读取插件…"
+          description={pluginId}
+          actions={
+            <Button variant="ghost" size="sm" type="button" onClick={() => goBack("plugins")}>
+              ← 返回
+            </Button>
+          }
+        />
         <section className="panel">
-          <div className="panel-body ep-loading">加载中…</div>
+          <div className="panel-body">
+            <LoadingState label="加载插件详情" rows={3} />
+          </div>
         </section>
       </section>
     );
@@ -381,16 +384,16 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
   if (!detail) {
     return (
       <section className="view active" data-panel="plugin-detail">
-        <div className="detail-head">
-          <button className="btn sm" type="button" onClick={() => goBack("plugins")}>返回</button>
-          <div style={{ minWidth: 0 }}>
-            <h1>插件不可用</h1>
-            <p>该插件可能已被删除或无权访问。</p>
-          </div>
-          <div className="actions">
-            <button className="btn sm" type="button" onClick={() => void load()}>重试</button>
-          </div>
-        </div>
+        <PageHead
+          title="插件不可用"
+          description="该插件可能已被删除或无权访问。"
+          actions={<>
+            <Button variant="ghost" size="sm" type="button" onClick={() => goBack("plugins")}>
+              ← 返回
+            </Button>
+            <Button size="sm" type="button" onClick={() => void load()}>重试</Button>
+          </>}
+        />
         {error && <div className="ep-error" role="alert">{error}</div>}
       </section>
     );
@@ -404,41 +407,38 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
 
   return (
     <section className="view active" data-panel="plugin-detail">
-      <div className="detail-head">
-        <button className="btn sm" type="button" onClick={() => goBack("plugins")}>
-          <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-            <path d="m15 6-6 6 6 6" />
-          </svg>
-          返回
-        </button>
-        <div style={{ minWidth: 0 }}>
-          <h1>{detail.name}</h1>
-          <p className="mono">{`${detail.key} · v${detail.version} · ${detail.id.slice(0, 8)}`}</p>
-        </div>
-        <div className="actions">
+      <PageHead
+        title={detail.name}
+        description={`${detail.key} · v${detail.version} · ${detail.id.slice(0, 8)}`}
+        meta={<>
           <span className={`chip${chip.tone ? ` ${chip.tone}` : ""}`}>{chip.label}</span>
           {detail.enabled ? <span className="chip ok">启用</span> : <span className="chip">停用</span>}
           <span className="chip">{detail.runtime_kind || "none"}</span>
-          <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void load()}>
+        </>}
+        actions={<>
+          <Button variant="ghost" size="sm" type="button" onClick={() => goBack("plugins")}>
+            ← 返回
+          </Button>
+          <Button size="sm" type="button" disabled={Boolean(busy)} onClick={() => void load()}>
             刷新
-          </button>
-          <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void toggleEnabled()}>
+          </Button>
+          <Button size="sm" type="button" disabled={Boolean(busy)} onClick={() => void toggleEnabled()}>
             {detail.enabled ? "停用" : "启用"}
-          </button>
-          <button className="btn sm primary" type="button" disabled={Boolean(busy)} onClick={() => void runInstall()}>
+          </Button>
+          <Button variant="primary" size="sm" type="button" disabled={Boolean(busy)} onClick={() => void runInstall()}>
             安装
-          </button>
-          <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void runUninstall()}>
+          </Button>
+          <Button size="sm" type="button" disabled={Boolean(busy)} onClick={() => void runUninstall()}>
             卸载
-          </button>
-          <button className="btn sm danger" type="button" disabled={Boolean(busy)} onClick={() => void removePlugin()}>
+          </Button>
+          <Button variant="danger" size="sm" type="button" disabled={Boolean(busy)} onClick={() => void removePlugin()}>
             删除
-          </button>
-        </div>
-      </div>
+          </Button>
+        </>}
+      />
 
-      {error && <div className="ep-error" role="alert">{error}</div>}
-      {busy && <div className="ep-busy" role="status">正在处理：{busy}…</div>}
+      {error && <ErrorState title="插件操作失败" message={error} retry={() => void load()} />}
+      {busy && <div className="ep-busy" role="status" aria-live="polite">正在处理：{busy}…</div>}
 
       <div className="detail-grid">
         <div className="detail-col">
@@ -464,9 +464,9 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
                   <dt>来源</dt><dd>{detail.current_version.source}</dd>
                 </dl>
               )}
-              <div style={{ marginTop: 8 }}>
+              <div className="detail-block">
                 <strong>权限声明</strong>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+                <div className="detail-tags">
                   {(detail.permissions ?? []).length > 0 ? (
                     (detail.permissions ?? []).map((permission) => (
                       <code key={permission}>{permission}</code>
@@ -477,7 +477,7 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
                 </div>
               </div>
               {(detail.hooks ?? []).length > 0 && (
-                <div style={{ marginTop: 8 }}>
+                <div className="detail-block">
                   <strong>声明式 Hooks</strong>
                   <div className="admin-list">
                     {(detail.hooks ?? []).map((hook, index) => (
@@ -501,30 +501,31 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
               <h2>版本</h2>
               <div className="panel-actions">
                 <span className="more">{versions.length} 个</span>
-                <button
-                  className="btn sm"
-                  type="button"
+                <Button size="sm" type="button"
                   disabled={Boolean(busy)}
                   onClick={() => setVersionFormOpen((value) => !value)}
                 >
                   {versionFormOpen ? "取消" : "登记版本"}
-                </button>
+                </Button>
               </div>
             </div>
             <div className="panel-body">
               {versionFormOpen && (
                 <form className="ep-form" onSubmit={registerVersion}>
-                  <label className="ep-field">
-                    <span>清单（ipx-plugin.json 内容）</span>
-                    <textarea name="manifest" rows={8} spellCheck={false} placeholder='{"key": "my.plugin", "version": "1.0.0", …}' />
-                  </label>
+                  <Textarea
+                    label="清单（ipx-plugin.json 内容）"
+                    name="manifest"
+                    rows={8}
+                    spellCheck={false}
+                    placeholder='{"key": "my.plugin", "version": "1.0.0", …}'
+                  />
                   <div className="ep-form-actions">
-                    <button className="btn primary" type="submit" disabled={Boolean(busy)}>登记</button>
+                    <Button variant="primary" type="submit" disabled={Boolean(busy)}>登记</Button>
                   </div>
                 </form>
               )}
               {versions.length === 0 ? (
-                <p className="ep-muted">尚未登记任何版本。</p>
+                <EmptyState title="尚未登记任何版本" description="在右上角点击「登记版本」导入 ipx-plugin.json" />
               ) : (
                 <DataTable<PluginVersionItem>
                   columns={[
@@ -562,18 +563,16 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
             </div>
             <div className="panel-body">
               <form className="ep-form" onSubmit={saveConfig}>
-                <label className="ep-field">
-                  <span>{`配置值（JSON；secret 用 ${SECRET_REF_HINT} 引用）`}</span>
-                  <textarea
-                    key={config?.config_version ?? "empty"}
-                    name="values"
-                    rows={7}
-                    spellCheck={false}
-                    defaultValue={JSON.stringify(config?.values ?? {}, null, 2)}
-                  />
-                </label>
+                <Textarea
+                  label={`配置值（JSON；secret 用 ${SECRET_REF_HINT} 引用）`}
+                  key={config?.config_version ?? "empty"}
+                  name="values"
+                  rows={7}
+                  spellCheck={false}
+                  defaultValue={JSON.stringify(config?.values ?? {}, null, 2)}
+                />
                 <div className="ep-form-actions">
-                  <button className="btn primary" type="submit" disabled={Boolean(busy)}>保存配置</button>
+                  <Button variant="primary" type="submit" disabled={Boolean(busy)}>保存配置</Button>
                 </div>
               </form>
               {(config?.missing_secrets?.length ?? 0) > 0 && (
@@ -582,7 +581,7 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
                 </div>
               )}
               {configVersions.length > 0 && (
-                <div className="admin-list" style={{ marginTop: 10 }}>
+                <div className="admin-list detail-block-wide">
                   {configVersions.map((version) => (
                     <div className="admin-row" key={version.config_version}>
                       <div className="admin-row-main">
@@ -594,14 +593,12 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
                       </div>
                       <div className="admin-row-actions">
                         {version.config_version !== config?.config_version && (
-                          <button
-                            className="btn sm"
-                            type="button"
+                          <Button size="sm" type="button"
                             disabled={Boolean(busy)}
                             onClick={() => void activateConfigVersion(version)}
                           >
                             激活
-                          </button>
+                          </Button>
                         )}
                       </div>
                     </div>
@@ -617,15 +614,15 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
             <div className="panel-head">
               <h2>运行时</h2>
               <div className="panel-actions">
-                <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void runRuntimeAction("start")}>
+                <Button size="sm" type="button" disabled={Boolean(busy)} onClick={() => void runRuntimeAction("start")}>
                   启动
-                </button>
-                <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void runRuntimeAction("stop")}>
+                </Button>
+                <Button size="sm" type="button" disabled={Boolean(busy)} onClick={() => void runRuntimeAction("stop")}>
                   停止
-                </button>
-                <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void runRuntimeAction("restart")}>
+                </Button>
+                <Button size="sm" type="button" disabled={Boolean(busy)} onClick={() => void runRuntimeAction("restart")}>
                   重启
-                </button>
+                </Button>
               </div>
             </div>
             <div className="panel-body">
@@ -662,7 +659,7 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
             </div>
             <div className="panel-body">
               {jobs.length === 0 ? (
-                <p className="ep-muted">暂无安装 / 运行时任务。</p>
+                <EmptyState title="暂无安装或运行时任务" description="安装、启动或同步插件后，任务进度会显示在这里" />
               ) : (
                 <div className="admin-list">
                   {jobs.map((job) => (
@@ -672,7 +669,7 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
                         <div className="ep-muted mono">
                           {job.id.slice(0, 8)} · 尝试 {job.attempts}/{job.max_attempts} · {fmtTime(job.created_at)}
                         </div>
-                        {job.error && <div className="ep-error">{job.error}</div>}
+                        {job.error && <div className="ep-error" role="alert">{job.error}</div>}
                       </div>
                       <div className="admin-row-actions">
                         <span
@@ -699,14 +696,14 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
               <h2>工具目录</h2>
               <div className="panel-actions">
                 <span className="more">{capabilities.length} 个能力</span>
-                <button className="btn sm primary" type="button" disabled={Boolean(busy)} onClick={() => void runToolsSync()}>
+                <Button variant="primary" size="sm" type="button" disabled={Boolean(busy)} onClick={() => void runToolsSync()}>
                   同步
-                </button>
+                </Button>
               </div>
             </div>
             <div className="panel-body">
               {capabilities.length === 0 ? (
-                <p className="ep-muted">清单未声明能力。</p>
+                <EmptyState title="清单未声明能力" description="在插件清单的 capabilities 中声明后，这里会显示可同步的工具目录" />
               ) : (
                 <DataTable<PluginCapabilityInfo>
                   columns={[
@@ -723,7 +720,7 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
                   rowKey={(capability, index) => capability.id ?? capability.description ?? String(index)}
                 />
               )}
-              <p className="ep-muted" style={{ marginTop: 8 }}>
+              <p className="ep-muted detail-block">
                 同步会把能力写入工具目录（source=plugin），Agent 侧经既有绑定发现。
               </p>
             </div>
@@ -733,8 +730,8 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
             <div className="panel-head">
               <h2>用量</h2>
               <div className="panel-actions">
-                <a className="btn sm" href={routeHash("costs")}>成本中心</a>
-                <a className="btn sm" href={routeHash("monitor")}>监控</a>
+                <Button size="sm" type="button" onClick={() => navigate("costs")}>成本中心</Button>
+                <Button size="sm" type="button" onClick={() => navigate("monitor")}>监控</Button>
               </div>
             </div>
             <div className="panel-body">
@@ -749,7 +746,7 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
                     <dt>窗口</dt><dd>近 30 天</dd>
                   </dl>
                   {usage.by_tool.length > 0 && (
-                    <div style={{ marginTop: 8 }}>
+                    <div className="detail-block">
                       <DataTable<PluginUsageSummary["by_tool"][number]>
                         columns={[
                           { key: "tool", header: "工具", cellClassName: "mono", render: (item) => item.tool },
@@ -762,7 +759,7 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
                     </div>
                   )}
                   {usage.recent_traces.length > 0 && (
-                    <div className="admin-list" style={{ marginTop: 8 }}>
+                    <div className="admin-list detail-block">
                       {usage.recent_traces.map((trace) => (
                         <div className="admin-row" key={trace.trace_id}>
                           <div className="admin-row-main">
@@ -782,7 +779,7 @@ export function PluginDetailPage({ pluginId }: { pluginId: string }) {
                   )}
                 </>
               ) : (
-                <p className="ep-muted">暂无用量数据（调用插件工具后这里会显示调用、延迟与 trace）。</p>
+                <EmptyState title="暂无用量数据" description="调用插件工具后，这里会显示调用次数、延迟与 trace" />
               )}
             </div>
           </section>

@@ -10,7 +10,7 @@ import type {
 import { fmtTime, toast } from "../../ui";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
-import { DataTable, EmptyState, PageHead } from "../ui";
+import { Button, DataTable, EmptyState, ErrorState, Input, LoadingState, PageHead, Select, Textarea } from "../ui";
 import {
   createMarketplaceSubmission,
   decideMarketplaceSubmission,
@@ -239,13 +239,15 @@ export function PluginMarketPage() {
         title="插件市场"
         description="浏览租户与公共目录、安装已发布插件、提交上架审核。"
         actions={<>
-          <input
+          <Input
+            fieldClassName="page-head-field"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="搜索插件…"
             aria-label="搜索插件"
           />
-          <select
+          <Select
+            fieldClassName="page-head-field"
             value={category}
             onChange={(event) => setCategory(event.target.value)}
             aria-label="分类筛选"
@@ -254,61 +256,53 @@ export function PluginMarketPage() {
             {categories.map((item) => (
               <option key={item} value={item}>{item}</option>
             ))}
-          </select>
-          <button className="btn" type="button" onClick={() => void load()}>刷新</button>
+          </Select>
+          <Button type="button" onClick={() => void load()}>刷新</Button>
           {canManage && (
-            <button className="btn primary" type="button" onClick={() => setSubmitOpen((value) => !value)}>
+            <Button variant="primary" type="button" onClick={() => setSubmitOpen((value) => !value)}>
               {submitOpen ? "取消" : "＋ 提交上架"}
-            </button>
+            </Button>
           )}
         </>}
       />
 
-      {error && <div className="ep-error" role="alert">{error}</div>}
-      {busy && <div className="ep-busy" role="status">正在处理：{busy}…</div>}
+      {error && <ErrorState title="插件市场读取失败" message={error} retry={() => void load()} />}
+      {busy && <div className="ep-busy" role="status" aria-live="polite">正在处理：{busy}…</div>}
 
       {submitOpen && (
         <form className="ep-form" onSubmit={submitListing}>
-          <label className="ep-field">
-            <span>插件</span>
-            <select
-              name="plugin_id"
-              required
-              defaultValue=""
-              onChange={(event) => void loadVersions(event.target.value)}
-            >
-              <option value="" disabled>选择已注册插件…</option>
-              {plugins.map((plugin) => (
-                <option key={plugin.id} value={plugin.id}>
-                  {plugin.name}（{plugin.key}）
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="ep-field">
-            <span>版本</span>
-            <select name="version_id" defaultValue="">
-              <option value="">最新已安装 / 登记版本</option>
-              {versions.map((version) => (
-                <option key={version.id} value={version.id}>
-                  v{version.version}（{version.status}）
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="ep-field">
-            <span>提交说明</span>
-            <textarea name="note" rows={3} placeholder="版本亮点、依赖与权限说明" />
-          </label>
+          <Select
+            label="插件"
+            name="plugin_id"
+            required
+            defaultValue=""
+            onChange={(event) => void loadVersions(event.target.value)}
+          >
+            <option value="" disabled>选择已注册插件…</option>
+            {plugins.map((plugin) => (
+              <option key={plugin.id} value={plugin.id}>
+                {plugin.name}（{plugin.key}）
+              </option>
+            ))}
+          </Select>
+          <Select label="版本" name="version_id" defaultValue="">
+            <option value="">最新已安装 / 登记版本</option>
+            {versions.map((version) => (
+              <option key={version.id} value={version.id}>
+                v{version.version}（{version.status}）
+              </option>
+            ))}
+          </Select>
+          <Textarea label="提交说明" name="note" rows={3} placeholder="版本亮点、依赖与权限说明" />
           <div className="ep-form-actions">
-            <button className="btn primary" type="submit" disabled={Boolean(busy)}>提交上架</button>
+            <Button variant="primary" type="submit" disabled={Boolean(busy)}>提交上架</Button>
           </div>
         </form>
       )}
 
       {loading ? (
         <section className="panel">
-          <div className="panel-body ep-loading">加载中…</div>
+          <div className="panel-body"><LoadingState label="正在读取插件市场" rows={4} /></div>
         </section>
       ) : (
         <section className="panel ep-panel">
@@ -354,14 +348,12 @@ export function PluginMarketPage() {
                   header: "操作",
                   cellClassName: "ep-actions-cell",
                   render: (listing) => (
-                    <button
-                      className="btn sm primary"
-                      type="button"
+                    <Button variant="primary" size="sm" type="button"
                       disabled={Boolean(busy) || !canManage}
                       onClick={() => void runInstall(listing)}
                     >
                       安装
-                    </button>
+                    </Button>
                   ),
                 },
               ]}
@@ -396,33 +388,27 @@ export function PluginMarketPage() {
                       <span className={`chip${chip.tone ? ` ${chip.tone}` : ""}`}>{chip.label}</span>
                       {pending && (
                         <>
-                          <button
-                            className="btn sm primary"
-                            type="button"
+                          <Button variant="primary" size="sm" type="button"
                             disabled={Boolean(busy)}
                             onClick={() => void decide(submission, "approved")}
                           >
                             通过
-                          </button>
-                          <button
-                            className="btn sm danger"
-                            type="button"
+                          </Button>
+                          <Button variant="danger" size="sm" type="button"
                             disabled={Boolean(busy)}
                             onClick={() => void decide(submission, "rejected")}
                           >
                             驳回
-                          </button>
+                          </Button>
                         </>
                       )}
                       {approved && (
-                        <button
-                          className="btn sm"
-                          type="button"
+                        <Button size="sm" type="button"
                           disabled={Boolean(busy)}
                           onClick={() => void publish(submission)}
                         >
                           发布
-                        </button>
+                        </Button>
                       )}
                     </div>
                   </div>

@@ -86,6 +86,11 @@ describe("Input", () => {
     render(<Input label="端口" type="number" defaultValue={8080} />);
     expect((screen.getByLabelText("端口") as HTMLInputElement).value).toBe("8080");
   });
+
+  it("fieldClassName 应用到包裹层", () => {
+    const { container } = render(<Input label="名称" fieldClassName="span-2" />);
+    expect(container.querySelector(".ui-field")?.className).toContain("span-2");
+  });
 });
 
 describe("Select", () => {
@@ -104,6 +109,18 @@ describe("Select", () => {
     expect(select.options).toHaveLength(3);
     expect(select.options[1].textContent).toBe("模型 A");
     expect(select.options[2].disabled).toBe(true);
+  });
+
+  it("支持 children 选项并保留原生写法的动态选项", () => {
+    render(
+      <Select label="知识库" name="kb" defaultValue="b">
+        <option value="a">知识库 A</option>
+        <option value="b">知识库 B</option>
+      </Select>,
+    );
+    const select = screen.getByLabelText("知识库") as HTMLSelectElement;
+    expect(select.options).toHaveLength(2);
+    expect(select.value).toBe("b");
   });
 });
 

@@ -14,7 +14,19 @@ import type {
 import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { goBack, navigate } from "../router";
-import { Dialog, EmptyState, TablePager, Tabs, useLocalPagination } from "../ui";
+import {
+  Button,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  Input,
+  LoadingState,
+  PageHead,
+  Select,
+  TablePager,
+  Tabs,
+  useLocalPagination,
+} from "../ui";
 
 type ToolFilter = "all" | "enabled" | "disabled";
 
@@ -35,29 +47,6 @@ function RiskChip({ level }: { level?: string | null }) {
   const meta = RISK_META[(level ?? "").toUpperCase()];
   if (!meta) return <span className="chip">{level || "未分级"}</span>;
   return <span className={`chip${meta.tone ? ` ${meta.tone}` : ""}`}>{meta.label}</span>;
-}
-
-function AdminHead({ title, desc, actions }: { title: string; desc: string; actions: ReactNode }) {
-  return (
-    <div className="page-head admin-head">
-      <div className="admin-head-main">
-        <div className="admin-title-line">
-          <h1>{title}</h1>
-          <span className="admin-scope">
-            <i />
-            租户级
-          </span>
-        </div>
-        <p>{desc}</p>
-      </div>
-      <div className="actions admin-actions">
-        <button className="btn ghost" type="button" onClick={() => goBack("more")}>
-          ← 返回
-        </button>
-        {actions}
-      </div>
-    </div>
-  );
 }
 
 function AdminInsight({ text, tone = "info" }: { text: string; tone?: "info" | "warn" | "ok" }) {
@@ -93,7 +82,7 @@ function AdminStats({
       {cells.map((cell) => (
         <div key={cell.label} className={`stat-cell${cell.tone ? ` is-${cell.tone}` : ""}`}>
           <span>{cell.label}</span>
-          <strong style={cell.tone ? { color: `var(--${cell.tone})` } : undefined}>{cell.value}</strong>
+          <strong style={cell.tone ? { color: `var(--ipx-${cell.tone})` } : undefined}>{cell.value}</strong>
           {cell.hint ? <small>{cell.hint}</small> : null}
         </div>
       ))}
@@ -248,12 +237,12 @@ function ToolDetailDialog({
       size="lg"
       footer={
         <>
-          <button className="btn" type="button" onClick={onClose}>
+          <Button type="button" onClick={onClose}>
             关闭
-          </button>
-          <button className="btn primary" type="button" onClick={onBind}>
+          </Button>
+          <Button variant="primary" type="button" onClick={onBind}>
             绑定给 Agent
-          </button>
+          </Button>
         </>
       }
     >
@@ -575,22 +564,18 @@ export function McpPage() {
           {endpoint.circuit_open ? <span className="chip danger">熔断中</span> : null}
         </div>
         <div className="admin-row-actions">
-          <button
-            className="btn sm"
-            type="button"
+          <Button size="sm" type="button"
             disabled={working}
             onClick={() => void probe(endpoint.id)}
           >
             探测
-          </button>
-          <button
-            className="btn sm"
-            type="button"
+          </Button>
+          <Button size="sm" type="button"
             disabled={working}
             onClick={() => void sync(endpoint.id)}
           >
             同步工具
-          </button>
+          </Button>
         </div>
       </div>
     );
@@ -627,12 +612,10 @@ export function McpPage() {
           <span className="chip">{tool.binding_count} 个绑定</span>
         </div>
         <div className="admin-row-actions">
-          <button className="btn sm" type="button" onClick={() => openDetail(tool.tool_id)}>
+          <Button size="sm" type="button" onClick={() => openDetail(tool.tool_id)}>
             详情
-          </button>
-          <button
-            className="btn sm"
-            type="button"
+          </Button>
+          <Button size="sm" type="button"
             onClick={(event) => {
               event.stopPropagation();
               setSelectedToolId(tool.tool_id);
@@ -640,7 +623,7 @@ export function McpPage() {
             }}
           >
             绑定
-          </button>
+          </Button>
         </div>
       </div>
     );
@@ -662,36 +645,21 @@ export function McpPage() {
             void submit("mcp-register", event.currentTarget);
           }}
         >
-          <label>
-            名称
-            <input name="name" required minLength={2} maxLength={100} placeholder="crm-tools" />
-          </label>
-          <label>
-            Endpoint URL
-            <input name="endpoint_url" required placeholder="https://mcp.example.com/mcp" />
-          </label>
-          <label>
-            凭证环境变量
-            <input name="credential_env" placeholder="IPX_MCP_TOKEN_DEMO（可留空）" />
-          </label>
-          <label>
-            注册方式
-            <select name="mode">
-              <option value="register">仅登记，稍后探测</option>
-              <option value="discover">登记并立即发现工具</option>
-            </select>
-          </label>
-          <label>
-            协议版本
-            <input name="protocol_version" placeholder="2025-06-18（可选）" />
-          </label>
+          <Input label="名称" name="name" required minLength={2} maxLength={100} placeholder="crm-tools" />
+          <Input label="Endpoint URL" name="endpoint_url" required placeholder="https://mcp.example.com/mcp" />
+          <Input label="凭证环境变量" name="credential_env" placeholder="IPX_MCP_TOKEN_DEMO（可留空）" />
+          <Select label="注册方式" name="mode">
+            <option value="register">仅登记，稍后探测</option>
+            <option value="discover">登记并立即发现工具</option>
+          </Select>
+          <Input label="协议版本" name="protocol_version" placeholder="2025-06-18（可选）" />
           <div className="admin-form-actions">
-            <button className="btn" type="button" onClick={() => setRegisterOpen(false)}>
+            <Button type="button" onClick={() => setRegisterOpen(false)}>
               取消
-            </button>
-            <button className="btn primary" type="submit">
+            </Button>
+            <Button variant="primary" type="submit">
               注册端点
-            </button>
+            </Button>
           </div>
           <p className="admin-hint">
             凭证只引用环境变量名（IPX_TOOL_SECRET_* 或 IPX_MCP_TOKEN_*），不会明文落库；立即发现要求服务可达。
@@ -711,34 +679,28 @@ export function McpPage() {
           void submit("mcp-bind", event.currentTarget);
         }}
       >
-        <label>
-          Agent
-          <select name="agent_id" required defaultValue={selectedAgentId}>
-            <option value="" disabled>
-              选择 Agent
+        <Select label="Agent" name="agent_id" required defaultValue={selectedAgentId}>
+          <option value="" disabled>
+            选择 Agent
+          </option>
+          {agents.map((agent) => (
+            <option key={agent.id} value={agent.id}>
+              {agent.name}
             </option>
-            {agents.map((agent) => (
-              <option key={agent.id} value={agent.id}>
-                {agent.name}
+          ))}
+        </Select>
+        <Select label="工具" name="tool_id" required defaultValue={selectedToolId}>
+          <option value="" disabled>
+            选择工具
+          </option>
+          {tools
+            .filter((tool) => tool.enabled)
+            .map((tool) => (
+              <option key={tool.tool_id} value={tool.tool_id}>
+                {tool.name} · {tool.risk_level}
               </option>
             ))}
-          </select>
-        </label>
-        <label>
-          工具
-          <select name="tool_id" required defaultValue={selectedToolId}>
-            <option value="" disabled>
-              选择工具
-            </option>
-            {tools
-              .filter((tool) => tool.enabled)
-              .map((tool) => (
-                <option key={tool.tool_id} value={tool.tool_id}>
-                  {tool.name} · {tool.risk_level}
-                </option>
-              ))}
-          </select>
-        </label>
+        </Select>
         <label className="admin-check">
           <input type="checkbox" name="enabled" defaultChecked /> 启用
         </label>
@@ -746,12 +708,12 @@ export function McpPage() {
           <input type="checkbox" name="requires_approval" /> 需要审批
         </label>
         <div className="admin-form-actions">
-          <button className="btn" type="button" onClick={() => setBindOpen(false)}>
+          <Button type="button" onClick={() => setBindOpen(false)}>
             取消
-          </button>
-          <button className="btn primary" type="submit">
+          </Button>
+          <Button variant="primary" type="submit">
             绑定 / 更新
-          </button>
+          </Button>
         </div>
       </form>
     );
@@ -797,29 +759,33 @@ export function McpPage() {
 
   return (
     <section className="view active" data-panel="mcp">
-      <AdminHead
+      <PageHead
         title="MCP 市场"
-        desc="注册远程 MCP 端点，探测健康、同步工具目录，并把工具授权给 Agent。"
+        description="注册远程 MCP 端点，探测健康、同步工具目录，并把工具授权给 Agent。"
+        meta={<span className="admin-scope"><i />租户级</span>}
         actions={
           <>
-            <button className="btn" type="button" onClick={() => navigate("local-mcp")}>
+            <Button variant="ghost" type="button" onClick={() => goBack("more")}>
+              ← 返回
+            </Button>
+            <Button type="button" onClick={() => navigate("local-mcp")}>
               本地 MCP
-            </button>
-            <button className="btn" type="button" onClick={() => void load()}>
+            </Button>
+            <Button type="button" onClick={() => void load()}>
               刷新
-            </button>
-            <button
-              className="btn primary"
-              type="button"
+            </Button>
+            <Button variant="primary" type="button"
               onClick={() => setRegisterOpen((open) => !open)}
             >
               ＋ 注册端点
-            </button>
+            </Button>
           </>
         }
       />
 
-      {error ? <div className="io-block danger admin-error">{error}</div> : null}
+      {error ? (
+        <ErrorState title="MCP 配置读取失败" message={error} retry={() => void load()} />
+      ) : null}
 
       {badEndpoints > 0 ? (
         <AdminInsight
@@ -864,7 +830,7 @@ export function McpPage() {
       {registerOpen ? registerForm() : null}
 
       {loading && tools.length === 0 ? (
-        <div className="panel-body muted-box">正在读取 MCP 配置……</div>
+        <div className="panel-body"><LoadingState label="正在读取 MCP 配置" rows={3} /></div>
       ) : null}
 
       <div className="admin-stack">
@@ -874,13 +840,11 @@ export function McpPage() {
               title="还没有 MCP 端点"
               description="注册一个远程端点后，可以探测健康并同步工具目录"
               action={
-                <button
-                  className="btn primary"
-                  type="button"
+                <Button variant="primary" type="button"
                   onClick={() => setRegisterOpen(true)}
                 >
                   ＋ 注册端点
-                </button>
+                </Button>
               }
             />
           ) : (
@@ -907,9 +871,9 @@ export function McpPage() {
               onChange={(event) => setQuery(event.target.value)}
             />
             {query ? (
-              <button className="btn sm ghost" type="button" onClick={() => setQuery("")}>
+              <Button variant="ghost" size="sm" type="button" onClick={() => setQuery("")}>
                 清除
-              </button>
+              </Button>
             ) : null}
             <AdminTabs active={filter} onSelect={setFilter} />
           </div>
@@ -923,13 +887,11 @@ export function McpPage() {
               }
               action={
                 tools.length === 0 ? (
-                  <button
-                    className="btn"
-                    type="button"
+                  <Button type="button"
                     onClick={() => setRegisterOpen(true)}
                   >
                     ＋ 注册端点
-                  </button>
+                  </Button>
                 ) : undefined
               }
             />
@@ -974,14 +936,12 @@ export function McpPage() {
                 </option>
               ))}
             </select>
-            <button
-              className="btn sm"
-              type="button"
+            <Button size="sm" type="button"
               disabled={agents.length === 0}
               onClick={() => setBindOpen((open) => !open)}
             >
               绑定工具
-            </button>
+            </Button>
             <span className="admin-hint">只有已绑定并启用的工具会出现在 Agent 的可用工具中。</span>
           </div>
           {bindOpen ? bindForm() : null}
@@ -992,14 +952,12 @@ export function McpPage() {
               title="该 Agent 还没有绑定工具"
               description="点击「绑定工具」把目录里的工具授权给它"
               action={
-                <button
-                  className="btn"
-                  type="button"
+                <Button type="button"
                   disabled={agents.length === 0}
                   onClick={() => setBindOpen(true)}
                 >
                   绑定工具
-                </button>
+                </Button>
               }
             />
           ) : (
@@ -1040,27 +998,23 @@ export function McpPage() {
                       <span className="chip">{item.transport}</span>
                     </div>
                     <div className="admin-row-actions">
-                      <button
-                        className="btn sm"
-                        type="button"
+                      <Button size="sm" type="button"
                         onClick={(event) => {
                           event.stopPropagation();
                           openDetail(item.tool_id);
                         }}
                       >
                         详情
-                      </button>
+                      </Button>
                       {item.enabled ? (
-                        <button
-                          className="btn sm"
-                          type="button"
+                        <Button size="sm" type="button"
                           onClick={(event) => {
                             event.stopPropagation();
                             void unbind(item.tool_id);
                           }}
                         >
                           停用
-                        </button>
+                        </Button>
                       ) : (
                         <span className="admin-hint">已停用</span>
                       )}

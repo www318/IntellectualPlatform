@@ -323,6 +323,29 @@
   line-height: 1.5;
 }
 
+.ep-form .ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ep-form .ui-label {
+  color: var(--ipx-muted);
+  font-size: var(--ipx-text-11);
+  font-weight: 500;
+}
+
+.ep-form .ui-input,
+.ep-form .ui-select,
+.ep-form .ui-textarea {
+  width: 100%;
+  height: auto;
+  padding: 8px;
+  border-color: var(--ipx-line);
+  border-radius: 7px;
+  font-size: var(--ipx-text-12);
+}
+
 .ep-field input:focus,
 .ep-field select:focus,
 .ep-field textarea:focus,
