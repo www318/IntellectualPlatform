@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import type {
   AgentSummary,
@@ -12,16 +12,9 @@ import type {
 import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { goBack } from "../router";
-import { Button, EmptyState, ErrorState, Input, LoadingState, PageHead, Select, Tabs, Textarea } from "../ui";
+import { Button, EmptyState, ErrorState, Input, Insight, LoadingState, PageHead, Panel, Select, StatsRow, Tabs, Textarea } from "../ui";
 
 type SkillFilter = "all" | SkillStatus;
-
-const SPARK = (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
-    <path d="M11 3.5l1.7 4.6 4.6 1.7-4.6 1.7L11 16.1 9.3 11.5 4.7 9.8l4.6-1.7z" />
-    <path d="M18.4 15.2l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z" />
-  </svg>
-);
 
 const SKILL_SCOPES = ["enterprise", "department", "agent", "personal", "public"] as const;
 const SKILL_SCOPE_LABEL: Record<string, string> = {
@@ -69,46 +62,6 @@ function skillStatusChip(status: string) {
 function candidateStatusChip(status: SkillCandidate["status"]) {
   const meta = CANDIDATE_STATUS[status];
   return <span className={`chip${meta.tone ? ` ${meta.tone}` : ""}`}>{meta.label}</span>;
-}
-
-function Panel({ title, more, children }: { title: string; more?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="panel">
-      <div className="panel-head">
-        <h2>{title}</h2>
-        {more ? <span className="more">{more}</span> : null}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function Insight({ text, tone = "info" }: { text: string; tone?: "info" | "warn" | "ok" }) {
-  const label = tone === "warn" ? "需要关注" : tone === "ok" ? "运行良好" : "智能提示";
-  return (
-    <div className={`admin-insight${tone === "info" ? "" : ` is-${tone}`}`}>
-      <span className="admin-insight-glyph">{SPARK}</span>
-      <div className="admin-insight-copy"><strong>{label}</strong><span>{text}</span></div>
-    </div>
-  );
-}
-
-function Stats({ cells }: { cells: { label: string; value: string | number; tone?: "danger" | "ok" }[] }) {
-  const hasValue = cells.some((cell) => {
-    const numeric = typeof cell.value === "number" ? cell.value : Number.parseFloat(String(cell.value));
-    return !Number.isFinite(numeric) || numeric !== 0;
-  });
-  if (!hasValue) return null;
-  return (
-    <div className="stat-row admin-stats">
-      {cells.map((cell) => (
-        <div key={cell.label} className={`stat-cell${cell.tone ? ` is-${cell.tone}` : ""}`}>
-          <span>{cell.label}</span>
-          <strong style={cell.tone ? { color: `var(--ipx-${cell.tone})` } : undefined}>{cell.value}</strong>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 /**
@@ -662,7 +615,7 @@ export function SkillsPage() {
         <Insight text={`${enabledSkills} 个技能参与匹配，${draftSkills} 个草稿尚未发布；保存内容有变化才会升版。`} tone="ok" />
       )}
 
-      <Stats cells={[
+      <StatsRow cells={[
         { label: "技能总数", value: skills.length },
         { label: "已发布", value: skills.filter((skill) => skill.status === "published").length },
         { label: "启用", value: skills.filter((skill) => skill.enabled).length },
@@ -797,7 +750,7 @@ export function SkillsPage() {
       ) : null}
 
       <div className="admin-split">
-        <Panel title="技能目录" more={`显示 ${visible.length} / ${skills.length}`}>
+        <Panel title="技能目录" actions={`显示 ${visible.length} / ${skills.length}`}>
           <div className="admin-toolbar">
             <input id="skill-search" className="admin-search" defaultValue={query} ref={searchRef} placeholder="搜索名称、描述或归属" />
             <Button size="sm" type="button" onClick={() => setQuery(searchRef.current?.value ?? "")}>搜索</Button>

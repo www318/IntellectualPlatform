@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import type {
   GuidanceGuide,
@@ -13,7 +13,7 @@ import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { goBack } from "../router";
-import { Button, EmptyState, ErrorState, Input, LoadingState, PageHead, Select } from "../ui";
+import { Button, EmptyState, ErrorState, Input, Insight, LoadingState, PageHead, Panel, Select, StatsRow } from "../ui";
 
 const ENVIRONMENTS = ["web", "tauri-macos", "tauri-windows", "tauri-linux", "unknown"];
 
@@ -25,13 +25,6 @@ const REASON_TEXT: Record<string, string> = {
   no_match: "没有命中任何指南。",
 };
 
-const SPARK = (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
-    <path d="M11 3.5l1.7 4.6 4.6 1.7-4.6 1.7L11 16.1 9.3 11.5 4.7 9.8l4.6-1.7z" />
-    <path d="M18.4 15.2l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z" />
-  </svg>
-);
-
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
@@ -42,46 +35,6 @@ function shortHash(value: string | null | undefined, length = 8): string {
 
 function FlagChip({ on, onLabel = "开启", offLabel = "关闭" }: { on: boolean; onLabel?: string; offLabel?: string }) {
   return <span className={`chip${on ? " ok" : ""}`}>{on ? onLabel : offLabel}</span>;
-}
-
-function Panel({ title, more, children }: { title: string; more?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="panel">
-      <div className="panel-head">
-        <h2>{title}</h2>
-        {more ? <span className="more">{more}</span> : null}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function Insight({ text, tone = "info" }: { text: string; tone?: "info" | "warn" | "ok" }) {
-  const label = tone === "warn" ? "需要关注" : tone === "ok" ? "运行良好" : "智能提示";
-  return (
-    <div className={`admin-insight${tone === "info" ? "" : ` is-${tone}`}`}>
-      <span className="admin-insight-glyph">{SPARK}</span>
-      <div className="admin-insight-copy"><strong>{label}</strong><span>{text}</span></div>
-    </div>
-  );
-}
-
-function Stats({ cells }: { cells: { label: string; value: string | number; tone?: "danger" | "ok" }[] }) {
-  const hasValue = cells.some((cell) => {
-    const numeric = typeof cell.value === "number" ? cell.value : Number.parseFloat(String(cell.value));
-    return !Number.isFinite(numeric) || numeric !== 0;
-  });
-  if (!hasValue) return null;
-  return (
-    <div className="stat-row admin-stats">
-      {cells.map((cell) => (
-        <div key={cell.label} className={`stat-cell${cell.tone ? ` is-${cell.tone}` : ""}`}>
-          <span>{cell.label}</span>
-          <strong style={cell.tone ? { color: `var(--ipx-${cell.tone})` } : undefined}>{cell.value}</strong>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 /**
@@ -386,7 +339,7 @@ export function GuidancePage() {
     const header = "运行指标";
     if (metricsError) {
       return (
-        <Panel title={header} more="最近 30 天">
+        <Panel title={header} actions="最近 30 天">
           <div className="panel-body">
             <ErrorState message={metricsError} retry={() => void loadMetrics()} />
           </div>
@@ -395,7 +348,7 @@ export function GuidancePage() {
     }
     if (!metrics) {
       return (
-        <Panel title={header} more="最近 30 天">
+        <Panel title={header} actions="最近 30 天">
           <div className="panel-body">
             {metricsLoading ? (
               <LoadingState label="正在聚合运行事件" rows={2} />
@@ -417,7 +370,7 @@ export function GuidancePage() {
           <span className="more">最近 {metrics.window_days} 天 · {metrics.runs} 次运行</span>
         </div>
         <div className="panel-body">
-          <Stats cells={[
+          <StatsRow cells={[
             { label: "触发率", value: percent(metrics.trigger.rate) },
             { label: "命中率", value: percent(metrics.search.hit_rate) },
             { label: "注入 p50", value: metrics.search.injected_p50 },
@@ -534,7 +487,7 @@ export function GuidancePage() {
     return (
       <Panel
         title="Release 列表"
-        more={`${releases.length} 个版本${pinned ? " · 已固定" : " · 跟随最新"}`}
+        actions={`${releases.length} 个版本${pinned ? " · 已固定" : " · 跟随最新"}`}
       >
         <div className="admin-toolbar">
           <span className="admin-hint">固定后检索只读该版本；取消固定则跟随最新 published release。</span>
@@ -736,7 +689,7 @@ export function GuidancePage() {
         />
       )}
 
-      <Stats cells={[
+      <StatsRow cells={[
         { label: "进程总开关", value: status?.master_enabled ? "开启" : "关闭", tone: status?.master_enabled ? "ok" : "danger" },
         { label: "租户开关", value: status?.tenant_enabled ? "开启" : "关闭", tone: status?.tenant_enabled ? "ok" : undefined },
         { label: "指南数量", value: status?.guide_count ?? 0 },

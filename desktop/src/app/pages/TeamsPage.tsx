@@ -7,7 +7,7 @@ import { openRunEventStream } from "../realtime/run-events";
 import type { RunEventEnvelope as Envelope } from "../realtime/run-events";
 import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
 import { goBack, useNavigate } from "../router";
-import { EmptyState } from "../ui";
+import { Button, EmptyState, ErrorState, Insight, PageHead, StatsRow } from "../ui";
 
 function toItem(envelope: Envelope, sequence: number): RunEventItem {
   return {
@@ -37,61 +37,6 @@ const COLUMNS: { key: TeamTask["column"]; label: string; tone: string }[] = [
 
 function replayDelay(speed: number): number {
   return Math.max(200, Math.round(900 / Math.max(1, speed)));
-}
-
-function Spark() {
-  return (
-    <svg
-      width="13"
-      height="13"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M11 3.5l1.7 4.6 4.6 1.7-4.6 1.7L11 16.1 9.3 11.5 4.7 9.8l4.6-1.7z" />
-      <path d="M18.4 15.2l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z" />
-    </svg>
-  );
-}
-
-function AdminInsight({ text, tone = "info" }: { text: string; tone?: "info" | "warn" | "ok" }) {
-  const label = tone === "warn" ? "需要关注" : tone === "ok" ? "运行良好" : "智能提示";
-  return (
-    <div className={`admin-insight${tone === "info" ? "" : ` is-${tone}`}`}>
-      <span className="admin-insight-glyph">
-        <Spark />
-      </span>
-      <div className="admin-insight-copy">
-        <strong>{label}</strong>
-        <span>{text}</span>
-      </div>
-    </div>
-  );
-}
-
-function AdminStats({
-  cells,
-}: {
-  cells: { label: string; value: string | number; tone?: "danger" | "ok" }[];
-}) {
-  const hasValue = cells.some((cell) => {
-    const numeric = typeof cell.value === "number" ? cell.value : Number.parseFloat(String(cell.value));
-    return !Number.isFinite(numeric) || numeric !== 0;
-  });
-  if (!hasValue) return null;
-  return (
-    <div className="stat-row admin-stats">
-      {cells.map((cell) => (
-        <div key={cell.label} className={`stat-cell${cell.tone ? ` is-${cell.tone}` : ""}`}>
-          <span>{cell.label}</span>
-          <strong style={cell.tone ? { color: `var(--${cell.tone})` } : undefined}>{cell.value}</strong>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 function StatusChip({ status }: { status: string }) {
@@ -359,36 +304,20 @@ export function TeamsPage() {
 
   return (
     <section className="view active" data-panel="teams">
-      <div className="page-head admin-head">
-        <div className="admin-head-main">
-          <div className="admin-eyebrow">
-            <span className="admin-eyebrow-glyph">
-              <Spark />
-            </span>
-            扩展中心 · 智能管理
-          </div>
-          <div className="admin-title-line">
-            <h1>Agent Team</h1>
-            <span className="admin-scope">
-              <i></i>租户级
-            </span>
-          </div>
-          <p>Team Run 与单 Agent 共用同一执行索引与事件流；看板按状态分列，Replay 可按事件序列回放。</p>
-        </div>
-        <div className="actions admin-actions">
-          <button className="btn ghost" type="button" onClick={() => goBack("more")}>
-            ← 返回
-          </button>
-          <button className="btn" type="button" onClick={() => setReloadKey((key) => key + 1)}>
-            刷新
-          </button>
-        </div>
-      </div>
+      <PageHead
+        title="Agent Team"
+        description="Team Run 与单 Agent 共用同一执行索引与事件流；看板按状态分列，Replay 可按事件序列回放。"
+        meta={<span className="admin-scope"><i></i>租户级</span>}
+        actions={<>
+          <Button onClick={() => goBack("more")}>← 返回</Button>
+          <Button onClick={() => setReloadKey((key) => key + 1)}>刷新</Button>
+        </>}
+      />
 
-      {error ? <div className="io-block danger admin-error">{error}</div> : null}
+      {error ? <ErrorState message={error} retry={() => setReloadKey((key) => key + 1)} /> : null}
 
       {board ? (
-        <AdminStats
+        <StatsRow
           cells={[
             { label: "任务", value: board.stats.total },
             { label: "执行中", value: board.stats.running, tone: board.stats.running > 0 ? "danger" : undefined },
@@ -399,7 +328,7 @@ export function TeamsPage() {
       ) : null}
 
       {board ? (
-        <AdminInsight
+        <Insight
           text={
             board.run.status === "completed"
               ? "本次团队运行全部任务完成；可在下方 Replay 按事件回放执行过程。"
@@ -410,7 +339,7 @@ export function TeamsPage() {
           tone={board.stats.failed > 0 ? "warn" : "ok"}
         />
       ) : (
-        <AdminInsight text="从左侧选择一个 Team Run 查看看板与回放；没有运行记录时先到 Web 端发起一次团队运行。" />
+        <Insight text="从左侧选择一个 Team Run 查看看板与回放；没有运行记录时先到 Web 端发起一次团队运行。" />
       )}
 
       <div className="team-layout">

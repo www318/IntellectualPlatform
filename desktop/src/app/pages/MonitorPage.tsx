@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import type {
   DataSourceItem,
@@ -10,7 +10,7 @@ import { fmtTime } from "../../ui";
 import { client } from "../api";
 import { goBack, useNavigate } from "../router";
 import type { ViewName } from "../../router";
-import { Button, EmptyState, ErrorState, LoadingState, PageHead, Tabs } from "../ui";
+import { Button, DataTable, EmptyState, ErrorState, Insight, LoadingState, PageHead, Panel, StatsRow, Tabs } from "../ui";
 
 /**
  * 运行监控。
@@ -43,43 +43,6 @@ function ExecutionChip({ status }: { status?: string | null }) {
   return <span className={`chip${meta.tone ? ` ${meta.tone}` : ""}`}>{meta.label}</span>;
 }
 
-function AdminInsight({ text, tone = "info" }: { text: string; tone?: "info" | "warn" | "ok" }) {
-  const label = tone === "warn" ? "需要关注" : tone === "ok" ? "运行良好" : "智能提示";
-  return (
-    <div className={`admin-insight${tone === "info" ? "" : ` is-${tone}`}`}>
-      <span className="admin-insight-glyph">{SPARK}</span>
-      <div className="admin-insight-copy"><strong>{label}</strong><span>{text}</span></div>
-    </div>
-  );
-}
-
-function AdminStats({ cells }: { cells: { label: string; value: string | number; tone?: "danger" | "ok" }[] }) {
-  const hasValue = cells.some((cell) => {
-    const numeric = typeof cell.value === "number" ? cell.value : Number.parseFloat(String(cell.value));
-    return !Number.isFinite(numeric) || numeric !== 0;
-  });
-  if (!hasValue) return null;
-  return (
-    <div className="stat-row admin-stats">
-      {cells.map((cell) => (
-        <div key={cell.label} className={`stat-cell${cell.tone ? ` is-${cell.tone}` : ""}`}>
-          <span>{cell.label}</span>
-          <strong>{cell.value}</strong>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function AdminPanel({ title, actions, children }: { title: string; actions?: string; children: ReactNode }) {
-  return (
-    <section className="panel">
-      <div className="panel-head"><h2>{title}</h2>{actions ? <span className="more">{actions}</span> : null}</div>
-      {children}
-    </section>
-  );
-}
-
 function usageMetrics(usage: ModelUsageReport | null): { calls: number; ok: number; rate: string; latency: number; tokens: number } {
   if (!usage) return { calls: 0, ok: 0, rate: "—", latency: 0, tokens: 0 };
   const ok = usage.items.reduce((sum, item) => sum + item.ok_calls, 0);
@@ -100,27 +63,33 @@ function UsageTable({ usage }: { usage: ModelUsageReport | null }) {
     return <EmptyState title="当前窗口没有模型调用" description="换一个时间范围，或先运行一次问答" />;
   }
   return (
-    <table className="tbl admin-table">
-      <thead>
-        <tr><th>用途</th><th>模型</th><th>调用</th><th>成功率</th><th>平均耗时</th><th>输入 / 输出 Token</th></tr>
-      </thead>
-      <tbody>
-        {usage.items.map((item, index) => {
-          const rate = item.calls > 0 ? `${((item.ok_calls / item.calls) * 100).toFixed(1)}%` : "—";
-          const avg = item.calls > 0 ? Math.round(item.latency_ms / item.calls) : 0;
-          return (
-            <tr key={`${item.purpose}-${item.model}-${index}`}>
-              <td>{item.purpose || "—"}</td>
-              <td className="mono">{item.model || "—"}</td>
-              <td className="num">{item.calls}</td>
-              <td className="num">{rate}</td>
-              <td className="num">{avg} ms</td>
-              <td className="num">{item.prompt_tokens} / {item.completion_tokens}</td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <DataTable<ModelUsageReport["items"][number]>
+      columns={[
+        { key: "purpose", header: "用途", render: (item) => item.purpose || "—" },
+        { key: "model", header: "模型", render: (item) => <span className="mono">{item.model || "—"}</span> },
+        { key: "calls", header: "调用", align: "right", render: (item) => item.calls },
+        {
+          key: "rate",
+          header: "成功率",
+          align: "right",
+          render: (item) => (item.calls > 0 ? `${((item.ok_calls / item.calls) * 100).toFixed(1)}%` : "—"),
+        },
+        {
+          key: "latency",
+          header: "平均耗时",
+          align: "right",
+          render: (item) => `${item.calls > 0 ? Math.round(item.latency_ms / item.calls) : 0} ms`,
+        },
+        {
+          key: "tokens",
+          header: "输入 / 输出 Token",
+          align: "right",
+          render: (item) => `${item.prompt_tokens} / ${item.completion_tokens}`,
+        },
+      ]}
+      rows={usage.items}
+      rowKey={(item, index) => `${item.purpose}-${item.model}-${index}`}
+    />
   );
 }
 
@@ -137,16 +106,16 @@ function AlertsPanel({ executions, approvals, sources, onNavigate }: {
 
   if (total === 0) {
     return (
-      <AdminPanel title="异常摘要" actions="0 项">
+      <Panel title="异常摘要" actions="0 项">
         <div className="panel-body">
           <EmptyState title="没有需要立刻处理的异常" description="数据源、工具执行与审批队列都正常" />
         </div>
-      </AdminPanel>
+      </Panel>
     );
   }
 
   return (
-    <AdminPanel title="异常摘要" actions={`${total} 项`}>
+    <Panel title="异常摘要" actions={`${total} 项`}>
       <div className="admin-list">
         {pending.length > 0 ? (
           <button className="admin-row selectable" type="button" data-nav="approvals" onClick={() => onNavigate("approvals")}>
@@ -185,7 +154,7 @@ function AlertsPanel({ executions, approvals, sources, onNavigate }: {
           </div>
         ) : null}
       </div>
-    </AdminPanel>
+    </Panel>
   );
 }
 
@@ -262,8 +231,9 @@ export function MonitorPage() {
       {error ? <ErrorState title="监控数据加载失败" message={error} retry={() => void load(days)} /> : null}
 
       {brokenSources.length + failed.length + pendingApprovals.length > 0 ? (
-        <AdminInsight
+        <Insight
           tone="warn"
+          icon={SPARK}
           text={`近 ${days} 天${[
             brokenSources.length > 0 ? `${brokenSources.length} 个数据源异常` : "",
             failed.length > 0 ? `${failed.length} 次工具失败` : "",
@@ -271,12 +241,13 @@ export function MonitorPage() {
           ].filter(Boolean).join("、")}，已合并到下方处理清单。`}
         />
       ) : metrics.calls > 0 ? (
-        <AdminInsight
+        <Insight
           tone="ok"
+          icon={SPARK}
           text={`近 ${days} 天 ${metrics.calls} 次模型调用，成功率 ${metrics.rate}${topModel?.model ? `，主要消耗来自 ${topModel.model}` : ""}。`}
         />
       ) : (
-        <AdminInsight text="当前时间窗还没有调用记录；换一个范围，或先从工作台发起一次任务。" />
+        <Insight icon={SPARK} text="当前时间窗还没有调用记录；换一个范围，或先从工作台发起一次任务。" />
       )}
 
       <Tabs
@@ -289,7 +260,7 @@ export function MonitorPage() {
         ariaLabel="时间范围"
       />
 
-      <AdminStats
+      <StatsRow
         cells={[
           { label: "模型调用", value: metrics.calls },
           { label: "成功率", value: metrics.rate, tone: metrics.calls > 0 && metrics.ok === metrics.calls ? "ok" : undefined },
@@ -299,12 +270,12 @@ export function MonitorPage() {
       />
 
       <div className="admin-split">
-        <AdminPanel title="模型用量" actions={`最近 ${days} 天`}>
+        <Panel title="模型用量" actions={`最近 ${days} 天`}>
           <div className="panel-body admin-table-wrap">
             {loading ? <LoadingState rows={3} label="正在读取用量" /> : <UsageTable usage={usage} />}
           </div>
-        </AdminPanel>
-        <AdminPanel title="工具执行" actions={`最近 ${executions.length} 条`}>
+        </Panel>
+        <Panel title="工具执行" actions={`最近 ${executions.length} 条`}>
           {executions.length === 0 ? (
             <EmptyState title="还没有工具执行" description="Agent 调用工具后，这里会显示最近记录" />
           ) : (
@@ -323,7 +294,7 @@ export function MonitorPage() {
               ))}
             </div>
           )}
-        </AdminPanel>
+        </Panel>
       </div>
 
       <AlertsPanel

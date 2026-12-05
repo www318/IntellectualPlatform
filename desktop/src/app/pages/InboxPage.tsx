@@ -5,7 +5,7 @@ import { fmtTime } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { useNavigate } from "../router";
-import { EmptyState, PageHead, Tabs } from "../ui";
+import { EmptyState, Insight, PageHead, Panel, StatsRow, Tabs } from "../ui";
 
 /**
  * 「需要你」收件箱。
@@ -51,54 +51,10 @@ const KIND_META: Record<InboxKind, { label: string; icon: ReactNode }> = {
   },
 };
 
-const SPARK = (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinejoin="round" aria-hidden="true">
-    <path d="M11 3.5l1.7 4.6 4.6 1.7-4.6 1.7L11 16.1 9.3 11.5 4.7 9.8l4.6-1.7z" />
-    <path d="M18.4 15.2l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z" />
-  </svg>
-);
-
 function SeverityChip({ severity }: { severity: string }) {
   const tone =
     severity === "critical" ? " danger" : severity === "high" ? " warn" : severity === "medium" ? " brand" : "";
   return <span className={`chip${tone}`}>{severity}</span>;
-}
-
-function AdminStats({ cells }: { cells: { label: string; value: string | number; tone?: "danger" | "ok" }[] }) {
-  const hasValue = cells.some((cell) => {
-    const numeric = typeof cell.value === "number" ? cell.value : Number.parseFloat(String(cell.value));
-    return !Number.isFinite(numeric) || numeric !== 0;
-  });
-  if (!hasValue) return null;
-  return (
-    <div className="stat-row admin-stats">
-      {cells.map((cell) => (
-        <div key={cell.label} className={`stat-cell${cell.tone ? ` is-${cell.tone}` : ""}`}>
-          <span>{cell.label}</span>
-          <strong style={cell.tone ? { color: `var(--${cell.tone})` } : undefined}>{cell.value}</strong>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function AdminInsight({ text, tone = "info" }: { text: string; tone?: "info" | "warn" | "ok" }) {
-  const label = tone === "warn" ? "需要关注" : tone === "ok" ? "运行良好" : "智能提示";
-  return (
-    <div className={`admin-insight${tone === "info" ? "" : ` is-${tone}`}`}>
-      <span className="admin-insight-glyph">{SPARK}</span>
-      <div className="admin-insight-copy"><strong>{label}</strong><span>{text}</span></div>
-    </div>
-  );
-}
-
-function AdminPanel({ title, actions, children }: { title: string; actions?: string; children: ReactNode }) {
-  return (
-    <section className="panel">
-      <div className="panel-head"><h2>{title}</h2>{actions ? <span className="more">{actions}</span> : null}</div>
-      {children}
-    </section>
-  );
 }
 
 function InboxRow({ item, input, onDecide, onOpen }: {
@@ -243,7 +199,7 @@ export function InboxPage() {
 
       {error ? <div className="io-block danger admin-error">{error}</div> : null}
 
-      <AdminStats
+      <StatsRow
         cells={[
           { label: "待审批", value: counts.approval, tone: counts.approval > 0 ? "danger" : undefined },
           { label: "待确认", value: counts.question, tone: counts.question > 0 ? "danger" : undefined },
@@ -252,10 +208,10 @@ export function InboxPage() {
       />
 
       {counts.total === 0 && !loading
-        ? <AdminInsight text="没有需要你处理的事项；新的审批、暂停运行或失败会在这里出现。" tone="ok" />
+        ? <Insight text="没有需要你处理的事项；新的审批、暂停运行或失败会在这里出现。" tone="ok" />
         : counts.approval > 0
-          ? <AdminInsight text={`${counts.approval} 个工具调用等待审批，批准后会立即执行。`} tone="warn" />
-          : <AdminInsight text="当前没有待审批；下方可以查看等待确认的运行与近期失败。" tone="info" />}
+          ? <Insight text={`${counts.approval} 个工具调用等待审批，批准后会立即执行。`} tone="warn" />
+          : <Insight text="当前没有待审批；下方可以查看等待确认的运行与近期失败。" tone="info" />}
 
       <Tabs
         items={FILTERS}
@@ -264,7 +220,7 @@ export function InboxPage() {
         ariaLabel="收件箱筛选"
       />
 
-      <AdminPanel title="收件箱" actions={`${visible.length} 条`}>
+      <Panel title="收件箱" actions={`${visible.length} 条`}>
         {visible.length === 0 ? (
           <EmptyState
             title={loading && items.length === 0 ? "正在读取收件箱…" : "没有需要你处理的事项"}
@@ -283,7 +239,7 @@ export function InboxPage() {
             ))}
           </div>
         )}
-      </AdminPanel>
+      </Panel>
 
       <p className="table-foot">收件箱每 30 秒刷新一次；审批动作仍走审批中心同一套权限校验，不会绕过角色限制。</p>
     </section>

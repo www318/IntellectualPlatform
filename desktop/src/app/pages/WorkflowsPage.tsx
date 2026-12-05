@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import type { WorkflowRun, WorkflowRunSummary, WorkflowSummary } from "../../types";
 import { fmtDuration, fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { goBack } from "../router";
-import { Button, EmptyState, ErrorState, Input, LoadingState, PageHead, Textarea } from "../ui";
+import { Button, EmptyState, ErrorState, Input, Insight, LoadingState, PageHead, Panel, StatsRow, Textarea } from "../ui";
 
 /** 终态判定：只有非终态才需要继续轮询。 */
 const TERMINAL = new Set(["completed", "failed", "cancelled", "succeeded", "rejected"]);
@@ -15,13 +15,6 @@ const SAMPLE = `{
     { "id": "start", "type": "DATA_SET", "data": { "value": "hello" } }
   ]
 }`;
-
-const SPARK = (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
-    <path d="M11 3.5l1.7 4.6 4.6 1.7-4.6 1.7L11 16.1 9.3 11.5 4.7 9.8l4.6-1.7z" />
-    <path d="M18.4 15.2l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z" />
-  </svg>
-);
 
 const WORKFLOW_STATUS: Record<string, { label: string; tone: string }> = {
   QUEUED: { label: "排队中", tone: "warn" },
@@ -76,46 +69,6 @@ function JsonBlock({ value, limit = 600 }: { value: unknown; limit?: number }) {
   const text = jsonText(value, limit);
   if (text === "—") return <div className="admin-json muted">（空）</div>;
   return <pre className="admin-json">{text}</pre>;
-}
-
-function Panel({ title, more, children }: { title: string; more?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="panel">
-      <div className="panel-head">
-        <h2>{title}</h2>
-        {more ? <span className="more">{more}</span> : null}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function Insight({ text, tone = "info" }: { text: string; tone?: "info" | "warn" | "ok" }) {
-  const label = tone === "warn" ? "需要关注" : tone === "ok" ? "运行良好" : "智能提示";
-  return (
-    <div className={`admin-insight${tone === "info" ? "" : ` is-${tone}`}`}>
-      <span className="admin-insight-glyph">{SPARK}</span>
-      <div className="admin-insight-copy"><strong>{label}</strong><span>{text}</span></div>
-    </div>
-  );
-}
-
-function Stats({ cells }: { cells: { label: string; value: string | number; tone?: "danger" | "ok" }[] }) {
-  const hasValue = cells.some((cell) => {
-    const numeric = typeof cell.value === "number" ? cell.value : Number.parseFloat(String(cell.value));
-    return !Number.isFinite(numeric) || numeric !== 0;
-  });
-  if (!hasValue) return null;
-  return (
-    <div className="stat-row admin-stats">
-      {cells.map((cell) => (
-        <div key={cell.label} className={`stat-cell${cell.tone ? ` is-${cell.tone}` : ""}`}>
-          <span>{cell.label}</span>
-          <strong style={cell.tone ? { color: `var(--ipx-${cell.tone})` } : undefined}>{cell.value}</strong>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 /**
@@ -317,7 +270,7 @@ export function WorkflowsPage() {
 
   function runsPanel() {
     return (
-      <Panel title="运行历史" more={`${runs.length} 条`}>
+      <Panel title="运行历史" actions={`${runs.length} 条`}>
         {runsLoading ? (
           <div className="panel-body"><LoadingState label="正在读取运行记录" rows={2} /></div>
         ) : runs.length === 0 ? (
@@ -419,7 +372,7 @@ export function WorkflowsPage() {
         <Insight text={`${published} 个工作流已发布，累计 ${totalRuns} 次运行；运行实例按启动时的版本执行。`} tone="ok" />
       )}
 
-      <Stats cells={[
+      <StatsRow cells={[
         { label: "工作流", value: workflows.length },
         { label: "已发布", value: published },
         { label: "累计运行", value: totalRuns },
@@ -505,7 +458,7 @@ export function WorkflowsPage() {
       ) : null}
 
       <div className="admin-split">
-        <Panel title="工作流列表" more={`${workflows.length} 条`}>
+        <Panel title="工作流列表" actions={`${workflows.length} 条`}>
           {workflows.length === 0 ? (
             <EmptyState title="还没有工作流" description="新建一条流程，先发布 v1 才能运行" />
           ) : (

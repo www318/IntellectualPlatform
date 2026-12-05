@@ -13,18 +13,9 @@ import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
 import { fmtTime, statusMeta, toast } from "../../ui";
-import { Button, DataTable, EmptyState, ErrorState, Input, LoadingState, PageHead, Select, Tabs, Textarea } from "../ui";
+import { Button, DataTable, EmptyState, ErrorState, Input, LoadingState, PageHead, Panel, Select, Tabs, Textarea } from "../ui";
 
 type Tab = "oauth" | "feishu" | "mapping" | "conventions";
-
-function Panel({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="panel ep-panel">
-      <div className="panel-head"><h2>{title}</h2></div>
-      {children}
-    </section>
-  );
-}
 
 function StatusChip({ status }: { status: string }) {
   const { label, tone } = statusMeta(status);

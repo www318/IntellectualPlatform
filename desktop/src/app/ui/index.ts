@@ -10,11 +10,14 @@ export {
 export { Dialog, type DialogProps } from "./Dialog";
 export { Drawer, type DrawerProps } from "./Drawer";
 export { Input, type InputProps } from "./Input";
+export { Insight, type InsightProps, type InsightTone } from "./Insight";
 export { PageHead, Toolbar, type PageHeadProps, type ToolbarProps } from "./PageHead";
+export { Panel, type PanelProps } from "./Panel";
 export { Popover, type PopoverPlacement, type PopoverProps } from "./Popover";
 export { BUTTON_SIZE_CLASS, BUTTON_VARIANT_CLASS, cn } from "./primitives";
 export type { ButtonSize, ButtonVariant } from "./primitives";
 export { Select, type SelectOption, type SelectProps } from "./Select";
+export { StatsRow, type StatCell, type StatsRowProps } from "./StatsRow";
 export {
   EmptyState,
   ErrorState,

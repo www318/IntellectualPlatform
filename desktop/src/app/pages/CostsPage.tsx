@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type {
   Budget,
@@ -11,7 +11,7 @@ import type {
 import { fmtTime, statusMeta, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
-import { Button, DataTable, EmptyState, ErrorState, LoadingState, PageHead, Tabs } from "../ui";
+import { Button, DataTable, EmptyState, ErrorState, LoadingState, PageHead, Panel, Select, Tabs } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -20,18 +20,6 @@ function messageOf(cause: unknown): string {
 function StatusChip({ status }: { status: string }) {
   const { label, tone } = statusMeta(status);
   return <span className={`chip${tone ? ` ${tone}` : ""}`}>{label}</span>;
-}
-
-function Panel({ title, more, children }: { title: string; more?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="panel ep-panel">
-      <div className="panel-head">
-        <h2>{title}</h2>
-        {more ? <span className="more">{more}</span> : null}
-      </div>
-      {children}
-    </section>
-  );
 }
 
 const BUDGET_POLICY_LABEL: Record<string, string> = {
@@ -216,7 +204,7 @@ export function CostsPage() {
             </div>
           </div>
 
-          <Panel title="账本完整性" more={<StatusChip status={integrity?.state ?? "empty"} />}>
+          <Panel title="账本完整性" actions={<StatusChip status={integrity?.state ?? "empty"} />}>
             {integrityBody}
           </Panel>
 
@@ -297,8 +285,8 @@ export function CostsPage() {
                       key: "policy",
                       header: "超额策略",
                       render: (budget) => (
-                        <select
-                          className="ep-inline-select"
+                        <Select
+                          inline
                           aria-label={`预算 ${budget.id} 的超额策略`}
                           value={budget.policy}
                           disabled={Boolean(busy)}
@@ -307,7 +295,7 @@ export function CostsPage() {
                           {["warn", "pause", "approval"].map((policy) => (
                             <option key={policy} value={policy}>{BUDGET_POLICY_LABEL[policy]}</option>
                           ))}
-                        </select>
+                        </Select>
                       ),
                     },
                     { key: "state", header: "本周期", render: (budget) => <StatusChip status={budget.state} /> },

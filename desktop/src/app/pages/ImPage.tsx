@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { bindImSession, im, imAvailable, type ImConfig, type ImStatus } from "../../im";
 import type { AgentDirectoryEntry, KnowledgeBase } from "../../types";
 import { client } from "../api";
 import { toast } from "../../ui";
 import { PairingDialog } from "./PairingDialog";
-import { Button, DataTable, EmptyState, ErrorState, Input, LoadingState, PageHead, Select, Tabs } from "../ui";
+import { Button, DataTable, EmptyState, ErrorState, Input, LoadingState, PageHead, Panel, Select, Tabs } from "../ui";
 
 interface PlatformMeta {
   id: string;
@@ -63,15 +63,6 @@ const PLATFORMS: PlatformMeta[] = [
 const PLATFORM_LABELS: Record<string, string> = Object.fromEntries(
   PLATFORMS.map((platform) => [platform.id, platform.label]),
 );
-
-function Panel({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="panel ep-panel">
-      <div className="panel-head"><h2>{title}</h2></div>
-      {children}
-    </section>
-  );
-}
 
 function StatusChips({ status, configured }: { status: ImStatus | undefined; configured: boolean }) {
   if (!status) return null;

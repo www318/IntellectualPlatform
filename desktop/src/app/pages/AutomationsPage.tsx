@@ -1,23 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import type { AgentSchedule, AgentSummary, KnowledgeBase } from "../../types";
 import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
-import { DataTable, EmptyState, PageHead } from "../ui";
+import { DataTable, EmptyState, PageHead, Panel } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
-}
-
-function Panel({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="panel ep-panel">
-      <div className="panel-head"><h2>{title}</h2></div>
-      {children}
-    </section>
-  );
 }
 
 function intervalLabel(seconds: number): string {

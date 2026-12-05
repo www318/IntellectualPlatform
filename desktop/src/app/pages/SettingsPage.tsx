@@ -9,18 +9,9 @@ import type {
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { fmtTime, statusMeta, toast } from "../../ui";
-import { Button, DataTable, EmptyState, ErrorState, Input, LoadingState, PageHead, Tabs } from "../ui";
+import { Button, DataTable, EmptyState, ErrorState, Input, LoadingState, PageHead, Panel, Tabs } from "../ui";
 
 type Tab = "organization" | "delegation" | "learning" | "account";
-
-function Panel({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="panel ep-panel">
-      <div className="panel-head"><h2>{title}</h2></div>
-      {children}
-    </section>
-  );
-}
 
 function StatusChip({ status }: { status: string }) {
   const { label, tone } = statusMeta(status);

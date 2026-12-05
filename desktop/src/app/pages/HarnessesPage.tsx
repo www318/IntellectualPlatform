@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import type { Harness, ModelProfile, ModelProvider } from "../../types";
 import { toast } from "../../ui";
 import { client } from "../api";
 import { goBack } from "../router";
-import { Button, EmptyState, ErrorState, Input, LoadingState, PageHead, Select, Textarea } from "../ui";
+import { Button, EmptyState, ErrorState, Input, Insight, LoadingState, PageHead, Panel, Select, StatsRow, Textarea } from "../ui";
 
 const CAPABILITY_LABEL: Record<string, string> = {
   streaming: "流式",
@@ -22,82 +22,6 @@ function capabilityChip(value: string) {
     <span className="chip" key={value}>
       {CAPABILITY_LABEL[value] ?? value}
     </span>
-  );
-}
-
-function Spark() {
-  return (
-    <svg
-      width="13"
-      height="13"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.7}
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M11 3.5l1.7 4.6 4.6 1.7-4.6 1.7L11 16.1 9.3 11.5 4.7 9.8l4.6-1.7z" />
-      <path d="M18.4 15.2l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z" />
-    </svg>
-  );
-}
-
-function AdminInsight({ text, tone = "info" }: { text: string; tone?: "info" | "warn" | "ok" }) {
-  const label = tone === "warn" ? "需要关注" : tone === "ok" ? "运行良好" : "智能提示";
-  return (
-    <div className={`admin-insight${tone === "info" ? "" : ` is-${tone}`}`}>
-      <span className="admin-insight-glyph">
-        <Spark />
-      </span>
-      <div className="admin-insight-copy">
-        <strong>{label}</strong>
-        <span>{text}</span>
-      </div>
-    </div>
-  );
-}
-
-function AdminStats({
-  cells,
-}: {
-  cells: { label: string; value: string | number; tone?: "danger" | "ok" }[];
-}) {
-  const hasValue = cells.some((cell) => {
-    const numeric =
-      typeof cell.value === "number" ? cell.value : Number.parseFloat(String(cell.value));
-    return !Number.isFinite(numeric) || numeric !== 0;
-  });
-  if (!hasValue) return null;
-  return (
-    <div className="stat-row admin-stats">
-      {cells.map((cell) => (
-        <div key={cell.label} className={`stat-cell${cell.tone ? ` is-${cell.tone}` : ""}`}>
-          <span>{cell.label}</span>
-          <strong style={cell.tone ? { color: `var(--ipx-${cell.tone})` } : undefined}>{cell.value}</strong>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function AdminPanel({
-  title,
-  more,
-  children,
-}: {
-  title: string;
-  more?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section className="panel">
-      <div className="panel-head">
-        <h2>{title}</h2>
-        {more ? <span className="more">{more}</span> : null}
-      </div>
-      {children}
-    </section>
   );
 }
 
@@ -586,22 +510,22 @@ export function HarnessesPage() {
       {error ? <ErrorState title="Harness 配置读取失败" message={error} retry={() => void load()} /> : null}
 
       {providers.length === 0 ? (
-        <AdminInsight text="还没有模型供应商：先添加供应商和 Profile，Harness 才有可绑定的模型。" />
+        <Insight text="还没有模型供应商：先添加供应商和 Profile，Harness 才有可绑定的模型。" />
       ) : harnesses.length === 0 ? (
-        <AdminInsight text="还没有 Harness：至少创建一个 native Harness，Agent 才能选择执行框架。" />
+        <Insight text="还没有 Harness：至少创建一个 native Harness，Agent 才能选择执行框架。" />
       ) : withModel < enabled ? (
-        <AdminInsight
+        <Insight
           text={`${enabled} 个 Harness 启用，其中 ${withModel} 个绑定了模型 Profile；未绑定的仍使用全局默认模型。`}
           tone="warn"
         />
       ) : (
-        <AdminInsight
+        <Insight
           text={`${enabled} 个 Harness 可用，均绑定了模型 Profile；Agent 版本会固定 Harness + 模型组合。`}
           tone="ok"
         />
       )}
 
-      <AdminStats
+      <StatsRow
         cells={[
           { label: "Harness", value: harnesses.length },
           { label: "启用", value: enabled },
@@ -616,7 +540,7 @@ export function HarnessesPage() {
 
       <div className="admin-split">
         <div className="admin-stack">
-          <AdminPanel title="Harness 注册表" more={`${harnesses.length} 个`}>
+          <Panel title="Harness 注册表" actions={`${harnesses.length} 个`}>
             {loading && harnesses.length === 0 ? (
               <LoadingState label="正在读取 Harness" rows={3} />
             ) : harnesses.length === 0 ? (
@@ -624,11 +548,11 @@ export function HarnessesPage() {
             ) : (
               <div className="admin-list">{harnesses.map((harness) => harnessRow(harness))}</div>
             )}
-          </AdminPanel>
+          </Panel>
         </div>
 
         <div className="admin-stack">
-          <AdminPanel title="模型供应商" more={`${providers.length} 个`}>
+          <Panel title="模型供应商" actions={`${providers.length} 个`}>
             {providers.length === 0 ? (
               <EmptyState title="没有供应商" description="添加 OpenAI 兼容或自定义供应商" />
             ) : (
@@ -651,9 +575,9 @@ export function HarnessesPage() {
                 ))}
               </div>
             )}
-          </AdminPanel>
+          </Panel>
 
-          <AdminPanel title="Model Profile" more={`${profiles.length} 个`}>
+          <Panel title="Model Profile" actions={`${profiles.length} 个`}>
             {profiles.length === 0 ? (
               <EmptyState title="没有 Profile" description="为供应商添加一个默认模型" />
             ) : (
@@ -682,7 +606,7 @@ export function HarnessesPage() {
                 ))}
               </div>
             )}
-          </AdminPanel>
+          </Panel>
         </div>
       </div>
 

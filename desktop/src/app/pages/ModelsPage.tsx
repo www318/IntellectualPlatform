@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import type { ModelProfile, ModelProvider } from "../../types";
 import { fmtTime, toast } from "../../ui";
@@ -6,62 +6,7 @@ import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
 import { goBack } from "../router";
-import { Button, EmptyState, ErrorState, Input, LoadingState, PageHead, Select } from "../ui";
-
-function AdminInsight({ text, tone = "info" }: { text: string; tone?: "info" | "warn" | "ok" }) {
-  const label = tone === "warn" ? "需要关注" : tone === "ok" ? "运行良好" : "智能提示";
-  return (
-    <div className={`admin-insight${tone === "info" ? "" : ` is-${tone}`}`}>
-      <div className="admin-insight-copy">
-        <strong>{label}</strong>
-        <span>{text}</span>
-      </div>
-    </div>
-  );
-}
-
-function AdminStats({
-  cells,
-}: {
-  cells: { label: string; value: string | number; tone?: "danger" | "ok" }[];
-}) {
-  const hasValue = cells.some((cell) => {
-    const numeric =
-      typeof cell.value === "number" ? cell.value : Number.parseFloat(String(cell.value));
-    return !Number.isFinite(numeric) || numeric !== 0;
-  });
-  if (!hasValue) return null;
-  return (
-    <div className="stat-row admin-stats">
-      {cells.map((cell) => (
-        <div key={cell.label} className={`stat-cell${cell.tone ? ` is-${cell.tone}` : ""}`}>
-          <span>{cell.label}</span>
-          <strong style={cell.tone ? { color: `var(--ipx-${cell.tone})` } : undefined}>{cell.value}</strong>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function AdminPanel({
-  title,
-  more,
-  children,
-}: {
-  title: string;
-  more?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section className="panel">
-      <div className="panel-head">
-        <h2>{title}</h2>
-        {more ? <span className="more">{more}</span> : null}
-      </div>
-      {children}
-    </section>
-  );
-}
+import { Button, EmptyState, ErrorState, Input, Insight, LoadingState, PageHead, Panel, Select, StatsRow } from "../ui";
 
 const KINDS = ["openai-compatible", "anthropic", "custom"];
 
@@ -626,9 +571,9 @@ export function ModelsPage() {
       />
 
       {error ? <ErrorState title="模型配置读取失败" message={error} retry={() => void load()} /> : null}
-      {!canManage ? <AdminInsight text="你是普通成员：可以查看模型配置，写操作仅限租户管理员。" /> : null}
+      {!canManage ? <Insight text="你是普通成员：可以查看模型配置，写操作仅限租户管理员。" /> : null}
 
-      <AdminStats
+      <StatsRow
         cells={[
           { label: "供应商", value: providers.length },
           { label: "启用", value: active, tone: "ok" },
@@ -648,7 +593,7 @@ export function ModelsPage() {
           ? createProfileForm()
           : null}
 
-      <AdminPanel title="模型供应商" more={`${providers.length} 个`}>
+      <Panel title="模型供应商" actions={`${providers.length} 个`}>
         {loading && providers.length === 0 ? (
           <div className="panel-body"><LoadingState label="正在读取模型供应商" rows={3} /></div>
         ) : providers.length === 0 ? (
@@ -661,7 +606,7 @@ export function ModelsPage() {
             {providers.map((provider) => providerCard(provider))}
           </div>
         )}
-      </AdminPanel>
+      </Panel>
 
       <p className="table-foot">
         删除供应商会级联删除其 Profile；Harness 绑定的默认 Profile 会被自动置空。

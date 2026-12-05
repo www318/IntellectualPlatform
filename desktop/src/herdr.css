@@ -9215,6 +9215,14 @@ body.resizing-terminal * {
   font-family: inherit;
   font-size: var(--ipx-text-12);
 }
+/* 表格单元格内联下拉：不占表单高度，保持行内尺寸。 */
+.ui-select-inline {
+  height: auto;
+  padding: 3px 6px;
+  border-radius: var(--ipx-radius-md);
+  border-color: var(--ipx-line);
+  font-size: var(--ipx-text-11);
+}
 .ui-textarea {
   min-height: 72px;
   padding: 8px 10px;

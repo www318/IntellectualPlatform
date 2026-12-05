@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import type { DataSource, DataSourceRun, KnowledgeBase } from "../../types";
 import { fmtTime, statusMeta, toast } from "../../ui";
@@ -13,6 +13,7 @@ import {
   Input,
   LoadingState,
   PageHead,
+  Panel,
   Select,
   Textarea,
 } from "../ui";
@@ -24,18 +25,6 @@ function messageOf(cause: unknown): string {
 function StatusChip({ status }: { status: string }) {
   const { label, tone } = statusMeta(status);
   return <span className={`chip${tone ? ` ${tone}` : ""}`}>{label}</span>;
-}
-
-function Panel({ title, more, children }: { title: string; more?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="panel ep-panel">
-      <div className="panel-head">
-        <h2>{title}</h2>
-        {more ? <span className="more">{more}</span> : null}
-      </div>
-      {children}
-    </section>
-  );
 }
 
 const KINDS = ["filesystem", "s3", "webdav", "postgres", "github", "feishu_wiki"];

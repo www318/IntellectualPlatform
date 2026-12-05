@@ -2,7 +2,6 @@ import {
   useCallback,
   useEffect,
   useState,
-  type ReactNode,
 } from "react";
 
 import type {
@@ -20,9 +19,12 @@ import {
   EmptyState,
   ErrorState,
   Input,
+  Insight,
   LoadingState,
   PageHead,
+  Panel,
   Select,
+  StatsRow,
   TablePager,
   Tabs,
   useLocalPagination,
@@ -47,69 +49,6 @@ function RiskChip({ level }: { level?: string | null }) {
   const meta = RISK_META[(level ?? "").toUpperCase()];
   if (!meta) return <span className="chip">{level || "未分级"}</span>;
   return <span className={`chip${meta.tone ? ` ${meta.tone}` : ""}`}>{meta.label}</span>;
-}
-
-function AdminInsight({ text, tone = "info" }: { text: string; tone?: "info" | "warn" | "ok" }) {
-  const label = tone === "warn" ? "需要关注" : tone === "ok" ? "运行良好" : "智能提示";
-  return (
-    <div className={`admin-insight${tone === "info" ? "" : ` is-${tone}`}`}>
-      <div className="admin-insight-copy">
-        <strong>{label}</strong>
-        <span>{text}</span>
-      </div>
-    </div>
-  );
-}
-
-function AdminStats({
-  cells,
-}: {
-  cells: {
-    label: string;
-    value: string | number;
-    tone?: "danger" | "ok";
-    hint?: string;
-  }[];
-}) {
-  const hasValue = cells.some((cell) => {
-    const numeric =
-      typeof cell.value === "number" ? cell.value : Number.parseFloat(String(cell.value));
-    return !Number.isFinite(numeric) || numeric !== 0;
-  });
-  if (!hasValue) return null;
-  return (
-    <div className="stat-row admin-stats">
-      {cells.map((cell) => (
-        <div key={cell.label} className={`stat-cell${cell.tone ? ` is-${cell.tone}` : ""}`}>
-          <span>{cell.label}</span>
-          <strong style={cell.tone ? { color: `var(--ipx-${cell.tone})` } : undefined}>{cell.value}</strong>
-          {cell.hint ? <small>{cell.hint}</small> : null}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function AdminPanel({
-  title,
-  more,
-  id,
-  children,
-}: {
-  title: string;
-  more?: ReactNode;
-  id?: string;
-  children: ReactNode;
-}) {
-  return (
-    <section className="panel" id={id}>
-      <div className="panel-head">
-        <h2>{title}</h2>
-        {more ? <span className="more">{more}</span> : null}
-      </div>
-      {children}
-    </section>
-  );
 }
 
 function AdminTabs({ active, onSelect }: { active: ToolFilter; onSelect: (id: ToolFilter) => void }) {
@@ -788,20 +727,20 @@ export function McpPage() {
       ) : null}
 
       {badEndpoints > 0 ? (
-        <AdminInsight
+        <Insight
           text={`${badEndpoints} 个端点异常或熔断，工具调用会先失败；建议重新探测并同步工具目录。`}
           tone="warn"
         />
       ) : tools.length === 0 ? (
-        <AdminInsight text="还没有可用工具：注册 MCP 端点并同步后，才能把工具授权给 Agent。" />
+        <Insight text="还没有可用工具：注册 MCP 端点并同步后，才能把工具授权给 Agent。" />
       ) : (
-        <AdminInsight
+        <Insight
           text={`${enabledTools} 个工具可用于授权，其中 ${riskyTools} 个高风险工具建议开启审批后再绑定。`}
           tone={riskyTools > 0 ? "warn" : "ok"}
         />
       )}
 
-      <AdminStats
+      <StatsRow
         cells={[
           {
             label: "MCP 端点",
@@ -834,7 +773,7 @@ export function McpPage() {
       ) : null}
 
       <div className="admin-stack">
-        <AdminPanel title="MCP 端点" more={`${endpoints.length} 个`}>
+        <Panel title="MCP 端点" actions={`${endpoints.length} 个`}>
           {endpoints.length === 0 ? (
             <EmptyState
               title="还没有 MCP 端点"
@@ -858,9 +797,9 @@ export function McpPage() {
               ) : null}
             </>
           )}
-        </AdminPanel>
+        </Panel>
 
-        <AdminPanel title="工具目录" more={`显示 ${visibleTools.length} / ${tools.length}`}>
+        <Panel title="工具目录" actions={`显示 ${visibleTools.length} / ${tools.length}`}>
           <div className="admin-toolbar">
             <input
               id="mcp-search"
@@ -912,9 +851,9 @@ export function McpPage() {
               ) : null}
             </>
           )}
-        </AdminPanel>
+        </Panel>
 
-        <AdminPanel title="Agent 工具绑定" id="mcp-bindings" more={`${bindings.length} 个`}>
+        <Panel title="Agent 工具绑定" id="mcp-bindings" actions={`${bindings.length} 个`}>
           <div className="admin-toolbar">
             <select
               id="mcp-agent"
@@ -1027,7 +966,7 @@ export function McpPage() {
               ) : null}
             </>
           )}
-        </AdminPanel>
+        </Panel>
       </div>
 
       {detailTool ? (

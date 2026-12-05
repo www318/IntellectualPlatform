@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import type {
   DeviceItem,
@@ -11,7 +11,7 @@ import { nativeWorkspace } from "../../workspace";
 import { client } from "../api";
 import { useConfirm } from "../confirm";
 import { goBack } from "../router";
-import { Button, EmptyState, ErrorState, Input, LoadingState, PageHead, Tabs } from "../ui";
+import { Button, EmptyState, ErrorState, Input, Insight, LoadingState, PageHead, Panel, StatsRow, Tabs } from "../ui";
 
 type DeviceFilter = "all" | "online" | "offline" | "revoked";
 
@@ -38,13 +38,6 @@ const DEVICE_REQUEST_STATUS: Record<string, { label: string; tone: string }> = {
   timeout: { label: "超时", tone: "warn" },
   offline: { label: "离线", tone: "" },
 };
-
-const SPARK = (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
-    <path d="M11 3.5l1.7 4.6 4.6 1.7-4.6 1.7L11 16.1 9.3 11.5 4.7 9.8l4.6-1.7z" />
-    <path d="M18.4 15.2l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z" />
-  </svg>
-);
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -78,46 +71,6 @@ function JsonBlock({ value, limit = 600 }: { value: unknown; limit?: number }) {
 function DeviceRequestChip({ status }: { status: string }) {
   const meta = DEVICE_REQUEST_STATUS[status] ?? { label: status || "未知", tone: "" };
   return <span className={`chip${meta.tone ? ` ${meta.tone}` : ""}`}>{meta.label}</span>;
-}
-
-function Panel({ title, more, children }: { title: string; more?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="panel">
-      <div className="panel-head">
-        <h2>{title}</h2>
-        {more ? <span className="more">{more}</span> : null}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function Insight({ text, tone = "info" }: { text: string; tone?: "info" | "warn" | "ok" }) {
-  const label = tone === "warn" ? "需要关注" : tone === "ok" ? "运行良好" : "智能提示";
-  return (
-    <div className={`admin-insight${tone === "info" ? "" : ` is-${tone}`}`}>
-      <span className="admin-insight-glyph">{SPARK}</span>
-      <div className="admin-insight-copy"><strong>{label}</strong><span>{text}</span></div>
-    </div>
-  );
-}
-
-function Stats({ cells }: { cells: { label: string; value: string | number; tone?: "danger" | "ok" }[] }) {
-  const hasValue = cells.some((cell) => {
-    const numeric = typeof cell.value === "number" ? cell.value : Number.parseFloat(String(cell.value));
-    return !Number.isFinite(numeric) || numeric !== 0;
-  });
-  if (!hasValue) return null;
-  return (
-    <div className="stat-row admin-stats">
-      {cells.map((cell) => (
-        <div key={cell.label} className={`stat-cell${cell.tone ? ` is-${cell.tone}` : ""}`}>
-          <span>{cell.label}</span>
-          <strong style={cell.tone ? { color: `var(--ipx-${cell.tone})` } : undefined}>{cell.value}</strong>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 function ComputerUseNotice() {
@@ -534,7 +487,7 @@ export function DevicesPage() {
         <Insight text={`${onlineCount} 台设备在线，${pending} 台待批准，${revoked} 台已吊销；授权是覆盖式，保存后立即生效。`} tone={onlineCount > 0 ? "ok" : "warn"} />
       )}
 
-      <Stats cells={[
+      <StatsRow cells={[
         { label: "设备", value: devices.length },
         { label: "在线", value: onlineCount, tone: "ok" },
         { label: "待批准", value: pending },
@@ -605,7 +558,7 @@ export function DevicesPage() {
       ) : null}
 
       <div className="admin-stack">
-        <Panel title="设备列表" more={`显示 ${visible.length} / ${devices.length}`}>
+        <Panel title="设备列表" actions={`显示 ${visible.length} / ${devices.length}`}>
           <div className="admin-toolbar">
             <input id="dev-search" className="admin-search" defaultValue={query} ref={searchRef} placeholder="搜索名称、平台或工作区" />
             <Button size="sm" type="button" onClick={applySearch}>搜索</Button>

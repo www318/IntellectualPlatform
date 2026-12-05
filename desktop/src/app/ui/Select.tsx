@@ -15,6 +15,8 @@ export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
   fieldId?: string;
   /** 包裹层的类名，用于页面级布局（例如栅格跨列）。 */
   fieldClassName?: string;
+  /** 表格单元格等紧凑场景：不生成 .ui-field / label 包裹，只渲染下拉框本身。 */
+  inline?: boolean;
   options?: SelectOption[];
   placeholder?: string;
   children?: ReactNode;
@@ -27,6 +29,7 @@ export function Select({
   error,
   fieldId,
   fieldClassName,
+  inline = false,
   id,
   options = [],
   placeholder,
@@ -39,6 +42,26 @@ export function Select({
   const describedBy =
     [hint ? `${selectId}-hint` : null, error ? `${selectId}-error` : null].filter(Boolean).join(" ") ||
     undefined;
+
+  if (inline) {
+    return (
+      <select
+        {...rest}
+        id={selectId}
+        className={cn("ui-select ui-select-inline", className)}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+      >
+        {placeholder ? <option value="">{placeholder}</option> : null}
+        {options.map((option) => (
+          <option key={option.value} value={option.value} disabled={option.disabled}>
+            {option.label}
+          </option>
+        ))}
+        {children}
+      </select>
+    );
+  }
 
   return (
     <div className={cn("ui-field", fieldClassName, error ? "has-error" : null)}>

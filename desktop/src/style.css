@@ -6497,7 +6497,6 @@ button.ws-result:hover {
 .dash-eyebrow,
 .admin-eyebrow { display: none; }
 
-.admin-head h1,
 .more-hero h1 {
   font-size: var(--ipx-text-20);
   font-weight: 600;
@@ -6513,12 +6512,6 @@ button.ws-result:hover {
 .admin-scope i { width: 6px; height: 6px; background: var(--ipx-ok); box-shadow: none; }
 .admin-actions .btn { height: var(--ipx-control-h-sm); border-radius: var(--ipx-radius-sm); background: var(--ipx-surface); }
 .admin-actions .btn.primary { background: var(--ipx-brand); border-color: var(--ipx-brand); }
-
-.admin-insight { border-color: var(--ipx-line); border-radius: var(--ipx-radius-md); background: var(--ipx-surface-2); box-shadow: none; }
-.admin-insight.is-warn { border-color: var(--ipx-warn-soft); background: var(--ipx-warn-soft); }
-.admin-insight.is-ok { border-color: var(--ipx-ok-soft); background: var(--ipx-ok-soft); }
-.admin-insight-glyph { display: none; }
-.admin-insight-copy strong { font-size: var(--ipx-text-11); font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ipx-ink-2); }
 
 .more-card-state { font-size: var(--ipx-text-11); font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--ipx-muted); }
 
@@ -6712,16 +6705,6 @@ button.ws-result:hover {
 }
 
 /* ---------------- 更多 / 租户管理 ---------------- */
-
-.admin-head {
-  flex-wrap: wrap;
-  align-items: flex-start;
-}
-
-.admin-head .actions {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
 
 .admin-crumb {
   display: block;
@@ -7215,34 +7198,6 @@ button.ws-result:hover {
 }
 
 /* --- 页头 --- */
-
-.admin-head {
-  position: relative;
-  align-items: flex-start;
-  margin-bottom: 16px;
-  padding: 2px;
-}
-
-.admin-head-main {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.admin-title-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.admin-head p {
-  max-width: 660px;
-  margin-top: 4px;
-  font-size: 12px;
-  line-height: 1.65;
-  color: var(--muted);
-}
 
 .admin-actions {
   gap: 8px;
@@ -8062,7 +8017,6 @@ button.ws-result:hover {
 .dash-eyebrow,
 .admin-eyebrow { display: none; }
 
-.admin-head h1,
 .more-hero h1 {
   font-size: var(--ipx-text-20);
   font-weight: 600;

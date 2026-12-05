@@ -4,12 +4,11 @@ import {
   useMemo,
   useState,
   type FormEvent,
-  type ReactNode,
 } from "react";
 
 import type { DeviceItem, DeviceListResponse } from "../../types";
 import { toast } from "../../ui";
-import { Button, EmptyState, ErrorState, Input, LoadingState, PageHead, Textarea } from "../ui";
+import { Button, EmptyState, ErrorState, Input, LoadingState, PageHead, Panel, Textarea } from "../ui";
 import {
   defaultWorkspace,
   localMcp,
@@ -58,26 +57,6 @@ function envText(env: Record<string, string>): string {
 function StateChip({ state }: { state: LocalMcpState | null }) {
   const meta = STATE_META[state ?? "stopped"];
   return <span className={`chip${meta.tone ? ` ${meta.tone}` : ""}`}>{meta.label}</span>;
-}
-
-function Panel({
-  title,
-  more,
-  children,
-}: {
-  title: string;
-  more?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section className="panel">
-      <div className="panel-head">
-        <h2>{title}</h2>
-        {more ? <span className="more">{more}</span> : null}
-      </div>
-      {children}
-    </section>
-  );
 }
 
 /**
@@ -507,7 +486,7 @@ export function LocalMcpPage() {
     return (
       <Panel
         title="运行时连接"
-        more={runtime.running ? `已连接${runtime.device_id ? ` · ${runtime.device_id}` : ""}` : "未连接"}
+        actions={runtime.running ? `已连接${runtime.device_id ? ` · ${runtime.device_id}` : ""}` : "未连接"}
       >
         <div className="panel-body">
           {runtime.running ? (
@@ -642,7 +621,7 @@ export function LocalMcpPage() {
 
       {formOpen ? renderForm() : null}
 
-      <Panel title="本地 MCP 服务" more={`${configs.length} 个`}>
+      <Panel title="本地 MCP 服务" actions={`${configs.length} 个`}>
         {loading && configs.length === 0 ? (
           <div className="panel-body"><LoadingState label="正在读取本机配置" rows={3} /></div>
         ) : configs.length === 0 ? (
@@ -655,7 +634,7 @@ export function LocalMcpPage() {
         )}
       </Panel>
 
-      <Panel title="工具目录" more={`${catalog.length} 个服务 · ${toolCount} 个工具`}>
+      <Panel title="工具目录" actions={`${catalog.length} 个服务 · ${toolCount} 个工具`}>
         <div className="panel-body">
           {catalog.length === 0 || toolCount === 0 ? (
             <p className="admin-hint">

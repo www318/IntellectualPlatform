@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import type { ToolApproval, ToolExecution } from "../../types";
 import { fmtDuration, fmtTime, toast } from "../../ui";
@@ -7,7 +7,7 @@ import { useAuth } from "../auth";
 import { goBack } from "../router";
 import { previewProposedWrite } from "../../file-history";
 import { currentWorkspaceRoot } from "../workspace-root";
-import { EmptyState, Tabs } from "../ui";
+import { Button, EmptyState, Insight, PageHead, Panel, StatsRow, Tabs } from "../ui";
 
 /**
  * 审批中心。
@@ -83,65 +83,6 @@ function JsonBlock({ value, limit }: { value: unknown; limit: number }) {
   const text = jsonText(value, limit);
   if (text === "—") return <div className="admin-json muted">（空）</div>;
   return <pre className="admin-json">{text}</pre>;
-}
-
-function AdminHead({ title, desc, actions, onMore }: {
-  title: string;
-  desc: string;
-  actions: ReactNode;
-  onMore: () => void;
-}) {
-  return (
-    <div className="page-head admin-head">
-      <div className="admin-head-main">
-        <div className="admin-title-line">
-          <h1>{title}</h1>
-          <span className="admin-scope"><i></i>租户级</span>
-        </div>
-        <p>{desc}</p>
-      </div>
-      <div className="actions admin-actions">
-        <button className="btn ghost" type="button" data-nav="more" onClick={onMore}>← 返回</button>
-        {actions}
-      </div>
-    </div>
-  );
-}
-
-function AdminInsight({ text, tone = "info" }: { text: string; tone?: "info" | "warn" | "ok" }) {
-  const label = tone === "warn" ? "需要关注" : tone === "ok" ? "运行良好" : "智能提示";
-  return (
-    <div className={`admin-insight${tone === "info" ? "" : ` is-${tone}`}`}>
-      <div className="admin-insight-copy"><strong>{label}</strong><span>{text}</span></div>
-    </div>
-  );
-}
-
-function AdminStats({ cells }: { cells: { label: string; value: string | number; tone?: "danger" | "ok" }[] }) {
-  const hasValue = cells.some((cell) => {
-    const numeric = typeof cell.value === "number" ? cell.value : Number.parseFloat(String(cell.value));
-    return !Number.isFinite(numeric) || numeric !== 0;
-  });
-  if (!hasValue) return null;
-  return (
-    <div className="stat-row admin-stats">
-      {cells.map((cell) => (
-        <div key={cell.label} className={`stat-cell${cell.tone ? ` is-${cell.tone}` : ""}`}>
-          <span>{cell.label}</span>
-          <strong style={cell.tone ? { color: `var(--${cell.tone})` } : undefined}>{cell.value}</strong>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function AdminPanel({ title, actions, children }: { title: string; actions?: string; children: ReactNode }) {
-  return (
-    <section className="panel">
-      <div className="panel-head"><h2>{title}</h2>{actions ? <span className="more">{actions}</span> : null}</div>
-      {children}
-    </section>
-  );
 }
 
 function selfApprovable(approval: ToolApproval): boolean {
@@ -403,28 +344,31 @@ export function ApprovalsPage() {
 
   return (
     <section className="view active" data-panel="approvals" aria-busy={loading}>
-      <AdminHead
+      <PageHead
         title="审批中心"
-        desc="高风险工具调用先进入审批队列；批准后立即执行，拒绝与结果都会留档。"
-        onMore={() => goBack("more")}
-        actions={<button className="btn" type="button" data-refresh onClick={() => void load()}>刷新</button>}
+        description="高风险工具调用先进入审批队列；批准后立即执行，拒绝与结果都会留档。"
+        meta={<span className="admin-scope"><i></i>租户级</span>}
+        actions={<>
+          <Button onClick={() => goBack("more")}>← 返回</Button>
+          <Button data-refresh onClick={() => void load()}>刷新</Button>
+        </>}
       />
 
       {error ? <div className="io-block danger admin-error">{error}</div> : null}
 
       {actionableItems.length > 0 ? (
-        <AdminInsight
+        <Insight
           tone="warn"
           text={`${actionableItems.length} 个请求待你处理${expiringSoon > 0 ? `，其中 ${expiringSoon} 个将在 15 分钟内过期` : ""}；批准后会立即执行。`}
         />
       ) : pending.length > 0 ? (
-        <AdminInsight text={`还有 ${pending.length} 个请求在队列中，但都不由你处理：指定了其他审批人，或属于不能自审的操作。`} />
+        <Insight text={`还有 ${pending.length} 个请求在队列中，但都不由你处理：指定了其他审批人，或属于不能自审的操作。`} />
       ) : (
-        <AdminInsight tone="ok" text="当前没有待审批请求；最近执行结果仍保留在下方，可用于核对失败原因。" />
+        <Insight tone="ok" text="当前没有待审批请求；最近执行结果仍保留在下方，可用于核对失败原因。" />
       )}
 
       {pending.length + approved.length + failed.length > 0 ? (
-        <AdminStats
+        <StatsRow
           cells={[
             { label: "待审批", value: pending.length, tone: pending.length > 0 ? "danger" : undefined },
             { label: "待我审批", value: actionableItems.length },
@@ -442,7 +386,7 @@ export function ApprovalsPage() {
       />
 
       <div className="admin-stack">
-        <AdminPanel title="审批队列" actions={`${rows.length} 条`}>
+        <Panel title="审批队列" actions={`${rows.length} 条`}>
           {rows.length === 0 ? (
             <EmptyState
               title={filter === "mine" ? "没有需要你处理的审批" : "当前筛选下没有记录"}
@@ -468,13 +412,13 @@ export function ApprovalsPage() {
               )}
             </div>
           )}
-        </AdminPanel>
+        </Panel>
 
-        <AdminPanel title="最近工具执行" actions={`${executions.length} 条`}>
+        <Panel title="最近工具执行" actions={`${executions.length} 条`}>
           <div className="panel-body admin-table-wrap">
             <ExecutionTable executions={executions} />
           </div>
-        </AdminPanel>
+        </Panel>
       </div>
     </section>
   );
