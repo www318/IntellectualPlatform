@@ -1,5 +1,6 @@
 import type { ViewName } from "../router";
 import { statusMeta } from "../ui";
+import { Tabs } from "./ui";
 import { useNavigate } from "./router";
 
 /** 会话级工作台视图：所有页面共享同一套入口与当前会话上下文。 */
@@ -66,25 +67,15 @@ export function ChangeReviewWorkbenchNav({
           <span className={`chip${meta.tone ? ` ${meta.tone}` : ""}`}>{meta.label}</span>
         ) : null}
       </div>
-      <div className="cr-workbench-tabs" role="tablist" aria-label="工作台视图">
-        {SESSION_TABS.map((tab) => {
-          const current = tab.key === active;
-          return (
-            <button
-              key={tab.key}
-              className={`cr-workbench-tab${current ? " active" : ""}`}
-              type="button"
-              role="tab"
-              aria-selected={current}
-              onClick={() => {
-                if (!current) navigate(tab.view, sessionId);
-              }}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      <Tabs
+        items={SESSION_TABS.map((tab) => ({ id: tab.key, label: tab.label }))}
+        active={active}
+        ariaLabel="工作台视图"
+        onSelect={(id) => {
+          const tab = SESSION_TABS.find((item) => item.key === id);
+          if (tab && id !== active) navigate(tab.view, sessionId);
+        }}
+      />
     </nav>
   );
 }
@@ -102,25 +93,15 @@ export function ChangeReviewIndexNav({ active }: ChangeReviewIndexNavProps) {
       <div className="cr-workbench-context">
         <span className="cr-workbench-kicker">变更审查</span>
       </div>
-      <div className="cr-workbench-tabs" role="tablist" aria-label="变更审查入口">
-        {INDEX_TABS.map((tab) => {
-          const current = tab.key === active;
-          return (
-            <button
-              key={tab.key}
-              className={`cr-workbench-tab${current ? " active" : ""}`}
-              type="button"
-              role="tab"
-              aria-selected={current}
-              onClick={() => {
-                if (!current) navigate(tab.view);
-              }}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      <Tabs
+        items={INDEX_TABS.map((tab) => ({ id: tab.key, label: tab.label }))}
+        active={active}
+        ariaLabel="变更审查入口"
+        onSelect={(id) => {
+          const tab = INDEX_TABS.find((item) => item.key === id);
+          if (tab && id !== active) navigate(tab.view);
+        }}
+      />
     </nav>
   );
 }

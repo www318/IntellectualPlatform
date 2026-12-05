@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 
+import { EmptyState, ErrorState, LoadingState, Select } from "./ui";
 import { useSessionDiff } from "./hooks/useChangeReviews";
 
-const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
-
-function lineTone(line: string): string | undefined {
-  if (line.startsWith("@@")) return "#8ab4f8";
-  if (line.startsWith("+++") || line.startsWith("---")) return "#c9d1d9";
-  if (line.startsWith("+")) return "#7ee2a8";
-  if (line.startsWith("-")) return "#ff8b8b";
+function lineClass(line: string): string | undefined {
+  if (line.startsWith("@@")) return "is-hunk";
+  if (line.startsWith("+++") || line.startsWith("---")) return "is-meta";
+  if (line.startsWith("+")) return "is-add";
+  if (line.startsWith("-")) return "is-del";
   return undefined;
 }
 
@@ -29,7 +28,7 @@ export function ChangeReviewDiffPanel({
   /** 跨页证据定位：优先展示该文件（不存在时回退首个文件）。 */
   focusPath?: string | null;
 }) {
-  const { data, loading, error } = useSessionDiff(sessionId);
+  const { data, loading, error, reload } = useSessionDiff(sessionId);
   const files = data?.files ?? [];
   const [path, setPath] = useState(focusPath ?? "");
 
@@ -53,45 +52,39 @@ export function ChangeReviewDiffPanel({
         <h2>Diff（{files.length} 个文件）</h2>
       </div>
       {error ? (
-        <p className="ep-error" role="alert">
-          Diff 加载失败：{error}
-        </p>
+        <ErrorState message={`Diff 加载失败：${error}`} retry={() => void reload()} />
       ) : loading && !data ? (
-        <p className="ep-muted">正在加载变更 Diff…</p>
+        <LoadingState label="正在加载变更 Diff" rows={4} />
       ) : files.length === 0 ? (
-        <p className="ep-muted">该会话的冻结 digest 里没有可展示的 Diff 文本。</p>
+        <EmptyState
+          title="没有可展示的 Diff"
+          description="该会话冻结的 digest 中没有文本差异；二进制或仅路径变更不会生成 Unified Diff。"
+        />
       ) : (
         <>
-          <label className="ep-field">
-            <span>文件</span>
-            <select value={path} onChange={(event) => setPath(event.target.value)}>
-              {files.map((file) => (
-                <option key={file.path} value={file.path}>
-                  {file.path || "(未命名文件)"}
-                </option>
-              ))}
-            </select>
-          </label>
-          <pre
-            style={{
-              margin: 0,
-              marginTop: 8,
-              padding: "10px 0",
-              overflow: "auto",
-              maxHeight: 480,
-              fontFamily: MONO,
-              fontSize: 12,
-              lineHeight: 1.55,
-              background: "rgba(0,0,0,0.20)",
-              borderRadius: 8,
-            }}
-          >
-            {lines.map((line, index) => (
-              <div key={index} style={{ color: lineTone(line), whiteSpace: "pre" }}>
-                {line || " "}
-              </div>
-            ))}
-          </pre>
+          <Select
+            label="文件"
+            className="cr-diff-select"
+            value={path}
+            options={files.map((file) => ({
+              value: file.path,
+              label: file.path || "(未命名文件)",
+            }))}
+            onChange={(event) => setPath(event.target.value)}
+          />
+          <div className="cr-diff" role="group" aria-label="Unified Diff">
+            {lines.map((line, index) => {
+              const tone = lineClass(line);
+              return (
+                <div
+                  key={index}
+                  className={tone ? `cr-diff-line ${tone}` : "cr-diff-line"}
+                >
+                  {line || " "}
+                </div>
+              );
+            })}
+          </div>
           {focusPath && !files.some((item) => item.path === focusPath) ? (
             <p className="ep-muted" role="status">
               证据文件 {focusPath} 不在本次冻结的 Diff 中，已回退展示首个文件。

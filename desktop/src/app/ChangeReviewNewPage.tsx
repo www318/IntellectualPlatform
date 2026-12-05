@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { toast } from "../ui";
-import { PageHead } from "./ui";
+import { Button, EmptyState, Input, PageHead, Select } from "./ui";
 import { client } from "./api";
 import {
   createDigest,
@@ -220,13 +220,11 @@ export function ChangeReviewNewPage() {
       {failure ? (
         <div className="ep-error" role="alert">
           <strong>{failure.title}</strong>：{failure.message}
-          <button
-            className="btn"
-            type="button"
+          <Button
             onClick={() => void (failure.stage === "read" ? onRead() : sessionId ? onStart() : onCreate())}
           >
             重试
-          </button>
+          </Button>
         </div>
       ) : null}
 
@@ -236,46 +234,36 @@ export function ChangeReviewNewPage() {
         </div>
         <div className="ep-form">
           <div className="ep-grid-2">
-            <label className="ep-field">
-              <span>最多审查文件数</span>
-              <select
-                value={maxFiles}
-                onChange={(event) => setMaxFiles(Number(event.target.value))}
-              >
-                {MAX_FILES_OPTIONS.map((value) => (
-                  <option key={value} value={value}>
-                    {value} 个文件
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="ep-field">
-              <span>单文件 Diff 字符上限</span>
-              <select
-                value={maxFileDiffChars}
-                onChange={(event) => setMaxFileDiffChars(Number(event.target.value))}
-              >
-                {MAX_FILE_DIFF_CHARS_OPTIONS.map((value) => (
-                  <option key={value} value={value}>
-                    {value} 字符
-                  </option>
-                ))}
-              </select>
-            </label>
+            <Select
+              label="最多审查文件数"
+              value={String(maxFiles)}
+              options={MAX_FILES_OPTIONS.map((value) => ({
+                value: String(value),
+                label: `${value} 个文件`,
+              }))}
+              onChange={(event) => setMaxFiles(Number(event.target.value))}
+            />
+            <Select
+              label="单文件 Diff 字符上限"
+              value={String(maxFileDiffChars)}
+              options={MAX_FILE_DIFF_CHARS_OPTIONS.map((value) => ({
+                value: String(value),
+                label: `${value} 字符`,
+              }))}
+              onChange={(event) => setMaxFileDiffChars(Number(event.target.value))}
+            />
           </div>
           <p className="ep-muted">
             范围是当前工作区的未提交变更（HEAD ↔ 工作区）。敏感文件（.env、密钥、凭据、
             secrets 目录）不会离开本机；疑似凭据行会被替换为 [REDACTED]。
           </p>
           <div className="ep-form-actions">
-            <button
-              className="btn"
-              type="button"
+            <Button
               disabled={!supported || phase === "reading"}
               onClick={() => void onRead()}
             >
               {phase === "reading" ? "读取中…" : "读取本机变更"}
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -314,7 +302,10 @@ export function ChangeReviewNewPage() {
         ) : null}
 
         {digest && digest.files.length === 0 ? (
-          <p className="ep-muted">没有可发送的变更：文件都被过滤，或没有可用的文本 Diff。</p>
+          <EmptyState
+            title="没有可发送的变更"
+            description="文件都被敏感/二进制/体积规则过滤，或没有可用的文本 Diff；调整审查范围后重新读取。"
+          />
         ) : null}
       </section>
 
@@ -323,47 +314,51 @@ export function ChangeReviewNewPage() {
           <h2>2 · Reviewer 与审查策略</h2>
         </div>
         <div className="ep-form">
-          <label className="ep-field">
-            <span>模型 Profile</span>
-            {modelsError ? (
-              <span className="ep-error">无法读取模型配置：{modelsError}</span>
-            ) : models === null ? (
-              <span className="ep-muted">正在读取模型配置…</span>
-            ) : models.length === 0 ? (
-              <span className="ep-muted">
+          {modelsError ? (
+            <div className="ui-field">
+              <span className="ui-label">模型 Profile</span>
+              <p className="ui-error">无法读取模型配置：{modelsError}</p>
+            </div>
+          ) : models === null ? (
+            <div className="ui-field">
+              <span className="ui-label">模型 Profile</span>
+              <p className="ui-hint">正在读取模型配置…</p>
+            </div>
+          ) : models.length === 0 ? (
+            <div className="ui-field">
+              <span className="ui-label">模型 Profile</span>
+              <p className="ui-hint">
                 没有启用的 Model Profile，请先在「模型」页启用后再发起审查。
-              </span>
-            ) : (
-              <select
-                value={modelProfileId}
-                onChange={(event) => setModelProfileId(event.target.value)}
-              >
-                {models.map((profile) => (
-                  <option key={profile.id} value={profile.id}>
-                    {profile.name && profile.name !== profile.model
-                      ? `${profile.name} · ${profile.model}`
-                      : profile.model}
-                  </option>
-                ))}
-              </select>
-            )}
-          </label>
+              </p>
+            </div>
+          ) : (
+            <Select
+              label="模型 Profile"
+              value={modelProfileId}
+              options={models.map((profile) => ({
+                value: profile.id,
+                label:
+                  profile.name && profile.name !== profile.model
+                    ? `${profile.name} · ${profile.model}`
+                    : profile.model,
+              }))}
+              onChange={(event) => setModelProfileId(event.target.value)}
+            />
+          )}
           <div className="ep-grid-2">
-            <label className="ep-field">
-              <span>并行 Agent 数（1–4）</span>
-              <input
-                type="number"
-                min={1}
-                max={4}
-                value={parallelAgents}
-                onChange={(event) =>
-                  setParallelAgents(Math.max(1, Math.min(4, Number(event.target.value) || 1)))
-                }
-              />
-            </label>
-            <label className="ep-field">
-              <span>参与角色</span>
-              <span>
+            <Input
+              label="并行 Agent 数（1–4）"
+              type="number"
+              min={1}
+              max={4}
+              value={parallelAgents}
+              onChange={(event) =>
+                setParallelAgents(Math.max(1, Math.min(4, Number(event.target.value) || 1)))
+              }
+            />
+            <div className="ui-field">
+              <span className="ui-label">参与角色</span>
+              <span className="ep-check">
                 <label>
                   <input
                     type="checkbox"
@@ -389,7 +384,7 @@ export function ChangeReviewNewPage() {
                   架构
                 </label>
               </span>
-            </label>
+            </div>
           </div>
           <p className="ep-muted">
             角色由服务端按文件类型确定性规划；被跳过的角色会记录原因，不会声称「全量审查」。
@@ -403,30 +398,26 @@ export function ChangeReviewNewPage() {
           <h2>3 · 创建并启动</h2>
         </div>
         <div className="ep-form-actions">
-          <button
-            className="btn primary"
-            type="button"
+          <Button
+            variant="primary"
             disabled={!canCreate}
             onClick={() => void onCreate()}
           >
             {phase === "creating" ? "创建中…" : "创建 Digest 与会话"}
-          </button>
-          <button
-            className="btn primary"
-            type="button"
+          </Button>
+          <Button
+            variant="primary"
             disabled={!canStart}
             onClick={() => void onStart()}
           >
             {phase === "starting" ? "启动中…" : "启动审查"}
-          </button>
+          </Button>
           {sessionId ? (
-            <button
-              className="btn"
-              type="button"
+            <Button
               onClick={() => navigate("change-review-session", sessionId)}
             >
               进入会话
-            </button>
+            </Button>
           ) : null}
         </div>
         <p className="ep-muted">

@@ -9211,17 +9211,32 @@ body.resizing-terminal * {
   font-family: inherit;
   font-size: var(--ipx-text-12);
 }
+.ui-textarea {
+  min-height: 72px;
+  padding: 8px 10px;
+  border-radius: var(--ipx-radius-sm);
+  border: 1px solid var(--ipx-line-strong);
+  background: var(--ipx-surface);
+  color: var(--ipx-ink);
+  font-family: var(--ipx-mono);
+  font-size: var(--ipx-text-12);
+  line-height: 1.5;
+  resize: vertical;
+}
 .ui-input:focus-visible,
-.ui-select:focus-visible {
+.ui-select:focus-visible,
+.ui-textarea:focus-visible {
   outline: none;
   box-shadow: var(--ipx-focus);
 }
 .ui-field.has-error .ui-input,
-.ui-field.has-error .ui-select {
+.ui-field.has-error .ui-select,
+.ui-field.has-error .ui-textarea {
   border-color: var(--ipx-danger);
 }
 .ui-input:disabled,
-.ui-select:disabled {
+.ui-select:disabled,
+.ui-textarea:disabled {
   background: var(--ipx-surface-2);
   color: var(--ipx-muted-2);
   cursor: not-allowed;

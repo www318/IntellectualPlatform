@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { fmtTime, statusMeta, toast } from "../ui";
-import { EmptyState, PageHead } from "./ui";
+import { Button, EmptyState, ErrorState, Input, LoadingState, PageHead } from "./ui";
 import { useNavigate } from "./router";
 import { useChangeReviewSessions } from "./hooks/useChangeReviews";
 import { ChangeReviewIndexNav } from "./ChangeReviewWorkbenchNav";
@@ -53,12 +53,12 @@ export function ChangeReviewsPage() {
         title="变更审查"
         description="多 Agent 审查会话：先看一次审查的整体执行，再深入单个决策的证据与验证。"
         actions={<>
-          <button className="btn primary" type="button" onClick={() => navigate("change-review-new")}>
+          <Button variant="primary" onClick={() => navigate("change-review-new")}>
             + 新建代码审查
-          </button>{" "}
-          <button className="btn" type="button" onClick={() => void onReload()} disabled={loading}>
+          </Button>
+          <Button onClick={() => void onReload()} disabled={loading}>
             {loading ? "加载中…" : "刷新"}
-          </button>
+          </Button>
         </>}
       />
 
@@ -73,36 +73,30 @@ export function ChangeReviewsPage() {
       </div>
 
       {error && (
-        <div className="ep-error" role="alert">
-          {error}
-          <button className="btn" type="button" onClick={() => void onReload()}>
-            重试
-          </button>
-        </div>
+        <ErrorState message={error} retry={() => void onReload()} />
       )}
 
       <div className="ep-form">
-        <label className="ep-field">
-          <span>搜索（Session / Digest / Team / 策略，仅限已加载的 30 条）</span>
-          <input
-            type="search"
-            value={query}
-            placeholder="输入 Session ID 或 Digest ID…"
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
+        <Input
+          type="search"
+          label="搜索会话"
+          hint="Session / Digest / Team / 策略，仅限已加载的 30 条"
+          value={query}
+          placeholder="输入 Session ID 或 Digest ID…"
+          onChange={(event) => setQuery(event.target.value)}
+        />
       </div>
 
       {loading && !data ? (
-        <p className="ep-muted">正在加载审查会话…</p>
+        <LoadingState label="正在加载审查会话" rows={3} />
       ) : sessions.length === 0 ? (
         <EmptyState
           title="暂无审查会话"
           description="还没有创建过 Change Review 会话，或当前租户下没有可见会话。"
           action={
-            <button className="btn primary" type="button" onClick={() => navigate("change-review-new")}>
+            <Button variant="primary" onClick={() => navigate("change-review-new")}>
               + 新建代码审查
-            </button>
+            </Button>
           }
         />
       ) : (
@@ -114,13 +108,13 @@ export function ChangeReviewsPage() {
             {sessions.map((session) => (
               <button
                 key={session.id}
-                className="trow"
+                className="cr-row"
                 type="button"
                 data-session-id={session.id}
                 aria-label={`查看审查会话 ${session.id}`}
                 onClick={() => navigate("change-review-session", session.id)}
               >
-                <span className="trow-main">
+                <span className="cr-row-main">
                   <span className="task-name">{session.id.slice(0, 8)} · {session.strategy}</span>
                   <span className="task-sub">
                     Digest {session.digestId.slice(0, 8)} · {session.reviewedFiles}/{session.totalFiles}{" "}

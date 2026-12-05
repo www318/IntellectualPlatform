@@ -330,7 +330,7 @@
 .ep-filter input:focus {
   outline: none;
   border-color: var(--ipx-brand-line);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.08);
+  box-shadow: var(--ipx-focus);
 }
 
 .ep-form-actions {
@@ -1892,30 +1892,133 @@
   white-space: nowrap;
 }
 
-.cr-workbench-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+.cr-workbench-nav .tabs {
+  margin-bottom: 0;
 }
 
-.cr-workbench-tab {
-  padding: 5px 10px;
-  border: 1px solid transparent;
-  border-radius: 7px;
+/* 变更审查列表行：主内容自适应，右侧元信息固定宽，不复用任务表的 7 列网格。 */
+.cr-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--ipx-line);
   background: transparent;
-  color: var(--ipx-ink-3);
-  font-size: 12px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  appearance: none;
+}
+
+button.cr-row {
   cursor: pointer;
 }
 
-.cr-workbench-tab:hover {
-  background: var(--ipx-brand-soft);
-  color: var(--ipx-brand-active);
+.cr-row:last-child {
+  border-bottom: 0;
 }
 
-.cr-workbench-tab.active {
-  border-color: var(--ipx-brand-line);
+button.cr-row:hover {
+  background: var(--ipx-surface-2);
+}
+
+.cr-row:focus-visible {
+  outline: 2px solid var(--ipx-brand);
+  outline-offset: -2px;
   background: var(--ipx-brand-soft);
-  color: var(--ipx-brand-active);
-  font-weight: 600;
+}
+
+.cr-row-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  text-align: left;
+}
+
+.cr-row-main .task-name,
+.cr-row-main .task-sub {
+  display: block;
+}
+
+.cr-row .who {
+  flex: none;
+  max-width: 160px;
+  overflow: hidden;
+  color: var(--ipx-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-row .time {
+  flex: none;
+  color: var(--ipx-muted-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cr-row .chip {
+  flex: none;
+}
+
+/* Diff 查看器：只读 Unified Diff，颜色走语义 Token，明暗主题都可读。 */
+.cr-diff-select {
+  width: 100%;
+}
+
+.cr-diff {
+  max-height: 480px;
+  margin-top: 8px;
+  overflow: auto;
+  padding: 10px 0;
+  border: 1px solid var(--ipx-line);
+  border-radius: 8px;
+  background: var(--ipx-surface-2);
+  color: var(--ipx-ink-3);
+  font-family: var(--ipx-mono);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.cr-diff-line {
+  padding: 0 12px;
+  white-space: pre;
+}
+
+.cr-diff-line.is-hunk {
+  color: var(--ipx-info);
+}
+
+.cr-diff-line.is-meta {
+  color: var(--ipx-muted);
+}
+
+.cr-diff-line.is-add {
+  background: var(--ipx-ok-soft);
+  color: var(--ipx-ok);
+}
+
+.cr-diff-line.is-del {
+  background: var(--ipx-danger-soft);
+  color: var(--ipx-danger);
+}
+
+@media (max-width: 760px) {
+  .cr-row {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+
+  .cr-row-main {
+    flex-basis: 100%;
+  }
+
+  .cr-row .who {
+    max-width: 100%;
+  }
 }

@@ -1,5 +1,5 @@
 import { fmtTime, toast } from "../ui";
-import { EmptyState, PageHead } from "./ui";
+import { Button, EmptyState, ErrorState, LoadingState, PageHead } from "./ui";
 import { goBack, useNavigate } from "./router";
 import { useDecisionDetail, useDecisionList } from "./hooks/useChangeReviews";
 import {
@@ -64,9 +64,11 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
           title="决策详情"
           description="缺少 Session ID 或 Decision ID，请从 Decision Explorer 进入。"
         />
-        <button className="btn" type="button" onClick={() => navigate("change-review-decisions")}>
-          打开 Decision Explorer
-        </button>
+        <EmptyState
+          title="缺少决策参数"
+          description="请从 Decision Explorer 选择一个决策，再查看证据与验证历史。"
+          action={<Button onClick={() => navigate("change-review-decisions")}>打开 Decision Explorer</Button>}
+        />
       </section>
     );
   }
@@ -77,28 +79,21 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
         title="决策详情"
         description={`${decisionId} · Session ${sessionId}`}
         actions={<>
-          <button className="btn" type="button" onClick={() => goBack("change-review-decisions")}>
-            返回
-          </button>{" "}
-          <button className="btn" type="button" onClick={() => void onReload()} disabled={loading}>
+          <Button onClick={() => goBack("change-review-decisions")}>返回</Button>
+          <Button onClick={() => void onReload()} disabled={loading}>
             {loading ? "加载中…" : "刷新"}
-          </button>
+          </Button>
         </>}
       />
 
       <ChangeReviewWorkbenchNav sessionId={sessionId} active="decisions" />
 
       {error && (
-        <div className="ep-error" role="alert">
-          {error}
-          <button className="btn" type="button" onClick={() => void onReload()}>
-            重试
-          </button>
-        </div>
+        <ErrorState message={error} retry={() => void onReload()} />
       )}
 
       {loading && !data ? (
-        <p className="ep-muted">正在加载决策详情…</p>
+        <LoadingState label="正在加载决策详情" rows={4} />
       ) : !data ? (
         <EmptyState title="未找到该决策" description="可能 ID 有误，或该决策属于其他租户 / 会话（服务端逐级校验归属）。" />
       ) : (
@@ -116,9 +111,7 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
           </div>
 
           <div className="ep-form">
-            <button
-              className="btn"
-              type="button"
+            <Button
               onClick={() =>
                 navigate(
                   "change-review-decisions",
@@ -127,14 +120,10 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
               }
             >
               查看同 Run 的全部决策
-            </button>{" "}
-            <button
-              className="btn"
-              type="button"
-              onClick={() => navigate("change-review-session", sessionId)}
-            >
+            </Button>
+            <Button onClick={() => navigate("change-review-session", sessionId)}>
               查看所属会话
-            </button>
+            </Button>
           </div>
 
           <section className="panel ep-panel">
@@ -167,10 +156,10 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
               <h2>2 · Evidence（{data.evidence.length}）</h2>
             </div>
             {data.evidence.length === 0 ? (
-              <p className="ep-muted">
-                该决策没有关联证据记录。证据由 Reviewer 落库与 Validator 验证时写入；
-                只有修复前的历史决策行才是空证据，本页不从文本推断证据。
-              </p>
+              <EmptyState
+                title="该决策没有关联证据"
+                description="证据由 Reviewer 落库与 Validator 验证时写入；只有修复前的历史决策行才是空证据，本页不从文本推断证据。"
+              />
             ) : (
               <ul className="ep-bullets">
                 {data.evidence.map((item) => (
@@ -183,9 +172,8 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
                     {item.filePath ? (
                       <>
                         {" "}
-                        <button
-                          className="btn sm"
-                          type="button"
+                        <Button
+                          size="sm"
                           onClick={() =>
                             navigate(
                               "change-review-session",
@@ -194,7 +182,7 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
                           }
                         >
                           在 Diff 中定位
-                        </button>
+                        </Button>
                       </>
                     ) : null}
                   </li>
@@ -208,7 +196,10 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
               <h2>3 · Reviewer 执行摘要</h2>
             </div>
             {!data.reviewerExecution ? (
-              <p className="ep-muted">该决策没有关联的 Reviewer 执行记录（可能由非 LLM 路径产生）。</p>
+              <EmptyState
+                title="没有 Reviewer 执行记录"
+                description="该决策可能由非 LLM 路径产生；LLM 路径会记录 Provider、模型、Token 与耗时。"
+              />
             ) : (
               <ul className="ep-bullets">
                 <li>
@@ -233,7 +224,10 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
               <h2>4 · Conflict Resolution（{data.conflictResolutions.length}）</h2>
             </div>
             {data.conflictResolutions.length === 0 ? (
-              <p className="ep-muted">该 Finding 未参与任何冲突裁决。</p>
+              <EmptyState
+                title="未参与冲突裁决"
+                description="该 Finding 没有与其他 Reviewer 结论产生冲突；出现分歧时才会生成裁决记录。"
+              />
             ) : (
               data.conflictResolutions.map((resolution) => (
                 <div key={resolution.id}>
@@ -262,11 +256,10 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
               <h2>5 · Human Decision（{data.humanDecisions.length}）</h2>
             </div>
             {data.humanDecisions.length === 0 ? (
-              <p className="ep-muted">
-                暂无人工裁决记录。正式人工裁决通过 Human Review 工作台提交
-                （创建审核任务 → 提交裁决）；Finding 级 feedback 不是人工裁决，
-                本页不提供以 feedback 冒充人工裁决的操作。
-              </p>
+              <EmptyState
+                title="暂无人工裁决记录"
+                description="正式人工裁决通过 Human Review 工作台提交（创建审核任务 → 提交裁决）；Finding 级 feedback 不是人工裁决，本页不提供以 feedback 冒充人工裁决的操作。"
+              />
             ) : (
               <ul className="ep-bullets">
                 {data.humanDecisions.map((item) => (
@@ -286,26 +279,27 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
             </div>
             {data.validationHistory.length === 0 ? (
               data.decision.stage === "VALIDATED" && data.sourceDecisionId ? (
-                <p className="ep-muted">
-                  本行是验证通过后追加的 VALIDATED 决策，验证运行记录挂在被验证的源决策上
-                  （由接口返回的 sourceDecisionId 指回），因此这一行没有自己的验证历史。
-                  <button
-                    className="btn"
-                    type="button"
-                    onClick={() =>
-                      navigate(
-                        "change-review-decision",
-                        encodeCompositeId(sessionId ?? "", data.sourceDecisionId ?? ""),
-                      )
-                    }
-                  >
-                    查看源决策的验证历史
-                  </button>
-                </p>
+                <EmptyState
+                  title="验证记录在源决策上"
+                  description="本行是验证通过后追加的 VALIDATED 决策，验证运行记录挂在被验证的源决策上，因此这一行没有自己的验证历史。"
+                  action={
+                    <Button
+                      onClick={() =>
+                        navigate(
+                          "change-review-decision",
+                          encodeCompositeId(sessionId ?? "", data.sourceDecisionId ?? ""),
+                        )
+                      }
+                    >
+                      查看源决策的验证历史
+                    </Button>
+                  }
+                />
               ) : (
-                <p className="ep-muted">
-                  暂无验证运行记录。该决策仍处于 PROPOSED 阶段；VALIDATED 需要验证通过后追加新决策行。
-                </p>
+                <EmptyState
+                  title="暂无验证运行记录"
+                  description="该决策仍处于 PROPOSED 阶段；VALIDATED 需要验证通过后追加新决策行。"
+                />
               )
             ) : (
               data.validationHistory.map((run) => (
@@ -335,11 +329,20 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
               <h2>同 Finding 决策链（本 Run）</h2>
             </div>
             {chain.error ? (
-              <p className="ep-muted">无法加载同 Run 的决策链：{chain.error}</p>
+              <ErrorState
+                title="无法加载决策链"
+                message={chain.error}
+                retry={() => void chain.reload()}
+              />
             ) : relatedDecisions.length === 0 ? (
-              <p className="ep-muted">
-                {chain.loading ? "正在加载决策链…" : "本 Run 下没有同一 Finding 的其他决策行。"}
-              </p>
+              chain.loading ? (
+                <LoadingState label="正在加载决策链" rows={2} />
+              ) : (
+                <EmptyState
+                  title="没有同 Finding 的决策链"
+                  description="本 Run 下没有同一 Finding 的其他决策行；验证通过后追加 VALIDATED 行时会出现在这里。"
+                />
+              )
             ) : (
               <ul className="ep-bullets">
                 {relatedDecisions.map((item) => (
@@ -349,9 +352,7 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
                     {item.id === data.decision.id ? (
                       <span className="chip brand">当前</span>
                     ) : (
-                      <button
-                        className="btn"
-                        type="button"
+                      <Button
                         onClick={() =>
                           navigate(
                             "change-review-decision",
@@ -360,7 +361,7 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
                         }
                       >
                         打开
-                      </button>
+                      </Button>
                     )}
                   </li>
                 ))}
@@ -375,16 +376,23 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
             <div className="panel-head">
               <h2>7 · 追加历史（{data.history.length}）</h2>
             </div>
-            <ul className="ep-bullets">
-              {data.history.map((entry) => (
-                <li key={`${entry.kind}-${entry.sourceId}`}>
-                  {entry.kind} · #{entry.sequence} · {fmtTime(entry.createdAt)}
-                  {entry.stage ? ` · ${stageLabel(entry.stage)}` : ""}
-                  {entry.status ? ` · ${entry.status}` : ""}
-                  {entry.createdBy ? ` · ${entry.createdBy}` : ""}
-                </li>
-              ))}
-            </ul>
+            {data.history.length === 0 ? (
+              <EmptyState
+                title="暂无追加历史"
+                description="决策创建、验证与人工裁决都会追加历史记录；当前决策还没有这些事件。"
+              />
+            ) : (
+              <ul className="ep-bullets">
+                {data.history.map((entry) => (
+                  <li key={`${entry.kind}-${entry.sourceId}`}>
+                    {entry.kind} · #{entry.sequence} · {fmtTime(entry.createdAt)}
+                    {entry.stage ? ` · ${stageLabel(entry.stage)}` : ""}
+                    {entry.status ? ` · ${entry.status}` : ""}
+                    {entry.createdBy ? ` · ${entry.createdBy}` : ""}
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         </>
       )}

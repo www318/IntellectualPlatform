@@ -13,6 +13,7 @@ import { Input } from "./Input";
 import { PageHead, Toolbar } from "./PageHead";
 import { Select } from "./Select";
 import { EmptyState, ErrorState, LoadingState } from "./StateViews";
+import { Textarea } from "./Textarea";
 import { ToastProvider, useToast } from "./Toast";
 import { toast as legacyToast } from "../../ui";
 
@@ -103,6 +104,16 @@ describe("Select", () => {
     expect(select.options).toHaveLength(3);
     expect(select.options[1].textContent).toBe("模型 A");
     expect(select.options[2].disabled).toBe(true);
+  });
+});
+
+describe("Textarea", () => {
+  it("label 关联并在错误态暴露 aria-invalid", () => {
+    render(<Textarea label="理由" hint="必填" error="理由不能为空" />);
+    const textarea = screen.getByLabelText("理由") as HTMLTextAreaElement;
+    expect(textarea.tagName).toBe("TEXTAREA");
+    expect(textarea.getAttribute("aria-invalid")).toBe("true");
+    expect((textarea.getAttribute("aria-describedby") ?? "").split(" ")).toHaveLength(2);
   });
 });
 

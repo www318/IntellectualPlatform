@@ -1,5 +1,5 @@
 import { fmtTime, statusMeta } from "../ui";
-import { EmptyState, PageHead } from "./ui";
+import { Button, EmptyState, ErrorState, LoadingState, PageHead } from "./ui";
 import { useNavigate } from "./router";
 import { useChangeReviewSession, useDecisionRuns } from "./hooks/useChangeReviews";
 import { encodeCompositeId } from "./change-reviews-api";
@@ -39,11 +39,13 @@ export function ChangeReviewTracePage({ sessionId }: { sessionId: string | null 
       <section className="view active" data-panel="change-review-trace">
         <PageHead
           title="执行轨迹"
-          description="缺少 Session ID，请从变更审查列表进入。"
+          description="请从变更审查列表进入。"
         />
-        <button className="btn" type="button" onClick={() => navigate("change-reviews")}>
-          返回列表
-        </button>
+        <EmptyState
+          title="缺少 Session ID"
+          description="请从变更审查列表选择一次会话，再查看执行轨迹。"
+          action={<Button onClick={() => navigate("change-reviews")}>返回列表</Button>}
+        />
       </section>
     );
   }
@@ -65,9 +67,9 @@ export function ChangeReviewTracePage({ sessionId }: { sessionId: string | null 
         title="Reviewer 执行轨迹"
         description={`Session ${sessionId}`}
         actions={<>
-          <button className="btn" type="button" onClick={() => void reload()} disabled={loading}>
+          <Button onClick={() => void reload()} disabled={loading}>
             {loading ? "加载中…" : "刷新"}
-          </button>
+          </Button>
         </>}
       />
 
@@ -78,35 +80,38 @@ export function ChangeReviewTracePage({ sessionId }: { sessionId: string | null 
       />
 
       {error && (
-        <div className="ep-error" role="alert">
-          {error}
-          <button className="btn" type="button" onClick={() => void reload()}>
-            重试
-          </button>
-        </div>
+        <ErrorState message={error} retry={() => void reload()} />
       )}
 
       <section className="panel ep-panel">
         <div className="panel-head">
           <h2>实时事件（{stream.events.length}）</h2>
-          <span className="chip">{connectionLabel(stream.connection)}</span>
+          <span className="chip" role="status" aria-live="polite">
+            {connectionLabel(stream.connection)}
+          </span>
         </div>
         {stream.error ? (
-          <p className="ep-error" role="alert">
-            事件流中断：{stream.error}
-            <button className="btn" type="button" onClick={stream.reconnect}>
-              重新连接
-            </button>
-          </p>
+          <ErrorState
+            title="事件流中断"
+            message={stream.error}
+            retry={stream.reconnect}
+            retryLabel="重新连接"
+          />
         ) : null}
         {stream.events.length === 0 ? (
-          <p className="ep-muted">
-            {stream.connection === "closed"
-              ? "没有可回放的事件：会话尚未启动，或事件已归档。"
-              : stream.connection === "error"
-                ? "事件流已停止，没有收到可显示的事件。"
-                : "正在等待事件…"}
-          </p>
+          stream.connection === "closed" ? (
+            <EmptyState
+              title="没有可回放的事件"
+              description="会话尚未启动，或事件已归档；启动审查后会在这里实时显示执行事件。"
+            />
+          ) : stream.connection === "error" ? (
+            <EmptyState
+              title="事件流已停止"
+              description="没有收到可显示的事件；可以点击上方「重新连接」从断点继续。"
+            />
+          ) : (
+            <LoadingState label="正在等待事件" />
+          )
         ) : (
           <ul className="ep-bullets">
             {stream.events.map((event) => (
@@ -128,7 +133,7 @@ export function ChangeReviewTracePage({ sessionId }: { sessionId: string | null 
       </section>
 
       {loading && !data ? (
-        <p className="ep-muted">正在加载执行轨迹…</p>
+        <LoadingState label="正在加载执行轨迹" rows={4} />
       ) : agents.length === 0 ? (
         <EmptyState title="该会话没有 Reviewer 执行记录" description="多 Agent 审查尚未开始，或执行记录已被清理。" />
       ) : (
@@ -184,8 +189,8 @@ export function ChangeReviewTracePage({ sessionId }: { sessionId: string | null 
               {agents.map((agent) => {
                 const own = findingsOf(agent.role);
                 return (
-                  <div key={agent.id} className="trow" data-agent-id={agent.id}>
-                    <span className="trow-main">
+                  <div key={agent.id} className="cr-row" data-agent-id={agent.id}>
+                    <span className="cr-row-main">
                       <span className="task-name">{agent.role}</span>
                       <span className="task-sub">
                         {own.length} 个 Finding · {agent.prompt_tokens ?? 0} +{" "}
@@ -208,7 +213,10 @@ export function ChangeReviewTracePage({ sessionId }: { sessionId: string | null 
               <h2>Reviewer 产出的 Finding</h2>
             </div>
             {agents.every((agent) => findingsOf(agent.role).length === 0) ? (
-              <p className="ep-muted">没有按 Reviewer 归属的 Finding。</p>
+              <EmptyState
+                title="没有按 Reviewer 归属的 Finding"
+                description="Reviewer 执行完成前不会产出 Finding；执行后会按来源角色归到这里。"
+              />
             ) : (
               <ul className="ep-bullets">
                 {agents.flatMap((agent) =>
@@ -249,13 +257,13 @@ export function ChangeReviewTracePage({ sessionId }: { sessionId: string | null 
                 {(runs.data ?? []).map((run) => (
                   <button
                     key={run.id}
-                    className="trow"
+                    className="cr-row"
                     type="button"
                     onClick={() =>
                       navigate("change-review-decisions", encodeCompositeId(sessionId, run.id))
                     }
                   >
-                    <span className="trow-main">
+                    <span className="cr-row-main">
                       <span className="task-name">
                         {run.status} · {run.decisionCount} 决策
                       </span>

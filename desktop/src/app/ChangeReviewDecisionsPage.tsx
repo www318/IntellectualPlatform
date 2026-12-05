@@ -1,7 +1,15 @@
 import { useMemo, useState, type FormEvent } from "react";
 
 import { fmtTime, toast } from "../ui";
-import { EmptyState, PageHead } from "./ui";
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  Input,
+  LoadingState,
+  PageHead,
+  Select,
+} from "./ui";
 import { goBack, useNavigate } from "./router";
 import { useDecisionList, useDecisionRuns } from "./hooks/useChangeReviews";
 import {
@@ -82,9 +90,7 @@ export function ChangeReviewDecisionsPage({ routeId }: { routeId: string | null 
         title="Decision Explorer"
         description="按 Decision Run 浏览全部决策：结论、严重度、阶段与序号均来自服务端。"
         actions={<>
-          <button className="btn" type="button" onClick={() => goBack("change-reviews")}>
-            返回
-          </button>
+          <Button onClick={() => goBack("change-reviews")}>返回</Button>
         </>}
       />
 
@@ -92,41 +98,35 @@ export function ChangeReviewDecisionsPage({ routeId }: { routeId: string | null 
 
       <form className="ep-form" onSubmit={openSession}>
         <div className="ep-grid-2">
-          <label className="ep-field">
-            <span>Session ID</span>
-            <input
-              value={sessionId}
-              spellCheck={false}
-              placeholder="审查会话 ID"
-              onChange={(event) => setSessionId(event.target.value)}
-            />
-          </label>
-          <label className="ep-field">
-            <span>Decision Run</span>
-            <select
-              value={activeRunId ?? ""}
-              disabled={!activeSessionId || runs.loading}
-              onChange={(event) => selectRun(event.target.value)}
-            >
-              <option value="">
-                {runs.loading
-                  ? "正在加载 Run…"
-                  : activeSessionId
-                    ? "选择一个 Decision Run"
-                    : "先加载 Session 的 Run 列表"}
-              </option>
-              {(runs.data ?? []).map((run) => (
-                <option key={run.id} value={run.id}>
-                  {run.status} · {run.decisionCount} 决策 · {fmtTime(run.createdAt)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Input
+            label="Session ID"
+            value={sessionId}
+            spellCheck={false}
+            placeholder="审查会话 ID"
+            onChange={(event) => setSessionId(event.target.value)}
+          />
+          <Select
+            label="Decision Run"
+            value={activeRunId ?? ""}
+            disabled={!activeSessionId || runs.loading}
+            placeholder={
+              runs.loading
+                ? "正在加载 Run…"
+                : activeSessionId
+                  ? "选择一个 Decision Run"
+                  : "先加载 Session 的 Run 列表"
+            }
+            options={(runs.data ?? []).map((run) => ({
+              value: run.id,
+              label: `${run.status} · ${run.decisionCount} 决策 · ${fmtTime(run.createdAt)}`,
+            }))}
+            onChange={(event) => selectRun(event.target.value)}
+          />
         </div>
         <div className="ep-form-actions">
-          <button className="btn primary" type="submit">
+          <Button type="submit" variant="primary">
             加载 Run 列表
-          </button>
+          </Button>
         </div>
         {runs.error ? (
           <p className="ep-error" role="alert">
@@ -168,41 +168,33 @@ export function ChangeReviewDecisionsPage({ routeId }: { routeId: string | null 
           </div>
 
           {error && (
-            <div className="ep-error" role="alert">
-              {error}
-              <button className="btn" type="button" onClick={() => void onReload()}>
-                重试
-              </button>
-            </div>
+            <ErrorState message={error} retry={() => void onReload()} />
           )}
 
           <div className="ep-form">
             <div className="ep-grid-2">
-              <label className="ep-field">
-                <span>阶段（本地筛选，仅限已加载的本 Run 数据）</span>
-                <select
-                  value={stage}
-                  onChange={(event) => setStage(event.target.value as DecisionStageFilter)}
-                >
-                  <option value="ALL">全部阶段</option>
-                  <option value="PROPOSED">{stageLabel("PROPOSED")}</option>
-                  <option value="VALIDATED">{stageLabel("VALIDATED")}</option>
-                </select>
-              </label>
-              <label className="ep-field">
-                <span>搜索（Decision / Finding / 结论）</span>
-                <input
-                  type="search"
-                  value={query}
-                  placeholder="输入 ID 或结论…"
-                  onChange={(event) => setQuery(event.target.value)}
-                />
-              </label>
+              <Select
+                label="阶段（本地筛选，仅限已加载的本 Run 数据）"
+                value={stage}
+                options={[
+                  { value: "ALL", label: "全部阶段" },
+                  { value: "PROPOSED", label: stageLabel("PROPOSED") },
+                  { value: "VALIDATED", label: stageLabel("VALIDATED") },
+                ]}
+                onChange={(event) => setStage(event.target.value as DecisionStageFilter)}
+              />
+              <Input
+                type="search"
+                label="搜索（Decision / Finding / 结论）"
+                value={query}
+                placeholder="输入 ID 或结论…"
+                onChange={(event) => setQuery(event.target.value)}
+              />
             </div>
           </div>
 
           {loading && !data ? (
-            <p className="ep-muted">正在加载决策列表…</p>
+            <LoadingState label="正在加载决策列表" rows={3} />
           ) : decisions.length === 0 ? (
             <EmptyState title="没有符合条件的决策" description="本 Run 下暂无决策，或当前筛选排除了全部记录；换个阶段或清空搜索再试。" />
           ) : (
@@ -214,7 +206,7 @@ export function ChangeReviewDecisionsPage({ routeId }: { routeId: string | null 
                 {decisions.map((decision) => (
                   <button
                     key={decision.id}
-                    className="trow"
+                    className="cr-row"
                     type="button"
                     data-decision-id={decision.id}
                     aria-label={`查看决策 ${decision.id}`}
@@ -225,7 +217,7 @@ export function ChangeReviewDecisionsPage({ routeId }: { routeId: string | null 
                       )
                     }
                   >
-                    <span className="trow-main">
+                    <span className="cr-row-main">
                       <span className="task-name">
                         #{decision.sequence} · {verdictLabel(decision.verdict)} · {decision.severity}
                       </span>

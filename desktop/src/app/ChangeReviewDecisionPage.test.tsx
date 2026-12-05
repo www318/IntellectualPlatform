@@ -103,7 +103,7 @@ describe("Decision Detail 渲染", () => {
 
     render(<ChangeReviewDecisionPage routeId="session-1:decision-validated" />);
 
-    expect(screen.getByText(/该决策没有关联证据记录/)).toBeTruthy();
+    expect(screen.getByText(/该决策没有关联证据/)).toBeTruthy();
     expect(screen.getByText("2 · Evidence（0）")).toBeTruthy();
   });
 

@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 
 import { fmtTime, toast } from "../ui";
-import { EmptyState, PageHead } from "./ui";
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  PageHead,
+  Select,
+  Textarea,
+} from "./ui";
 import { useNavigate } from "./router";
 import { useChangeReviewSession, useConflictDetail } from "./hooks/useChangeReviews";
 import { connectionLabel, useChangeReviewEventStream } from "./change-review-events";
@@ -141,11 +149,13 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
       <section className="view active" data-panel="change-review-conflicts">
         <PageHead
           title="冲突裁决"
-          description="缺少 Session ID，请从变更审查列表进入。"
+          description="请从变更审查列表进入。"
         />
-        <button className="btn" type="button" onClick={() => navigate("change-reviews")}>
-          返回列表
-        </button>
+        <EmptyState
+          title="缺少 Session ID"
+          description="请从变更审查列表选择一次会话，再进入冲突工作台。"
+          action={<Button onClick={() => navigate("change-reviews")}>返回列表</Button>}
+        />
       </section>
     );
   }
@@ -200,15 +210,15 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
         title="冲突工作台"
         description={`Session ${activeSessionId}`}
         actions={<>
-          <span className="chip">{connectionLabel(stream.connection)}</span>{" "}
-          <button
-            className="btn"
-            type="button"
+          <span className="chip" role="status" aria-live="polite">
+            {connectionLabel(stream.connection)}
+          </span>
+          <Button
             onClick={() => void session.reload()}
             disabled={session.loading}
           >
             {session.loading ? "加载中…" : "刷新"}
-          </button>
+          </Button>
         </>}
       />
 
@@ -219,16 +229,11 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
       />
 
       {session.error && (
-        <div className="ep-error" role="alert">
-          {session.error}
-          <button className="btn" type="button" onClick={() => void session.reload()}>
-            重试
-          </button>
-        </div>
+        <ErrorState message={session.error} retry={() => void session.reload()} />
       )}
 
       {session.loading && !session.data ? (
-        <p className="ep-muted">正在加载冲突分组…</p>
+        <LoadingState label="正在加载冲突分组" rows={3} />
       ) : groups.length === 0 ? (
         <EmptyState title="该会话没有冲突组" description="多个 Reviewer 结论一致时不会产生冲突分组。" />
       ) : (
@@ -241,12 +246,12 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
               {groups.map((group) => (
                 <button
                   key={group.id}
-                  className="trow"
+                  className="cr-row"
                   type="button"
                   data-conflict-id={group.id}
                   onClick={() => setSelected(group.id)}
                 >
-                  <span className="trow-main">
+                  <span className="cr-row-main">
                     <span className="task-name">{group.conflictType}</span>
                     <span className="task-sub">
                       {group.members.length} 个成员 · v{group.version} · {group.id.slice(0, 8)} ·{" "}
@@ -265,18 +270,19 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
               <h2>冲突详情</h2>
             </div>
             {!selected ? (
-              <p className="ep-muted">从左侧选择一个冲突组，查看成员、证据与裁决。</p>
+              <EmptyState
+                title="尚未选择冲突组"
+                description="从左侧选择一个冲突组，查看成员、证据与裁决历史。"
+              />
             ) : detail.loading && !active ? (
-              <p className="ep-muted">正在加载冲突详情…</p>
+              <LoadingState label="正在加载冲突详情" rows={3} />
             ) : detail.error ? (
-              <p className="ep-error" role="alert">
-                {detail.error}
-                <button className="btn" type="button" onClick={() => void detail.reload()}>
-                  重试
-                </button>
-              </p>
+              <ErrorState message={detail.error} retry={() => void detail.reload()} />
             ) : !active ? (
-              <p className="ep-muted">未找到该冲突组。</p>
+              <EmptyState
+                title="未找到该冲突组"
+                description="可能已被删除，或属于其他会话；请刷新冲突分组后重试。"
+              />
             ) : (
               <>
                 <ul className="ep-bullets">
@@ -326,9 +332,8 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
                           <li key={decision.id}>
                             #{decision.sequence} · {verdictLabel(decision.verdict)} ·{" "}
                             {decision.severity} · {stageLabel(decision.stage)}
-                            <button
-                              className="btn"
-                              type="button"
+                            <Button
+                              size="sm"
                               onClick={() =>
                                 navigate(
                                   "change-review-decision",
@@ -337,7 +342,7 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
                               }
                             >
                               打开决策
-                            </button>
+                            </Button>
                           </li>
                         ))}
                       </ul>
@@ -406,57 +411,47 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
                 )}
 
                 <div className="ep-form">
-                  <label className="ep-field">
-                    <span>裁决动作</span>
-                    <select
-                      value={action}
-                      onChange={(event) =>
-                        setAction(event.target.value as ConflictArbitrationAction)
-                      }
-                    >
-                      {availableActions.map((item) => (
-                        <option key={item.value} value={item.value}>
-                          {item.label}（{item.hint}）
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <Select
+                    label="裁决动作"
+                    value={action}
+                    options={availableActions.map((item) => ({
+                      value: item.value,
+                      label: `${item.label}（${item.hint}）`,
+                    }))}
+                    onChange={(event) =>
+                      setAction(event.target.value as ConflictArbitrationAction)
+                    }
+                  />
                   {action === "KEEP_MEMBER" ? (
-                    <label className="ep-field">
-                      <span>规范 Finding</span>
-                      <select
-                        value={canonicalFindingId}
-                        onChange={(event) => setCanonicalFindingId(event.target.value)}
-                      >
-                        <option value="">选择一个成员 Finding</option>
-                        {active.members.map((member) => (
-                          <option key={member.findingId} value={member.findingId}>
-                            {member.role} · {member.findingId.slice(0, 8)} ·{" "}
-                            {member.finding?.title ?? "不可见"}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  ) : null}
-                  <label className="ep-field">
-                    <span>裁决理由（必填，≤2000 字）</span>
-                    <textarea
-                      value={rationale}
-                      rows={3}
-                      maxLength={2000}
-                      placeholder="说明你依据哪些证据做出该裁决"
-                      onChange={(event) => setRationale(event.target.value)}
+                    <Select
+                      label="规范 Finding"
+                      value={canonicalFindingId}
+                      placeholder="选择一个成员 Finding"
+                      options={active.members.map((member) => ({
+                        value: member.findingId,
+                        label: `${member.role} · ${member.findingId.slice(0, 8)} · ${
+                          member.finding?.title ?? "不可见"
+                        }`,
+                      }))}
+                      onChange={(event) => setCanonicalFindingId(event.target.value)}
                     />
-                  </label>
+                  ) : null}
+                  <Textarea
+                    label="裁决理由（必填，≤2000 字）"
+                    value={rationale}
+                    rows={3}
+                    maxLength={2000}
+                    placeholder="说明你依据哪些证据做出该裁决"
+                    onChange={(event) => setRationale(event.target.value)}
+                  />
                   <div className="ep-form-actions">
-                    <button
-                      className="btn primary"
-                      type="button"
+                    <Button
+                      variant="primary"
                       disabled={submitting}
                       onClick={() => void onArbitrate()}
                     >
                       {submitting ? "提交中…" : "提交裁决"}
-                    </button>
+                    </Button>
                     <span className="ep-muted">
                       {resolved
                         ? "该冲突组已终结：只能提交 REOPEN，重新打开后才能再次裁决。"
@@ -475,9 +470,7 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
                   <div className="ep-error" role="alert">
                     {conflict.message}
                     {conflict.version ? `（最新版本 ${conflict.version}）` : ""}——你的输入已保留。
-                    <button className="btn" type="button" onClick={() => void detail.reload()}>
-                      重新读取
-                    </button>
+                    <Button onClick={() => void detail.reload()}>重新读取</Button>
                   </div>
                 ) : null}
 

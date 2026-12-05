@@ -184,7 +184,7 @@ describe("Session Detail", () => {
     render(<ChangeReviewSessionPage sessionId="session-1" />);
 
     expect(screen.getByText("Decision Runs（0）")).toBeTruthy();
-    expect(screen.getByText(/该会话还没有 Reviewer 决策执行记录/)).toBeTruthy();
+    expect(screen.getByText(/还没有 Decision Run/)).toBeTruthy();
   });
 
   it("Run 列表失败时显示错误，但不影响会话主体", () => {

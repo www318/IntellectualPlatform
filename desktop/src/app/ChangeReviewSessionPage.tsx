@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { fmtTime, statusMeta, toast } from "../ui";
-import { EmptyState, PageHead } from "./ui";
+import { Button, EmptyState, ErrorState, LoadingState, PageHead } from "./ui";
 import { goBack, useNavigate } from "./router";
 import { useChangeReviewSession, useDecisionRuns } from "./hooks/useChangeReviews";
 import {
@@ -67,11 +67,13 @@ export function ChangeReviewSessionPage({ sessionId: routeId }: { sessionId: str
       <section className="view active" data-panel="change-review-session">
         <PageHead
           title="审查会话"
-          description="缺少 Session ID，请从变更审查列表进入。"
+          description="请从变更审查列表进入。"
         />
-        <button className="btn" type="button" onClick={() => navigate("change-reviews")}>
-          返回列表
-        </button>
+        <EmptyState
+          title="缺少 Session ID"
+          description="请从变更审查列表选择一次会话，或通过新建审查创建会话后再进入。"
+          action={<Button onClick={() => navigate("change-reviews")}>返回列表</Button>}
+        />
       </section>
     );
   }
@@ -106,12 +108,10 @@ export function ChangeReviewSessionPage({ sessionId: routeId }: { sessionId: str
         title="审查会话"
         description={`${sessionId}`}
         actions={<>
-          <button className="btn" type="button" onClick={() => goBack("change-reviews")}>
-            返回
-          </button>{" "}
-          <button className="btn" type="button" onClick={() => void onReload()} disabled={loading}>
+          <Button onClick={() => goBack("change-reviews")}>返回</Button>
+          <Button onClick={() => void onReload()} disabled={loading}>
             {loading ? "加载中…" : "刷新"}
-          </button>
+          </Button>
         </>}
       />
 
@@ -122,12 +122,7 @@ export function ChangeReviewSessionPage({ sessionId: routeId }: { sessionId: str
       />
 
       {error && (
-        <div className="ep-error" role="alert">
-          {error}
-          <button className="btn" type="button" onClick={() => void onReload()}>
-            重试
-          </button>
-        </div>
+        <ErrorState message={error} retry={() => void onReload()} />
       )}
 
       {actionError ? (
@@ -137,7 +132,7 @@ export function ChangeReviewSessionPage({ sessionId: routeId }: { sessionId: str
       ) : null}
 
       {loading && !data ? (
-        <p className="ep-muted">正在加载会话详情…</p>
+        <LoadingState label="正在加载会话详情" rows={4} />
       ) : !data ? (
         <EmptyState title="未找到该审查会话" description="可能已被删除，或属于其他租户（服务端按租户隔离返回 404）。" />
       ) : (
@@ -172,9 +167,8 @@ export function ChangeReviewSessionPage({ sessionId: routeId }: { sessionId: str
               <h2>执行控制</h2>
             </div>
             <div className="ep-form-actions">
-              <button
-                className="btn primary"
-                type="button"
+              <Button
+                variant="primary"
                 disabled={!canStart || busy !== ""}
                 onClick={() =>
                   void run("start", async () => {
@@ -184,10 +178,8 @@ export function ChangeReviewSessionPage({ sessionId: routeId }: { sessionId: str
                 }
               >
                 {busy === "start" ? "启动中…" : "启动审查"}
-              </button>
-              <button
-                className="btn"
-                type="button"
+              </Button>
+              <Button
                 disabled={!canBatch || busy !== ""}
                 onClick={() =>
                   void run("batch", async () => {
@@ -198,10 +190,8 @@ export function ChangeReviewSessionPage({ sessionId: routeId }: { sessionId: str
                 }
               >
                 {busy === "batch" ? "创建中…" : "创建 Analysis Batch"}
-              </button>
-              <button
-                className="btn"
-                type="button"
+              </Button>
+              <Button
                 disabled={!batch || busy !== ""}
                 onClick={() =>
                   void run("execute", async () => {
@@ -212,10 +202,8 @@ export function ChangeReviewSessionPage({ sessionId: routeId }: { sessionId: str
                 }
               >
                 {busy === "execute" ? "执行中…" : "执行 Reviewer"}
-              </button>
-              <button
-                className="btn"
-                type="button"
+              </Button>
+              <Button
                 disabled={!batch || busy !== ""}
                 onClick={() =>
                   void run("resolve", async () => {
@@ -226,7 +214,7 @@ export function ChangeReviewSessionPage({ sessionId: routeId }: { sessionId: str
                 }
               >
                 {busy === "resolve" ? "裁决中…" : "运行冲突裁决"}
-              </button>
+              </Button>
             </div>
             <p className="ep-muted">
               {canStart
@@ -253,24 +241,32 @@ export function ChangeReviewSessionPage({ sessionId: routeId }: { sessionId: str
           <section className="panel ep-panel">
             <div className="panel-head">
               <h2>实时事件（{stream.events.length}）</h2>
-              <span className="chip">{connectionLabel(stream.connection)}</span>
+              <span className="chip" role="status" aria-live="polite">
+                {connectionLabel(stream.connection)}
+              </span>
             </div>
             {stream.error ? (
-              <p className="ep-error" role="alert">
-                事件流中断：{stream.error}
-                <button className="btn" type="button" onClick={stream.reconnect}>
-                  重新连接
-                </button>
-              </p>
+              <ErrorState
+                title="事件流中断"
+                message={stream.error}
+                retry={stream.reconnect}
+                retryLabel="重新连接"
+              />
             ) : null}
             {stream.events.length === 0 ? (
-              <p className="ep-muted">
-                {stream.connection === "closed"
-                  ? "该会话没有可回放的事件（可能尚未启动，或事件已归档）。"
-                  : stream.connection === "error"
-                    ? "事件流已停止，没有收到可显示的事件。"
-                    : "正在等待事件…"}
-              </p>
+              stream.connection === "closed" ? (
+                <EmptyState
+                  title="没有可回放的事件"
+                  description="会话可能尚未启动，或事件已归档；启动审查后会在这里实时显示执行事件。"
+                />
+              ) : stream.connection === "error" ? (
+                <EmptyState
+                  title="事件流已停止"
+                  description="没有收到可显示的事件；可以点击上方「重新连接」从断点继续。"
+                />
+              ) : (
+                <LoadingState label="正在等待事件" />
+              )
             ) : (
               <ul className="ep-bullets">
                 {stream.events.slice(-20).map((event) => (
@@ -293,12 +289,15 @@ export function ChangeReviewSessionPage({ sessionId: routeId }: { sessionId: str
               <h2>Reviewer 执行（{data.agents.length}）</h2>
             </div>
             {data.agents.length === 0 ? (
-              <p className="ep-muted">暂无 Reviewer 执行记录。</p>
+              <EmptyState
+                title="暂无 Reviewer 执行记录"
+                description="启动审查后，每个 Reviewer 的执行状态、Token 与耗时都会记录在这里。"
+              />
             ) : (
               <div>
                 {data.agents.map((agent) => (
-                  <div key={agent.id} className="trow" data-agent-id={agent.id}>
-                    <span className="trow-main">
+                  <div key={agent.id} className="cr-row" data-agent-id={agent.id}>
+                    <span className="cr-row-main">
                       <span className="task-name">{agent.role}</span>
                       <span className="task-sub">
                         {agent.findings_count ?? 0} 个 Finding ·{" "}
@@ -321,31 +320,31 @@ export function ChangeReviewSessionPage({ sessionId: routeId }: { sessionId: str
               <h2>Decision Runs（{(runs.data ?? []).length}）</h2>
             </div>
             {runs.error ? (
-              <p className="ep-error" role="alert">
-                Run 列表加载失败：{runs.error}
-                <button className="btn" type="button" onClick={() => void runs.reload()}>
-                  重试
-                </button>
-              </p>
+              <ErrorState
+                title="Run 列表加载失败"
+                message={runs.error}
+                retry={() => void runs.reload()}
+              />
             ) : runs.loading && !runs.data ? (
-              <p className="ep-muted">正在加载 Decision Run…</p>
+              <LoadingState label="正在加载 Decision Run" rows={2} />
             ) : (runs.data ?? []).length === 0 ? (
-              <p className="ep-muted">
-                该会话还没有 Reviewer 决策执行记录。创建并执行 Analysis Batch 后这里会出现决策。
-              </p>
+              <EmptyState
+                title="还没有 Decision Run"
+                description="创建并执行 Analysis Batch 后，Reviewer 的决策执行记录会出现在这里。"
+              />
             ) : (
               <div>
                 {(runs.data ?? []).map((run) => (
                   <button
                     key={run.id}
-                    className="trow"
+                    className="cr-row"
                     type="button"
                     data-run-id={run.id}
                     onClick={() =>
                       navigate("change-review-decisions", encodeCompositeId(sessionId, run.id))
                     }
                   >
-                    <span className="trow-main">
+                    <span className="cr-row-main">
                       <span className="task-name">
                         {run.status} · {run.decisionCount} 决策
                       </span>
@@ -367,12 +366,15 @@ export function ChangeReviewSessionPage({ sessionId: routeId }: { sessionId: str
               <h2>Findings（{data.findings.length}）</h2>
             </div>
             {data.findings.length === 0 ? (
-              <p className="ep-muted">暂无 Finding。</p>
+              <EmptyState
+                title="暂无 Finding"
+                description="Reviewer 执行完成前不会产生 Finding；执行后可在「执行轨迹」查看来源。"
+              />
             ) : (
               <div>
                 {data.findings.map((finding) => (
-                  <div key={finding.id} className="trow" data-finding-id={finding.id}>
-                    <span className="trow-main">
+                  <div key={finding.id} className="cr-row" data-finding-id={finding.id}>
+                    <span className="cr-row-main">
                       <span className="task-name">{finding.title}</span>
                       <span className="task-sub">
                         {finding.category} · {finding.severity} ·{" "}
@@ -400,16 +402,18 @@ export function ChangeReviewSessionPage({ sessionId: routeId }: { sessionId: str
               <h2>冲突组（{data.conflicts.length}）</h2>
             </div>
             {data.conflicts.length === 0 ? (
-              <p className="ep-muted">暂无冲突组。冲突裁决详情见「冲突裁决」页。</p>
+              <EmptyState
+                title="暂无冲突组"
+                description="多个 Reviewer 结论一致时不会产生冲突；出现分歧后会在这里列出，可进入冲突工作台裁决。"
+              />
             ) : (
               <ul className="ep-bullets">
                 {data.conflicts.map((group) => (
                   <li key={group.id}>
                     {group.conflictType} · {group.status} · 成员 {group.members.length} · v
                     {group.version} · ID {group.id.slice(0, 8)}{" "}
-                    <button
-                      className="btn sm"
-                      type="button"
+                    <Button
+                      size="sm"
                       onClick={() =>
                         navigate(
                           "change-review-conflicts",
@@ -418,7 +422,7 @@ export function ChangeReviewSessionPage({ sessionId: routeId }: { sessionId: str
                       }
                     >
                       打开冲突
-                    </button>
+                    </Button>
                   </li>
                 ))}
               </ul>

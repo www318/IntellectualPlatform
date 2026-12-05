@@ -24,5 +24,6 @@ export {
   type LoadingStateProps,
 } from "./StateViews";
 export { Tabs, type TabItem, type TabsProps } from "./Tabs";
+export { Textarea, type TextareaProps } from "./Textarea";
 export { ToastProvider, useToast, type ToastKind, type ToastOptions } from "./Toast";
 export { useLocalPagination, type LocalPagination } from "./useLocalPagination";

@@ -75,6 +75,7 @@ const { ChangeReviewDashboardPage } = await import("./ChangeReviewDashboardPage"
 const { ChangeReviewConflictsPage } = await import("./ChangeReviewConflictsPage");
 const { ChangeReviewHumanReviewPage } = await import("./ChangeReviewHumanReviewPage");
 const { ChangeReviewTracePage } = await import("./ChangeReviewTracePage");
+const { ChangeReviewDiffPanel } = await import("./ChangeReviewDiffPanel");
 
 const SESSION: ChangeReviewSession = {
   id: "session-1",
@@ -318,6 +319,59 @@ describe("Dashboard", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "全部会话" }));
     expect(navigate).toHaveBeenCalledWith("change-reviews");
+  });
+
+  it("页签支持方向键切换且暴露 aria-selected", () => {
+    useChangeReviewDigest.mockReturnValue(state(DIGEST));
+    render(<ChangeReviewDashboardPage />);
+
+    const tablist = screen.getByRole("tablist", { name: "变更审查入口" });
+    expect(screen.getByRole("tab", { name: "概览" }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(tablist, { key: "ArrowRight" });
+    expect(navigate).toHaveBeenCalledWith("change-review-new");
+  });
+
+  it("审阅列表使用自适应行布局而非任务表网格", () => {
+    useChangeReviewDigest.mockReturnValue(state(DIGEST));
+    render(<ChangeReviewDashboardPage />);
+
+    expect(document.querySelector(".trow")).toBeNull();
+    expect(document.querySelector(".cr-row .cr-row-main")).toBeTruthy();
+  });
+
+  it("汇总失败展示错误并可重试", () => {
+    const digest = state(null, false, "汇总接口不可用");
+    useChangeReviewDigest.mockReturnValue(digest);
+    render(<ChangeReviewDashboardPage />);
+
+    expect(screen.getByRole("alert").textContent).toContain("汇总接口不可用");
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    expect(digest.reload).toHaveBeenCalled();
+  });
+});
+
+describe("Diff Viewer", () => {
+  it("Diff 行使用语义类而非内联颜色", () => {
+    useSessionDiff.mockReturnValue(
+      state({
+        sessionId: "session-1",
+        files: [
+          {
+            path: "src/auth.py",
+            status: "modified",
+            additions: 1,
+            deletions: 1,
+            diff: "@@ -1,2 +1,2 @@\n-old\n+new\n context",
+          },
+        ],
+      }),
+    );
+    render(<ChangeReviewDiffPanel sessionId="session-1" />);
+
+    expect(document.querySelectorAll(".cr-diff-line.is-hunk")).toHaveLength(1);
+    expect(document.querySelectorAll(".cr-diff-line.is-del")).toHaveLength(1);
+    expect(document.querySelectorAll(".cr-diff-line.is-add")).toHaveLength(1);
+    expect(document.querySelector(".cr-diff [style]")).toBeNull();
   });
 });
 

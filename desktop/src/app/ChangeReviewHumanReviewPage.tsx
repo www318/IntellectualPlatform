@@ -1,7 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 
 import { fmtTime, toast } from "../ui";
-import { EmptyState, PageHead } from "./ui";
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  Input,
+  LoadingState,
+  PageHead,
+  Select,
+  Textarea,
+} from "./ui";
 import { useNavigate } from "./router";
 import {
   useHumanReviewDetail,
@@ -119,11 +128,13 @@ export function ChangeReviewHumanReviewPage({ sessionId }: { sessionId: string |
       <section className="view active" data-panel="change-review-human-review">
         <PageHead
           title="人工审核"
-          description="缺少 Session ID，请从变更审查列表进入。"
+          description="请从变更审查列表进入。"
         />
-        <button className="btn" type="button" onClick={() => navigate("change-reviews")}>
-          返回列表
-        </button>
+        <EmptyState
+          title="缺少 Session ID"
+          description="请从变更审查列表选择一次会话，再进入人工审核工作台。"
+          action={<Button onClick={() => navigate("change-reviews")}>返回列表</Button>}
+        />
       </section>
     );
   }
@@ -227,21 +238,20 @@ export function ChangeReviewHumanReviewPage({ sessionId }: { sessionId: string |
         title="人工审核工作台"
         description={`Session ${sessionId}`}
         actions={<>
-          <button className="btn" type="button" onClick={() => void refreshAll()} disabled={queue.loading}>
+          <Button onClick={() => void refreshAll()} disabled={queue.loading}>
             {queue.loading ? "加载中…" : "刷新"}
-          </button>
+          </Button>
         </>}
       />
 
       <ChangeReviewWorkbenchNav sessionId={sessionId} active="human-review" />
 
       {queue.error && (
-        <div className="ep-error" role="alert">
-          队列加载失败：{queue.error}
-          <button className="btn" type="button" onClick={() => void queue.reload()}>
-            重试
-          </button>
-        </div>
+        <ErrorState
+          title="队列加载失败"
+          message={queue.error}
+          retry={() => void queue.reload()}
+        />
       )}
 
       <div className="ep-grid-2">
@@ -250,32 +260,35 @@ export function ChangeReviewHumanReviewPage({ sessionId }: { sessionId: string |
             <h2>审核队列（{items.length}）</h2>
           </div>
           <div className="ep-form">
-            <label className="ep-field">
-              <span>状态筛选</span>
-              <select value={status} onChange={(event) => setStatus(event.target.value)}>
-                <option value="PENDING">待处理</option>
-                <option value="IN_REVIEW">审核中</option>
-                <option value="NEEDS_CHANGES">需修订</option>
-                <option value="APPROVED">已接受</option>
-                <option value="REJECTED">已驳回</option>
-                <option value="ALL">全部</option>
-              </select>
-            </label>
+            <Select
+              label="状态筛选"
+              value={status}
+              options={[
+                { value: "PENDING", label: "待处理" },
+                { value: "IN_REVIEW", label: "审核中" },
+                { value: "NEEDS_CHANGES", label: "需修订" },
+                { value: "APPROVED", label: "已接受" },
+                { value: "REJECTED", label: "已驳回" },
+                { value: "ALL", label: "全部" },
+              ]}
+              onChange={(event) => setStatus(event.target.value)}
+            />
             <div className="ep-form-actions">
-              <input
+              <Input
+                aria-label="Decision ID"
                 value={newDecisionId}
                 spellCheck={false}
                 placeholder="Decision ID（为它创建审核任务）"
                 onChange={(event) => setNewDecisionId(event.target.value)}
-              />{" "}
-              <button className="btn" type="button" onClick={() => void onCreateAssignment()}>
+              />
+              <Button onClick={() => void onCreateAssignment()}>
                 创建审核任务
-              </button>
+              </Button>
             </div>
           </div>
 
           {queue.loading && !queue.data ? (
-            <p className="ep-muted">正在加载审核队列…</p>
+            <LoadingState label="正在加载审核队列" rows={3} />
           ) : items.length === 0 ? (
             <EmptyState title="没有符合条件的审核任务" description="换个状态筛选，或为某个 Decision 创建审核任务。" />
           ) : (
@@ -283,12 +296,12 @@ export function ChangeReviewHumanReviewPage({ sessionId }: { sessionId: string |
               {items.map((item) => (
                 <button
                   key={item.id}
-                  className="trow"
+                  className="cr-row"
                   type="button"
                   data-assignment-id={item.id}
                   onClick={() => setSelectedId(item.id)}
                 >
-                  <span className="trow-main">
+                  <span className="cr-row-main">
                     <span className="task-name">
                       #{item.decisionId.slice(0, 8)} · {item.findingTitle || "（无标题）"}
                     </span>
@@ -312,18 +325,19 @@ export function ChangeReviewHumanReviewPage({ sessionId }: { sessionId: string |
             <h2>审核详情</h2>
           </div>
           {!selectedId ? (
-            <p className="ep-muted">从左侧选择一个审核任务。</p>
+            <EmptyState
+              title="尚未选择审核任务"
+              description="从左侧选择一个审核任务，查看决策、证据并提交裁决。"
+            />
           ) : detail.loading && !current ? (
-            <p className="ep-muted">正在加载审核详情…</p>
+            <LoadingState label="正在加载审核详情" rows={3} />
           ) : detail.error ? (
-            <p className="ep-error" role="alert">
-              {detail.error}
-              <button className="btn" type="button" onClick={() => void detail.reload()}>
-                重试
-              </button>
-            </p>
+            <ErrorState message={detail.error} retry={() => void detail.reload()} />
           ) : !current ? (
-            <p className="ep-muted">未找到该审核任务。</p>
+            <EmptyState
+              title="未找到该审核任务"
+              description="可能已被删除，或属于其他会话；请刷新审核队列后重试。"
+            />
           ) : (
             <>
               <ul className="ep-bullets">
@@ -386,40 +400,33 @@ export function ChangeReviewHumanReviewPage({ sessionId }: { sessionId: string |
               ) : null}
 
               <div className="ep-form">
-                <label className="ep-field">
-                  <span>裁决</span>
-                  <select
-                    value={verdict}
-                    disabled={!current.canSubmit}
-                    onChange={(event) => setVerdict(event.target.value as HumanVerdict)}
-                  >
-                    {VERDICTS.map((item) => (
-                      <option key={item.value} value={item.value}>
-                        {item.label}（{item.hint}）
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="ep-field">
-                  <span>审核理由（必填，≤2000 字）</span>
-                  <textarea
-                    value={reason}
-                    rows={4}
-                    maxLength={2000}
-                    disabled={!current.canSubmit}
-                    placeholder="说明你依据哪些证据做出该结论"
-                    onChange={(event) => setReason(event.target.value)}
-                  />
-                </label>
+                <Select
+                  label="裁决"
+                  value={verdict}
+                  disabled={!current.canSubmit}
+                  options={VERDICTS.map((item) => ({
+                    value: item.value,
+                    label: `${item.label}（${item.hint}）`,
+                  }))}
+                  onChange={(event) => setVerdict(event.target.value as HumanVerdict)}
+                />
+                <Textarea
+                  label="审核理由（必填，≤2000 字）"
+                  value={reason}
+                  rows={4}
+                  maxLength={2000}
+                  disabled={!current.canSubmit}
+                  placeholder="说明你依据哪些证据做出该结论"
+                  onChange={(event) => setReason(event.target.value)}
+                />
                 <div className="ep-form-actions">
-                  <button
-                    className="btn primary"
-                    type="button"
+                  <Button
+                    variant="primary"
                     disabled={!canSubmit}
                     onClick={() => void onSubmit()}
                   >
                     {submitting ? "提交中…" : "提交裁决"}
-                  </button>
+                  </Button>
                   <span className="ep-muted">
                     {current.canSubmit ? "" : "当前状态不允许提交"}
                   </span>
@@ -436,9 +443,7 @@ export function ChangeReviewHumanReviewPage({ sessionId }: { sessionId: string |
                 <div className="ep-error" role="alert">
                   {conflict.message}
                   {conflict.version ? `（最新版本 ${conflict.version}）` : ""}——你的输入已保留。
-                  <button className="btn" type="button" onClick={() => void detail.reload()}>
-                    重新读取
-                  </button>
+                  <Button onClick={() => void detail.reload()}>重新读取</Button>
                 </div>
               ) : null}
 
@@ -470,9 +475,7 @@ export function ChangeReviewHumanReviewPage({ sessionId }: { sessionId: string |
 
               <p className="ep-muted">
                 人工裁决记录{" "}
-                <button
-                  className="btn"
-                  type="button"
+                <Button
                   onClick={() =>
                     navigate(
                       "change-review-decision",
@@ -481,30 +484,26 @@ export function ChangeReviewHumanReviewPage({ sessionId }: { sessionId: string |
                   }
                 >
                   查看关联决策
-                </button>
+                </Button>
               </p>
 
               <div className="ep-form">
-                <label className="ep-field">
-                  <span>撤回原因（必填，≤500 字）</span>
-                  <textarea
-                    value={withdrawReason}
-                    rows={2}
-                    maxLength={500}
-                    disabled={!canWithdraw}
-                    placeholder="说明为什么撤回这个审核任务"
-                    onChange={(event) => setWithdrawReason(event.target.value)}
-                  />
-                </label>
+                <Textarea
+                  label="撤回原因（必填，≤500 字）"
+                  value={withdrawReason}
+                  rows={2}
+                  maxLength={500}
+                  disabled={!canWithdraw}
+                  placeholder="说明为什么撤回这个审核任务"
+                  onChange={(event) => setWithdrawReason(event.target.value)}
+                />
                 <div className="ep-form-actions">
-                  <button
-                    className="btn"
-                    type="button"
+                  <Button
                     disabled={!canWithdraw}
                     onClick={() => void onWithdraw()}
                   >
                     {withdrawing ? "撤回中…" : "撤回任务"}
-                  </button>
+                  </Button>
                   <span className="ep-muted">
                     {current.canSubmit
                       ? "撤回后任务转为 WITHDRAWN，不能覆盖已提交的裁决。"
@@ -524,9 +523,7 @@ export function ChangeReviewHumanReviewPage({ sessionId }: { sessionId: string |
                   {withdrawConflict.message}
                   {withdrawConflict.version ? `（最新版本 ${withdrawConflict.version}）` : ""}
                   ——撤回没有生效，请重新读取后再试。
-                  <button className="btn" type="button" onClick={() => void refreshAll()}>
-                    重新读取
-                  </button>
+                  <Button onClick={() => void refreshAll()}>重新读取</Button>
                 </div>
               ) : null}
 
@@ -540,16 +537,18 @@ export function ChangeReviewHumanReviewPage({ sessionId }: { sessionId: string |
                 <strong>审核历史</strong>
               </p>
               {history.loading && !historyData ? (
-                <p className="ep-muted">正在加载审核历史…</p>
+                <LoadingState label="正在加载审核历史" rows={2} />
               ) : history.error ? (
-                <p className="ep-error" role="alert">
-                  历史加载失败：{history.error}
-                  <button className="btn" type="button" onClick={() => void history.reload()}>
-                    重试
-                  </button>
-                </p>
+                <ErrorState
+                  title="历史加载失败"
+                  message={history.error}
+                  retry={() => void history.reload()}
+                />
               ) : !historyData ? (
-                <p className="ep-muted">暂无历史记录。</p>
+                <EmptyState
+                  title="暂无历史记录"
+                  description="提交裁决或撤回任务后，版本链与审计记录会出现在这里。"
+                />
               ) : (
                 <>
                   <p className="ep-muted">

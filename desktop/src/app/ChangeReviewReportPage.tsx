@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 
 import { fmtTime, statusMeta, toast } from "../ui";
-import { EmptyState, PageHead } from "./ui";
+import { Button, EmptyState, ErrorState, LoadingState, PageHead } from "./ui";
 import { useNavigate } from "./router";
 import { useReviewReport } from "./hooks/useChangeReviews";
 import {
@@ -173,11 +173,13 @@ export function ChangeReviewReportPage({ sessionId }: { sessionId: string | null
       <section className="view active" data-panel="change-review-report">
         <PageHead
           title="审查报告"
-          description="缺少 Session ID，请从审查会话进入。"
+          description="请从审查会话进入报告页。"
         />
-        <button className="btn" type="button" onClick={() => navigate("change-reviews")}>
-          返回列表
-        </button>
+        <EmptyState
+          title="缺少 Session ID"
+          description="请从审查会话进入报告页，或先创建一次审查会话。"
+          action={<Button onClick={() => navigate("change-reviews")}>返回列表</Button>}
+        />
       </section>
     );
   }
@@ -199,9 +201,9 @@ export function ChangeReviewReportPage({ sessionId }: { sessionId: string | null
         title="审查报告"
         description={`Session ${sessionId}`}
         actions={<>
-          <button className="btn" type="button" onClick={() => void reload()} disabled={loading}>
+          <Button onClick={() => void reload()} disabled={loading}>
             {loading ? "加载中…" : "刷新"}
-          </button>
+          </Button>
         </>}
       />
 
@@ -212,31 +214,26 @@ export function ChangeReviewReportPage({ sessionId }: { sessionId: string | null
       />
 
       {error ? (
-        <div className="ep-error" role="alert">
-          报告加载失败：{error}
-          <button className="btn" type="button" onClick={() => void reload()}>
-            重试
-          </button>
-        </div>
+        <ErrorState
+          title="报告加载失败"
+          message={error}
+          retry={() => void reload()}
+        />
       ) : null}
 
       {loading && !data ? (
-        <p className="ep-muted">正在生成审查报告…</p>
+        <LoadingState label="正在生成审查报告" rows={4} />
       ) : !data ? (
         <EmptyState title="无法生成报告" description="会话不存在，或不属于当前租户。" />
       ) : (
         <>
           <div className="ep-form-actions">
-            <button
-              className="btn"
-              type="button"
+            <Button
               onClick={() => download(`change-review-${sessionId.slice(0, 8)}.md`, markdown, "text/markdown")}
             >
               导出 Markdown
-            </button>
-            <button
-              className="btn"
-              type="button"
+            </Button>
+            <Button
               onClick={() =>
                 download(
                   `change-review-${sessionId.slice(0, 8)}.json`,
@@ -246,10 +243,10 @@ export function ChangeReviewReportPage({ sessionId }: { sessionId: string | null
               }
             >
               导出 JSON
-            </button>
-            <button className="btn" type="button" onClick={() => void onCopyLink()}>
+            </Button>
+            <Button onClick={() => void onCopyLink()}>
               {copied ? "链接已复制" : "复制报告链接"}
-            </button>
+            </Button>
           </div>
 
           <div className="ep-kpi-grid">
@@ -310,12 +307,15 @@ export function ChangeReviewReportPage({ sessionId }: { sessionId: string | null
               <h2>2 · Reviewer 执行摘要（{data.agents.length}）</h2>
             </div>
             {data.agents.length === 0 ? (
-              <p className="ep-muted">没有 Reviewer 执行记录。</p>
+              <EmptyState
+                title="没有 Reviewer 执行记录"
+                description="审查会话尚未执行，或执行记录已被清理；启动审查后会出现在报告里。"
+              />
             ) : (
               <div>
                 {data.agents.map((agent) => (
-                  <div key={agent.id} className="trow">
-                    <span className="trow-main">
+                  <div key={agent.id} className="cr-row">
+                    <span className="cr-row-main">
                       <span className="task-name">{agent.role}</span>
                       <span className="task-sub">
                         {agent.findingsCount} 个 Finding · {agent.promptTokens} +{" "}
@@ -338,12 +338,15 @@ export function ChangeReviewReportPage({ sessionId }: { sessionId: string | null
               <h2>3 · Findings（{data.findings.length}）</h2>
             </div>
             {data.findings.length === 0 ? (
-              <p className="ep-muted">本次审查没有 Finding。</p>
+              <EmptyState
+                title="本次审查没有 Finding"
+                description="可能是变更范围过小，或 Reviewer 未发现问题；可查看执行轨迹确认 Reviewer 是否执行。"
+              />
             ) : (
               <div>
                 {data.findings.map((finding) => (
-                  <div key={finding.id} className="trow">
-                    <span className="trow-main">
+                  <div key={finding.id} className="cr-row">
+                    <span className="cr-row-main">
                       <span className="task-name">{finding.title}</span>
                       <span className="task-sub">
                         {finding.severity} · {finding.category} · {finding.filePath ?? "未定位"}
@@ -364,16 +367,16 @@ export function ChangeReviewReportPage({ sessionId }: { sessionId: string | null
               <h2>4 · Decisions（{data.decisions.length}）</h2>
             </div>
             {data.decisions.length === 0 ? (
-              <p className="ep-muted">
-                还没有 Decision。Decision 由 Analysis Batch（Reviewer 决策批次）产生，
-                可在会话页创建并执行。
-              </p>
+              <EmptyState
+                title="还没有 Decision"
+                description="Decision 由 Analysis Batch（Reviewer 决策批次）产生，可在会话页创建并执行。"
+              />
             ) : (
               <div>
                 {data.decisions.map((decision) => (
                   <button
                     key={decision.id}
-                    className="trow"
+                    className="cr-row"
                     type="button"
                     onClick={() =>
                       navigate(
@@ -382,7 +385,7 @@ export function ChangeReviewReportPage({ sessionId }: { sessionId: string | null
                       )
                     }
                   >
-                    <span className="trow-main">
+                    <span className="cr-row-main">
                       <span className="task-name">
                         #{decision.sequence} · {verdictLabel(decision.verdict)} ·{" "}
                         {decision.severity ?? "—"}
@@ -404,7 +407,10 @@ export function ChangeReviewReportPage({ sessionId }: { sessionId: string | null
               <h2>5 · Evidence（{data.evidence.length}）</h2>
             </div>
             {data.evidence.length === 0 ? (
-              <p className="ep-muted">没有证据记录。</p>
+              <EmptyState
+                title="没有证据记录"
+                description="证据由 Reviewer 落库与 Validator 验证时写入；本次审查还没有产生证据。"
+              />
             ) : (
               <ul className="ep-bullets">
                 {data.evidence.map((item) => (
@@ -423,7 +429,10 @@ export function ChangeReviewReportPage({ sessionId }: { sessionId: string | null
               <h2>6 · Conflicts（{data.conflicts.length}）</h2>
             </div>
             {data.conflicts.length === 0 ? (
-              <p className="ep-muted">没有冲突组。</p>
+              <EmptyState
+                title="没有冲突组"
+                description="多个 Reviewer 结论一致时不会产生冲突；出现分歧后可进入冲突工作台裁决。"
+              />
             ) : (
               <ul className="ep-bullets">
                 {data.conflicts.map((conflict) => (
@@ -445,7 +454,10 @@ export function ChangeReviewReportPage({ sessionId }: { sessionId: string | null
               </h2>
             </div>
             {data.humanReview.assignments.length === 0 ? (
-              <p className="ep-muted">没有人工审核任务。</p>
+              <EmptyState
+                title="没有人工审核任务"
+                description="需要人工裁决的决策可到 Human Review 工作台创建审核任务。"
+              />
             ) : (
               <ul className="ep-bullets">
                 {data.humanReview.assignments.map((assignment) => (
@@ -470,7 +482,10 @@ export function ChangeReviewReportPage({ sessionId }: { sessionId: string | null
               <h2>8 · 验证（{data.validations.length}）</h2>
             </div>
             {data.validations.length === 0 ? (
-              <p className="ep-muted">没有验证运行记录。</p>
+              <EmptyState
+                title="没有验证运行记录"
+                description="人工 ACCEPT 或验证流程触发后才会有验证运行；当前会话还没有验证记录。"
+              />
             ) : (
               <ul className="ep-bullets">
                 {data.validations.map((run) => (
@@ -489,7 +504,10 @@ export function ChangeReviewReportPage({ sessionId }: { sessionId: string | null
               <h2>9 · 执行时间线（{data.timeline.length}）</h2>
             </div>
             {data.timeline.length === 0 ? (
-              <p className="ep-muted">没有执行事件。</p>
+              <EmptyState
+                title="没有执行事件"
+                description="会话启动后事件流会写入时间线；当前会话还没有执行事件。"
+              />
             ) : (
               <ul className="ep-bullets">
                 {data.timeline.map((event) => (

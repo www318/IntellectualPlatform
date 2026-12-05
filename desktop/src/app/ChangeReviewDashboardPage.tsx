@@ -1,5 +1,5 @@
 import { fmtTime, statusMeta } from "../ui";
-import { EmptyState, PageHead } from "./ui";
+import { Button, EmptyState, ErrorState, LoadingState, PageHead } from "./ui";
 import { useNavigate } from "./router";
 import { useChangeReviewDigest } from "./hooks/useChangeReviews";
 import { stageLabel } from "./change-reviews-api";
@@ -21,25 +21,20 @@ export function ChangeReviewDashboardPage() {
         title="变更审查概览"
         description="当前租户的审查会话、决策与验证分布，全部来自服务端聚合。"
         actions={<>
-          <button className="btn" type="button" onClick={() => void reload()} disabled={loading}>
+          <Button onClick={() => void reload()} disabled={loading}>
             {loading ? "刷新中…" : "刷新"}
-          </button>
+          </Button>
         </>}
       />
 
       <ChangeReviewIndexNav active="dashboard" />
 
       {error && (
-        <div className="ep-error" role="alert">
-          {error}
-          <button className="btn" type="button" onClick={() => void reload()}>
-            重试
-          </button>
-        </div>
+        <ErrorState message={error} retry={() => void reload()} />
       )}
 
       {loading && !data ? (
-        <p className="ep-muted">正在加载汇总…</p>
+        <LoadingState label="正在加载汇总" rows={3} />
       ) : !data ? (
         <EmptyState title="暂无汇总数据" description="汇总接口没有返回内容。" />
       ) : (
@@ -75,7 +70,10 @@ export function ChangeReviewDashboardPage() {
               <h2>决策与验证分布</h2>
             </div>
             {data.decisions.total === 0 ? (
-              <p className="ep-muted">还没有任何决策记录。</p>
+              <EmptyState
+                title="还没有决策记录"
+                description="执行一次 Analysis Batch 后，这里会按 PROPOSED / VALIDATED 展示决策分布。"
+              />
             ) : (
               <ul className="ep-bullets">
                 <li>
@@ -98,18 +96,21 @@ export function ChangeReviewDashboardPage() {
               <h2>最近会话（{data.recentSessions.length}）</h2>
             </div>
             {data.recentSessions.length === 0 ? (
-              <p className="ep-muted">还没有审查会话。</p>
+              <EmptyState
+                title="还没有审查会话"
+                description="从「新建审查」发起一次代码审查后，最近会话会出现在这里。"
+              />
             ) : (
               <div>
                 {data.recentSessions.map((session) => (
                   <button
                     key={session.id}
-                    className="trow"
+                    className="cr-row"
                     type="button"
                     data-session-id={session.id}
                     onClick={() => navigate("change-review-session", session.id)}
                   >
-                    <span className="trow-main">
+                    <span className="cr-row-main">
                       <span className="task-name">
                         {session.strategy} · {session.reviewedFiles}/{session.totalFiles} 文件
                       </span>
