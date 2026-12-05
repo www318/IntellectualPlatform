@@ -2003,6 +2003,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/change-reviews/sessions/{session_id}/delivery-apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Delivery Apply
+         * @description Apply 历史（追加式）。
+         */
+        get: operations["list_delivery_apply_api_change_reviews_sessions__session_id__delivery_apply_get"];
+        put?: never;
+        /**
+         * Execute Delivery Apply
+         * @description 受控 Apply：校验授权 → 重新评估门禁 → 比对计划 → 设备逐文件写入。
+         *
+         *     失败时返回 409，并在 ``detail`` 里携带最新 Apply 记录，便于重试。
+         *     不执行 git commit / CI。
+         */
+        post: operations["execute_delivery_apply_api_change_reviews_sessions__session_id__delivery_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/delivery-apply/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Build Delivery Apply Plan
+         * @description 生成只读 Apply 计划：设备只读探测 + 服务端模拟 hunk 匹配。
+         *
+         *     不会写入任何文件；``planHash`` 是后续执行时的确认凭证。
+         */
+        post: operations["build_delivery_apply_plan_api_change_reviews_sessions__session_id__delivery_apply_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/change-reviews/sessions/{session_id}/delivery-gate": {
         parameters: {
             query?: never;
@@ -8986,6 +9035,164 @@ export interface components {
         DeleteDigestResponse: {
             /** Deleted */
             deleted: boolean;
+        };
+        /**
+         * DeliveryApplyFileResult
+         * @description ``delivery.repository.apply_file_row``：逐文件结果。
+         */
+        DeliveryApplyFileResult: {
+            /** Aftersha256 */
+            afterSha256: string;
+            /** Backup */
+            backup: string;
+            /** Beforesha256 */
+            beforeSha256: string;
+            /** Changekind */
+            changeKind: string;
+            /** Error */
+            error: string;
+            /** Path */
+            path: string;
+            /** Status */
+            status: string;
+        };
+        /** DeliveryApplyHistory */
+        DeliveryApplyHistory: {
+            /** Items */
+            items: components["schemas"]["DeliveryApplyRecord"][];
+            /** Sessionid */
+            sessionId: string;
+        };
+        /**
+         * DeliveryApplyPlan
+         * @description ``delivery.apply.build_plan``：只读计划（设备未写入任何文件）。
+         */
+        DeliveryApplyPlan: {
+            /** Deviceid */
+            deviceId: string;
+            /** Digestid */
+            digestId: string;
+            /** Errors */
+            errors: {
+                [key: string]: unknown;
+            }[];
+            /** Evaluatedat */
+            evaluatedAt: string;
+            /** Files */
+            files: components["schemas"]["DeliveryApplyPlanFile"][];
+            /** Planhash */
+            planHash: string;
+            /** Ready */
+            ready: boolean;
+            /** Sessionid */
+            sessionId: string;
+            /** Summary */
+            summary: {
+                [key: string]: unknown;
+            };
+            /** Worktreeid */
+            worktreeId: string;
+            /** Worktreestatus */
+            worktreeStatus: string;
+        };
+        /**
+         * DeliveryApplyPlanFile
+         * @description ``delivery.apply._plan_file``：单个文件的计划行。
+         */
+        DeliveryApplyPlanFile: {
+            /** Additions */
+            additions: number;
+            /** Aftersha256 */
+            afterSha256: string;
+            /** Beforesha256 */
+            beforeSha256: string;
+            /** Changekind */
+            changeKind: string;
+            /** Conflictcode */
+            conflictCode: string | null;
+            /** Deletions */
+            deletions: number;
+            /** Hunks */
+            hunks: number;
+            /** Path */
+            path: string;
+            /** Reason */
+            reason: string;
+            /** State */
+            state: string;
+        };
+        /** DeliveryApplyPlanRequest */
+        DeliveryApplyPlanRequest: {
+            /** Worktreeid */
+            worktreeId: string;
+        };
+        /**
+         * DeliveryApplyRecord
+         * @description ``delivery.repository.apply_row``：追加式 Apply 记录。
+         */
+        DeliveryApplyRecord: {
+            /** Actoruserid */
+            actorUserId: string;
+            /** Alreadyappliedcount */
+            alreadyAppliedCount: number;
+            /** Appliedcount */
+            appliedCount: number;
+            /** Authorizationid */
+            authorizationId: string;
+            /** Completedat */
+            completedAt: string | null;
+            /** Createdat */
+            createdAt: string;
+            /** Deviceid */
+            deviceId: string;
+            /** Digestid */
+            digestId: string;
+            /** Error */
+            error: string;
+            /** Failedcount */
+            failedCount: number;
+            /** Filecount */
+            fileCount: number;
+            /** Gatefingerprint */
+            gateFingerprint: string;
+            /** Id */
+            id: string;
+            /** Plan */
+            plan: {
+                [key: string]: unknown;
+            };
+            /** Planhash */
+            planHash: string;
+            /** Requesthash */
+            requestHash: string;
+            /** Requestid */
+            requestId: string | null;
+            /** Sessionid */
+            sessionId: string;
+            /** Status */
+            status: string;
+            /** Worktreeid */
+            worktreeId: string;
+        };
+        /**
+         * DeliveryApplyRequest
+         * @description ``delivery.apply.execute``：计划确认 + 授权校验。
+         */
+        DeliveryApplyRequest: {
+            /** Authorizationid */
+            authorizationId: string;
+            /** Planhash */
+            planHash: string;
+            /** Worktreeid */
+            worktreeId: string;
+        };
+        /** DeliveryApplyResponse */
+        DeliveryApplyResponse: {
+            apply: components["schemas"]["DeliveryApplyRecord"];
+            /** Files */
+            files: components["schemas"]["DeliveryApplyFileResult"][];
+            /** Reused */
+            reused: boolean;
         };
         /** DeliveryAuthorizationHistory */
         DeliveryAuthorizationHistory: {
@@ -16275,6 +16482,113 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ValidateDecisionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_delivery_apply_api_change_reviews_sessions__session_id__delivery_apply_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryApplyHistory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    execute_delivery_apply_api_change_reviews_sessions__session_id__delivery_apply_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryApplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryApplyResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    build_delivery_apply_plan_api_change_reviews_sessions__session_id__delivery_apply_plan_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryApplyPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryApplyPlan"];
                 };
             };
             /** @description Validation Error */

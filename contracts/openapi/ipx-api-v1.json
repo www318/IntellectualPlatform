@@ -3918,6 +3918,397 @@
         "title": "DeleteDigestResponse",
         "type": "object"
       },
+      "DeliveryApplyFileResult": {
+        "description": "``delivery.repository.apply_file_row``：逐文件结果。",
+        "properties": {
+          "afterSha256": {
+            "title": "Aftersha256",
+            "type": "string"
+          },
+          "backup": {
+            "title": "Backup",
+            "type": "string"
+          },
+          "beforeSha256": {
+            "title": "Beforesha256",
+            "type": "string"
+          },
+          "changeKind": {
+            "title": "Changekind",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "changeKind",
+          "status",
+          "beforeSha256",
+          "afterSha256",
+          "backup",
+          "error"
+        ],
+        "title": "DeliveryApplyFileResult",
+        "type": "object"
+      },
+      "DeliveryApplyHistory": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryApplyRecord"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "items"
+        ],
+        "title": "DeliveryApplyHistory",
+        "type": "object"
+      },
+      "DeliveryApplyPlan": {
+        "description": "``delivery.apply.build_plan``：只读计划（设备未写入任何文件）。",
+        "properties": {
+          "deviceId": {
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "digestId": {
+            "title": "Digestid",
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "evaluatedAt": {
+            "title": "Evaluatedat",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryApplyPlanFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "planHash": {
+            "title": "Planhash",
+            "type": "string"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "summary": {
+            "additionalProperties": true,
+            "title": "Summary",
+            "type": "object"
+          },
+          "worktreeId": {
+            "title": "Worktreeid",
+            "type": "string"
+          },
+          "worktreeStatus": {
+            "title": "Worktreestatus",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "digestId",
+          "worktreeId",
+          "deviceId",
+          "worktreeStatus",
+          "planHash",
+          "ready",
+          "summary",
+          "errors",
+          "files",
+          "evaluatedAt"
+        ],
+        "title": "DeliveryApplyPlan",
+        "type": "object"
+      },
+      "DeliveryApplyPlanFile": {
+        "description": "``delivery.apply._plan_file``：单个文件的计划行。",
+        "properties": {
+          "additions": {
+            "title": "Additions",
+            "type": "integer"
+          },
+          "afterSha256": {
+            "title": "Aftersha256",
+            "type": "string"
+          },
+          "beforeSha256": {
+            "title": "Beforesha256",
+            "type": "string"
+          },
+          "changeKind": {
+            "title": "Changekind",
+            "type": "string"
+          },
+          "conflictCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflictcode"
+          },
+          "deletions": {
+            "title": "Deletions",
+            "type": "integer"
+          },
+          "hunks": {
+            "title": "Hunks",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "changeKind",
+          "state",
+          "conflictCode",
+          "reason",
+          "beforeSha256",
+          "afterSha256",
+          "hunks",
+          "additions",
+          "deletions"
+        ],
+        "title": "DeliveryApplyPlanFile",
+        "type": "object"
+      },
+      "DeliveryApplyPlanRequest": {
+        "properties": {
+          "worktreeId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Worktreeid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "worktreeId"
+        ],
+        "title": "DeliveryApplyPlanRequest",
+        "type": "object"
+      },
+      "DeliveryApplyRecord": {
+        "description": "``delivery.repository.apply_row``：追加式 Apply 记录。",
+        "properties": {
+          "actorUserId": {
+            "title": "Actoruserid",
+            "type": "string"
+          },
+          "alreadyAppliedCount": {
+            "title": "Alreadyappliedcount",
+            "type": "integer"
+          },
+          "appliedCount": {
+            "title": "Appliedcount",
+            "type": "integer"
+          },
+          "authorizationId": {
+            "title": "Authorizationid",
+            "type": "string"
+          },
+          "completedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completedat"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "deviceId": {
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "digestId": {
+            "title": "Digestid",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "failedCount": {
+            "title": "Failedcount",
+            "type": "integer"
+          },
+          "fileCount": {
+            "title": "Filecount",
+            "type": "integer"
+          },
+          "gateFingerprint": {
+            "title": "Gatefingerprint",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "plan": {
+            "additionalProperties": true,
+            "title": "Plan",
+            "type": "object"
+          },
+          "planHash": {
+            "title": "Planhash",
+            "type": "string"
+          },
+          "requestHash": {
+            "title": "Requesthash",
+            "type": "string"
+          },
+          "requestId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requestid"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "worktreeId": {
+            "title": "Worktreeid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "digestId",
+          "authorizationId",
+          "gateFingerprint",
+          "worktreeId",
+          "deviceId",
+          "planHash",
+          "status",
+          "fileCount",
+          "appliedCount",
+          "alreadyAppliedCount",
+          "failedCount",
+          "error",
+          "actorUserId",
+          "requestId",
+          "requestHash",
+          "createdAt",
+          "completedAt",
+          "plan"
+        ],
+        "title": "DeliveryApplyRecord",
+        "type": "object"
+      },
+      "DeliveryApplyRequest": {
+        "description": "``delivery.apply.execute``：计划确认 + 授权校验。",
+        "properties": {
+          "authorizationId": {
+            "title": "Authorizationid",
+            "type": "string"
+          },
+          "planHash": {
+            "title": "Planhash",
+            "type": "string"
+          },
+          "worktreeId": {
+            "title": "Worktreeid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorizationId",
+          "worktreeId",
+          "planHash"
+        ],
+        "title": "DeliveryApplyRequest",
+        "type": "object"
+      },
+      "DeliveryApplyResponse": {
+        "properties": {
+          "apply": {
+            "$ref": "#/components/schemas/DeliveryApplyRecord"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryApplyFileResult"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "reused": {
+            "title": "Reused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "apply",
+          "files",
+          "reused"
+        ],
+        "title": "DeliveryApplyResponse",
+        "type": "object"
+      },
       "DeliveryAuthorizationHistory": {
         "properties": {
           "current": {
@@ -19492,6 +19883,192 @@
           }
         },
         "summary": "Validate Decision"
+      }
+    },
+    "/api/change-reviews/sessions/{session_id}/delivery-apply": {
+      "get": {
+        "description": "Apply 历史（追加式）。",
+        "operationId": "list_delivery_apply_api_change_reviews_sessions__session_id__delivery_apply_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryApplyHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Delivery Apply"
+      },
+      "post": {
+        "description": "受控 Apply：校验授权 → 重新评估门禁 → 比对计划 → 设备逐文件写入。\n\n失败时返回 409，并在 ``detail`` 里携带最新 Apply 记录，便于重试。\n不执行 git commit / CI。",
+        "operationId": "execute_delivery_apply_api_change_reviews_sessions__session_id__delivery_apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryApplyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Execute Delivery Apply"
+      }
+    },
+    "/api/change-reviews/sessions/{session_id}/delivery-apply/plan": {
+      "post": {
+        "description": "生成只读 Apply 计划：设备只读探测 + 服务端模拟 hunk 匹配。\n\n不会写入任何文件；``planHash`` 是后续执行时的确认凭证。",
+        "operationId": "build_delivery_apply_plan_api_change_reviews_sessions__session_id__delivery_apply_plan_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryApplyPlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryApplyPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Build Delivery Apply Plan"
       }
     },
     "/api/change-reviews/sessions/{session_id}/delivery-gate": {

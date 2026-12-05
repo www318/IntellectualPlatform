@@ -809,6 +809,93 @@ class DeliveryAuthorizationHistory(ContractModel):
     items: list[DeliveryAuthorizationRecord]
 
 
+class DeliveryApplyPlanFile(ContractModel):
+    """``delivery.apply._plan_file``：单个文件的计划行。"""
+
+    path: str
+    changeKind: str
+    state: str
+    conflictCode: str | None
+    reason: str
+    beforeSha256: str
+    afterSha256: str
+    hunks: int
+    additions: int
+    deletions: int
+
+
+class DeliveryApplyPlan(ContractModel):
+    """``delivery.apply.build_plan``：只读计划（设备未写入任何文件）。"""
+
+    sessionId: str
+    digestId: str
+    worktreeId: str
+    deviceId: str
+    worktreeStatus: str
+    planHash: str
+    ready: bool
+    summary: dict[str, Any]
+    errors: list[dict[str, Any]]
+    files: list[DeliveryApplyPlanFile]
+    evaluatedAt: str
+
+
+class DeliveryApplyRecord(ContractModel):
+    """``delivery.repository.apply_row``：追加式 Apply 记录。"""
+
+    id: str
+    sessionId: str
+    digestId: str
+    authorizationId: str
+    gateFingerprint: str
+    worktreeId: str
+    deviceId: str
+    planHash: str
+    status: str
+    fileCount: int
+    appliedCount: int
+    alreadyAppliedCount: int
+    failedCount: int
+    error: str
+    actorUserId: str
+    requestId: str | None
+    requestHash: str
+    createdAt: str
+    completedAt: str | None
+    plan: dict[str, Any]
+
+
+class DeliveryApplyFileResult(ContractModel):
+    """``delivery.repository.apply_file_row``：逐文件结果。"""
+
+    path: str
+    changeKind: str
+    status: str
+    beforeSha256: str
+    afterSha256: str
+    backup: str
+    error: str
+
+
+class DeliveryApplyRequest(ContractModel):
+    """``delivery.apply.execute``：计划确认 + 授权校验。"""
+
+    authorizationId: str
+    worktreeId: str
+    planHash: str
+
+
+class DeliveryApplyResponse(ContractModel):
+    apply: DeliveryApplyRecord
+    files: list[DeliveryApplyFileResult]
+    reused: bool
+
+
+class DeliveryApplyHistory(ContractModel):
+    sessionId: str
+    items: list[DeliveryApplyRecord]
+
+
 # --------------------------------------------------------------------------- #
 # 报告 / 成本 / 汇总 / Diff
 # --------------------------------------------------------------------------- #

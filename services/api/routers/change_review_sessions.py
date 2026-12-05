@@ -36,6 +36,12 @@ from services.api.change_review_contracts import (
     DecisionValidationHistoryResponse,
     DeliveryAuthorizationHistory,
     DeliveryAuthorizationResponse,
+    DeliveryApplyHistory,
+    DeliveryApplyPlan,
+    DeliveryApplyRecord,
+    DeliveryApplyRequest,
+    DeliveryApplyResponse,
+    DeliveryApplyFileResult,
     DeliveryGateView,
     FeedbackResponse,
     FindingRecord,
@@ -69,6 +75,8 @@ from services.change_review.analysis_batch import (
 )
 from services.change_review.conflict_resolution import human_review as conflict_human_review
 from services.change_review.delivery import service as delivery_service
+from services.change_review.delivery import apply as delivery_apply
+from services.change_review.delivery import exceptions as delivery_apply_exceptions
 from services.change_review.delivery.exceptions import DeliveryError
 from services.change_review.conflict.persistence import load_groups as load_conflict_groups
 from services.change_review.conflict_arbiter import (
@@ -178,6 +186,12 @@ class DeliveryAuthorizationRequest(BaseModel):
         default=None, max_length=64, alias="expectedFingerprint"
     )
     waived_blockers: list[str] = Field(default_factory=list, alias="waivedBlockers")
+
+    model_config = {"populate_by_name": True}
+
+
+class DeliveryApplyPlanRequest(BaseModel):
+    worktree_id: str = Field(min_length=1, max_length=64, alias="worktreeId")
 
     model_config = {"populate_by_name": True}
 
@@ -691,6 +705,117 @@ def authorize_session_delivery(
                 "session_id": session_id,
                 "gate_fingerprint": record["gateFingerprint"],
                 "waived_blockers": record["waivedBlockers"],
+            },
+        )
+        db.commit()
+    return result
+
+
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/delivery-apply/plan",
+    responses={200: {"model": DeliveryApplyPlan}},
+)
+def build_delivery_apply_plan(
+    session_id: str,
+    body: DeliveryApplyPlanRequest,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """生成只读 Apply 计划：设备只读探测 + 服务端模拟 hunk 匹配。
+
+    不会写入任何文件；``planHash`` 是后续执行时的确认凭证。
+    """
+    try:
+        return delivery_apply.build_plan(
+            db,
+            tenant_id=auth["tenant"],
+            session_id=session_id,
+            worktree_id=body.worktree_id,
+            user_id=auth["sub"],
+        )
+    except delivery_apply_exceptions.ApplyTargetInvalid as error:
+        db.rollback()
+        raise HTTPException(error.status_code, str(error)) from None
+    except DeliveryError as error:
+        db.rollback()
+        raise HTTPException(error.status_code, str(error)) from None
+
+
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/delivery-apply",
+    responses={200: {"model": DeliveryApplyHistory}},
+)
+def list_delivery_apply(
+    session_id: str,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """Apply 历史（追加式）。"""
+    try:
+        return delivery_apply.history(
+            db, tenant_id=auth["tenant"], session_id=session_id
+        )
+    except DeliveryError as error:
+        db.rollback()
+        raise HTTPException(error.status_code, str(error)) from None
+
+
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/delivery-apply",
+    responses={200: {"model": DeliveryApplyResponse}},
+)
+def execute_delivery_apply(
+    session_id: str,
+    body: DeliveryApplyRequest,
+    request: Request,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """受控 Apply：校验授权 → 重新评估门禁 → 比对计划 → 设备逐文件写入。
+
+    失败时返回 409，并在 ``detail`` 里携带最新 Apply 记录，便于重试。
+    不执行 git commit / CI。
+    """
+    try:
+        result = delivery_apply.execute(
+            db,
+            tenant_id=auth["tenant"],
+            session_id=session_id,
+            actor_user_id=auth["sub"],
+            authorization_id=body.authorizationId,
+            worktree_id=body.worktreeId,
+            plan_hash=body.planHash,
+            request_id=request.headers.get("X-Request-Id"),
+        )
+    except delivery_apply_exceptions.ApplyFailed as error:
+        db.rollback()
+        detail: Any = str(error)
+        if error.latest is not None:
+            detail = {"message": str(error), "latest": error.latest}
+        raise HTTPException(error.status_code, detail) from None
+    except DeliveryError as error:
+        db.rollback()
+        detail = str(error)
+        if error.latest is not None:
+            detail = {"message": str(error), "latest": error.latest}
+        raise HTTPException(error.status_code, detail) from None
+    apply_row = result["apply"]
+    if not result.get("reused"):
+        audit(
+            db,
+            auth,
+            "change_review.delivery_apply_executed",
+            "change_review_delivery_apply",
+            apply_row["id"],
+            {
+                "session_id": session_id,
+                "authorization_id": apply_row["authorizationId"],
+                "worktree_id": apply_row["worktreeId"],
+                "plan_hash": apply_row["planHash"],
+                "status": apply_row["status"],
+                "applied_count": apply_row["appliedCount"],
+                "already_applied_count": apply_row["alreadyAppliedCount"],
+                "failed_count": apply_row["failedCount"],
             },
         )
         db.commit()
