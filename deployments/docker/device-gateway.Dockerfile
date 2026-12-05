@@ -16,11 +16,14 @@ RUN pip install --no-cache-dir \
     "psycopg[binary]>=3.2,<4" \
     "httpx>=0.27,<1"
 
-# 网关只用到 services/device_gateway 与 services/api 里的 database/secrets。
+# 网关只用到 services/device_gateway、services/api 里的 database/secrets，
+# 以及 services/agent_runtime/device_catalog（设备工具目录校验，纯标准库）。
 COPY services/__init__.py ./services/__init__.py
 COPY services/api/__init__.py ./services/api/__init__.py
 COPY services/api/database.py ./services/api/database.py
 COPY services/api/secrets.py ./services/api/secrets.py
+COPY services/agent_runtime/__init__.py ./services/agent_runtime/__init__.py
+COPY services/agent_runtime/device_catalog.py ./services/agent_runtime/device_catalog.py
 COPY services/device_gateway ./services/device_gateway
 COPY scripts/device_gateway_smoke.py ./scripts/device_gateway_smoke.py
 

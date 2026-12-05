@@ -285,7 +285,13 @@ async def execute_team_run(
                                  project_id=project_id, task_id=task_id,
                                  repository_id=repository_id, workspace_id=workspace_id,
                                  device_id=child_worktree["device_id"] if child_worktree else None,
-                                 worktree_id=child_worktree["id"] if child_worktree else None),
+                                 worktree_id=child_worktree["id"] if child_worktree else None,
+                                 # A Worktree-scoped child writes inside the Files Scope the
+                                 # user confirmed with the plan; the server authorizes every
+                                 # path and records the decision, so no second human approval
+                                 # is requested per file. Unscoped team runs keep the default
+                                 # approval gate.
+                                 permission_mode="auto" if child_worktree else "default"),
                     auth,
                     child_db,
                     parent_run_id=supervisor_run_id,
