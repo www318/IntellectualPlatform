@@ -111,4 +111,35 @@ describe("DataTable", () => {
     fireEvent.click(screen.getByText("乙"));
     expect(onRowClick).toHaveBeenCalledWith(rows[1]);
   });
+
+  it("空格键与 Enter 都能打开可点击行", () => {
+    const onRowClick = vi.fn();
+    render(<DataTable columns={columns} rows={rows} rowKey={(row) => row.id} onRowClick={onRowClick} />);
+    const body = screen.getAllByRole("row");
+    fireEvent.keyDown(body[1], { key: " " });
+    fireEvent.keyDown(body[1], { key: "Enter" });
+    expect(onRowClick).toHaveBeenCalledTimes(2);
+  });
+
+  it("空状态支持描述与下一步动作", () => {
+    render(
+      <DataTable
+        columns={columns}
+        rows={[]}
+        rowKey={(row) => row.id}
+        emptyTitle="还没有项目"
+        emptyDescription="创建项目后在这里跟进"
+        emptyAction={<button type="button">新建项目</button>}
+      />,
+    );
+    expect(screen.getByText("创建项目后在这里跟进")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "新建项目" })).toBeTruthy();
+  });
+
+  it("未激活的可排序列标记 aria-sort=none", () => {
+    render(<DataTable columns={columns} rows={rows} rowKey={(row) => row.id} />);
+    const headers = screen.getAllByRole("columnheader");
+    expect(headers[0].getAttribute("scope")).toBe("col");
+    expect(headers[0].getAttribute("aria-sort")).toBe("none");
+  });
 });

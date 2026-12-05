@@ -47,6 +47,7 @@ export function Tabs({ items, active, onSelect, ariaLabel, className }: TabsProp
       className={cn("tabs", className)}
       role="tablist"
       aria-label={ariaLabel}
+      aria-orientation="horizontal"
       onKeyDown={onKeyDown}
     >
       {items.map((item) => {

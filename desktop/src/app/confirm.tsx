@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 
 export interface ConfirmOptions {
@@ -126,17 +127,17 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
           current ? (
             <>
               {current.cancelLabel === null ? null : (
-                <button className="btn sm" type="button" onClick={() => settle(false)}>
+                <Button size="sm" onClick={() => settle(false)}>
                   {current.cancelLabel ?? "取消"}
-                </button>
+                </Button>
               )}
-              <button
-                className={`btn sm${current.tone === "danger" ? " danger" : " primary"}`}
-                type="button"
+              <Button
+                size="sm"
+                variant={current.tone === "danger" ? "danger" : "primary"}
                 onClick={() => settle(true)}
               >
                 {current.confirmLabel ?? "确定"}
-              </button>
+              </Button>
             </>
           ) : null
         }

@@ -9,7 +9,7 @@ import type {
 } from "../../types";
 import { fmtTime, statusMeta, toast } from "../../ui";
 import { client } from "../api";
-import { DataTable, EmptyState, PageHead } from "../ui";
+import { Button, DataTable, EmptyState, PageHead } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -545,15 +545,16 @@ export function CollaborationsPage() {
       ) : list.length === 0 ? (
         !formOpen ? (
           <section className="panel">
-            <div className="panel-body collab-empty">
-              <div className="empty-mark">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
-              </div>
-              <strong>还没有协作运行</strong>
-              <p>选择已有 Agent 作为成员，填写任务并设置依赖，即可创建一次多 Agent 协作。</p>
-              <div className="empty-actions">
-                <button className="btn primary" type="button" onClick={() => setFormOpen(true)}>＋ 新建协作</button>
-              </div>
+            <div className="panel-body">
+              <EmptyState
+                title="还没有协作运行"
+                description="选择已有 Agent 作为成员，填写任务并设置依赖，即可创建一次多 Agent 协作。"
+                action={
+                  <Button variant="primary" onClick={() => setFormOpen(true)}>
+                    ＋ 新建协作
+                  </Button>
+                }
+              />
             </div>
           </section>
         ) : null

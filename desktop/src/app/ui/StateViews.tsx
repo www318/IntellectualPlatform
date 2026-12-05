@@ -8,20 +8,12 @@ export interface EmptyStateProps {
   description?: string;
   /** 任意动作节点（按钮组等），沿用各页面既有写法。 */
   action?: ReactNode;
-  icon?: ReactNode;
 }
 
-/** 空状态：复用既有 .empty 结构，替换各页面重复的 EmptyState 实现。 */
-export function EmptyState({ title, description, action, icon }: EmptyStateProps) {
+/** 空状态：COMPONENT_RULES 规定不使用大图标，只保留标题、说明与下一步动作。 */
+export function EmptyState({ title, description, action }: EmptyStateProps) {
   return (
     <div className="empty">
-      <div className="empty-mark">
-        {icon ?? (
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-            <path d="M4 6h16M4 12h16M4 18h10" />
-          </svg>
-        )}
-      </div>
       <strong>{title}</strong>
       {description ? <p>{description}</p> : null}
       {action ? <div className="empty-actions">{action}</div> : null}
@@ -64,12 +56,6 @@ export interface ErrorStateProps {
 export function ErrorState({ title = "出错了", message, retry, retryLabel = "重试" }: ErrorStateProps) {
   return (
     <div className="empty" role="alert">
-      <div className="empty-mark">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-          <path d="M12 8v5M12 17h.01" />
-          <path d="M10.3 4.3 2.6 18a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0Z" />
-        </svg>
-      </div>
       <strong>{title}</strong>
       <p>{message}</p>
       {retry ? (

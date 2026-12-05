@@ -30,6 +30,8 @@ describe("Popover", () => {
     render(<Harness onClose={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "触发" }));
     await waitFor(() => expect(screen.getByText("浮层操作")).toBeTruthy());
+    // 非模态浮层不应声明 aria-modal。
+    expect(screen.getByRole("dialog").getAttribute("aria-modal")).toBeNull();
   });
 
   it("点击外部关闭", async () => {

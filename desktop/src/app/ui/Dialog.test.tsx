@@ -117,6 +117,24 @@ describe("Dialog", () => {
     expect(root.hasAttribute("aria-hidden")).toBe(false);
   });
 
+  it("嵌套弹层只有最上层响应 Esc", () => {
+    const outerClose = vi.fn();
+    const innerClose = vi.fn();
+    render(
+      <>
+        <Dialog open onClose={outerClose} title="外层">
+          外层内容
+        </Dialog>
+        <Dialog open onClose={innerClose} title="内层">
+          内层内容
+        </Dialog>
+      </>,
+    );
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(innerClose).toHaveBeenCalledTimes(1);
+    expect(outerClose).not.toHaveBeenCalled();
+  });
+
   it("Tab 焦点在面板内循环", async () => {
     render(
       <Dialog open onClose={() => {}} title="标题" showClose={false}>

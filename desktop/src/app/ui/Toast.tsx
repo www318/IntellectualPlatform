@@ -49,10 +49,15 @@ const MAX_VISIBLE = 4;
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const sequence = useRef(0);
-  const timers = useRef<number[]>([]);
+  const timers = useRef(new Map<number, number>());
 
   const dismiss = useCallback((id: string) => {
     const numeric = Number(id);
+    const timer = timers.current.get(numeric);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      timers.current.delete(numeric);
+    }
     setItems((current) => current.filter((item) => item.id !== numeric));
   }, []);
 
@@ -66,9 +71,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
     if (durationMs > 0) {
       const timer = window.setTimeout(() => {
+        timers.current.delete(id);
         setItems((current) => current.filter((item) => item.id !== id));
       }, durationMs);
-      timers.current.push(timer);
+      timers.current.set(id, timer);
     }
     return String(id);
   }, []);
@@ -82,8 +88,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   useEffect(
     () => () => {
-      for (const timer of timers.current) window.clearTimeout(timer);
-      timers.current = [];
+      for (const timer of timers.current.values()) window.clearTimeout(timer);
+      timers.current.clear();
     },
     [],
   );

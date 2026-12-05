@@ -21,7 +21,9 @@ function Harness() {
 describe("Tabs", () => {
   it("渲染 tablist 与 tab 语义", () => {
     render(<Harness />);
-    expect(screen.getByRole("tablist", { name: "任务筛选" })).toBeTruthy();
+    expect(screen.getByRole("tablist", { name: "任务筛选" }).getAttribute("aria-orientation")).toBe(
+      "horizontal",
+    );
     const tabs = screen.getAllByRole("tab");
     expect(tabs).toHaveLength(3);
     expect(tabs[0].getAttribute("aria-selected")).toBe("true");

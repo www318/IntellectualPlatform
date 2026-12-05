@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 
+import { Button } from "./Button";
 import { cn } from "./primitives";
 import { EmptyState, ErrorState, LoadingState } from "./StateViews";
 
@@ -37,6 +38,9 @@ export interface DataTableProps<T> {
   error?: string | null;
   empty?: ReactNode;
   emptyTitle?: string;
+  /** 内置空状态的说明与下一步动作；传入 empty 时忽略。 */
+  emptyDescription?: string;
+  emptyAction?: ReactNode;
   loadingLabel?: string;
   onRowClick?: (row: T) => void;
   /** 给数据行追加类名（例如选中态）；与行点击态类名合并。 */
@@ -66,6 +70,8 @@ export function DataTable<T>({
   error = null,
   empty,
   emptyTitle = "暂无数据",
+  emptyDescription,
+  emptyAction,
   loadingLabel = "加载中",
   onRowClick,
   rowClassName,
@@ -114,8 +120,17 @@ export function DataTable<T>({
                 return (
                   <th
                     key={column.key}
+                    scope="col"
                     style={column.width ? { width: column.width } : undefined}
-                    aria-sort={sorted ? (activeSort.direction === "asc" ? "ascending" : "descending") : undefined}
+                    aria-sort={
+                      canSort
+                        ? sorted
+                          ? activeSort.direction === "asc"
+                            ? "ascending"
+                            : "descending"
+                          : "none"
+                        : undefined
+                    }
                   >
                     {canSort ? (
                       <button
@@ -147,7 +162,7 @@ export function DataTable<T>({
                 onKeyDown={
                   onRowClick
                     ? (event) => {
-                        if (event.key !== "Enter") return;
+                        if (event.key !== "Enter" && event.key !== " ") return;
                         event.preventDefault();
                         onRowClick(row);
                       }
@@ -171,7 +186,11 @@ export function DataTable<T>({
 
       {loading ? <LoadingState label={loadingLabel} rows={3} /> : null}
       {!loading && error ? <ErrorState message={error} /> : null}
-      {!loading && !error && sortedRows.length === 0 ? (empty ?? <EmptyState title={emptyTitle} />) : null}
+      {!loading && !error && sortedRows.length === 0 ? (
+        empty ?? (
+          <EmptyState title={emptyTitle} description={emptyDescription} action={emptyAction} />
+        )
+      ) : null}
 
       {pagination ? <TablePager pagination={pagination} /> : null}
     </div>
@@ -191,22 +210,20 @@ export function TablePager({ pagination }: { pagination: DataTablePagination }) 
         共 {pagination.total} 条 · 第 {pagination.page}/{totalPages} 页
       </span>
       <span className="ui-table-pager-actions">
-        <button
-          type="button"
-          className="btn sm"
+        <Button
+          size="sm"
           disabled={pagination.page <= 1}
           onClick={() => pagination.onPageChange(pagination.page - 1)}
         >
           上一页
-        </button>
-        <button
-          type="button"
-          className="btn sm"
+        </Button>
+        <Button
+          size="sm"
           disabled={pagination.page >= totalPages}
           onClick={() => pagination.onPageChange(pagination.page + 1)}
         >
           下一页
-        </button>
+        </Button>
       </span>
     </div>
   );

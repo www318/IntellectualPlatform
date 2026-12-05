@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { createPortal } from "react-dom";
 
 import { cn } from "./primitives";
-import { focusableWithin } from "./modal";
+import { focusableWithin, isTopEscapeLayer, popEscapeLayer, pushEscapeLayer } from "./modal";
 
 export type PopoverPlacement = "top" | "bottom" | "left" | "right";
 
@@ -72,6 +72,8 @@ export function Popover({ open, onClose, anchor, placement = "bottom", children,
 
   useEffect(() => {
     if (!open) return;
+    const layer = Symbol("popover-layer");
+    pushEscapeLayer(layer);
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const frame = requestAnimationFrame(() => {
       const items = focusableWithin(panelRef.current);
@@ -86,6 +88,7 @@ export function Popover({ open, onClose, anchor, placement = "bottom", children,
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      if (!isTopEscapeLayer(layer)) return;
       event.preventDefault();
       onClose();
     };
@@ -95,6 +98,7 @@ export function Popover({ open, onClose, anchor, placement = "bottom", children,
       cancelAnimationFrame(frame);
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("keydown", onKeyDown);
+      popEscapeLayer(layer);
       previous?.focus?.();
     };
   }, [open, anchor, onClose]);
@@ -107,7 +111,6 @@ export function Popover({ open, onClose, anchor, placement = "bottom", children,
       className={cn("ui-popover", className)}
       style={position ? { left: position.left, top: position.top } : { visibility: "hidden" }}
       role="dialog"
-      aria-modal="false"
       tabIndex={-1}
     >
       {children}

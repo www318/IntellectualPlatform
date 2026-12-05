@@ -52,6 +52,17 @@ describe("Button", () => {
     const button = screen.getByRole("button", { name: "刷新" });
     expect(button.textContent).toBe("");
   });
+
+  it("尺寸映射到 .sm / .lg 类名", () => {
+    render(
+      <>
+        <Button size="sm">小</Button>
+        <Button size="lg">大</Button>
+      </>,
+    );
+    expect(screen.getByRole("button", { name: "小" }).className).toContain("sm");
+    expect(screen.getByRole("button", { name: "大" }).className).toContain("lg");
+  });
 });
 
 describe("Input", () => {

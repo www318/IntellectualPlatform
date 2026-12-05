@@ -107,6 +107,7 @@
   --ipx-radius-card: 8px;
   --ipx-control-h: 34px;
   --ipx-control-h-sm: 32px;
+  --ipx-control-h-xs: 28px;
   --ipx-control-h-lg: 38px;
 
   /* Shell metrics */
@@ -581,7 +582,7 @@ code {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 30px;
+  height: var(--ipx-control-h-sm);
   padding: 0 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--line);
@@ -616,14 +617,14 @@ code {
 }
 
 .btn.sm {
-  height: 26px;
+  height: var(--ipx-control-h-xs);
   padding: 0 8px;
   font-size: 12px;
 }
 
 .btn.wide {
   width: 100%;
-  height: 34px;
+  height: var(--ipx-control-h);
 }
 
 .chip {
@@ -2272,28 +2273,42 @@ code {
   font-variant-numeric: tabular-nums;
 }
 
+/* UI-07：按 COMPONENT_RULES 收敛为 32px 下划线标签，不再使用胶囊背景。 */
 .tabs {
   display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  margin-bottom: 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--ipx-surface);
+  gap: var(--ipx-space-4);
+  padding: 0;
+  margin-bottom: var(--ipx-space-3);
+  border: 0;
+  border-bottom: 1px solid var(--ipx-line);
+  border-radius: 0;
+  background: transparent;
 }
 
 .tab {
-  height: 24px;
-  padding: 0 10px;
-  border-radius: 6px;
-  font-size: 12px;
-  color: var(--muted);
+  position: relative;
+  height: var(--ipx-control-h-sm);
+  padding: 0 2px;
+  border-radius: 0;
+  font-size: var(--ipx-text-13);
+  color: var(--ipx-muted);
 }
 
 .tab.active {
-  background: var(--brand-soft);
-  color: var(--brand-deep);
+  background: transparent;
+  color: var(--ipx-brand-active);
   font-weight: 600;
+}
+
+.tab.active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ipx-brand);
 }
 
 .task-table {
@@ -5906,17 +5921,6 @@ button.ws-result:hover {
   text-align: center;
 }
 
-.empty-mark {
-  width: 38px;
-  height: 38px;
-  margin: 0 auto 12px;
-  border-radius: var(--ipx-radius-md);
-  display: grid;
-  place-items: center;
-  background: var(--ipx-brand-soft);
-  color: var(--ipx-brand-active);
-}
-
 .empty strong {
   font-size: var(--ipx-text-13);
   font-weight: 600;
@@ -6229,7 +6233,6 @@ button.ws-result:hover {
   color: var(--ipx-muted);
 }
 
-.empty-mark { display: none; }
 .empty strong { font-size: var(--ipx-text-15); font-weight: 600; }
 .empty p { font-size: var(--ipx-text-12); }
 
@@ -6455,7 +6458,7 @@ button.ws-result:hover {
 
 .admin-scope { height: 20px; padding: 0 6px; border-color: var(--ipx-line); border-radius: var(--ipx-radius-xs); background: transparent; font-size: var(--ipx-text-11); font-weight: 500; letter-spacing: 0; }
 .admin-scope i { width: 6px; height: 6px; background: var(--ipx-ok); box-shadow: none; }
-.admin-actions .btn { height: 30px; border-radius: var(--ipx-radius-sm); background: var(--ipx-surface); }
+.admin-actions .btn { height: var(--ipx-control-h-sm); border-radius: var(--ipx-radius-sm); background: var(--ipx-surface); }
 .admin-actions .btn.primary { background: var(--ipx-brand); border-color: var(--ipx-brand); }
 
 .admin-insight { border-color: var(--ipx-line); border-radius: var(--ipx-radius-md); background: var(--ipx-surface-2); box-shadow: none; }
@@ -8012,7 +8015,7 @@ button.ws-result:hover {
 
 .admin-scope { height: 20px; padding: 0 6px; border-color: var(--ipx-line); border-radius: var(--ipx-radius-xs); background: transparent; font-size: var(--ipx-text-11); font-weight: 500; letter-spacing: 0; }
 .admin-scope i { width: 6px; height: 6px; background: var(--ipx-ok); box-shadow: none; }
-.admin-actions .btn { height: 30px; border-radius: var(--ipx-radius-sm); background: var(--ipx-surface); }
+.admin-actions .btn { height: var(--ipx-control-h-sm); border-radius: var(--ipx-radius-sm); background: var(--ipx-surface); }
 .admin-actions .btn.primary { background: var(--ipx-brand); border-color: var(--ipx-brand); }
 
 .admin-insight { border-color: var(--ipx-line); border-radius: var(--ipx-radius-md); background: var(--ipx-surface-2); box-shadow: none; }

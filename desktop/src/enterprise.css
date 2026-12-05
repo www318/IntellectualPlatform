@@ -493,25 +493,6 @@
   font-size: 12px;
 }
 
-.collab-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 28px 16px;
-  text-align: center;
-}
-
-.collab-empty strong {
-  font-size: 15px;
-}
-
-.collab-empty p {
-  max-width: 440px;
-  color: var(--ipx-muted);
-  font-size: 12px;
-}
-
 .ep-filter {
   display: flex;
   align-items: center;
@@ -655,12 +636,6 @@
 
 .ep-plan-actions {
   margin-top: 12px;
-}
-
-.btn.small {
-  height: 26px;
-  padding: 0 8px;
-  font-size: 11px;
 }
 
 .btn.danger {

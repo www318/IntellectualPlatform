@@ -21,6 +21,25 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(",");
 
+/**
+ * 弹层栈：Dialog / Drawer / Popover 打开时登记，关闭时出栈。
+ * Esc 与 Tab 只由最上层处理，避免嵌套弹层同时关闭或抢焦点。
+ */
+const escapeLayers: symbol[] = [];
+
+export function pushEscapeLayer(token: symbol): void {
+  escapeLayers.push(token);
+}
+
+export function popEscapeLayer(token: symbol): void {
+  const index = escapeLayers.lastIndexOf(token);
+  if (index >= 0) escapeLayers.splice(index, 1);
+}
+
+export function isTopEscapeLayer(token: symbol): boolean {
+  return escapeLayers[escapeLayers.length - 1] === token;
+}
+
 /** 面板内可聚焦元素，按文档顺序。 */
 export function focusableWithin(root: HTMLElement | null): HTMLElement[] {
   if (!root) return [];
@@ -49,6 +68,8 @@ export function useModalBehavior(
   useEffect(() => {
     if (!open) return;
 
+    const layer = Symbol("modal-layer");
+    pushEscapeLayer(layer);
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const root = document.getElementById("root");
     if (root) {
@@ -64,6 +85,7 @@ export function useModalBehavior(
     });
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (!isTopEscapeLayer(layer)) return;
       if (event.key === "Escape") {
         if (!dismissible) return;
         event.preventDefault();
@@ -97,6 +119,7 @@ export function useModalBehavior(
     return () => {
       cancelAnimationFrame(frame);
       document.removeEventListener("keydown", onKeyDown);
+      popEscapeLayer(layer);
       if (lockScroll) document.body.classList.remove("ui-modal-open");
       if (root) {
         root.removeAttribute("inert");

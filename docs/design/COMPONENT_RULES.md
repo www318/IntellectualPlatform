@@ -115,13 +115,20 @@
 | --- | --- | --- |
 | `--ipx-control-h` | 34px | 输入、选择器 |
 | `--ipx-control-h-sm` | 32px | 按钮、紧凑控件、侧栏搜索 |
-| `--ipx-control-h-lg` | 38px | 大号控件 |
+| `--ipx-control-h-xs` | 28px | 小号按钮（表格行内、弹层底部） |
+| `--ipx-control-h-lg` | 38px | 大号控件、主要操作按钮 |
 | `--ipx-header-h` | 42px | titlebar、面板头部最小高度 |
 | `--ipx-tabbar-h` | 40px | 标签栏 |
 | `--ipx-sidebar-w` | 216px | 左侧工作区导航 |
 | `--ipx-inspector-w` / `-min` / `-max` | 320 / 300 / 340px | Inspector |
 
-UI-01/UI-02 只改造了令牌层与外壳；`app/ui` 组件（Button、Input、Select、Dialog、DataTable 等）自身的高度与圆角**本批未改**。Web 端已在 UI-06 把按钮与表格收敛到共享原语（28/24/32），Desktop `app/ui` 组件仍待后续批次对齐。
+UI-07 已把 `app/ui` 组件对齐到桌面尺寸令牌，同时保留 Desktop 与 Web 的尺寸差异：
+
+- Desktop Button：默认 32（`--ipx-control-h-sm`）/ `sm` 28（`--ipx-control-h-xs`）/ `lg` 38（`--ipx-control-h-lg`）；图标按钮为同尺寸正方形。
+- Desktop Input / Select：34（`--ipx-control-h`）。
+- Desktop Tabs：32 高、2px 品牌色下划线，与上方通用 Tabs 规则一致。
+- Web（UI-06）仍为 28 / 24 / 32，两组尺寸不得互相覆盖。
+- 页面 CSS 不得再写死按钮或输入框高度，只能引用上述令牌。
 
 ## 实现约束
 

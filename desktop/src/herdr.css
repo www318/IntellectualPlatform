@@ -9077,19 +9077,19 @@ body.resizing-terminal * {
  * app/ui/ 下的 React 基础件样式。只消费 --ipx-* token，不写字面量颜色；
  * 组件本身不引入新样式表，页面必须复用既有类名体系。 */
 .btn.lg {
-  height: 34px;
+  height: var(--ipx-control-h-lg);
   padding: 0 16px;
   font-size: var(--ipx-text-13);
 }
 .ui-btn-icon {
-  width: 30px;
+  width: var(--ipx-control-h-sm);
   padding: 0;
 }
 .ui-btn-icon.btn.sm {
-  width: 26px;
+  width: var(--ipx-control-h-xs);
 }
 .ui-btn-icon.btn.lg {
-  width: 34px;
+  width: var(--ipx-control-h-lg);
 }
 .ui-btn-loading {
   cursor: progress;
@@ -9118,7 +9118,7 @@ body.resizing-terminal * {
 }
 .ui-input,
 .ui-select {
-  height: 30px;
+  height: var(--ipx-control-h);
   padding: 0 10px;
   border-radius: var(--ipx-radius-sm);
   border: 1px solid var(--ipx-line-strong);
@@ -9135,6 +9135,12 @@ body.resizing-terminal * {
 .ui-field.has-error .ui-input,
 .ui-field.has-error .ui-select {
   border-color: var(--ipx-danger);
+}
+.ui-input:disabled,
+.ui-select:disabled {
+  background: var(--ipx-surface-2);
+  color: var(--ipx-muted-2);
+  cursor: not-allowed;
 }
 .ui-hint {
   font-size: var(--ipx-text-11);
