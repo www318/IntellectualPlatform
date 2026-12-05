@@ -54,3 +54,30 @@ def test_standard_sandbox_keeps_the_question_tool_available():
         policy.get("disallowed_tools"),
     )
     assert [tool["name"] for tool in kept] == ["ask_user", "policy_lookup", "policy_publish"]
+
+
+def test_worktree_scoped_writes_bypass_the_restricted_ceiling_only_for_named_tools():
+    tools = _tools() + [
+        {"name": "local_write_file", "risk_level": "HIGH", "requires_approval": False},
+        {"name": "computer_click", "risk_level": "HIGH", "requires_approval": True},
+    ]
+    restricted = apply_sandbox(normalize_policy([], "CRITICAL", False), "restricted")
+
+    baseline = filter_tools(
+        tools,
+        restricted["allowed_tools"],
+        restricted["max_risk_level"],
+        restricted["exclude_approval_required"],
+        restricted["disallowed_tools"],
+    )
+    assert [tool["name"] for tool in baseline] == ["policy_lookup"]
+
+    scoped = filter_tools(
+        tools,
+        restricted["allowed_tools"],
+        restricted["max_risk_level"],
+        restricted["exclude_approval_required"],
+        restricted["disallowed_tools"],
+        allow_high_risk_names={"local_write_file"},
+    )
+    assert [tool["name"] for tool in scoped] == ["policy_lookup", "local_write_file"]

@@ -2425,10 +2425,17 @@ async def execute_agent_run(
     if mode == "read_only":
         # 只读模式只收紧权限：低风险上限 + 排除需审批工具，不触碰租户边界。
         policy = normalize_policy(policy["allowed_tools"], "LOW", True)
+    worktree_scoped = bool(getattr(body, "worktree_id", None))
     bound_tools = filter_tools(
         load_bound_tools(db, auth["tenant"], agent_id),
         policy["allowed_tools"], policy["max_risk_level"], policy["exclude_approval_required"],
         disallowed_tools,
+        # Worktree-scoped runs get the two file writers at HIGH risk: the
+        # server-owned Files Scope authorizes every path and records the
+        # decision, while shell/computer/browser HIGH tools stay filtered out.
+        allow_high_risk_names=(
+            {"local_write_file", "local_apply_patch"} if worktree_scoped else ()
+        ),
     )
     # 互联网工具常驻注册，但未启用时不让规划器看见：否则模型会规划出必然
     # 失败的一步，用户只看到「工具报错」而不是「功能未开启」。
@@ -2443,8 +2450,9 @@ async def execute_agent_run(
     if coding_request:
         if mode == "read_only":
             raise HTTPException(409, "这是代码修改任务，但当前权限模式为只读。请切换到默认审批或自动执行后重试。")
-        if str(agent_row["name"]) != "Workspace Coder":
-            raise HTTPException(409, "这是代码修改任务。请将 Agent 切换为 Workspace Coder；当前选择的 Agent 不负责写入本机项目文件。")
+        # 不按 Agent 名称放行：团队成员可以是用户自建的 Backend / Test Agent，
+        # 强制回退到内置 Workspace Coder 会让多 Agent 开发无法成立。以实际绑定的
+        # 本机代码读写工具为准，缺任一工具仍在下面拒绝。
         # The conversation is attached to the user's desktop project. Do not
         # expose the server-side Agent workspace writers for this request.
         local_coding_tools = LOCAL_READ_TOOL_NAMES | EDIT_TOOL_NAMES | {"local_run_command", "ask_user"}
@@ -2455,7 +2463,7 @@ async def execute_agent_run(
         if missing_local_tools:
             raise HTTPException(
                 409,
-                "Workspace Coder 当前没有完整的本机代码读写能力。请确认桌面设备在线，并在本地设备授权 "
+                "当前 Agent 没有完整的本机代码读写能力。请确认桌面设备在线，并在该 Agent 的工具绑定中启用 "
                 "local_list_dir、local_read_file、local_write_file、local_apply_patch；"
                 "写入和补丁操作仍会按权限模式进入审批。缺少：" + ", ".join(missing_local_tools),
             )
@@ -2464,7 +2472,9 @@ async def execute_agent_run(
         # 用户点名了工具：规划器只看得到它，避免“先列目录再读文件”把真正要跑的
         # 那一步挤成依赖失败的跳过项。
         bound_tools = [tool for tool in bound_tools if tool.get("name") in explicit_tools]
-    elif _is_local_file_request(body.question):
+    elif not coding_request and _is_local_file_request(body.question):
+        # 只读文件请求收窄到读取工具；编码任务已经在上面确认过写能力，
+        # 不能再被这里降级成只读，否则规划器永远看不到 local_write_file。
         available_local_reads = {tool.get("name") for tool in bound_tools} & LOCAL_READ_TOOL_NAMES
         if not available_local_reads:
             raise HTTPException(

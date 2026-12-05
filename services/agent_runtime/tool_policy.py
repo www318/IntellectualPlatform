@@ -156,22 +156,34 @@ def filter_tools(
     max_risk_level: str = DEFAULT_MAX_RISK,
     exclude_approval_required: bool = False,
     disallowed_tools: Iterable[str] | None = None,
+    allow_high_risk_names: Iterable[str] | None = None,
 ) -> list[dict]:
     """Keep tools inside the risk ceiling, allowlist, sandbox and sub-run bans.
 
     Unknown risk levels are treated as above every ceiling, so a malformed tool
     definition cannot slip through a LOW/MEDIUM schedule.
+
+    ``allow_high_risk_names`` is only for Worktree-scoped file tools: those
+    writes are authorized by the server-owned Files Scope and audited per
+    operation, so they may exceed the delegated MEDIUM ceiling while every
+    other HIGH tool (shell, computer control, browser interaction) stays out.
     """
     policy = normalize_policy(allowed_tools, max_risk_level, exclude_approval_required)
     ceiling = RISK_ORDER[policy["max_risk_level"]]
     allowed = set(policy["allowed_tools"])
     banned = {str(name).strip() for name in (disallowed_tools or ()) if str(name).strip()}
+    elevated = {str(name).strip() for name in (allow_high_risk_names or ()) if str(name).strip()}
     return [
         tool
         for tool in tools
-        if RISK_ORDER.get(str(tool.get("risk_level") or "").upper(), 99) <= ceiling
+        if (
+            tool.get("name") in elevated
+            or (
+                RISK_ORDER.get(str(tool.get("risk_level") or "").upper(), 99) <= ceiling
+                and not (policy["exclude_approval_required"] and tool.get("requires_approval"))
+            )
+        )
         and (not allowed or tool.get("name") in allowed)
-        and not (policy["exclude_approval_required"] and tool.get("requires_approval"))
         and tool.get("name") not in banned
     ]
 
