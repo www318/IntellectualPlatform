@@ -176,6 +176,7 @@ async def execute_team_run(
     repository_id: str | None = None,
     workspace_id: str | None = None,
     worktrees: list[dict] | None = None,
+    planned_tasks: list[dict] | None = None,
     emit=None,
 ) -> dict[str, Any]:
     """跑完一次团队任务并返回团队运行视图。
@@ -185,12 +186,13 @@ async def execute_team_run(
     """
     from services.api import database
     from services.api.audit_log import record_event
+    from services.api.execution_events import ensure_execution_run
     from services.api.routers.agent import execute_agent_run
     from services.api.routers.models import QueryRequest
 
     limit_tasks = min(int(max_tasks or team.get("max_tasks") or 6), MAX_TASKS_CEILING)
     parallel = min(int(max_parallel or team.get("max_parallel") or 3), MAX_PARALLEL_CEILING)
-    tasks = plan_tasks(objective, members, limit_tasks)
+    tasks = normalise_tasks(planned_tasks, members, limit_tasks) if planned_tasks is not None else plan_tasks(objective, members, limit_tasks)
     worktrees = list(worktrees or [])
     if worktrees and len(worktrees) != len(tasks):
         raise TeamPlanError("每个 Team 子任务必须绑定一个独立 Worktree")
@@ -233,6 +235,11 @@ async def execute_team_run(
              task["instruction"], task["agent_id"], json.dumps(list(task["depends_on"])),
              worktree["id"] if worktree else None),
         )
+    ensure_execution_run(
+        db, tenant_id, supervisor_run_id, status="running", created_by=user_id,
+        project_id=project_id, task_id=task_id, kind="agent",
+        repository_id=repository_id, workspace_id=workspace_id,
+    )
     db.commit()
     _emit({
         "type": "team_started",
@@ -286,11 +293,17 @@ async def execute_team_run(
                     sandbox_profile="restricted",
                 )
             results[task["task_key"]] = result
-            _finish_task(child_db, run_id, task["task_key"], "SUCCEEDED",
-                         child_run_id=result.get("run_id"), summary=_summary(result))
+            task_status = str(result.get("status") or "").lower()
+            if task_status == "cancelled":
+                _finish_task(child_db, run_id, task["task_key"], "CANCELLED",
+                             child_run_id=result.get("run_id"), error="由用户取消")
+                failures.append(task["task_key"])
+            else:
+                _finish_task(child_db, run_id, task["task_key"], "SUCCEEDED",
+                             child_run_id=result.get("run_id"), summary=_summary(result))
             _emit({
                 "type": "team_task_finished", "task_key": task["task_key"],
-                "title": task["title"], "status": "SUCCEEDED",
+                "title": task["title"], "status": "CANCELLED" if task_status == "cancelled" else "SUCCEEDED",
                 "child_run_id": result.get("run_id"),
             })
         except Exception as error:  # 单个任务失败不阻断同层其他任务
@@ -304,17 +317,41 @@ async def execute_team_run(
         finally:
             child_db.close()
 
+    cancellation_requested = False
     for level in task_levels(tasks):
+        status_db = database.connect(tenant_id)
+        try:
+            root_status = status_db.execute(
+                "SELECT status FROM execution_runs WHERE tenant_id=? AND id=?",
+                (tenant_id, run_id),
+            ).fetchone()
+            cancellation_requested = bool(root_status and root_status["status"] == "cancelled")
+        finally:
+            status_db.close()
+        if cancellation_requested:
+            for pending in tasks:
+                if pending["task_key"] not in results:
+                    _finish_task(db, run_id, pending["task_key"], "CANCELLED", error="由用户取消")
+            break
         await asyncio.gather(*(
             run_task(task, {key: _summary(results[key]) for key in task["depends_on"] if key in results})
             for task in level
         ))
+    status_db = database.connect(tenant_id)
+    try:
+        root_status = status_db.execute(
+            "SELECT status FROM execution_runs WHERE tenant_id=? AND id=?",
+            (tenant_id, run_id),
+        ).fetchone()
+        cancellation_requested = cancellation_requested or bool(root_status and root_status["status"] == "cancelled")
+    finally:
+        status_db.close()
 
     final_answer = "\n\n".join(
         f"## {task['title']}\n{_summary(results[task['task_key']])}"
         for task in tasks if task["task_key"] in results
     )
-    status = "completed" if not failures else ("partial" if results else "failed")
+    status = "cancelled" if cancellation_requested else ("completed" if not failures else ("partial" if results else "failed"))
     error = "" if not failures else f"未完成的任务：{', '.join(failures)}"
     db.execute(
         "UPDATE agent_team_runs SET status=?,final_answer=?,error=?,completed_at=now() WHERE id=? AND tenant_id=?",
@@ -323,6 +360,18 @@ async def execute_team_run(
     db.execute(
         "UPDATE agent_runs SET status=?,answer=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?",
         (status, final_answer, supervisor_run_id, tenant_id),
+    )
+    execution_status = "cancelled" if status == "cancelled" else ("succeeded" if status == "completed" else "failed")
+    db.execute(
+        "UPDATE execution_runs SET status=?,completed_at=COALESCE(completed_at,now()),"
+        "total_prompt_tokens=COALESCE((SELECT SUM(e.total_prompt_tokens) FROM agent_team_tasks x "
+        "JOIN execution_runs e ON e.id=x.child_run_id WHERE x.team_run_id=?),0),"
+        "total_completion_tokens=COALESCE((SELECT SUM(e.total_completion_tokens) FROM agent_team_tasks x "
+        "JOIN execution_runs e ON e.id=x.child_run_id WHERE x.team_run_id=?),0),"
+        "total_cost_usd=COALESCE((SELECT SUM(e.total_cost_usd) FROM agent_team_tasks x "
+        "JOIN execution_runs e ON e.id=x.child_run_id WHERE x.team_run_id=?),0) "
+        "WHERE tenant_id=? AND id=?",
+        (execution_status, run_id, run_id, run_id, tenant_id, supervisor_run_id),
     )
     record_event(db, tenant_id=tenant_id, user_id=user_id, action="team.run.completed",
                  resource_type="agent_team_run", resource_id=run_id,

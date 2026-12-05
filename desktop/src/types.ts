@@ -930,6 +930,7 @@ export interface TeamTask {
   error: string | null;
   started_at: string | null;
   completed_at: string | null;
+  worktree: { id: string; branch: string; status: string; device_id: string } | null;
 }
 
 export interface TeamBoard {
@@ -937,11 +938,22 @@ export interface TeamBoard {
     id: string;
     team_id: string;
     team_name: string;
+    supervisor_run_id: string | null;
     objective: string;
     status: string;
     error: string;
     created_at: string;
     completed_at: string | null;
+    files_scope: {
+      version?: number;
+      allowed_paths?: string[];
+      denied_paths?: string[];
+      read_permissions?: boolean;
+      write_permissions?: boolean;
+      delete_permissions?: boolean;
+    } | null;
+    total_tokens: number;
+    total_cost_usd: number;
   };
   columns: Record<"pending" | "running" | "succeeded" | "failed", string[]>;
   stats: { total: number; pending: number; running: number; succeeded: number; failed: number };

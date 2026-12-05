@@ -434,6 +434,18 @@ export const workspaceApi = {
   gitWorktreeRemove(path: string, force: boolean) {
     return invoke<GitWorktree[]>("workspace_git_worktree_remove", { path, force });
   },
+  projectGitWorktrees(root: string) {
+    return invoke<GitWorktree[]>("project_git_worktree_list", { root });
+  },
+  projectGitBranches(root: string) {
+    return invoke<GitBranch[]>("project_git_branch_list", { root });
+  },
+  projectGitWorktreeCreate(root: string, path: string, branch: string, baseBranch: string) {
+    return invoke<GitWorktree[]>("project_git_worktree_create", { root, path, branch, baseBranch });
+  },
+  projectGitWorktreeRemove(root: string, path: string) {
+    return invoke<GitWorktree[]>("project_git_worktree_remove", { root, path });
+  },
   gitCheckpoints() {
     return invoke<GitCheckpoint[]>("workspace_git_checkpoint_list");
   },

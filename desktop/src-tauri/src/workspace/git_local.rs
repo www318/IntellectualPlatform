@@ -243,6 +243,33 @@ pub fn git_worktree_create(
     git_worktree_list(workspace)
 }
 
+pub fn git_worktree_create_from_branch(
+    workspace: &Workspace,
+    path: &str,
+    branch: &str,
+    base_branch: &str,
+) -> Result<Vec<GitWorktree>, FsError> {
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let branch = checked_branch(branch)?;
+    let target = checked_worktree_path(workspace, path)?;
+    let base = valid_branch_name(workspace, base_branch)?;
+    let reference = format!("refs/heads/{base}^{{commit}}");
+    let output = git(workspace, &["rev-parse", "--verify", &reference])?;
+    if !output.status.success() {
+        return Err(FsError::Git(format!("base branch '{base}' is not available")));
+    }
+    let commit = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if !commit.bytes().all(|byte| byte.is_ascii_hexdigit()) || commit.len() < 40 {
+        return Err(FsError::Git("base branch did not resolve to a commit".to_string()));
+    }
+    let target_text = target.to_string_lossy().to_string();
+    let output = git(workspace, &["worktree", "add", "-b", &branch, &target_text, &commit])?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    git_worktree_list(workspace)
+}
+
 pub(crate) fn same_path(left: &Path, right: &Path) -> bool {
     let canonical = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     canonical(left) == canonical(right)
@@ -513,6 +540,58 @@ pub async fn workspace_git_worktree_list(
 ) -> Result<Vec<GitWorktree>, String> {
     let workspace = current(&state).await?;
     blocking(move || git_worktree_list(&workspace)).await
+}
+
+/// Project orchestration operates on the explicitly selected registered workspace,
+/// which may differ from the app's currently open editor workspace.
+#[tauri::command]
+pub async fn project_git_worktree_list(root: String) -> Result<Vec<GitWorktree>, String> {
+    let workspace = Workspace::open(root).map_err(|error| error.to_string())?;
+    blocking(move || git_worktree_list(&workspace)).await
+}
+
+#[tauri::command]
+pub async fn project_git_branch_list(root: String) -> Result<Vec<GitBranch>, String> {
+    let workspace = Workspace::open(root).map_err(|error| error.to_string())?;
+    blocking(move || git_branches(&workspace)).await
+}
+
+#[tauri::command]
+pub async fn project_git_worktree_create(
+    app: AppHandle,
+    root: String,
+    path: String,
+    branch: String,
+    base_branch: String,
+) -> Result<Vec<GitWorktree>, String> {
+    let workspace = Workspace::open(root).map_err(|error| error.to_string())?;
+    let audit_path = path.clone();
+    let audit_branch = branch.clone();
+    let audit_base_branch = base_branch.clone();
+    let worktrees = blocking(move || git_worktree_create_from_branch(&workspace, &path, &branch, &base_branch)).await?;
+    audit(
+        &app,
+        "project.git_worktree_create",
+        json!({ "path": audit_path, "branch": audit_branch, "base_branch": audit_base_branch }),
+    );
+    Ok(worktrees)
+}
+
+#[tauri::command]
+pub async fn project_git_worktree_remove(
+    app: AppHandle,
+    root: String,
+    path: String,
+) -> Result<Vec<GitWorktree>, String> {
+    let workspace = Workspace::open(root).map_err(|error| error.to_string())?;
+    let audit_path = path.clone();
+    let worktrees = blocking(move || git_worktree_remove(&workspace, &path, false)).await?;
+    audit(
+        &app,
+        "project.git_worktree_remove",
+        json!({ "path": audit_path, "force": false }),
+    );
+    Ok(worktrees)
 }
 
 #[tauri::command]

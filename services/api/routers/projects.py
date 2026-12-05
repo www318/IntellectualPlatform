@@ -533,3 +533,29 @@ def bind_project_worktree(project_id: str, body: AgentWorktreeBindRequest,
         (auth["tenant"], worktree_id),
     ).fetchone()
     return _worktree_public(row)
+
+
+@router.delete("/api/projects/{project_id}/worktrees/{worktree_id}", status_code=204)
+def unbind_unused_project_worktree(project_id: str, worktree_id: str,
+                                   auth=Depends(current_user), db=Depends(get_db)):
+    """Remove only an unused ready binding; execution history remains immutable."""
+    project = _load_project(db, auth["tenant"], project_id)
+    _require_project_write(db, auth, project)
+    row = db.execute(
+        "SELECT status,assigned_run_id FROM agent_worktrees "
+        "WHERE tenant_id=? AND project_id=? AND id=?",
+        (auth["tenant"], project_id, worktree_id),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Worktree not found")
+    references = db.execute(
+        "SELECT 1 FROM agent_team_tasks WHERE tenant_id=? AND worktree_id=? LIMIT 1",
+        (auth["tenant"], worktree_id),
+    ).fetchone()
+    if str(row["status"]) != "ready" or row["assigned_run_id"] or references:
+        raise HTTPException(409, "Only an unused ready Worktree can be unbound")
+    db.execute("DELETE FROM agent_worktrees WHERE tenant_id=? AND id=?", (auth["tenant"], worktree_id))
+    audit(db, auth, "agent.worktree.unbind", "agent_worktree", worktree_id,
+          {"project_id": project_id})
+    db.commit()
+    return None

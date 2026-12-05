@@ -507,6 +507,13 @@ class TeamRunRequest(BaseModel):
     workspace_id: str | None = None
     device_id: str | None = Field(default=None, max_length=64)
     worktree_ids: list[str] = Field(default_factory=list, max_length=12)
+    planned_tasks: list[dict] | None = Field(default=None, max_length=12)
+    run_id: str | None = Field(default=None, max_length=64)
+
+
+class TeamPlanRequest(BaseModel):
+    objective: str = Field(min_length=2, max_length=2000)
+    max_tasks: int | None = Field(default=None, ge=1, le=12)
 
 
 SkillScope = Literal["personal", "agent", "department", "enterprise", "public"]

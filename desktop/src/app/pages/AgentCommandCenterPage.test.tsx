@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const navigate = vi.fn();
-vi.mock("../router", () => ({ useNavigate: () => navigate }));
+vi.mock("../router", () => ({ useNavigate: () => navigate, useRoute: () => ({ id: null }) }));
 
 const request = vi.fn();
 const stream = vi.fn();

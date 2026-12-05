@@ -30,7 +30,7 @@ import { fmtDuration, statusMeta, toast } from "../../ui";
 import { CONNECTION_META } from "../realtime/labels";
 import type { RealtimeConnection } from "../realtime/realtime";
 import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
-import { useNavigate } from "../router";
+import { useNavigate, useRoute } from "../router";
 import { AgentInspector } from "./agent-command-center/AgentInspector";
 import { AgentTreeCanvas } from "./agent-command-center/AgentTreeCanvas";
 import { ExecutionTimeline } from "./agent-command-center/ExecutionTimeline";
@@ -65,6 +65,7 @@ interface ChildStream {
 
 export function AgentCommandCenterPage() {
   const navigate = useNavigate();
+  const { id: initialRunId } = useRoute();
   const [roots, setRoots] = useState<AgentNode[]>([]);
   const [activeRootId, setActiveRootId] = useState<string | null>(null);
   const [runs, setRuns] = useState<AgentNode[]>([]);
@@ -197,7 +198,7 @@ export function AgentCommandCenterPage() {
     try {
       const list = await fetchActiveRootRuns(20);
       setRoots(list);
-      const first = list[0];
+      const first = list.find((run) => run.run_id === initialRunId) ?? list[0];
       if (!first) {
         setActiveRootId(null);
         setRuns([]);
@@ -214,7 +215,7 @@ export function AgentCommandCenterPage() {
     } finally {
       setLoading(false);
     }
-  }, [loadTree]);
+  }, [loadTree, initialRunId]);
 
   useEffect(() => {
     void loadRoots();

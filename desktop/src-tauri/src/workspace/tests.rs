@@ -507,6 +507,19 @@ fn worktree_create_list_and_remove_round_trip() {
             && worktree.locked == false
     }));
 
+    let planned = parent.path().join("repo-planned");
+    let planned_rows = git_worktree_create_from_branch(
+        &workspace,
+        planned.to_string_lossy().as_ref(),
+        "ipx/planned",
+        "main",
+    ).unwrap();
+    let main_head = planned_rows.iter().find(|worktree| worktree.branch == "main").unwrap().head.clone();
+    let child = planned_rows.iter().find(|worktree| worktree.branch == "ipx/planned").unwrap();
+    assert_eq!(child.head, main_head);
+    assert!(same_path(Path::new(&child.path), &planned));
+    git_worktree_remove(&workspace, planned.to_string_lossy().as_ref(), false).unwrap();
+
     // 分支已存在时拒绝，不会覆盖已有分支。
     let other = parent.path().join("repo-other");
     assert!(git_worktree_create(&workspace, other.to_string_lossy().as_ref(), "feature").is_err());
