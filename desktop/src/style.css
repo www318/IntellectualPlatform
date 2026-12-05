@@ -3320,7 +3320,6 @@ button.cite-card:hover {
 
 .ws-term-dot.on {
   background: var(--ipx-ok);
-  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.12);
 }
 
 .ws-term-tabs {
@@ -3472,7 +3471,7 @@ button.cite-card:hover {
   border-radius: 8px;
   background: var(--ipx-raised);
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -3569,7 +3568,7 @@ button.cite-card:hover {
   width: 12px;
   flex: none;
   text-align: center;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted-2);
 }
 
@@ -3671,7 +3670,7 @@ button.ws-result:hover {
   border-radius: 5px;
   background: transparent;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   cursor: pointer;
 }
 
@@ -3688,7 +3687,7 @@ button.ws-result:hover {
 .ws-git-branch-state {
   flex: none;
   color: var(--muted-2);
-  font-size: 10px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -3790,7 +3789,7 @@ button.ws-result:hover {
   flex: none;
   color: var(--muted-2);
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .ws-git-group {
@@ -3824,7 +3823,7 @@ button.ws-result:hover {
   min-width: 0;
   overflow: hidden;
   color: var(--ink-2);
-  font-size: 11.5px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -3890,8 +3889,8 @@ button.ws-result:hover {
   border: 1px solid var(--brand);
   border-radius: 6px;
   background: var(--brand);
-  color: #fff;
-  font-size: 11.5px;
+  color: var(--ipx-on-brand);
+  font-size: 11px;
   font-weight: 500;
   cursor: pointer;
 }
@@ -4186,7 +4185,7 @@ button.ws-result:hover {
   border-radius: 5px;
   background: transparent;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   cursor: pointer;
 }
 
@@ -4206,7 +4205,7 @@ button.ws-result:hover {
   border: 0;
   background: transparent;
   color: var(--brand-deep);
-  font-size: 10px;
+  font-size: 11px;
   cursor: pointer;
 }
 
@@ -4238,7 +4237,7 @@ button.ws-result:hover {
 
 .ws-git-tool-group-label {
   color: var(--muted-2);
-  font-size: 9px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -4250,7 +4249,7 @@ button.ws-result:hover {
   border-radius: 5px;
   background: transparent;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -4303,7 +4302,7 @@ button.ws-result:hover {
   border-radius: 5px;
   background: var(--ipx-surface);
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   cursor: pointer;
 }
 
@@ -4316,7 +4315,7 @@ button.ws-result:hover {
 .ws-git-tool-error {
   flex: none;
   padding: 4px 10px;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .ws-git-tool-status {
@@ -4360,7 +4359,7 @@ button.ws-result:hover {
 .ws-review-scope-head {
   margin-bottom: 3px;
   color: var(--muted-2);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
 }
@@ -4396,7 +4395,7 @@ button.ws-result:hover {
 
 .ws-review-model-label {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .ws-review-model-select {
@@ -4420,7 +4419,7 @@ button.ws-result:hover {
   align-items: flex-start;
   gap: 6px;
   color: var(--danger);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.5;
 }
 
@@ -4438,7 +4437,7 @@ button.ws-result:hover {
 
 .ws-review-running {
   color: var(--muted-2);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .ws-review-error,
@@ -4462,14 +4461,14 @@ button.ws-result:hover {
 }
 
 .ws-review-stale strong {
-  color: var(--warn, #b8860b);
+  color: var(--ipx-warn);
 }
 
 .ws-review-error p,
 .ws-review-stale p {
   margin: 3px 0 6px;
   color: var(--ink-2);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.55;
   white-space: pre-wrap;
 }
@@ -4504,7 +4503,7 @@ button.ws-result:hover {
   border-left: 2px solid var(--brand-line);
   background: var(--brand-soft);
   color: var(--brand-deep);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.5;
 }
 
@@ -4542,7 +4541,7 @@ button.ws-result:hover {
 .ws-review-summary {
   margin: 3px 0 5px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.55;
 }
 
@@ -4879,7 +4878,7 @@ button.ws-result:hover {
   justify-content: space-between;
   gap: 6px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .ws-git-suggest {
@@ -4887,7 +4886,7 @@ button.ws-result:hover {
   border: none;
   background: none;
   color: var(--brand-deep);
-  font-size: 10px;
+  font-size: 11px;
   cursor: pointer;
 }
 
@@ -4933,7 +4932,7 @@ button.ws-result:hover {
 .ws-pr-title {
   margin-bottom: 4px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   text-transform: uppercase;
 }
 
@@ -4997,7 +4996,7 @@ button.ws-result:hover {
   min-width: 0;
   overflow: hidden;
   color: var(--muted-2);
-  font-size: 10px;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -5103,7 +5102,7 @@ button.ws-result:hover {
 .ws-commit-file-name {
   overflow: hidden;
   color: var(--ink-2);
-  font-size: 11.5px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -5604,7 +5603,7 @@ button.ws-result:hover {
   border-radius: 7px;
   background: var(--ipx-surface-2);
   color: var(--ipx-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.5;
   text-align: left;
 }
@@ -8870,12 +8869,12 @@ select.ipx-select.is-open {
 }
 
 .ws-browser-banner.danger {
-  background: rgba(180, 35, 24, 0.07);
-  color: #b42318;
+  background: var(--ipx-danger-soft);
+  color: var(--ipx-danger);
 }
 
 .ws-browser-banner.warn {
-  background: rgba(230, 160, 0, 0.1);
+  background: var(--ipx-warn-soft);
   color: var(--ink-2);
 }
 
@@ -8970,7 +8969,7 @@ select.ipx-select.is-open {
   padding: 8px 10px;
   border-bottom: 1px solid var(--line-2);
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
@@ -9021,7 +9020,7 @@ select.ipx-select.is-open {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .ws-browser-row-path {
@@ -9029,7 +9028,7 @@ select.ipx-select.is-open {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted-2);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .ws-browser-row-remove {
@@ -9175,7 +9174,7 @@ select.ipx-select.is-open {
 
 .ws-browser-snapshot-meta {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .ws-browser-snapshot-row {
@@ -9194,7 +9193,7 @@ select.ipx-select.is-open {
 .ws-browser-snapshot-row code {
   flex: none;
   color: var(--brand-deep);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .ws-browser-snapshot-role {
@@ -9203,7 +9202,7 @@ select.ipx-select.is-open {
   border-radius: 3px;
   background: var(--panel-soft);
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
   text-transform: uppercase;
 }
 
@@ -9219,7 +9218,7 @@ select.ipx-select.is-open {
 .ws-browser-snapshot-state {
   flex: none;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .ws-browser-snapshot-text {
@@ -9232,7 +9231,7 @@ select.ipx-select.is-open {
   background: var(--panel-soft);
   color: var(--ink-2);
   font-family: ui-monospace, Menlo, monospace;
-  font-size: 10px;
+  font-size: 11px;
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -9256,7 +9255,7 @@ select.ipx-select.is-open {
   border-radius: 3px;
   background: var(--brand-soft);
   color: var(--brand-deep);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .ws-browser-audit-target {
@@ -9272,7 +9271,7 @@ select.ipx-select.is-open {
 .ws-browser-audit-time {
   flex: none;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 /* ---------------- BW-07：任务工作台 ---------------- */
@@ -9328,7 +9327,7 @@ select.ipx-select.is-open {
   display: flex;
   justify-content: space-between;
   gap: 6px;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -9346,7 +9345,7 @@ select.ipx-select.is-open {
   align-items: center;
   padding: 1px 7px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: 11px;
   border: 1px solid var(--line);
   color: var(--muted);
   flex: none;
@@ -9360,18 +9359,18 @@ select.ipx-select.is-open {
 
 .ws-browser-task-chip.waitingApproval,
 .ws-browser-task-chip.needsUserInput {
-  color: #b45309;
-  border-color: #b45309;
+  color: var(--ipx-warn);
+  border-color: var(--ipx-warn);
 }
 
 .ws-browser-task-chip.completed {
-  color: #15803d;
-  border-color: #15803d;
+  color: var(--ipx-ok);
+  border-color: var(--ipx-ok);
 }
 
 .ws-browser-task-chip.failed {
-  color: #b91c1c;
-  border-color: #b91c1c;
+  color: var(--ipx-danger);
+  border-color: var(--ipx-danger);
 }
 
 .ws-browser-task-head {
@@ -9397,19 +9396,19 @@ select.ipx-select.is-open {
 }
 
 .ws-browser-approval {
-  border: 1px solid #b45309;
+  border: 1px solid var(--ipx-warn);
   border-radius: 8px;
   padding: 10px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: color-mix(in srgb, #b45309 6%, transparent);
+  background: var(--ipx-warn-soft);
 }
 
 .ws-browser-approval-title {
   font-size: 12px;
   font-weight: 600;
-  color: #b45309;
+  color: var(--ipx-warn);
 }
 
 .ws-browser-approval-reason {
@@ -9452,7 +9451,7 @@ select.ipx-select.is-open {
 
 .ws-browser-step-error {
   flex: none;
-  color: #b91c1c;
+  color: var(--ipx-danger);
   max-width: 40%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -9469,7 +9468,7 @@ select.ipx-select.is-open {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -9487,7 +9486,7 @@ select.ipx-select.is-open {
 }
 
 .ws-browser-budget-bar > span.over {
-  background: #b91c1c;
+  background: var(--ipx-danger);
 }
 
 .ws-browser-task-result {
@@ -9534,15 +9533,15 @@ select.ipx-select.is-open {
 }
 
 .ws-browser-egress-status.ok {
-  color: #15803d;
-  border-color: #15803d;
-  background: color-mix(in srgb, #15803d 6%, transparent);
+  color: var(--ipx-ok);
+  border-color: var(--ipx-ok);
+  background: var(--ipx-ok-soft);
 }
 
 .ws-browser-egress-status.danger {
-  color: #b91c1c;
-  border-color: #b91c1c;
-  background: color-mix(in srgb, #b91c1c 6%, transparent);
+  color: var(--ipx-danger);
+  border-color: var(--ipx-danger);
+  background: var(--ipx-danger-soft);
 }
 
 .ws-browser-egress-row {

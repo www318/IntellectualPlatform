@@ -1842,7 +1842,13 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
   return (
     <div className="view active" data-panel="workspace" hidden={hidden} onClick={closeContextMenu}>
       <div className="ws-page ws-ide">
-        {chromeHost ? createPortal(toolbar, chromeHost) : null}
+        {chromeHost ? (
+          createPortal(toolbar, chromeHost)
+        ) : (
+          <div className="ws-toolbar-dock" role="toolbar" aria-label="工作区工具栏">
+            {toolbar}
+          </div>
+        )}
         <div
           className={`ws-body${filePanelOpen ? " with-files" : ""}${mainVisible ? "" : " no-main"}${chatOpen ? ` with-chat chat-${chatSide}` : ""}`}
           style={
@@ -1878,6 +1884,7 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
               stashPushing={stashPushing}
               changed={changed}
               onSelectTab={setSidebarTab}
+              onClosePanel={() => setFilePanelOpen(false)}
               onResizeStart={startFilesResize}
               onRefresh={refreshGit}
               remoteCount={remote.remoteCount}
@@ -1992,6 +1999,7 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
               renameDraft={renameDraft}
               changed={changed}
               onSelectTab={setSidebarTab}
+              onClosePanel={() => setFilePanelOpen(false)}
               onResizeStart={startFilesResize}
               onCreateDraftChange={setCreateDraft}
               onRenameDraftChange={setRenameDraft}

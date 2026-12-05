@@ -23,6 +23,7 @@
   --ipx-brand-active: #1e40af;
   --ipx-brand-soft: #eef4ff;
   --ipx-brand-line: #c7d7fe;
+  --ipx-on-brand: #ffffff;
 
   /* Semantic */
   --ipx-ok: #067647;
@@ -42,6 +43,7 @@
 
   /* Focus ring */
   --ipx-focus: 0 0 0 2px #ffffff, 0 0 0 4px rgba(37, 99, 235, 0.45);
+  --ipx-shadow-xs: 0 1px 2px rgb(15 23 42 / 6%);
 
   /* Typography */
   --ipx-font: -apple-system, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
@@ -131,6 +133,7 @@
   --ipx-brand-active: #a6c4ff;
   --ipx-brand-soft: rgba(111, 155, 255, 0.14);
   --ipx-brand-line: rgba(111, 155, 255, 0.36);
+  --ipx-on-brand: #ffffff;
 
   --ipx-ok: #5fd39a;
   --ipx-ok-soft: rgba(95, 211, 154, 0.13);
@@ -147,6 +150,7 @@
   --ipx-data-4: #a3adbc;
 
   --ipx-focus: 0 0 0 2px #141821, 0 0 0 4px rgba(111, 155, 255, 0.55);
+  --ipx-shadow-xs: 0 1px 2px rgb(0 0 0 / 35%);
   --ipx-shadow-overlay: 0 16px 40px -16px rgba(0, 0, 0, 0.64);
   --ipx-scrim: rgba(4, 6, 10, 0.62);
 

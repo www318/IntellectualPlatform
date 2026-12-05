@@ -1,6 +1,7 @@
 import { Fragment, type MouseEvent as ReactMouseEvent } from "react";
 
 import type { FsEntry } from "../../../../workspace";
+import { EmptyState, LoadingState } from "../../../ui";
 import { SidePanelHead } from "./shared";
 
 export interface FilePanelProps {
@@ -23,6 +24,7 @@ export interface FilePanelProps {
   onOpenFile(path: string): void;
   onContextMenu(path: string, kind: "file" | "dir", x: number, y: number): void;
   onResizeStart(event: ReactMouseEvent<HTMLButtonElement>): void;
+  onClosePanel?(): void;
 }
 
 export function FileGlyph({ dir }: { dir: boolean }) {
@@ -170,13 +172,21 @@ export function FilePanel(props: FilePanelProps) {
     : false;
   return (
     <aside className="ws-file-panel">
-      <SidePanelHead active="files" changed={props.changed} onSelectTab={props.onSelectTab} />
+      <SidePanelHead
+        active="files"
+        changed={props.changed}
+        onSelectTab={props.onSelectTab}
+        onClosePanel={props.onClosePanel}
+      />
       <div className="ws-file-panel-list">
         {props.creating ? <FileCreateBar panel={props} /> : null}
         {!rooted ? (
-          <div className="ws-file-panel-empty">正在加载目录…</div>
+          <LoadingState label="正在加载目录" rows={4} />
         ) : empty ? (
-          <div className="ws-file-panel-empty">目录为空</div>
+          <EmptyState
+            title="目录为空"
+            description="这个目录里还没有文件。右键目录新建文件或文件夹，或切换到“更改”查看 Git 状态。"
+          />
         ) : (
           rows
         )}

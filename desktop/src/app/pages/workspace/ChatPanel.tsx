@@ -1807,6 +1807,7 @@ export function ChatPanel({
             className="ws-main-icon"
             type="button"
             title="历史对话"
+            aria-label="历史对话"
             aria-haspopup="menu"
             aria-expanded={historyOpen}
             data-chat-menu-trigger
@@ -1822,6 +1823,7 @@ export function ChatPanel({
               className="ws-main-icon"
               type="button"
               title="本会话消息"
+              aria-label="本会话消息"
               aria-haspopup="menu"
               aria-expanded={outlineOpen}
               data-chat-menu-trigger
@@ -1837,6 +1839,7 @@ export function ChatPanel({
             className="ws-main-icon"
             type="button"
             title="对话框位置"
+            aria-label="对话框位置"
             aria-haspopup="menu"
             aria-expanded={sideMenuOpen}
             onClick={() => setSideMenuOpen((open) => !open)}
@@ -1870,12 +1873,12 @@ export function ChatPanel({
               ))}
             </div>
           ) : null}
-          <button className="ws-main-icon" type="button" title="新对话" onClick={newSession}>
+          <button className="ws-main-icon" type="button" title="新对话" aria-label="新建对话" onClick={newSession}>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
               <path d="M12 5v14M5 12h14" />
             </svg>
           </button>
-          <button className="ws-main-icon" type="button" title="关闭对话" onClick={onClose}>
+          <button className="ws-main-icon" type="button" title="关闭对话" aria-label="关闭对话" onClick={onClose}>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
               <path d="M6 6l12 12M18 6L6 18" />
             </svg>

@@ -1,7 +1,7 @@
 import { fmtTime } from "../../../../ui";
 import type { GitBlame, GitCommit, GitCommitDetail } from "../../../../workspace";
 import { GitChip } from "./shared";
-import { EmptyState } from "../../../ui";
+import { EmptyState, ErrorState, LoadingState } from "../../../ui";
 
 export function CommitDetailPanel({
   detail,
@@ -23,19 +23,23 @@ export function CommitDetailPanel({
   const commit = detail?.commit ?? null;
   let body;
   if (loading) {
-    body = <div className="ws-placeholder">正在读取提交详情……</div>;
+    body = <div className="ws-placeholder"><LoadingState label="正在读取提交详情" rows={4} /></div>;
   } else if (error) {
-    body = <div className="ws-placeholder"><div className="io-block danger ws-diff-error">{error}<button className="btn sm" type="button" onClick={onRetry}>重试</button></div></div>;
+    body = (
+      <div className="ws-placeholder">
+        <ErrorState message={error} retry={onRetry} retryLabel="重新读取提交" />
+      </div>
+    );
   } else if (!detail) {
     body = (
       <div className="ws-placeholder">
-        <EmptyState title="没有提交详情" description="从历史记录中选择一个提交" />
+        <EmptyState title="没有提交详情" description="从历史记录中选择一个提交；这里只读展示该提交的文件变更。" />
       </div>
     );
   } else if (detail.files.length === 0) {
     body = (
       <div className="ws-placeholder">
-        <EmptyState title="空提交" description="这个提交没有文件变更" />
+        <EmptyState title="空提交" description="这个提交没有文件变更，可能只包含合并信息或空提交。" />
       </div>
     );
   } else {
@@ -81,7 +85,7 @@ export function CommitDetailPanel({
             </span>
           </div>
           <div className="ws-editor-actions">
-            <button className="btn sm" type="button" title="关闭提交详情（Esc）" onClick={onClose}>
+            <button className="btn sm" type="button" title="关闭提交详情（Esc）" aria-label="关闭提交详情" onClick={onClose}>
               关闭
             </button>
           </div>
@@ -105,8 +109,8 @@ export function FileHistoryPanel({ path, commits, loading, error, onClose, onRet
 }) {
   const name = path.split("/").pop() || path;
   return <section className="panel ws-editor ws-file-history">
-    <div className="ws-editor-head"><div className="ws-editor-bar"><div className="ws-editor-title"><span className="chip">文件历史</span><span className="ws-commit-subject" title={path}>{name}</span></div><div className="ws-editor-actions"><button className="btn sm" type="button" onClick={onOpenBlame}>Blame</button><button className="btn sm" type="button" onClick={onClose}>关闭</button></div></div><div className="ws-commit-meta" title={path}>{path}</div></div>
-    <div className="ws-editor-body"><div className="ws-commit-files">{loading ? <div className="ws-placeholder">正在读取文件历史……</div> : error ? <div className="io-block danger ws-diff-error">{error}<button className="btn sm" type="button" onClick={onRetry}>重试</button></div> : commits === null ? <div className="ws-placeholder">尚未加载文件历史</div> : commits.length === 0 ? <EmptyState title="没有文件历史" description="该文件可能尚未跟踪或尚未提交" /> : commits.map((commit) => <button key={commit.hash} className="ws-history-row" type="button" title="查看此提交中该文件的 Diff" onClick={() => onOpenCommit(commit.hash)}><span className="ws-history-line"><span className="ws-history-hash">{commit.short}</span><span className="ws-history-subject" title={commit.subject}>{commit.subject}</span></span><span className="ws-history-meta">{commit.author} · {fmtTime(commit.date)}</span></button>)}</div></div>
+    <div className="ws-editor-head"><div className="ws-editor-bar"><div className="ws-editor-title"><span className="chip">文件历史</span><span className="ws-commit-subject" title={path}>{name}</span></div><div className="ws-editor-actions"><button className="btn sm" type="button" aria-label="查看此文件的 Blame" onClick={onOpenBlame}>Blame</button><button className="btn sm" type="button" aria-label="关闭文件历史" onClick={onClose}>关闭</button></div></div><div className="ws-commit-meta" title={path}>{path}</div></div>
+    <div className="ws-editor-body"><div className="ws-commit-files">{loading ? <div className="ws-placeholder"><LoadingState label="正在读取文件历史" rows={4} /></div> : error ? <div className="ws-placeholder"><ErrorState message={error} retry={onRetry} retryLabel="重新读取历史" /></div> : commits === null ? <div className="ws-placeholder"><LoadingState label="正在读取文件历史" /></div> : commits.length === 0 ? <EmptyState title="没有文件历史" description="该文件可能尚未跟踪或尚未提交；提交一次后再回来查看。" /> : commits.map((commit) => <button key={commit.hash} className="ws-history-row" type="button" title="查看此提交中该文件的 Diff" onClick={() => onOpenCommit(commit.hash)}><span className="ws-history-line"><span className="ws-history-hash">{commit.short}</span><span className="ws-history-subject" title={commit.subject}>{commit.subject}</span></span><span className="ws-history-meta">{commit.author} · {fmtTime(commit.date)}</span></button>)}</div></div>
   </section>;
 }
 
@@ -116,7 +120,7 @@ export function BlamePanel({ path, blame, loading, error, onClose, onRetry, onOp
 }) {
   const name = path.split("/").pop() || path;
   return <section className="panel ws-editor ws-blame-panel">
-    <div className="ws-editor-head"><div className="ws-editor-bar"><div className="ws-editor-title"><span className="chip">Blame</span><span className="ws-commit-subject" title={path}>{name}</span></div><div className="ws-editor-actions"><button className="btn sm" type="button" onClick={onOpenHistory}>文件历史</button><button className="btn sm" type="button" onClick={onClose}>关闭</button></div></div><div className="ws-commit-meta" title={path}>{path}</div></div>
-    <div className="ws-editor-body">{loading ? <div className="ws-placeholder">正在读取 Blame……</div> : error ? <div className="ws-placeholder"><div className="io-block danger ws-diff-error">{error}<button className="btn sm" type="button" onClick={onRetry}>重试</button></div></div> : blame === null ? <div className="ws-placeholder">尚未加载 Blame</div> : blame.lines.length === 0 ? <EmptyState title="空文件" description="该文件没有可显示的行归属" /> : <>{blame.truncated ? <div className="ws-blame-note">仅显示前 4000 行，超出的行未加载。</div> : null}<div className="ws-blame">{blame.lines.map((line) => <div className="ws-blame-row" key={`${line.line}-${line.hash}`}><span className="ws-blame-line">{line.line}</span><span className="ws-blame-hash" title={line.hash}>{line.short}</span><span className="ws-blame-author" title={line.author}>{line.author}</span><span className="ws-blame-date">{fmtTime(new Date(line.time * 1000).toISOString())}</span><span className="ws-blame-content">{line.content}</span></div>)}</div></>}</div>
+    <div className="ws-editor-head"><div className="ws-editor-bar"><div className="ws-editor-title"><span className="chip">Blame</span><span className="ws-commit-subject" title={path}>{name}</span></div><div className="ws-editor-actions"><button className="btn sm" type="button" aria-label="查看文件历史" onClick={onOpenHistory}>文件历史</button><button className="btn sm" type="button" aria-label="关闭 Blame" onClick={onClose}>关闭</button></div></div><div className="ws-commit-meta" title={path}>{path}</div></div>
+    <div className="ws-editor-body">{loading ? <div className="ws-placeholder"><LoadingState label="正在读取 Blame" rows={5} /></div> : error ? <div className="ws-placeholder"><ErrorState message={error} retry={onRetry} retryLabel="重新读取 Blame" /></div> : blame === null ? <div className="ws-placeholder"><LoadingState label="正在读取 Blame" /></div> : blame.lines.length === 0 ? <EmptyState title="空文件" description="该文件没有可显示的行归属；提交后再查看 Blame。" /> : <>{blame.truncated ? <div className="ws-blame-note">仅显示前 4000 行，超出的行未加载。</div> : null}<div className="ws-blame">{blame.lines.map((line) => <div className="ws-blame-row" key={`${line.line}-${line.hash}`}><span className="ws-blame-line">{line.line}</span><span className="ws-blame-hash" title={line.hash}>{line.short}</span><span className="ws-blame-author" title={line.author}>{line.author}</span><span className="ws-blame-date">{fmtTime(new Date(line.time * 1000).toISOString())}</span><span className="ws-blame-content">{line.content}</span></div>)}</div></>}</div>
   </section>;
 }

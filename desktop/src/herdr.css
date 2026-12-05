@@ -1816,7 +1816,7 @@ code,
   border-radius: 999px;
   background: color-mix(in srgb, var(--ipx-warn) 12%, var(--ipx-surface));
   color: var(--ipx-warn);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
 }
 
@@ -1847,7 +1847,7 @@ code,
 .ws-chat-approval-note {
   margin: 0;
   color: var(--ipx-muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.5;
 }
 
@@ -1889,7 +1889,7 @@ code,
 .ws-chat-approval-error,
 .ws-chat-approval-error-text {
   color: var(--ipx-danger);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.5;
 }
 
@@ -2022,7 +2022,7 @@ code,
   gap: 8px;
   padding: 4px 6px 6px;
   color: var(--ipx-muted-2);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .ws-chat-history-menu-head strong {
@@ -2125,7 +2125,7 @@ code,
   margin-top: 2px;
   overflow: hidden;
   color: var(--ipx-muted-2);
-  font-size: 10px;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2169,7 +2169,7 @@ code,
   min-width: 16px;
   padding-top: 1px;
   color: var(--ipx-muted-2);
-  font-size: 10px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -2757,7 +2757,7 @@ code,
   border-radius: 6px;
   background: var(--ipx-raised);
   color: var(--ipx-ink-3);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: .02em;
 }
@@ -3083,7 +3083,7 @@ code,
   position: absolute;
   right: 8px;
   color: var(--ipx-muted-2);
-  font-size: 10px;
+  font-size: 11px;
   pointer-events: none;
 }
 
@@ -3199,6 +3199,13 @@ code,
   flex: none;
   margin-top: auto;
   min-height: 0;
+}
+
+/* 应用壳未提供 chrome-dock 宿主时的兜底：工具栏留在工作区顶部，避免整条工具栏消失。 */
+.ws-toolbar-dock {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
 }
 
 .ws-main-tabs {
@@ -3574,7 +3581,7 @@ code,
   border-radius: 999px;
   color: var(--ipx-muted);
   background: var(--ipx-surface-2);
-  font-size: 10px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -3677,7 +3684,7 @@ body.resizing-terminal * {
 .ws-chat-changes-kept {
   flex: none;
   color: var(--ipx-muted-2);
-  font-size: 10px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -3849,7 +3856,7 @@ body.resizing-terminal * {
   border-radius: 999px;
   background: var(--ipx-surface-2);
   color: var(--ipx-muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 18px;
   white-space: nowrap;
   cursor: pointer;
@@ -3903,7 +3910,7 @@ body.resizing-terminal * {
   min-height: 36px;
   padding: 0 8px 0 6px;
   border-bottom: 1px solid var(--ipx-line);
-  background: linear-gradient(180deg, var(--ipx-surface-2) 0%, var(--ipx-surface-2) 100%);
+  background: var(--ipx-surface-2);
 }
 
 .ws-ide .ws-term-tabs {
@@ -4030,7 +4037,7 @@ body.resizing-terminal * {
   max-width: 300px;
   margin-right: 6px;
   color: var(--ipx-muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .ws-term-run-link select {
@@ -4046,7 +4053,7 @@ body.resizing-terminal * {
 
 .ws-term-run-open {
   color: var(--ipx-brand);
-  font-size: 10px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -4676,7 +4683,6 @@ body.resizing-terminal * {
   width: 8px;
   height: 8px;
   background: var(--ipx-brand);
-  box-shadow: 0 0 0 3px var(--ipx-brand-soft);
 }
 
 .ws-chat-hist-tip {
@@ -4960,7 +4966,7 @@ body.resizing-terminal * {
   min-height: 16px;
   margin-bottom: 4px;
   color: var(--ipx-muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .msg-glyph {
@@ -5513,7 +5519,7 @@ body.resizing-terminal * {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .citation-list button.chip {
@@ -5639,7 +5645,7 @@ body.resizing-terminal * {
   border-radius: 4px;
   background: var(--ipx-surface-2);
   color: var(--ipx-muted);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 600;
 }
 
@@ -5861,7 +5867,7 @@ body.resizing-terminal * {
   margin-top: 5px;
   padding: 0 8px;
   color: var(--ipx-muted-2);
-  font-size: 10px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -5989,7 +5995,7 @@ body.resizing-terminal * {
 .ws-chat-body .proc-sub {
   color: var(--ipx-muted);
   font-family: var(--ipx-font);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .ws-chat-body .proc-list {
@@ -7778,7 +7784,7 @@ body.resizing-terminal * {
   padding: 10px 12px;
   border-bottom: 1px solid var(--line-2);
   color: var(--ink-2);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.7;
 }
 
@@ -7884,7 +7890,7 @@ body.resizing-terminal * {
   border-radius: 5px;
   background: var(--ipx-surface);
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .ws-review-open:hover,
@@ -7921,7 +7927,7 @@ body.resizing-terminal * {
   padding: 4px 12px 4px 92px;
   background: var(--ipx-surface-2);
   color: var(--muted-2);
-  font-size: 10px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -8055,7 +8061,7 @@ body.resizing-terminal * {
   border-radius: 5px;
   background: var(--brand-soft);
   color: var(--brand-deep);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
 }
 
@@ -8268,7 +8274,7 @@ body.resizing-terminal * {
   border-radius: 8px;
   background: var(--ipx-surface-2);
   overflow-x: auto;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.6;
 }
 .ws-chat-body .answer.markdown-body pre code {
@@ -8291,7 +8297,7 @@ body.resizing-terminal * {
   overflow-x: auto;
   border-collapse: collapse;
   margin: 9px 0;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .ws-chat-body .answer.markdown-body th,
 .ws-chat-body .answer.markdown-body td {
@@ -8439,7 +8445,7 @@ body.resizing-terminal * {
 }
 
 .ctx-tabs button.on {
-  background: var(--ipx-surface-1, #fff);
+  background: var(--ipx-surface);
   color: var(--ipx-ink-1);
   font-weight: 600;
   box-shadow: 0 1px 2px rgb(16 24 40 / 8%);
@@ -8457,7 +8463,7 @@ body.resizing-terminal * {
   padding: 0 9px;
   border: 1px solid var(--ipx-line-2, var(--line-2));
   border-radius: 6px;
-  background: var(--ipx-surface-1, #fff);
+  background: var(--ipx-surface);
   color: var(--ipx-ink-2);
   font-size: 11.5px;
   cursor: pointer;
@@ -8485,7 +8491,7 @@ body.resizing-terminal * {
   padding: 7px 8px;
   border: 1px solid var(--ipx-line-2, var(--line-2));
   border-radius: 7px;
-  background: var(--ipx-surface-1, #fff);
+  background: var(--ipx-surface);
 }
 
 .ctx-attachment.is-stale {
@@ -8648,7 +8654,7 @@ body.resizing-terminal * {
   margin-top: 10px;
   border: 1px solid var(--ipx-line-2, var(--line-2));
   border-radius: 8px;
-  background: var(--ipx-surface-1, #fff);
+  background: var(--ipx-surface);
   overflow: hidden;
 }
 
@@ -8789,7 +8795,7 @@ body.resizing-terminal * {
 
 .ws-chat-body .answer.markdown-body .md-code-copy:hover {
   border-color: var(--ipx-line);
-  background: var(--ipx-surface-1, #fff);
+  background: var(--ipx-surface);
   color: var(--ipx-ink-1);
 }
 
@@ -8961,7 +8967,7 @@ body.resizing-terminal * {
 .ws-review-included > summary {
   padding: 6px 10px;
   color: var(--ink-2);
-  font-size: 11.5px;
+  font-size: 12px;
   cursor: pointer;
   list-style: none;
 }
@@ -9058,7 +9064,7 @@ body.resizing-terminal * {
 
 .ws-review-batch span {
   color: var(--muted-2);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .ws-review-batch.active {

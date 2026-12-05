@@ -166,15 +166,18 @@ export interface SidePanelHeadProps {
   active: "files" | "git";
   changed: number;
   onSelectTab(tab: "files" | "git"): void;
+  onClosePanel?(): void;
 }
 
-export function SidePanelHead({ active, changed, onSelectTab }: SidePanelHeadProps) {
+export function SidePanelHead({ active, changed, onSelectTab, onClosePanel }: SidePanelHeadProps) {
   return (
     <div className="ws-file-panel-head">
-      <div className="ws-side-tabs">
+      <div className="ws-side-tabs" role="tablist" aria-label="侧栏内容">
         <button
           className={`ws-side-tab${active === "files" ? " active" : ""}`}
           type="button"
+          role="tab"
+          aria-selected={active === "files"}
           onClick={() => onSelectTab("files")}
         >
           文件
@@ -182,14 +185,24 @@ export function SidePanelHead({ active, changed, onSelectTab }: SidePanelHeadPro
         <button
           className={`ws-side-tab${active === "git" ? " active" : ""}`}
           type="button"
+          role="tab"
+          aria-selected={active === "git"}
           onClick={() => onSelectTab("git")}
         >
           更改{changed ? <span className="ws-side-count">{changed}</span> : null}
         </button>
       </div>
-      <button className="ws-file-panel-close" type="button" title="关闭文件面板">
-        ×
-      </button>
+      {onClosePanel ? (
+        <button
+          className="ws-file-panel-close"
+          type="button"
+          title="关闭文件面板"
+          aria-label="关闭文件面板"
+          onClick={onClosePanel}
+        >
+          ×
+        </button>
+      ) : null}
     </div>
   );
 }

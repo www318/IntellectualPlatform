@@ -1,4 +1,4 @@
-import { Fragment, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { Fragment, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 
 import type {
   ChangeDigestDetail,
@@ -66,7 +66,7 @@ import {
   WorktreesBody,
 } from "./panels/git-history";
 import { RemoteBody, StashBody } from "./panels/git-remote";
-import { EmptyState } from "../../ui";
+import { Button, EmptyState, ErrorState, LoadingState } from "../../ui";
 import {
   BinaryDiffBody,
   BinaryFileBody,
@@ -165,7 +165,9 @@ export interface GitPanelProps {
   onReviewPrepare(): void;
   onReviewStart(): void;
   onOpenReviewFile(path: string): void;
-  onToggleSection(key: GitSectionKey): void;  onOpenDiff(path: string, mode: "head" | "worktree" | "staged"): void;
+  onToggleSection(key: GitSectionKey): void;
+  onClosePanel?(): void;
+  onOpenDiff(path: string, mode: "head" | "worktree" | "staged"): void;
   onStage(path: string): void;
   onUnstage(path: string): void;
   onStageAll(): void;
@@ -240,17 +242,20 @@ export function GitPanel(props: GitPanelProps) {
   let body;
   if (!props.info.git) {
     body = (
-      <div className="ws-file-panel-empty">当前工作区不是 Git 仓库，Git 操作已禁用。</div>
+      <EmptyState
+        title="当前工作区不是 Git 仓库"
+        description="Git 操作已禁用。打开一个包含 .git 的目录后，这里会显示变更、分支与历史。"
+      />
     );
   } else if (props.gitLoading && !props.git) {
-    body = <div className="ws-file-panel-empty">正在读取变更…</div>;
+    body = <LoadingState label="正在读取变更" rows={3} />;
   } else if (props.gitError) {
-    body = <div className="ws-file-panel-empty">{props.gitError}</div>;
+    body = <ErrorState message={props.gitError} retry={props.onRefresh} retryLabel="重新读取" />;
   } else if (files.length === 0) {
-    body = (
-      <div className="ws-file-panel-empty">
-        {merging ? "合并冲突已全部解决，直接完成合并提交" : "工作区干净，没有未提交的变更"}
-      </div>
+    body = merging ? (
+      <EmptyState title="合并冲突已全部解决" description="冲突文件都已处理，可以直接完成合并提交。" />
+    ) : (
+      <EmptyState title="工作区干净" description="没有未提交的变更。修改文件后，变更会出现在这里。" />
     );
   } else {
     body = (
@@ -438,7 +443,12 @@ export function GitPanel(props: GitPanelProps) {
 
   return (
     <aside className="ws-file-panel">
-      <SidePanelHead active="git" changed={props.changed} onSelectTab={props.onSelectTab} />
+      <SidePanelHead
+        active="git"
+        changed={props.changed}
+        onSelectTab={props.onSelectTab}
+        onClosePanel={props.onClosePanel}
+      />
       <div className="ws-git-head">
         {props.info.git ? (
           <BranchSelect
@@ -821,11 +831,11 @@ export function EditorPanel(props: EditorPanelProps) {
   let body;
   if (stashMode) {
     if (props.stashViewLoading) {
-      body = <div className="ws-placeholder">正在读取暂存内容……</div>;
+      body = <div className="ws-placeholder"><LoadingState label="正在读取暂存内容" rows={5} /></div>;
     } else if (props.stashViewError) {
       body = (
         <div className="ws-placeholder">
-          <div className="io-block danger">{props.stashViewError}</div>
+          <ErrorState message={props.stashViewError} />
         </div>
       );
     } else {
@@ -834,11 +844,11 @@ export function EditorPanel(props: EditorPanelProps) {
   } else if (diffMode) {
     const chars = props.diff ? props.diff.original.length + props.diff.modified.length : 0;
     if (props.diffLoading) {
-      body = <div className="ws-placeholder">正在读取差异……</div>;
+      body = <div className="ws-placeholder"><LoadingState label="正在读取差异" rows={5} /></div>;
     } else if (props.diffError) {
       body = (
         <div className="ws-placeholder">
-          <div className="io-block danger ws-diff-error">{props.diffError}<button className="btn sm" type="button" onClick={props.onRetryDiff}>重试</button></div>
+          <ErrorState message={props.diffError} retry={props.onRetryDiff} retryLabel="重新读取差异" />
         </div>
       );
     } else if (props.diff?.binary) {
@@ -856,11 +866,11 @@ export function EditorPanel(props: EditorPanelProps) {
       body = <div className="ws-monaco" ref={props.monacoHostRef} />;
     }
   } else if (props.fileLoading) {
-    body = <div className="ws-placeholder">正在读取文件……</div>;
+    body = <div className="ws-placeholder"><LoadingState label="正在读取文件" rows={6} /></div>;
   } else if (props.fileError) {
     body = (
       <div className="ws-placeholder">
-        <div className="io-block danger">{props.fileError}</div>
+        <ErrorState title="无法打开文件" message={props.fileError} />
       </div>
     );
   } else if (!props.activePath) {
@@ -883,7 +893,7 @@ export function EditorPanel(props: EditorPanelProps) {
   } else {
     body = (
       <div className="ws-placeholder">
-        <EmptyState title="没有可编辑的内容" description="重新选择一个文本文件" />
+        <EmptyState title="没有可编辑的内容" description="重新从左侧文件树选择一个文本文件；二进制文件只提供预览。" />
       </div>
     );
   }
@@ -900,7 +910,13 @@ export function EditorPanel(props: EditorPanelProps) {
               </svg>
               <span className="ws-file-tab-name">{fileName}</span>
               {dirty ? <span className="ws-dirty" title="有未保存的修改" /> : null}
-              <button className="ws-file-tab-close" type="button" title="关闭" onClick={props.onCloseTab}>
+              <button
+                className="ws-file-tab-close"
+                type="button"
+                title="关闭"
+                aria-label={`关闭 ${fileName}`}
+                onClick={props.onCloseTab}
+              >
                 ×
               </button>
             </div>
@@ -1164,6 +1180,8 @@ export function BrowserPanel(props: BrowserPanelProps) {
             className="ws-browser-tab-pin"
             type="button"
             title={tab.isPinned ? "取消固定" : "固定标签页"}
+            aria-label={tab.isPinned ? "取消固定标签页" : "固定标签页"}
+            aria-pressed={tab.isPinned}
             onClick={(event) => {
               event.stopPropagation();
               props.onTogglePin(tab.id);
@@ -1175,6 +1193,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
             className="ws-browser-tab-close"
             type="button"
             title="关闭标签页"
+            aria-label={`关闭标签页 ${tab.title || displayUrl(tab.url) || "新标签页"}`}
             onClick={(event) => {
               event.stopPropagation();
               props.onCloseTab(tab.id);
@@ -1184,7 +1203,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
           </button>
         </div>
       ))}
-      <button className="ws-browser-tab-new" type="button" title="新建标签页" onClick={props.onNewTab}>
+      <button className="ws-browser-tab-new" type="button" title="新建标签页" aria-label="新建标签页" onClick={props.onNewTab}>
         ＋
       </button>
       {props.closedCount > 0 ? (
@@ -1192,6 +1211,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
           className="ws-browser-tab-new"
           type="button"
           title="恢复关闭的标签页"
+          aria-label="恢复关闭的标签页"
           onClick={props.onReopenTab}
         >
           ↺
@@ -1204,7 +1224,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
     <section className="panel ws-browser">
       {tabStrip}
       <div className="ws-browser-head">
-        <button className="ws-browser-icon" type="button" title="后退" disabled={!canBack} onClick={props.onBack}>
+        <button className="ws-browser-icon" type="button" title="后退" aria-label="后退" disabled={!canBack} onClick={props.onBack}>
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9}>
             <path d="M15 6l-6 6 6 6" />
           </svg>
@@ -1213,6 +1233,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
           className="ws-browser-icon"
           type="button"
           title="前进"
+          aria-label="前进"
           disabled={!canForward}
           onClick={props.onForward}
         >
@@ -1224,6 +1245,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
           className="ws-browser-icon"
           type="button"
           title="主页"
+          aria-label="主页"
           onClick={props.onHome}
         >
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9}>
@@ -1235,6 +1257,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
           className="ws-browser-icon"
           type="button"
           title="刷新当前页面"
+          aria-label="刷新当前页面"
           disabled={!activeUrl}
           onClick={props.onReload}
         >
@@ -1247,6 +1270,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
           className="ws-browser-icon"
           type="button"
           title="停止加载"
+          aria-label="停止加载"
           disabled={!props.loading}
           onClick={props.onStop}
         >
@@ -1258,6 +1282,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
           className="ws-browser-url"
           spellCheck={false}
           autoFocus
+          aria-label="网址或搜索内容"
           placeholder="搜索或输入网址，例如 localhost:5173"
           value={props.draft}
           onChange={(event) => props.onDraftChange(event.target.value)}
@@ -1272,6 +1297,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
           className="ws-browser-icon"
           type="button"
           title="打开（回车）"
+          aria-label="打开网址"
           disabled={!props.draft.trim()}
           onClick={props.onOpen}
         >
@@ -1283,6 +1309,8 @@ export function BrowserPanel(props: BrowserPanelProps) {
           className={`ws-browser-icon${props.bookmarked ? " on" : ""}`}
           type="button"
           title={props.bookmarked ? "取消收藏" : "收藏当前页面"}
+          aria-label={props.bookmarked ? "取消收藏当前页面" : "收藏当前页面"}
+          aria-pressed={props.bookmarked}
           disabled={!activeUrl}
           onClick={props.onBookmarkToggle}
         >
@@ -1297,6 +1325,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
               className={`ws-browser-view-btn${props.view === item.key ? " active" : ""}`}
               type="button"
               title={item.key === "agent" ? "AI 页面操作 · 需审批" : undefined}
+              aria-pressed={props.view === item.key}
               onClick={() =>
                 props.onShowView(
                   props.view === item.key ? (activeUrl ? "page" : "newtab") : item.key,
@@ -1307,7 +1336,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
             </button>
           ))}
         </div>
-        <button className="ws-browser-icon" type="button" title="关闭浏览器面板" onClick={props.onClose}>
+        <button className="ws-browser-icon" type="button" title="关闭浏览器面板" aria-label="关闭浏览器面板" onClick={props.onClose}>
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9}>
             <path d="M6 6l12 12M18 6 6 18" />
           </svg>
@@ -1315,17 +1344,17 @@ export function BrowserPanel(props: BrowserPanelProps) {
       </div>
       <div className="ws-browser-body">
         {props.error ? (
-          <div className="ws-browser-banner danger">
+          <div className="ws-browser-banner danger" role="alert">
             <span>{props.error}</span>
-            <button type="button" onClick={props.onDismissError}>
+            <button type="button" aria-label="关闭错误提示" onClick={props.onDismissError}>
               关闭
             </button>
           </div>
         ) : null}
         {props.blocked ? (
-          <div className="ws-browser-banner warn">
+          <div className="ws-browser-banner warn" role="status">
             <span>已拦截：{props.blocked}</span>
-            <button type="button" onClick={props.onDismissBlocked}>
+            <button type="button" aria-label="关闭拦截提示" onClick={props.onDismissBlocked}>
               关闭
             </button>
           </div>
@@ -1364,16 +1393,41 @@ export interface TerminalPanelProps {
 export function TerminalPanel(props: TerminalPanelProps) {
   const activeTab = props.tabs.find((tab) => tab.id === props.activeId) ?? null;
 
+  function moveTabFocus(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]'));
+    if (!tabs.length) return;
+    event.preventDefault();
+    const index = tabs.indexOf(document.activeElement as HTMLElement);
+    let next = 0;
+    if (event.key === "End") next = tabs.length - 1;
+    else if (event.key === "ArrowRight") next = index < 0 ? 0 : (index + 1) % tabs.length;
+    else if (event.key === "ArrowLeft") next = index < 0 ? tabs.length - 1 : (index - 1 + tabs.length) % tabs.length;
+    const target = tabs[next];
+    target.focus();
+    const id = target.dataset.termTab;
+    if (id) props.onSelectTab(id);
+  }
+
   const tabs = props.tabs.length ? (
-    <div className="ws-term-tabs">
+    <div className="ws-term-tabs" role="tablist" aria-label="终端标签" onKeyDown={moveTabFocus}>
       {props.tabs.map((tab) => (
         <div
           key={tab.id}
           className={`ws-term-tab${tab.id === props.activeId ? " active" : ""}${tab.exited ? " exited" : ""}`}
           title={tab.title}
+          role="tab"
+          aria-selected={tab.id === props.activeId}
+          tabIndex={tab.id === props.activeId ? 0 : -1}
+          data-term-tab={tab.id}
           onClick={() => props.onSelectTab(tab.id)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" && event.key !== " ") return;
+            event.preventDefault();
+            props.onSelectTab(tab.id);
+          }}
         >
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
             <path d="m5 8 4 4-4 4M12 16h7" />
           </svg>
           <span className="ws-term-tab-label">{tab.title}</span>
@@ -1381,6 +1435,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
             className="ws-term-tab-close"
             type="button"
             title="关闭此终端"
+            aria-label={`关闭终端 ${tab.title}`}
             onClick={(event) => {
               event.stopPropagation();
               props.onCloseTab(tab.id);
@@ -1390,7 +1445,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
           </button>
         </div>
       ))}
-      <button className="ws-term-new" type="button" title="新建终端" disabled={props.starting} onClick={props.onNew}>
+      <button className="ws-term-new" type="button" title="新建终端" aria-label="新建终端" disabled={props.starting} onClick={props.onNew}>
         ＋
       </button>
     </div>
@@ -1400,21 +1455,21 @@ export function TerminalPanel(props: TerminalPanelProps) {
 
   const body =
     props.error && props.tabs.length === 0 ? (
-      <div className="ws-terminal-error">
-        <div className="io-block danger">{props.error}</div>
-        <button className="btn sm" type="button" onClick={props.onNew}>
-          重试
-        </button>
+      <div className="ws-terminal-state">
+        <ErrorState title="终端启动失败" message={props.error} retry={props.onNew} retryLabel="重试" />
       </div>
     ) : props.tabs.length === 0 ? (
-      <div className="ws-terminal-state">
-        <span>{props.starting ? "正在启动终端……" : "没有打开的终端"}</span>
-        {props.starting ? null : (
-          <button className="btn sm" type="button" onClick={props.onNew}>
-            新建终端
-          </button>
-        )}
-      </div>
+      props.starting ? (
+        <div className="ws-terminal-state"><LoadingState label="正在启动终端" /></div>
+      ) : (
+        <div className="ws-terminal-state">
+          <EmptyState
+            title="没有打开的终端"
+            description="新建终端后可以在这里运行本机命令；⌘K 清屏，⌘C 复制选中内容。"
+            action={<Button size="sm" onClick={props.onNew}>新建终端</Button>}
+          />
+        </div>
+      )
     ) : (
       <div className="ws-terminal-host" ref={props.hostRef} />
     );
@@ -1424,7 +1479,14 @@ export function TerminalPanel(props: TerminalPanelProps) {
       className={`panel ws-terminal${props.maximized ? " maximized" : ""}`}
       style={props.maximized ? undefined : { height: props.height }}
     >
-      <div className="ws-term-resizer" title="拖动调整终端高度" onPointerDown={props.onResizeStart} />
+      <div
+        className="ws-term-resizer"
+        title="拖动调整终端高度"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="调整终端高度"
+        onPointerDown={props.onResizeStart}
+      />
       <div className="ws-term-bar">
         {tabs}
         <div className="ws-term-actions">
@@ -1461,6 +1523,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
             className="ws-term-action"
             type="button"
             title="复制选中内容"
+            aria-label="复制终端选中内容"
             disabled={props.tabs.length === 0}
             onClick={props.onCopy}
           >
@@ -1473,6 +1536,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
             className="ws-term-action"
             type="button"
             title="粘贴到终端"
+            aria-label="粘贴到终端"
             disabled={props.tabs.length === 0}
             onClick={props.onPaste}
           >
@@ -1486,6 +1550,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
             className="ws-term-action"
             type="button"
             title="清屏（⌘K）"
+            aria-label="清空终端"
             disabled={props.tabs.length === 0}
             onClick={props.onClear}
           >
@@ -1498,6 +1563,8 @@ export function TerminalPanel(props: TerminalPanelProps) {
             className="ws-term-action"
             type="button"
             title={props.maximized ? "还原终端高度" : "最大化终端"}
+            aria-label={props.maximized ? "还原终端高度" : "最大化终端"}
+            aria-pressed={props.maximized}
             disabled={props.tabs.length === 0}
             onClick={props.onToggleMax}
           >
@@ -1515,6 +1582,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
             className="ws-term-action"
             type="button"
             title="终止所有终端"
+            aria-label="终止所有终端"
             disabled={props.tabs.length === 0}
             onClick={props.onCloseAll}
           >
@@ -1522,7 +1590,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
               <path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13" />
             </svg>
           </button>
-          <button className="ws-term-action" type="button" title="隐藏终端" onClick={props.onToggleOpen}>
+          <button className="ws-term-action" type="button" title="隐藏终端" aria-label="隐藏终端" onClick={props.onToggleOpen}>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
               <path d="m6 9 6 6 6-6" />
             </svg>
