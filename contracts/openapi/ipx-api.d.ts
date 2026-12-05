@@ -2052,6 +2052,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/change-reviews/sessions/{session_id}/delivery-audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Delivery Audit
+         * @description 交付审计：完整时间线 + 一致性校验 + 可恢复动作。
+         */
+        get: operations["get_delivery_audit_api_change_reviews_sessions__session_id__delivery_audit_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/change-reviews/sessions/{session_id}/delivery-ci": {
         parameters: {
             query?: never;
@@ -2068,6 +2088,26 @@ export interface paths {
          *     结果写入追加式 CI 记录；merge 必须引用 result='verified' 的记录。
          */
         post: operations["run_delivery_ci_api_change_reviews_sessions__session_id__delivery_ci_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/delivery-cleanup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Execute Delivery Cleanup
+         * @description 移除 Worktree 目录并尝试安全删除分支；分支未合并时保留并记为 partial。
+         */
+        post: operations["execute_delivery_cleanup_api_change_reviews_sessions__session_id__delivery_cleanup_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2184,6 +2224,46 @@ export interface paths {
          *     服务端以 409 留痕。不 push 远端。
          */
         post: operations["execute_delivery_merge_api_change_reviews_sessions__session_id__delivery_merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/delivery-recover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Execute Delivery Recovery
+         * @description 统一恢复入口：回滚未提交的 Apply、还原单文件、或重跑 CI。
+         */
+        post: operations["execute_delivery_recovery_api_change_reviews_sessions__session_id__delivery_recover_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/delivery-recovery-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Delivery Recovery Plan
+         * @description 只读恢复建议：可撤销的 Apply、可重跑的 CI、可重试的 Merge 与清理。
+         */
+        get: operations["get_delivery_recovery_plan_api_change_reviews_sessions__session_id__delivery_recovery_plan_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -9282,6 +9362,52 @@ export interface components {
             /** Reused */
             reused: boolean;
         };
+        /**
+         * DeliveryAudit
+         * @description ``delivery.recovery.audit``：完整交付审计视图。
+         */
+        DeliveryAudit: {
+            /** Consistency */
+            consistency: components["schemas"]["DeliveryConsistencyCheck"][];
+            /** Consistent */
+            consistent: boolean;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Digestid */
+            digestId: string;
+            /** Gate */
+            gate: {
+                [key: string]: unknown;
+            };
+            /** Recoverable */
+            recoverable: components["schemas"]["DeliveryRecoverableAction"][];
+            /** Sessionid */
+            sessionId: string;
+            /** Steps */
+            steps: components["schemas"]["DeliveryAuditStep"][];
+            /** Worktree */
+            worktree: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * DeliveryAuditStep
+         * @description 交付时间线的一个节点（授权 / Apply / Commit / CI / Merge / 恢复 / 清理）。
+         */
+        DeliveryAuditStep: {
+            /** At */
+            at: string;
+            /** Record */
+            record: {
+                [key: string]: unknown;
+            };
+            /** Stage */
+            stage: string;
+            /** Status */
+            status: string;
+        };
         /** DeliveryAuthorizationHistory */
         DeliveryAuthorizationHistory: {
             current: components["schemas"]["DeliveryAuthorizationRecord"] | null;
@@ -9399,6 +9525,51 @@ export interface components {
             /** Reused */
             reused: boolean;
         };
+        /**
+         * DeliveryCleanupRecord
+         * @description ``delivery.repository.cleanup_row``：追加式清理记录。
+         */
+        DeliveryCleanupRecord: {
+            /** Actoruserid */
+            actorUserId: string;
+            /** Branch */
+            branch: string;
+            /** Brancherror */
+            branchError: string;
+            /** Branchremoved */
+            branchRemoved: boolean;
+            /** Createdat */
+            createdAt: string;
+            /** Deviceid */
+            deviceId: string;
+            /** Error */
+            error: string;
+            /** Id */
+            id: string;
+            /** Pathremoved */
+            pathRemoved: boolean;
+            /** Requesthash */
+            requestHash: string;
+            /** Requestid */
+            requestId: string | null;
+            /** Sessionid */
+            sessionId: string;
+            /** Status */
+            status: string;
+            /** Worktreeid */
+            worktreeId: string;
+        };
+        /** DeliveryCleanupRequest */
+        DeliveryCleanupRequest: {
+            /** Worktreeid */
+            worktreeId: string;
+        };
+        /** DeliveryCleanupResponse */
+        DeliveryCleanupResponse: {
+            cleanup: components["schemas"]["DeliveryCleanupRecord"];
+            /** Reused */
+            reused: boolean;
+        };
         /** DeliveryCommitBody */
         DeliveryCommitBody: {
             /** Applyid */
@@ -9462,6 +9633,18 @@ export interface components {
             commit: components["schemas"]["DeliveryCommitRecord"];
             /** Reused */
             reused: boolean;
+        };
+        /**
+         * DeliveryConsistencyCheck
+         * @description 服务端记录之间的一致性校验（用于发现断链，而不是只看单步成功）。
+         */
+        DeliveryConsistencyCheck: {
+            /** Code */
+            code: string;
+            /** Detail */
+            detail: string;
+            /** Ok */
+            ok: boolean;
         };
         /** DeliveryGateBlocker */
         DeliveryGateBlocker: {
@@ -9563,6 +9746,93 @@ export interface components {
         /** DeliveryMergeResponse */
         DeliveryMergeResponse: {
             merge: components["schemas"]["DeliveryMergeRecord"];
+            /** Reused */
+            reused: boolean;
+        };
+        /** DeliveryRecoverableAction */
+        DeliveryRecoverableAction: {
+            /** Action */
+            action: string;
+            /** Applyid */
+            applyId?: string | null;
+            /** Commitid */
+            commitId?: string | null;
+            /** Reason */
+            reason: string;
+            /** Worktreeid */
+            worktreeId?: string | null;
+        };
+        /** DeliveryRecoveryPlan */
+        DeliveryRecoveryPlan: {
+            /** Actions */
+            actions: components["schemas"]["DeliveryRecoverableAction"][];
+            /** Consistent */
+            consistent: boolean;
+            /** Sessionid */
+            sessionId: string;
+            /** Worktree */
+            worktree: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * DeliveryRecoveryRecord
+         * @description ``delivery.repository.recovery_row``：追加式恢复记录。
+         */
+        DeliveryRecoveryRecord: {
+            /** Actoruserid */
+            actorUserId: string;
+            /** Applyid */
+            applyId: string;
+            /** Createdat */
+            createdAt: string;
+            /** Deviceid */
+            deviceId: string;
+            /** Error */
+            error: string;
+            /** Files */
+            files: {
+                [key: string]: unknown;
+            }[];
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Requesthash */
+            requestHash: string;
+            /** Requestid */
+            requestId: string | null;
+            /** Sessionid */
+            sessionId: string;
+            /** Status */
+            status: string;
+            /** Worktreeid */
+            worktreeId: string;
+        };
+        /**
+         * DeliveryRecoveryRequest
+         * @description ``delivery.recovery`` 的统一恢复入口。
+         *
+         *     - ``ROLLBACK_APPLY``：撤销尚未 commit 的 Apply（需要 applyId）
+         *     - ``RESTORE_FILE``：还原单个文件（需要 applyId + path）
+         *     - ``RETRY_CI``：重跑同一 commit 的校验（需要 commitId）
+         */
+        DeliveryRecoveryRequest: {
+            /** Action */
+            action: string;
+            /** Applyid */
+            applyId?: string | null;
+            /** Commitid */
+            commitId?: string | null;
+            /** Path */
+            path?: string | null;
+        };
+        /** DeliveryRecoveryResponse */
+        DeliveryRecoveryResponse: {
+            /** Action */
+            action: string;
+            ci?: components["schemas"]["DeliveryCiRecord"] | null;
+            recovery?: components["schemas"]["DeliveryRecoveryRecord"] | null;
             /** Reused */
             reused: boolean;
         };
@@ -16861,6 +17131,39 @@ export interface operations {
             };
         };
     };
+    get_delivery_audit_api_change_reviews_sessions__session_id__delivery_audit_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryAudit"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     run_delivery_ci_api_change_reviews_sessions__session_id__delivery_ci_post: {
         parameters: {
             query?: never;
@@ -16885,6 +17188,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeliveryCiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    execute_delivery_cleanup_api_change_reviews_sessions__session_id__delivery_cleanup_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryCleanupRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryCleanupResponse"];
                 };
             };
             /** @description Validation Error */
@@ -17095,6 +17435,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeliveryMergeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    execute_delivery_recovery_api_change_reviews_sessions__session_id__delivery_recover_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryRecoveryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryRecoveryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_delivery_recovery_plan_api_change_reviews_sessions__session_id__delivery_recovery_plan_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryRecoveryPlan"];
                 };
             };
             /** @description Validation Error */

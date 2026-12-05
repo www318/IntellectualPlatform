@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import uuid
 from typing import Any
 
 from services.api.database import is_integrity_error
@@ -233,8 +234,14 @@ def run_ci(
     actor_user_id: str,
     commit_id: str,
     request_id: str | None = None,
+    idempotency_key: str | None = None,
 ) -> dict[str, Any]:
-    """逐文件比对 HEAD 内容 SHA-256 与 Apply 计划，记录真实校验结果。"""
+    """逐文件比对 HEAD 内容 SHA-256 与 Apply 计划，记录真实校验结果。
+
+    同一 commit 允许多次校验（设备临时故障、人工修复后重跑）：未提供
+    ``Idempotency-Key`` 时每次都新增记录，最新一条作为 merge 门禁；
+    提供了则按 key 幂等重放。
+    """
     apply_module._load_session(db, tenant_id, session_id)
     if not service.can_authorize(
         db, tenant_id=tenant_id, session_id=session_id, user_id=actor_user_id
@@ -244,7 +251,15 @@ def run_ci(
     if commit["status"] != "committed":
         raise ApplyFailed("只有已提交的 commit 可以执行校验", latest=commit)
 
-    payload = {"sessionId": session_id, "commitId": commit_id, "kind": "ci"}
+    payload: dict[str, Any] = {
+        "sessionId": session_id,
+        "commitId": commit_id,
+        "kind": "ci",
+    }
+    if (idempotency_key or "").strip():
+        payload["key"] = idempotency_key.strip()[:128]
+    else:
+        payload["nonce"] = uuid.uuid4().hex
     request_hash = hashlib.sha256(_canonical(payload).encode("utf-8")).hexdigest()
     existing = repository.find_ci_by_hash(db, tenant_id, request_hash)
     if existing is not None:

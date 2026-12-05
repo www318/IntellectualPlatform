@@ -570,3 +570,177 @@ def insert_merge(
             request_hash,
         ),
     ).fetchone()
+
+
+# --------------------------------------------------------------------------- #
+# E2E-05e：恢复与清理记录
+# --------------------------------------------------------------------------- #
+
+
+def recovery_row(row) -> dict[str, Any]:
+    raw = row["files"]
+    if isinstance(raw, str):
+        try:
+            files = json.loads(raw)
+        except json.JSONDecodeError:
+            files = []
+    else:
+        files = raw or []
+    return {
+        "id": str(row["id"]),
+        "sessionId": str(row["session_id"]),
+        "worktreeId": str(row["worktree_id"]),
+        "deviceId": str(row["device_id"]),
+        "kind": row["kind"],
+        "applyId": str(row["apply_id"]),
+        "status": row["status"],
+        "files": files,
+        "error": row["error"] or "",
+        "actorUserId": str(row["actor_user_id"]),
+        "requestId": row["request_id"],
+        "requestHash": row["request_hash"],
+        "createdAt": stamp(row["created_at"]),
+    }
+
+
+def find_recovery_by_hash(db, tenant_id: str, request_hash: str):
+    return db.execute(
+        "SELECT * FROM change_review_delivery_recoveries "
+        "WHERE tenant_id=? AND request_hash=?",
+        (tenant_id, request_hash),
+    ).fetchone()
+
+
+def insert_recovery(
+    db,
+    *,
+    tenant_id: str,
+    session_id: str,
+    worktree_id: str,
+    device_id: str,
+    kind: str,
+    apply_id: str,
+    status: str,
+    files: list[dict[str, Any]],
+    error: str = "",
+    actor_user_id: str,
+    request_id: str | None,
+    request_hash: str,
+):
+    return db.execute(
+        "INSERT INTO change_review_delivery_recoveries("
+        "id,tenant_id,session_id,worktree_id,device_id,kind,apply_id,status,"
+        "files,error,actor_user_id,request_id,request_hash"
+        ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *",
+        (
+            str(uuid.uuid4()),
+            tenant_id,
+            session_id,
+            worktree_id,
+            device_id,
+            kind,
+            apply_id,
+            status,
+            json.dumps(files, ensure_ascii=False),
+            error[:4000],
+            actor_user_id,
+            (request_id or "")[:128] or None,
+            request_hash,
+        ),
+    ).fetchone()
+
+
+def list_recoveries(
+    db, tenant_id: str, session_id: str, apply_id: str | None = None
+) -> list[dict[str, Any]]:
+    if apply_id:
+        rows = db.execute(
+            "SELECT * FROM change_review_delivery_recoveries "
+            "WHERE tenant_id=? AND session_id=? AND apply_id=? "
+            "ORDER BY created_at DESC, id DESC LIMIT 20",
+            (tenant_id, session_id, apply_id),
+        ).fetchall()
+    else:
+        rows = db.execute(
+            "SELECT * FROM change_review_delivery_recoveries "
+            "WHERE tenant_id=? AND session_id=? ORDER BY created_at DESC, id DESC LIMIT 50",
+            (tenant_id, session_id),
+        ).fetchall()
+    return [recovery_row(row) for row in rows]
+
+
+def cleanup_row(row) -> dict[str, Any]:
+    return {
+        "id": str(row["id"]),
+        "sessionId": str(row["session_id"]),
+        "worktreeId": str(row["worktree_id"]),
+        "deviceId": str(row["device_id"]),
+        "branch": row["branch"],
+        "pathRemoved": bool(row["path_removed"]),
+        "branchRemoved": bool(row["branch_removed"]),
+        "branchError": row["branch_error"] or "",
+        "status": row["status"],
+        "error": row["error"] or "",
+        "actorUserId": str(row["actor_user_id"]),
+        "requestId": row["request_id"],
+        "requestHash": row["request_hash"],
+        "createdAt": stamp(row["created_at"]),
+    }
+
+
+def find_cleanup_by_hash(db, tenant_id: str, request_hash: str):
+    return db.execute(
+        "SELECT * FROM change_review_delivery_cleanups "
+        "WHERE tenant_id=? AND request_hash=?",
+        (tenant_id, request_hash),
+    ).fetchone()
+
+
+def insert_cleanup(
+    db,
+    *,
+    tenant_id: str,
+    session_id: str,
+    worktree_id: str,
+    device_id: str,
+    branch: str,
+    path_removed: bool,
+    branch_removed: bool,
+    branch_error: str,
+    status: str,
+    error: str,
+    actor_user_id: str,
+    request_id: str | None,
+    request_hash: str,
+):
+    return db.execute(
+        "INSERT INTO change_review_delivery_cleanups("
+        "id,tenant_id,session_id,worktree_id,device_id,branch,path_removed,"
+        "branch_removed,branch_error,status,error,actor_user_id,request_id,request_hash"
+        ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *",
+        (
+            str(uuid.uuid4()),
+            tenant_id,
+            session_id,
+            worktree_id,
+            device_id,
+            branch,
+            path_removed,
+            branch_removed,
+            branch_error[:2000],
+            status,
+            error[:4000],
+            actor_user_id,
+            (request_id or "")[:128] or None,
+            request_hash,
+        ),
+    ).fetchone()
+
+
+def list_cleanups(db, tenant_id: str, session_id: str) -> list[dict[str, Any]]:
+    rows = db.execute(
+        "SELECT * FROM change_review_delivery_cleanups "
+        "WHERE tenant_id=? AND session_id=? ORDER BY created_at DESC, id DESC LIMIT 20",
+        (tenant_id, session_id),
+    ).fetchall()
+    return [cleanup_row(row) for row in rows]

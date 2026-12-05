@@ -4309,6 +4309,111 @@
         "title": "DeliveryApplyResponse",
         "type": "object"
       },
+      "DeliveryAudit": {
+        "description": "``delivery.recovery.audit``：完整交付审计视图。",
+        "properties": {
+          "consistency": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryConsistencyCheck"
+            },
+            "title": "Consistency",
+            "type": "array"
+          },
+          "consistent": {
+            "title": "Consistent",
+            "type": "boolean"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "digestId": {
+            "title": "Digestid",
+            "type": "string"
+          },
+          "gate": {
+            "additionalProperties": true,
+            "title": "Gate",
+            "type": "object"
+          },
+          "recoverable": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryRecoverableAction"
+            },
+            "title": "Recoverable",
+            "type": "array"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryAuditStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "worktree": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worktree"
+          }
+        },
+        "required": [
+          "sessionId",
+          "digestId",
+          "gate",
+          "worktree",
+          "counts",
+          "steps",
+          "consistency",
+          "consistent",
+          "recoverable"
+        ],
+        "title": "DeliveryAudit",
+        "type": "object"
+      },
+      "DeliveryAuditStep": {
+        "description": "交付时间线的一个节点（授权 / Apply / Commit / CI / Merge / 恢复 / 清理）。",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "record": {
+            "additionalProperties": true,
+            "title": "Record",
+            "type": "object"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "at",
+          "status",
+          "record"
+        ],
+        "title": "DeliveryAuditStep",
+        "type": "object"
+      },
       "DeliveryAuthorizationHistory": {
         "properties": {
           "current": {
@@ -4645,6 +4750,122 @@
         "title": "DeliveryCiResponse",
         "type": "object"
       },
+      "DeliveryCleanupRecord": {
+        "description": "``delivery.repository.cleanup_row``：追加式清理记录。",
+        "properties": {
+          "actorUserId": {
+            "title": "Actoruserid",
+            "type": "string"
+          },
+          "branch": {
+            "title": "Branch",
+            "type": "string"
+          },
+          "branchError": {
+            "title": "Brancherror",
+            "type": "string"
+          },
+          "branchRemoved": {
+            "title": "Branchremoved",
+            "type": "boolean"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "deviceId": {
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "pathRemoved": {
+            "title": "Pathremoved",
+            "type": "boolean"
+          },
+          "requestHash": {
+            "title": "Requesthash",
+            "type": "string"
+          },
+          "requestId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requestid"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "worktreeId": {
+            "title": "Worktreeid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "worktreeId",
+          "deviceId",
+          "branch",
+          "pathRemoved",
+          "branchRemoved",
+          "branchError",
+          "status",
+          "error",
+          "actorUserId",
+          "requestId",
+          "requestHash",
+          "createdAt"
+        ],
+        "title": "DeliveryCleanupRecord",
+        "type": "object"
+      },
+      "DeliveryCleanupRequest": {
+        "properties": {
+          "worktreeId": {
+            "title": "Worktreeid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "worktreeId"
+        ],
+        "title": "DeliveryCleanupRequest",
+        "type": "object"
+      },
+      "DeliveryCleanupResponse": {
+        "properties": {
+          "cleanup": {
+            "$ref": "#/components/schemas/DeliveryCleanupRecord"
+          },
+          "reused": {
+            "title": "Reused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cleanup",
+          "reused"
+        ],
+        "title": "DeliveryCleanupResponse",
+        "type": "object"
+      },
       "DeliveryCommitBody": {
         "properties": {
           "applyId": {
@@ -4810,6 +5031,30 @@
           "reused"
         ],
         "title": "DeliveryCommitResponse",
+        "type": "object"
+      },
+      "DeliveryConsistencyCheck": {
+        "description": "服务端记录之间的一致性校验（用于发现断链，而不是只看单步成功）。",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "ok",
+          "detail"
+        ],
+        "title": "DeliveryConsistencyCheck",
         "type": "object"
       },
       "DeliveryGateBlocker": {
@@ -5091,6 +5336,266 @@
           "reused"
         ],
         "title": "DeliveryMergeResponse",
+        "type": "object"
+      },
+      "DeliveryRecoverableAction": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "applyId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applyid"
+          },
+          "commitId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commitid"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "worktreeId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worktreeid"
+          }
+        },
+        "required": [
+          "action",
+          "reason"
+        ],
+        "title": "DeliveryRecoverableAction",
+        "type": "object"
+      },
+      "DeliveryRecoveryPlan": {
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryRecoverableAction"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "consistent": {
+            "title": "Consistent",
+            "type": "boolean"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "worktree": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worktree"
+          }
+        },
+        "required": [
+          "sessionId",
+          "consistent",
+          "worktree",
+          "actions"
+        ],
+        "title": "DeliveryRecoveryPlan",
+        "type": "object"
+      },
+      "DeliveryRecoveryRecord": {
+        "description": "``delivery.repository.recovery_row``：追加式恢复记录。",
+        "properties": {
+          "actorUserId": {
+            "title": "Actoruserid",
+            "type": "string"
+          },
+          "applyId": {
+            "title": "Applyid",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "deviceId": {
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "requestHash": {
+            "title": "Requesthash",
+            "type": "string"
+          },
+          "requestId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requestid"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "worktreeId": {
+            "title": "Worktreeid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "worktreeId",
+          "deviceId",
+          "kind",
+          "applyId",
+          "status",
+          "files",
+          "error",
+          "actorUserId",
+          "requestId",
+          "requestHash",
+          "createdAt"
+        ],
+        "title": "DeliveryRecoveryRecord",
+        "type": "object"
+      },
+      "DeliveryRecoveryRequest": {
+        "description": "``delivery.recovery`` 的统一恢复入口。\n\n- ``ROLLBACK_APPLY``：撤销尚未 commit 的 Apply（需要 applyId）\n- ``RESTORE_FILE``：还原单个文件（需要 applyId + path）\n- ``RETRY_CI``：重跑同一 commit 的校验（需要 commitId）",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "applyId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applyid"
+          },
+          "commitId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commitid"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "DeliveryRecoveryRequest",
+        "type": "object"
+      },
+      "DeliveryRecoveryResponse": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "ci": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryCiRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recovery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryRecoveryRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reused": {
+            "title": "Reused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action",
+          "reused"
+        ],
+        "title": "DeliveryRecoveryResponse",
         "type": "object"
       },
       "DeviceCapabilitiesRequest": {
@@ -20524,6 +21029,62 @@
         "summary": "Build Delivery Apply Plan"
       }
     },
+    "/api/change-reviews/sessions/{session_id}/delivery-audit": {
+      "get": {
+        "description": "交付审计：完整时间线 + 一致性校验 + 可恢复动作。",
+        "operationId": "get_delivery_audit_api_change_reviews_sessions__session_id__delivery_audit_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryAudit"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Delivery Audit"
+      }
+    },
     "/api/change-reviews/sessions/{session_id}/delivery-ci": {
       "post": {
         "description": "本地受控校验门禁：逐文件比对 HEAD 内容 SHA-256 与 Apply 计划。\n\n结果写入追加式 CI 记录；merge 必须引用 result='verified' 的记录。",
@@ -20588,6 +21149,72 @@
           }
         },
         "summary": "Run Delivery Ci"
+      }
+    },
+    "/api/change-reviews/sessions/{session_id}/delivery-cleanup": {
+      "post": {
+        "description": "移除 Worktree 目录并尝试安全删除分支；分支未合并时保留并记为 partial。",
+        "operationId": "execute_delivery_cleanup_api_change_reviews_sessions__session_id__delivery_cleanup_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryCleanupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryCleanupResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Execute Delivery Cleanup"
       }
     },
     "/api/change-reviews/sessions/{session_id}/delivery-commit": {
@@ -20952,6 +21579,128 @@
           }
         },
         "summary": "Execute Delivery Merge"
+      }
+    },
+    "/api/change-reviews/sessions/{session_id}/delivery-recover": {
+      "post": {
+        "description": "统一恢复入口：回滚未提交的 Apply、还原单文件、或重跑 CI。",
+        "operationId": "execute_delivery_recovery_api_change_reviews_sessions__session_id__delivery_recover_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryRecoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryRecoveryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Execute Delivery Recovery"
+      }
+    },
+    "/api/change-reviews/sessions/{session_id}/delivery-recovery-plan": {
+      "get": {
+        "description": "只读恢复建议：可撤销的 Apply、可重跑的 CI、可重试的 Merge 与清理。",
+        "operationId": "get_delivery_recovery_plan_api_change_reviews_sessions__session_id__delivery_recovery_plan_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryRecoveryPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Delivery Recovery Plan"
       }
     },
     "/api/change-reviews/sessions/{session_id}/diff": {

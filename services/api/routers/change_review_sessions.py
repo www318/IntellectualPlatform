@@ -46,6 +46,12 @@ from services.api.change_review_contracts import (
     DeliveryCommitRecord,
     DeliveryCommitRequest,
     DeliveryCommitResponse,
+    DeliveryAudit,
+    DeliveryCleanupRequest,
+    DeliveryCleanupResponse,
+    DeliveryRecoveryPlan,
+    DeliveryRecoveryRequest,
+    DeliveryRecoveryResponse,
     DeliveryCiRecord,
     DeliveryCiRequest,
     DeliveryCiResponse,
@@ -87,6 +93,7 @@ from services.change_review.conflict_resolution import human_review as conflict_
 from services.change_review.delivery import service as delivery_service
 from services.change_review.delivery import apply as delivery_apply
 from services.change_review.delivery import commit as delivery_commit
+from services.change_review.delivery import recovery as delivery_recovery
 from services.change_review.delivery import exceptions as delivery_apply_exceptions
 from services.change_review.delivery.exceptions import DeliveryError
 from services.change_review.conflict.persistence import load_groups as load_conflict_groups
@@ -930,6 +937,7 @@ def run_delivery_ci(
             actor_user_id=auth["sub"],
             commit_id=body.commit_id,
             request_id=request.headers.get("X-Request-Id"),
+            idempotency_key=request.headers.get("Idempotency-Key"),
         )
     except DeliveryError as error:
         db.rollback()
@@ -1023,6 +1031,184 @@ def list_delivery_commits(
     except DeliveryError as error:
         db.rollback()
         raise HTTPException(error.status_code, str(error)) from None
+
+
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/delivery-audit",
+    responses={200: {"model": DeliveryAudit}},
+)
+def get_delivery_audit(
+    session_id: str,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """交付审计：完整时间线 + 一致性校验 + 可恢复动作。"""
+    try:
+        return delivery_recovery.audit(
+            db, tenant_id=auth["tenant"], session_id=session_id
+        )
+    except DeliveryError as error:
+        db.rollback()
+        raise HTTPException(error.status_code, str(error)) from None
+
+
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/delivery-recovery-plan",
+    responses={200: {"model": DeliveryRecoveryPlan}},
+)
+def get_delivery_recovery_plan(
+    session_id: str,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """只读恢复建议：可撤销的 Apply、可重跑的 CI、可重试的 Merge 与清理。"""
+    try:
+        return delivery_recovery.recovery_plan(
+            db, tenant_id=auth["tenant"], session_id=session_id
+        )
+    except DeliveryError as error:
+        db.rollback()
+        raise HTTPException(error.status_code, str(error)) from None
+
+
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/delivery-recover",
+    responses={200: {"model": DeliveryRecoveryResponse}},
+)
+def execute_delivery_recovery(
+    session_id: str,
+    body: DeliveryRecoveryRequest,
+    request: Request,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """统一恢复入口：回滚未提交的 Apply、还原单文件、或重跑 CI。"""
+    action = (body.action or "").strip().upper()
+    if action not in ("ROLLBACK_APPLY", "RESTORE_FILE", "RETRY_CI"):
+        raise HTTPException(422, "action 必须是 ROLLBACK_APPLY / RESTORE_FILE / RETRY_CI")
+    if action in ("ROLLBACK_APPLY", "RESTORE_FILE") and not (body.applyId or "").strip():
+        raise HTTPException(422, "该动作需要 applyId")
+    if action == "RESTORE_FILE" and not (body.path or "").strip():
+        raise HTTPException(422, "RESTORE_FILE 需要 path")
+    if action == "RETRY_CI" and not (body.commitId or "").strip():
+        raise HTTPException(422, "RETRY_CI 需要 commitId")
+    request_id = request.headers.get("X-Request-Id")
+    try:
+        if action == "RETRY_CI":
+            result = delivery_recovery.retry_ci(
+                db,
+                tenant_id=auth["tenant"],
+                session_id=session_id,
+                actor_user_id=auth["sub"],
+                commit_id=body.commitId,
+                request_id=request_id,
+            )
+            payload = {
+                "action": action,
+                "recovery": None,
+                "ci": result["ci"],
+                "reused": result["reused"],
+            }
+            resource_id = result["ci"]["id"]
+            resource_type = "change_review_delivery_ci_run"
+        else:
+            if action == "ROLLBACK_APPLY":
+                result = delivery_recovery.rollback_apply(
+                    db,
+                    tenant_id=auth["tenant"],
+                    session_id=session_id,
+                    actor_user_id=auth["sub"],
+                    apply_id=body.applyId,
+                    request_id=request_id,
+                )
+            else:
+                result = delivery_recovery.restore_file(
+                    db,
+                    tenant_id=auth["tenant"],
+                    session_id=session_id,
+                    actor_user_id=auth["sub"],
+                    apply_id=body.applyId,
+                    path=body.path,
+                    request_id=request_id,
+                )
+            payload = {
+                "action": action,
+                "recovery": result["recovery"],
+                "ci": None,
+                "reused": result["reused"],
+            }
+            resource_id = result["recovery"]["id"]
+            resource_type = "change_review_delivery_recovery"
+    except DeliveryError as error:
+        db.rollback()
+        detail = str(error)
+        if error.latest is not None:
+            detail = {"message": str(error), "latest": error.latest}
+        raise HTTPException(error.status_code, detail) from None
+    if not payload["reused"]:
+        audit(
+            db,
+            auth,
+            f"change_review.delivery_{action.lower()}",
+            resource_type,
+            resource_id,
+            {
+                "session_id": session_id,
+                "apply_id": body.applyId,
+                "commit_id": body.commitId,
+                "path": body.path,
+            },
+        )
+        db.commit()
+    return payload
+
+
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/delivery-cleanup",
+    responses={200: {"model": DeliveryCleanupResponse}},
+)
+def execute_delivery_cleanup(
+    session_id: str,
+    body: DeliveryCleanupRequest,
+    request: Request,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """移除 Worktree 目录并尝试安全删除分支；分支未合并时保留并记为 partial。"""
+    try:
+        result = delivery_recovery.cleanup_worktree(
+            db,
+            tenant_id=auth["tenant"],
+            session_id=session_id,
+            actor_user_id=auth["sub"],
+            worktree_id=body.worktreeId,
+            request_id=request.headers.get("X-Request-Id"),
+        )
+    except DeliveryError as error:
+        db.rollback()
+        detail = str(error)
+        if error.latest is not None:
+            detail = {"message": str(error), "latest": error.latest}
+        raise HTTPException(error.status_code, detail) from None
+    if not result.get("reused"):
+        record = result["cleanup"]
+        audit(
+            db,
+            auth,
+            "change_review.delivery_cleanup",
+            "change_review_delivery_cleanup",
+            record["id"],
+            {
+                "session_id": session_id,
+                "worktree_id": record["worktreeId"],
+                "branch": record["branch"],
+                "path_removed": record["pathRemoved"],
+                "branch_removed": record["branchRemoved"],
+                "status": record["status"],
+            },
+        )
+        db.commit()
+    return result
 
 
 @router.get(

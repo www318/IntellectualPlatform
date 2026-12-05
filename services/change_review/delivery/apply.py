@@ -247,7 +247,13 @@ def _load_session(db, tenant_id: str, session_id: str) -> dict[str, Any]:
     }
 
 
-def load_target(db, tenant_id: str, worktree_id: str) -> dict[str, Any]:
+def load_target(
+    db,
+    tenant_id: str,
+    worktree_id: str,
+    allowed_statuses: set[str] | None = None,
+    status_error: str = "Worktree 当前状态不允许 Apply",
+) -> dict[str, Any]:
     """Worktree / 设备 / 工作区 / 仓库必须全部属于当前租户且仍可用。"""
     row = db.execute(
         "SELECT w.id,w.project_id,w.repository_id,w.workspace_id,w.task_id,w.device_id,"
@@ -268,8 +274,9 @@ def load_target(db, tenant_id: str, worktree_id: str) -> dict[str, Any]:
         raise ApplyTargetInvalid("Worktree 设备未激活")
     if str(row["workspace_status"]) not in {"active", "dirty"}:
         raise ApplyTargetInvalid("Worktree 工作区当前不可用")
-    if str(row["status"]) not in APPLICABLE_WORKTREE_STATUSES:
-        raise ApplyTargetInvalid("Worktree 当前状态不允许 Apply")
+    statuses = allowed_statuses or APPLICABLE_WORKTREE_STATUSES
+    if str(row["status"]) not in statuses:
+        raise ApplyTargetInvalid(status_error)
     if not row["files_scope"]:
         raise ApplyTargetInvalid("Task 未配置 files_scope，不能执行受控 Apply")
     try:

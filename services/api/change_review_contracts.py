@@ -1000,6 +1000,119 @@ class DeliveryCommitHistory(ContractModel):
     items: list[dict[str, Any]]
 
 
+class DeliveryAuditStep(ContractModel):
+    """交付时间线的一个节点（授权 / Apply / Commit / CI / Merge / 恢复 / 清理）。"""
+
+    stage: str
+    at: str
+    status: str
+    record: dict[str, Any]
+
+
+class DeliveryConsistencyCheck(ContractModel):
+    """服务端记录之间的一致性校验（用于发现断链，而不是只看单步成功）。"""
+
+    code: str
+    ok: bool
+    detail: str
+
+
+class DeliveryRecoverableAction(ContractModel):
+    action: str
+    reason: str
+    applyId: str | None = None
+    commitId: str | None = None
+    worktreeId: str | None = None
+
+
+class DeliveryAudit(ContractModel):
+    """``delivery.recovery.audit``：完整交付审计视图。"""
+
+    sessionId: str
+    digestId: str
+    gate: dict[str, Any]
+    worktree: dict[str, Any] | None
+    counts: dict[str, int]
+    steps: list[DeliveryAuditStep]
+    consistency: list[DeliveryConsistencyCheck]
+    consistent: bool
+    recoverable: list[DeliveryRecoverableAction]
+
+
+class DeliveryRecoveryPlan(ContractModel):
+    sessionId: str
+    consistent: bool
+    worktree: dict[str, Any] | None
+    actions: list[DeliveryRecoverableAction]
+
+
+class DeliveryRecoveryRecord(ContractModel):
+    """``delivery.repository.recovery_row``：追加式恢复记录。"""
+
+    id: str
+    sessionId: str
+    worktreeId: str
+    deviceId: str
+    kind: str
+    applyId: str
+    status: str
+    files: list[dict[str, Any]]
+    error: str
+    actorUserId: str
+    requestId: str | None
+    requestHash: str
+    createdAt: str
+
+
+class DeliveryRecoveryRequest(ContractModel):
+    """``delivery.recovery`` 的统一恢复入口。
+
+    - ``ROLLBACK_APPLY``：撤销尚未 commit 的 Apply（需要 applyId）
+    - ``RESTORE_FILE``：还原单个文件（需要 applyId + path）
+    - ``RETRY_CI``：重跑同一 commit 的校验（需要 commitId）
+    """
+
+    action: str
+    applyId: str | None = None
+    commitId: str | None = None
+    path: str | None = None
+
+
+class DeliveryRecoveryResponse(ContractModel):
+    action: str
+    recovery: DeliveryRecoveryRecord | None = None
+    ci: DeliveryCiRecord | None = None
+    reused: bool
+
+
+class DeliveryCleanupRecord(ContractModel):
+    """``delivery.repository.cleanup_row``：追加式清理记录。"""
+
+    id: str
+    sessionId: str
+    worktreeId: str
+    deviceId: str
+    branch: str
+    pathRemoved: bool
+    branchRemoved: bool
+    branchError: str
+    status: str
+    error: str
+    actorUserId: str
+    requestId: str | None
+    requestHash: str
+    createdAt: str
+
+
+class DeliveryCleanupRequest(ContractModel):
+    worktreeId: str
+
+
+class DeliveryCleanupResponse(ContractModel):
+    cleanup: DeliveryCleanupRecord
+    reused: bool
+
+
 # --------------------------------------------------------------------------- #
 # 报告 / 成本 / 汇总 / Diff
 # --------------------------------------------------------------------------- #
