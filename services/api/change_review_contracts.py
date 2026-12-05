@@ -388,6 +388,7 @@ class AnalysisBatchExecuted(ContractModel):
     executionId: str | None = None
     decisionIds: list[str] | None = None
     error: str | None = None
+    autoValidation: dict[str, Any] | None = None
     decisions: list[ProposedDecision]
 
 
@@ -399,6 +400,7 @@ class ConflictResolutionRun(ContractModel):
     resolutions: list[Any]
     needsHuman: int | None
     reused: int | None
+    autoValidation: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------- #

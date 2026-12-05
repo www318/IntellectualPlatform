@@ -88,6 +88,79 @@ def _session_row(db, tenant_id: str, session_id: str) -> dict[str, Any]:
     return dict(row)
 
 
+def _auto_validate_decision_run(
+    db,
+    *,
+    tenant_id: str,
+    session_id: str,
+    decision_run_id: str,
+    root_run_id: str = "",
+) -> dict[str, Any]:
+    """Decision 落库后立即执行确定性验证（E2E-05a）。
+
+    验证引擎自身幂等：同输入复用既有运行，输入变化（冲突裁决、人工动作）
+    产生新运行。这里只做接线，不改变追加语义，也不调用 LLM。
+
+    失败不回滚主流程：Reviewer 的决策已经落库，自动验证失败仍可从手工
+    验证入口重试，因此只把错误写进返回值与事件流。
+    """
+    from services.change_review.validator.service import run_session_validations
+
+    task_key = f"validator:{decision_run_id}"
+    if root_run_id:
+        append_run_event(
+            tenant_id,
+            root_run_id,
+            {
+                "type": "team_task_started",
+                "task_key": task_key,
+                "title": "Validator 自动验证",
+                "child_run_id": decision_run_id,
+            },
+            kind="workflow",
+        )
+    try:
+        batch = run_session_validations(
+            db, tenant_id, session_id, decision_run_id=decision_run_id
+        )
+    except Exception as error:  # noqa: BLE001 - 验证失败不吞掉已落库的决策
+        if root_run_id:
+            append_run_event(
+                tenant_id,
+                root_run_id,
+                {
+                    "type": "team_task_finished",
+                    "task_key": task_key,
+                    "status": "failed",
+                    "child_run_id": decision_run_id,
+                    "error": str(error)[:1000],
+                },
+                kind="workflow",
+            )
+        return {
+            "status": "FAILED",
+            "counts": {},
+            "total": 0,
+            "error": str(error)[:1000],
+        }
+    if root_run_id:
+        append_run_event(
+            tenant_id,
+            root_run_id,
+            {
+                "type": "team_task_finished",
+                "task_key": task_key,
+                "status": "succeeded",
+                "child_run_id": decision_run_id,
+            },
+            kind="workflow",
+        )
+    return {
+        "status": "COMPLETED" if batch["total"] else "SKIPPED",
+        **batch,
+    }
+
+
 def create_analysis_batch(
     db,
     *,
@@ -223,10 +296,20 @@ def execute_analysis_batch(
             },
             kind="workflow",
         )
+    auto_validation: dict[str, Any] = {"status": "SKIPPED", "counts": {}, "total": 0}
+    if result.get("status") == "SUCCEEDED":
+        auto_validation = _auto_validate_decision_run(
+            db,
+            tenant_id=tenant_id,
+            session_id=session_id,
+            decision_run_id=decision_run_id,
+            root_run_id=root_run_id,
+        )
     return {
         "decisionRunId": decision_run_id,
         "sessionId": session_id,
         **result,
+        "autoValidation": auto_validation,
         "decisions": reviewer_persistence.get_proposed_decisions(
             db, tenant_id, decision_run_id
         ),
@@ -246,7 +329,7 @@ def resolve_batch_conflicts(
         resolve_session_conflicts,
     )
 
-    _session_row(db, tenant_id, session_id)
+    session = _session_row(db, tenant_id, session_id)
     run = get_decision_run(db, tenant_id, decision_run_id)
     if run is None or str(run.session_id) != session_id:
         raise AnalysisBatchError("Decision Run 不存在或不属于该会话")
@@ -255,4 +338,18 @@ def resolve_batch_conflicts(
     except ConflictResolutionError as error:
         raise AnalysisBatchError(str(error)) from None
     db.commit()
-    return {"decisionRunId": decision_run_id, "sessionId": session_id, **result}
+    # 裁决写入后重新验证：冲突 fingerprint 变化，NEEDS_HUMAN 可推进到
+    # VALIDATED / REJECTED；已 VALIDATED 的决策不再出现在待验证集合里。
+    auto_validation = _auto_validate_decision_run(
+        db,
+        tenant_id=tenant_id,
+        session_id=session_id,
+        decision_run_id=decision_run_id,
+        root_run_id=str(session.get("root_run_id") or ""),
+    )
+    return {
+        "decisionRunId": decision_run_id,
+        "sessionId": session_id,
+        **result,
+        "autoValidation": auto_validation,
+    }

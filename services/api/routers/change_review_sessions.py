@@ -428,7 +428,11 @@ def execute_session_decision_run(
         "change_review.analysis_batch_executed",
         "change_review_decision_run",
         decision_run_id,
-        {"session_id": session_id, "status": result.get("status")},
+        {
+            "session_id": session_id,
+            "status": result.get("status"),
+            "auto_validation": result.get("autoValidation"),
+        },
     )
     db.commit()
     return result
@@ -462,7 +466,11 @@ def resolve_session_decision_run_conflicts(
         "change_review.conflicts_resolved",
         "change_review_decision_run",
         decision_run_id,
-        {"session_id": session_id, "needs_human": result.get("needsHuman")},
+        {
+            "session_id": session_id,
+            "needs_human": result.get("needsHuman"),
+            "auto_validation": result.get("autoValidation"),
+        },
     )
     db.commit()
     return result

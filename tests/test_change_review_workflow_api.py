@@ -272,6 +272,13 @@ def test_analysis_batch_creates_decisions_and_is_idempotent(monkeypatch):
         assert len(executed.json()["decisions"]) == batch.json()["findings"]
         calls = reviewer_client.calls
 
+        # E2E-05a：Reviewer 成功后立即自动验证，不改变 PROPOSED 原行。
+        auto = executed.json()["autoValidation"]
+        assert auto["status"] == "COMPLETED"
+        assert auto["total"] >= 1
+        assert auto["counts"]["VALIDATED"] >= 1
+        assert sum(auto["counts"].values()) == auto["total"]
+
         replay = client.post(
             f"/api/change-reviews/sessions/{session_id}/decision-runs/{run_id}/execute",
             headers=headers,
@@ -290,7 +297,15 @@ def test_analysis_batch_creates_decisions_and_is_idempotent(monkeypatch):
             f"/api/change-reviews/sessions/{session_id}/decision-runs/{run_id}/decisions",
             headers=headers,
         ).json()
-        assert decisions and all(item["stage"] == "PROPOSED" for item in decisions)
+        # 原 PROPOSED 行保留（追加语义），自动验证的终态另行追加一行。
+        stages = [item["stage"] for item in decisions]
+        assert stages.count("PROPOSED") == batch.json()["findings"]
+        appended = len(stages) - stages.count("PROPOSED")
+        assert appended == (
+            auto["counts"]["VALIDATED"]
+            + auto["counts"]["REJECTED"]
+            + auto["counts"]["NEEDS_HUMAN"]
+        )
 
         resolved = client.post(
             f"/api/change-reviews/sessions/{session_id}/decision-runs/{run_id}/conflict-resolutions",
@@ -298,6 +313,8 @@ def test_analysis_batch_creates_decisions_and_is_idempotent(monkeypatch):
         )
         assert resolved.status_code == 200, resolved.text
         assert "resolutions" in resolved.json()
+        # 裁决后再次自动验证：没有待验证的 PROPOSED 决策时为 SKIPPED。
+        assert resolved.json()["autoValidation"]["status"] in ("COMPLETED", "SKIPPED")
 
         report = client.get(
             f"/api/change-reviews/sessions/{session_id}/review-report", headers=headers

@@ -673,6 +673,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agent/runs/{run_id}/files-scope-audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Agent Run Files Scope Audit */
+        get: operations["get_agent_run_files_scope_audit_api_agent_runs__run_id__files_scope_audit_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agent/runs/{run_id}/question": {
         parameters: {
             query?: never;
@@ -6014,6 +6031,99 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/repository": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Project Repository */
+        get: operations["get_project_repository_api_projects__project_id__repository_get"];
+        /** Bind Project Repository */
+        put: operations["bind_project_repository_api_projects__project_id__repository_put"];
+        post?: never;
+        /** Unbind Project Repository */
+        delete: operations["unbind_project_repository_api_projects__project_id__repository_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/workspaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Project Workspaces */
+        get: operations["list_project_workspaces_api_projects__project_id__workspaces_get"];
+        put?: never;
+        /** Bind Project Workspace */
+        post: operations["bind_project_workspace_api_projects__project_id__workspaces_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/workspaces/{workspace_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Unbind Project Workspace */
+        delete: operations["unbind_project_workspace_api_projects__project_id__workspaces__workspace_id__delete"];
+        options?: never;
+        head?: never;
+        /** Verify Project Workspace */
+        patch: operations["verify_project_workspace_api_projects__project_id__workspaces__workspace_id__patch"];
+        trace?: never;
+    };
+    "/api/projects/{project_id}/worktrees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Project Worktrees */
+        get: operations["list_project_worktrees_api_projects__project_id__worktrees_get"];
+        put?: never;
+        /** Bind Project Worktree */
+        post: operations["bind_project_worktree_api_projects__project_id__worktrees_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/worktrees/{worktree_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Unbind Unused Project Worktree
+         * @description Remove only an unused ready binding; execution history remains immutable.
+         */
+        delete: operations["unbind_unused_project_worktree_api_projects__project_id__worktrees__worktree_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/push/devices": {
         parameters: {
             query?: never;
@@ -6708,6 +6818,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/team-runs/{run_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Team Run */
+        post: operations["cancel_team_run_api_team_runs__run_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/teams": {
         parameters: {
             query?: never;
@@ -6738,6 +6865,26 @@ export interface paths {
         post?: never;
         /** Delete Team */
         delete: operations["delete_team_api_teams__team_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/teams/{team_id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan Team
+         * @description Preview the existing Team planner output without creating a run.
+         */
+        post: operations["plan_team_api_teams__team_id__plan_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -7568,6 +7715,21 @@ export interface components {
             /** System Prompt */
             system_prompt?: string | null;
         };
+        /** AgentWorktreeBindRequest */
+        AgentWorktreeBindRequest: {
+            /** Base Commit */
+            base_commit: string;
+            /** Branch */
+            branch: string;
+            /** Device Id */
+            device_id: string;
+            /** Path */
+            path: string;
+            /** Task Id */
+            task_id: string;
+            /** Workspace Id */
+            workspace_id: string;
+        };
         /** AliasCreateRequest */
         AliasCreateRequest: {
             /** Alias */
@@ -7637,6 +7799,10 @@ export interface components {
          * @description ``execute_analysis_batch``（``**result`` 由 Reviewer 执行层给出）。
          */
         AnalysisBatchExecuted: {
+            /** Autovalidation */
+            autoValidation?: {
+                [key: string]: unknown;
+            } | null;
             /** Decisionids */
             decisionIds?: string[] | null;
             /** Decisionrunid */
@@ -8223,6 +8389,10 @@ export interface components {
          * @description ``resolve_batch_conflicts``（``**result`` 由 resolver 给出）。
          */
         ConflictResolutionRun: {
+            /** Autovalidation */
+            autoValidation?: {
+                [key: string]: unknown;
+            } | null;
             /** Decisionrunid */
             decisionRunId: string;
             /** Needshuman */
@@ -9944,6 +10114,61 @@ export interface components {
             user_id: string;
         };
         /**
+         * ProjectRepositoryBindRequest
+         * @description 绑定项目的代码仓库身份；本地路径属于设备 Workspace，不在这里。
+         */
+        ProjectRepositoryBindRequest: {
+            /**
+             * Default Branch
+             * @default main
+             */
+            default_branch: string;
+            /**
+             * Provider
+             * @default local_git
+             * @constant
+             */
+            provider: "local_git";
+            /** Repository Identity */
+            repository_identity: string;
+            /** Repository Url */
+            repository_url?: string | null;
+        };
+        /**
+         * ProjectWorkspaceBindRequest
+         * @description 绑定某台设备上经过 Tauri 授权的本地 Git 工作区。
+         */
+        ProjectWorkspaceBindRequest: {
+            /** Branch */
+            branch?: string | null;
+            /** Device Id */
+            device_id: string;
+            /** Git Root */
+            git_root: string;
+            /** Local Path */
+            local_path: string;
+            /**
+             * Status
+             * @default active
+             * @enum {string}
+             */
+            status: "active" | "missing" | "dirty" | "error";
+        };
+        /**
+         * ProjectWorkspaceUpdateRequest
+         * @description 重新校验后回写状态；所有字段可选，未提供的保持原值。
+         */
+        ProjectWorkspaceUpdateRequest: {
+            /** Branch */
+            branch?: string | null;
+            /** Git Root */
+            git_root?: string | null;
+            /** Local Path */
+            local_path?: string | null;
+            /** Status */
+            status?: ("active" | "missing" | "dirty" | "error") | null;
+        };
+        /**
          * ProposedDecision
          * @description ``reviewer_persistence.get_proposed_decisions`` 元素。
          */
@@ -10006,6 +10231,8 @@ export interface components {
             context?: components["schemas"]["ChatContextRequest"] | null;
             /** Conversation Id */
             conversation_id?: string | null;
+            /** Device Id */
+            device_id?: string | null;
             /**
              * Limit
              * @default 5
@@ -10023,9 +10250,15 @@ export interface components {
             project_id?: string | null;
             /** Question */
             question: string;
+            /** Repository Id */
+            repository_id?: string | null;
             skill_selection?: components["schemas"]["SkillSelectionRequest"];
             /** Task Id */
             task_id?: string | null;
+            /** Workspace Id */
+            workspace_id?: string | null;
+            /** Worktree Id */
+            worktree_id?: string | null;
         };
         /**
          * ReconcileBody
@@ -11156,6 +11389,10 @@ export interface components {
             description: string;
             /** Due At */
             due_at?: string | null;
+            /** Files Scope */
+            files_scope?: {
+                [key: string]: unknown;
+            } | null;
             /** Parent Task Id */
             parent_task_id?: string | null;
             /**
@@ -11246,6 +11483,10 @@ export interface components {
             description?: string | null;
             /** Due At */
             due_at?: string | null;
+            /** Files Scope */
+            files_scope?: {
+                [key: string]: unknown;
+            } | null;
             /** Parent Task Id */
             parent_task_id?: string | null;
             /** Priority */
@@ -11290,8 +11531,17 @@ export interface components {
             /** Supervisor Agent Id */
             supervisor_agent_id?: string | null;
         };
+        /** TeamPlanRequest */
+        TeamPlanRequest: {
+            /** Max Tasks */
+            max_tasks?: number | null;
+            /** Objective */
+            objective: string;
+        };
         /** TeamRunRequest */
         TeamRunRequest: {
+            /** Device Id */
+            device_id?: string | null;
             /** Knowledge Base Id */
             knowledge_base_id: string;
             /** Max Parallel */
@@ -11300,6 +11550,22 @@ export interface components {
             max_tasks?: number | null;
             /** Objective */
             objective: string;
+            /** Planned Tasks */
+            planned_tasks?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Project Id */
+            project_id?: string | null;
+            /** Repository Id */
+            repository_id?: string | null;
+            /** Run Id */
+            run_id?: string | null;
+            /** Task Id */
+            task_id?: string | null;
+            /** Workspace Id */
+            workspace_id?: string | null;
+            /** Worktree Ids */
+            worktree_ids?: string[];
         };
         /**
          * TemplateRequest
@@ -12900,6 +13166,39 @@ export interface operations {
                 run_id: string;
                 snapshot_id: string;
                 item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_agent_run_files_scope_audit_api_agent_runs__run_id__files_scope_audit_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                run_id: string;
             };
             cookie?: never;
         };
@@ -24499,6 +24798,351 @@ export interface operations {
             };
         };
     };
+    get_project_repository_api_projects__project_id__repository_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bind_project_repository_api_projects__project_id__repository_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectRepositoryBindRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unbind_project_repository_api_projects__project_id__repository_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_project_workspaces_api_projects__project_id__workspaces_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bind_project_workspace_api_projects__project_id__workspaces_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectWorkspaceBindRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unbind_project_workspace_api_projects__project_id__workspaces__workspace_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verify_project_workspace_api_projects__project_id__workspaces__workspace_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectWorkspaceUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_project_worktrees_api_projects__project_id__worktrees_get: {
+        parameters: {
+            query?: {
+                task_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bind_project_worktree_api_projects__project_id__worktrees_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentWorktreeBindRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unbind_unused_project_worktree_api_projects__project_id__worktrees__worktree_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+                worktree_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     register_device_api_push_devices_post: {
         parameters: {
             query?: never;
@@ -26016,6 +26660,39 @@ export interface operations {
             };
         };
     };
+    cancel_team_run_api_team_runs__run_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_teams_api_teams_get: {
         parameters: {
             query?: never;
@@ -26101,6 +26778,43 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    plan_team_api_teams__team_id__plan_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
             };
             /** @description Validation Error */
             422: {

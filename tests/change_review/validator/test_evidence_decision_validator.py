@@ -64,6 +64,22 @@ def test_file_path_not_in_digest():
     assert not ok and failure == FailureCode.FILE_NOT_IN_DIGEST
 
 
+def test_evidence_without_path_reports_missing_evidence():
+    """空路径是证据缺失，不能报成「文件不在 Digest」。"""
+    evidence = ContextEvidence(
+        file_path="",
+        start_line=None,
+        end_line=None,
+        quote="",
+        evidence_type="finding",
+        source_status="INVALID",
+    )
+    checks = validate_evidence(evidence, FILES)
+    assert checks[0].status == CheckStatus.FAIL
+    assert checks[0].failure_code == FailureCode.EVIDENCE_NOT_FOUND
+    assert checks[0].details == "证据缺少文件路径"
+
+
 def test_file_path_rename_old_or_new_accepted():
     files = dict(FILES)
     files["src/auth_new.py"] = {"path": "src/auth_new.py", "diff": DIFF, "renamedFrom": "src/auth.py"}

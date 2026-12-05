@@ -46,9 +46,14 @@ def normalize_path(path: str) -> str:
 
 
 def validate_file_path(digest_files: dict[str, Any], file_path: str) -> tuple[bool, str]:
-    """文件必须属于当前 Digest；拒绝路径穿越。返回 (合法, 失败码)。"""
+    """文件必须属于当前 Digest；拒绝路径穿越。返回 (合法, 失败码)。
+
+    空路径是「证据缺失」，不是「文件不在 Digest」：两者在审计里必须可区分。
+    """
     normalized = normalize_path(file_path)
-    if not normalized or _TRAVERSAL_RE.search(normalized):
+    if not normalized:
+        return False, FailureCode.EVIDENCE_NOT_FOUND
+    if _TRAVERSAL_RE.search(normalized):
         return False, FailureCode.FILE_NOT_IN_DIGEST
     # rename 场景：Digest 里可能以旧路径或新路径登记，两者都接受。
     if normalized in digest_files:
@@ -143,7 +148,13 @@ def validate_evidence(
             status=CheckStatus.PASS if ok else CheckStatus.FAIL,
             evidence_ref=ref,
             failure_code=failure,
-            details="" if ok else f"文件不在冻结 Digest：{normalize_path(evidence.file_path)}",
+            details=""
+            if ok
+            else (
+                "证据缺少文件路径"
+                if failure == FailureCode.EVIDENCE_NOT_FOUND
+                else f"文件不在冻结 Digest：{normalize_path(evidence.file_path)}"
+            ),
         )
     )
     if not ok:
@@ -154,8 +165,8 @@ def validate_evidence(
                     check_code=code,
                     status=CheckStatus.SKIPPED,
                     evidence_ref=ref,
-                    failure_code=FailureCode.FILE_NOT_IN_DIGEST,
-                    details="前置文件检查失败",
+                    failure_code=failure,
+                    details="前置证据检查失败",
                 )
             )
         return checks
