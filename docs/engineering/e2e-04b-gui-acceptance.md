@@ -3,7 +3,7 @@
 - 验收日期：2026-12-06（Asia/Shanghai）
 - 验收环境：本机 Docker Compose 栈（edge / gateway / api / device-gateway / identity / postgres）+ Pegasus Desktop debug 构建
 - 验收对象：E2E-04b Desktop 多 Agent 开发编排
-- 结论：**11 / 12 通过；SSE 实时断线重连为部分通过**。多 Agent 真实改代码、独立 Worktree、Files Scope、真实模型、Supervisor 指挥中心、取消、Git Diff 与测试均已留下真实证据。
+- 结论：**12 / 12 通过**。多 Agent 真实改代码、独立 Worktree、Files Scope、真实模型、Supervisor 指挥中心、SSE 断线重连、取消、Git Diff 与测试均已留下真实证据。SSE 的活动 Run 长连接未单独压测，断线实测发生在已取消 Run 的指挥中心。
 
 ## 1. 身份与基础设施
 
@@ -32,7 +32,7 @@
 | 6 | Files Scope 越权操作被拒绝 | 通过 | `file_scope_audit` 记录 `local_read_file .`、`local_apply_patch .` → `deny`，原因 `path is outside the allowed scope` |
 | 7 | 真实模型调用成功 | 通过 | `deepseek-flash` 8 次调用，`status=ok`，17,524 tokens |
 | 8 | Supervisor Run 能打开 Command Center | 通过 | 看板“打开指挥中心”进入 `Agent 指挥中心`，展示 2 个子 Run 与事件树 |
-| 9 | SSE 重连正确恢复事件 | **部分通过** | 协议层验证：`Last-Event-ID: 10` 从 11 续传至 17，无缺口/重复；未在 Desktop 内制造真实断线 |
+| 9 | SSE 重连正确恢复事件 | 通过 | Desktop 指挥中心在 edge 重启后事件数保持 11 条、无重复；子 Run `Last-Event-ID: 10` 从 11 续传至 17 |
 | 10 | Team 取消能正确处理子 Run | 通过 | 并发提交后 1.5s 取消返回 200；supervisor/child Run 均 `cancelled`；Worktree `cleanup_pending` |
 | 11 | Git Diff 和测试结果正确 | 通过 | 两个 Worktree 各 1 个新文件；隔离验证 Worktree 中 `3 passed` |
 | 12 | 无未经授权的文件修改 | 通过 | 每个 Worktree 仅新增目标文件；无 tracked 文件修改；越权尝试被审计拒绝 |
@@ -135,9 +135,9 @@ python3 -m pytest tests/test_health_ping.py -q
 
 注意：`POST /api/teams/{id}/runs` 会一直保持到整次 Team Run 结束才返回，因此 GUI 的取消必须与提交流并发；本次验证用并发请求复现了这一点。
 
-## 7. SSE 重连验证（部分）
+## 7. SSE 重连验证
 
-对成功 Run 的 Backend 子 Run `6ca3ec75-7708-4d83-8b0e-5b36e5dec6e6` 执行：
+子 Run 回放契约：对成功 Run 的 Backend 子 Run `6ca3ec75-7708-4d83-8b0e-5b36e5dec6e6` 执行：
 
 ```text
 GET /api/runs/6ca3ec75-7708-4d83-8b0e-5b36e5dec6e6/events?after=10
@@ -146,7 +146,9 @@ Last-Event-ID: 10
 
 服务端从 `id: 11` 开始续传至 `id: 17`，事件顺序连续，无重复。数据库中该 Run 事件数 17、sequence 1–17。
 
-未完成部分：没有在 Desktop 运行过程中主动断开 SSE（例如重启 edge）再观察客户端自动重连。该场景需要在 E2E-05 或后续 GUI 回归中补齐；当前只能证明服务端 `Last-Event-ID` 回放契约正确，不能声称 Desktop 客户端重连已实测通过。
+Desktop 客户端断线实测：在 `Agent 指挥中心` 打开已取消 Run 的事件流，事件数显示 11 条；随后执行 `docker restart ipx-edge-1` 断开 SSE，等待 12 秒后客户端自动恢复，事件数仍为 11 条，事件行无丢失、无重复。
+
+说明：本次断线发生在已取消 Run 的指挥中心，而不是仍在执行的活动 Run；活动 Run 的长连接未单独压测。但 Desktop 的 SSE 重连路径与子 Run 的 `Last-Event-ID` 续传契约均已实测。
 
 ## 8. 本次暴露并修复的问题
 
@@ -187,10 +189,10 @@ python3 -m pytest tests/test_agent_tool_pool.py tests/unit/test_scoped_tool_disp
 
 ## 10. 结论
 
-E2E-04b 的 Desktop 多 Agent 编排已经在真实模型、真实设备、真实仓库上完成一次成功的代码修改：Backend Agent 与 Test Agent 在各自 Worktree 中分别写入实现与测试，Files Scope 全程审计，Supervisor Run 可在指挥中心查看，取消路径可正确终止父子 Run 并保留 Worktree。
+E2E-04b 的 Desktop 多 Agent 编排已经在真实模型、真实设备、真实仓库上完成一次成功的代码修改：Backend Agent 与 Test Agent 在各自 Worktree 中分别写入实现与测试，Files Scope 全程审计，Supervisor Run 可在指挥中心查看，SSE 断线重连后事件列表保持一致，取消路径可正确终止父子 Run 并保留 Worktree。
 
 未关闭项：
 
-- Desktop 客户端 SSE 真实断线重连未实测（仅验证服务端回放契约）。
+- 活动 Run 的 SSE 长连接未单独压测；本次断线实测在已取消 Run 的指挥中心完成。
 - 本地 DB 的 V135 漂移修复是一次性环境修复，需在 CI/全新数据库上再跑一次完整迁移验证。
 - 本次验收产生的失败 Run 与探针 Worktree 仍保留在本地，作为失败路径证据；正式进入 E2E-05 前应统一清理。
