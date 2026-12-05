@@ -1,12 +1,19 @@
-import { useCallback, useEffect, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import type { AgentRunSummary, InboxResponse } from "../../types";
 import { fmtTime } from "../../ui";
 import { client } from "../api";
 import { useNavigate } from "../router";
-import { PageHead } from "../ui";
+import { DataTable, EmptyState, PageHead, useLocalPagination } from "../ui";
 
 type ActivityFilter = "all" | "approval" | "question" | "failure" | "run";
+
+const KIND_LABEL: Record<string, string> = {
+  run: "运行",
+  approval: "审批",
+  question: "待确认",
+  failure: "失败",
+};
 
 export function ActivityPage() {
   const [runs, setRuns] = useState<AgentRunSummary[]>([]);
@@ -48,34 +55,48 @@ export function ActivityPage() {
     })),
   ].filter((item) => filter === "all" || item.kind === filter)
     .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+  const paged = useLocalPagination(items, 20);
 
-  function onClick(event: MouseEvent<HTMLElement>) {
-    const target = event.target as HTMLElement;
-    const filterButton = target.closest<HTMLElement>("[data-activity-filter]");
-    if (filterButton?.dataset.activityFilter) {
-      setFilter(filterButton.dataset.activityFilter as ActivityFilter);
-      return;
-    }
-    if (target.closest("[data-activity-refresh]")) { void load(); return; }
-    const row = target.closest<HTMLElement>("[data-activity-run]");
-    if (row?.dataset.activityRun) navigate(row.dataset.activityApproval === "true" ? "inbox" : "task-detail", row.dataset.activityRun);
-  }
+  useEffect(() => {
+    paged.reset();
+  }, [filter, paged.reset]);
 
-  return <section className="view active" data-panel="activity" onClick={onClick} aria-busy={loading}>
+  return <section className="view active" data-panel="activity" aria-busy={loading}>
     <PageHead
       title="活动"
       description="聚合需要你处理的审批、待确认、失败与最近的 Agent 运行。"
       actions={<>
-        <button className="btn" type="button" data-activity-refresh>刷新</button>
+        <button className="btn" type="button" onClick={() => void load()}>刷新</button>
       </>}
     />
     {error && <p className="form-error" role="alert">{error}</p>}
-    <div className="tabs ep-tabs">{([ ["all", "全部"], ["approval", "审批"], ["question", "待确认"], ["failure", "失败"], ["run", "运行"] ] as const).map(([id,label]) => <button key={id} className={`tab${filter === id ? " active" : ""}`} type="button" data-activity-filter={id}>{label}</button>)}</div>
+    <div className="tabs ep-tabs">{([ ["all", "全部"], ["approval", "审批"], ["question", "待确认"], ["failure", "失败"], ["run", "运行"] ] as const).map(([id,label]) => <button key={id} className={`tab${filter === id ? " active" : ""}`} type="button" onClick={() => setFilter(id)}>{label}</button>)}</div>
     <div className="note"><strong>当前可用范围</strong><p>活动流聚合「需要你」与最近 Agent 运行；文档、成员和系统配置变更事件尚未进入此视图。</p></div>
     <section className="panel"><div className="panel-head"><h2>时间线</h2><span className="more">{items.length}</span></div>
-      {loading && items.length === 0 ? <div className="panel-body">正在加载活动…</div> : items.length === 0 ? <div className="panel-body"><div className="empty-state"><strong>暂无活动</strong><p>运行任务或产生审批后会出现在这里</p></div></div> : items.map((item) => <button key={item.id} className="ep-row" type="button" data-activity-run={item.runId ?? ""} data-activity-approval={String(item.approval)}>
-        <span className="ep-row-main"><strong>{item.title}</strong><small>{item.detail}</small></span><span className="ep-row-side"><span className="chip">{item.kind}</span><small>{fmtTime(item.at)}</small></span>
-      </button>)}
+      <DataTable
+        columns={[
+          { key: "at", header: "时间", width: 120, render: (item) => fmtTime(item.at) },
+          { key: "kind", header: "类型", width: 80, render: (item) => <span className="chip">{KIND_LABEL[item.kind] ?? item.kind}</span> },
+          {
+            key: "title",
+            header: "内容",
+            render: (item) => (
+              <>
+                <div className="task-name">{item.title}</div>
+                <div className="task-sub">{item.detail}</div>
+              </>
+            ),
+          },
+        ]}
+        rows={paged.rows}
+        rowKey={(item) => item.id}
+        loading={loading && items.length === 0}
+        loadingLabel="正在加载活动"
+        fixedLayout
+        onRowClick={(item) => navigate(item.approval ? "inbox" : "task-detail", item.runId)}
+        empty={<EmptyState title="暂无活动" description="运行任务或产生审批后会出现在这里" />}
+        pagination={paged.pagination}
+      />
     </section>
   </section>;
 }

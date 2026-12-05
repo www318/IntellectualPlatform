@@ -14,7 +14,7 @@ import type {
 import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { goBack, navigate } from "../router";
-import { EmptyState } from "../ui";
+import { EmptyState, TablePager, useLocalPagination } from "../ui";
 
 type ToolFilter = "all" | "enabled" | "disabled";
 
@@ -829,6 +829,18 @@ export function McpPage() {
     return matches && (filter === "all" || (filter === "enabled" ? tool.enabled : !tool.enabled));
   });
   const selected = visibleTools.find((tool) => tool.tool_id === selectedToolId) ?? null;
+  const endpointsPaged = useLocalPagination(endpoints, 8);
+  const toolsPaged = useLocalPagination(visibleTools, 15);
+  const bindingsPaged = useLocalPagination(bindings, 10);
+
+  useEffect(() => {
+    toolsPaged.reset();
+  }, [query, filter, toolsPaged.reset]);
+
+  useEffect(() => {
+    bindingsPaged.reset();
+  }, [selectedAgentId, bindingsPaged.reset]);
+
   const badEndpoints = endpoints.filter(endpointBad).length;
   const bindingsCount = selected?.binding_count ?? bindings.filter((item) => item.enabled).length;
   const enabledTools = tools.filter((tool) => tool.enabled).length;
@@ -934,10 +946,15 @@ export function McpPage() {
               }
             />
           ) : (
-            <div className="admin-list">
-              <AdminRowHead cols={["名称与地址", "状态", "操作"]} />
-              {endpoints.map((endpoint) => endpointRow(endpoint))}
-            </div>
+            <>
+              <div className="admin-list">
+                <AdminRowHead cols={["名称与地址", "状态", "操作"]} />
+                {endpointsPaged.rows.map((endpoint) => endpointRow(endpoint))}
+              </div>
+              {endpoints.length > endpointsPaged.pagination.pageSize ? (
+                <TablePager pagination={endpointsPaged.pagination} />
+              ) : null}
+            </>
           )}
         </AdminPanel>
 
@@ -982,8 +999,11 @@ export function McpPage() {
             <>
               <div className="admin-list">
                 <AdminRowHead cols={["名称与说明", "属性", "操作"]} />
-                {visibleTools.map((tool) => toolRow(tool, tool.tool_id === selected?.tool_id))}
+                {toolsPaged.rows.map((tool) => toolRow(tool, tool.tool_id === selected?.tool_id))}
               </div>
+              {visibleTools.length > toolsPaged.pagination.pageSize ? (
+                <TablePager pagination={toolsPaged.pagination} />
+              ) : null}
               {selected ? (
                 <p className="table-foot">
                   已选择 {selected.name}（{selected.tool_id}）· 风险 {selected.risk_level} · 端点{" "}
@@ -1045,70 +1065,75 @@ export function McpPage() {
               }
             />
           ) : (
-            <div className="admin-list">
-              <AdminRowHead cols={["工具与说明", "属性", "操作"]} />
-              {bindings.map((item) => (
-                <div
-                  className="admin-row"
-                  key={item.tool_id}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`查看 ${item.name} 详情`}
-                  onClick={() => openDetail(item.tool_id)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      openDetail(item.tool_id);
-                    }
-                  }}
-                >
-                  <div className="admin-row-main">
-                    <div className="task-name">
-                      {item.name} <span className="admin-version">v{item.version}</span>
-                    </div>
-                    <div className="task-sub">{item.description || "无描述"}</div>
-                  </div>
-                  <div className="admin-meta">
-                    <RiskChip level={item.risk_level} />
-                    <span className={`chip${item.enabled ? " ok" : ""}`}>
-                      {item.enabled ? "启用" : "停用"}
-                    </span>
-                    {item.requires_approval ? (
-                      <span className="chip warn">需审批</span>
-                    ) : (
-                      <span className="chip">自动执行</span>
-                    )}
-                    <span className="chip">{item.transport}</span>
-                  </div>
-                  <div className="admin-row-actions">
-                    <button
-                      className="btn sm"
-                      type="button"
-                      onClick={(event) => {
-                        event.stopPropagation();
+            <>
+              <div className="admin-list">
+                <AdminRowHead cols={["工具与说明", "属性", "操作"]} />
+                {bindingsPaged.rows.map((item) => (
+                  <div
+                    className="admin-row"
+                    key={item.tool_id}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`查看 ${item.name} 详情`}
+                    onClick={() => openDetail(item.tool_id)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
                         openDetail(item.tool_id);
-                      }}
-                    >
-                      详情
-                    </button>
-                    {item.enabled ? (
+                      }
+                    }}
+                  >
+                    <div className="admin-row-main">
+                      <div className="task-name">
+                        {item.name} <span className="admin-version">v{item.version}</span>
+                      </div>
+                      <div className="task-sub">{item.description || "无描述"}</div>
+                    </div>
+                    <div className="admin-meta">
+                      <RiskChip level={item.risk_level} />
+                      <span className={`chip${item.enabled ? " ok" : ""}`}>
+                        {item.enabled ? "启用" : "停用"}
+                      </span>
+                      {item.requires_approval ? (
+                        <span className="chip warn">需审批</span>
+                      ) : (
+                        <span className="chip">自动执行</span>
+                      )}
+                      <span className="chip">{item.transport}</span>
+                    </div>
+                    <div className="admin-row-actions">
                       <button
                         className="btn sm"
                         type="button"
                         onClick={(event) => {
                           event.stopPropagation();
-                          void unbind(item.tool_id);
+                          openDetail(item.tool_id);
                         }}
                       >
-                        停用
+                        详情
                       </button>
-                    ) : (
-                      <span className="admin-hint">已停用</span>
-                    )}
+                      {item.enabled ? (
+                        <button
+                          className="btn sm"
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void unbind(item.tool_id);
+                          }}
+                        >
+                          停用
+                        </button>
+                      ) : (
+                        <span className="admin-hint">已停用</span>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+              {bindings.length > bindingsPaged.pagination.pageSize ? (
+                <TablePager pagination={bindingsPaged.pagination} />
+              ) : null}
+            </>
           )}
         </AdminPanel>
       </div>

@@ -5,7 +5,7 @@ import { client } from "../api";
 import type { CapabilityItem, CapabilityStatus } from "../capabilities-api";
 import { useCapabilities } from "../hooks/useCapabilities";
 import { goBack, useNavigate } from "../router";
-import { PageHead } from "../ui";
+import { PageHead, TablePager, useLocalPagination } from "../ui";
 
 const SOURCE_LABEL: Record<string, string> = {
   builtin: "内置",
@@ -85,6 +85,11 @@ export function ToolsPage() {
   }, [tools, query, source, location, status, risk]);
 
   const selected = visible.find((item) => item.id === selectedId) ?? visible[0] ?? null;
+  const paged = useLocalPagination(visible, 15);
+
+  useEffect(() => {
+    paged.reset();
+  }, [query, source, location, status, risk, agentId, paged.reset]);
 
   return (
     <section className="view active" data-panel="tools">
@@ -184,7 +189,7 @@ export function ToolsPage() {
             </div>
           ) : (
             <div className="cap-list" role="list">
-              {visible.map((item) => (
+              {paged.rows.map((item) => (
                 <button
                   key={`${item.id}:${item.version}`}
                   type="button"
@@ -211,6 +216,7 @@ export function ToolsPage() {
               ))}
             </div>
           )}
+          {visible.length > 0 ? <TablePager pagination={paged.pagination} /> : null}
         </section>
 
         <section className="panel cap-detail">

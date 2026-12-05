@@ -100,6 +100,11 @@ describe("DataTable", () => {
     expect(body[1].className).toBe("");
   });
 
+  it("固定列宽布局附加 ui-table-fixed", () => {
+    render(<DataTable columns={columns} rows={rows} rowKey={(row) => row.id} fixedLayout />);
+    expect(screen.getByRole("table").className).toContain("ui-table-fixed");
+  });
+
   it("行点击回调整行数据", () => {
     const onRowClick = vi.fn();
     render(<DataTable columns={columns} rows={rows} rowKey={(row) => row.id} onRowClick={onRowClick} />);

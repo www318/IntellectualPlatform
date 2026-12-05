@@ -4,7 +4,7 @@ import type { AuditLog, User } from "../../types";
 import { fmtTime } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
-import { DataTable, EmptyState, PageHead } from "../ui";
+import { DataTable, EmptyState, PageHead, useLocalPagination } from "../ui";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -63,6 +63,22 @@ export function AuditPage() {
     setQuery(String(form.get("q") ?? "").trim());
   }
 
+  const names = new Map(users.map((item) => [item.id, item.display_name || item.email]));
+  const needle = query.trim().toLowerCase();
+  const filtered = needle
+    ? logs.filter((log) => {
+        const name = log.user_id ? names.get(log.user_id) ?? log.user_id : "";
+        return [log.action, log.resource_type, log.resource_id, name].some((value) =>
+          String(value ?? "").toLowerCase().includes(needle),
+        );
+      })
+    : logs;
+  const paged = useLocalPagination(filtered, 20);
+
+  useEffect(() => {
+    paged.reset();
+  }, [needle, paged.reset]);
+
   if (!canManage) {
     return (
       <section className="view active" data-panel="audit">
@@ -81,17 +97,6 @@ export function AuditPage() {
       </section>
     );
   }
-
-  const names = new Map(users.map((item) => [item.id, item.display_name || item.email]));
-  const needle = query.trim().toLowerCase();
-  const filtered = needle
-    ? logs.filter((log) => {
-        const name = log.user_id ? names.get(log.user_id) ?? log.user_id : "";
-        return [log.action, log.resource_type, log.resource_id, name].some((value) =>
-          String(value ?? "").toLowerCase().includes(needle),
-        );
-      })
-    : logs;
 
   return (
     <section className="view active" data-panel="audit">
@@ -135,19 +140,21 @@ export function AuditPage() {
           ) : (
                           <DataTable<AuditLog>
                 columns={[
-                  { key: "created_at", header: "时间", render: (log) => fmtTime(log.created_at) },
-                  { key: "action", header: "操作", render: (log) => log.action },
-                  { key: "resource_type", header: "资源类型", render: (log) => log.resource_type },
-                  { key: "resource_id", header: "资源 ID", render: (log) => <code>{log.resource_id}</code> },
+                  { key: "created_at", header: "时间", width: 110, render: (log) => fmtTime(log.created_at) },
+                  { key: "action", header: "操作", width: 140, render: (log) => log.action },
+                  { key: "resource_type", header: "资源类型", width: 110, render: (log) => log.resource_type },
+                  { key: "resource_id", header: "资源 ID", width: 260, render: (log) => <code>{log.resource_id}</code> },
                   {
                     key: "user_id",
                     header: "用户",
+                    width: 120,
                     render: (log) => (log.user_id ? names.get(log.user_id) ?? log.user_id : "系统"),
                   },
                   { key: "details", header: "详情", render: (log) => <code>{preview(log.details, 200)}</code> },
                 ]}
-                rows={filtered}
+                rows={paged.rows}
                 rowKey={(log, index) => log.id ?? `${log.resource_type}-${log.resource_id}-${index}`}
+                pagination={paged.pagination}
               />
           )}
         </section>

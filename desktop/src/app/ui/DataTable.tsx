@@ -48,6 +48,8 @@ export interface DataTableProps<T> {
   /** 分页接口：组件只负责呈现与回调，不做任何数据请求。 */
   pagination?: DataTablePagination;
   density?: "compact" | "normal";
+  /** 固定列宽布局：长文本按列宽截断，不再把表格撑宽。 */
+  fixedLayout?: boolean;
 }
 
 /**
@@ -72,6 +74,7 @@ export function DataTable<T>({
   onSortChange,
   pagination,
   density = "normal",
+  fixedLayout = false,
 }: DataTableProps<T>) {
   const [internalSort, setInternalSort] = useState<DataTableSort | null>(defaultSort);
   const activeSort = sort === undefined ? internalSort : sort;
@@ -99,12 +102,10 @@ export function DataTable<T>({
     onSortChange?.(next);
   };
 
-  const totalPages = pagination ? Math.max(1, Math.ceil(pagination.total / pagination.pageSize)) : 1;
-
   return (
     <div className="ui-table">
       <div className="ep-table-wrap">
-        <table className={cn("ep-table", density === "compact" ? "ui-table-compact" : null)}>
+        <table className={cn("ep-table", density === "compact" ? "ui-table-compact" : null, fixedLayout ? "ui-table-fixed" : null)}>
           <thead>
             <tr>
               {columns.map((column) => {
@@ -172,31 +173,41 @@ export function DataTable<T>({
       {!loading && error ? <ErrorState message={error} /> : null}
       {!loading && !error && sortedRows.length === 0 ? (empty ?? <EmptyState title={emptyTitle} />) : null}
 
-      {pagination ? (
-        <div className="ui-table-pager">
-          <span className="ui-hint">
-            共 {pagination.total} 条 · 第 {pagination.page}/{totalPages} 页
-          </span>
-          <span className="ui-table-pager-actions">
-            <button
-              type="button"
-              className="btn sm"
-              disabled={pagination.page <= 1}
-              onClick={() => pagination.onPageChange(pagination.page - 1)}
-            >
-              上一页
-            </button>
-            <button
-              type="button"
-              className="btn sm"
-              disabled={pagination.page >= totalPages}
-              onClick={() => pagination.onPageChange(pagination.page + 1)}
-            >
-              下一页
-            </button>
-          </span>
-        </div>
-      ) : null}
+      {pagination ? <TablePager pagination={pagination} /> : null}
+    </div>
+  );
+}
+
+/**
+ * 分页条：表格与列表页共用，只负责展示与回调。
+ *
+ * 列表页没有表格语义时直接复用它，避免再写一套「上一页/下一页」。
+ */
+export function TablePager({ pagination }: { pagination: DataTablePagination }) {
+  const totalPages = Math.max(1, Math.ceil(pagination.total / pagination.pageSize));
+  return (
+    <div className="ui-table-pager">
+      <span className="ui-hint">
+        共 {pagination.total} 条 · 第 {pagination.page}/{totalPages} 页
+      </span>
+      <span className="ui-table-pager-actions">
+        <button
+          type="button"
+          className="btn sm"
+          disabled={pagination.page <= 1}
+          onClick={() => pagination.onPageChange(pagination.page - 1)}
+        >
+          上一页
+        </button>
+        <button
+          type="button"
+          className="btn sm"
+          disabled={pagination.page >= totalPages}
+          onClick={() => pagination.onPageChange(pagination.page + 1)}
+        >
+          下一页
+        </button>
+      </span>
     </div>
   );
 }

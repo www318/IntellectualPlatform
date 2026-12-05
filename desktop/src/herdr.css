@@ -9342,6 +9342,9 @@ body.ui-modal-open {
 .ui-table-compact td {
   padding: 6px 10px;
 }
+.ep-table.ui-table-fixed {
+  table-layout: fixed;
+}
 .ui-table-sort {
   display: inline-flex;
   align-items: center;
@@ -9367,6 +9370,10 @@ body.ui-modal-open {
   display: flex;
   align-items: center;
   gap: var(--ipx-space-2);
+}
+.panel > .ui-table-pager,
+.panel-body > .ui-table-pager {
+  padding: var(--ipx-space-2) var(--ipx-space-3);
 }
 .ui-table-pager-actions {
   margin-left: auto;

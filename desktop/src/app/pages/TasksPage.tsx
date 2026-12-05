@@ -5,7 +5,8 @@ import { fmtTime, statusMeta } from "../../ui";
 import { cancelControlTask, client, listControlTasks } from "../api";
 import type { TaskControlSnapshot } from "../api";
 import { useNavigate } from "../router";
-import { EmptyState, PageHead } from "../ui";
+import { DataTable, EmptyState, PageHead, TablePager, useLocalPagination } from "../ui";
+import type { DataTableColumn } from "../ui";
 
 /**
  * 任务中心。
@@ -34,32 +35,21 @@ function StatusChip({ status }: { status: string }) {
   return <span className={`chip${tone ? ` ${tone}` : ""}`}>{label}</span>;
 }
 
-function TaskRow({ run, onOpen }: { run: AgentRunSummary; onOpen: (id: string) => void }) {
-  return (
-    <button
-      className="trow"
-      type="button"
-      data-run-id={run.id}
-      aria-label={`查看运行 ${run.question || run.id}`}
-      onClick={() => onOpen(run.id)}
-    >
-      <span className="task-glyph">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      </span>
-      <span className="trow-main">
-        <span className="task-name">{run.question || "（无问题描述）"}</span>
-        <span className="task-sub">{run.id.slice(0, 8)} · {run.step_count} 步</span>
-      </span>
-      <span className="who">{run.agent_name || "自动路由"}</span>
-      <span className="who col-kb">{run.knowledge_base_name || "全部"}</span>
-      <span className="who col-steps">{run.step_count}</span>
-      <StatusChip status={run.status} />
-      <span className="time">{fmtTime(run.created_at)}</span>
-    </button>
-  );
-}
+const RUN_COLUMNS: DataTableColumn<AgentRunSummary>[] = [
+  {
+    key: "question",
+    header: "任务",
+    render: (run) => (
+      <>
+        <div className="task-name">{run.question || "（无问题描述）"}</div>
+        <div className="task-sub">{run.id.slice(0, 8)} · {run.step_count} 步</div>
+      </>
+    ),
+  },
+  { key: "agent", header: "Agent", width: 140, render: (run) => run.agent_name || "自动路由" },
+  { key: "status", header: "状态", width: 90, render: (run) => <StatusChip status={run.status} /> },
+  { key: "created_at", header: "创建时间", width: 120, render: (run) => fmtTime(run.created_at) },
+];
 
 export function TasksPage() {
   const [runs, setRuns] = useState<AgentRunSummary[]>([]);
@@ -140,6 +130,12 @@ export function TasksPage() {
   const completed = runs.filter((run) => run.status === "completed").length;
   const failed = runs.filter((run) => run.status === "failed").length;
   const visible = runs.filter((run) => match(run, filter));
+  const paged = useLocalPagination(visible, 20);
+  const taskPaged = useLocalPagination(controlRows, 10);
+
+  useEffect(() => {
+    paged.reset();
+  }, [filter, paged.reset]);
 
   return (
     <section className="view active" data-panel="tasks" aria-busy={loading}>
@@ -183,16 +179,22 @@ export function TasksPage() {
       </div>
 
       <section className="panel task-table">
-        {visible.length > 0 ? (
-          visible.map((run) => (
-            <TaskRow key={run.id} run={run} onOpen={(id) => navigate("task-detail", id)} />
-          ))
-        ) : (
-          <EmptyState
-            title={runs.length === 0 ? "还没有任务记录" : "当前筛选下没有任务"}
-            description={runs.length === 0 ? "点击右上角「新建任务」即可开始" : `共 ${runs.length} 条记录，换一个筛选看看`}
-          />
-        )}
+        <DataTable<AgentRunSummary>
+          columns={RUN_COLUMNS}
+          rows={paged.rows}
+          rowKey={(run) => run.id}
+          loading={loading && runs.length === 0}
+          loadingLabel="正在加载任务"
+          fixedLayout
+          onRowClick={(run) => navigate("task-detail", run.id)}
+          empty={
+            <EmptyState
+              title={runs.length === 0 ? "还没有任务记录" : "当前筛选下没有任务"}
+              description={runs.length === 0 ? "点击右上角「新建任务」即可开始" : `共 ${runs.length} 条记录，换一个筛选看看`}
+            />
+          }
+          pagination={paged.pagination}
+        />
       </section>
 
       <section className="panel task-table">
@@ -202,7 +204,7 @@ export function TasksPage() {
         </div>
         <div className="panel-body">
           {controlRows.length > 0 ? (
-            controlRows.map((task) => {
+            taskPaged.rows.map((task) => {
               const children = controlChildren[task.id];
               const terminal = ["succeeded", "failed", "cancelled"].includes(task.status);
               return (
@@ -283,6 +285,7 @@ export function TasksPage() {
           ) : (
             <div className="muted-box">暂无运行任务。桌面、手机与 CLI 共享同一任务记录。</div>
           )}
+          {controlRows.length > 0 ? <TablePager pagination={taskPaged.pagination} /> : null}
         </div>
       </section>
 

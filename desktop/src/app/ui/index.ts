@@ -1,6 +1,7 @@
 export { Button, type ButtonProps } from "./Button";
 export {
   DataTable,
+  TablePager,
   type DataTableColumn,
   type DataTablePagination,
   type DataTableProps,
@@ -23,3 +24,4 @@ export {
   type LoadingStateProps,
 } from "./StateViews";
 export { ToastProvider, useToast, type ToastKind, type ToastOptions } from "./Toast";
+export { useLocalPagination, type LocalPagination } from "./useLocalPagination";
