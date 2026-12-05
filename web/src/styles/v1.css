@@ -44,38 +44,6 @@
   padding: var(--ipx-space-4);
 }
 
-/* Buttons */
-.cx-primary-button,
-.cx-secondary-button {
-  min-height: 30px;
-  height: 30px;
-  padding: 0 var(--ipx-space-3);
-  border-radius: var(--ipx-radius-sm);
-  font-size: var(--ipx-text-12);
-  font-weight: 500;
-}
-
-.cx-primary-button {
-  border-color: var(--ipx-brand);
-  background: var(--ipx-brand);
-}
-
-.cx-primary-button:hover:not(:disabled) {
-  border-color: var(--ipx-brand-hover);
-  background: var(--ipx-brand-hover);
-}
-
-.cx-secondary-button {
-  border-color: var(--ipx-line-strong);
-  background: var(--ipx-surface);
-  color: var(--ipx-ink-2);
-}
-
-.cx-secondary-button:hover:not(:disabled) {
-  border-color: var(--ipx-brand-line);
-  background: var(--ipx-surface);
-}
-
 /* Pills -> compact chips */
 .cx-pill {
   height: 20px;
@@ -530,14 +498,6 @@
 .cx-admin-note {
   border-radius: var(--ipx-radius-sm);
   background: var(--ipx-surface-2);
-}
-
-.cx-admin-actions .cx-primary-button,
-.cx-admin-actions .cx-secondary-button {
-  min-height: 30px;
-  height: 30px;
-  padding: 0 var(--ipx-space-3);
-  font-size: var(--ipx-text-12);
 }
 
 .cx-admin-evidence li {

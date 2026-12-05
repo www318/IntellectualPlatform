@@ -13,6 +13,16 @@
 - 加载中：保留原文案宽度，文案改为"正在…"或显示 14px 指示器。
 - 禁止：渐变、彩色投影、图标在文字左侧除非图标有明确语义。
 
+### Web 实现（UI-06）
+
+- 原语：`web/src/components/ui.tsx` 的 `Button` / `TextButton` / `IconButton` / `Table`；样式只在 `web/src/styles/ui.css`。
+- `Button`：`variant`（`secondary` 默认 / `primary` / `ghost` / `danger`）+ `size`（`md` 28 / `sm` 24 / `lg` 32）+ `block`；默认 `type="button"`。
+- `TextButton`：行内或表格内的文字动作，对应 `.ipx-text-button`。
+- `IconButton`：必须传 `label`（渲染为 `aria-label`），对应 `.ipx-icon-button`。
+- `Table`：自带 `.ipx-table-wrap` 横向滚动容器；仅封装 `div.ipx-table-wrap > table.ipx-table` 这一种结构。
+- 页面不得再写 `className="button primary"`、`button subtle`、`cx-primary-button`、`cx-secondary-button` 或裸 `<button className="ipx-button">`；旧类与页面级 30/34/38px 尺寸覆盖已删除。
+- 页面 CSS 如需布局微调，选择器使用 `.ipx-button` / `.ipx-button.is-primary`，只改间距、宽度或对齐，不重定义高度与颜色。
+
 ## Input / Select / Textarea
 
 - 高度 30；圆角 6；边框 `--ipx-line-strong`；placeholder `--ipx-muted-2`。
@@ -111,7 +121,7 @@
 | `--ipx-sidebar-w` | 216px | 左侧工作区导航 |
 | `--ipx-inspector-w` / `-min` / `-max` | 320 / 300 / 340px | Inspector |
 
-UI-01/UI-02 只改造了令牌层与外壳；`app/ui` 组件（Button、Input、Select、Dialog、DataTable 等）自身的高度与圆角**本批未改**，仍按上表各节的历史值渲染，后续批次再对齐到令牌。
+UI-01/UI-02 只改造了令牌层与外壳；`app/ui` 组件（Button、Input、Select、Dialog、DataTable 等）自身的高度与圆角**本批未改**。Web 端已在 UI-06 把按钮与表格收敛到共享原语（28/24/32），Desktop `app/ui` 组件仍待后续批次对齐。
 
 ## 实现约束
 

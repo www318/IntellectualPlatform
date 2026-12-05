@@ -4,6 +4,7 @@ import { api } from "../../api";
 import type { DailyIntelligence } from "../../types";
 import { ContentPanel, DataRow, EmptyHint, FactList, PageHeader } from "../content";
 import type { Notify } from "../Toast";
+import { Button } from "../ui";
 
 function today(): string {
   const date = new Date();
@@ -45,9 +46,9 @@ export function DailyIntelligencePage({ notify }: { notify: Notify }) {
         actions={
           <div className="cx-page-actions">
             <input type="date" className="cx-date-input" value={date} onChange={(event) => setDate(event.target.value)} aria-label="日期" />
-            <button type="button" className="cx-primary-button" disabled={loading} onClick={() => void load(date)}>
+            <Button variant="primary" type="button" disabled={loading} onClick={() => void load(date)}>
               {loading ? "加载中…" : "查询"}
-            </button>
+            </Button>
           </div>
         }
       />

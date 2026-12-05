@@ -4,6 +4,7 @@ import { api } from "../api";
 import type { User } from "../types";
 import { Icon } from "./Icon";
 import type { Notify } from "./Toast";
+import { Button } from "./ui";
 
 interface Props {
   user: User;
@@ -88,8 +89,8 @@ export function ProfileDialog({ user, notify, onUpdated, onClose }: Props) {
             <strong>头像</strong>
             <small>PNG、JPEG、WebP，最大 2 MB</small>
             <div className="profile-avatar-actions">
-              <label className="button subtle">选择图片<input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={chooseAvatar} disabled={saving} /></label>
-              {(avatar || user.avatar_url) && <button className="button subtle" type="button" disabled={saving} onClick={() => { setFile(null); setRemoveAvatar(true); }}>移除头像</button>}
+              <label className="ipx-button">选择图片<input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={chooseAvatar} disabled={saving} /></label>
+              {(avatar || user.avatar_url) && <Button type="button" disabled={saving} onClick={() => { setFile(null); setRemoveAvatar(true); }}>移除头像</Button>}
             </div>
           </div>
         </div>
@@ -98,7 +99,7 @@ export function ProfileDialog({ user, notify, onUpdated, onClose }: Props) {
         <small id="profile-email-note" className="profile-field-note">邮箱由身份服务管理。</small>
         <label>个人简介<textarea name="bio" rows={4} maxLength={500} placeholder="介绍你的职责、专长或正在关注的领域" value={bio} onChange={(event) => setBio(event.target.value)} /></label>
         <div className="profile-char-count">{bio.length} / 500</div>
-        <div className="dialog-actions"><button className="button subtle" type="button" onClick={() => dialog.current?.close()} disabled={saving}>取消</button><button className="button primary" type="submit" disabled={saving}>{saving ? "保存中…" : "保存资料"}</button></div>
+        <div className="dialog-actions"><Button type="button" onClick={() => dialog.current?.close()} disabled={saving}>取消</Button><Button variant="primary" type="submit" disabled={saving}>{saving ? "保存中…" : "保存资料"}</Button></div>
       </form>
     </dialog>
   );

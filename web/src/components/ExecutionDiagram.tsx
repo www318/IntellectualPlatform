@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 
 import type { ExecutionRun, RunEventEnvelope } from "../types";
+import { Button } from "./ui";
 
 type Node = { key: string; kind: "agent" | "tool" | "team" | "human" | "result"; title: string; detail: string; status: "succeeded" | "failed" | "running" | "waiting" | "neutral"; sequence: number; latency?: number };
 const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char] ?? char));
@@ -81,5 +82,5 @@ export function ExecutionDiagram({ run, events }: { run: ExecutionRun; events: R
     const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IPX 任务调用与执行图</title><style>body{margin:0;padding:32px;background:#f3f5f8;color:#202b3d;font:14px system-ui,sans-serif}main{max-width:1020px;margin:auto}svg{display:block;width:100%;height:auto;border:1px solid #dfe4eb;border-radius:8px;background:#fbfaf7}</style></head><body><main>${svg}</main></body></html>`;
     const url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" })); const anchor = document.createElement("a"); anchor.href = url; anchor.download = `ipx-execution-${run.id.slice(0, 8)}.html`; anchor.click(); URL.revokeObjectURL(url);
   };
-  return <section className="execution-diagram"><div className="execution-diagram-head"><div><strong>任务调用与执行图</strong><p>依据这次运行实际记录的事件自动绘制；失败、等待和耗时均取自执行记录。</p></div><button className="ipx-button" type="button" onClick={download}>下载 HTML</button></div><div className="execution-diagram-canvas" dangerouslySetInnerHTML={{ __html: svg }} />{!events.length ? <small>这次运行没有保存事件明细，图中只显示任务起止状态。</small> : <small>按 IPX 内置的 diagram-design 规范生成，数据来源为本次运行事件流。</small>}</section>;
+  return <section className="execution-diagram"><div className="execution-diagram-head"><div><strong>任务调用与执行图</strong><p>依据这次运行实际记录的事件自动绘制；失败、等待和耗时均取自执行记录。</p></div><Button type="button" onClick={download}>下载 HTML</Button></div><div className="execution-diagram-canvas" dangerouslySetInnerHTML={{ __html: svg }} />{!events.length ? <small>这次运行没有保存事件明细，图中只显示任务起止状态。</small> : <small>按 IPX 内置的 diagram-design 规范生成，数据来源为本次运行事件流。</small>}</section>;
 }

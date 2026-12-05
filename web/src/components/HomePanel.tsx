@@ -13,7 +13,7 @@ import {
 import type { Tone } from "./content";
 import { Icon } from "./Icon";
 import type { Notify } from "./Toast";
-import { PageHeader, StatStrip } from "./ui";
+import { PageHeader, StatStrip, Button } from "./ui";
 import "../pages/home.css";
 
 interface Props {
@@ -141,10 +141,10 @@ export function HomePanel({ knowledgeBases, isAdmin, notify, onStart, onNavigate
         subtitle="查看企业知识、任务进展和需要处理的审批。"
         actions={
           <>
-            <button className="cx-secondary-button" type="button" onClick={() => void load()} disabled={refreshing}>
+            <Button type="button" onClick={() => void load()} disabled={refreshing}>
               <Icon name="clock" size={15} />
               {refreshing ? "刷新中" : "刷新数据"}
-            </button>
+            </Button>
             <PrimaryButton onClick={focusComposer}>
               <Icon name="plus" size={15} />
               新建任务

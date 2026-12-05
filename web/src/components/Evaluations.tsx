@@ -11,6 +11,7 @@ import {
   PageHeader,
   Section,
   StatusChip,
+  Button,
 } from "./ui";
 
 const SAMPLE_TEMPLATE = `[
@@ -123,9 +124,9 @@ export function Evaluations({ notify }: { notify: (message: string) => void }) {
           </div>
           {error ? <ErrorLine message={error} /> : null}
           <div className="ipx-inline" style={{ marginTop: "var(--ipx-space-3)" }}>
-            <button className="ipx-button is-primary" type="button" disabled={busy} onClick={() => void run()}>
+            <Button variant="primary" type="button" disabled={busy} onClick={() => void run()}>
               {busy ? "评估中…" : "运行评估"}
-            </button>
+            </Button>
           </div>
         </Section>
 

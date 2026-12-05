@@ -1,9 +1,4 @@
-import {
-  BoundaryNote,
-  CapabilityBadge,
-  PageHeader,
-  Section,
-} from "./ui";
+import { BoundaryNote, Button, CapabilityBadge, PageHeader, Section } from "./ui";
 
 function PlannedShell({
   title,
@@ -55,7 +50,7 @@ export function KnowledgeGraphPlan({ onNavigate }: { onNavigate: (view: string) 
       available="文档级关系图已在「知识库」的文档详情中提供，可查看文档之间的引用关系；企业级图谱查询与可视化尚未提供。"
     >
       <Section title="已有入口">
-        <button className="ipx-button" type="button" onClick={() => onNavigate("workspace")}>打开知识库</button>
+        <Button type="button" onClick={() => onNavigate("workspace")}>打开知识库</Button>
       </Section>
     </PlannedShell>
   );
@@ -75,7 +70,7 @@ export function A2APlan({ onNavigate }: { onNavigate: (view: string) => void }) 
       available="当前多 Agent 协作通过「Agent 团队」与「协作运行」在租户内完成；跨组织 A2A 协议尚未接入。"
     >
       <Section title="已有入口">
-        <button className="ipx-button" type="button" onClick={() => onNavigate("teams")}>打开 Agent 团队</button>
+        <Button type="button" onClick={() => onNavigate("teams")}>打开 Agent 团队</Button>
       </Section>
     </PlannedShell>
   );
@@ -95,7 +90,7 @@ export function ExperimentsPlan({ onNavigate }: { onNavigate: (view: string) => 
       available="「评估」页可以执行一次无状态评估并查看指标与阈值失败原因，但结果不会保存，也无法创建实验或对比历史基线。"
     >
       <Section title="已有入口">
-        <button className="ipx-button" type="button" onClick={() => onNavigate("evaluations")}>打开评估</button>
+        <Button type="button" onClick={() => onNavigate("evaluations")}>打开评估</Button>
       </Section>
     </PlannedShell>
   );

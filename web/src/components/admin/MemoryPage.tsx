@@ -18,6 +18,7 @@ import {
 import type { Tone } from "../content";
 import { Icon } from "../Icon";
 import type { Notify } from "../Toast";
+import { Button } from "../ui";
 
 const PREDICATE_LABELS: Record<string, string> = {
   RESPONSIBLE_FOR: "负责",
@@ -187,8 +188,8 @@ export function MemoryPage({ notify }: { notify: Notify }) {
                     value={filters.as_of}
                     onChange={(event) => setFilters((current) => ({ ...current, as_of: event.target.value }))}
                   />
-                  <button className="button subtle" type="submit">查询</button>
-                  <button className="button subtle" type="button" onClick={() => void clearFilters()}>清除</button>
+                  <Button type="submit">查询</Button>
+                  <Button type="button" onClick={() => void clearFilters()}>清除</Button>
                 </span>
               </label>
             </form>
@@ -252,7 +253,7 @@ export function MemoryPage({ notify }: { notify: Notify }) {
                     onChange={(event) => setAliasInput(event.target.value)}
                     placeholder="新增别名"
                   />
-                  <button className="button subtle" type="submit" disabled={!aliasInput.trim()}>添加</button>
+                  <Button type="submit" disabled={!aliasInput.trim()}>添加</Button>
                 </form>
                 <form className="workflow-form" onSubmit={mergeSelectedEntity}>
                   <label>
@@ -265,9 +266,9 @@ export function MemoryPage({ notify }: { notify: Notify }) {
                     </select>
                   </label>
                   <div className="workflow-actions">
-                    <button className="button subtle" type="submit" disabled={!mergeSourceId}>
+                    <Button type="submit" disabled={!mergeSourceId}>
                       合并到「{selectedEntity.name}」
-                    </button>
+                    </Button>
                   </div>
                 </form>
               </div>

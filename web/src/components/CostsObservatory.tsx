@@ -14,6 +14,7 @@ import type {
 } from "../types";
 import {
   BoundaryNote,
+  Button,
   CapabilityBadge,
   EmptyState,
   ErrorLine,
@@ -21,6 +22,7 @@ import {
   Section,
   Skeleton,
   StatusChip,
+  Table,
 } from "./ui";
 
 const GROUPS = [
@@ -130,14 +132,15 @@ export function CostsObservatory() {
             actions={
               <div className="ipx-inline">
                 {USAGE_RANGES.map((range) => (
-                  <button
+                  <Button
                     key={range}
-                    className={`ipx-button is-small${usageDays === range ? " is-primary" : ""}`}
+                    size="sm"
+                    variant={usageDays === range ? "primary" : "secondary"}
                     type="button"
                     onClick={() => setUsageDays(range)}
                   >
                     近 {range} 天
-                  </button>
+                  </Button>
                 ))}
               </div>
             }
@@ -145,8 +148,7 @@ export function CostsObservatory() {
             {!usage || usage.items.length === 0 ? (
               <p className="ipx-small">所选时间范围内没有模型调用。</p>
             ) : (
-              <div className="ipx-table-wrap">
-                <table className="ipx-table">
+              <Table>
                   <thead>
                     <tr>
                       <th>用途</th>
@@ -171,8 +173,7 @@ export function CostsObservatory() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
-              </div>
+                </Table>
             )}
           </Section>
           <Section
@@ -215,8 +216,7 @@ export function CostsObservatory() {
                   {formatMoney(integrity.amount_actual)}。成本预算只统计已定价条目，缺口期间预算会被低估。
                 </p>
                 {integrity.missing_prices.length > 0 ? (
-                  <div className="ipx-table-wrap">
-                    <table className="ipx-table">
+                  <Table>
                       <thead>
                         <tr>
                           <th>供应商</th>
@@ -233,8 +233,7 @@ export function CostsObservatory() {
                           </tr>
                         ))}
                       </tbody>
-                    </table>
-                  </div>
+                    </Table>
                 ) : null}
               </>
             )}
@@ -245,14 +244,15 @@ export function CostsObservatory() {
             actions={
               <div className="ipx-inline">
                 {GROUPS.map((group) => (
-                  <button
+                  <Button
                     key={group.id}
-                    className={`ipx-button is-small${groupBy === group.id ? " is-primary" : ""}`}
+                    size="sm"
+                    variant={groupBy === group.id ? "primary" : "secondary"}
                     type="button"
                     onClick={() => setGroupBy(group.id)}
                   >
                     {group.label}
-                  </button>
+                  </Button>
                 ))}
               </div>
             }
@@ -281,8 +281,7 @@ export function CostsObservatory() {
             {entries.length === 0 ? (
               <EmptyState title="还没有成本条目" description="模型调用完成计价后，成本条目会出现在这里。" />
             ) : (
-              <div className="ipx-table-wrap">
-                <table className="ipx-table">
+              <Table>
                   <thead>
                     <tr>
                       <th>时间</th>
@@ -307,8 +306,7 @@ export function CostsObservatory() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
-              </div>
+                </Table>
             )}
           </Section>
 
@@ -317,8 +315,7 @@ export function CostsObservatory() {
               <p className="ipx-small">还没有预算。预算写入 API 已存在，但当前页面不提供编辑。</p>
             ) : (
               <>
-              <div className="ipx-table-wrap">
-                <table className="ipx-table">
+              <Table>
                   <thead>
                     <tr>
                       <th>范围</th>
@@ -349,8 +346,7 @@ export function CostsObservatory() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
-              </div>
+                </Table>
               <p className="ipx-small">
                 超额策略为「暂停调用 / 需审批」时，超出限额会拒绝下一次模型调用；「仅告警」只记录，不阻止。
               </p>
@@ -362,8 +358,7 @@ export function CostsObservatory() {
             {prices.length === 0 ? (
               <p className="ipx-small">还没有模型价格。未配置价格的调用不会产生可计算金额。</p>
             ) : (
-              <div className="ipx-table-wrap">
-                <table className="ipx-table">
+              <Table>
                   <thead>
                     <tr>
                       <th>供应商</th>
@@ -386,8 +381,7 @@ export function CostsObservatory() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
-              </div>
+                </Table>
             )}
           </Section>
         </>

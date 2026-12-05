@@ -14,6 +14,8 @@ import {
   Section,
   Skeleton,
   StatusChip,
+  Button,
+  Table,
 } from "./ui";
 
 const RISK_OPTIONS = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const;
@@ -184,7 +186,7 @@ export function Automations({
         title="自动化"
         subtitle="按固定间隔重复执行 Agent 问题，并限制可用工具与最高风险级别。"
         badge={<CapabilityBadge state="partial" detail="调度定义可管理；执行依赖服务端 worker" />}
-        actions={<button className="ipx-button is-primary" type="button" onClick={openCreate}>新建自动化</button>}
+        actions={<Button variant="primary" type="button" onClick={openCreate}>新建自动化</Button>}
       />
 
       <BoundaryNote title="当前可用范围">
@@ -200,12 +202,11 @@ export function Automations({
           <EmptyState
             title="还没有自动化"
             description="创建一个定时任务，让 Agent 按固定间隔重复回答同一个问题。"
-            action={<button className="ipx-button is-primary" type="button" onClick={openCreate}>新建自动化</button>}
+            action={<Button variant="primary" type="button" onClick={openCreate}>新建自动化</Button>}
           />
         </Section>
       ) : (
-        <div className="ipx-table-wrap">
-          <table className="ipx-table">
+        <Table>
             <thead>
               <tr>
                 <th>名称</th>
@@ -237,19 +238,18 @@ export function Automations({
                   <td className="nowrap">{schedule.enabled ? formatDateTime(schedule.next_run_at) : "—"}</td>
                   <td>
                     <div className="ipx-inline">
-                      <button className="ipx-button is-small" type="button" onClick={() => void runNow(schedule)}>运行</button>
-                      <button className="ipx-button is-small" type="button" onClick={() => void toggle(schedule)}>
+                      <Button size="sm" type="button" onClick={() => void runNow(schedule)}>运行</Button>
+                      <Button size="sm" type="button" onClick={() => void toggle(schedule)}>
                         {schedule.enabled ? "停用" : "启用"}
-                      </button>
-                      <button className="ipx-button is-small" type="button" onClick={() => openEdit(schedule)}>编辑</button>
-                      <button className="ipx-button is-small is-danger" type="button" onClick={() => setPendingDelete(schedule)}>删除</button>
+                      </Button>
+                      <Button size="sm" type="button" onClick={() => openEdit(schedule)}>编辑</Button>
+                      <Button variant="danger" size="sm" type="button" onClick={() => setPendingDelete(schedule)}>删除</Button>
                     </div>
                   </td>
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+          </Table>
       )}
 
       <Dialog
@@ -259,10 +259,10 @@ export function Automations({
         onClose={() => setFormOpen(false)}
         footer={
           <>
-            <button className="ipx-button" type="button" onClick={() => setFormOpen(false)}>取消</button>
-            <button className="ipx-button is-primary" type="button" disabled={busy} onClick={() => void save()}>
+            <Button type="button" onClick={() => setFormOpen(false)}>取消</Button>
+            <Button variant="primary" type="button" disabled={busy} onClick={() => void save()}>
               {busy ? "保存中…" : editing ? "保存修改" : "创建自动化"}
-            </button>
+            </Button>
           </>
         }
       >
@@ -312,8 +312,8 @@ export function Automations({
         onClose={() => setPendingDelete(null)}
         footer={
           <>
-            <button className="ipx-button" type="button" onClick={() => setPendingDelete(null)}>取消</button>
-            <button className="ipx-button is-danger" type="button" disabled={busy} onClick={() => void remove()}>删除</button>
+            <Button type="button" onClick={() => setPendingDelete(null)}>取消</Button>
+            <Button variant="danger" type="button" disabled={busy} onClick={() => void remove()}>删除</Button>
           </>
         }
       />

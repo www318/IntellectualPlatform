@@ -16,6 +16,7 @@ import type { Tone } from "../content";
 import { Icon } from "../Icon";
 import type { Notify } from "../Toast";
 import { WorkflowCanvas } from "../WorkflowCanvas";
+import { Button } from "../ui";
 
 const SAMPLE_WORKFLOW = {
   nodes: [
@@ -275,9 +276,8 @@ export function WorkflowsPage({ notify }: { notify: Notify }) {
               <pre>{definition}</pre>
             </details>
             <div className="dialog-actions">
-              <button className="button subtle" type="button" onClick={() => setDialogOpen(false)}>取消</button>
-              <button
-                className="button subtle"
+              <Button type="button" onClick={() => setDialogOpen(false)}>取消</Button>
+              <Button
                 type="button"
                 onClick={() => {
                   try {
@@ -289,8 +289,8 @@ export function WorkflowsPage({ notify }: { notify: Notify }) {
                 }}
               >
                 本地校验
-              </button>
-              <button className="button primary" type="submit">创建并发布版本</button>
+              </Button>
+              <Button variant="primary" type="submit">创建并发布版本</Button>
             </div>
             <p className="workflow-hint">支持设置值、传递输入、合并列表、求和、知识问答五类节点；知识问答沿用检索与 ACL 过滤。</p>
           </form>

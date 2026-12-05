@@ -1,4 +1,4 @@
-import { BoundaryNote, CapabilityBadge, PageHeader, Section, StatusChip } from "./ui";
+import { BoundaryNote, CapabilityBadge, PageHeader, Section, StatusChip, TextButton } from "./ui";
 
 export function Policies({ onNavigate }: { onNavigate: (view: string) => void }) {
   return (
@@ -27,32 +27,32 @@ export function Policies({ onNavigate }: { onNavigate: (view: string) => void })
             <tr>
               <td>角色权限（RBAC）</td>
               <td>管理员与普通成员角色；管理分区对普通成员显示权限说明。</td>
-              <td><button className="ipx-text-button" type="button" onClick={() => onNavigate("settings")}>系统设置</button></td>
+              <td><TextButton type="button" onClick={() => onNavigate("settings")}>系统设置</TextButton></td>
             </tr>
             <tr>
               <td>文档 ACL</td>
               <td>文档级 ACL 条目在知识库文档详情中维护。</td>
-              <td><button className="ipx-text-button" type="button" onClick={() => onNavigate("workspace")}>知识库</button></td>
+              <td><TextButton type="button" onClick={() => onNavigate("workspace")}>知识库</TextButton></td>
             </tr>
             <tr>
               <td>工具审批</td>
               <td>高风险工具执行前创建审批；不同管理员批准/拒绝。</td>
-              <td><button className="ipx-text-button" type="button" onClick={() => onNavigate("approvals")}>审批中心</button></td>
+              <td><TextButton type="button" onClick={() => onNavigate("approvals")}>审批中心</TextButton></td>
             </tr>
             <tr>
               <td>运行权限模式</td>
               <td>运行记录保留 permission_mode；等待审批的运行会暂停在事件流中。</td>
-              <td><button className="ipx-text-button" type="button" onClick={() => onNavigate("runs")}>运行与 Trace</button></td>
+              <td><TextButton type="button" onClick={() => onNavigate("runs")}>运行与 Trace</TextButton></td>
             </tr>
             <tr>
               <td>自动化限制</td>
               <td>调度可限制允许工具与最高风险级别。</td>
-              <td><button className="ipx-text-button" type="button" onClick={() => onNavigate("automations")}>自动化</button></td>
+              <td><TextButton type="button" onClick={() => onNavigate("automations")}>自动化</TextButton></td>
             </tr>
             <tr>
               <td>审计记录</td>
               <td>关键写操作写入 audit_logs；可按操作、资源与用户查看。</td>
-              <td><button className="ipx-text-button" type="button" onClick={() => onNavigate("audit")}>审计日志</button></td>
+              <td><TextButton type="button" onClick={() => onNavigate("audit")}>审计日志</TextButton></td>
             </tr>
           </tbody>
         </table>

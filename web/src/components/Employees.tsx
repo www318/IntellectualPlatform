@@ -18,6 +18,7 @@ import type { Tone } from "./content";
 import { Icon } from "./Icon";
 import type { Notify } from "./Toast";
 import "../pages/directory.css";
+import { Button } from "./ui";
 
 interface Props {
   isAdmin: boolean;
@@ -302,10 +303,10 @@ export function Employees({ isAdmin, notify, onUseAgent }: Props) {
               {tools.length === 0 && <p className="muted">当前租户还没有注册工具。</p>}
             </fieldset>
             <div className="dialog-actions">
-              <button className="button subtle" type="button" onClick={() => setOpen(false)}>取消</button>
-              <button className="button primary" type="submit" disabled={creating}>
+              <Button type="button" onClick={() => setOpen(false)}>取消</Button>
+              <Button variant="primary" type="submit" disabled={creating}>
                 {creating ? "创建中…" : "创建"}
-              </button>
+              </Button>
             </div>
           </form>
         </dialog>

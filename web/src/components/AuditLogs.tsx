@@ -12,6 +12,8 @@ import {
   PageHeader,
   Section,
   Skeleton,
+  Button,
+  Table,
 } from "./ui";
 
 export function AuditLogs({ isAdmin }: { isAdmin: boolean }) {
@@ -88,7 +90,7 @@ export function AuditLogs({ isAdmin }: { isAdmin: boolean }) {
             placeholder="操作、资源类型、资源 ID 或用户"
           />
         </label>
-        <button className="ipx-button" type="button" onClick={() => void load()}>刷新</button>
+        <Button type="button" onClick={() => void load()}>刷新</Button>
         <span className="ipx-small">{filtered.length} / {logs.length} 条</span>
       </div>
 
@@ -104,8 +106,7 @@ export function AuditLogs({ isAdmin }: { isAdmin: boolean }) {
           />
         </Section>
       ) : (
-        <div className="ipx-table-wrap">
-          <table className="ipx-table">
+        <Table>
             <thead>
               <tr>
                 <th>时间</th>
@@ -130,8 +131,7 @@ export function AuditLogs({ isAdmin }: { isAdmin: boolean }) {
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+          </Table>
       )}
     </>
   );

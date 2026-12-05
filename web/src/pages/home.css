@@ -65,7 +65,7 @@
   color: var(--cx-ink);
 }
 
-.cx-home-scope .cx-primary-button {
+.cx-home-scope .ipx-button.is-primary {
   margin-left: auto;
 }
 

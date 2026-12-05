@@ -6,6 +6,7 @@ import type { AgentRunResult, Citation, ConversationMessage, Department, Documen
 import { Icon } from "./Icon";
 import { KnowledgeGraph as KnowledgeGraphView } from "./KnowledgeGraph";
 import type { Notify } from "./Toast";
+import { Button } from "./ui";
 
 interface Props {
   kb: KnowledgeBase;
@@ -508,8 +509,8 @@ export function KnowledgeBaseDetail({ kb, isAdmin, notify, onClose }: Props) {
   function docActions(document: DocumentItem) {
     return (
       <>
-        {document.status === "failed" && <button className="button subtle doc-reindex" type="button" disabled={busyDocument === document.id} onClick={() => void reindex(document)}>重新索引</button>}
-        {isAdmin && <button className="button subtle doc-acl" type="button" onClick={() => void openAcl(document)}>可见范围</button>}
+        {document.status === "failed" && <Button className="doc-reindex" type="button" disabled={busyDocument === document.id} onClick={() => void reindex(document)}>重新索引</Button>}
+        {isAdmin && <Button className="doc-acl" type="button" onClick={() => void openAcl(document)}>可见范围</Button>}
         <button className="doc-meta" type="button" title="编辑文档属性" onClick={() => openMetadata(document)}><Icon name="settings" size={15} /></button>
         <button className="doc-links" type="button" title="引用关系（反向链接）" onClick={() => void openLinks(document)}><Icon name="flow" size={15} /></button>
         <button className="doc-graph" type="button" title="知识图谱" onClick={() => void openGraph(document)}><Icon name="memory" size={15} /></button>
@@ -572,11 +573,11 @@ export function KnowledgeBaseDetail({ kb, isAdmin, notify, onClose }: Props) {
               <p>上传 PDF、TXT 或 Markdown，或从网页导入，解析完成后才能被检索</p>
             </div>
             <div className="panel-head-actions">
-              <button className="button subtle" type="button" onClick={() => setUrlImportOpen((open) => !open)}>
+              <Button type="button" onClick={() => setUrlImportOpen((open) => !open)}>
                 <Icon name="paperclip" size={14} />
                 导入 URL
-              </button>
-              <label className="button primary upload-button">
+              </Button>
+              <label className="ipx-button is-primary upload-button">
                 <Icon name="upload" size={14} />
                 {uploading ? "上传中…" : "上传文档"}
                 <input
@@ -600,9 +601,9 @@ export function KnowledgeBaseDetail({ kb, isAdmin, notify, onClose }: Props) {
                 onChange={(event) => setImportUrl(event.target.value)}
                 onKeyDown={(event) => { if (event.key === "Enter") void importFromUrl(); }}
               />
-              <button className="button primary" type="button" disabled={importingUrl || !importUrl.trim()} onClick={() => void importFromUrl()}>
+              <Button variant="primary" type="button" disabled={importingUrl || !importUrl.trim()} onClick={() => void importFromUrl()}>
                 {importingUrl ? "抓取中…" : "抓取并入库"}
-              </button>
+              </Button>
             </div>
           )}
           <div className={`upload-dropzone ${dragging ? "dragging" : ""}`} onDragOver={(event) => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={onDrop}>
@@ -622,7 +623,7 @@ export function KnowledgeBaseDetail({ kb, isAdmin, notify, onClose }: Props) {
                 {groupKeys.map((key) => <option key={key} value={key}>按 {key}</option>)}
               </select>
             )}
-            <button className="button subtle" type="button" onClick={() => void loadDocuments()}>刷新</button>
+            <Button type="button" onClick={() => void loadDocuments()}>刷新</Button>
           </div>
           <div id="documents" className={viewMode === "table" ? "document-table" : "document-list"}>
             {visibleDocuments.length === 0 ? (
@@ -695,7 +696,7 @@ export function KnowledgeBaseDetail({ kb, isAdmin, notify, onClose }: Props) {
           </div>
           {isAdmin && aclDocument && (
             <div className="acl-editor" aria-label="文档可见范围设置">
-              <div className="acl-editor-head"><div><strong>{aclDocument.filename}</strong><small>明确授权后，仅所列用户、部门或角色可读；管理员仍可管理。</small></div><button className="button subtle" type="button" onClick={() => setAclDocument(null)}>关闭</button></div>
+              <div className="acl-editor-head"><div><strong>{aclDocument.filename}</strong><small>明确授权后，仅所列用户、部门或角色可读；管理员仍可管理。</small></div><Button type="button" onClick={() => setAclDocument(null)}>关闭</Button></div>
               <div className="acl-chip-list">
                 {aclEntries.length === 0 ? <span className="acl-default">未设置专属范围：沿用数据源权限；人工上传文档对租户内用户可见。</span> : aclEntries.map((entry) => (
                   <span className="acl-chip" key={`${entry.subject_type}:${entry.subject_id}`}>{aclLabel(entry)}<button type="button" aria-label={`移除 ${aclLabel(entry)}`} onClick={() => setAclEntries((current) => current.filter((item) => item !== entry))}>×</button></span>
@@ -704,8 +705,8 @@ export function KnowledgeBaseDetail({ kb, isAdmin, notify, onClose }: Props) {
               <div className="acl-add-row">
                 <select aria-label="授权对象类型" value={aclTargetType} onChange={(event) => { setAclTargetType(event.target.value as "department" | "user" | "role"); setAclTarget(""); }}><option value="department">部门</option><option value="user">用户</option><option value="role">角色</option></select>
                 {aclTargetType === "role" ? <input aria-label="角色名称" placeholder="输入角色名称" value={aclTarget} onChange={(event) => setAclTarget(event.target.value)} /> : <select aria-label="授权对象" value={aclTarget} onChange={(event) => setAclTarget(event.target.value)}><option value="">选择{aclTargetType === "user" ? "用户" : "部门"}</option>{aclTargetType === "user" ? users.map((user) => <option key={user.id} value={user.id}>{user.display_name} · {user.email}</option>) : departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select>}
-                <button className="button subtle" type="button" disabled={!aclTarget.trim()} onClick={addAclTarget}>添加</button>
-                <button className="button primary" type="button" disabled={savingAcl} onClick={() => void saveAcl()}>{savingAcl ? "保存中…" : "保存范围"}</button>
+                <Button type="button" disabled={!aclTarget.trim()} onClick={addAclTarget}>添加</Button>
+                <Button variant="primary" type="button" disabled={savingAcl} onClick={() => void saveAcl()}>{savingAcl ? "保存中…" : "保存范围"}</Button>
               </div>
             </div>
           )}
@@ -713,7 +714,7 @@ export function KnowledgeBaseDetail({ kb, isAdmin, notify, onClose }: Props) {
             <div className="acl-editor metadata-editor" aria-label="文档属性编辑">
               <div className="acl-editor-head">
                 <div><strong>{metadataDocument.filename}</strong><small>以 JSON 形式编辑文档元数据，例如 title、tags、category、source。每个版本独立保存。</small></div>
-                <button className="button subtle" type="button" onClick={() => setMetadataDocument(null)}>关闭</button>
+                <Button type="button" onClick={() => setMetadataDocument(null)}>关闭</Button>
               </div>
               {templates.length > 0 && (
                 <div className="acl-add-row template-apply">
@@ -728,7 +729,7 @@ export function KnowledgeBaseDetail({ kb, isAdmin, notify, onClose }: Props) {
               )}
               <textarea className="metadata-json" rows={9} spellCheck={false} aria-label="文档属性 JSON" value={metadataDraft} onChange={(event) => setMetadataDraft(event.target.value)} />
               <div className="acl-add-row">
-                <button className="button primary" type="button" disabled={savingMetadata} onClick={() => void saveMetadata()}>{savingMetadata ? "保存中…" : "保存属性"}</button>
+                <Button variant="primary" type="button" disabled={savingMetadata} onClick={() => void saveMetadata()}>{savingMetadata ? "保存中…" : "保存属性"}</Button>
               </div>
             </div>
           )}
@@ -736,7 +737,7 @@ export function KnowledgeBaseDetail({ kb, isAdmin, notify, onClose }: Props) {
             <div className="acl-editor links-editor" aria-label="引用关系">
               <div className="acl-editor-head">
                 <div><strong>{linksDocument.filename}</strong><small>反向链接（谁引用了它）与正向引用（它引用了谁）。</small></div>
-                <button className="button subtle" type="button" onClick={() => setLinksDocument(null)}>关闭</button>
+                <Button type="button" onClick={() => setLinksDocument(null)}>关闭</Button>
               </div>
               {linksLoading ? (
                 <p className="links-empty">加载中…</p>
@@ -778,7 +779,7 @@ export function KnowledgeBaseDetail({ kb, isAdmin, notify, onClose }: Props) {
                         {documents.filter((document) => document.id !== linksDocument.id).map((document) => <option key={document.id} value={document.id}>{document.filename} · v{document.version}</option>)}
                       </select>
                       <input aria-label="关系类型" placeholder="关系类型（默认 references）" value={relationType} onChange={(event) => setRelationType(event.target.value)} />
-                      <button className="button subtle" type="button" disabled={!relationTargetId.trim() || savingRelation} onClick={() => void createRelation()}>添加引用</button>
+                      <Button type="button" disabled={!relationTargetId.trim() || savingRelation} onClick={() => void createRelation()}>添加引用</Button>
                     </div>
                   </div>
                 </>
@@ -789,7 +790,7 @@ export function KnowledgeBaseDetail({ kb, isAdmin, notify, onClose }: Props) {
             <div className="acl-editor graph-editor" aria-label="知识图谱">
               <div className="acl-editor-head">
                 <div><strong>{graphDocument.filename}</strong><small>围绕本文档的局部知识图谱：文档关系与共享实体。</small></div>
-                <button className="button subtle" type="button" onClick={() => setGraphDocument(null)}>关闭</button>
+                <Button type="button" onClick={() => setGraphDocument(null)}>关闭</Button>
               </div>
               {graphLoading ? (
                 <p className="links-empty">加载图谱中…</p>
@@ -810,7 +811,7 @@ export function KnowledgeBaseDetail({ kb, isAdmin, notify, onClose }: Props) {
             <div className="acl-editor versions-editor" aria-label="版本历史">
               <div className="acl-editor-head">
                 <div><strong>{versionsDocument.filename}</strong><small>同名文件每次上传生成一个新版本，可对比任意两个版本的内容变化。</small></div>
-                <button className="button subtle" type="button" onClick={() => setVersionsDocument(null)}>关闭</button>
+                <Button type="button" onClick={() => setVersionsDocument(null)}>关闭</Button>
               </div>
               {versionsLoading ? (
                 <p className="links-empty">加载版本中…</p>
@@ -824,9 +825,9 @@ export function KnowledgeBaseDetail({ kb, isAdmin, notify, onClose }: Props) {
                         {item.is_current ? (
                           <span className="version-current">当前</span>
                         ) : (
-                          <button className="button subtle version-restore" type="button" disabled={restoringVersion === item.version} onClick={() => void restoreVersion(item.version)}>
+                          <Button className="version-restore" type="button" disabled={restoringVersion === item.version} onClick={() => void restoreVersion(item.version)}>
                             {restoringVersion === item.version ? "恢复中…" : "恢复"}
-                          </button>
+                          </Button>
                         )}
                       </div>
                     ))}
@@ -840,7 +841,7 @@ export function KnowledgeBaseDetail({ kb, isAdmin, notify, onClose }: Props) {
                     <select aria-label="对比目标版本" value={diffTo} onChange={(event) => setDiffTo(Number(event.target.value))}>
                       {versions.versions.map((item) => <option key={item.version} value={item.version}>v{item.version}{item.is_current ? "（当前）" : ""}</option>)}
                     </select>
-                    <button className="button subtle" type="button" disabled={diffFrom === diffTo || diffLoading} onClick={() => void runDiff(versionsDocument.id, diffFrom, diffTo)}>对比</button>
+                    <Button type="button" disabled={diffFrom === diffTo || diffLoading} onClick={() => void runDiff(versionsDocument.id, diffFrom, diffTo)}>对比</Button>
                   </div>
                   {diffLoading ? (
                     <p className="links-empty">对比中…</p>
@@ -906,15 +907,15 @@ export function KnowledgeBaseDetail({ kb, isAdmin, notify, onClose }: Props) {
               value={question}
               onChange={(event) => setQuestion(event.target.value)}
             />
-            <button className="button primary full" type="submit" disabled={asking}>
+            <Button variant="primary" block type="submit" disabled={asking}>
               <Icon name="spark" size={15} />
               {asking ? "正在检索…" : "检索并回答"}
-            </button>
+            </Button>
           </form>
 
           {run && (
             <div id="answer-box" className="answer-box">
-              <div className="answer-actions"><button className="button subtle" type="button" onClick={() => void copyAnswer()}>复制回答</button><button className="button subtle" type="button" onClick={() => { setRun(null); setMessages([]); setConversationId(null); setQuestion(""); }}>新对话</button></div>
+              <div className="answer-actions"><Button type="button" onClick={() => void copyAnswer()}>复制回答</Button><Button type="button" onClick={() => { setRun(null); setMessages([]); setConversationId(null); setQuestion(""); }}>新对话</Button></div>
               <strong>Agent 执行轨迹</strong>
               <ul className="trace-list">
                 {trace.map((item) => (

@@ -115,3 +115,27 @@ IPX 的骨架已经具备真实产品能力：双模式 Desktop 外壳、命令�
 
 - 截图验收走浏览器 dev server，Monaco 编辑器、终端、Git 面板与本地文件访问（Tauri 专属）未验证。
 - Web 与 Desktop 色板不一致：桌面端色板只在桌面覆盖块里，共享源未改。
+
+## 9. UI-06 记录（2026-12-05）
+
+范围：Web 共享组件原语 + 按钮/表格统一。PhoneConsole（`.ph-*`）、导航与结构类图标按钮、页面级重设计不在本轮。
+
+已改：
+
+- `web/src/components/ui.tsx` 新增 `Button`（`variant` secondary/primary/ghost/danger，`size` md/sm/lg，`block`）、`TextButton`、`IconButton`、`Table` 轻封装。
+- `Tabs` 补齐 roving `tabIndex` 与 ←/→/Home/End 键盘导航；`Dialog` 记录触发元素并在关闭时归还焦点，标题/描述改用 `aria-labelledby` / `aria-describedby`。
+- 迁移 Web 主站全部 `ipx-button`、`button primary/subtle`、`cx-primary-button`、`cx-secondary-button`、`ipx-text-button`（含 `<label>` 伪按钮），保留 `doc-reindex`、`doc-acl`、`version-restore`、`cx-collaboration-button` 等布局类。
+- 17 张 `div.ipx-table-wrap > table.ipx-table` 中的 14 张改为 `<Table>`；未包在 wrap 内的裸表格保持原样。
+- 删除 `app.css` 的 `.button` 基类、`content.css` / `v1.css` / `app.css` 的 `.cx-*-button` 定义与页面级 30/34/38px 覆盖；页面选择器改用 `.ipx-button` / `.ipx-button.is-primary`。
+- 按钮尺寸统一 28 / 24（sm）/ 32（lg）；`ui.css` 补 `.is-ghost`、`.is-large`、`.is-block` 与图标按钮焦点环。
+
+验证：
+
+- `npm --prefix web run typecheck` 与 `npm --prefix web run build` 通过。
+- `node scripts/ui_snapshot.mjs`：Web 34 个视图 + 1024/390 响应式截图，关键页人工核对，无横向溢出或按钮文字截断。
+- 暗色（`html[data-theme=dark]`）抽查任务、协作、知识库、自动化、审批、工作流、Agent 注册表、系统设置、集成、本地设备，console/pageerror = 0。
+
+已知限制：
+
+- 演示模式下「Token 与成本」页仍会因 `?demo=1` 未提供成本数据结构而报错空白，属既有演示数据缺口，与本轮组件改造无关。
+- 旧 `.icon-button`、`.app-icon-button`、`.cx-files-button`、`.cx-directory-action` 等结构/导航类按钮本批未迁移。

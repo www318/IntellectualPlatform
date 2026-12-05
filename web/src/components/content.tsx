@@ -14,6 +14,7 @@
 import type { ReactNode } from "react";
 
 import { Icon } from "./Icon";
+import { Button } from "./ui";
 
 /** 状态色：ok 完成/可用，warn 进行中/待处理，bad 异常/拒绝，info 进行中提示。 */
 export type Tone = "ok" | "warn" | "bad" | "info" | "neutral";
@@ -276,9 +277,9 @@ export function AsideCard({
       ) : null}
       {children}
       {actionLabel ? (
-        <button type="button" className="cx-primary-button" onClick={onAction}>
+        <Button variant="primary" type="button" onClick={onAction}>
           {actionLabel}
-        </button>
+        </Button>
       ) : null}
       {action}
     </ContentPanel>
@@ -300,14 +301,15 @@ export function PrimaryButton({
   className?: string;
 }) {
   return (
-    <button
+    <Button
       type={type}
-      className={`cx-primary-button ${className}`.trim()}
+      variant="primary"
+      className={className}
       onClick={onClick}
       disabled={disabled}
     >
       {children}
-    </button>
+    </Button>
   );
 }
 

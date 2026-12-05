@@ -18,6 +18,7 @@ import type { Tone } from "./content";
 import { Icon } from "./Icon";
 import type { Notify } from "./Toast";
 import "../pages/directory.css";
+import { Button } from "./ui";
 
 interface Props {
   knowledgeBases: KnowledgeBase[];
@@ -267,7 +268,7 @@ export function Teams({ knowledgeBases, isAdmin, notify }: Props) {
             title="最近团队运行"
             detail="选择记录查看任务时间线与交付结果"
             actions={
-              <button type="button" className="cx-secondary-button" onClick={() => void load()}>刷新</button>
+              <Button type="button" onClick={() => void load()}>刷新</Button>
             }
           >
             {runs.length > 0 ? (
@@ -425,8 +426,8 @@ export function Teams({ knowledgeBases, isAdmin, notify }: Props) {
               <input name="max_tasks" type="number" min={1} max={12} defaultValue={6} />
             </label>
             <div className="dialog-actions">
-              <button className="button subtle" type="button" onClick={() => setOpen(false)}>取消</button>
-              <button className="button primary" type="submit">创建团队</button>
+              <Button type="button" onClick={() => setOpen(false)}>取消</Button>
+              <Button variant="primary" type="submit">创建团队</Button>
             </div>
           </form>
         </dialog>

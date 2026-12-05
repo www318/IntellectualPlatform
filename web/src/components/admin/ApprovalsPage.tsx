@@ -17,6 +17,7 @@ import {
 import type { Tone } from "../content";
 import { Icon } from "../Icon";
 import type { Notify } from "../Toast";
+import { Button } from "../ui";
 
 type ApprovalTab = "pending" | "all" | "approved" | "rejected";
 
@@ -122,14 +123,13 @@ export function ApprovalsPage({ notify, userId }: { notify: Notify; userId: stri
         title="审批中心"
         subtitle="处理高风险工具调用与工作流决策。"
         actions={
-          <button
-            className="cx-secondary-button"
+          <Button
             type="button"
             onClick={() => notify("审批范围：绑定时标记「需要审批」的工具调用；快照参数在请求时固定，决策与执行结果都会写入审计。")}
           >
             <Icon name="shield" size={15} />
             查看审批策略
-          </button>
+          </Button>
         }
       />
 
@@ -245,14 +245,13 @@ export function ApprovalsPage({ notify, userId }: { notify: Notify; userId: stri
                       <PrimaryButton disabled={busy} onClick={() => void decide(selected, "approved")}>
                         批准
                       </PrimaryButton>
-                      <button
-                        className="cx-secondary-button"
+                      <Button
                         type="button"
                         disabled={busy}
                         onClick={() => void decide(selected, "rejected")}
                       >
                         拒绝
-                      </button>
+                      </Button>
                     </div>
                   </>
                 ) : (

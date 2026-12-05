@@ -18,6 +18,7 @@ import {
 import type { Tone } from "../content";
 import { Icon } from "../Icon";
 import type { Notify } from "../Toast";
+import { Button } from "../ui";
 
 type ToolFilter = "all" | "enabled" | "disabled";
 
@@ -381,8 +382,8 @@ export function ToolsPage({ notify }: { notify: Notify }) {
             </div>
             <p className="workflow-hint">仅登记支持 IPX_TOOL_SECRET_* 或 IPX_MCP_TOKEN_*；立即发现要求服务可达。</p>
             <div className="dialog-actions">
-              <button className="button subtle" type="button" onClick={() => setRegisterOpen(false)}>取消</button>
-              <button className="button primary" type="submit">注册端点</button>
+              <Button type="button" onClick={() => setRegisterOpen(false)}>取消</Button>
+              <Button variant="primary" type="submit">注册端点</Button>
             </div>
           </form>
         </dialog>
@@ -423,8 +424,8 @@ export function ToolsPage({ notify }: { notify: Notify }) {
               <label><input type="checkbox" name="requires_approval" /> 需要审批</label>
             </div>
             <div className="dialog-actions">
-              <button className="button subtle" type="button" onClick={() => setBindOpen(false)}>取消</button>
-              <button className="button primary" type="submit" disabled={!selectedAgentId}>绑定 / 更新</button>
+              <Button type="button" onClick={() => setBindOpen(false)}>取消</Button>
+              <Button variant="primary" type="submit" disabled={!selectedAgentId}>绑定 / 更新</Button>
             </div>
           </form>
         </dialog>

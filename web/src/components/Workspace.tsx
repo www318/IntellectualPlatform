@@ -16,6 +16,7 @@ import { ContentPanel, EmptyHint, FilterTabs, PageHeader, PrimaryButton, SearchF
 import { Icon } from "./Icon";
 import { KnowledgeBaseDetail } from "./KnowledgeBaseDetail";
 import type { Notify } from "./Toast";
+import { Button } from "./ui";
 
 interface Props {
   knowledgeBases: KnowledgeBase[];
@@ -285,10 +286,10 @@ export function Workspace({ knowledgeBases, isAdmin, onReload, notify }: Props) 
                         onChange={(event) => setFilter(event.target.value)}
                       />
                     </div>
-                    {isAdmin && <button id="new-kb" className="button primary" onClick={openCreate}>
+                    {isAdmin && <Button variant="primary" id="new-kb" onClick={openCreate}>
                       <Icon name="plus" size={15} />
                       新建知识库
-                    </button>}
+                    </Button>}
                   </div>
                 </div>
 
@@ -315,10 +316,10 @@ export function Workspace({ knowledgeBases, isAdmin, onReload, notify }: Props) 
                     </div>
                     <h3>还没有知识库</h3>
                     <p>创建一个知识库，开始汇集团队文档。</p>
-                    {isAdmin && <button className="button primary" onClick={openCreate}>
+                    {isAdmin && <Button variant="primary" onClick={openCreate}>
                       <Icon name="plus" size={15} />
                       创建第一个知识库
-                    </button>}
+                    </Button>}
                   </div>
                 )}
 
@@ -329,9 +330,9 @@ export function Workspace({ knowledgeBases, isAdmin, onReload, notify }: Props) 
                     </div>
                     <h3>没有匹配的知识库</h3>
                     <p>换个关键词试试，或清空筛选条件。</p>
-                    <button className="button subtle" onClick={() => setFilter("")}>
+                    <Button onClick={() => setFilter("")}>
                       清空筛选
-                    </button>
+                    </Button>
                   </div>
                 )}
               </div>
@@ -522,12 +523,12 @@ export function Workspace({ knowledgeBases, isAdmin, onReload, notify }: Props) 
             <textarea name="description" rows={3} maxLength={1000} placeholder="说明知识库内容和用途" />
           </label>
           <div className="dialog-actions">
-            <button className="button subtle" type="button" onClick={() => dialog.current?.close()}>
+            <Button type="button" onClick={() => dialog.current?.close()}>
               取消
-            </button>
-            <button className="button primary" type="submit">
+            </Button>
+            <Button variant="primary" type="submit">
               创建知识库
-            </button>
+            </Button>
           </div>
         </form>
       </dialog>

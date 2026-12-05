@@ -257,7 +257,7 @@
     align-items: stretch;
   }
 
-  .cx-knowledge-search-row .cx-primary-button {
+  .cx-knowledge-search-row .ipx-button.is-primary {
     width: 100%;
   }
 }

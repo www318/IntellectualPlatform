@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 
 import type { KnowledgeBase } from "../types";
 import { Icon } from "./Icon";
+import { Button } from "./ui";
 
 /** 画布节点：与后端 DAG 定义一一对应，位置只存在画布状态里，不写进定义。 */
 type NodeType = "DATA_SET" | "DATA_COPY" | "DATA_MERGE" | "DATA_SUM" | "AGENT_QUERY";
@@ -196,15 +197,15 @@ export function WorkflowCanvas({ value, onChange, knowledgeBases }: Props) {
     <div className="wf-editor">
       <div className="wf-palette">
         {(Object.keys(NODE_LABELS) as NodeType[]).map((type) => (
-          <button key={type} type="button" className="button subtle" onClick={() => addNode(type)}>
+          <Button key={type} type="button" onClick={() => addNode(type)}>
             <Icon name="plus" size={13} />
             {NODE_LABELS[type]}
-          </button>
+          </Button>
         ))}
         {connectSource && (
-          <button type="button" className="button primary" onClick={() => setConnectSource("")}>
+          <Button variant="primary" type="button" onClick={() => setConnectSource("")}>
             取消连线（点击目标节点）
-          </button>
+          </Button>
         )}
       </div>
 
@@ -246,12 +247,12 @@ export function WorkflowCanvas({ value, onChange, knowledgeBases }: Props) {
           <div className="wf-inspector-head">
             <strong>节点 {selected.id}</strong>
             <div className="wf-inspector-actions">
-              <button className="button subtle" type="button" onClick={() => setConnectSource(selected.id)}>
+              <Button type="button" onClick={() => setConnectSource(selected.id)}>
                 添加依赖
-              </button>
-              <button className="button subtle" type="button" onClick={() => removeNode(selected.id)}>
+              </Button>
+              <Button type="button" onClick={() => removeNode(selected.id)}>
                 删除
-              </button>
+              </Button>
             </div>
           </div>
 

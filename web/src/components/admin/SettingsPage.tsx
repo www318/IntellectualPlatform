@@ -23,6 +23,7 @@ import {
 import { Icon } from "../Icon";
 import { SUBSYSTEMS, type SubsystemId } from "../../navigation";
 import type { Notify } from "../Toast";
+import { Button } from "../ui";
 
 export type SettingsTab = "organization" | "oauth" | "audit" | "learning" | "autonomy" | "delegation";
 
@@ -348,10 +349,10 @@ export function SettingsPage({
       return <PrimaryButton onClick={() => setDialog("delegation")}><Icon name="plus" size={15} />发起委派</PrimaryButton>;
     }
     return (
-      <button className="cx-secondary-button" type="button" onClick={() => void refresh(loadAll)}>
+      <Button type="button" onClick={() => void refresh(loadAll)}>
         <Icon name="clock" size={15} />
         刷新
-      </button>
+      </Button>
     );
   })();
 
@@ -468,7 +469,7 @@ export function SettingsPage({
               placeholder="Agent run UUID，从一次已完成的运行生成候选"
               required
             />
-            <button className="button subtle" type="submit">生成候选</button>
+            <Button type="submit">生成候选</Button>
           </form>
           <div className="cx-stack-sm">
             {candidates.map((candidate) => (
@@ -562,8 +563,8 @@ export function SettingsPage({
               <input name="name" required minLength={2} maxLength={160} placeholder="例如：IPX 华东" />
             </label>
             <div className="dialog-actions">
-              <button className="button subtle" type="button" onClick={() => setDialog(null)}>取消</button>
-              <button className="button primary" type="submit">添加组织</button>
+              <Button type="button" onClick={() => setDialog(null)}>取消</Button>
+              <Button variant="primary" type="submit">添加组织</Button>
             </div>
           </form>
         </dialog>
@@ -644,8 +645,8 @@ export function SettingsPage({
               />
             </label>
             <div className="dialog-actions">
-              <button className="button subtle" type="button" onClick={() => setDialog(null)}>取消</button>
-              <button className="button primary" type="submit" disabled={!oauthFormValid}>创建连接</button>
+              <Button type="button" onClick={() => setDialog(null)}>取消</Button>
+              <Button variant="primary" type="submit" disabled={!oauthFormValid}>创建连接</Button>
             </div>
           </form>
         </dialog>
@@ -744,8 +745,8 @@ export function SettingsPage({
               </label>
             </div>
             <div className="dialog-actions">
-              <button className="button subtle" type="button" onClick={() => setDialog(null)}>取消</button>
-              <button className="button primary" type="submit">创建定时任务</button>
+              <Button type="button" onClick={() => setDialog(null)}>取消</Button>
+              <Button variant="primary" type="submit">创建定时任务</Button>
             </div>
           </form>
         </dialog>
@@ -810,8 +811,8 @@ export function SettingsPage({
             </label>
             <p className="workflow-hint">子运行不会继承父 Agent 的高风险工具；需要人工审批的工具在子运行中不可用。</p>
             <div className="dialog-actions">
-              <button className="button subtle" type="button" onClick={() => setDialog(null)}>取消</button>
-              <button className="button primary" type="submit">发起委派</button>
+              <Button type="button" onClick={() => setDialog(null)}>取消</Button>
+              <Button variant="primary" type="submit">发起委派</Button>
             </div>
           </form>
         </dialog>

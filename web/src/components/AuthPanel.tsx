@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { api, session } from "../api";
 import type { User } from "../types";
 import { Icon } from "./Icon";
+import { Button } from "./ui";
 
 type Mode = "register" | "login";
 
@@ -110,9 +111,9 @@ export function AuthPanel({ onAuthenticated }: Props) {
           <input name="password" type="password" autoComplete={mode === "register" ? "new-password" : "current-password"} placeholder="至少 10 位" required minLength={10} />
         </label>
 
-        <button className="button primary full" type="submit" id="auth-submit" disabled={pending}>
+        <Button variant="primary" block type="submit" id="auth-submit" disabled={pending}>
           {pending ? "请稍候…" : mode === "register" ? "创建账户" : "登录"}
-        </button>
+        </Button>
         <div id="auth-error" className="error" role="alert">
           {error}
         </div>

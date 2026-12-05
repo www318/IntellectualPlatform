@@ -22,6 +22,7 @@ import {
 import { Icon } from "./Icon";
 import type { Notify } from "./Toast";
 import "../pages/chat.css";
+import { Button } from "./ui";
 
 interface Props {
   knowledgeBases: KnowledgeBase[];
@@ -581,10 +582,10 @@ export function Workbench({
         title="AI 对话"
         subtitle="提出问题、观察执行并核对来源。"
         actions={
-          <button className="cx-secondary-button" type="button" onClick={newSession}>
+          <Button type="button" onClick={newSession}>
             <Icon name="plus" size={15} />
             新对话
-          </button>
+          </Button>
         }
       />
 
@@ -858,7 +859,7 @@ export function Workbench({
                 value={memoryDraft}
                 onChange={(event) => setMemoryDraft(event.target.value)}
               />
-              <button className="cx-primary-button" type="submit" disabled={memoryDraft.trim().length < 2}>记住</button>
+              <Button variant="primary" type="submit" disabled={memoryDraft.trim().length < 2}>记住</Button>
             </form>
             <ul className="memory-list">
               {memories.map((memory) => (

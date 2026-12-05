@@ -15,6 +15,9 @@ import {
   Section,
   Skeleton,
   StatusChip,
+  Button,
+  TextButton,
+  Table,
 } from "./ui";
 
 const STATUS_OPTIONS = ["open", "in_progress", "blocked", "done", "cancelled"];
@@ -162,9 +165,9 @@ export function Tasks({ notify }: { notify: (message: string) => void }) {
         subtitle="任务是业务目标，可被多次执行；它不等同于一次 Agent 运行。"
         badge={<CapabilityBadge state="partial" detail="依赖与 Agent 分派暂未提供编辑界面" />}
         actions={
-          <button className="ipx-button is-primary" type="button" onClick={() => setCreateOpen(true)}>
+          <Button variant="primary" type="button" onClick={() => setCreateOpen(true)}>
             新建任务
-          </button>
+          </Button>
         }
       />
 
@@ -189,7 +192,7 @@ export function Tasks({ notify }: { notify: (message: string) => void }) {
             ))}
           </select>
         </Field>
-        <button className="ipx-button" type="button" onClick={() => void loadTasks()}>刷新</button>
+        <Button type="button" onClick={() => void loadTasks()}>刷新</Button>
       </div>
 
       {error ? <ErrorLine message={error} onRetry={() => void loadTasks()} /> : null}
@@ -201,13 +204,12 @@ export function Tasks({ notify }: { notify: (message: string) => void }) {
           <EmptyState
             title={filterProject || filterStatus ? "没有符合条件的任务" : "还没有任务"}
             description={filterProject || filterStatus ? "调整项目或状态过滤后再试。" : "创建任务，把业务目标分配给成员或 Agent。"}
-            action={<button className="ipx-button" type="button" onClick={() => setCreateOpen(true)}>新建任务</button>}
+            action={<Button type="button" onClick={() => setCreateOpen(true)}>新建任务</Button>}
           />
         </Section>
       ) : (
         <div className="ipx-split">
-          <div className="ipx-table-wrap">
-            <table className="ipx-table">
+          <Table>
               <thead>
                 <tr>
                   <th>任务</th>
@@ -226,9 +228,9 @@ export function Tasks({ notify }: { notify: (message: string) => void }) {
                     onClick={() => setSelectedId(task.id)}
                   >
                     <td>
-                      <button className="ipx-text-button" type="button" onClick={() => setSelectedId(task.id)}>
+                      <TextButton type="button" onClick={() => setSelectedId(task.id)}>
                         {task.title}
-                      </button>
+                      </TextButton>
                     </td>
                     <td>{projectNames.get(task.project_id) ?? "未知项目"}</td>
                     <td><StatusChip tone={taskStatus(task.status).tone}>{taskStatus(task.status).label}</StatusChip></td>
@@ -238,8 +240,7 @@ export function Tasks({ notify }: { notify: (message: string) => void }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
-          </div>
+            </Table>
 
           <aside className="ipx-detail-panel">
             {!detail ? (
@@ -334,10 +335,10 @@ export function Tasks({ notify }: { notify: (message: string) => void }) {
         onClose={() => setCreateOpen(false)}
         footer={
           <>
-            <button className="ipx-button" type="button" onClick={() => setCreateOpen(false)}>取消</button>
-            <button className="ipx-button is-primary" type="button" disabled={busy} onClick={() => void createTask()}>
+            <Button type="button" onClick={() => setCreateOpen(false)}>取消</Button>
+            <Button variant="primary" type="button" disabled={busy} onClick={() => void createTask()}>
               {busy ? "创建中…" : "创建任务"}
-            </button>
+            </Button>
           </>
         }
       >

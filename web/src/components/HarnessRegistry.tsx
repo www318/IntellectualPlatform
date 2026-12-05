@@ -14,6 +14,9 @@ import {
   Section,
   Skeleton,
   StatusChip,
+  Button,
+  TextButton,
+  Table,
 } from "./ui";
 
 export function HarnessRegistry() {
@@ -88,8 +91,7 @@ export function HarnessRegistry() {
         </Section>
       ) : (
         <div className="ipx-split">
-          <div className="ipx-table-wrap">
-            <table className="ipx-table">
+          <Table>
               <thead>
                 <tr>
                   <th>名称</th>
@@ -108,9 +110,9 @@ export function HarnessRegistry() {
                     onClick={() => setSelectedId(harness.id)}
                   >
                     <td>
-                      <button className="ipx-text-button" type="button" onClick={() => setSelectedId(harness.id)}>
+                      <TextButton type="button" onClick={() => setSelectedId(harness.id)}>
                         {harness.name}
-                      </button>
+                      </TextButton>
                       <div className="ipx-small">{harness.version}</div>
                     </td>
                     <td>{harnessKind(harness.kind)}</td>
@@ -125,8 +127,7 @@ export function HarnessRegistry() {
                   </tr>
                 ))}
               </tbody>
-            </table>
-          </div>
+            </Table>
 
           <aside className="ipx-detail-panel">
             {!selected ? (
@@ -164,9 +165,9 @@ export function HarnessRegistry() {
                 </div>
                 <div className="ipx-detail-section">
                   <h3>健康检查</h3>
-                  <button className="ipx-button" type="button" disabled={checking} onClick={() => void checkHealth(selected)}>
+                  <Button type="button" disabled={checking} onClick={() => void checkHealth(selected)}>
                     {checking ? "检查中…" : "检查可用性"}
-                  </button>
+                  </Button>
                   {health[selected.id] ? (
                     <p className="ipx-inline" style={{ marginTop: "var(--ipx-space-2)" }}>
                       <StatusChip tone={health[selected.id].healthy ? "ok" : "bad"}>

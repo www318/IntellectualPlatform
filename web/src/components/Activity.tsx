@@ -14,6 +14,8 @@ import {
   Skeleton,
   StatStrip,
   StatusChip,
+  Button,
+  TextButton,
 } from "./ui";
 
 /**
@@ -89,7 +91,7 @@ export function Activity({
           <EmptyState
             title="当前没有需要处理的事项"
             description="新的审批、待确认问题或失败运行会出现在这里。你也可以直接打开 AI 对话开始工作。"
-            action={<button className="ipx-button" type="button" onClick={() => onNavigate("chat")}>打开 AI 对话</button>}
+            action={<Button type="button" onClick={() => onNavigate("chat")}>打开 AI 对话</Button>}
           />
         </Section>
       ) : (
@@ -126,9 +128,9 @@ export function Activity({
                             {item.subtitle} · {formatDateTime(item.created_at)}
                           </p>
                           <div className="ipx-inline" style={{ marginTop: "var(--ipx-space-1)" }}>
-                            <button className="ipx-text-button" type="button" onClick={() => openItem(item)}>
+                            <TextButton type="button" onClick={() => openItem(item)}>
                               {item.kind === "approval" ? "前往审批" : "查看运行"}
-                            </button>
+                            </TextButton>
                           </div>
                         </div>
                       </li>

@@ -273,53 +273,6 @@
   text-decoration: underline;
 }
 
-.cx-primary-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 38px;
-  padding: 0 18px;
-  border: 1px solid var(--cx-brand);
-  border-radius: 7px;
-  background: var(--cx-brand);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.cx-primary-button:hover:not(:disabled) {
-  background: var(--cx-brand-deep);
-  border-color: var(--cx-brand-deep);
-}
-
-.cx-primary-button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.cx-secondary-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 38px;
-  padding: 0 18px;
-  border: 1px solid #cbd5e1;
-  border-radius: 7px;
-  background: #fff;
-  color: #334155;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.cx-secondary-button:hover:not(:disabled) {
-  border-color: #93c5fd;
-  background: #fff;
-}
-
 /* ---------------------------------------------------------- 搜索 / 筛选 */
 
 .cx-search {

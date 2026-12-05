@@ -19,6 +19,7 @@ import type { Tone } from "./content";
 import { Icon } from "./Icon";
 import type { Notify } from "./Toast";
 import "../pages/collaboration.css";
+import { Button } from "./ui";
 
 interface Props {
   notify: Notify;
@@ -449,9 +450,8 @@ export function Collaborations({ notify }: Props) {
                   >
                     通过
                   </PrimaryButton>
-                  <button
+                  <Button
                     type="button"
-                    className="cx-secondary-button"
                     disabled={busy}
                     onClick={() =>
                       void apply(
@@ -461,7 +461,7 @@ export function Collaborations({ notify }: Props) {
                     }
                   >
                     要求返修
-                  </button>
+                  </Button>
                 </div>
               </div>
             </ContentPanel>
@@ -536,9 +536,7 @@ export function Collaborations({ notify }: Props) {
               )}
               {selectedTask.error && <p className="cx-collaboration-error">{selectedTask.error}</p>}
               <div className="cx-inline-actions cx-collaboration-node-actions">
-                <button
-                  type="button"
-                  className="cx-secondary-button cx-collaboration-button"
+                <Button size="lg" type="button"
                   disabled={busy || normalizeStatus(selectedTask.status) !== "ASSIGNED"}
                   onClick={() =>
                     void apply(
@@ -548,10 +546,8 @@ export function Collaborations({ notify }: Props) {
                   }
                 >
                   开始
-                </button>
-                <button
-                  type="button"
-                  className="cx-secondary-button cx-collaboration-button"
+                </Button>
+                <Button size="lg" type="button"
                   disabled={busy || normalizeStatus(selectedTask.status) !== "RUNNING"}
                   onClick={() => {
                     setResultTask(selectedTask.spec.task_id);
@@ -559,10 +555,8 @@ export function Collaborations({ notify }: Props) {
                   }}
                 >
                   提交结果
-                </button>
-                <button
-                  type="button"
-                  className="cx-secondary-button cx-collaboration-button"
+                </Button>
+                <Button size="lg" type="button"
                   disabled={busy || ["SUCCEEDED", "CANCELLED"].includes(normalizeStatus(selectedTask.status))}
                   onClick={() => {
                     setFailTask(selectedTask.spec.task_id);
@@ -570,7 +564,7 @@ export function Collaborations({ notify }: Props) {
                   }}
                 >
                   标记失败
-                </button>
+                </Button>
               </div>
             </>
           ) : (
@@ -661,13 +655,12 @@ export function Collaborations({ notify }: Props) {
                   </button>
                 </div>
               ))}
-              <button
-                className="button subtle"
+              <Button
                 type="button"
                 onClick={() => setTaskDrafts((previous) => [...previous, emptyTask(previous.length + 1)])}
               >
                 <Icon name="plus" size={14} /> 添加任务
-              </button>
+              </Button>
             </fieldset>
 
             <fieldset className="collab-fieldset">
@@ -710,22 +703,21 @@ export function Collaborations({ notify }: Props) {
                   </button>
                 </div>
               ))}
-              <button
-                className="button subtle"
+              <Button
                 type="button"
                 onClick={() => setAgentDrafts((previous) => [...previous, emptyAgent(previous.length + 1)])}
               >
                 <Icon name="plus" size={14} /> 添加 Agent
-              </button>
+              </Button>
             </fieldset>
 
             <div className="dialog-actions">
-              <button className="button subtle" type="button" onClick={() => setCreateOpen(false)}>
+              <Button type="button" onClick={() => setCreateOpen(false)}>
                 取消
-              </button>
-              <button className="button primary" type="submit" disabled={busy || objective.trim().length === 0}>
+              </Button>
+              <Button variant="primary" type="submit" disabled={busy || objective.trim().length === 0}>
                 创建协作
-              </button>
+              </Button>
             </div>
           </form>
         </dialog>
@@ -763,12 +755,12 @@ export function Collaborations({ notify }: Props) {
               onChange={(event) => setResultDraft(event.target.value)}
             />
             <div className="dialog-actions">
-              <button className="button subtle" type="button" onClick={() => setResultTask(null)}>
+              <Button type="button" onClick={() => setResultTask(null)}>
                 取消
-              </button>
-              <button className="button primary" type="submit" disabled={busy || resultDraft.trim().length === 0}>
+              </Button>
+              <Button variant="primary" type="submit" disabled={busy || resultDraft.trim().length === 0}>
                 完成任务
-              </button>
+              </Button>
             </div>
           </form>
         </dialog>
@@ -807,12 +799,12 @@ export function Collaborations({ notify }: Props) {
               onChange={(event) => setFailDraft(event.target.value)}
             />
             <div className="dialog-actions">
-              <button className="button subtle" type="button" onClick={() => setFailTask(null)}>
+              <Button type="button" onClick={() => setFailTask(null)}>
                 取消
-              </button>
-              <button className="button primary" type="submit" disabled={busy || failDraft.trim().length === 0}>
+              </Button>
+              <Button variant="primary" type="submit" disabled={busy || failDraft.trim().length === 0}>
                 确认失败
-              </button>
+              </Button>
             </div>
           </form>
         </dialog>

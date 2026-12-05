@@ -1,11 +1,82 @@
 import {
   useEffect,
+  useId,
   useRef,
+  type ButtonHTMLAttributes,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 
 type Tone = "ok" | "warn" | "bad" | "info" | "neutral";
+
+type ButtonVariant = "secondary" | "primary" | "ghost" | "danger";
+type ButtonSize = "md" | "sm" | "lg";
+
+function buttonClass(variant: ButtonVariant, size: ButtonSize, block: boolean, className: string) {
+  const classes = ["ipx-button"];
+  if (variant !== "secondary") classes.push(`is-${variant}`);
+  if (size === "sm") classes.push("is-small");
+  else if (size === "lg") classes.push("is-large");
+  if (block) classes.push("is-block");
+  if (className) classes.push(className);
+  return classes.join(" ");
+}
+
+export function Button({
+  variant = "secondary",
+  size = "md",
+  block = false,
+  type = "button",
+  className = "",
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  block?: boolean;
+}) {
+  return <button {...rest} type={type} className={buttonClass(variant, size, block, className)} />;
+}
+
+export function TextButton({
+  type = "button",
+  className = "",
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button {...rest} type={type} className={`ipx-text-button ${className}`.trim()} />;
+}
+
+export function IconButton({
+  label,
+  type = "button",
+  className = "",
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+  return (
+    <button
+      {...rest}
+      type={type}
+      aria-label={label}
+      className={`ipx-icon-button ${className}`.trim()}
+    />
+  );
+}
+
+export function Table({
+  children,
+  className = "",
+  wrapClassName = "",
+}: {
+  children: ReactNode;
+  className?: string;
+  wrapClassName?: string;
+}) {
+  return (
+    <div className={`ipx-table-wrap ${wrapClassName}`.trim()}>
+      <table className={`ipx-table ${className}`.trim()}>{children}</table>
+    </div>
+  );
+}
 
 export function PageHeader({
   title,
@@ -74,16 +145,36 @@ export function Tabs({
   onChange: (id: string) => void;
   label: string;
 }) {
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
+    const last = items.length - 1;
+    let next: number | null = null;
+    if (event.key === "ArrowRight") next = index === last ? 0 : index + 1;
+    else if (event.key === "ArrowLeft") next = index === 0 ? last : index - 1;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = last;
+    if (next === null) return;
+    event.preventDefault();
+    onChange(items[next].id);
+    tabRefs.current[next]?.focus();
+  };
+
   return (
     <div className="ipx-tabs" role="tablist" aria-label={label}>
-      {items.map((item) => (
+      {items.map((item, index) => (
         <button
           key={item.id}
+          ref={(node) => {
+            tabRefs.current[index] = node;
+          }}
           type="button"
           role="tab"
           aria-selected={active === item.id}
+          tabIndex={active === item.id ? 0 : -1}
           className={active === item.id ? "is-active" : ""}
           onClick={() => onChange(item.id)}
+          onKeyDown={(event) => onKeyDown(event, index)}
         >
           {item.label}
         </button>
@@ -207,9 +298,9 @@ export function ErrorLine({ message, onRetry }: { message: string; onRetry?: () 
     <div className="ipx-alert" role="alert">
       <span>{message}</span>
       {onRetry ? (
-        <button className="ipx-button is-small" type="button" onClick={onRetry} style={{ marginLeft: "var(--ipx-space-2)" }}>
+        <Button size="sm" onClick={onRetry} style={{ marginLeft: "var(--ipx-space-2)" }}>
           重试
-        </button>
+        </Button>
       ) : null}
     </div>
   );
@@ -261,6 +352,18 @@ export function Dialog({
   footer?: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const restoreRef = useRef<HTMLElement | null>(null);
+  const titleId = useId();
+  const descriptionId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    restoreRef.current = document.activeElement as HTMLElement | null;
+    return () => {
+      restoreRef.current?.focus?.();
+      restoreRef.current = null;
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -286,7 +389,9 @@ export function Dialog({
       }
     };
     document.addEventListener("keydown", onKeyDown);
-    panelRef.current?.querySelector<HTMLElement>("button, input, select, textarea")?.focus();
+    panelRef.current
+      ?.querySelector<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
+      ?.focus();
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
 
@@ -295,13 +400,20 @@ export function Dialog({
     <div className="ipx-dialog-backdrop" role="presentation" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose();
     }}>
-      <div className="ipx-dialog" role="dialog" aria-modal="true" aria-label={title} ref={panelRef}>
+      <div
+        className="ipx-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={description ? descriptionId : undefined}
+        ref={panelRef}
+      >
         <header className="ipx-dialog-head">
           <div>
-            <h2>{title}</h2>
-            {description ? <p>{description}</p> : null}
+            <h2 id={titleId}>{title}</h2>
+            {description ? <p id={descriptionId}>{description}</p> : null}
           </div>
-          <button type="button" className="ipx-icon-button" aria-label="关闭" onClick={onClose}>×</button>
+          <IconButton label="关闭" onClick={onClose}>×</IconButton>
         </header>
         {children ? <div className="ipx-dialog-body">{children}</div> : null}
         {footer ? <footer className="ipx-dialog-foot">{footer}</footer> : null}

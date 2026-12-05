@@ -18,6 +18,7 @@ import {
 import type { Tone } from "../content";
 import { Icon } from "../Icon";
 import type { Notify } from "../Toast";
+import { Button } from "../ui";
 
 type DeviceFilter = "all" | "online" | "offline" | "revoked";
 
@@ -380,8 +381,8 @@ export function DevicesPage({ notify }: { notify: Notify }) {
                 {renamingId === selected.id ? (
                   <div className="inline-form" style={{ marginTop: 12 }}>
                     <input value={renameValue} onChange={(event) => setRenameValue(event.target.value)} aria-label="新设备名称" maxLength={120} />
-                    <button className="button primary" type="button" onClick={() => void renameDevice(selected)}>保存</button>
-                    <button className="button subtle" type="button" onClick={() => setRenamingId("")}>取消</button>
+                    <Button variant="primary" type="button" onClick={() => void renameDevice(selected)}>保存</Button>
+                    <Button type="button" onClick={() => setRenamingId("")}>取消</Button>
                   </div>
                 ) : null}
 
@@ -389,15 +390,13 @@ export function DevicesPage({ notify }: { notify: Notify }) {
                   <PrimaryButton disabled={selected.status !== "active"} onClick={() => void issueToken(selected)}>
                     取令牌
                   </PrimaryButton>
-                  <button
-                    className="cx-secondary-button"
+                  <Button
                     type="button"
                     onClick={() => setCapabilityEditor({ id: selected.id, name: selected.name, capabilities: [...selected.capabilities] })}
                   >
                     授权
-                  </button>
-                  <button
-                    className="cx-secondary-button"
+                  </Button>
+                  <Button
                     type="button"
                     onClick={() => {
                       setRenamingId(selected.id);
@@ -405,13 +404,13 @@ export function DevicesPage({ notify }: { notify: Notify }) {
                     }}
                   >
                     改名
-                  </button>
-                  <button className="cx-secondary-button" type="button" onClick={() => openRequests(selected)}>
+                  </Button>
+                  <Button type="button" onClick={() => openRequests(selected)}>
                     调用明细
-                  </button>
-                  <button className="cx-secondary-button" type="button" onClick={() => void toggleDeviceStatus(selected)}>
+                  </Button>
+                  <Button type="button" onClick={() => void toggleDeviceStatus(selected)}>
                     {selected.status === "active" ? "吊销" : "重新启用"}
-                  </button>
+                  </Button>
                 </div>
               </>
             )}
@@ -481,10 +480,10 @@ export function DevicesPage({ notify }: { notify: Notify }) {
             </fieldset>
             <p className="workflow-hint">令牌不落库，只在注册与「取令牌」时返回；吊销后设备立刻断线且无法重连。</p>
             <div className="dialog-actions">
-              <button className="button subtle" type="button" onClick={() => setRegisterOpen(false)}>取消</button>
-              <button className="button primary" type="submit" disabled={!form.name.trim() || form.capabilities.length === 0}>
+              <Button type="button" onClick={() => setRegisterOpen(false)}>取消</Button>
+              <Button variant="primary" type="submit" disabled={!form.name.trim() || form.capabilities.length === 0}>
                 注册设备
-              </button>
+              </Button>
             </div>
           </form>
         </dialog>
@@ -510,8 +509,8 @@ export function DevicesPage({ notify }: { notify: Notify }) {
             <p className="workflow-hint">把下面的值填进本地运行时（--tenant、--device-id、--token）。</p>
             <pre className="cx-admin-pairing">{`device_id: ${pairing.id}\ntoken: ${pairing.token}`}</pre>
             <div className="dialog-actions">
-              <button className="button subtle" type="button" onClick={() => setPairingOpen(false)}>关闭</button>
-              <button className="button primary" type="button" onClick={() => void copyToken()}>复制令牌</button>
+              <Button type="button" onClick={() => setPairingOpen(false)}>关闭</Button>
+              <Button variant="primary" type="button" onClick={() => void copyToken()}>复制令牌</Button>
             </div>
           </form>
         </dialog>
@@ -550,8 +549,8 @@ export function DevicesPage({ notify }: { notify: Notify }) {
               ))}
             </fieldset>
             <div className="dialog-actions">
-              <button className="button subtle" type="button" onClick={() => setCapabilityEditor(null)}>取消</button>
-              <button className="button primary" type="submit">保存授权</button>
+              <Button type="button" onClick={() => setCapabilityEditor(null)}>取消</Button>
+              <Button variant="primary" type="submit">保存授权</Button>
             </div>
           </form>
         </dialog>

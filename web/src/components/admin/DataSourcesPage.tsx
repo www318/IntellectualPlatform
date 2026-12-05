@@ -17,6 +17,7 @@ import {
 import type { Tone } from "../content";
 import { Icon } from "../Icon";
 import type { Notify } from "../Toast";
+import { Button } from "../ui";
 
 const CONNECTOR_LABELS: Record<ConnectorKind, string> = {
   filesystem: "文件系统 / NAS",
@@ -352,15 +353,15 @@ export function DataSourcesPage({ notify }: { notify: Notify }) {
                   <PrimaryButton disabled={busy} onClick={() => void syncSource(selected, false)}>
                     立即同步
                   </PrimaryButton>
-                  <button className="cx-secondary-button" type="button" disabled={busy} onClick={() => void syncSource(selected, true)}>
+                  <Button type="button" disabled={busy} onClick={() => void syncSource(selected, true)}>
                     后台同步
-                  </button>
-                  <button className="cx-secondary-button" type="button" onClick={() => void toggleSource(selected)}>
+                  </Button>
+                  <Button type="button" onClick={() => void toggleSource(selected)}>
                     {selected.status === "active" ? "暂停" : "恢复"}
-                  </button>
-                  <button className="cx-secondary-button" type="button" onClick={() => void removeSource(selected)}>
+                  </Button>
+                  <Button type="button" onClick={() => void removeSource(selected)}>
                     删除
-                  </button>
+                  </Button>
                 </div>
               </>
             )}
@@ -420,8 +421,8 @@ export function DataSourcesPage({ notify }: { notify: Notify }) {
             </label>
             <p className="workflow-hint">凭证只写环境变量名（如 token_env、dsn_env），不要写明文。</p>
             <div className="dialog-actions">
-              <button className="button subtle" type="button" onClick={() => setDialogOpen(false)}>取消</button>
-              <button className="button primary" type="submit" disabled={knowledgeBases.length === 0}>创建数据源</button>
+              <Button type="button" onClick={() => setDialogOpen(false)}>取消</Button>
+              <Button variant="primary" type="submit" disabled={knowledgeBases.length === 0}>创建数据源</Button>
             </div>
             {knowledgeBases.length === 0 ? <p className="workflow-hint">还没有知识库，请先在知识库页创建。</p> : null}
           </form>

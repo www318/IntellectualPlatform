@@ -27,6 +27,8 @@
 - 页面 CSS 放在 `web/src/pages/*.css`；组件样式放 `web/src/styles/ui.css`。
 - 禁止新增全局标签选择器覆盖组件；禁止 `!important`（除 `[hidden]`）。
 - 旧 token 别名迁移完成后删除。
+- 按钮/表格/弹层/Tabs 一律使用 `web/src/components/ui.tsx` 的共享原语；禁止新增 `.button`、`.cx-primary-button`、`.cx-secondary-button` 或裸 `<button className="ipx-button">`。
+- 页面 CSS 只引用组件类（`.ipx-button`、`.ipx-button.is-primary`）做布局微调，不重定义高度与颜色。
 
 ## 响应式
 

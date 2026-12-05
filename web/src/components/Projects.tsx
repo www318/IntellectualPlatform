@@ -13,6 +13,9 @@ import {
   PageHeader,
   Section,
   Skeleton,
+  Button,
+  TextButton,
+  Table,
 } from "./ui";
 
 const PROJECT_STATUS: Record<string, string> = {
@@ -125,9 +128,9 @@ export function Projects({
         badge={<CapabilityBadge state="partial" detail="成员管理与运行关联界面尚未提供" />}
         actions={
           isAdmin ? (
-            <button className="ipx-button is-primary" type="button" onClick={() => setCreateOpen(true)}>
+            <Button variant="primary" type="button" onClick={() => setCreateOpen(true)}>
               新建项目
-            </button>
+            </Button>
           ) : undefined
         }
       />
@@ -147,13 +150,12 @@ export function Projects({
           <EmptyState
             title="还没有项目"
             description={isAdmin ? "创建第一个项目，再把任务、运行与交付物归到它下面。" : "当前租户还没有项目。请联系管理员创建。"}
-            action={isAdmin ? <button className="ipx-button is-primary" type="button" onClick={() => setCreateOpen(true)}>新建项目</button> : undefined}
+            action={isAdmin ? <Button variant="primary" type="button" onClick={() => setCreateOpen(true)}>新建项目</Button> : undefined}
           />
         </Section>
       ) : (
         <div className="ipx-split">
-          <div className="ipx-table-wrap">
-            <table className="ipx-table">
+          <Table>
               <thead>
                 <tr>
                   <th>项目</th>
@@ -171,9 +173,9 @@ export function Projects({
                     onClick={() => setSelectedId(project.id)}
                   >
                     <td>
-                      <button className="ipx-text-button" type="button" onClick={() => setSelectedId(project.id)}>
+                      <TextButton type="button" onClick={() => setSelectedId(project.id)}>
                         {project.name}
-                      </button>
+                      </TextButton>
                       <div className="ipx-small">{shortId(project.id)}</div>
                     </td>
                     <td><code>{project.slug}</code></td>
@@ -183,8 +185,7 @@ export function Projects({
                   </tr>
                 ))}
               </tbody>
-            </table>
-          </div>
+            </Table>
 
           <aside className="ipx-detail-panel">
             {selected ? (
@@ -229,9 +230,9 @@ export function Projects({
                 <div className="ipx-detail-section">
                   <h3>关联任务</h3>
                   {onOpenTasks ? (
-                    <button className="ipx-text-button" type="button" onClick={onOpenTasks}>
+                    <TextButton type="button" onClick={onOpenTasks}>
                       在任务工作台查看全部任务
-                    </button>
+                    </TextButton>
                   ) : null}
                 </div>
               </>
@@ -249,10 +250,10 @@ export function Projects({
         onClose={() => setCreateOpen(false)}
         footer={
           <>
-            <button className="ipx-button" type="button" onClick={() => setCreateOpen(false)}>取消</button>
-            <button className="ipx-button is-primary" type="button" disabled={busy} onClick={() => void createProject()}>
+            <Button type="button" onClick={() => setCreateOpen(false)}>取消</Button>
+            <Button variant="primary" type="button" disabled={busy} onClick={() => void createProject()}>
               {busy ? "创建中…" : "创建项目"}
-            </button>
+            </Button>
           </>
         }
       >

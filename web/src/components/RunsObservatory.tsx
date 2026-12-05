@@ -22,6 +22,9 @@ import {
   Skeleton,
   StatusChip,
   Tabs,
+  Button,
+  TextButton,
+  Table,
 } from "./ui";
 
 const RUN_KINDS = ["", "agent", "team", "workflow", "collaboration"];
@@ -214,7 +217,7 @@ export function RunsObservatory({
             ))}
           </select>
         </label>
-        <button className="ipx-button" type="button" onClick={() => void loadRuns()}>刷新</button>
+        <Button type="button" onClick={() => void loadRuns()}>刷新</Button>
       </div>
 
       {error ? <ErrorLine message={error} onRetry={() => void loadRuns()} /> : null}
@@ -230,8 +233,7 @@ export function RunsObservatory({
         </Section>
       ) : (
         <div className="ipx-split">
-          <div className="ipx-table-wrap">
-            <table className="ipx-table">
+          <Table>
               <thead>
                 <tr>
                   <th>运行</th>
@@ -250,9 +252,9 @@ export function RunsObservatory({
                     onClick={() => setSelectedId(run.id)}
                   >
                     <td>
-                      <button className="ipx-text-button" type="button" title={run.id} onClick={() => setSelectedId(run.id)}>
+                      <TextButton type="button" title={run.id} onClick={() => setSelectedId(run.id)}>
                         {run.id.slice(0, 8)}
-                      </button>
+                      </TextButton>
                       {run.question ? <div className="ipx-small">{run.question.slice(0, 40)}</div> : null}
                     </td>
                     <td>{runKind(run.kind)}</td>
@@ -263,8 +265,7 @@ export function RunsObservatory({
                   </tr>
                 ))}
               </tbody>
-            </table>
-          </div>
+            </Table>
 
           <aside className="ipx-detail-panel">
             {detailLoading ? (

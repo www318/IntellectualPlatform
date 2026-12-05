@@ -23,6 +23,7 @@ import {
 import { Icon } from "./Icon";
 import type { Notify } from "./Toast";
 import "../pages/integrations.css";
+import { Button } from "./ui";
 
 interface Props {
   knowledgeBases: KnowledgeBase[];
@@ -260,10 +261,10 @@ export function Integrations({ knowledgeBases, notify }: Props) {
         title="集成配置"
         subtitle="管理消息入口、模型服务与企业业务系统。"
         actions={
-          <button className="cx-secondary-button" type="button" onClick={() => void loadFeishu()}>
+          <Button type="button" onClick={() => void loadFeishu()}>
             <Icon name="clock" size={15} />
             刷新
-          </button>
+          </Button>
         }
       />
 
@@ -329,13 +330,12 @@ export function Integrations({ knowledgeBases, notify }: Props) {
                       启用
                     </label>
                     <div className="workflow-actions">
-                      <button
-                        className="cx-primary-button"
+                      <Button variant="primary"
                         type="submit"
                         disabled={busy || !chatForm.chat_id.trim() || !chatForm.knowledge_base_id}
                       >
                         保存绑定
-                      </button>
+                      </Button>
                     </div>
                   </form>
                   <div>
@@ -348,14 +348,13 @@ export function Integrations({ knowledgeBases, notify }: Props) {
                             <small>{kbName(binding.knowledge_base_id)} · {formatDateTime(binding.created_at)}</small>
                           </div>
                           <StatePill label={binding.enabled ? "启用" : "停用"} tone={binding.enabled ? "ok" : "neutral"} />
-                          <button
-                            className="cx-secondary-button"
+                          <Button
                             type="button"
                             disabled={busy}
                             onClick={() => void unbindChat(binding)}
                           >
                             解绑
-                          </button>
+                          </Button>
                         </div>
                       ))}
                       {bindings.length === 0 && <p className="muted">还没有绑定任何群。</p>}
@@ -407,13 +406,12 @@ export function Integrations({ knowledgeBases, notify }: Props) {
                       </select>
                     </label>
                     <div className="workflow-actions">
-                      <button
-                        className="cx-primary-button"
+                      <Button variant="primary"
                         type="submit"
                         disabled={busy || !mappingForm.open_id.trim() || !mappingForm.user_id}
                       >
                         保存映射
-                      </button>
+                      </Button>
                     </div>
                   </form>
                   <div>
@@ -426,14 +424,13 @@ export function Integrations({ knowledgeBases, notify }: Props) {
                             <small className="mono">{mapping.open_id} · {kbName(mapping.default_knowledge_base_id)}</small>
                           </div>
                           <StatePill label={mapping.enabled ? "启用" : "停用"} tone={mapping.enabled ? "ok" : "neutral"} />
-                          <button
-                            className="cx-secondary-button"
+                          <Button
                             type="button"
                             disabled={busy}
                             onClick={() => void unmapUser(mapping)}
                           >
                             解绑
-                          </button>
+                          </Button>
                         </div>
                       ))}
                       {mappings.length === 0 && <p className="muted">还没有身份映射。</p>}
@@ -559,8 +556,7 @@ export function Integrations({ knowledgeBases, notify }: Props) {
                       />
                     </label>
                     <div className="workflow-actions">
-                      <button
-                        className="cx-primary-button"
+                      <Button variant="primary"
                         type="submit"
                         disabled={
                           busy
@@ -570,7 +566,7 @@ export function Integrations({ knowledgeBases, notify }: Props) {
                         }
                       >
                         新增规约
-                      </button>
+                      </Button>
                     </div>
                   </form>
                   <div>
@@ -591,22 +587,20 @@ export function Integrations({ knowledgeBases, notify }: Props) {
                           <div className="integ-convention-foot">
                             <small>优先级 {convention.priority} · {formatDateTime(convention.updated_at ?? convention.created_at)}</small>
                             <div className="ds-actions">
-                              <button
-                                className="cx-secondary-button"
+                              <Button
                                 type="button"
                                 disabled={busy}
                                 onClick={() => void toggleConvention(convention)}
                               >
                                 {convention.status === "active" ? "归档" : "恢复"}
-                              </button>
-                              <button
-                                className="cx-secondary-button"
+                              </Button>
+                              <Button
                                 type="button"
                                 disabled={busy}
                                 onClick={() => void removeConvention(convention)}
                               >
                                 删除
-                              </button>
+                              </Button>
                             </div>
                           </div>
                         </article>
@@ -634,9 +628,9 @@ export function Integrations({ knowledgeBases, notify }: Props) {
                       <option key={agent.id} value={agent.id}>{agent.name}</option>
                     ))}
                   </select>
-                  <button className="cx-primary-button" type="submit" disabled={busy}>
+                  <Button variant="primary" type="submit" disabled={busy}>
                     <Icon name="spark" size={15} /> 构建快照
-                  </button>
+                  </Button>
                 </form>
                 {bundle && (
                   <div className="integ-bundle">

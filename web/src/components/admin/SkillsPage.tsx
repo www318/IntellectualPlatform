@@ -27,6 +27,7 @@ import {
 import type { Tone } from "../content";
 import { Icon } from "../Icon";
 import type { Notify } from "../Toast";
+import { Button } from "../ui";
 
 const SKILL_SCOPE_LABELS: Record<SkillScope, string> = {
   personal: "个人",
@@ -397,7 +398,7 @@ export function SkillsPage({ notify }: { notify: Notify }) {
                 placeholder="输入问题，预览会命中哪些技能"
                 required
               />
-              <button className="button subtle" type="submit">预览</button>
+              <Button type="submit">预览</Button>
             </form>
             {preview === null ? (
               <EmptyHint>还没有预览结果。</EmptyHint>
@@ -425,7 +426,7 @@ export function SkillsPage({ notify }: { notify: Notify }) {
                 placeholder='粘贴导出内容：{"skills":[...]}'
               />
               <div className="workflow-actions">
-                <button className="button subtle" type="button" onClick={() => void importSkills()}>导入</button>
+                <Button type="button" onClick={() => void importSkills()}>导入</Button>
               </div>
             </details>
           </ContentPanel>
@@ -449,11 +450,11 @@ export function SkillsPage({ notify }: { notify: Notify }) {
                 />
                 <div className="cx-admin-actions">
                   <PrimaryButton onClick={() => void startEdit(selectedSkill)}>编辑</PrimaryButton>
-                  <button className="cx-secondary-button" type="button" onClick={() => void showVersions(selectedSkill)}>历史</button>
-                  <button className="cx-secondary-button" type="button" onClick={() => void toggleSkill(selectedSkill)}>
+                  <Button type="button" onClick={() => void showVersions(selectedSkill)}>历史</Button>
+                  <Button type="button" onClick={() => void toggleSkill(selectedSkill)}>
                     {selectedSkill.enabled ? "停用" : "启用"}
-                  </button>
-                  <button className="cx-secondary-button" type="button" onClick={() => void deleteSkill(selectedSkill)}>删除</button>
+                  </Button>
+                  <Button type="button" onClick={() => void deleteSkill(selectedSkill)}>删除</Button>
                 </div>
                 <p className="cx-admin-note">{selectedSkill.description || "无描述"}</p>
               </>
@@ -473,7 +474,7 @@ export function SkillsPage({ notify }: { notify: Notify }) {
                 placeholder="Agent run UUID"
                 required
               />
-              <button className="button subtle" type="submit">生成候选</button>
+              <Button type="submit">生成候选</Button>
             </form>
             <div className="cx-stack-sm" style={{ marginTop: 12 }}>
               {candidates.slice(0, 4).map((candidate) => (
@@ -599,8 +600,8 @@ export function SkillsPage({ notify }: { notify: Notify }) {
               </label>
             </div>
             <div className="dialog-actions">
-              <button className="button subtle" type="button" onClick={() => setEditorOpen(false)}>取消</button>
-              <button className="button primary" type="submit">{editingId ? "保存新版本" : "创建技能"}</button>
+              <Button type="button" onClick={() => setEditorOpen(false)}>取消</Button>
+              <Button variant="primary" type="submit">{editingId ? "保存新版本" : "创建技能"}</Button>
             </div>
           </form>
         </dialog>

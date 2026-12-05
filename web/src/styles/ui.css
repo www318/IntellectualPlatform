@@ -354,6 +354,11 @@
   color: var(--ipx-ink-2);
 }
 
+.ipx-icon-button:focus-visible {
+  outline: none;
+  box-shadow: var(--ipx-focus);
+}
+
 .ipx-menu {
   position: absolute;
   z-index: var(--ipx-z-overlay);
@@ -456,6 +461,7 @@
   font-size: var(--ipx-text-12);
   font-weight: 500;
   white-space: nowrap;
+  cursor: pointer;
 }
 
 .ipx-button:hover:not(:disabled) {
@@ -485,14 +491,40 @@
   color: var(--ipx-danger);
 }
 
+.ipx-button.is-danger:hover:not(:disabled) {
+  border-color: var(--ipx-danger);
+  background: var(--ipx-danger-soft);
+  color: var(--ipx-danger);
+}
+
+.ipx-button.is-ghost {
+  border-color: transparent;
+  background: transparent;
+}
+
+.ipx-button.is-ghost:hover:not(:disabled) {
+  background: var(--ipx-surface-2);
+}
+
 .ipx-button.is-small {
   height: 24px;
   padding: 0 8px;
   font-size: var(--ipx-text-11);
 }
 
+.ipx-button.is-large {
+  height: 32px;
+  padding: 0 12px;
+  font-size: var(--ipx-text-13);
+}
+
+.ipx-button.is-block {
+  width: 100%;
+}
+
 .ipx-button:disabled {
   opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .ipx-text-button {
@@ -502,6 +534,7 @@
   color: var(--ipx-brand);
   font-size: var(--ipx-text-12);
   text-align: left;
+  cursor: pointer;
 }
 
 .ipx-text-button:hover {
