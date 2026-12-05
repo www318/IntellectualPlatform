@@ -14,7 +14,7 @@ import type {
 import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { goBack, navigate } from "../router";
-import { EmptyState, TablePager, useLocalPagination } from "../ui";
+import { Dialog, EmptyState, TablePager, useLocalPagination } from "../ui";
 
 type ToolFilter = "all" | "enabled" | "disabled";
 
@@ -274,128 +274,108 @@ function ToolDetailDialog({
       ? JSON.stringify(tool.input_schema, null, 2)
       : "";
   return (
-    <div
-      className="admin-dialog-backdrop"
-      role="presentation"
-      onClick={onClose}
-    >
-      <div
-        className="admin-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label={`${tool.name} 工具详情`}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="admin-dialog-head">
-          <h2>工具详情</h2>
-          <button
-            className="btn sm ghost admin-dialog-close"
-            type="button"
-            aria-label="关闭"
-            onClick={onClose}
-          >
-            ×
-          </button>
-        </div>
-        <div className="admin-dialog-body">
-          <div>
-            <div className="task-name admin-dialog-title">
-              {tool.name} <span className="admin-version">v{tool.version}</span>
-            </div>
-            <div className="admin-meta">
-              <RiskChip level={tool.risk_level} />
-              <span className={`chip${tool.enabled ? " ok" : ""}`}>
-                {tool.enabled ? "启用" : "停用"}
-              </span>
-              <span className="chip">{tool.transport}</span>
-              {typeof tool.binding_count === "number" ? (
-                <span className="chip">{tool.binding_count} 个绑定</span>
-              ) : null}
-              {tool.requires_approval ? <span className="chip warn">需审批</span> : null}
-            </div>
-            <p className="cap-detail-desc admin-dialog-desc">
-              {tool.description || "未填写说明"}
-            </p>
-          </div>
-
-          <dl className="cap-facts">
-            <div>
-              <dt>工具 ID</dt>
-              <dd className="mono">{tool.tool_id}</dd>
-            </div>
-            <div>
-              <dt>传输方式</dt>
-              <dd>{tool.transport}</dd>
-            </div>
-            <div>
-              <dt>来源端点</dt>
-              <dd className="mono">{tool.endpoint_url || tool.remote_name || "内置"}</dd>
-            </div>
-            <div>
-              <dt>风险等级</dt>
-              <dd>{RISK_META[tool.risk_level.toUpperCase()]?.label ?? tool.risk_level ?? "未分级"}</dd>
-            </div>
-            <div>
-              <dt>启用状态</dt>
-              <dd>{tool.enabled ? "启用" : "停用"}</dd>
-            </div>
-            <div>
-              <dt>绑定数量</dt>
-              <dd>{typeof tool.binding_count === "number" ? tool.binding_count : "—"}</dd>
-            </div>
-          </dl>
-
-          <section className="admin-dialog-section">
-            <h3>输入参数{params ? `（${params.length}）` : ""}</h3>
-            {params && params.length > 0 ? (
-              <table className="tbl admin-dialog-table">
-                <thead>
-                  <tr>
-                    <th>参数</th>
-                    <th>类型</th>
-                    <th>必填</th>
-                    <th>说明</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {params.map((param) => (
-                    <tr key={param.name}>
-                      <td className="mono">{param.name}</td>
-                      <td>{param.type}</td>
-                      <td>{param.required ? "是" : "否"}</td>
-                      <td>
-                        {param.description || <span className="admin-hint">—</span>}
-                        {param.constraints ? (
-                          <div className="admin-hint">{param.constraints}</div>
-                        ) : null}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : (
-              <p className="admin-hint">
-                {rawSchema ? "无法解析为参数表，请展开下方原始定义查看。" : "该工具没有定义输入参数。"}
-              </p>
-            )}
-            {rawSchema ? (
-              <details className="admin-dialog-raw">
-                <summary>查看原始 Schema</summary>
-                <pre className="admin-json">{rawSchema}</pre>
-              </details>
-            ) : null}
-          </section>
-        </div>
-        <div className="admin-dialog-foot">
+    <Dialog
+      open
+      onClose={onClose}
+      title={`工具详情 · ${tool.name}`}
+      size="lg"
+      footer={
+        <>
           <button className="btn" type="button" onClick={onClose}>
             关闭
           </button>
           <button className="btn primary" type="button" onClick={onBind}>
             绑定给 Agent
           </button>
+        </>
+      }
+    >
+      <div className="cap-detail-body">
+        <div>
+          <div className="admin-meta">
+            <span className="admin-version">v{tool.version}</span>
+            <RiskChip level={tool.risk_level} />
+            <span className={`chip${tool.enabled ? " ok" : ""}`}>
+              {tool.enabled ? "启用" : "停用"}
+            </span>
+            <span className="chip">{tool.transport}</span>
+            {typeof tool.binding_count === "number" ? (
+              <span className="chip">{tool.binding_count} 个绑定</span>
+            ) : null}
+            {tool.requires_approval ? <span className="chip warn">需审批</span> : null}
+          </div>
+          <p className="cap-detail-desc">{tool.description || "未填写说明"}</p>
         </div>
+
+        <dl className="cap-facts">
+          <div>
+            <dt>工具 ID</dt>
+            <dd className="mono">{tool.tool_id}</dd>
+          </div>
+          <div>
+            <dt>传输方式</dt>
+            <dd>{tool.transport}</dd>
+          </div>
+          <div>
+            <dt>来源端点</dt>
+            <dd className="mono">{tool.endpoint_url || tool.remote_name || "内置"}</dd>
+          </div>
+          <div>
+            <dt>风险等级</dt>
+            <dd>{RISK_META[tool.risk_level.toUpperCase()]?.label ?? tool.risk_level ?? "未分级"}</dd>
+          </div>
+          <div>
+            <dt>启用状态</dt>
+            <dd>{tool.enabled ? "启用" : "停用"}</dd>
+          </div>
+          <div>
+            <dt>绑定数量</dt>
+            <dd>{typeof tool.binding_count === "number" ? tool.binding_count : "—"}</dd>
+          </div>
+        </dl>
+
+        <section className="cap-schema mcp-tool-params">
+          <h3>输入参数{params ? `（${params.length}）` : ""}</h3>
+          {params && params.length > 0 ? (
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>参数</th>
+                  <th>类型</th>
+                  <th>必填</th>
+                  <th>说明</th>
+                </tr>
+              </thead>
+              <tbody>
+                {params.map((param) => (
+                  <tr key={param.name}>
+                    <td className="mono">{param.name}</td>
+                    <td>{param.type}</td>
+                    <td>{param.required ? "是" : "否"}</td>
+                    <td>
+                      {param.description || <span className="admin-hint">—</span>}
+                      {param.constraints ? (
+                        <div className="admin-hint">{param.constraints}</div>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="admin-hint">
+              {rawSchema ? "无法解析为参数表，请展开下方原始定义查看。" : "该工具没有定义输入参数。"}
+            </p>
+          )}
+          {rawSchema ? (
+            <details className="mcp-tool-raw">
+              <summary>查看原始 Schema</summary>
+              <pre className="admin-json">{rawSchema}</pre>
+            </details>
+          ) : null}
+        </section>
       </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -473,15 +453,6 @@ export function McpPage() {
     // 首屏只跑一次；后续刷新由「刷新」按钮显式触发。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  useEffect(() => {
-    if (!detailToolId) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setDetailToolId("");
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [detailToolId]);
 
   function openDetail(toolId: string) {
     setSelectedToolId(toolId);

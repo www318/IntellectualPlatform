@@ -4,6 +4,7 @@ import type { ModelProfile, ModelProvider } from "../../types";
 import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
+import { useConfirm } from "../confirm";
 import { goBack } from "../router";
 import { EmptyState } from "../ui";
 
@@ -122,6 +123,7 @@ const KINDS = ["openai-compatible", "anthropic", "custom"];
  */
 export function ModelsPage() {
   const { user } = useAuth();
+  const confirm = useConfirm();
   const [providers, setProviders] = useState<ModelProvider[]>([]);
   const [profiles, setProfiles] = useState<ModelProfile[]>([]);
   const [loading, setLoading] = useState(true);
@@ -173,6 +175,28 @@ export function ModelsPage() {
     } finally {
       setBusy(null);
     }
+  }
+
+  async function removeProvider(provider: ModelProvider, profileCount: number) {
+    if (busy) return;
+    const ok = await confirm({
+      title: "删除模型供应商",
+      body:
+        profileCount > 0 ? (
+          <>
+            删除「{provider.name}」将同时删除其下 {profileCount} 个 Model Profile，绑定这些
+            Profile 的 Harness 会失去可用模型。此操作无法撤销。
+          </>
+        ) : (
+          <>
+            删除「{provider.name}」不会影响任何 Profile，但此操作无法撤销。
+          </>
+        ),
+      confirmLabel: "删除供应商",
+      tone: "danger",
+    });
+    if (!ok) return;
+    await remove(`/model-providers/${encodeURIComponent(provider.id)}`, provider.id, "供应商");
   }
 
   async function submit(kind: string, form: HTMLFormElement) {
@@ -326,9 +350,7 @@ export function ModelsPage() {
                 className="btn sm danger"
                 type="button"
                 disabled={busy === provider.id}
-                onClick={() =>
-                  void remove(`/model-providers/${encodeURIComponent(provider.id)}`, provider.id, "供应商")
-                }
+                onClick={() => void removeProvider(provider, own.length)}
               >
                 删除
               </button>

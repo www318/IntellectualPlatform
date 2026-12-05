@@ -8837,83 +8837,7 @@ select.ipx-select.is-open {
 
 /* --- 工具详情浮层 --- */
 
-[data-panel="mcp"] .admin-dialog-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: rgba(15, 23, 42, 0.42);
-}
-
-[data-panel="mcp"] .admin-dialog {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  width: min(720px, 100%);
-  max-height: min(80vh, 760px);
-  border: 1px solid var(--ipx-line);
-  border-radius: var(--ipx-radius-lg, 12px);
-  background: var(--ipx-surface);
-  box-shadow: 0 28px 70px -24px rgba(15, 23, 42, 0.55);
-  overflow: hidden;
-}
-
-[data-panel="mcp"] .admin-dialog-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--ipx-line);
-}
-
-[data-panel="mcp"] .admin-dialog-head h2 {
-  font-size: 13px;
-  font-weight: 650;
-}
-
-[data-panel="mcp"] .admin-dialog-close {
-  margin-left: auto;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  font-size: 16px;
-  line-height: 1;
-}
-
-[data-panel="mcp"] .admin-dialog-body {
-  display: grid;
-  gap: 16px;
-  padding: 16px;
-  overflow: auto;
-}
-
-[data-panel="mcp"] .admin-dialog-title {
-  font-size: 15px;
-  font-weight: 650;
-  white-space: normal;
-}
-
-[data-panel="mcp"] .admin-dialog-desc {
-  margin: 8px 0 0;
-  line-height: 1.7;
-}
-
-[data-panel="mcp"] .admin-dialog-body .cap-facts dd.mono {
-  overflow-wrap: anywhere;
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--ink-3);
-}
-
-[data-panel="mcp"] .admin-dialog-section h3 {
-  margin-bottom: 8px;
-  font-size: 12px;
-  font-weight: 650;
-  color: var(--ink-3);
-}
-
-[data-panel="mcp"] .admin-dialog-table {
+[data-panel="mcp"] .mcp-tool-params .tbl {
   border: 1px solid var(--ipx-line);
   border-radius: var(--ipx-radius-md, 8px);
   border-collapse: separate;
@@ -8921,42 +8845,36 @@ select.ipx-select.is-open {
   overflow: hidden;
 }
 
-[data-panel="mcp"] .admin-dialog-table th:nth-child(2),
-[data-panel="mcp"] .admin-dialog-table td:nth-child(2) {
+[data-panel="mcp"] .mcp-tool-params th:nth-child(2),
+[data-panel="mcp"] .mcp-tool-params td:nth-child(2) {
   width: 92px;
 }
 
-[data-panel="mcp"] .admin-dialog-table th:nth-child(3),
-[data-panel="mcp"] .admin-dialog-table td:nth-child(3) {
+[data-panel="mcp"] .mcp-tool-params th:nth-child(3),
+[data-panel="mcp"] .mcp-tool-params td:nth-child(3) {
   width: 56px;
 }
 
-[data-panel="mcp"] .admin-dialog-table td {
-  vertical-align: top;
+[data-panel="mcp"] .mcp-tool-params .cap-facts dd.mono {
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-3);
 }
 
-[data-panel="mcp"] .admin-dialog-raw {
+[data-panel="mcp"] .mcp-tool-raw {
   margin-top: 10px;
 }
 
-[data-panel="mcp"] .admin-dialog-raw summary {
+[data-panel="mcp"] .mcp-tool-raw summary {
   cursor: pointer;
-  font-size: 11px;
-  font-weight: 650;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--brand-deep);
 }
 
-[data-panel="mcp"] .admin-dialog-raw pre {
+[data-panel="mcp"] .mcp-tool-raw pre {
   margin-top: 8px;
-}
-
-[data-panel="mcp"] .admin-dialog-foot {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 12px 16px;
-  border-top: 1px solid var(--ipx-line);
-  background: var(--ipx-surface-2);
 }
 
 @media (max-width: 980px) {
@@ -8971,10 +8889,6 @@ select.ipx-select.is-open {
 
   [data-panel="mcp"] .admin-list .admin-row .admin-row-actions {
     justify-content: flex-start;
-  }
-
-  [data-panel="mcp"] .admin-dialog-backdrop {
-    padding: 12px;
   }
 }
 
