@@ -17,7 +17,7 @@ import { openRunEventStream } from "../realtime/run-events";
 import type { RunEventEnvelope as Envelope } from "../realtime/run-events";
 import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
 import { useNavigate } from "../router";
-import { EmptyState, PageHead } from "../ui";
+import { EmptyState, PageHead, TraceFeed } from "../ui";
 
 function toItem(envelope: Envelope, sequence: number): RunEventItem {
   return {
@@ -128,13 +128,6 @@ function runTone(status: string): string {
   return "done";
 }
 
-function eventTone(type: string): string {
-  if (/failed|error|cancelled/.test(type)) return "failed";
-  if (/waiting/.test(type)) return "waiting";
-  if (/succeeded|completed|answer\.ready/.test(type)) return "done";
-  return "";
-}
-
 function StatusChip({ status }: { status: string }) {
   const { label, tone } = statusMeta(status);
   return <span className={`chip${tone ? ` ${tone}` : ""}`}>{label}</span>;
@@ -194,30 +187,22 @@ function currentActivity(detail: AgentRunDetail | null, events: RunEventItem[]):
 }
 
 function EventsPanel({ events }: { events: RunEventItem[] }) {
-  if (events.length === 0) {
-    return <div className="muted-box">该运行还没有持久化事件，运行中会自动刷新。</div>;
-  }
   const ordered = [...events].sort((a, b) => a.aggregate_version - b.aggregate_version).slice(-200);
   return (
-    <div className="agent-event-list">
-      {ordered.map((event) => {
-        const summary = eventSummary(event);
-        const time = new Date(event.occurred_at).toLocaleTimeString("zh-CN", { hour12: false });
-        return (
-          <div key={event.event_id} className={`agent-event ${eventTone(event.event_type)}`}>
-            <span className="agent-event-time">{time}</span>
-            <span className="agent-event-dot" aria-hidden="true"></span>
-            <span className="agent-event-body">
-              <span className="agent-event-title">
-                {eventLabel(event.event_type)}
-                <span className="agent-event-seq">#{event.aggregate_version}</span>
-              </span>
-              {summary ? <span className="agent-event-sub">{summary}</span> : null}
-            </span>
-          </div>
-        );
-      })}
-    </div>
+    <TraceFeed
+      entries={ordered.map((event) => ({
+        id: event.event_id,
+        sequence: event.aggregate_version,
+        timestamp: event.occurred_at,
+        type: event.event_type,
+        detail: eventSummary(event),
+      }))}
+      showSequence
+      scrollable
+      maxHeight={420}
+      emptyTitle="还没有执行事件"
+      emptyDescription="该运行还没有持久化事件，运行中会自动刷新。"
+    />
   );
 }
 

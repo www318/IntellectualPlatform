@@ -8,9 +8,7 @@
 
 import { useMemo } from "react";
 
-import { Button, EmptyState } from "../../ui";
-import { fmtTime } from "../../../ui";
-import { eventLabel } from "../../event-labels";
+import { Button, EmptyState, TraceFeed } from "../../ui";
 import type { AgentNode, TimelineEntry } from "./types";
 
 interface Props {
@@ -81,23 +79,21 @@ export function ExecutionTimeline({
       </header>
 
       {visible.length ? (
-        <ol className="acc-lane-list" aria-label="执行事件">
-          {visible.map((entry) => (
-            <li key={`${entry.run_id}-${entry.sequence}`} className="acc-lane-row">
-              <span className="acc-lane-time">{fmtTime(entry.timestamp)}</span>
-              <button
-                type="button"
-                className="linklike acc-lane-agent"
-                onClick={() => onJumpToRun(entry.run_id)}
-              >
-                {lanes.get(entry.run_id) ?? entry.run_id.slice(0, 8)}
-              </button>
-              <span className="acc-lane-type" title={entry.type}>{eventLabel(entry.type)}</span>
-              <span className="acc-lane-detail">{entry.detail || entry.tool || ""}</span>
-              {entry.duration_ms ? <span className="acc-lane-ms">{entry.duration_ms}ms</span> : null}
-            </li>
-          ))}
-        </ol>
+        <TraceFeed
+          entries={visible.map((entry) => ({
+            id: `${entry.run_id}-${entry.sequence}`,
+            timestamp: entry.timestamp,
+            type: entry.type,
+            detail: entry.detail || entry.tool || "",
+            durationMs: entry.duration_ms,
+            lane: lanes.get(entry.run_id) ?? entry.run_id.slice(0, 8),
+            laneId: entry.run_id,
+          }))}
+          onLaneClick={onJumpToRun}
+          scrollable
+          maxHeight={200}
+          className="acc-trace-feed"
+        />
       ) : (
         <EmptyState
           title={hasEntries ? "没有符合筛选条件的事件" : "还没有执行事件"}

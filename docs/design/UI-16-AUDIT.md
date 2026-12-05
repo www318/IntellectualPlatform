@@ -303,6 +303,49 @@
 | 明暗截图 | 4 张，位于 `.screenshots/ui16-phase2/`（本地产物，不入库） |
 | 控制台 | 截图脚本无 `pageerror` 与 console error |
 
+## Phase 3 实施结果（已完成）
+
+### 修改文件
+
+| 文件 | 变更 |
+| --- | --- |
+| `ui/TraceFeed.tsx` | 新增共享事件流：序号、时间、泳道、状态点、类型、详情、耗时、状态；支持自动跟随、暂停与"N 条新事件" |
+| `ui/index.ts` | 导出 `TraceFeed` 与 `TraceEntry` |
+| `pages/agent-command-center/ExecutionTimeline.tsx` | 行结构迁移 `TraceFeed`，保留筛选与空态动作 |
+| `pages/RunDetailPage.tsx` | "执行事件"迁移 `TraceFeed`；删除本地 `CONNECTION_LABEL` 与 `eventTitle`，连接态改用共享 `CONNECTION_META` |
+| `pages/AgentTimelinePage.tsx` | `EventsPanel` 迁移 `TraceFeed`；删除本地 `eventTone` 与自定义事件行 |
+| `ChangeReviewTracePage.tsx` | 实时事件迁移 `TraceFeed`；连接徽标改用共享文案；新增事件详情摘要 |
+| `change-review-events.tsx` | `connectionLabel` 改为复用 `CONNECTION_META`，`error` 统一映射为"连接失败" |
+| `change-review-events.test.ts` | 更新连接文案断言 |
+| `enterprise.css` | 新增 `.trace-*` 行、工具条与状态点样式 |
+
+### 行为变化
+
+- 四处执行视图使用同一套事件行：时间、序号、泳道、状态点、中文类型、详情、耗时。
+- 长事件流提供"自动跟随 / 暂停跟随"；暂停后显示新增事件数，继续跟随时回到最新位置。
+- 指挥中心保留泳道点击跳转；任务详情、Agent Timeline、Change Review 按各自数据展示序号或状态。
+- Change Review 保留"审查启动"等领域文案，其余事件回落到共享 `eventLabel`。
+- 连接状态文案统一；Change Review 的 `error` 显示为"连接失败"。
+
+### 本轮未做
+
+- 未删除已无引用的 `.acc-lane-*` 与 `.agent-event*` 历史 CSS，留待下一轮样式清理。
+- 未对 Agent Timeline 与 Change Review 做逐页截图；两页由 `ChangeReviewWorkbenches` 等 30 个相关用例与类型检查覆盖。
+- 不做事件级虚拟滚动；单视图最多渲染 200 条。
+
+### 验收
+
+| 项 | 结果 |
+| --- | --- |
+| Desktop TypeScript | `tsc --noEmit` 通过 |
+| Desktop 单元测试 | 54 个文件、365 个用例全部通过 |
+| Desktop Build | `vite build` 通过；仅有既有 chunk 体积提示 |
+| 指挥中心 | 5 条事件、1 个跟随工具条；泳道、耗时、状态点正常 |
+| 任务详情 | 5 条事件，序号 #1–#5、中文类型、详情与失败状态正常 |
+| 1024px | 指挥中心、任务详情、协作运行无横向溢出 |
+| 截图 | 指挥中心与任务详情 Trace 截图位于 `.screenshots/ui16-phase3/`（本地产物，不入库） |
+| 控制台 | 截图脚本无 `pageerror` 与 console error |
+
 ## 风险与明确不做
 
 **风险**

@@ -1,10 +1,10 @@
 import { fmtTime, statusMeta } from "../ui";
-import { Button, EmptyState, ErrorState, LoadingState, PageHead } from "./ui";
+import { Button, EmptyState, ErrorState, LoadingState, PageHead, TraceFeed } from "./ui";
+import { CONNECTION_META } from "./realtime/labels";
 import { useNavigate } from "./router";
 import { useChangeReviewSession, useDecisionRuns } from "./hooks/useChangeReviews";
 import { encodeCompositeId } from "./change-reviews-api";
 import {
-  connectionLabel,
   eventLabel,
   summarizeEvents,
   useChangeReviewEventStream,
@@ -50,6 +50,7 @@ export function ChangeReviewTracePage({ sessionId }: { sessionId: string | null 
     );
   }
 
+  const connection = CONNECTION_META[stream.connection === "error" ? "failed" : stream.connection];
   const agents = data?.agents ?? [];
   const findings = data?.findings ?? [];
   const succeeded = agents.filter((agent) => agent.status === "succeeded").length;
@@ -86,8 +87,12 @@ export function ChangeReviewTracePage({ sessionId }: { sessionId: string | null 
       <section className="panel ep-panel">
         <div className="panel-head">
           <h2>实时事件（{stream.events.length}）</h2>
-          <span className="chip" role="status" aria-live="polite">
-            {connectionLabel(stream.connection)}
+          <span
+            className={`chip${connection.tone ? ` ${connection.tone}` : ""}`}
+            role="status"
+            aria-live="polite"
+          >
+            {connection.label}
           </span>
         </div>
         {stream.error ? (
@@ -113,14 +118,19 @@ export function ChangeReviewTracePage({ sessionId }: { sessionId: string | null 
             <LoadingState label="正在等待事件" />
           )
         ) : (
-          <ul className="ep-bullets">
-            {stream.events.map((event) => (
-              <li key={event.sequence}>
-                #{event.sequence} · {eventLabel(event.type)} · {event.type} ·{" "}
-                {fmtTime(event.createdAt)}
-              </li>
-            ))}
-          </ul>
+          <TraceFeed
+            entries={stream.events.map((event) => ({
+              id: String(event.sequence),
+              sequence: event.sequence,
+              timestamp: event.createdAt,
+              type: event.type,
+              detail: reviewEventDetail(event.payload),
+            }))}
+            labelOf={eventLabel}
+            showSequence
+            scrollable
+            maxHeight={280}
+          />
         )}
         <p className="ep-muted">
           进行中任务 {summary.runningTasks.length} · 已完成 {summary.finishedTasks.length} · 失败{" "}
@@ -282,4 +292,15 @@ export function ChangeReviewTracePage({ sessionId }: { sessionId: string | null 
       )}
     </section>
   );
+}
+
+function reviewEventDetail(payload: Record<string, unknown>): string {
+  return [
+    payload.tool ? String(payload.tool) : "",
+    payload.step_id ? `步骤 ${String(payload.step_id)}` : "",
+    typeof payload.latency_ms === "number" ? `${payload.latency_ms} ms` : "",
+    payload.error ? String(payload.error).slice(0, 80) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }

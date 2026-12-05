@@ -576,6 +576,120 @@
   font-family: var(--ipx-mono);
 }
 
+/* ---------- 共享实时 Trace ---------- */
+
+.trace-feed-wrap {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.trace-feed-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--ipx-line);
+}
+
+.trace-feed-follow {
+  font-size: 11px;
+  color: var(--ipx-muted);
+}
+
+.trace-feed-toolbar .ui-btn {
+  margin-left: auto;
+}
+
+.trace-feed {
+  list-style: none;
+  margin: 0;
+  padding: 6px 12px 10px;
+  overflow-y: auto;
+}
+
+.trace-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--ipx-line);
+  font-size: 12px;
+}
+
+.trace-row:last-child {
+  border-bottom: 0;
+}
+
+.trace-seq {
+  width: 42px;
+  flex-shrink: 0;
+  color: var(--ipx-muted);
+  font-family: var(--ipx-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.trace-time {
+  width: 64px;
+  flex-shrink: 0;
+  color: var(--ipx-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.trace-lane {
+  width: 84px;
+  flex-shrink: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.trace-dot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--ipx-muted);
+}
+
+.trace-dot.is-ok { background: var(--ipx-ok); }
+.trace-dot.is-warn { background: var(--ipx-warn); }
+.trace-dot.is-brand { background: var(--ipx-brand); }
+.trace-dot.is-danger { background: var(--ipx-danger); }
+
+.trace-type {
+  width: 104px;
+  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.trace-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ipx-muted);
+}
+
+.trace-ms {
+  flex-shrink: 0;
+  color: var(--ipx-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.trace-row .chip {
+  flex-shrink: 0;
+}
+
 .ep-filter {
   display: flex;
   align-items: center;

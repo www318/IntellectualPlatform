@@ -26,6 +26,7 @@ import {
   streamSessionEvents,
   type SessionEventFrame,
 } from "./change-reviews-api";
+import { CONNECTION_META } from "./realtime/labels";
 import type { RealtimeSource } from "./realtime/realtime";
 import { useRealtimeEvents } from "./realtime/useRealtimeEvents";
 
@@ -235,20 +236,5 @@ export function eventLabel(type: string): string {
 }
 
 export function connectionLabel(state: EventConnectionState): string {
-  switch (state) {
-    case "idle":
-      return "未连接";
-    case "connecting":
-      return "连接中";
-    case "live":
-      return "实时";
-    case "reconnecting":
-      return "重连中";
-    case "closed":
-      return "已结束";
-    case "error":
-      return "连接异常";
-    default:
-      return state;
-  }
+  return CONNECTION_META[state === "error" ? "failed" : state].label;
 }

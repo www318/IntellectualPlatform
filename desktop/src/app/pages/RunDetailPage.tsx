@@ -7,7 +7,6 @@ import type {
   ChangeSetFile,
   GuidanceFinding,
   GuidanceScanReport,
-  RunEventConnection,
   RunEventItem,
 } from "../../types";
 import type { GitFile } from "../../workspace";
@@ -15,9 +14,11 @@ import { fmtBytes, fmtDuration, fmtTime, statusMeta, toast } from "../../ui";
 import { openFileDiff } from "../../file-history";
 import { client, answerControlTask, cancelControlTask, getControlTask, getControlTaskEvents, resumeControlTask } from "../api";
 import type { TaskControlSnapshot } from "../api";
+import { CONNECTION_META } from "../realtime/labels";
 import { openRunEventStream } from "../realtime/run-events";
 import type { RunEventEnvelope as Envelope } from "../realtime/run-events";
 import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
+import { TraceFeed } from "../ui";
 import { goBack, useNavigate } from "../router";
 import { currentWorkspaceRoot } from "../workspace-root";
 import { RunTree } from "./agent-command-center/RunTree";
@@ -66,16 +67,6 @@ function stepDurationLabel(step: AgentRunStep, events: RunEventItem[]): string {
   return fmtDuration(step.created_at, step.completed_at);
 }
 
-const CONNECTION_LABEL: Record<RunEventConnection, { label: string; tone: string }> = {
-  idle: { label: "未连接", tone: "" },
-  connecting: { label: "连接事件流…", tone: "brand" },
-  live: { label: "实时", tone: "ok" },
-  reconnecting: { label: "断线重连…", tone: "warn" },
-  polling: { label: "轮询兜底", tone: "warn" },
-  closed: { label: "已结束", tone: "" },
-  failed: { label: "连接失败", tone: "danger" },
-};
-
 const PERMISSION_LABEL: Record<string, string> = {
   default: "默认审批",
   auto: "自动执行",
@@ -92,10 +83,6 @@ const WORKSPACE_STATUS_LABEL: Record<string, string> = {
   conflicted: "冲突",
   changed: "修改",
 };
-
-function eventTitle(type: string): string {
-  return type.startsWith("execution.") ? type.slice("execution.".length) : type;
-}
 
 function preview(value: unknown, limit = 120): string {
   if (value === null || value === undefined) return "";
@@ -495,7 +482,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
   const controlStatus = control?.status || detail.status;
   const terminal = ["succeeded", "failed", "cancelled"].includes(controlStatus);
   const title = detail.question?.trim() || "（无问题描述）";
-  const connectionMeta = CONNECTION_LABEL[connection];
+  const connectionMeta = CONNECTION_META[connection];
   const eventsError = error ?? runEvents.error;
 
   return (
@@ -948,34 +935,30 @@ export function RunDetailPage({ runId }: { runId: string }) {
               </span>
             </div>
             {events.length > 0 ? (
-              <div className="admin-list run-events event-timeline">
-                {events.slice(-40).map((event) => {
+              <TraceFeed
+                entries={events.slice(-200).map((event) => {
                   const payload = event.payload as Record<string, unknown>;
-                  const detailLine = [
+                  const detail = [
                     payload.tool ? String(payload.tool) : "",
                     payload.step_id ? `步骤 ${String(payload.step_id)}` : "",
-                    typeof payload.latency_ms === "number" ? `${payload.latency_ms} ms` : "",
                     payload.error ? String(payload.error).slice(0, 80) : "",
                   ]
                     .filter(Boolean)
                     .join(" · ");
-                  return (
-                    <div
-                      className="admin-row run-event"
-                      key={`${event.event_id}-${event.aggregate_version}`}
-                    >
-                      <span className="event-seq">#{event.aggregate_version}</span>
-                      <div className="admin-row-main">
-                        <div className="task-name">{eventTitle(event.event_type)}</div>
-                        <div className="task-sub">
-                          {`${fmtTime(event.occurred_at)}${detailLine ? ` · ${detailLine}` : ""}`}
-                        </div>
-                      </div>
-                      {typeof payload.status === "string" ? <StatusChip status={payload.status} /> : null}
-                    </div>
-                  );
+                  return {
+                    id: `${event.event_id}-${event.aggregate_version}`,
+                    sequence: event.aggregate_version,
+                    timestamp: event.occurred_at,
+                    type: event.event_type,
+                    detail,
+                    durationMs: typeof payload.latency_ms === "number" ? payload.latency_ms : null,
+                    status: typeof payload.status === "string" ? payload.status : null,
+                  };
                 })}
-              </div>
+                showSequence
+                scrollable
+                maxHeight={300}
+              />
             ) : (
               <div className="panel-body muted-box">
                 {eventsError
