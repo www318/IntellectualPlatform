@@ -10,7 +10,7 @@ import {
   retireOntology,
 } from "./api";
 import type { OntologyDetail, OntologyDiff, OntologySummary } from "./types";
-import { DataTable } from "../ui";
+import { Button, DataTable, EmptyState, ErrorState, Input, Textarea } from "../ui";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -123,18 +123,24 @@ export function OntologyPanel({ canManage }: { canManage: boolean }) {
         <div className="panel-head">
           <h2>本体</h2>
           <div className="actions">
-            <button className="btn sm" type="button" onClick={() => void loadList()}>刷新</button>
+            <Button size="sm" onClick={() => void loadList()}>刷新</Button>
             {canManage && (
-              <button className="btn sm primary" type="button" onClick={() => setFormOpen((value) => !value)}>
+              <Button size="sm" variant="primary" onClick={() => setFormOpen((value) => !value)}>
                 {formOpen ? "取消" : "新建版本"}
-              </button>
+              </Button>
             )}
           </div>
         </div>
-        {error && <div className="ep-error" role="alert">{error}</div>}
+        {error && <ErrorState message={error} retry={() => void loadList()} />}
         {busy && <div className="ep-busy" role="status">正在处理：{busy}…</div>}
         {list.length === 0 ? (
-          <div className="panel-body ep-muted">还没有本体。管理员可创建第一个版本。</div>
+          <div className="panel-body">
+            <EmptyState
+              title="还没有本体"
+              description="管理员可以先创建一个版本，定义实体类型与关系类型；保存后可立即激活。"
+              action={canManage ? <Button variant="primary" onClick={() => setFormOpen(true)}>新建版本</Button> : undefined}
+            />
+          </div>
         ) : (
           <DataTable<OntologySummary>
             columns={[
@@ -158,28 +164,28 @@ export function OntologyPanel({ canManage }: { canManage: boolean }) {
         <section className="panel ep-panel">
           <div className="panel-head"><h2>新的本体版本</h2></div>
           <div className="panel-body kg-form-body">
-            <label className="ep-field">
-              <span>本体名称</span>
-              <input value={newName} onChange={(event) => setNewName(event.target.value)}
-                placeholder={selected ?? "ipx-core"} />
-            </label>
-            <label className="ep-field">
-              <span>定义（JSON）</span>
-              <textarea rows={10} value={draft} spellCheck={false}
-                onChange={(event) => setDraft(event.target.value)} />
-            </label>
+            <Input
+              label="本体名称"
+              value={newName}
+              onChange={(event) => setNewName(event.target.value)}
+              placeholder={selected ?? "ipx-core"}
+            />
+            <Textarea
+              label="定义（JSON）"
+              rows={10}
+              value={draft}
+              spellCheck={false}
+              onChange={(event) => setDraft(event.target.value)}
+            />
             <label className="ep-check">
               <input type="checkbox" checked={activate} onChange={(event) => setActivate(event.target.checked)} />
               保存后立即激活
             </label>
-            <label className="ep-field">
-              <span>变更原因</span>
-              <input value={reason} onChange={(event) => setReason(event.target.value)} />
-            </label>
+            <Input label="变更原因" value={reason} onChange={(event) => setReason(event.target.value)} />
             <div className="ep-form-actions">
-              <button className="btn primary" type="button" disabled={Boolean(busy)} onClick={() => void saveVersion()}>
+              <Button variant="primary" disabled={Boolean(busy)} loading={busy === "保存本体版本"} onClick={() => void saveVersion()}>
                 保存版本
-              </button>
+              </Button>
             </div>
           </div>
         </section>
@@ -202,16 +208,16 @@ export function OntologyPanel({ canManage }: { canManage: boolean }) {
                 render: (version) => (
                   <>
                     {canManage && version.status !== "ACTIVE" && (
-                      <button className="btn sm" type="button" disabled={Boolean(busy)}
+                      <Button size="sm" disabled={Boolean(busy)}
                         onClick={() => void run(`激活 v${version.version}`, () => activateOntology(detail.name, version.version, reason))}>
                         激活
-                      </button>
+                      </Button>
                     )}
                     {canManage && version.status === "ACTIVE" && (
-                      <button className="btn sm danger" type="button" disabled={Boolean(busy)}
+                      <Button size="sm" variant="danger" disabled={Boolean(busy)}
                         onClick={() => void run(`退役 v${version.version}`, () => retireOntology(detail.name, version.version, reason))}>
                         退役
-                      </button>
+                      </Button>
                     )}
                   </>
                 ),
@@ -221,25 +227,26 @@ export function OntologyPanel({ canManage }: { canManage: boolean }) {
             rowKey={(version) => version.id}
           />
           <div className="panel-body kg-form-body">
-            <label className="ep-field">
-              <span>操作原因</span>
-              <input value={reason} onChange={(event) => setReason(event.target.value)} />
-            </label>
+            <Input label="操作原因" value={reason} onChange={(event) => setReason(event.target.value)} />
             <div className="ep-inline-form">
-              <label className="ep-field">
-                <span>从</span>
-                <input type="number" min={1} value={fromVersion}
-                  onChange={(event) => setFromVersion(Number(event.target.value))} />
-              </label>
-              <label className="ep-field">
-                <span>到</span>
-                <input type="number" min={1} value={toVersion}
-                  onChange={(event) => setToVersion(Number(event.target.value))} />
-              </label>
-              <button className="btn sm" type="button" disabled={Boolean(busy)}
+              <Input
+                label="从"
+                type="number"
+                min={1}
+                value={fromVersion}
+                onChange={(event) => setFromVersion(Number(event.target.value))}
+              />
+              <Input
+                label="到"
+                type="number"
+                min={1}
+                value={toVersion}
+                onChange={(event) => setToVersion(Number(event.target.value))}
+              />
+              <Button size="sm" disabled={Boolean(busy)}
                 onClick={() => void run("比较版本", async () => setDiff(await diffOntology(detail.name, fromVersion, toVersion)), false)}>
                 比较版本
-              </button>
+              </Button>
             </div>
             {diff && <pre className="doc-code kg-json">{JSON.stringify(diff.diff, null, 2)}</pre>}
           </div>

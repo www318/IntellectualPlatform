@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import type { DailyIntelligence } from "../../types";
 import { fmtTime } from "../../ui";
 import { client } from "../api";
-import { DataTable, EmptyState, PageHead } from "../ui";
+import { Button, DataTable, EmptyState, ErrorState, Input, LoadingState, PageHead } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -58,8 +58,8 @@ export function IntelligencePage() {
 
   const dateForm = (
     <form className="ep-filter" onSubmit={submitDate}>
-      <input type="date" name="date" defaultValue={date} />
-      <button className="btn primary" type="submit">查看日报</button>
+      <Input type="date" name="date" aria-label="日报日期" defaultValue={date} />
+      <Button variant="primary" type="submit">查看日报</Button>
     </form>
   );
 
@@ -69,26 +69,27 @@ export function IntelligencePage() {
         title="每日情报"
         description="每天一页汇总 Agent、工作流、Token 成本与知识增长。"
         actions={!loading && report ? (<>
-          <button className="btn" type="button" onClick={() => setRefreshKey((current) => current + 1)}>刷新</button>
+          <Button onClick={() => setRefreshKey((current) => current + 1)}>刷新</Button>
         </>) : undefined}
       />
 
       {dateForm}
 
+      {error && <ErrorState message={error} retry={() => setRefreshKey((current) => current + 1)} />}
+
       {loading ? (
-        <section className="panel"><div className="panel-body ep-loading">加载中…</div></section>
+        <section className="panel"><div className="panel-body"><LoadingState label="正在加载每日情报" rows={4} /></div></section>
       ) : !report ? (
-        <>
-          {error && <div className="ep-error" role="alert">{error}</div>}
-          <section className="panel">
-            <div className="panel-body">
-              <EmptyState title="暂无日报" description={error ? "调整日期或稍后重试" : "选择日期查看当日汇总"} />
-            </div>
-          </section>
-        </>
+        <section className="panel">
+          <div className="panel-body">
+            <EmptyState
+              title="这一天还没有日报"
+              description="选择有运行记录的日期，或确认当天的 Agent、工作流与知识索引任务已经完成。"
+            />
+          </div>
+        </section>
       ) : (
         <>
-          {error && <div className="ep-error" role="alert">{error}</div>}
           <div className="ep-kpi-grid">
             <div className="ep-kpi">
               <span>Agent 运行</span>
@@ -121,7 +122,9 @@ export function IntelligencePage() {
             <section className="panel ep-panel">
               <div className="panel-head"><h2>活跃 Agent</h2></div>
               {(report.top_agents ?? []).length === 0 ? (
-                <p className="ep-muted">当日暂无运行</p>
+                <div className="panel-body">
+                  <EmptyState title="当日没有 Agent 运行" description="换一个日期，或先在 Agent 工作区发起一次运行。" />
+                </div>
               ) : (
                 <DataTable<DailyIntelligence["top_agents"][number]>
                   columns={[
@@ -136,7 +139,9 @@ export function IntelligencePage() {
             <section className="panel ep-panel">
               <div className="panel-head"><h2>关键决策</h2></div>
               {(report.decisions ?? []).length === 0 ? (
-                <p className="ep-muted">当日暂无决策记录</p>
+                <div className="panel-body">
+                  <EmptyState title="当日没有决策记录" description="审批、工具调用与资源变更产生决策后会汇总到这里。" />
+                </div>
               ) : (
                 <DataTable<DailyIntelligence["decisions"][number]>
                   columns={[

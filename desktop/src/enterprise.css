@@ -295,7 +295,7 @@
 
 .ep-field > span {
   color: var(--ipx-muted);
-  font-size: 11px;
+  font-size: var(--ipx-text-11);
   font-weight: 500;
 }
 
@@ -313,13 +313,13 @@
   background: var(--ipx-surface);
   color: var(--ipx-ink);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--ipx-text-12);
 }
 
 .ep-field textarea {
   resize: vertical;
   font-family: var(--ipx-mono);
-  font-size: 12px;
+  font-size: var(--ipx-text-12);
   line-height: 1.5;
 }
 
@@ -500,6 +500,12 @@
   margin-bottom: 14px;
 }
 
+.ep-filter .ui-field {
+  flex: 1;
+  min-width: 0;
+  max-width: 420px;
+}
+
 .ep-filter input {
   flex: 1;
   max-width: 420px;
@@ -511,6 +517,11 @@
   gap: 8px;
   align-items: center;
   margin-top: 8px;
+}
+
+.ep-inline-form .ui-field {
+  flex: 1;
+  min-width: 180px;
 }
 
 .ep-inline-form input {
@@ -826,7 +837,7 @@
 }
 
 .doc-index > span {
-  font-size: 10px;
+  font-size: var(--ipx-text-11);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -845,7 +856,7 @@
   padding-top: 8px;
   border-top: 1px solid var(--ipx-line);
   color: var(--ipx-muted);
-  font-size: 10px;
+  font-size: var(--ipx-text-11);
   line-height: 1.6;
 }
 
@@ -863,7 +874,7 @@
   gap: 8px;
   margin-bottom: 10px;
   color: var(--ipx-ink);
-  font-size: 14px;
+  font-size: var(--ipx-text-15);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
@@ -1484,32 +1495,9 @@
 }
 
 /* KG-08 图谱探索：三栏工作台、Cytoscape 画布与证据面板。 */
+/* 共享 Tabs 负责语义与键盘；这里只调整图谱页签与下方布局的间距。 */
 .kg-tabs {
-  display: flex;
-  gap: 4px;
   margin: 4px 0 16px;
-  border-bottom: 1px solid var(--ipx-line);
-}
-
-.kg-tab {
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  padding: 8px 12px;
-  font: inherit;
-  font-size: var(--ipx-text-13);
-  color: var(--ipx-muted);
-  cursor: pointer;
-}
-
-.kg-tab:hover {
-  color: var(--ipx-ink);
-}
-
-.kg-tab.active {
-  color: var(--ipx-ink);
-  border-bottom-color: var(--ipx-brand);
-  font-weight: 600;
 }
 
 .kg-layout {

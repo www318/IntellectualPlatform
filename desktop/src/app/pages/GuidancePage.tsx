@@ -13,7 +13,7 @@ import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { goBack } from "../router";
-import { EmptyState } from "../ui";
+import { Button, EmptyState, ErrorState, Input, LoadingState, PageHead, Select } from "../ui";
 
 const ENVIRONMENTS = ["web", "tauri-macos", "tauri-windows", "tauri-linux", "unknown"];
 
@@ -77,41 +77,9 @@ function Stats({ cells }: { cells: { label: string; value: string | number; tone
       {cells.map((cell) => (
         <div key={cell.label} className={`stat-cell${cell.tone ? ` is-${cell.tone}` : ""}`}>
           <span>{cell.label}</span>
-          <strong style={cell.tone ? { color: `var(--${cell.tone})` } : undefined}>{cell.value}</strong>
+          <strong style={cell.tone ? { color: `var(--ipx-${cell.tone})` } : undefined}>{cell.value}</strong>
         </div>
       ))}
-    </div>
-  );
-}
-
-function AdminHead({
-  title,
-  description,
-  onMore,
-  actions,
-}: {
-  title: string;
-  description: string;
-  onMore: () => void;
-  actions: ReactNode;
-}) {
-  return (
-    <div className="page-head admin-head">
-      <div className="admin-head-main">
-        <div className="admin-eyebrow">
-          <span className="admin-eyebrow-glyph">{SPARK}</span>
-          扩展中心 · 智能管理
-        </div>
-        <div className="admin-title-line">
-          <h1>{title}</h1>
-          <span className="admin-scope"><i></i>租户级</span>
-        </div>
-        <p>{description}</p>
-      </div>
-      <div className="actions admin-actions">
-        <button className="btn ghost" type="button" onClick={onMore}>← 返回</button>
-        {actions}
-      </div>
     </div>
   );
 }
@@ -139,6 +107,11 @@ export function GuidancePage() {
   const [search, setSearch] = useState<GuidanceSearchResponse | null>(null);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [lastSearch, setLastSearch] = useState<{
+    query: string;
+    technologies: string[];
+    environment: string;
+  } | null>(null);
 
   const [guide, setGuide] = useState<GuidanceGuide | null>(null);
   const [guideSlug, setGuideSlug] = useState<string | null>(null);
@@ -272,6 +245,23 @@ export function GuidancePage() {
     }
   }
 
+  async function performSearch(params: { query: string; technologies: string[]; environment: string }) {
+    setSearching(true);
+    setSearchError(null);
+    try {
+      const payload = await client.request<GuidanceSearchResponse>("/guidance/search", {
+        method: "POST",
+        body: { ...params, limit: 8 },
+      });
+      setSearch(payload);
+    } catch (cause) {
+      setSearch(null);
+      setSearchError(messageOf(cause));
+    } finally {
+      setSearching(false);
+    }
+  }
+
   async function runSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -285,31 +275,28 @@ export function GuidancePage() {
       .split(",")
       .map((item) => item.trim())
       .filter(Boolean);
+    const environmentText = text("environment") || "web";
     setQuery(q);
     setTechnologies(text("technologies"));
-    setEnvironment(text("environment") || "web");
-    setSearching(true);
-    setSearchError(null);
-    try {
-      const payload = await client.request<GuidanceSearchResponse>("/guidance/search", {
-        method: "POST",
-        body: { query: q, technologies: techs, environment: text("environment") || "web", limit: 8 },
-      });
-      setSearch(payload);
-    } catch (cause) {
-      setSearch(null);
-      setSearchError(messageOf(cause));
-    } finally {
-      setSearching(false);
-    }
+    setEnvironment(environmentText);
+    const params = { query: q, technologies: techs, environment: environmentText };
+    setLastSearch(params);
+    await performSearch(params);
   }
 
   function statusPanel() {
     if (!status) {
       return (
         <Panel title="状态">
-          <div className="panel-body muted-box">
-            {loading ? "正在读取指南状态……" : "还没有读取到指南状态，刷新后重试"}
+          <div className="panel-body">
+            {loading ? (
+              <LoadingState label="正在读取指南状态" />
+            ) : (
+              <EmptyState
+                title="没有读到指南状态"
+                description="确认租户已启用指南语料，然后点击页面右上角「刷新」重试。"
+              />
+            )}
           </div>
         </Panel>
       );
@@ -360,14 +347,33 @@ export function GuidancePage() {
           <label className="admin-check span-2">
             <input type="checkbox" name="enabled" defaultChecked={enabled} /> 启用租户指南语料（关闭后运行时不注入）
           </label>
-          <label>检索篇数（1–10）
-            <input type="number" name="search_limit" min={1} max={10} step={1} defaultValue={searchLimit} />
-          </label>
-          <label>字符预算（1000–12000）
-            <input type="number" name="budget_chars" min={1000} max={12000} step={500} defaultValue={budgetChars} />
-          </label>
+          <Input
+            label="检索篇数（1–10）"
+            type="number"
+            name="search_limit"
+            min={1}
+            max={10}
+            step={1}
+            defaultValue={searchLimit}
+          />
+          <Input
+            label="字符预算（1000–12000）"
+            type="number"
+            name="budget_chars"
+            min={1000}
+            max={12000}
+            step={500}
+            defaultValue={budgetChars}
+          />
           <div className="admin-form-actions">
-            <button className="btn primary" type="submit" disabled={busy === "save-settings"}>保存设置</button>
+            <Button
+              variant="primary"
+              type="submit"
+              loading={busy === "settings"}
+              disabled={Boolean(busy)}
+            >
+              保存设置
+            </Button>
           </div>
           <p className="admin-hint">上下文实际注入篇数取 min(检索篇数, 3)；预算超限会截断并标注来源，不会静默丢弃。</p>
         </form>
@@ -381,14 +387,25 @@ export function GuidancePage() {
     if (metricsError) {
       return (
         <Panel title={header} more="最近 30 天">
-          <div className="panel-body"><div className="io-block danger admin-error">{metricsError}</div></div>
+          <div className="panel-body">
+            <ErrorState message={metricsError} retry={() => void loadMetrics()} />
+          </div>
         </Panel>
       );
     }
     if (!metrics) {
       return (
         <Panel title={header} more="最近 30 天">
-          <div className="panel-body muted-box">{metricsLoading ? "正在聚合运行事件……" : "暂无指标数据"}</div>
+          <div className="panel-body">
+            {metricsLoading ? (
+              <LoadingState label="正在聚合运行事件" rows={2} />
+            ) : (
+              <EmptyState
+                title="窗口内没有指标"
+                description="最近 30 天还没有指南触发或注入的 run_events；先发起一次带指南检索的运行。"
+              />
+            )}
+          </div>
         </Panel>
       );
     }
@@ -426,10 +443,15 @@ export function GuidancePage() {
 
   function diffBlock() {
     if (diffLoading) {
-      return <div className="muted-box">正在比较版本差异……</div>;
+      return <LoadingState label="正在比较版本差异" />;
     }
     if (diffError) {
-      return <div className="io-block danger admin-error">{diffError}</div>;
+      return (
+        <ErrorState
+          message={diffError}
+          retry={diffReleaseId ? () => void openDiff(diffReleaseId) : undefined}
+        />
+      );
     }
     if (!diff) return null;
 
@@ -483,25 +505,23 @@ export function GuidancePage() {
           {diffOpen ? diffBlock() : null}
         </div>
         <div className="admin-row-actions">
-          <button
-            className="btn sm"
-            type="button"
+          <Button
+            size="sm"
             disabled={diffLoading && diffOpen}
             onClick={() => void openDiff(release.id)}
           >
             {diffOpen ? "收起差异" : "差异"}
-          </button>
+          </Button>
           {pinned ? (
-            <button className="btn sm" type="button" onClick={() => void pinRelease(null)}>取消固定</button>
+            <Button size="sm" onClick={() => void pinRelease(null)}>取消固定</Button>
           ) : (
-            <button
-              className="btn sm"
-              type="button"
+            <Button
+              size="sm"
               disabled={busy === "pin"}
               onClick={() => void pinRelease(release.id)}
             >
               {effective ? "固定到当前租户" : "回滚到此版本"}
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -518,7 +538,7 @@ export function GuidancePage() {
       >
         <div className="admin-toolbar">
           <span className="admin-hint">固定后检索只读该版本；取消固定则跟随最新 published release。</span>
-          {pinned ? <button className="btn sm" type="button" onClick={() => void pinRelease(null)}>取消固定</button> : null}
+          {pinned ? <Button size="sm" onClick={() => void pinRelease(null)}>取消固定</Button> : null}
         </div>
         {releases.length === 0 ? (
           <EmptyState title="还没有导入 release" description="使用导入脚本固定上游 commit 后，这里会出现可固定的版本" />
@@ -555,8 +575,9 @@ export function GuidancePage() {
       <section className="panel admin-form-panel">
         <div className="panel-head"><h2>检索预览</h2><span className="more">只读 · 不写运行记录</span></div>
         <form className="admin-form" onSubmit={(event) => void runSearch(event)}>
-          <label className="span-2">问题
-            <input
+          <div className="span-2">
+            <Input
+              label="问题"
               id="guidance-search-query"
               name="query"
               maxLength={500}
@@ -564,21 +585,31 @@ export function GuidancePage() {
               placeholder="例如：用 React 实现一个确认弹窗"
               required
             />
-          </label>
-          <label>技术栈（逗号分隔）
-            <input id="guidance-search-tech" name="technologies" defaultValue={technologies} placeholder="react, css" />
-          </label>
-          <label>目标环境
-            <select name="environment" defaultValue={environment}>
-              {ENVIRONMENTS.map((env) => <option key={env} value={env}>{env}</option>)}
-            </select>
-          </label>
+          </div>
+          <Input
+            label="技术栈（逗号分隔）"
+            id="guidance-search-tech"
+            name="technologies"
+            defaultValue={technologies}
+            placeholder="react, css"
+          />
+          <Select
+            label="目标环境"
+            name="environment"
+            defaultValue={environment}
+            options={ENVIRONMENTS.map((env) => ({ value: env, label: env }))}
+          />
           <div className="admin-form-actions">
-            <button className="btn primary" type="submit" disabled={searching}>{searching ? "检索中…" : "检索"}</button>
+            <Button variant="primary" type="submit" loading={searching} disabled={searching}>检索</Button>
           </div>
         </form>
         <div className="panel-body">
-          {searchError ? <div className="io-block danger admin-error">{searchError}</div> : null}
+          {searchError ? (
+            <ErrorState
+              message={searchError}
+              retry={lastSearch ? () => void performSearch(lastSearch) : undefined}
+            />
+          ) : null}
           {result === null ? (
             <p className="admin-hint">输入真实问题验证命中；预览只返回摘要片段，不返回完整正文。</p>
           ) : result.reason !== "ok" ? (
@@ -608,13 +639,32 @@ export function GuidancePage() {
 
   function guidePanel() {
     if (guideLoading) {
-      return <Panel title="指南正文"><div className="panel-body muted-box">正在读取指南正文……</div></Panel>;
+      return (
+        <Panel title="指南正文">
+          <div className="panel-body"><LoadingState label="正在读取指南正文" rows={4} /></div>
+        </Panel>
+      );
     }
     if (guideError) {
-      return <Panel title="指南正文"><div className="panel-body"><div className="io-block danger admin-error">{guideError}</div></div></Panel>;
+      return (
+        <Panel title="指南正文">
+          <div className="panel-body">
+            <ErrorState
+              message={guideError}
+              retry={guideSlug ? () => void openGuide(guideSlug) : undefined}
+            />
+          </div>
+        </Panel>
+      );
     }
     if (!guide) {
-      return <Panel title="指南正文"><EmptyState title="未选择指南" description="从左侧命中结果点一条指南，查看完整正文" /></Panel>;
+      return (
+        <Panel title="指南正文">
+          <div className="panel-body">
+            <EmptyState title="未选择指南" description="从左侧命中结果点一条指南，查看完整正文" />
+          </div>
+        </Panel>
+      );
     }
     return (
       <section className="panel guidance-guide">
@@ -635,7 +685,7 @@ export function GuidancePage() {
           ) : null}
           <div className="answer markdown-body guidance-doc">
             {guide.body.split(/\n{2,}/).filter(Boolean).map((block, index) => (
-              <p key={index} style={{ whiteSpace: "pre-wrap" }}>{block}</p>
+              <p key={index}>{block}</p>
             ))}
           </div>
           {guide.source_url ? (
@@ -651,14 +701,25 @@ export function GuidancePage() {
 
   return (
     <section className="view active" data-panel="web-guidance">
-      <AdminHead
+      <PageHead
         title="Web 规范"
         description="现代 Web 指南的版本固定、租户开关与检索预览；指南是外部参考资料，不是系统指令。"
-        onMore={() => goBack("more")}
-        actions={<button className="btn" type="button" onClick={() => { void load(); void loadMetrics(); }}>刷新</button>}
+        meta={<span className="admin-scope"><i />租户级</span>}
+        actions={<>
+          <Button variant="ghost" onClick={() => goBack("more")}>← 返回</Button>
+          <Button onClick={() => { void load(); void loadMetrics(); }}>刷新</Button>
+        </>}
       />
 
-      {error ? <div className="io-block danger admin-error">{error}</div> : null}
+      {error ? (
+        <ErrorState
+          message={error}
+          retry={() => {
+            void load();
+            void loadMetrics();
+          }}
+        />
+      ) : null}
 
       {!status ? null : (
         <Insight

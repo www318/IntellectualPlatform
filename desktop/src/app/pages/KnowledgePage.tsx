@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { KnowledgeBase, KnowledgeDocument, KnowledgeQueryResult } from "../../types";
 import { documentStatusMeta, fmtBytes, fmtTime } from "../../ui";
 import { client } from "../api";
-import { EmptyState, PageHead } from "../ui";
+import { Button, EmptyState, ErrorState, Input, LoadingState, PageHead } from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -35,7 +35,6 @@ export function KnowledgePage() {
   const [queryError, setQueryError] = useState<string | null>(null);
   const [elapsedMs, setElapsedMs] = useState<number | null>(null);
   const startedAt = useRef(0);
-  const queryInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadDocuments = useCallback(async (id: string, alive: () => boolean = () => true) => {
     if (!id) {
@@ -91,9 +90,8 @@ export function KnowledgePage() {
 
   async function search() {
     if (!kbId || querying) return;
-    const question = (queryInputRef.current?.value ?? query).trim();
+    const question = query.trim();
     if (!question) return;
-    setQuery(question);
     setQuerying(true);
     setQueryError(null);
     startedAt.current = performance.now();
@@ -116,7 +114,7 @@ export function KnowledgePage() {
 
   function citationList(value: KnowledgeQueryResult) {
     if (value.citations.length === 0) {
-      return <div className="muted-box" style={{ marginTop: 8 }}>没有命中片段：试试换一个问法，或在 Web 端确认文档已完成索引</div>;
+      return <div className="muted-box cite-empty">没有命中片段：试试换一个问法，或在 Web 端确认文档已完成索引</div>;
     }
     return (
       <div className="cite-list">
@@ -151,7 +149,11 @@ export function KnowledgePage() {
 
   function resultBlock() {
     if (queryError) {
-      return <div className="knowledge-result"><div className="io-block danger">{queryError}</div></div>;
+      return (
+        <div className="knowledge-result">
+          <ErrorState title="检索失败" message={queryError} retry={() => void search()} />
+        </div>
+      );
     }
     if (!result) return null;
     return (
@@ -173,10 +175,14 @@ export function KnowledgePage() {
 
   function docTable() {
     if (loading) {
-      return <div className="panel-body muted-box">正在读取文档列表……</div>;
+      return <div className="panel-body"><LoadingState label="正在读取文档列表" rows={4} /></div>;
     }
     if (error) {
-      return <div className="panel-body"><div className="io-block danger">{error}</div></div>;
+      return (
+        <div className="panel-body">
+          <ErrorState message={error} retry={() => void loadDocuments(kbId)} />
+        </div>
+      );
     }
     if (documents.length === 0) {
       return (
@@ -191,10 +197,10 @@ export function KnowledgePage() {
           <tr>
             <th>文件</th>
             <th>状态</th>
-            <th style={{ textAlign: "right" }}>分块</th>
-            <th style={{ textAlign: "right" }}>大小</th>
-            <th className="col-doc-version" style={{ textAlign: "right" }}>版本</th>
-            <th className="col-doc-time" style={{ textAlign: "right" }}>上传时间</th>
+            <th className="num">分块</th>
+            <th className="num">大小</th>
+            <th className="num col-doc-version">版本</th>
+            <th className="num col-doc-time">上传时间</th>
           </tr>
         </thead>
         <tbody>
@@ -208,7 +214,17 @@ export function KnowledgePage() {
                 onClick={() => setSelectedDocId(doc.id)}
               >
                 <td>
-                  <div className="doc-name">{doc.filename}</div>
+                  <button
+                    className="doc-name doc-name-button"
+                    type="button"
+                    aria-pressed={doc.id === selectedDocId}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setSelectedDocId(doc.id);
+                    }}
+                  >
+                    {doc.filename}
+                  </button>
                   <div className="doc-sub">{doc.media_type || "未知类型"}</div>
                 </td>
                 <td>{documentStatusChip(doc.status)}</td>
@@ -230,16 +246,14 @@ export function KnowledgePage() {
         title="知识库"
         description="浏览文档、查看索引状态，并在当前知识库中做带引用的混合检索。"
         actions={<>
-          <button
-            className="btn"
-            type="button"
+          <Button
             onClick={() => {
               void loadBases();
               void loadDocuments(kbId);
             }}
           >
             刷新
-          </button>
+          </Button>
         </>}
       />
 
@@ -259,6 +273,7 @@ export function KnowledgePage() {
                   key={item.id}
                   className={`kb-item${item.id === kbId ? " active" : ""}`}
                   type="button"
+                  aria-current={item.id === kbId ? "true" : undefined}
                   onClick={() => {
                     setKbId(item.id);
                     setResult(null);
@@ -282,29 +297,30 @@ export function KnowledgePage() {
           <div className="knowledge-main">
             <section className="panel">
               <div className="knowledge-kb-head">
-                <div style={{ minWidth: 0 }}>
+                <div className="knowledge-kb-head-main">
                   <h2>{kb?.name ?? "选择一个知识库"}</h2>
                   <p>{kb?.description || "未填写描述"}</p>
                 </div>
                 <span className="chip">{kb?.document_count ?? documents.length} 篇文档</span>
               </div>
               <div className="knowledge-search">
-                <input
+                <Input
                   id="knowledge-query"
+                  aria-label="检索问题"
                   spellCheck={false}
-                  defaultValue={query}
-                  ref={queryInputRef}
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
                   placeholder={kb ? `在「${kb.name}」中检索……` : "先选择知识库"}
                   disabled={!kb}
                 />
-                <button
-                  className="btn primary"
-                  type="button"
-                  disabled={querying || !kb}
+                <Button
+                  variant="primary"
+                  loading={querying}
+                  disabled={!kb}
                   onClick={() => void search()}
                 >
-                  {querying ? "检索中…" : "检索"}
-                </button>
+                  检索
+                </Button>
               </div>
               {resultBlock()}
             </section>

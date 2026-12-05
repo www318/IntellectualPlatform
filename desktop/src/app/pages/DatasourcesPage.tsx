@@ -5,7 +5,17 @@ import { fmtTime, statusMeta, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
-import { DataTable, EmptyState, PageHead } from "../ui";
+import {
+  Button,
+  DataTable,
+  EmptyState,
+  ErrorState,
+  Input,
+  LoadingState,
+  PageHead,
+  Select,
+  Textarea,
+} from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -248,8 +258,10 @@ export function DatasourcesPage() {
         />
         <section className="panel">
           <div className="panel-body">
-            <strong>仅管理员可访问</strong>
-            <p className="ep-muted">当前账户没有管理员角色。该页面包含租户级配置或全租户数据，请让管理员在 Web 或桌面端操作。</p>
+            <EmptyState
+              title="仅管理员可访问"
+              description="当前账户没有管理员角色。该页面包含租户级配置或全租户数据，请让管理员在 Web 或桌面端操作。"
+            />
           </div>
         </section>
       </section>
@@ -264,64 +276,64 @@ export function DatasourcesPage() {
         title="数据源"
         description="连接企业数据并持续同步到知识库，保留每次同步的发现、变更与失败明细。"
         actions={<>
-          <button className="btn" type="button" onClick={() => void load()}>刷新</button>
-          <button className="btn primary" type="button" onClick={toggleForm}>
+          <Button onClick={() => void load()}>刷新</Button>
+          <Button variant="primary" onClick={toggleForm}>
             {formOpen ? "取消" : "＋ 新建数据源"}
-          </button>
+          </Button>
         </>}
       />
 
-      {error && <div className="ep-error" role="alert">{error}</div>}
+      {error && <ErrorState message={error} retry={() => void load()} />}
       {busy && <div className="ep-busy" role="status">正在处理：{busy}…</div>}
 
       {formOpen && (
         <form className="ep-form" key={editingId ?? "new"} onSubmit={(event) => void save(event)}>
           <input type="hidden" name="id" defaultValue={editing?.id ?? ""} />
-          <label className="ep-field">
-            <span>名称</span>
-            <input name="name" required defaultValue={editing?.name ?? ""} />
-          </label>
-          <label className="ep-field">
-            <span>类型</span>
-            <select name="kind" defaultValue={editing?.kind ?? KINDS[0]}>
-              {KINDS.map((kind) => <option key={kind} value={kind}>{kind}</option>)}
-            </select>
-          </label>
-          <label className="ep-field">
-            <span>目标知识库</span>
-            <select name="knowledge_base_id" defaultValue={editing?.knowledge_base_id ?? kbs[0]?.id ?? ""}>
-              {kbs.map((kb) => <option key={kb.id} value={kb.id}>{kb.name}</option>)}
-            </select>
-          </label>
-          <label className="ep-field">
-            <span>同步模式</span>
-            <select name="sync_mode" defaultValue={editing?.sync_mode === "full" ? "full" : "incremental"}>
-              <option value="incremental">增量</option>
-              <option value="full">全量</option>
-            </select>
-          </label>
-          <label className="ep-field">
-            <span>调度表达式</span>
-            <input name="schedule" defaultValue={editing?.schedule ?? ""} placeholder="例如：0 * * * *" spellCheck={false} />
-          </label>
-          <label className="ep-field">
-            <span>连接配置（JSON）</span>
-            <textarea
-              name="config"
-              rows={5}
-              spellCheck={false}
-              placeholder={'{"root":"/data/docs"}'}
-              defaultValue={editing ? JSON.stringify(editing.config ?? {}, null, 2) : ""}
-            />
-          </label>
+          <Input label="名称" name="name" required defaultValue={editing?.name ?? ""} />
+          <Select
+            label="类型"
+            name="kind"
+            defaultValue={editing?.kind ?? KINDS[0]}
+            options={KINDS.map((kind) => ({ value: kind, label: kind }))}
+          />
+          <Select
+            label="目标知识库"
+            name="knowledge_base_id"
+            defaultValue={editing?.knowledge_base_id ?? kbs[0]?.id ?? ""}
+            options={kbs.map((kb) => ({ value: kb.id, label: kb.name }))}
+          />
+          <Select
+            label="同步模式"
+            name="sync_mode"
+            defaultValue={editing?.sync_mode === "full" ? "full" : "incremental"}
+            options={[
+              { value: "incremental", label: "增量" },
+              { value: "full", label: "全量" },
+            ]}
+          />
+          <Input
+            label="调度表达式"
+            name="schedule"
+            defaultValue={editing?.schedule ?? ""}
+            placeholder="例如：0 * * * *"
+            spellCheck={false}
+          />
+          <Textarea
+            label="连接配置（JSON）"
+            name="config"
+            rows={5}
+            spellCheck={false}
+            placeholder={'{"root":"/data/docs"}'}
+            defaultValue={editing ? JSON.stringify(editing.config ?? {}, null, 2) : ""}
+          />
           <div className="ep-form-actions">
-            <button className="btn primary" type="submit" disabled={Boolean(busy)}>保存数据源</button>
+            <Button variant="primary" type="submit" disabled={Boolean(busy)}>保存数据源</Button>
           </div>
         </form>
       )}
 
       {loading && list.length === 0 ? (
-        <section className="panel"><div className="panel-body ep-loading">加载中…</div></section>
+        <section className="panel"><div className="panel-body"><LoadingState label="正在加载数据源" rows={3} /></div></section>
       ) : (
         <Panel title="连接器">
           {list.length ? (
@@ -354,10 +366,10 @@ export function DatasourcesPage() {
                   cellClassName: "ep-actions-cell",
                   render: (source) => (
                     <>
-                      <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void syncSource(source.id)}>同步</button>
-                      <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => void queueSource(source.id)}>排队</button>
-                      <button className="btn sm" type="button" disabled={Boolean(busy)} onClick={() => editSource(source.id)}>编辑</button>
-                      <button className="btn sm danger" type="button" disabled={Boolean(busy)} onClick={() => void deleteSource(source)}>删除</button>
+                      <Button size="sm" disabled={Boolean(busy)} onClick={() => void syncSource(source.id)}>同步</Button>
+                      <Button size="sm" disabled={Boolean(busy)} onClick={() => void queueSource(source.id)}>排队</Button>
+                      <Button size="sm" disabled={Boolean(busy)} onClick={() => editSource(source.id)}>编辑</Button>
+                      <Button size="sm" variant="danger" disabled={Boolean(busy)} onClick={() => void deleteSource(source)}>删除</Button>
                     </>
                   ),
                 },
@@ -368,7 +380,11 @@ export function DatasourcesPage() {
             />
           ) : (
             <div className="panel-body">
-              <EmptyState title="还没有数据源" description="新建连接器后即可同步企业数据" />
+              <EmptyState
+                title="还没有数据源"
+                description="新建连接器后即可把文件系统、对象存储或数据库同步到知识库。"
+                action={<Button variant="primary" onClick={toggleForm}>新建数据源</Button>}
+              />
             </div>
           )}
         </Panel>
@@ -397,7 +413,12 @@ export function DatasourcesPage() {
               rowKey={(run) => run.id}
             />
           ) : (
-            <p className="ep-muted">暂无同步记录</p>
+            <div className="panel-body">
+              <EmptyState
+                title="还没有同步记录"
+                description="在连接器行点击「同步」或「排队」后，这里会显示每次同步的发现、变更与失败明细。"
+              />
+            </div>
           )}
         </Panel>
       )}

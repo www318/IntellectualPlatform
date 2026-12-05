@@ -5549,7 +5549,7 @@ body.resizing-terminal * {
   border-radius: 4px;
   background: var(--ipx-surface-2);
   color: var(--ipx-muted);
-  font-size: 9px;
+  font-size: var(--ipx-text-11);
   font-weight: 600;
 }
 
@@ -7453,6 +7453,10 @@ body.resizing-terminal * {
   background: var(--ipx-surface);
   max-height: 560px;
   overflow: auto;
+}
+
+.guidance-doc p {
+  white-space: pre-wrap;
 }
 
 .guidance-findings td {

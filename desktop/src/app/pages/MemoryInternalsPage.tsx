@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
-import { DataTable, PageHead } from "../ui";
+
+import { navigate } from "../router";
+import { Button, DataTable, PageHead } from "../ui";
 
 function DocSection({ index, id, title, children }: { index: number; id: string; title: string; children: ReactNode }) {
   return (
@@ -41,15 +43,15 @@ export function MemoryInternalsPage() {
         title="记忆系统实现原理"
         description="从规则提取到后台归纳，拆解长期记忆的写入、去重、检索、注入与过期。"
         actions={<>
-          <a className="btn" href="#/app/memory">上下文与记忆</a>
+          <Button onClick={() => navigate("memory")}>上下文与记忆</Button>
         </>}
       />
       <div className="doc-layout">
-        <nav className="doc-index" aria-label="章节">
+        <aside className="doc-index" aria-label="章节">
           <span>章节</span>
           <ol>{CHAPTERS.map((item) => <li key={item}>{item}</li>)}</ol>
           <small>核对于 2026-12-01，对应仓库当前实现。</small>
-        </nav>
+        </aside>
         <article className="doc-body">
           <DocSection index={1} id="mem-arch" title="整体架构">
             <p>记忆系统是数据库里的 owner-scoped 记录，没有索引文件，也不依赖向量库。</p>

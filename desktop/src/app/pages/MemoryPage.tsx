@@ -4,7 +4,19 @@ import type { AgentMemoryRecord, ContextEntity, ContextFact } from "../../types"
 import { fmtTime, statusMeta, toast } from "../../ui";
 import { client } from "../api";
 import { useConfirm } from "../confirm";
-import { DataTable, EmptyState, PageHead } from "../ui";
+import { navigate } from "../router";
+import {
+  Button,
+  DataTable,
+  EmptyState,
+  ErrorState,
+  Input,
+  LoadingState,
+  PageHead,
+  Select,
+  Textarea,
+  type SelectOption,
+} from "../ui";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -162,9 +174,10 @@ export function MemoryPage() {
     }
   }
 
-  const entityOptions = entities.map((entity) => (
-    <option key={entity.id} value={entity.id}>{entity.name}</option>
-  ));
+  const entityOptions: SelectOption[] = entities.map((entity) => ({
+    value: entity.id,
+    label: entity.name,
+  }));
 
   return (
     <section className="view active" data-panel="memory">
@@ -172,51 +185,61 @@ export function MemoryPage() {
         title="上下文与记忆"
         description="查询企业事实、实体与别名，维护 Agent 长期记忆的准确性。"
         actions={<>
-          <a className="btn" href="#/app/memory-internals">实现原理</a>
-          <button className="btn" type="button" onClick={() => setRefreshKey((current) => current + 1)}>刷新</button>
+          <Button onClick={() => navigate("memory-internals")}>实现原理</Button>
+          <Button onClick={() => setRefreshKey((current) => current + 1)}>刷新</Button>
         </>}
       />
 
-      {error && <div className="ep-error" role="alert">{error}</div>}
+      {error && <ErrorState message={error} retry={() => setRefreshKey((current) => current + 1)} />}
       {busy && <div className="ep-busy" role="status">正在处理：{busy}…</div>}
 
       <form className="ep-filter" onSubmit={submitQuery}>
-        <input name="q" defaultValue={query} placeholder="按实体或谓词查询，例如 客户：续约" />
-        <button className="btn primary" type="submit">查询事实</button>
+        <Input
+          name="q"
+          aria-label="查询事实"
+          defaultValue={query}
+          placeholder="按实体或谓词查询，例如 客户：续约"
+        />
+        <Button variant="primary" type="submit">查询事实</Button>
       </form>
 
       {loading ? (
-        <section className="panel"><div className="panel-body ep-loading">加载中…</div></section>
+        <section className="panel"><div className="panel-body"><LoadingState label="正在加载上下文与记忆" rows={4} /></div></section>
       ) : (
         <>
           <section className="panel ep-panel">
             <div className="panel-head"><h2>Agent 长期记忆</h2></div>
             <form className="ep-form" onSubmit={createMemory}>
-              <label className="ep-field">
-                <span>记忆内容</span>
-                <textarea
-                  name="content"
-                  required
-                  minLength={8}
-                  maxLength={2000}
-                  placeholder="只保存跨会话仍有价值的信息，例如稳定偏好、项目约定或外部系统用途"
-                />
-              </label>
-              <label className="ep-field">
-                <span>类型</span>
-                <select name="kind" defaultValue="user">
-                  <option value="user">用户画像</option>
-                  <option value="feedback">行为反馈</option>
-                  <option value="project">项目动态</option>
-                  <option value="reference">外部引用</option>
-                </select>
-              </label>
+              <Textarea
+                label="记忆内容"
+                name="content"
+                required
+                minLength={8}
+                maxLength={2000}
+                placeholder="只保存跨会话仍有价值的信息，例如稳定偏好、项目约定或外部系统用途"
+              />
+              <Select
+                label="类型"
+                name="kind"
+                defaultValue="user"
+                options={[
+                  { value: "user", label: "用户画像" },
+                  { value: "feedback", label: "行为反馈" },
+                  { value: "project", label: "项目动态" },
+                  { value: "reference", label: "外部引用" },
+                ]}
+              />
               <div className="ep-form-actions">
-                <button className="btn primary" type="submit" disabled={Boolean(busy)}>保存记忆</button>
+                <Button variant="primary" type="submit" disabled={Boolean(busy)}>保存记忆</Button>
               </div>
             </form>
             {memories.length === 0 ? (
-              <p className="ep-muted">暂无长期记忆。任务完成后会自动提取高置信度的跨会话信息。</p>
+              <div className="panel-body">
+                <EmptyState
+                  title="还没有长期记忆"
+                  description="任务完成后会自动提取高置信度的跨会话信息；也可以在上方手工保存一条。"
+                />
+              </div>
             ) : (
               <DataTable<AgentMemoryRecord>
                 columns={[
@@ -233,7 +256,7 @@ export function MemoryPage() {
                     key: "actions",
                     header: "操作",
                     render: (memory) => (
-                      <button className="btn sm danger" type="button" disabled={Boolean(busy)} onClick={() => void deleteMemory(memory)}>忘记</button>
+                      <Button size="sm" variant="danger" disabled={Boolean(busy)} onClick={() => void deleteMemory(memory)}>忘记</Button>
                     ),
                   },
                 ]}
@@ -282,7 +305,12 @@ export function MemoryPage() {
           <section className="panel ep-panel">
             <div className="panel-head"><h2>实体</h2></div>
             {entities.length === 0 ? (
-              <p className="ep-muted">暂无实体</p>
+              <div className="panel-body">
+                <EmptyState
+                  title="还没有实体"
+                  description="文档完成实体抽取后，这里会出现可查询、可合并的实体与别名。"
+                />
+              </div>
             ) : (
               <DataTable<ContextEntity>
                 columns={[
@@ -300,20 +328,20 @@ export function MemoryPage() {
             <section className="panel ep-panel">
               <div className="panel-head"><h2>新增别名</h2></div>
               <form className="ep-form" onSubmit={addAlias}>
-                <label className="ep-field"><span>实体</span><select name="entity_id" required>{entityOptions}</select></label>
-                <label className="ep-field"><span>别名</span><input name="alias" required placeholder="例如：ACME 中国" /></label>
+                <Select label="实体" name="entity_id" required options={entityOptions} />
+                <Input label="别名" name="alias" required placeholder="例如：ACME 中国" />
                 <div className="ep-form-actions">
-                  <button className="btn" type="submit" disabled={Boolean(busy)}>添加别名</button>
+                  <Button type="submit" disabled={Boolean(busy)}>添加别名</Button>
                 </div>
               </form>
             </section>
             <section className="panel ep-panel">
               <div className="panel-head"><h2>合并实体</h2></div>
               <form className="ep-form" onSubmit={mergeEntity}>
-                <label className="ep-field"><span>保留实体</span><select name="target_id" required>{entityOptions}</select></label>
-                <label className="ep-field"><span>合并来源</span><select name="source_id" required>{entityOptions}</select></label>
+                <Select label="保留实体" name="target_id" required options={entityOptions} />
+                <Select label="合并来源" name="source_id" required options={entityOptions} />
                 <div className="ep-form-actions">
-                  <button className="btn danger" type="submit" disabled={Boolean(busy)}>确认合并</button>
+                  <Button variant="danger" type="submit" disabled={Boolean(busy)}>确认合并</Button>
                 </div>
               </form>
               <p className="ep-muted">合并会把来源实体的全部事实转移到保留实体，操作不可撤销。</p>

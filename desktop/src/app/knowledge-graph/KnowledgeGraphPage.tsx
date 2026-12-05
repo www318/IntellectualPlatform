@@ -4,7 +4,17 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { fmtTime } from "../../ui";
 
 import { useAuth } from "../auth";
-import { PageHead } from "../ui";
+import {
+  Button,
+  DataTable,
+  EmptyState,
+  ErrorState,
+  Input,
+  LoadingState,
+  PageHead,
+  Select,
+  Tabs,
+} from "../ui";
 import {
   findPaths,
   loadAudit,
@@ -30,7 +40,6 @@ import type {
   GraphRelationship,
   GraphSubgraph,
 } from "./types";
-import { DataTable, EmptyState } from "../ui";
 
 type Tab = "explore" | "ontology" | "governance" | "builds" | "audit";
 
@@ -234,73 +243,37 @@ export function KnowledgeGraphPage() {
         </>}
       />
 
-      <div className="kg-tabs" role="tablist">
-        <button
-          className={`kg-tab${tab === "explore" ? " active" : ""}`}
-          type="button"
-          role="tab"
-          aria-selected={tab === "explore"}
-          onClick={() => setTab("explore")}
-        >
-          图谱探索
-        </button>
-        {isAdmin && (
-          <button
-            className={`kg-tab${tab === "governance" ? " active" : ""}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === "governance"}
-            onClick={() => setTab("governance")}
-          >
-            实体治理
-          </button>
-        )}
-        <button
-          className={`kg-tab${tab === "ontology" ? " active" : ""}`}
-          type="button"
-          role="tab"
-          aria-selected={tab === "ontology"}
-          onClick={() => setTab("ontology")}
-        >
-          本体管理
-        </button>
-        {isAdmin && (
-          <button
-            className={`kg-tab${tab === "builds" ? " active" : ""}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === "builds"}
-            onClick={() => setTab("builds")}
-          >
-            构建任务
-          </button>
-        )}
-        {isAdmin && (
-          <button
-            className={`kg-tab${tab === "audit" ? " active" : ""}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === "audit"}
-            onClick={() => setTab("audit")}
-          >
-            审计
-          </button>
-        )}
-      </div>
+      <Tabs
+        className="kg-tabs"
+        ariaLabel="图谱视图"
+        active={tab}
+        onSelect={(id) => setTab(id as Tab)}
+        items={[
+          { id: "explore", label: "图谱探索" },
+          ...(isAdmin ? [{ id: "governance", label: "实体治理" }] : []),
+          { id: "ontology", label: "本体管理" },
+          ...(isAdmin
+            ? [
+                { id: "builds", label: "构建任务" },
+                { id: "audit", label: "审计" },
+              ]
+            : []),
+        ]}
+      />
 
-      {error && <div className="ep-error" role="alert">{error}</div>}
+      {error && <ErrorState message={error} retry={() => void loadDiscovery()} />}
 
       {tab === "explore" && (
         <div className="kg-layout">
           <aside className="kg-side">
             <form className="ep-filter" onSubmit={submitSearch}>
-              <input
+              <Input
                 value={queryInput}
                 onChange={(event) => setQueryInput(event.target.value)}
                 placeholder="搜索实体名称或别名"
                 aria-label="搜索实体"
               />
-              <button className="btn sm" type="submit">搜索</button>
+              <Button size="sm" type="submit">搜索</Button>
             </form>
 
             <TypeFilter
@@ -322,7 +295,7 @@ export function KnowledgeGraphPage() {
                 <span className="chip">{entityTotal}</span>
               </div>
               {loading ? (
-                <div className="panel-body ep-loading">加载中…</div>
+                <div className="panel-body"><LoadingState label="正在加载实体" rows={3} /></div>
               ) : entities.length === 0 ? (
                 <div className="panel-body">
                   <EmptyState title="没有匹配的实体" description="换一个关键词，或清除类型过滤。" />
@@ -384,14 +357,19 @@ export function KnowledgeGraphPage() {
                 <span><small>终点</small>{label(pathTo)}</span>
               </div>
               <div className="kg-path-actions">
-                <button className="btn sm" type="button" disabled={!selectedId}
-                  onClick={() => setPathFrom(selectedId)}>设为起点</button>
-                <button className="btn sm" type="button" disabled={!selectedId}
-                  onClick={() => setPathTo(selectedId)}>设为终点</button>
+                <Button size="sm" disabled={!selectedId}
+                  onClick={() => setPathFrom(selectedId)}>设为起点</Button>
+                <Button size="sm" disabled={!selectedId}
+                  onClick={() => setPathTo(selectedId)}>设为终点</Button>
               </div>
               {pathResult && (
                 pathResult.paths.length === 0 ? (
-                  <p className="ep-muted">当前可见图谱中没有连接这两个实体的路径。</p>
+                  <div className="panel-body">
+                    <EmptyState
+                      title="没有找到路径"
+                      description="当前可见图谱中没有连接这两个实体；调整起点/终点，或减少关系类型过滤。"
+                    />
+                  </div>
                 ) : (
                   <div className="kg-path-list">
                     {pathResult.paths.map((path, index) => (
@@ -422,7 +400,7 @@ export function KnowledgeGraphPage() {
                 onOpenNode={(id) => { setSelectedId(id); setRelationship(null); }}
               />
             ) : detailLoading ? (
-              <section className="panel"><div className="panel-body ep-loading">加载实体详情…</div></section>
+              <section className="panel"><div className="panel-body"><LoadingState label="正在加载实体详情" rows={4} /></div></section>
             ) : detail ? (
               <EntityPanel
                 detail={detail}
@@ -475,8 +453,8 @@ function EntityPanel({
         </div>
         {detail.description && <p className="ep-meta">{detail.description}</p>}
         <div className="kg-actions">
-          <button className="btn sm" type="button" onClick={onSetFrom}>设为路径起点</button>
-          <button className="btn sm" type="button" onClick={onSetTo}>设为路径终点</button>
+          <Button size="sm" onClick={onSetFrom}>设为路径起点</Button>
+          <Button size="sm" onClick={onSetTo}>设为路径终点</Button>
         </div>
 
         <h3 className="kg-section-title">属性</h3>
@@ -608,10 +586,12 @@ function BuildsPanel() {
   const [status, setStatus] = useState("ALL");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setError(null);
     loadBuilds({ status })
       .then((page) => {
         if (!cancelled) setItems(page.items);
@@ -623,21 +603,25 @@ function BuildsPanel() {
         if (!cancelled) setLoading(false);
       });
     return () => { cancelled = true; };
-  }, [status]);
+  }, [status, reloadKey]);
 
   return (
     <section className="panel ep-panel">
       <div className="panel-head">
         <h2>构建任务</h2>
-        <select className="ep-inline-select" value={status} onChange={(event) => setStatus(event.target.value)}>
-          {["ALL", "PENDING", "RUNNING", "COMPLETED", "FAILED"].map((value) => (
-            <option key={value} value={value}>{value}</option>
-          ))}
-        </select>
+        <Select
+          aria-label="构建状态"
+          value={status}
+          onChange={(event) => setStatus(event.target.value)}
+          options={["ALL", "PENDING", "RUNNING", "COMPLETED", "FAILED"].map((value) => ({
+            value,
+            label: value,
+          }))}
+        />
       </div>
-      {error && <div className="ep-error" role="alert">{error}</div>}
+      {error && <ErrorState message={error} retry={() => setReloadKey((current) => current + 1)} />}
       {loading ? (
-        <div className="panel-body ep-loading">加载中…</div>
+        <div className="panel-body"><LoadingState label="正在加载构建任务" rows={3} /></div>
       ) : items.length === 0 ? (
         <div className="panel-body"><EmptyState title="没有构建任务" description="文档索引完成后会自动写入构建请求。" /></div>
       ) : (
@@ -663,10 +647,12 @@ function AuditPanel() {
   const [action, setAction] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setError(null);
     loadAudit({ action: action.trim() || undefined, limit: 100 })
       .then((page) => {
         if (!cancelled) setItems(page.items);
@@ -678,22 +664,22 @@ function AuditPanel() {
         if (!cancelled) setLoading(false);
       });
     return () => { cancelled = true; };
-  }, [action]);
+  }, [action, reloadKey]);
 
   return (
     <section className="panel ep-panel">
       <div className="panel-head">
         <h2>治理审计</h2>
-        <input
-          className="ep-inline-select"
+        <Input
+          aria-label="按 action 过滤"
           value={action}
           placeholder="按 action 精确过滤"
           onChange={(event) => setAction(event.target.value)}
         />
       </div>
-      {error && <div className="ep-error" role="alert">{error}</div>}
+      {error && <ErrorState message={error} retry={() => setReloadKey((current) => current + 1)} />}
       {loading ? (
-        <div className="panel-body ep-loading">加载中…</div>
+        <div className="panel-body"><LoadingState label="正在加载审计记录" rows={3} /></div>
       ) : items.length === 0 ? (
         <div className="panel-body"><EmptyState title="没有审计记录" description="本体变更、实体合并与 ACL 重算会写入这里。" /></div>
       ) : (

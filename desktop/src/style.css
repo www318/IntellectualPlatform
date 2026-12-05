@@ -2686,16 +2686,29 @@ code {
   margin-left: auto;
 }
 
+.knowledge-kb-head-main {
+  min-width: 0;
+}
+
+.cite-empty {
+  margin-top: 8px;
+}
+
 .knowledge-search {
   display: flex;
   gap: 8px;
   padding: 12px 14px;
 }
 
+.knowledge-search .ui-field {
+  flex: 1;
+  min-width: 0;
+}
+
 .knowledge-search input {
   flex: 1;
   min-width: 0;
-  height: 32px;
+  height: var(--ipx-control-h);
   padding: 0 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -2706,7 +2719,7 @@ code {
 
 .knowledge-search input:focus {
   border-color: var(--brand-line);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.08);
+  box-shadow: var(--ipx-focus);
   background: var(--ipx-surface);
 }
 
@@ -2813,6 +2826,21 @@ button.cite-card:hover {
   font-weight: 500;
   color: var(--ink);
   overflow-wrap: anywhere;
+}
+
+.doc-name-button {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.doc-name-button:focus-visible {
+  outline: 2px solid var(--ipx-brand);
+  outline-offset: 2px;
 }
 
 .doc-sub {
@@ -7324,7 +7352,7 @@ button.ws-result:hover {
 .admin-search:focus,
 .admin-select:focus {
   border-color: var(--ipx-brand-line);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.08);
+  box-shadow: var(--ipx-focus);
 }
 
 /* --- 行与元信息 --- */
@@ -7403,7 +7431,7 @@ button.ws-result:hover {
 .admin-form select:focus,
 .admin-form textarea:focus {
   border-color: var(--ipx-brand-line);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.08);
+  box-shadow: var(--ipx-focus);
 }
 
 .admin-check input {
