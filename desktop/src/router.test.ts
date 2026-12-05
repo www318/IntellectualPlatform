@@ -36,6 +36,14 @@ describe("hash 路由的 id 传递", () => {
     expect(routeHash("task-detail", "run-1")).toBe("#/app/tasks/run-1");
   });
 
+  it("Agent Timeline 的运行 id 同样保留", () => {
+    expect(parseRoute("#/app/agent-timeline/run-1")).toEqual({
+      view: "agent-timeline",
+      id: "run-1",
+    });
+    expect(routeHash("agent-timeline", "run-1")).toBe("#/app/agent-timeline/run-1");
+  });
+
   it("不需要 id 的视图忽略多余段，未知视图返回 null", () => {
     expect(parseRoute("#/app/settings/ignored")).toEqual({ view: "settings", id: null });
     expect(parseRoute("#/app/not-a-view")).toBeNull();

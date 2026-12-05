@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { routeHash, type ViewName } from "../router";
 import { resolveRoute } from "./router";
 
 async function loadRouter(initialHash: string) {
@@ -34,6 +35,14 @@ describe("resolveRoute", () => {
     });
   });
 
+  it("带运行 id 的 Agent Timeline 深链不再丢失 id", () => {
+    expect(resolveRoute("#/app/agent-timeline/run-1")).toEqual({
+      view: "agent-timeline",
+      id: "run-1",
+      unknownPath: null,
+    });
+  });
+
   it("未知视图返回 unknownPath，不再静默回落到工作空间", () => {
     expect(resolveRoute("#/app/more")).toEqual({
       view: "workspace",
@@ -58,6 +67,40 @@ describe("resolveRoute", () => {
       id: null,
       unknownPath: null,
     });
+  });
+});
+
+describe("带 id 的视图", () => {
+  // 每个从页面传 id 的视图都必须能写进地址再解析回来；漏登记 ID_VIEWS 时
+  // 路由会静默丢掉 id，页面看起来「点了没反应」。
+  const ID_CASES: ReadonlyArray<[ViewName, string]> = [
+    ["task-detail", "run-1"],
+    ["agent-timeline", "run-1"],
+    ["plugin-detail", "plugin-1"],
+    ["change-review-session", "session-1"],
+    ["change-review-decisions", "session-1:run-1"],
+    ["change-review-decision", "session-1:decision-1"],
+    ["change-review-conflicts", "session-1:conflict-1"],
+    ["change-review-human-review", "session-1"],
+    ["change-review-trace", "session-1"],
+    ["change-review-report", "session-1"],
+  ];
+
+  it("序列化后再解析，id 原样保留", () => {
+    for (const [view, id] of ID_CASES) {
+      const hash = routeHash(view, id);
+      expect(resolveRoute(hash), `${view} -> ${hash}`).toEqual({
+        view,
+        id,
+        unknownPath: null,
+      });
+    }
+  });
+
+  it("navigate 会把 Agent Timeline 的运行 id 写进地址", async () => {
+    const router = await loadRouter("#/app/agent-timeline");
+    router.navigate("agent-timeline", "run-1");
+    expect(window.location.hash).toBe("#/app/agent-timeline/run-1");
   });
 });
 

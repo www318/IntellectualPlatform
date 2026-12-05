@@ -192,6 +192,7 @@ const LEGACY_PROFESSIONAL_SLUGS: Record<string, ViewName> = {
  */
 const ID_VIEWS: ReadonlySet<ViewName> = new Set<ViewName>([
   "task-detail",
+  "agent-timeline",
   "plugin-detail",
   "change-review-session",
   "change-review-decisions",
