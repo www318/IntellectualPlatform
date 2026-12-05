@@ -15,14 +15,17 @@
 import {
   memo,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
   type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 
 import { Button, EmptyState, ErrorState, LoadingState } from "../../ui";
+import { fmtDuration } from "../../../ui";
 import type { AgentNode, CanvasNodeLayout } from "./types";
 import { isDone, isFailed, isRunning, layoutTree } from "./layout";
 
@@ -35,6 +38,8 @@ const ZOOM_STEP = 0.1;
 interface Props {
   runs: AgentNode[];
   selectedRunId: string | null;
+  /** 最近有新事件的运行，仅用于短暂高亮，不改变选中。 */
+  liveRunId?: string | null;
   loading?: boolean;
   error?: string | null;
   onSelect: (runId: string) => void;
@@ -73,6 +78,7 @@ function shortStatus(status: string): string {
 interface NodeCardProps {
   item: CanvasNodeLayout;
   selected: boolean;
+  live: boolean;
   tabbable: boolean;
   onSelect: (runId: string) => void;
   onOpen: (runId: string) => void;
@@ -80,7 +86,14 @@ interface NodeCardProps {
   register: (runId: string, node: HTMLDivElement | null) => void;
 }
 
-function NodeCard({ item, selected, tabbable, onSelect, onOpen, onMove, register }: NodeCardProps) {
+function dotClass(status: string): string {
+  if (isFailed(status)) return "is-danger";
+  if (isDone(status)) return "is-ok";
+  if (isRunning(status)) return "is-brand";
+  return "is-warn";
+}
+
+function NodeCard({ item, selected, live, tabbable, onSelect, onOpen, onMove, register }: NodeCardProps) {
   const { node } = item;
   const handleClick = (event: MouseEvent) => {
     event.stopPropagation();
@@ -116,7 +129,7 @@ function NodeCard({ item, selected, tabbable, onSelect, onOpen, onMove, register
   return (
     <div
       ref={(element) => register(node.run_id, element)}
-      className={`${statusClass(node.status)}${selected ? " selected" : ""}`}
+      className={`${statusClass(node.status)}${selected ? " selected" : ""}${live ? " live" : ""}`}
       style={{ left: item.x, top: item.y, width: NODE_WIDTH, height: NODE_HEIGHT }}
       onClick={handleClick}
       onDoubleClick={handleDoubleClick}
@@ -128,13 +141,17 @@ function NodeCard({ item, selected, tabbable, onSelect, onOpen, onMove, register
       title={node.question ?? node.agent_name ?? node.run_id}
     >
       <div className="acc-node-head">
-        <span className="acc-node-name">{node.agent_name || "未命名 Agent"}</span>
+        <span className="acc-node-name">
+          <i className={`acc-node-dot ${dotClass(node.status)}`} aria-hidden="true" />
+          <span className="acc-node-name-text">{node.agent_name || "未命名 Agent"}</span>
+        </span>
         <span className="acc-node-state">{shortStatus(node.status)}</span>
       </div>
       <div className="acc-node-task">{truncate(node.question, 64)}</div>
       <div className="acc-node-meta">
         <span>层级 {node.delegation_depth}</span>
-        {node.sandbox_profile ? <span>{node.sandbox_profile}</span> : null}
+        <span>{item.children.length ? `子 ${item.children.length}` : "叶子"}</span>
+        <span>{fmtDuration(node.created_at, node.updated_at)}</span>
         <span className="acc-node-id">{shortId(node.run_id)}</span>
       </div>
     </div>
@@ -181,6 +198,7 @@ function Edge({
 function AgentTreeCanvasInner({
   runs,
   selectedRunId,
+  liveRunId = null,
   loading = false,
   error = null,
   onSelect,
@@ -209,6 +227,107 @@ function AgentTreeCanvasInner({
     for (const item of layout.nodes) map.set(item.node.run_id, item);
     return map;
   }, [layout.nodes]);
+
+  // 缩放时保持视口中心不动，否则放大后用户会丢失刚才看的位置。
+  const previousZoom = useRef(zoom);
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element || previousZoom.current === zoom) {
+      previousZoom.current = zoom;
+      return;
+    }
+    const ratio = zoom / previousZoom.current;
+    previousZoom.current = zoom;
+    scrollTo(element, {
+      left: (element.scrollLeft + element.clientWidth / 2) * ratio - element.clientWidth / 2,
+      top: (element.scrollTop + element.clientHeight / 2) * ratio - element.clientHeight / 2,
+      behavior: "auto",
+    });
+  }, [zoom]);
+
+  // 切换任务树时自动适配一次；同一棵树的 5 秒刷新不能重置用户缩放。
+  const fittedKey = useRef<string | null>(null);
+  useEffect(() => {
+    const key = runs[0]?.root_run_id ?? runs[0]?.run_id ?? "";
+    if (!key || fittedKey.current === key) return;
+    fittedKey.current = key;
+    fit();
+  }, [runs, fit]);
+
+  const centerOn = useCallback(
+    (runId: string, behavior: ScrollBehavior = "smooth") => {
+      const element = scrollRef.current;
+      const item = byId.get(runId);
+      if (!element || !item) return;
+      scrollTo(element, {
+        left: item.x * zoom + (NODE_WIDTH * zoom - element.clientWidth) / 2,
+        top: item.y * zoom + (NODE_HEIGHT * zoom - element.clientHeight) / 2,
+        behavior,
+      });
+    },
+    [byId, zoom],
+  );
+
+  // 从时间线或 Inspector 改了选中时，只有节点不在视口内才滚动，避免抢视线。
+  const ensureVisible = useCallback(
+    (runId: string) => {
+      const element = scrollRef.current;
+      const item = byId.get(runId);
+      if (!element || !item) return;
+      const left = item.x * zoom;
+      const top = item.y * zoom;
+      const width = NODE_WIDTH * zoom;
+      const height = NODE_HEIGHT * zoom;
+      const outsideX = left < element.scrollLeft || left + width > element.scrollLeft + element.clientWidth;
+      const outsideY = top < element.scrollTop || top + height > element.scrollTop + element.clientHeight;
+      if (outsideX || outsideY) centerOn(runId);
+    },
+    [byId, centerOn, zoom],
+  );
+
+  useEffect(() => {
+    if (selectedRunId) ensureVisible(selectedRunId);
+  }, [selectedRunId, ensureVisible]);
+
+  const [panning, setPanning] = useState(false);
+  const beginPan = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const target = event.target as HTMLElement;
+    if (target.closest(".acc-node, .acc-canvas-toolbar")) return;
+    const element = scrollRef.current;
+    if (!element) return;
+    event.preventDefault();
+    const start = { x: event.clientX, y: event.clientY, left: element.scrollLeft, top: element.scrollTop };
+    setPanning(true);
+    const onMove = (move: PointerEvent) => {
+      element.scrollLeft = start.left - (move.clientX - start.x);
+      element.scrollTop = start.top - (move.clientY - start.y);
+    };
+    const onUp = () => {
+      setPanning(false);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }, []);
+
+  const onCanvasKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      if ((event.target as HTMLElement).closest(".acc-node")) return;
+      if (event.key === "+" || event.key === "=") {
+        event.preventDefault();
+        zoomBy(ZOOM_STEP);
+      } else if (event.key === "-") {
+        event.preventDefault();
+        zoomBy(-ZOOM_STEP);
+      } else if (event.key === "0") {
+        event.preventDefault();
+        fit();
+      }
+    },
+    [fit, zoomBy],
+  );
 
   // 键盘纵向移动按视觉位置排序，而不是按接口返回顺序。
   const ordered = useMemo(
@@ -292,9 +411,23 @@ function AgentTreeCanvasInner({
           ＋
         </Button>
         <Button size="sm" onClick={fit}>适配</Button>
+        <Button
+          size="sm"
+          disabled={!selectedRunId || !byId.has(selectedRunId)}
+          onClick={() => selectedRunId && centerOn(selectedRunId)}
+        >
+          定位
+        </Button>
       </div>
 
-      <div className="acc-canvas-scroll" ref={scrollRef}>
+      <div
+        className={`acc-canvas-scroll${panning ? " panning" : ""}`}
+        ref={scrollRef}
+        tabIndex={0}
+        aria-label="任务拓扑画布，可拖动平移，加减号缩放，0 适配窗口"
+        onPointerDown={beginPan}
+        onKeyDown={onCanvasKeyDown}
+      >
         <div
           className="acc-canvas-content"
           style={{ width: layout.width * zoom, height: layout.height * zoom }}
@@ -324,6 +457,7 @@ function AgentTreeCanvasInner({
                 key={item.node.run_id}
                 item={item}
                 selected={item.node.run_id === selectedRunId}
+                live={item.node.run_id === liveRunId}
                 tabbable={item.node.run_id === focusableId}
                 onSelect={onSelect}
                 onOpen={onOpen}
@@ -350,6 +484,16 @@ function AgentTreeCanvasInner({
 function clampZoom(value: number): number {
   const rounded = Math.round(value * 10) / 10;
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, rounded));
+}
+
+/** jsdom 与部分 WebView 没实现 scrollTo 的选项对象，失败时退回直接赋值。 */
+function scrollTo(element: HTMLElement, options: ScrollToOptions): void {
+  try {
+    element.scrollTo(options);
+  } catch {
+    element.scrollLeft = options.left ?? element.scrollLeft;
+    element.scrollTop = options.top ?? element.scrollTop;
+  }
 }
 
 export const AgentTreeCanvas = memo(AgentTreeCanvasInner);

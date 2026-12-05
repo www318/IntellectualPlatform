@@ -7,7 +7,13 @@
 
 import { client } from "../../api";
 import { openRunEventStream } from "../../realtime/run-events";
-import type { AgentNode, AgentTree, TimelineEntry } from "./types";
+import type {
+  AgentNode,
+  AgentTree,
+  RunDetail,
+  RunMetrics,
+  TimelineEntry,
+} from "./types";
 
 const BASE = "/runs";
 
@@ -132,6 +138,88 @@ export async function* openTimelineStream(
 /** 时间线条目的去重键：sequence 只在单个 run 内唯一。 */
 export function timelineKey(entry: TimelineEntry): string {
   return `${entry.run_id}:${entry.sequence}`;
+}
+
+/** 多 Agent 合并后必须按真实时间排，sequence 只在单个 run 内可比。 */
+export function compareTimeline(a: TimelineEntry, b: TimelineEntry): number {
+  return timestamp(a.timestamp) - timestamp(b.timestamp) || a.sequence - b.sequence;
+}
+
+/** 运行详情：权限、模型、审批次数与时间戳都来自后端的只读视图。 */
+export function fetchRunDetail(runId: string, options: RequestOptions = {}): Promise<RunDetail> {
+  return client.request<RunDetail>(`/agent/runs/${encodeURIComponent(runId)}`, {
+    signal: options.signal,
+  });
+}
+
+/**
+ * 一次运行的全部事件快照，用于汇总 Token 与事件数。
+ *
+ * Token 按既有约定从 `execution.usage.reported` 累加；没有任何用量事件时返回
+ * null，而不是 0——0 会被误读成“确实没有消耗”。
+ */
+export async function fetchRunEventSummary(
+  runId: string,
+  options: RequestOptions = {},
+): Promise<{ tokens: number | null; eventCount: number }> {
+  const page = await client.request<{ events?: Record<string, unknown>[] }>(
+    `${BASE}/${encodeURIComponent(runId)}/events?format=json&after=0&limit=500`,
+    { signal: options.signal },
+  );
+  const events = page.events ?? [];
+  let tokens = 0;
+  let reported = false;
+  for (const event of events) {
+    if (String(event.event_type ?? "") !== "execution.usage.reported") continue;
+    const payload = (event.payload ?? {}) as Record<string, unknown>;
+    tokens += Number(payload.prompt_tokens ?? 0) + Number(payload.completion_tokens ?? 0);
+    reported = true;
+  }
+  return { tokens: reported ? tokens : null, eventCount: events.length };
+}
+
+/**
+ * 该运行的成本。
+ *
+ * 成本账本按 `agent_run_id` 归集，但现有接口只支持按 execution_id 过滤，所以
+ * 读取最近一页后在前端筛选。没有匹配条目时返回 null，明确表示“账本未记录”，
+ * 不把它当成 0 成本。
+ */
+export async function fetchRunCost(
+  runId: string,
+  options: RequestOptions = {},
+): Promise<number | null> {
+  const rows = await client.request<Record<string, unknown>[]>("/costs?limit=500", {
+    signal: options.signal,
+  });
+  const matches = (rows ?? []).filter((row) => String(row.agent_run_id ?? "") === runId);
+  if (!matches.length) return null;
+  return matches.reduce((sum, row) => sum + Number(row.amount ?? 0), 0);
+}
+
+/**
+ * Inspector 的一次性指标读取。
+ *
+ * 三个数据源各自失败都不应拖垮整块面板：成功的字段照常展示，失败的项目在
+ * `error` 里说明，UI 对 null 显示「未提供」。
+ */
+export async function fetchRunMetrics(runId: string, signal: AbortSignal): Promise<RunMetrics> {
+  const [detail, events, cost] = await Promise.allSettled([
+    fetchRunDetail(runId, { signal }),
+    fetchRunEventSummary(runId, { signal }),
+    fetchRunCost(runId, { signal }),
+  ]);
+  const problems: string[] = [];
+  if (detail.status === "rejected") problems.push("运行详情");
+  if (events.status === "rejected") problems.push("Token");
+  if (cost.status === "rejected") problems.push("成本");
+  return {
+    detail: detail.status === "fulfilled" ? detail.value : null,
+    tokens: events.status === "fulfilled" ? events.value.tokens : null,
+    eventCount: events.status === "fulfilled" ? events.value.eventCount : null,
+    costUsd: cost.status === "fulfilled" ? cost.value : null,
+    error: problems.length ? `部分指标不可用：${problems.join("、")}` : null,
+  };
 }
 
 /** 事件流断开后的快照补齐；返回 terminal 表示该运行已经结束。 */

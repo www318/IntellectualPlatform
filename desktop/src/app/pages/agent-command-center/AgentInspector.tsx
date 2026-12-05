@@ -2,19 +2,21 @@
  * 右侧 Agent 详情面板。
  *
  * 画布只回答「谁在做什么」，这里回答「为什么、用了什么、结果是什么」。
- * 五个页签分责明确：Overview 看身份与血缘，Events 看过程，Tools 看权限，
- * Context 看输入，Metrics 看开销。不要把所有细节都塞进画布节点。
+ * 页签分责明确：概览看身份、血缘与真实指标，事件看过程，沙箱看权限，结果看交付。
+ *
+ * 事件不在这里另开连接：页面已经把根运行与选中子运行的事件合并成唯一数据源，
+ * 双订阅只会让同一事件在两条连接上重复到达。
  */
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { Button, EmptyState, Tabs } from "../../ui";
-import { fmtTime, statusMeta } from "../../../ui";
+import { fmtDuration, fmtTime, statusMeta } from "../../../ui";
 import { eventLabel } from "../../event-labels";
 import { CONNECTION_META } from "../../realtime/labels";
-import { useRealtimeEvents } from "../../realtime/useRealtimeEvents";
-import { openTimelineStream, recoverTimeline, timelineKey } from "./api";
-import type { AgentNode, TimelineEntry } from "./types";
+import type { RealtimeConnection } from "../../realtime/realtime";
+import { fetchRunMetrics } from "./api";
+import type { AgentNode, RunMetrics, TimelineEntry } from "./types";
 import { isFailed } from "./layout";
 
 const TABS = [
@@ -26,30 +28,86 @@ const TABS = [
 
 type Tab = (typeof TABS)[number]["id"];
 
+const PERMISSION_LABEL: Record<string, string> = {
+  default: "默认（按策略审批）",
+  auto: "自动执行",
+  read_only: "只读",
+};
+
 interface Props {
   node: AgentNode | null;
-  /** 根运行事件由页面统一订阅，Inspector 只在选中子运行时另开一条。 */
+  /** 根运行 ID，用于区分根运行与子 Agent 的文案。 */
   rootRunId: string | null;
+  /** 页面合并后的时间线事件，已包含选中 Agent 的实时事件。 */
   entries: TimelineEntry[];
+  /** 选中 Agent 的事件连接状态。 */
+  connection: RealtimeConnection;
+  streamError: string | null;
   onOpenRun: (runId: string) => void;
+  onOpenTrace: (runId: string) => void;
 }
 
-export function AgentInspector({ node, rootRunId, entries, onOpenRun }: Props) {
+export function AgentInspector({
+  node,
+  rootRunId,
+  entries,
+  connection,
+  streamError,
+  onOpenRun,
+  onOpenTrace,
+}: Props) {
   const [tab, setTab] = useState<Tab>("overview");
-  const childRunId = node && node.run_id !== rootRunId ? node.run_id : null;
-  const isChild = childRunId !== null;
-  const live = useRealtimeEvents<TimelineEntry>(
-    childRunId
-      ? {
-          key: childRunId,
-          open: (after, signal) => openTimelineStream(childRunId, after, signal),
-          interpret: (entry, cursor) => ({ item: entry, cursor: Math.max(cursor, entry.sequence) }),
-          keyOf: timelineKey,
-          recover: (after, signal) => recoverTimeline(childRunId, after, signal),
-        }
-      : null,
-    { enabled: tab === "events" },
+  const [metrics, setMetrics] = useState<RunMetrics | null>(null);
+  const [metricsError, setMetricsError] = useState<string | null>(null);
+  const [metricsLoading, setMetricsLoading] = useState(false);
+  const runId = node?.run_id ?? null;
+  const isChild = Boolean(node && node.run_id !== rootRunId);
+  const nodeEntries = useMemo(
+    () =>
+      runId
+        ? entries.filter((entry) => entry.run_id === runId || entry.child_run_id === runId)
+        : [],
+    [entries, runId],
   );
+  // 运行中也能实时涨 Token：优先用已经收到的事件，快照只作为补齐来源。
+  const liveTokens = useMemo(() => {
+    let total = 0;
+    let reported = false;
+    for (const entry of nodeEntries) {
+      if (entry.type !== "execution.usage.reported") continue;
+      total += Number(entry.raw.prompt_tokens ?? 0) + Number(entry.raw.completion_tokens ?? 0);
+      reported = true;
+    }
+    return reported ? total : null;
+  }, [nodeEntries]);
+
+  // 指标按选中的运行读取；切换节点立即丢弃上一份，避免张冠李戴。
+  useEffect(() => {
+    if (!runId) {
+      setMetrics(null);
+      setMetricsError(null);
+      setMetricsLoading(false);
+      return undefined;
+    }
+    const controller = new AbortController();
+    setMetrics(null);
+    setMetricsError(null);
+    setMetricsLoading(true);
+    fetchRunMetrics(runId, controller.signal)
+      .then((next) => {
+        if (controller.signal.aborted) return;
+        setMetrics(next);
+        setMetricsError(next.error);
+      })
+      .catch((cause) => {
+        if (controller.signal.aborted) return;
+        setMetricsError(cause instanceof Error ? cause.message : "读取运行指标失败");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setMetricsLoading(false);
+      });
+    return () => controller.abort();
+  }, [runId]);
 
   if (!node) {
     return (
@@ -63,13 +121,19 @@ export function AgentInspector({ node, rootRunId, entries, onOpenRun }: Props) {
   }
 
   const meta = statusMeta(node.status);
-  const rootEntries = entries.filter(
-    (entry) => entry.run_id === node.run_id || entry.child_run_id === node.run_id,
-  );
-  // 子运行用自己的事件流；根事件里与它相关的委派事件仍然保留，按 sequence 去重。
-  const nodeEntries = isChild ? mergeTimeline(live.items, rootEntries) : rootEntries;
-  const liveMeta = CONNECTION_META[live.connection];
+  const liveMeta = CONNECTION_META[connection];
   const activeLabel = TABS.find((item) => item.id === tab)?.label ?? "";
+  const detail = metrics?.detail ?? null;
+  const permission = detail?.permission_mode ? permissionLabel(detail.permission_mode) : null;
+  const duration = fmtDuration(node.created_at, node.updated_at);
+  const tokens = liveTokens ?? metrics?.tokens ?? null;
+  const eventCount = Math.max(metrics?.eventCount ?? 0, nodeEntries.length) || null;
+  const tokenValue = metricsLoading && liveTokens == null ? "…" : tokens == null ? "未提供" : formatInt(tokens);
+  const costValue = metricsLoading
+    ? "…"
+    : metrics?.costUsd == null
+      ? "未提供"
+      : `$${metrics.costUsd.toFixed(4)}`;
 
   return (
     <aside className="acc-inspector" aria-label="Agent 详情">
@@ -82,6 +146,42 @@ export function AgentInspector({ node, rootRunId, entries, onOpenRun }: Props) {
         </div>
         <span className={`chip ${meta.tone}`}>{meta.label}</span>
       </header>
+
+      <div className="acc-inspector-metrics" aria-label="运行指标">
+        <Metric label="耗时" value={duration} title="创建到最近一次更新的真实时间" />
+        <Metric
+          label="Token"
+          value={tokenValue}
+          missing={!metricsLoading && tokens == null}
+          title={
+            tokens == null
+              ? "该运行没有上报 execution.usage.reported 用量事件"
+              : "该运行全部用量事件的 prompt + completion"
+          }
+        />
+        <Metric
+          label="成本"
+          value={costValue}
+          missing={!metricsLoading && metrics?.costUsd == null}
+          title={
+            metrics?.costUsd == null
+              ? "成本账本没有记录该 agent_run_id"
+              : "按 agent_run_id 归集的真实成本"
+          }
+        />
+        <Metric
+          label="权限"
+          value={metricsLoading ? "…" : permission ?? "未提供"}
+          missing={!metricsLoading && !permission}
+          title="运行记录中的 permission_mode"
+        />
+      </div>
+
+      {metricsError ? (
+        <p className="acc-inspector-note danger" role="status">
+          {metricsError}。缺失字段会明确显示为「未提供」。
+        </p>
+      ) : null}
 
       <Tabs
         items={TABS}
@@ -100,6 +200,41 @@ export function AgentInspector({ node, rootRunId, entries, onOpenRun }: Props) {
           <dl className="acc-kv">
             <dt>任务</dt>
             <dd>{node.question || "—"}</dd>
+            <dt>状态</dt>
+            <dd>{meta.label}</dd>
+            <dt>执行时长</dt>
+            <dd>
+              {duration}
+              <small className="acc-kv-hint">创建 → 最近更新</small>
+            </dd>
+            <dt>Token</dt>
+            <dd>
+              {metricsLoading && liveTokens == null
+                ? "…"
+                : tokens == null
+                  ? <Missing />
+                  : formatInt(tokens)}
+            </dd>
+            <dt>成本</dt>
+            <dd>{metricsLoading ? "…" : metrics?.costUsd == null ? <Missing /> : `$${metrics.costUsd.toFixed(4)}`}</dd>
+            <dt>权限模式</dt>
+            <dd>{metricsLoading ? "…" : permission ?? <Missing />}</dd>
+            <dt>运行模型</dt>
+            <dd>
+              {metricsLoading ? "…" : detail?.model || detail?.model_profile_name || <Missing />}
+            </dd>
+            <dt>Harness</dt>
+            <dd>
+              {metricsLoading ? "…" : detail?.harness_id ? (
+                <code title={detail.harness_id}>{detail.harness_id}</code>
+              ) : (
+                <Missing title="运行记录未提供 Harness 信息" />
+              )}
+            </dd>
+            <dt>工作树</dt>
+            <dd>
+              {metricsLoading ? "…" : <Missing title="运行记录未提供工作树信息" />}
+            </dd>
             <dt>Agent ID</dt>
             <dd><code>{node.agent_id ?? "—"}</code></dd>
             <dt>父运行</dt>
@@ -116,6 +251,12 @@ export function AgentInspector({ node, rootRunId, entries, onOpenRun }: Props) {
             <dd>{node.delegation_step_id ?? "—"}</dd>
             <dt>子序列</dt>
             <dd>{node.child_sequence}</dd>
+            <dt>事件数</dt>
+            <dd>{metricsLoading && !nodeEntries.length ? "…" : eventCount == null ? <Missing /> : formatInt(eventCount)}</dd>
+            <dt>审批次数</dt>
+            <dd>{metricsLoading ? "…" : detail?.approval_count == null ? <Missing /> : detail.approval_count}</dd>
+            <dt>续跑次数</dt>
+            <dd>{metricsLoading ? "…" : detail?.resume_count == null ? <Missing /> : detail.resume_count}</dd>
             <dt>开始</dt>
             <dd>{fmtTime(node.created_at)}</dd>
             <dt>更新</dt>
@@ -131,20 +272,21 @@ export function AgentInspector({ node, rootRunId, entries, onOpenRun }: Props) {
 
         {tab === "events" ? (
           <>
-            {isChild ? (
-              <p className="acc-inspector-note">
-                <span
-                  className={`chip${liveMeta.tone ? ` ${liveMeta.tone}` : ""}`}
-                  role="status"
-                  aria-live="polite"
-                >
-                  {liveMeta.label}
-                </span>
-                <span>{live.error || "该 Agent 的事件单独订阅，断线后从 sequence 续传。"}</span>
-              </p>
-            ) : (
-              <p className="acc-inspector-note">根运行事件与上方执行时间线一致。</p>
-            )}
+            <p className="acc-inspector-note">
+              <span
+                className={`chip${liveMeta.tone ? ` ${liveMeta.tone}` : ""}`}
+                role="status"
+                aria-live="polite"
+              >
+                {liveMeta.label}
+              </span>
+              <span>
+                {streamError ||
+                  (isChild
+                    ? "该 Agent 的事件由页面统一订阅，断线后从 sequence 续传。"
+                    : "根运行事件与上方执行时间线一致。")}
+              </span>
+            </p>
             {nodeEntries.length ? (
               <ol className="acc-event-list">
                 {nodeEntries.map((entry) => (
@@ -158,7 +300,7 @@ export function AgentInspector({ node, rootRunId, entries, onOpenRun }: Props) {
             ) : (
               <EmptyState
                 title={
-                  isChild && ["connecting", "reconnecting", "polling"].includes(live.connection)
+                  ["connecting", "reconnecting", "polling"].includes(connection)
                     ? "正在读取该 Agent 的事件"
                     : "这个 Agent 还没有事件"
                 }
@@ -175,7 +317,9 @@ export function AgentInspector({ node, rootRunId, entries, onOpenRun }: Props) {
         {tab === "sandbox" ? (
           <dl className="acc-kv">
             <dt>沙箱档位</dt>
-            <dd>{node.sandbox_profile || "—"}</dd>
+            <dd>{node.sandbox_profile || <Missing />}</dd>
+            <dt>权限模式</dt>
+            <dd>{metricsLoading ? "…" : permission ?? <Missing />}</dd>
             <dt>风险天花板</dt>
             <dd>{node.sandbox_profile === "restricted" ? "MEDIUM" : "CRITICAL"}</dd>
             <dt>需审批工具</dt>
@@ -206,22 +350,45 @@ export function AgentInspector({ node, rootRunId, entries, onOpenRun }: Props) {
         <Button size="sm" onClick={() => onOpenRun(node.run_id)}>
           打开完整运行
         </Button>
+        <Button size="sm" variant="secondary" onClick={() => onOpenTrace(node.run_id)}>
+          打开 Trace
+        </Button>
       </footer>
     </aside>
   );
 }
 
-function mergeTimeline(...groups: TimelineEntry[][]): TimelineEntry[] {
-  const byKey = new Map<string, TimelineEntry>();
-  for (const group of groups) {
-    for (const entry of group) byKey.set(`${entry.run_id}:${entry.sequence}`, entry);
-  }
-  return [...byKey.values()].sort(
-    (a, b) => timestamp(a.timestamp) - timestamp(b.timestamp) || a.sequence - b.sequence,
+function Metric({
+  label,
+  value,
+  missing = false,
+  title,
+}: {
+  label: string;
+  value: string;
+  missing?: boolean;
+  title?: string;
+}) {
+  return (
+    <div className={`acc-metric${missing ? " is-missing" : ""}`} title={title}>
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
   );
 }
 
-function timestamp(value: string): number {
-  const parsed = new Date(value).getTime();
-  return Number.isNaN(parsed) ? 0 : parsed;
+function Missing({ title = "运行记录未提供该字段" }: { title?: string }) {
+  return (
+    <span className="acc-missing" title={title}>
+      未提供
+    </span>
+  );
+}
+
+function formatInt(value: number): string {
+  return value.toLocaleString("zh-CN");
+}
+
+function permissionLabel(mode: string): string {
+  return PERMISSION_LABEL[mode] ?? mode;
 }

@@ -68,3 +68,39 @@ export interface CanvasNodeLayout {
   y: number;
   children: string[];
 }
+
+/**
+ * 单个运行的真实指标。
+ *
+ * Token 来自 `execution.usage.reported` 事件，成本来自 cost_entries（按
+ * agent_run_id 归集），权限与模型来自运行详情。任何一项取不到都保留 null，
+ * 由 UI 显示「未提供」，不能用 0 冒充真实值。
+ */
+export interface RunMetrics {
+  detail: RunDetail | null;
+  tokens: number | null;
+  costUsd: number | null;
+  eventCount: number | null;
+  error: string | null;
+}
+
+/** `/agent/runs/{id}` 的只读视图；这里只声明指挥中心要用的字段。 */
+export interface RunDetail {
+  id: string;
+  question?: string | null;
+  status: string;
+  answer?: string | null;
+  error?: string | null;
+  agent_id?: string | null;
+  permission_mode?: string | null;
+  model?: string | null;
+  model_profile_name?: string | null;
+  model_provider_name?: string | null;
+  harness_id?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  approval_count?: number;
+  resume_count?: number;
+}
+
+export type TimelineScope = "all" | "selected";

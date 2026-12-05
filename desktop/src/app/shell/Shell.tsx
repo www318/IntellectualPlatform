@@ -24,6 +24,14 @@ import { useShellLayout } from "./useShellLayout";
  *   3. 全局命令面板（⌘K / Ctrl+K）；
  *   4. 右侧上下文面板（显隐与宽度持久化）。
  */
+/**
+ * 页面自带右侧详情面板的视图。
+ *
+ * 这些页面再把全局「布局面板」展开，会与页面 Inspector 同时挤压中央画布；
+ * 因此全局面板在这里只保留用户的偏好，不实际占用栅格。
+ */
+const PAGE_OWNED_INSPECTOR = new Set<ViewName>(["agent-command-center"]);
+
 export function Shell({
   view,
   id,
@@ -40,6 +48,8 @@ export function Shell({
   const [pageAnchor, setPageAnchor] = useState<HTMLButtonElement | null>(null);
   const layout = useShellLayout(view, id, onNavigate);
   const workspace = workspaceForView(view);
+  const pageOwnsInspector = PAGE_OWNED_INSPECTOR.has(view);
+  const shellInspectorVisible = layout.inspectorVisible && !pageOwnsInspector;
 
   useEffect(() => {
     const open = () => setPaletteOpen(true);
@@ -100,10 +110,17 @@ export function Shell({
             <button
               className="win-btn"
               type="button"
-              title={layout.inspectorVisible ? "隐藏布局面板" : "显示布局面板"}
-              aria-label={layout.inspectorVisible ? "隐藏布局面板" : "显示布局面板"}
-              aria-pressed={layout.inspectorVisible}
+              title={
+                pageOwnsInspector
+                  ? "本页使用自带的 Agent 详情面板"
+                  : layout.inspectorVisible
+                    ? "隐藏布局面板"
+                    : "显示布局面板"
+              }
+              aria-label={pageOwnsInspector ? "本页使用自带的 Agent 详情面板" : "切换布局面板"}
+              aria-pressed={shellInspectorVisible}
               data-toggle-inspector
+              disabled={pageOwnsInspector}
               onClick={layout.toggleInspector}
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
@@ -116,7 +133,7 @@ export function Shell({
       </header>
 
       <div
-        className={`app-body${layout.inspectorVisible ? "" : " no-inspector"}`}
+        className={`app-body${shellInspectorVisible ? "" : " no-inspector"}`}
         id="app-body"
         style={appBodyStyle}
       >
@@ -195,7 +212,7 @@ export function Shell({
           }}
         />
 
-        {layout.inspectorVisible ? (
+        {shellInspectorVisible ? (
           <InspectorPanel
             onClose={() => layout.setInspectorVisible(false)}
             onReset={layout.reset}
@@ -266,13 +283,14 @@ export function Shell({
         <button
           className="layout-menu-item"
           type="button"
+          disabled={pageOwnsInspector}
           onClick={() => {
             layout.toggleInspector();
             setMenuAnchor(null);
           }}
         >
-          <span>{layout.inspectorVisible ? "隐藏布局面板" : "显示布局面板"}</span>
-          <small>布局与快捷键</small>
+          <span>{shellInspectorVisible ? "隐藏布局面板" : "显示布局面板"}</span>
+          <small>{pageOwnsInspector ? "本页使用自带详情面板" : "布局与快捷键"}</small>
         </button>
         <button
           className="layout-menu-item"

@@ -621,6 +621,11 @@
   border-bottom: 0;
 }
 
+.trace-row.is-active {
+  background: var(--ipx-bg);
+  box-shadow: inset 2px 0 0 var(--ipx-brand);
+}
+
 .trace-seq {
   width: 42px;
   flex-shrink: 0;
@@ -1141,6 +1146,28 @@
    颜色一律走 design tokens，深浅色随主题自动生效。
    ============================================================ */
 
+/* 指挥中心是固定四区工作台：让 main 成为纵向 flex，画布与时间线在视口内
+   分配高度，而不是把整页撑高、让时间线掉到折叠线以下。 */
+.main:has(> .acc-root) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.main:has(> .acc-root) > .main-tabs {
+  flex: 0 0 auto;
+}
+
+.view.active.acc-root {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  gap: 12px;
+  overflow: hidden;
+}
+
 .acc-root {
   display: flex;
   flex-direction: column;
@@ -1153,10 +1180,19 @@
   margin-bottom: 0;
 }
 
-.acc-header-stats {
+.acc-header-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.acc-header-stats,
+.acc-layout-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
@@ -1167,27 +1203,107 @@
 }
 
 .acc-body {
+  --acc-nav-width: 200px;
+  --acc-nav-gap: 8px;
+  --acc-inspector-width: 300px;
+  --acc-inspector-gap: 8px;
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr) 340px;
-  gap: 12px;
+  grid-template-columns:
+    var(--acc-nav-width) var(--acc-nav-gap) minmax(0, 1fr)
+    var(--acc-inspector-gap) var(--acc-inspector-width);
+  gap: 0;
   flex: 1;
   min-height: 0;
+  min-width: 0;
+}
+
+.acc-body.nav-collapsed .acc-nav,
+.acc-body.nav-collapsed .acc-resizer[data-acc-resize="nav"],
+.acc-body.inspector-collapsed .acc-inspector,
+.acc-body.inspector-collapsed .acc-resizer[data-acc-resize="inspector"] {
+  display: none;
+}
+
+/* 折叠后元素不再渲染，必须固定列位，否则剩余元素会自动挤到 0 宽的首列。 */
+.acc-nav { grid-column: 1; }
+.acc-resizer[data-acc-resize="nav"] { grid-column: 2; }
+.acc-main { grid-column: 3; }
+.acc-resizer[data-acc-resize="inspector"] { grid-column: 4; }
+.acc-inspector { grid-column: 5; }
+
+.acc-resizer {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: col-resize;
+  position: relative;
+}
+
+.acc-resizer::after {
+  content: "";
+  position: absolute;
+  top: 18px;
+  bottom: 18px;
+  left: 50%;
+  width: 2px;
+  border-radius: 2px;
+  background: transparent;
+  transform: translateX(-50%);
+  transition: background 120ms ease;
+}
+
+.acc-resizer:hover::after,
+.acc-resizer:focus-visible::after {
+  background: var(--ipx-brand);
+}
+
+.acc-resizer:focus-visible {
+  outline: 2px solid var(--ipx-brand);
+  outline-offset: -2px;
 }
 
 @media (max-width: 1280px) {
   .acc-body {
-    grid-template-columns: 200px minmax(0, 1fr) 300px;
+    --acc-nav-width: 190px;
+    --acc-inspector-width: 280px;
   }
 }
 
 @media (max-width: 1080px) {
-  .acc-body {
-    grid-template-columns: minmax(0, 1fr);
+  /* 窄窗口改回整页滚动：三块纵向排布需要各自完整高度，不能为了塞进
+     视口把画布和时间线压扁。 */
+  .view.active.acc-root {
+    height: auto;
     overflow-y: auto;
+  }
+
+  .acc-body {
+    flex: 0 0 auto;
+    height: auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    gap: 12px;
+    overflow: visible;
+  }
+
+  .acc-resizer {
+    display: none;
+  }
+
+  .acc-nav,
+  .acc-main,
+  .acc-inspector {
+    grid-column: 1;
   }
 
   .acc-nav-list {
     max-height: 220px;
+  }
+
+  .acc-main {
+    flex: 0 0 auto;
   }
 
   .acc-canvas {
@@ -1298,7 +1414,7 @@
 .acc-canvas {
   position: relative;
   flex: 1;
-  min-height: 430px;
+  min-height: 320px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -1322,6 +1438,18 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  cursor: grab;
+  outline: none;
+}
+
+.acc-canvas-scroll:focus-visible {
+  outline: 2px solid var(--ipx-brand);
+  outline-offset: -2px;
+}
+
+.acc-canvas-scroll.panning {
+  cursor: grabbing;
+  user-select: none;
 }
 
 .acc-canvas-content {
@@ -1445,6 +1573,19 @@
   outline-offset: -2px;
 }
 
+.acc-node.live {
+  animation: acc-node-live 700ms ease-out 2;
+}
+
+@keyframes acc-node-live {
+  0% {
+    box-shadow: 0 0 0 0 var(--ipx-brand);
+  }
+  100% {
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+
 .acc-node.running {
   border-left-color: var(--ipx-brand);
 }
@@ -1469,11 +1610,40 @@
 }
 
 .acc-node-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   font-size: 12px;
   font-weight: 600;
+}
+
+.acc-node-name-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.acc-node-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--ipx-muted);
+}
+
+.acc-node-dot.is-brand {
+  background: var(--ipx-brand);
+  animation: acc-dot-pulse 1.4s ease-in-out infinite;
+}
+
+.acc-node-dot.is-ok { background: var(--ipx-ok); }
+.acc-node-dot.is-warn { background: var(--ipx-warn); }
+.acc-node-dot.is-danger { background: var(--ipx-danger); }
+
+@keyframes acc-dot-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
 }
 
 .acc-node-state {
@@ -1542,6 +1712,54 @@
   font-family: var(--ipx-mono);
 }
 
+.acc-inspector-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--ipx-line);
+  border-bottom: 1px solid var(--ipx-line);
+}
+
+.acc-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 7px 12px;
+  background: var(--ipx-surface);
+}
+
+.acc-metric span {
+  font-size: 10px;
+  color: var(--ipx-muted);
+}
+
+.acc-metric strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.acc-metric.is-missing strong {
+  color: var(--ipx-muted);
+  font-weight: 500;
+}
+
+.acc-missing {
+  color: var(--ipx-muted);
+  font-size: 11px;
+  border-bottom: 1px dashed var(--ipx-line-strong);
+  cursor: help;
+}
+
+.acc-kv-hint {
+  margin-left: 6px;
+  font-size: 10px;
+  color: var(--ipx-muted);
+}
+
 .acc-tabs {
   display: flex;
   gap: 2px;
@@ -1574,6 +1792,14 @@
   margin: 0 0 8px;
   font-size: 11px;
   color: var(--ipx-muted);
+}
+
+.acc-inspector > .acc-inspector-note {
+  padding: 8px 12px 0;
+}
+
+.acc-inspector-note.danger {
+  color: var(--ipx-danger);
 }
 
 /* ---------- 运行血缘树（任务详情 / 窄面板） ---------- */
@@ -1749,8 +1975,8 @@
   background: var(--ipx-surface);
   display: flex;
   flex-direction: column;
-  min-height: 150px;
-  max-height: 260px;
+  min-height: 170px;
+  max-height: 280px;
   overflow: hidden;
 }
 
@@ -1758,6 +1984,8 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
+  row-gap: 6px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--ipx-line);
   font-size: 12px;
@@ -1768,10 +1996,22 @@
   font-variant-numeric: tabular-nums;
 }
 
+.acc-timeline-scopes,
 .acc-timeline-filters {
-  margin-left: auto;
   display: flex;
   gap: 6px;
+}
+
+.acc-timeline-filters {
+  margin-left: auto;
+}
+
+.acc-timeline-note {
+  margin: 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--ipx-line);
+  color: var(--ipx-danger);
+  font-size: 11px;
 }
 
 .acc-timeline .empty {

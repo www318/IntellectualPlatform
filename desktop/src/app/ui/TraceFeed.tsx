@@ -32,6 +32,8 @@ export interface TraceFeedProps {
   labelOf?: (type: string) => string;
   showSequence?: boolean;
   onLaneClick?: (laneId: string) => void;
+  /** 与当前选中 Agent 对齐的泳道，仅做视觉强调。 */
+  activeLaneId?: string | null;
   emptyTitle?: string;
   emptyDescription?: string;
   /** 是否在组件内部滚动；长列表建议开启。 */
@@ -45,6 +47,7 @@ export function TraceFeed({
   labelOf = defaultEventLabel,
   showSequence = false,
   onLaneClick,
+  activeLaneId = null,
   emptyTitle = "还没有执行事件",
   emptyDescription = "任务开始执行后，事件会出现在这里。",
   scrollable = false,
@@ -102,7 +105,12 @@ export function TraceFeed({
         {entries.map((entry) => {
           const tone = toneOf(entry.type, entry.status);
           return (
-            <li key={entry.id} className={`trace-row${tone ? ` is-${tone}` : ""}`}>
+            <li
+              key={entry.id}
+              className={`trace-row${tone ? ` is-${tone}` : ""}${
+                activeLaneId && entry.laneId === activeLaneId ? " is-active" : ""
+              }`}
+            >
               {showSequence && entry.sequence != null ? (
                 <span className="trace-seq">#{entry.sequence}</span>
               ) : null}

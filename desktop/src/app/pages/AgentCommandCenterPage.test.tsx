@@ -47,33 +47,59 @@ function run(id: string, overrides: RunOverrides = {}) {
   };
 }
 
-function event(sequence: number, type: string, payload: Record<string, unknown>) {
+function event(
+  sequence: number,
+  type: string,
+  payload: Record<string, unknown>,
+  runId = "root-1",
+) {
   return {
     aggregate_version: sequence,
     event_type: type,
-    aggregate_id: "root-1",
+    aggregate_id: runId,
     occurred_at: "2026-12-05T10:00:05Z",
-    payload: { run_id: "root-1", ...payload },
+    payload: { run_id: runId, ...payload },
   };
 }
 
-function mockCenter(options: { events?: unknown[] } = {}) {
+function detail(runId: string, status = "running") {
+  return {
+    id: runId,
+    question: runId === "root-1" ? "分析财报" : "汇总数据",
+    status,
+    permission_mode: runId === "root-1" ? "default" : "read_only",
+    model: "gpt-4o",
+    model_profile_name: "默认模型",
+    harness_id: runId === "root-1" ? "harness-root-12345678" : null,
+    approval_count: 1,
+    resume_count: 0,
+    steps: [],
+  };
+}
+
+function mockCenter(options: { events?: unknown[]; childEvents?: unknown[] } = {}) {
   const root = run("root-1", { question: "分析财报", agent_name: "研究助手" });
   const child = run("child-1", {
     parent_run_id: "root-1",
     child_sequence: 0,
     delegation_depth: 1,
     agent_name: "数据助手",
-    status: "completed",
+    status: "running",
     question: "汇总数据",
   });
   const events = options.events ?? [
     event(1, "agent_started", { agent_name: "研究助手" }),
     event(2, "tool_call", { tool: "search_docs", detail: "检索财报", duration_ms: 120 }),
+    event(3, "execution.usage.reported", { prompt_tokens: 120, completion_tokens: 40 }),
+  ];
+  const childEvents = options.childEvents ?? [
+    event(1, "tool_call", { tool: "aggregate", detail: "汇总明细" }, "child-1"),
   ];
   request.mockImplementation(async (path: unknown) => {
     const url = String(path);
-    if (url.startsWith("/agent/runs")) return [root];
+    if (url === "/agent/runs?limit=100") return [root];
+    if (url === "/agent/runs/root-1") return detail("root-1", "running");
+    if (url === "/agent/runs/child-1") return detail("child-1", "running");
     if (url === "/runs/root-1/tree") {
       return { root_run_id: "root-1", runs: [root, child], count: 2 };
     }
@@ -81,13 +107,19 @@ function mockCenter(options: { events?: unknown[] } = {}) {
       return { events, next_after: events.length, terminal: true };
     }
     if (url.startsWith("/runs/child-1/events")) {
-      return { events: [], next_after: 0, terminal: true };
+      return { events: childEvents, next_after: childEvents.length, terminal: true };
+    }
+    if (url === "/costs?limit=500") {
+      return [
+        { agent_run_id: "root-1", amount: 0.0123, currency: "USD" },
+        { agent_run_id: "child-1", amount: 0.004, currency: "USD" },
+      ];
     }
     throw new Error(`未预期的请求 ${url}`);
   });
   stream.mockImplementation((path: unknown) => {
     const runId = String(path).match(/\/runs\/([^/]+)\/events/)?.[1];
-    const frames = runId === "root-1" ? events : [];
+    const frames = runId === "root-1" ? events : runId === "child-1" ? childEvents : [];
     return (async function* () {
       for (const item of frames) yield { data: JSON.stringify(item) };
     })();
@@ -107,9 +139,14 @@ describe("AgentCommandCenterPage", () => {
     render(<AgentCommandCenterPage />);
 
     expect(await screen.findByRole("heading", { name: "Agent 指挥中心" })).toBeTruthy();
-    expect(screen.getByText("运行中 1")).toBeTruthy();
-    expect(screen.getByText("完成 1")).toBeTruthy();
+    expect(screen.getByText("运行中 2")).toBeTruthy();
+    expect(screen.getByText("完成 0")).toBeTruthy();
     expect(screen.getByText("失败 0")).toBeTruthy();
+
+    // 真实指标：Token 来自用量事件，成本来自按 agent_run_id 归集的账本。
+    expect((await screen.findAllByText("160")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("$0.0123")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("默认（按策略审批）").length).toBeGreaterThan(0);
 
     const canvas = await screen.findByRole("group", { name: "Agent 任务拓扑" });
     const rootNode = within(canvas).getByRole("button", { name: /研究助手/ });
@@ -185,6 +222,43 @@ describe("AgentCommandCenterPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
 
     expect(await screen.findByRole("button", { name: /数据助手/ })).toBeTruthy();
-    expect(child.status).toBe("completed");
+    expect(child.status).toBe("running");
+  });
+
+  it("时间线可在全部/当前 Agent 间切换，并点击泳道与画布联动", async () => {
+    mockCenter();
+
+    render(<AgentCommandCenterPage />);
+
+    const canvas = await screen.findByRole("group", { name: "Agent 任务拓扑" });
+    const childNode = within(canvas).getByRole("button", { name: /数据助手/ });
+    expect(await screen.findByText("汇总明细")).toBeTruthy();
+    expect(screen.getByText("检索财报")).toBeTruthy();
+
+    // 泳道按钮把选中切到子 Agent，范围再跟随选中只显示它的事件。
+    fireEvent.click(screen.getByRole("button", { name: "数据助手" }));
+    expect(childNode.getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "当前 Agent" }));
+    expect(await screen.findByText("汇总明细")).toBeTruthy();
+    expect(screen.queryByText("检索财报")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "全部 Agent" }));
+    expect(screen.getByText("检索财报")).toBeTruthy();
+  });
+
+  it("四区面板可收起并恢复，不丢失中央画布", async () => {
+    mockCenter();
+
+    render(<AgentCommandCenterPage />);
+
+    expect(await screen.findByRole("complementary", { name: "Agent 详情" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "收起 Agent 详情" }));
+    expect(screen.queryByRole("complementary", { name: "Agent 详情" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Agent 任务拓扑" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "显示 Agent 详情" }));
+    expect(await screen.findByRole("complementary", { name: "Agent 详情" })).toBeTruthy();
   });
 });
