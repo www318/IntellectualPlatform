@@ -103,7 +103,9 @@ export function ChangeReviewTracePage({ sessionId }: { sessionId: string | null 
           <p className="ep-muted">
             {stream.connection === "closed"
               ? "没有可回放的事件：会话尚未启动，或事件已归档。"
-              : "正在等待事件…"}
+              : stream.connection === "error"
+                ? "事件流已停止，没有收到可显示的事件。"
+                : "正在等待事件…"}
           </p>
         ) : (
           <ul className="ep-bullets">

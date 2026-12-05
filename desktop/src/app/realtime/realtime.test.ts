@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { runRealtimeLoop, type RealtimeSource } from "./realtime";
+import { isRetryableRealtimeError, runRealtimeLoop, type RealtimeSource } from "./realtime";
 
 interface Raw {
   id: number;
@@ -168,5 +168,56 @@ describe("runRealtimeLoop", () => {
     expect(seen.errors).toContain("connection reset");
     expect(seen.states).toContain("reconnecting");
     expect(seen.items).toEqual([1]);
+  });
+
+  it("stops instead of retrying a deterministic 4xx failure", async () => {
+    let opens = 0;
+    const source = rawSource(() => {
+      opens += 1;
+      return (async function* (): AsyncGenerator<Raw> {
+        throw Object.assign(new Error("会话不存在"), { status: 404 });
+      })();
+    });
+    const seen = collector();
+
+    await runRealtimeLoop(source, seen.handlers, new AbortController().signal);
+
+    // 只尝试一次：404 重试只会反复制造同样的失败请求与控制台报错。
+    expect(opens).toBe(1);
+    expect(seen.errors).toContain("会话不存在");
+    expect(seen.states.at(-1)).toBe("failed");
+    expect(seen.states).not.toContain("reconnecting");
+    expect(seen.terminals).toBe(0);
+  });
+
+  it("still retries a 5xx failure", async () => {
+    let opens = 0;
+    const source = rawSource(() => {
+      opens += 1;
+      return opens === 1
+        ? (async function* (): AsyncGenerator<Raw> {
+            throw Object.assign(new Error("服务暂不可用"), { status: 503 });
+          })()
+        : frames({ id: 1, terminal: true });
+    });
+    const seen = collector();
+
+    await runRealtimeLoop(source, seen.handlers, new AbortController().signal);
+
+    expect(opens).toBe(2);
+    expect(seen.states).toContain("reconnecting");
+    expect(seen.states.at(-1)).toBe("closed");
+  });
+});
+
+describe("isRetryableRealtimeError", () => {
+  it("只重连可能自愈的失败", () => {
+    expect(isRetryableRealtimeError(new Error("network down"))).toBe(true);
+    expect(isRetryableRealtimeError({ status: 0 })).toBe(true);
+    expect(isRetryableRealtimeError({ status: 503 })).toBe(true);
+    expect(isRetryableRealtimeError({ status: 408 })).toBe(true);
+    expect(isRetryableRealtimeError({ status: 429 })).toBe(true);
+    expect(isRetryableRealtimeError({ status: 404 })).toBe(false);
+    expect(isRetryableRealtimeError({ status: 403 })).toBe(false);
   });
 });

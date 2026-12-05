@@ -7,6 +7,8 @@
  * - 按业务键去重，重连回放的重复帧不会重复展示；
  * - 终态事件或 recover 返回 terminal 时结束，不再重连；
  * - 断线后先走一次快照补齐（recover），再按固定间隔重连；
+ * - 4xx 这类确定性失败不重连：重试只会按固定间隔制造同样的失败请求与
+ *   控制台报错（例如 404 的会话不存在、403 无权限）；
  * - 调用方 abort 即停止，不产生悬挂连接。
  *
  * 这里不定义任何业务事件名，也不改变服务端契约；解析与去重键由调用方提供。
@@ -18,7 +20,8 @@ export type RealtimeConnection =
   | "live"
   | "reconnecting"
   | "polling"
-  | "closed";
+  | "closed"
+  | "failed";
 
 export type RealtimeKey = string | number;
 
@@ -48,6 +51,11 @@ export interface RealtimeSource<T, Raw = T> {
   recover?(after: number, signal: AbortSignal): Promise<RealtimePage<T>>;
   /** 默认 true；false 时流结束即停止（一次性事件流）。 */
   reconnect?: boolean;
+  /**
+   * 判定某个错误是否值得重连；默认只重连可能自愈的失败（网络层、5xx）。
+   * 4xx 是确定性失败，重连只会反复产生同样的失败请求。
+   */
+  shouldRetry?(error: unknown): boolean;
   /** 流正常结束且没有任何事件时停止，避免空转。 */
   stopWhenEmpty?: boolean;
   retryDelayMs?: number;
@@ -64,6 +72,21 @@ export interface RealtimeHandlers<T> {
 }
 
 const DEFAULT_RETRY_DELAY_MS = 3000;
+
+/**
+ * 默认重试判定：只有可能自愈的失败才重连。
+ *
+ * 错误带 HTTP 状态码时，4xx 是确定性失败（404 会话不存在、403 无权限、
+ * 401 未认证），按固定间隔重连只会反复制造同样的失败请求与浏览器控制台
+ * 报错；408（请求超时）与 429（限流）例外。无状态码（网络中断、流被截断）
+ * 与 5xx 值得重连。
+ */
+export function isRetryableRealtimeError(cause: unknown): boolean {
+  const status = (cause as { status?: unknown } | null)?.status;
+  if (typeof status !== "number") return true;
+  if (status === 408 || status === 429) return true;
+  return status < 400 || status >= 500;
+}
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -152,6 +175,12 @@ export async function runRealtimeLoop<T, Raw>(
       if (!reconnect) {
         // 一次性事件流断开即视为结束；调用方据此停止“实时刷新”提示。
         settle();
+        return;
+      }
+      const shouldRetry = source.shouldRetry ?? isRetryableRealtimeError;
+      if (!shouldRetry(cause)) {
+        // 确定性失败：停止重连，保留错误与已收到的事件；手动重连仍然可用。
+        handlers.onConnection("failed");
         return;
       }
       handlers.onConnection("reconnecting");

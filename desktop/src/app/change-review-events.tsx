@@ -7,7 +7,9 @@
  * - 建立 / 关闭连接（Session 切换、组件卸载时清理，不留悬挂订阅）；
  * - 按 sequence 去重，重连后从已收到的最大 sequence 继续，不重复显示事件；
  * - 收到终态事件或服务端 `timeout` 帧后停止重连，并回调调用方刷新快照；
- * - 断线后自动重连，重连失败保留已收到的事件与错误信息，不清空界面。
+ * - 断线后自动重连，重连失败保留已收到的事件与错误信息，不清空界面；
+ * - 4xx 这类确定性失败（如会话不存在返回 404）停止重连，只保留错误与
+ *   「重新连接」手动入口，不再按固定间隔反复请求。
  *
  * 事件名一律以服务端契约（`services/api/execution_events.py` 的映射结果）为准，
  * 这里不做任何服务端事件重定义。
@@ -83,7 +85,11 @@ export function useChangeReviewEventStream(
 
   const state = useRealtimeEvents(source, { enabled });
   const connection: EventConnectionState =
-    state.connection === "polling" ? "reconnecting" : state.connection;
+    state.connection === "polling"
+      ? "reconnecting"
+      : state.connection === "failed"
+        ? "error"
+        : state.connection;
 
   return useMemo(
     () => ({

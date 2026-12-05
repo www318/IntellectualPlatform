@@ -445,6 +445,25 @@ def test_start_rejects_foreign_session():
         assert response.status_code == 404
 
 
+def test_non_uuid_session_id_is_404_not_500():
+    """非法 Session ID 必须按「不存在」返回 404。
+
+    id 直接绑定到 UUID 列时，非法字符串会让 psycopg 抛
+    InvalidTextRepresentation，变成不带 CORS 头的 500：浏览器只能看到网络
+    错误，SSE 客户端会误判为暂时故障而按固定间隔无限重连。
+    """
+    with TestClient(app) as client:
+        account = new_tenant("CR Invalid Id")
+        headers = _headers(account)
+
+        assert client.get(
+            "/api/change-reviews/sessions/never-exists", headers=headers
+        ).status_code == 404
+        assert client.get(
+            "/api/change-reviews/sessions/never-exists/events", headers=headers
+        ).status_code == 404
+
+
 def test_mark_review_failed_converges_running_session():
     """后台执行整体失败时必须收敛状态，否则会话会永远停在 running。"""
     from services.change_review.service import mark_review_failed

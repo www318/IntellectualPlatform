@@ -91,7 +91,8 @@ export type RunEventConnection =
   | "live"
   | "reconnecting"
   | "polling"
-  | "closed";
+  | "closed"
+  | "failed";
 
 export interface AgentRunStep {
   step_index: number;

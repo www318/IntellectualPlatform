@@ -68,5 +68,7 @@ describe("终态与文案", () => {
     expect(eventLabel("execution.unknown")).toBe("execution.unknown");
     expect(connectionLabel("live")).toBe("实时");
     expect(connectionLabel("reconnecting")).toBe("重连中");
+    // 循环把确定性失败的 "failed" 映射成 "error"，文案保持「连接异常」。
+    expect(connectionLabel("error")).toBe("连接异常");
   });
 });

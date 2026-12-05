@@ -71,6 +71,7 @@ const CONNECTION_LABEL: Record<RunEventConnection, { label: string; tone: string
   reconnecting: { label: "断线重连…", tone: "warn" },
   polling: { label: "轮询兜底", tone: "warn" },
   closed: { label: "已结束", tone: "" },
+  failed: { label: "连接失败", tone: "danger" },
 };
 
 const PERMISSION_LABEL: Record<string, string> = {

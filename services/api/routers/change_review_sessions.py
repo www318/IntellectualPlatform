@@ -178,6 +178,13 @@ def _session_row(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _load_session(db, tenant_id: str, session_id: str) -> dict[str, Any]:
+    # id 是 UUID 列：非法字符串直接按「不存在」处理。否则 psycopg 会在绑定
+    # 参数时抛 InvalidTextRepresentation，变成不带 CORS 头的 500；浏览器只能
+    # 看到网络错误，SSE 客户端会误判为暂时故障而无限重连。
+    try:
+        uuid.UUID(session_id)
+    except (AttributeError, TypeError, ValueError):
+        raise HTTPException(404, "审查会话不存在")
     row = db.execute(
         "SELECT * FROM change_review_sessions WHERE tenant_id=? AND id=?",
         (tenant_id, session_id),
