@@ -165,3 +165,5 @@ def resolve_run_worktree(
         "base_commit": str(row["base_commit"]),
         "files_scope": scope,
     }
+
+# e2e-05d delivery baseline marker
