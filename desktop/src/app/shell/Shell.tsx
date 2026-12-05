@@ -100,8 +100,8 @@ export function Shell({
             <button
               className="win-btn"
               type="button"
-              title={layout.inspectorVisible ? "隐藏上下文面板" : "显示上下文面板"}
-              aria-label={layout.inspectorVisible ? "隐藏上下文面板" : "显示上下文面板"}
+              title={layout.inspectorVisible ? "隐藏布局面板" : "显示布局面板"}
+              aria-label={layout.inspectorVisible ? "隐藏布局面板" : "显示布局面板"}
               aria-pressed={layout.inspectorVisible}
               data-toggle-inspector
               onClick={layout.toggleInspector}
@@ -271,8 +271,8 @@ export function Shell({
             setMenuAnchor(null);
           }}
         >
-          <span>{layout.inspectorVisible ? "隐藏上下文面板" : "显示上下文面板"}</span>
-          <small>Inspector</small>
+          <span>{layout.inspectorVisible ? "隐藏布局面板" : "显示布局面板"}</span>
+          <small>布局与快捷键</small>
         </button>
         <button
           className="layout-menu-item"

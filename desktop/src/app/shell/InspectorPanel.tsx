@@ -14,14 +14,14 @@ export interface InspectorPanelProps {
  */
 export function InspectorPanel({ onClose, onReset, onResetWidth }: InspectorPanelProps) {
   return (
-    <aside className="inspector" id="inspector" aria-label="Inspector">
+    <aside className="inspector" id="inspector" aria-label="布局与快捷键">
       <div className="insp-head">
-        <h2>Inspector</h2>
+        <h2>布局与快捷键</h2>
         <button
           className="icon-btn"
           type="button"
-          title="隐藏 Inspector"
-          aria-label="隐藏 Inspector"
+          title="隐藏布局面板"
+          aria-label="隐藏布局面板"
           onClick={onClose}
         >
           ×

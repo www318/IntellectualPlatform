@@ -35,12 +35,23 @@ export interface ShellLayout {
   setInspectorWidth(width: number): void;
 }
 
+/** 窄窗口（<1280px）自动收起 Inspector；无显式偏好时默认收起。 */
+export const INSPECTOR_AUTO_HIDE_WIDTH = 1280;
+
+export function resolveInspectorVisible(
+  preference: boolean | null | undefined,
+  narrow: boolean,
+): boolean {
+  if (narrow) return false;
+  return preference ?? false;
+}
+
 /**
  * Shell 的布局运行态。
  *
  * - 标签来自 Layout Schema v1 的 center.tabs，按租户 + 用户持久化；
  * - 路由仍是唯一真相：hash 变化时 ensureTab 并激活，不写回 URL；
- * - Inspector 显隐走 right.inspectorVisible，null 表示沿用响应式默认（≥1440 展开）。
+ * - Inspector 默认收起，<1280px 自动隐藏；显式偏好保存在 right.inspectorVisible。
  */
 export function useShellLayout(
   view: ViewName,
@@ -71,17 +82,17 @@ export function useShellLayout(
     return () => saveLayout(key, latestDoc.current);
   }, [key]);
 
-  const [wideViewport, setWideViewport] = useState(
-    () => typeof window !== "undefined" && window.innerWidth >= 1440,
+  const [narrowViewport, setNarrowViewport] = useState(
+    () => typeof window !== "undefined" && window.innerWidth < INSPECTOR_AUTO_HIDE_WIDTH,
   );
   useEffect(() => {
-    const onResize = () => setWideViewport(window.innerWidth >= 1440);
+    const onResize = () => setNarrowViewport(window.innerWidth < INSPECTOR_AUTO_HIDE_WIDTH);
     onResize();
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  const inspectorVisible = doc.right.inspectorVisible ?? wideViewport;
+  const inspectorVisible = resolveInspectorVisible(doc.right.inspectorVisible, narrowViewport);
 
   const [inspectorWidth, setInspectorWidthState] = useState(readShellInspectorWidth);
   const setInspectorWidth = useCallback((width: number) => {
@@ -122,10 +133,8 @@ export function useShellLayout(
   );
 
   const toggleInspector = useCallback(() => {
-    setDoc((current) =>
-      setInspectorVisible(current, !(current.right.inspectorVisible ?? wideViewport)),
-    );
-  }, [wideViewport]);
+    setDoc((current) => setInspectorVisible(current, !inspectorVisible));
+  }, [inspectorVisible]);
 
   const setInspector = useCallback((visible: boolean) => {
     setDoc((current) => setInspectorVisible(current, visible));
