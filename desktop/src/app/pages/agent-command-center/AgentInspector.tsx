@@ -10,6 +10,10 @@ import { useState } from "react";
 
 import { Button, EmptyState, Tabs } from "../../ui";
 import { fmtTime, statusMeta } from "../../../ui";
+import { eventLabel } from "../../event-labels";
+import { CONNECTION_META } from "../../realtime/labels";
+import { useRealtimeEvents } from "../../realtime/useRealtimeEvents";
+import { openTimelineStream, recoverTimeline, timelineKey } from "./api";
 import type { AgentNode, TimelineEntry } from "./types";
 import { isFailed } from "./layout";
 
@@ -24,12 +28,28 @@ type Tab = (typeof TABS)[number]["id"];
 
 interface Props {
   node: AgentNode | null;
+  /** 根运行事件由页面统一订阅，Inspector 只在选中子运行时另开一条。 */
+  rootRunId: string | null;
   entries: TimelineEntry[];
   onOpenRun: (runId: string) => void;
 }
 
-export function AgentInspector({ node, entries, onOpenRun }: Props) {
+export function AgentInspector({ node, rootRunId, entries, onOpenRun }: Props) {
   const [tab, setTab] = useState<Tab>("overview");
+  const childRunId = node && node.run_id !== rootRunId ? node.run_id : null;
+  const isChild = childRunId !== null;
+  const live = useRealtimeEvents<TimelineEntry>(
+    childRunId
+      ? {
+          key: childRunId,
+          open: (after, signal) => openTimelineStream(childRunId, after, signal),
+          interpret: (entry, cursor) => ({ item: entry, cursor: Math.max(cursor, entry.sequence) }),
+          keyOf: timelineKey,
+          recover: (after, signal) => recoverTimeline(childRunId, after, signal),
+        }
+      : null,
+    { enabled: tab === "events" },
+  );
 
   if (!node) {
     return (
@@ -43,9 +63,12 @@ export function AgentInspector({ node, entries, onOpenRun }: Props) {
   }
 
   const meta = statusMeta(node.status);
-  const nodeEntries = entries.filter(
+  const rootEntries = entries.filter(
     (entry) => entry.run_id === node.run_id || entry.child_run_id === node.run_id,
   );
+  // 子运行用自己的事件流；根事件里与它相关的委派事件仍然保留，按 sequence 去重。
+  const nodeEntries = isChild ? mergeTimeline(live.items, rootEntries) : rootEntries;
+  const liveMeta = CONNECTION_META[live.connection];
   const activeLabel = TABS.find((item) => item.id === tab)?.label ?? "";
 
   return (
@@ -107,22 +130,46 @@ export function AgentInspector({ node, entries, onOpenRun }: Props) {
         ) : null}
 
         {tab === "events" ? (
-          nodeEntries.length ? (
-            <ol className="acc-event-list">
-              {nodeEntries.map((entry) => (
-                <li key={`${entry.run_id}-${entry.sequence}`}>
-                  <span className="acc-event-type">{entry.type}</span>
-                  <span className="acc-event-detail">{entry.detail || entry.tool || ""}</span>
-                  {entry.duration_ms ? <span className="acc-event-ms">{entry.duration_ms}ms</span> : null}
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <EmptyState
-              title="这个 Agent 还没有事件"
-              description="任务开始执行后，步骤与工具调用会出现在这里。"
-            />
-          )
+          <>
+            {isChild ? (
+              <p className="acc-inspector-note">
+                <span
+                  className={`chip${liveMeta.tone ? ` ${liveMeta.tone}` : ""}`}
+                  role="status"
+                  aria-live="polite"
+                >
+                  {liveMeta.label}
+                </span>
+                <span>{live.error || "该 Agent 的事件单独订阅，断线后从 sequence 续传。"}</span>
+              </p>
+            ) : (
+              <p className="acc-inspector-note">根运行事件与上方执行时间线一致。</p>
+            )}
+            {nodeEntries.length ? (
+              <ol className="acc-event-list">
+                {nodeEntries.map((entry) => (
+                  <li key={`${entry.run_id}-${entry.sequence}`}>
+                    <span className="acc-event-type" title={entry.type}>{eventLabel(entry.type)}</span>
+                    <span className="acc-event-detail">{entry.detail || entry.tool || ""}</span>
+                    {entry.duration_ms ? <span className="acc-event-ms">{entry.duration_ms}ms</span> : null}
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <EmptyState
+                title={
+                  isChild && ["connecting", "reconnecting", "polling"].includes(live.connection)
+                    ? "正在读取该 Agent 的事件"
+                    : "这个 Agent 还没有事件"
+                }
+                description={
+                  isChild
+                    ? "事件流连接后，步骤与工具调用会出现在这里。"
+                    : "任务开始执行后，步骤与工具调用会出现在这里。"
+                }
+              />
+            )}
+          </>
         ) : null}
 
         {tab === "sandbox" ? (
@@ -162,4 +209,19 @@ export function AgentInspector({ node, entries, onOpenRun }: Props) {
       </footer>
     </aside>
   );
+}
+
+function mergeTimeline(...groups: TimelineEntry[][]): TimelineEntry[] {
+  const byKey = new Map<string, TimelineEntry>();
+  for (const group of groups) {
+    for (const entry of group) byKey.set(`${entry.run_id}:${entry.sequence}`, entry);
+  }
+  return [...byKey.values()].sort(
+    (a, b) => timestamp(a.timestamp) - timestamp(b.timestamp) || a.sequence - b.sequence,
+  );
+}
+
+function timestamp(value: string): number {
+  const parsed = new Date(value).getTime();
+  return Number.isNaN(parsed) ? 0 : parsed;
 }

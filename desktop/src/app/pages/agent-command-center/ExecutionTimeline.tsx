@@ -10,6 +10,7 @@ import { useMemo } from "react";
 
 import { Button, EmptyState } from "../../ui";
 import { fmtTime } from "../../../ui";
+import { eventLabel } from "../../event-labels";
 import type { AgentNode, TimelineEntry } from "./types";
 
 interface Props {
@@ -43,11 +44,16 @@ export function ExecutionTimeline({
     const sorted = [...entries].sort((a, b) => a.sequence - b.sequence);
     if (filter === "errors") {
       return sorted.filter(
-        (entry) => entry.type.includes("error") || entry.status === "failed" || Boolean(entry.detail && entry.type.includes("failed")),
+        (entry) =>
+          entry.status === "failed" ||
+          entry.status === "error" ||
+          /(^|\.)(failed|error|cancelled|canceled|blocked)($|\.)/.test(entry.type),
       );
     }
     if (filter === "tools") {
-      return sorted.filter((entry) => entry.type.includes("step") || Boolean(entry.tool));
+      return sorted.filter(
+        (entry) => Boolean(entry.tool) || entry.type.includes("tool") || entry.type.includes("step"),
+      );
     }
     return sorted;
   }, [entries, filter]);
@@ -58,7 +64,7 @@ export function ExecutionTimeline({
     <section className="acc-timeline" aria-label="执行时间线">
       <header className="acc-timeline-head">
         <strong>执行时间线</strong>
-        <span className="acc-timeline-count" aria-live="polite">{visible.length} 条</span>
+        <span className="acc-timeline-count" aria-live="polite">根运行 · {visible.length} 条</span>
         <div className="acc-timeline-filters" role="group" aria-label="时间线筛选">
           {FILTERS.map((item) => (
             <Button
@@ -86,7 +92,7 @@ export function ExecutionTimeline({
               >
                 {lanes.get(entry.run_id) ?? entry.run_id.slice(0, 8)}
               </button>
-              <span className="acc-lane-type">{entry.type}</span>
+              <span className="acc-lane-type" title={entry.type}>{eventLabel(entry.type)}</span>
               <span className="acc-lane-detail">{entry.detail || entry.tool || ""}</span>
               {entry.duration_ms ? <span className="acc-lane-ms">{entry.duration_ms}ms</span> : null}
             </li>
@@ -98,7 +104,7 @@ export function ExecutionTimeline({
           description={
             hasEntries
               ? "切换筛选，或等待新的执行事件。"
-              : "任务开始执行后，事件会按 Agent 分泳道显示。"
+              : "任务开始执行后，根运行的编排事件会按 Agent 分泳道显示。"
           }
           action={
             hasEntries && filter !== "all" ? (

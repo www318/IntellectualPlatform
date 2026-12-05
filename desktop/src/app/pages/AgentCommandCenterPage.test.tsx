@@ -6,8 +6,12 @@ const navigate = vi.fn();
 vi.mock("../router", () => ({ useNavigate: () => navigate }));
 
 const request = vi.fn();
+const stream = vi.fn();
 vi.mock("../api", () => ({
-  client: { request: (...args: unknown[]) => request(...args) },
+  client: {
+    request: (...args: unknown[]) => request(...args),
+    stream: (...args: unknown[]) => stream(...args),
+  },
 }));
 
 const { AgentCommandCenterPage } = await import("./AgentCommandCenterPage");
@@ -74,9 +78,19 @@ function mockCenter(options: { events?: unknown[] } = {}) {
       return { root_run_id: "root-1", runs: [root, child], count: 2 };
     }
     if (url.startsWith("/runs/root-1/events")) {
-      return { events, next_after: events.length };
+      return { events, next_after: events.length, terminal: true };
+    }
+    if (url.startsWith("/runs/child-1/events")) {
+      return { events: [], next_after: 0, terminal: true };
     }
     throw new Error(`未预期的请求 ${url}`);
+  });
+  stream.mockImplementation((path: unknown) => {
+    const runId = String(path).match(/\/runs\/([^/]+)\/events/)?.[1];
+    const frames = runId === "root-1" ? events : [];
+    return (async function* () {
+      for (const item of frames) yield { data: JSON.stringify(item) };
+    })();
   });
   return { child };
 }

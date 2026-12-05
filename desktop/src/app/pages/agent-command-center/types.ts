@@ -61,8 +61,6 @@ export interface TimelineEntry {
   raw: Record<string, unknown>;
 }
 
-export type ConnectionState = "idle" | "live" | "reconnecting" | "polling";
-
 export interface CanvasNodeLayout {
   node: AgentNode;
   /** 画布坐标：按拓扑层分列，同层按顺序分行。 */

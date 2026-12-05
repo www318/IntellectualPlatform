@@ -23,13 +23,14 @@ describe("agent-command-center api", () => {
     expect(request.mock.calls[1][0]).toBe("/runs/run%2F1/children");
   });
 
-  it("根运行列表只保留没有父运行的节点", async () => {
+  it("根运行列表先取最大窗口，子运行不会挤掉根", async () => {
     request.mockResolvedValue([
-      { id: "root", status: "running" },
-      { id: "child", status: "running", parent_run_id: "root" },
+      { id: "child-1", status: "running", parent_run_id: "root" },
+      { id: "child-2", status: "running", parent_run_id: "root" },
+      { id: "root", status: "running", updated_at: "2026-12-05T10:00:00Z" },
     ]);
     const runs = await fetchActiveRootRuns(5);
-    expect(request).toHaveBeenCalledWith("/agent/runs?limit=5");
+    expect(request).toHaveBeenCalledWith("/agent/runs?limit=100");
     expect(runs.map((run) => run.run_id)).toEqual(["root"]);
   });
 
@@ -53,6 +54,7 @@ describe("agent-command-center api", () => {
       { signal: undefined },
     );
     expect(result.nextAfter).toBe(12);
+    expect(result.terminal).toBe(false);
     expect(result.entries[0]).toMatchObject({ sequence: 12, type: "step_finished", tool: "grep" });
   });
 });

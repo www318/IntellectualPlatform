@@ -1309,6 +1309,15 @@
   padding: 12px;
 }
 
+.acc-inspector-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 11px;
+  color: var(--ipx-muted);
+}
+
 .acc-inspector-foot {
   padding: 10px 12px;
   border-top: 1px solid var(--ipx-line);

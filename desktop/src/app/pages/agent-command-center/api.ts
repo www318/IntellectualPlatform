@@ -6,6 +6,7 @@
  */
 
 import { client } from "../../api";
+import { openRunEventStream } from "../../realtime/run-events";
 import type { AgentNode, AgentTree, TimelineEntry } from "./types";
 
 const BASE = "/runs";
@@ -31,10 +32,25 @@ export function fetchRunChildren(
   });
 }
 
-/** 正在执行的根运行，作为指挥中心的任务入口列表。 */
+/**
+ * 正在执行的根运行，作为指挥中心的任务入口列表。
+ *
+ * `/agent/runs` 按最近更新返回，子运行也占名额；只取 `limit` 条再过滤会把
+ * 根运行挤出列表。这里先取可用的最大窗口，过滤后再按更新时间截断。
+ */
 export async function fetchActiveRootRuns(limit = 20): Promise<AgentNode[]> {
-  const raw = await client.request<Record<string, unknown>[]>(`/agent/runs?limit=${limit}`);
-  return (raw ?? []).map(normalizeRun).filter((run) => !run.parent_run_id);
+  const raw = await client.request<Record<string, unknown>[]>(`/agent/runs?limit=100`);
+  return (raw ?? [])
+    .map(normalizeRun)
+    .filter((run) => !run.parent_run_id)
+    .sort((a, b) => timestamp(b.updated_at ?? b.created_at) - timestamp(a.updated_at ?? a.created_at))
+    .slice(0, limit);
+}
+
+function timestamp(value: string | null): number {
+  if (!value) return 0;
+  const parsed = new Date(value).getTime();
+  return Number.isNaN(parsed) ? 0 : parsed;
 }
 
 function normalizeRun(raw: Record<string, unknown>): AgentNode {
@@ -88,14 +104,46 @@ export async function fetchRunEvents(
   after: number,
   limit = 200,
   options: RequestOptions = {},
-): Promise<{ entries: TimelineEntry[]; nextAfter: number | null }> {
+): Promise<{ entries: TimelineEntry[]; nextAfter: number | null; terminal: boolean }> {
   const page = await client.request<{
     events: Record<string, unknown>[];
     next_after?: number | null;
+    terminal?: boolean;
   }>(`${BASE}/${encodeURIComponent(runId)}/events?format=json&after=${after}&limit=${limit}`, {
     signal: options.signal,
   });
   const entries = (page.events ?? []).map(toTimelineEntry).filter((e): e is TimelineEntry => e !== null);
   const nextAfter = page.next_after ?? (entries.length ? entries[entries.length - 1].sequence : null);
-  return { entries, nextAfter };
+  return { entries, nextAfter, terminal: page.terminal === true };
+}
+
+/** SSE 事件流，映射成时间线条目；非法帧由 `toTimelineEntry` 丢弃。 */
+export async function* openTimelineStream(
+  runId: string,
+  after: number,
+  signal: AbortSignal,
+): AsyncGenerator<TimelineEntry, void, void> {
+  for await (const envelope of openRunEventStream(runId, after, signal)) {
+    const entry = toTimelineEntry(envelope as unknown as Record<string, unknown>);
+    if (entry) yield entry;
+  }
+}
+
+/** 时间线条目的去重键：sequence 只在单个 run 内唯一。 */
+export function timelineKey(entry: TimelineEntry): string {
+  return `${entry.run_id}:${entry.sequence}`;
+}
+
+/** 事件流断开后的快照补齐；返回 terminal 表示该运行已经结束。 */
+export async function recoverTimeline(
+  runId: string,
+  after: number,
+  signal: AbortSignal,
+): Promise<{ items: TimelineEntry[]; cursor: number; terminal: boolean }> {
+  const page = await fetchRunEvents(runId, after, 200, { signal });
+  return {
+    items: page.entries,
+    cursor: page.nextAfter ?? after,
+    terminal: page.terminal,
+  };
 }

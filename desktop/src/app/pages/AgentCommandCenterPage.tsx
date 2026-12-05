@@ -14,45 +14,53 @@
  * 到达顺序：重连时按 lastSequence 补拉，事件不会重复渲染也不会漏。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Button, EmptyState, ErrorState, LoadingState, PageHead } from "../ui";
 import { fmtDuration, statusMeta, toast } from "../../ui";
+import { CONNECTION_META } from "../realtime/labels";
+import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
 import { useNavigate } from "../router";
 import { AgentInspector } from "./agent-command-center/AgentInspector";
 import { AgentTreeCanvas } from "./agent-command-center/AgentTreeCanvas";
 import { ExecutionTimeline } from "./agent-command-center/ExecutionTimeline";
 import {
   fetchActiveRootRuns,
-  fetchRunEvents,
   fetchRunTree,
+  openTimelineStream,
+  recoverTimeline,
+  timelineKey,
 } from "./agent-command-center/api";
-import type { AgentNode, ConnectionState, TimelineEntry } from "./agent-command-center/types";
+import type { AgentNode, TimelineEntry } from "./agent-command-center/types";
 
 const REFRESH_MS = 5_000;
-
-const CONNECTION: Record<ConnectionState, { label: string; tone: string }> = {
-  idle: { label: "未连接", tone: "" },
-  live: { label: "实时", tone: "ok" },
-  reconnecting: { label: "重连中", tone: "warn" },
-  polling: { label: "轮询", tone: "" },
-};
 
 export function AgentCommandCenterPage() {
   const navigate = useNavigate();
   const [roots, setRoots] = useState<AgentNode[]>([]);
   const [activeRootId, setActiveRootId] = useState<string | null>(null);
   const [runs, setRuns] = useState<AgentNode[]>([]);
-  const [entries, setEntries] = useState<TimelineEntry[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
-  const [connection, setConnection] = useState<ConnectionState>("idle");
   const [filter, setFilter] = useState<"all" | "errors" | "tools">("all");
   const [loading, setLoading] = useState(true);
   const [treeLoading, setTreeLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const [treeError, setTreeError] = useState<string | null>(null);
 
-  const lastSequenceRef = useRef(0);
+  // 根运行事件走 SSE；树仍按固定间隔刷新，因为子运行的状态变化不一定有事件。
+  const rootId = activeRootId;
+  const stream = useRealtimeEvents<TimelineEntry>(
+    rootId
+      ? {
+          key: rootId,
+          open: (after, signal) => openTimelineStream(rootId, after, signal),
+          interpret: (entry, cursor) => ({ item: entry, cursor: Math.max(cursor, entry.sequence) }),
+          keyOf: timelineKey,
+          recover: (after, signal) => recoverTimeline(rootId, after, signal),
+        }
+      : null,
+  );
+  const entries = stream.items;
 
   const selectedNode = useMemo(
     () => runs.find((run) => run.run_id === selectedRunId) ?? null,
@@ -79,26 +87,6 @@ export function AgentCommandCenterPage() {
     }
   }, []);
 
-  const loadEvents = useCallback(async (runId: string) => {
-    try {
-      const page = await fetchRunEvents(runId, lastSequenceRef.current, 200);
-      if (page.entries.length) {
-        setEntries((current) => {
-          const seen = new Set(current.map((item) => `${item.run_id}:${item.sequence}`));
-          const fresh = page.entries.filter(
-            (item) => !seen.has(`${item.run_id}:${item.sequence}`),
-          );
-          return fresh.length ? [...current, ...fresh] : current;
-        });
-      }
-      if (page.nextAfter !== null) lastSequenceRef.current = page.nextAfter;
-      setConnection("live");
-    } catch {
-      // 事件拉取失败不阻断画布：下次轮询会补上。
-      setConnection("reconnecting");
-    }
-  }, []);
-
   const loadRoots = useCallback(async () => {
     setLoading(true);
     setListError(null);
@@ -110,53 +98,41 @@ export function AgentCommandCenterPage() {
         setActiveRootId(null);
         setRuns([]);
         setSelectedRunId(null);
-        setEntries([]);
         setTreeError(null);
-        setConnection("idle");
         return;
       }
       setActiveRootId(first.run_id);
       setSelectedRunId(first.run_id);
-      setEntries([]);
-      lastSequenceRef.current = 0;
       await loadTree(first.run_id);
-      await loadEvents(first.run_id);
     } catch (cause) {
       setListError(cause instanceof Error ? cause.message : "加载任务列表失败");
       toast("加载任务列表失败", "error");
     } finally {
       setLoading(false);
     }
-  }, [loadTree, loadEvents]);
+  }, [loadTree]);
 
   useEffect(() => {
     void loadRoots();
   }, [loadRoots]);
 
-  // 轮询增量事件 + 刷新任务树：并行子 Agent 会持续产生新节点。
+  // 子运行的状态变化不一定产生根事件，任务树继续按固定间隔刷新。
   useEffect(() => {
     if (!activeRootId) return undefined;
-    const tick = async () => {
-      await loadEvents(activeRootId);
-      await loadTree(activeRootId, true);
-    };
     const timer = window.setInterval(() => {
-      void tick();
+      void loadTree(activeRootId, true);
     }, REFRESH_MS);
     return () => window.clearInterval(timer);
-  }, [activeRootId, loadEvents, loadTree]);
+  }, [activeRootId, loadTree]);
 
   const handleSelectRoot = useCallback(
     async (runId: string) => {
       setActiveRootId(runId);
       setSelectedRunId(runId);
-      setEntries([]);
       setTreeError(null);
-      lastSequenceRef.current = 0;
       await loadTree(runId);
-      await loadEvents(runId);
     },
-    [loadTree, loadEvents],
+    [loadTree],
   );
 
   const handleOpenRun = useCallback(
@@ -169,7 +145,7 @@ export function AgentCommandCenterPage() {
   const runningCount = runs.filter((run) => run.status === "running" || run.status === "in_progress").length;
   const doneCount = runs.filter((run) => run.status === "completed" || run.status === "succeeded").length;
   const failedCount = runs.filter((run) => run.status === "failed").length;
-  const conn = CONNECTION[connection];
+  const conn = CONNECTION_META[stream.connection];
 
   return (
     <section className="view active acc-root">
@@ -255,6 +231,7 @@ export function AgentCommandCenterPage() {
 
         <AgentInspector
           node={selectedNode}
+          rootRunId={activeRootId}
           entries={entries}
           onOpenRun={handleOpenRun}
         />
