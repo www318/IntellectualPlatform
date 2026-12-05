@@ -65,6 +65,8 @@ const TEXT_FILE_NAMES = /^(?:dockerfile|makefile|readme|license|\.env)/i;
 const MODEL_KEY = "ipx.desktop.chat.model";
 const MODEL_AUTO_KEY = "ipx.desktop.chat.model.auto";
 const INSPECTOR_TAB_KEY = "ipx.desktop.workspace.inspector";
+/** 打开历史会话时最多补齐多少个 Run 的执行过程与账单。 */
+const HISTORY_RUN_LIMIT = 8;
 
 const PERMISSION_OPTIONS: { value: PermissionMode; label: string; title: string }[] = [
   { value: "default", label: "默认审批", title: "默认审批：高风险工具先审批" },
@@ -343,6 +345,8 @@ export function ChatPanel({
   const editRef = useRef<HTMLTextAreaElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const conversationRef = useRef<string | null>(null);
+  /** 历史会话读取的请求序号：快速切换会话时只接受最后一次结果。 */
+  const conversationRequestRef = useRef(0);
   const turnTokenRef = useRef(0);
   const busyRef = useRef(false);
   const autoScrollRef = useRef(true);
@@ -1536,6 +1540,10 @@ export function ChatPanel({
       return;
     }
     const runId = latestRunId();
+    // 使仍在读的历史会话失效，避免旧响应在新对话里恢复出消息。
+    conversationRequestRef.current += 1;
+    setHistoryLoading(false);
+    setHistoryError(null);
     turnTokenRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
@@ -1667,6 +1675,7 @@ export function ChatPanel({
     setHistoryOpen(false);
     setHistoryLoading(true);
     setHistoryError(null);
+    const request = ++conversationRequestRef.current;
     try {
       const detail = await client.request<{
         id: string;
@@ -1674,6 +1683,7 @@ export function ChatPanel({
         knowledge_base_id: string | null;
         messages: ConversationMessage[];
       }>(`/agent/conversations/${encodeURIComponent(id)}`);
+      if (request !== conversationRequestRef.current) return;
       const restored: ChatTurn[] = (detail.messages ?? []).map((message, index) => {
         const createdAt = message.created_at ? Date.parse(message.created_at) : undefined;
         const text = message.role === "user" ? stripContext(message.content) : message.content;
@@ -1701,42 +1711,58 @@ export function ChatPanel({
       setTip(null);
       autoScrollRef.current = true;
       setAtBottom(true);
-      // 账单来自持久化运行事件，不用当前编辑器内容重建历史正文。
-      const lastRun = [...restored].reverse().find((turn) => turn.role === "assistant" && turn.runId);
-      if (lastRun?.runId) {
-        try {
-          const page = await client.request<RunEventPage>(
-            `/runs/${encodeURIComponent(lastRun.runId)}/events?format=json&after=0&limit=200`,
-          );
-          const bill = contextBillFromRunEvents(page.events ?? []);
-          const snapshots = contextSnapshotsFromRunEvents(page.events ?? []);
-          if (bill || snapshots.length) {
-            setTurns((current) =>
-              current.map((turn) =>
-                turn.id === lastRun.id
-                  ? {
-                      ...turn,
-                      ...(bill
-                        ? {
-                            contextBill: bill,
-                            ...(bill.attachments?.length ? { contextReceipts: bill.attachments } : {}),
-                          }
-                        : {}),
-                      ...(snapshots.length ? { contextSnapshots: snapshots } : {}),
-                    }
-                  : turn,
-              ),
+      // 历史回答的执行过程同样来自持久化运行事件：重新打开会话时不能只剩正文。
+      // 只补最近 8 个 Run，避免长会话一次打开几十个事件请求。
+      const runTurns = restored
+        .filter((turn) => turn.role === "assistant" && turn.runId)
+        .slice(-HISTORY_RUN_LIMIT);
+      if (runTurns.length) {
+        const pages = await Promise.allSettled(
+          runTurns.map(async (turn) => {
+            const page = await client.request<RunEventPage>(
+              `/runs/${encodeURIComponent(turn.runId ?? "")}/events?format=json&after=0&limit=500`,
             );
-          }
-        } catch {
-          // 账单是解释性信息：读取失败不影响会话恢复，留空即可。
+            return { turnId: turn.id, runId: turn.runId ?? "", events: page.events ?? [] };
+          }),
+        );
+        const enriched = new Map<string, { runId: string; patch: Partial<ChatTurn> }>();
+        for (const result of pages) {
+          if (result.status !== "fulfilled" || !result.value.events.length) continue;
+          const { turnId, runId, events } = result.value;
+          const process = processFromRunEvents(events);
+          const usage = processUsage(events);
+          const bill = contextBillFromRunEvents(events);
+          const snapshots = contextSnapshotsFromRunEvents(events);
+          const patch: Partial<ChatTurn> = {
+            ...(process.length ? { process } : {}),
+            ...(usage ? { usage } : {}),
+            ...(bill
+              ? {
+                  contextBill: bill,
+                  ...(bill.attachments?.length ? { contextReceipts: bill.attachments } : {}),
+                }
+              : {}),
+            ...(snapshots.length ? { contextSnapshots: snapshots } : {}),
+          };
+          if (Object.keys(patch).length) enriched.set(turnId, { runId, patch });
+        }
+        if (enriched.size && request === conversationRequestRef.current) {
+          setTurns((current) =>
+            current.map((turn) => {
+              const item = enriched.get(turn.id);
+              // 期间可能已经重新生成：run_id 变了就不能把旧回执贴到新轮次上。
+              if (!item || turn.runId !== item.runId) return turn;
+              return { ...turn, ...item.patch };
+            }),
+          );
         }
       }
     } catch (cause) {
+      if (request !== conversationRequestRef.current) return;
       setHistoryError(cause instanceof Error ? cause.message : String(cause));
       setHistoryOpen(true);
     } finally {
-      setHistoryLoading(false);
+      if (request === conversationRequestRef.current) setHistoryLoading(false);
     }
   }
 
