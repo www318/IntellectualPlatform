@@ -362,6 +362,18 @@
   gap: 8px;
 }
 
+/* 项目仓库绑定：检测结果确认区与表格行内操作 */
+.ep-repo-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ep-inline-actions {
+  display: inline-flex;
+  gap: 6px;
+}
+
 /* 协作运行创建表单：成员勾选、任务卡片与依赖勾选 */
 .collab-form .collab-section {
   display: flex;

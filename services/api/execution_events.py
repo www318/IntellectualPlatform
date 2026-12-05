@@ -773,21 +773,26 @@ def ensure_execution_run(
     schedule_id: str | None = None,
     kind: str = RUN_KIND,
     permission_mode: str = "default",
+    repository_id: str | None = None,
+    workspace_id: str | None = None,
 ) -> None:
     """Create the unified index row inside the caller's transaction."""
     db.execute(
         "INSERT INTO execution_runs"
-        "(id,tenant_id,project_id,task_id,schedule_id,kind,status,subject_id,created_by,permission_mode) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+        "(id,tenant_id,project_id,task_id,schedule_id,kind,status,subject_id,created_by,"
+        "permission_mode,repository_id,workspace_id) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
         "project_id=COALESCE(execution_runs.project_id, EXCLUDED.project_id), "
         "task_id=COALESCE(execution_runs.task_id, EXCLUDED.task_id), "
         "schedule_id=COALESCE(execution_runs.schedule_id, EXCLUDED.schedule_id), "
+        "repository_id=COALESCE(execution_runs.repository_id, EXCLUDED.repository_id), "
+        "workspace_id=COALESCE(execution_runs.workspace_id, EXCLUDED.workspace_id), "
         "status=CASE WHEN execution_runs.status IN ('succeeded','failed','cancelled') "
         "THEN execution_runs.status ELSE EXCLUDED.status END, "
         "permission_mode=EXCLUDED.permission_mode",
         (
             run_id, tenant_id, project_id, task_id, schedule_id, kind, status,
-            run_id, created_by, permission_mode,
+            run_id, created_by, permission_mode, repository_id, workspace_id,
         ),
     )
 

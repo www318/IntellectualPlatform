@@ -12,7 +12,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from services.agent_runtime import team as team_runtime
 from services.api.database import get_db
-from services.api.execution_events import append_run_event
+from services.api.execution_events import append_run_event, ensure_execution_run
+from services.api.project_context import resolve_project_run_context, resolve_task_project_id
 from services.api.routers.common import audit, is_admin, owned_kb, require_admin
 from services.api.routers.models import TeamCreateRequest, TeamRunRequest
 from services.api.security import current_user
@@ -122,6 +123,15 @@ async def run_team(team_id: str, body: TeamRunRequest,
     members = _members(db, auth["tenant"], team_id)
     if not members:
         raise HTTPException(409, "团队没有可用成员")
+    project_id = resolve_task_project_id(db, auth["tenant"], body.task_id, body.project_id)
+    repository_id = None
+    workspace_id = None
+    if not project_id and (body.repository_id or body.workspace_id):
+        raise HTTPException(422, "Repository or workspace requires a project")
+    if project_id:
+        repository_id, workspace_id = resolve_project_run_context(
+            db, auth["tenant"], project_id, body.repository_id, body.workspace_id,
+        )
     team = dict(row)
     team_run_id = str(uuid.uuid4())
 
@@ -143,12 +153,21 @@ async def run_team(team_id: str, body: TeamRunRequest,
             max_tasks=body.max_tasks,
             max_parallel=body.max_parallel,
             run_id=team_run_id,
+            project_id=project_id,
+            task_id=body.task_id,
+            repository_id=repository_id,
+            workspace_id=workspace_id,
             emit=emit,
         )
     except team_runtime.TeamPlanError as error:
         raise HTTPException(422, str(error)) from error
+    ensure_execution_run(
+        db, auth["tenant"], str(result["id"]), status="running", created_by=auth["sub"],
+        project_id=project_id, task_id=body.task_id, kind="team",
+        repository_id=repository_id, workspace_id=workspace_id,
+    )
     audit(db, auth, "team.run", "agent_team_run", str(result["id"]),
-          {"team_id": team_id, "tasks": len(result["tasks"])})
+          {"team_id": team_id, "tasks": len(result["tasks"]), "project_id": project_id})
     db.commit()
     return result
 
@@ -157,7 +176,8 @@ async def run_team(team_id: str, body: TeamRunRequest,
 def list_team_runs(limit: int = Query(default=20, ge=1, le=100),
                    auth=Depends(current_user), db=Depends(get_db)):
     rows = db.execute(
-        "SELECT r.id,r.team_id,t.name AS team_name,r.objective,r.status,r.created_at,r.completed_at,"
+        "SELECT r.id,r.team_id,t.name AS team_name,r.project_id,r.task_id,r.repository_id,r.workspace_id,"
+        "r.objective,r.status,r.created_at,r.completed_at,"
         "(SELECT COUNT(*) FROM agent_team_tasks x WHERE x.team_run_id=r.id) AS task_count "
         "FROM agent_team_runs r JOIN agent_teams t ON t.id=r.team_id AND t.tenant_id=r.tenant_id "
         "WHERE r.tenant_id=? ORDER BY r.created_at DESC LIMIT ?",
@@ -187,7 +207,8 @@ BOARD_COLUMNS = {
 def get_team_board(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """看板四列 + 完整任务明细；Replay 复用 /api/runs/{id}/events。"""
     run = db.execute(
-        "SELECT r.id,r.team_id,r.objective,r.status,r.error,r.created_by,r.created_at,r.completed_at,"
+        "SELECT r.id,r.team_id,r.project_id,r.task_id,r.repository_id,r.workspace_id,"
+        "r.objective,r.status,r.error,r.created_by,r.created_at,r.completed_at,"
         "t.name AS team_name "
         "FROM agent_team_runs r "
         "LEFT JOIN agent_teams t ON t.id=r.team_id AND t.tenant_id=r.tenant_id "

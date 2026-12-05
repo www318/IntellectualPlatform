@@ -32,6 +32,74 @@ fn init_repo(dir: &Path) {
 }
 
 #[test]
+fn repository_identity_is_transport_neutral_and_removes_credentials() {
+    let https = normalise_repository_url(
+        "https://build-user:secret-token@GitHub.com/www318/IntellectualPlatform.git",
+    )
+    .unwrap();
+    let ssh_url = normalise_repository_url("ssh://git@github.com/www318/IntellectualPlatform.git").unwrap();
+    let scp = normalise_repository_url("git@github.com:www318/IntellectualPlatform.git").unwrap();
+
+    assert_eq!(https.0, "https://github.com/www318/IntellectualPlatform");
+    assert!(!https.0.contains("secret-token"));
+    assert_eq!(https.1, "github.com/www318/IntellectualPlatform");
+    assert_eq!(ssh_url.1, https.1);
+    assert_eq!(scp.1, https.1);
+    assert_eq!(scp.0, "ssh://github.com/www318/IntellectualPlatform");
+}
+
+#[test]
+fn local_repository_identity_is_stable_for_the_same_canonical_path() {
+    let path = Path::new("/tmp/ipx-project");
+    assert_eq!(local_repository_identity(path), local_repository_identity(path));
+    assert_eq!(local_repository_identity(path).len(), 22);
+}
+
+#[tokio::test]
+async fn repository_inspection_returns_canonical_root_and_redacted_remote() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("readme.md"), "hello").unwrap();
+    init_repo(dir.path());
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(dir.path())
+        .args([
+            "remote",
+            "add",
+            "origin",
+            "https://build-user:secret-token@GitHub.com/www318/IntellectualPlatform.git",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+
+    let inspected = project_repository_inspect(dir.path().display().to_string())
+        .await
+        .unwrap();
+    assert_eq!(inspected.git_root, dir.path().canonicalize().unwrap().display().to_string());
+    assert_eq!(inspected.repository_url.as_deref(), Some("https://github.com/www318/IntellectualPlatform"));
+    assert_eq!(inspected.repository_identity, "github.com/www318/IntellectualPlatform");
+    assert_eq!(inspected.current_branch, "main");
+    assert_eq!(inspected.default_branch, "main");
+    assert!(inspected.clean);
+    assert!(!inspected.repository_url.unwrap().contains("secret-token"));
+}
+
+#[tokio::test]
+async fn repository_inspection_does_not_send_local_path_as_identity() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("readme.md"), "hello").unwrap();
+    init_repo(dir.path());
+
+    let inspected = project_repository_inspect(dir.path().display().to_string())
+        .await
+        .unwrap();
+    assert!(inspected.repository_url.is_none());
+    assert!(inspected.repository_identity.starts_with("local:"));
+    assert!(!inspected.repository_identity.contains(&dir.path().display().to_string()));
+}
+
+#[test]
 fn refuses_to_escape_the_workspace_on_write() {
     let (dir, workspace) = setup();
     for path in ["../outside.txt", "/tmp/outside.txt"] {

@@ -485,6 +485,52 @@ export async function chooseWorkspaceDirectory(): Promise<string | null> {
   return typeof selected === "string" ? selected : null;
 }
 
+/** 项目仓库检测结果；只包含元数据，不含文件内容。 */
+export interface RepositoryInspection {
+  local_path: string;
+  git_root: string;
+  repository_url: string | null;
+  repository_identity: string;
+  default_branch: string;
+  current_branch: string;
+  clean: boolean;
+}
+
+export async function chooseRepositoryDirectory(): Promise<string | null> {
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const selected = await open({
+    directory: true,
+    multiple: false,
+    title: "选择代码仓库目录",
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+/** 由 Tauri 完成 canonicalize、Git 根目录与路径越界校验；浏览器环境直接拒绝。 */
+export async function inspectRepository(path: string): Promise<RepositoryInspection> {
+  if (!isTauri()) {
+    throw new Error("绑定本地仓库需要在 Pegasus Desktop 中操作");
+  }
+  return invoke<RepositoryInspection>("project_repository_inspect", { path });
+}
+
+/** 设备标识只用于区分同一项目的多个工作区，不是安全凭证。 */
+export function deviceId(): string {
+  const key = "ipx.device-id";
+  try {
+    const existing = localStorage.getItem(key);
+    if (existing) return existing;
+    const created =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `device-${Math.random().toString(36).slice(2)}`;
+    localStorage.setItem(key, created);
+    return created;
+  } catch {
+    return "device-unknown";
+  }
+}
+
 /** 聊天附件导入结果：文件已复制进工作区，文本或 OCR 内容已提取。 */
 export interface ChatAttachmentImport {
   name: string;

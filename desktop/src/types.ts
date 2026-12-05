@@ -973,6 +973,7 @@ export interface Project {
   slug: string;
   description: string;
   status: string;
+  created_by?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -984,6 +985,32 @@ export interface ProjectMember {
   created_at: string;
   email: string;
   display_name: string | null;
+}
+
+export interface ProjectRepository {
+  id: string;
+  project_id: string;
+  provider: "local_git";
+  repository_url: string | null;
+  repository_identity: string;
+  default_branch: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProjectWorkspace {
+  id: string;
+  project_id: string;
+  repository_id: string;
+  device_id: string;
+  local_path: string;
+  git_root: string;
+  branch: string | null;
+  status: "active" | "missing" | "dirty" | "error";
+  last_verified_at: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface TaskItem {

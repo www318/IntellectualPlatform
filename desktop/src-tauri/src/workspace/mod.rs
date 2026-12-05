@@ -417,6 +417,104 @@ where
         .await
         .map_err(|error| format!("workspace task failed: {error}"))?
 }
+#[derive(Debug, Serialize)]
+pub struct RepositoryInspection {
+    /// 用户选择的目录（已 canonicalize）。
+    pub local_path: String,
+    /// Git 仓库根目录；用户可以选择仓库里的子目录。
+    pub git_root: String,
+    pub repository_url: Option<String>,
+    /// 跨设备仓库身份：有远端时用规范化 URL，纯本地仓库用路径哈希。
+    pub repository_identity: String,
+    pub default_branch: String,
+    pub current_branch: String,
+    pub clean: bool,
+}
+
+/// 返回不含 userinfo 的展示 URL 和 transport-neutral identity（host/path）。
+/// HTTPS、ssh://git@host/path 与 git@host:path 会得到同一仓库身份。
+fn normalise_repository_url(url: &str) -> Option<(String, String)> {
+    let value = url.trim();
+    let (scheme, authority, path) = if let Some((scheme, rest)) = value.split_once("://") {
+        let (authority, path) = rest.split_once('/')?;
+        (scheme.to_ascii_lowercase(), authority, path)
+    } else {
+        let (authority, path) = value.rsplit_once(':')?;
+        ("ssh".to_string(), authority, path)
+    };
+    if !matches!(scheme.as_str(), "https" | "http" | "ssh" | "git") {
+        return None;
+    }
+    let host = authority.rsplit('@').next()?.trim().to_ascii_lowercase();
+    let path = path
+        .split(['?', '#'])
+        .next()?
+        .trim_matches('/')
+        .strip_suffix(".git")
+        .unwrap_or(path.split(['?', '#']).next()?.trim_matches('/'));
+    if host.is_empty() || path.is_empty() {
+        return None;
+    }
+    let identity = format!("{host}/{path}");
+    Some((format!("{scheme}://{identity}"), identity))
+}
+
+/// 纯本地仓库没有可跨设备共享的 URL；用路径哈希代替，避免把绝对路径发给服务端。
+fn local_repository_identity(root: &Path) -> String {
+    // FNV-1a 是有意选择的稳定非安全摘要：设备路径身份不承担认证或完整性校验。
+    let mut hash = 0xcbf29ce484222325_u64;
+    for byte in root.to_string_lossy().as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("local:{hash:016x}")
+}
+
+#[tauri::command]
+pub async fn project_repository_inspect(path: String) -> Result<RepositoryInspection, String> {
+    blocking(move || {
+        let workspace = Workspace::open(&path)?;
+        let status = git_status(&workspace)?.ok_or(FsError::NotGitRepository)?;
+        let top = git(&workspace, &["rev-parse", "--show-toplevel"])?;
+        if !top.status.success() {
+            return Err(FsError::NotGitRepository);
+        }
+        let top_display = String::from_utf8_lossy(&top.stdout).trim().to_string();
+        let git_root = PathBuf::from(&top_display)
+            .canonicalize()
+            .unwrap_or_else(|_| PathBuf::from(&top_display));
+        let remotes = git_remotes(&workspace)?;
+        let origin = remotes
+            .iter()
+            .find(|remote| remote.name == "origin")
+            .or_else(|| remotes.first());
+        let (repository_url, repository_identity) = origin
+            .and_then(|remote| normalise_repository_url(&remote.url))
+            .map(|(url, identity)| (Some(url), identity))
+            .unwrap_or_else(|| (None, local_repository_identity(&git_root)));
+        let default_branch = git(
+            &workspace,
+            &["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"],
+        )
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+        .and_then(|name| name.strip_prefix("origin/").map(str::to_string))
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| status.branch.clone());
+        Ok(RepositoryInspection {
+            local_path: workspace.root().display().to_string(),
+            git_root: git_root.display().to_string(),
+            repository_url,
+            repository_identity,
+            default_branch,
+            current_branch: status.branch,
+            clean: status.clean,
+        })
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn workspace_open(
     app: AppHandle,

@@ -24,7 +24,7 @@ from fastapi import Request
 #: against an older schema instead of failing later on a missing column.
 #: ``tests/test_schema_version.py`` asserts it equals the newest migration, so a
 #: new migration fails the suite until this constant is raised with it.
-REQUIRED_SCHEMA_VERSION = 134
+REQUIRED_SCHEMA_VERSION = 135
 
 #: Web Engineering Guidance 入口技能的正文。必须与 V070 迁移中的种子内容
 #: 一字不差；它只承载「何时查、怎么查、查完怎么验证」的协议。

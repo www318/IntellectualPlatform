@@ -90,6 +90,34 @@ class ProjectCreateRequest(BaseModel):
     description: str = Field(default="", max_length=1000)
 
 
+class ProjectRepositoryBindRequest(BaseModel):
+    """绑定项目的代码仓库身份；本地路径属于设备 Workspace，不在这里。"""
+
+    provider: Literal["local_git"] = "local_git"
+    repository_url: str | None = Field(default=None, max_length=2048)
+    repository_identity: str = Field(min_length=1, max_length=512)
+    default_branch: str = Field(default="main", min_length=1, max_length=200)
+
+
+class ProjectWorkspaceBindRequest(BaseModel):
+    """绑定某台设备上经过 Tauri 授权的本地 Git 工作区。"""
+
+    device_id: str = Field(min_length=1, max_length=128)
+    local_path: str = Field(min_length=1, max_length=4096)
+    git_root: str = Field(min_length=1, max_length=4096)
+    branch: str | None = Field(default=None, max_length=200)
+    status: Literal["active", "missing", "dirty", "error"] = "active"
+
+
+class ProjectWorkspaceUpdateRequest(BaseModel):
+    """重新校验后回写状态；所有字段可选，未提供的保持原值。"""
+
+    local_path: str | None = Field(default=None, max_length=4096)
+    git_root: str | None = Field(default=None, max_length=4096)
+    branch: str | None = Field(default=None, max_length=200)
+    status: Literal["active", "missing", "dirty", "error"] | None = None
+
+
 class ModelProviderRequest(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     kind: str = Field(default="openai-compatible", min_length=2, max_length=32)
@@ -337,6 +365,8 @@ class QueryRequest(BaseModel):
     agent_id: str | None = None
     project_id: str | None = None
     task_id: str | None = None
+    repository_id: str | None = None
+    workspace_id: str | None = None
     permission_mode: Literal["default", "auto", "read_only"] = "default"
     model_profile_id: str | None = Field(default=None, max_length=64)
     """Which Model Profile answers this turn.
@@ -460,6 +490,10 @@ class TeamRunRequest(BaseModel):
     objective: str = Field(min_length=2, max_length=2000)
     max_tasks: int | None = Field(default=None, ge=1, le=12)
     max_parallel: int | None = Field(default=None, ge=1, le=4)
+    project_id: str | None = None
+    task_id: str | None = None
+    repository_id: str | None = None
+    workspace_id: str | None = None
 
 
 SkillScope = Literal["personal", "agent", "department", "enterprise", "public"]

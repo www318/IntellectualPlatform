@@ -59,6 +59,7 @@ from services.api.agent_versions import diff_versions, ensure_agent_version, rol
 from services.api.database import get_db, is_integrity_error
 from services.api.document_acl import visible_document_ids
 from services.api.execution_events import append_run_event, ensure_execution_run
+from services.api.project_context import resolve_project_run_context, resolve_task_project_id
 from services.api.routers.common import audit, db_datetime, is_admin, owned_kb, require_admin
 from services.api.routers.models import (
     AgentCreateRequest,
@@ -2558,6 +2559,12 @@ async def execute_agent_run(
         ) from None
     attachment_block = render_attachment_block(chat_attachments)
     project_id = str(getattr(body, "project_id", "") or "").strip() or None
+    task_id = str(getattr(body, "task_id", "") or "").strip() or None
+    project_id = resolve_task_project_id(db, auth["tenant"], task_id, project_id)
+    repository_id = None
+    workspace_id = None
+    if not project_id and (getattr(body, "repository_id", None) or getattr(body, "workspace_id", None)):
+        raise HTTPException(422, "Repository or workspace requires a project")
     if project_id:
         project = db.execute(
             "SELECT id FROM projects WHERE id=? AND tenant_id=?",
@@ -2565,16 +2572,10 @@ async def execute_agent_run(
         ).fetchone()
         if not project:
             raise HTTPException(404, "Project not found")
-    task_id = str(getattr(body, "task_id", "") or "").strip() or None
-    if task_id:
-        task = db.execute(
-            "SELECT id, project_id FROM tasks WHERE id=? AND tenant_id=?",
-            (task_id, auth["tenant"]),
-        ).fetchone()
-        if not task:
-            raise HTTPException(404, "Task not found")
-        if project_id and str(task["project_id"]) != project_id:
-            raise HTTPException(422, "Task belongs to a different project")
+        repository_id, workspace_id = resolve_project_run_context(
+            db, auth["tenant"], project_id,
+            getattr(body, "repository_id", None), getattr(body, "workspace_id", None),
+        )
     run_status = "queued" if queue_only else "running"
     snapshot = None if existing else run_snapshot(db, auth["tenant"], agent_id, auth["sub"])
     if snapshot is not None:
@@ -2636,6 +2637,7 @@ async def execute_agent_run(
         db, auth["tenant"], run_id,
         status=run_status, created_by=auth["sub"], project_id=project_id,
         task_id=task_id, schedule_id=schedule_id, permission_mode=mode,
+        repository_id=repository_id, workspace_id=workspace_id,
     )
     db.execute("UPDATE agent_conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?", (conversation_id,))
     if resume:

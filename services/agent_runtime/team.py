@@ -171,6 +171,10 @@ async def execute_team_run(
     max_tasks: int | None = None,
     max_parallel: int | None = None,
     run_id: str | None = None,
+    project_id: str | None = None,
+    task_id: str | None = None,
+    repository_id: str | None = None,
+    workspace_id: str | None = None,
     emit=None,
 ) -> dict[str, Any]:
     """跑完一次团队任务并返回团队运行视图。
@@ -202,13 +206,15 @@ async def execute_team_run(
 
     db.execute(
         "INSERT INTO agent_team_runs(id,tenant_id,team_id,knowledge_base_id,objective,status,"
-        "supervisor_run_id,created_by) VALUES(?,?,?,?,?,'RUNNING',?,?)",
-        (run_id, tenant_id, team["id"], knowledge_base_id, objective, supervisor_run_id, user_id),
+        "supervisor_run_id,created_by,project_id,task_id,repository_id,workspace_id) "
+        "VALUES(?,?,?,?,?,'RUNNING',?,?,?,?,?,?)",
+        (run_id, tenant_id, team["id"], knowledge_base_id, objective, supervisor_run_id, user_id,
+         project_id, task_id, repository_id, workspace_id),
     )
     db.execute(
-        "INSERT INTO agent_runs(id,tenant_id,user_id,agent_id,knowledge_base_id,question,status,sandbox_profile) "
-        "VALUES(?,?,?,?,?,?,'running','restricted')",
-        (supervisor_run_id, tenant_id, user_id, supervisor_agent, knowledge_base_id, objective),
+        "INSERT INTO agent_runs(id,tenant_id,user_id,agent_id,knowledge_base_id,question,status,sandbox_profile,project_id) "
+        "VALUES(?,?,?,?,?,?,'running','restricted',?)",
+        (supervisor_run_id, tenant_id, user_id, supervisor_agent, knowledge_base_id, objective, project_id),
     )
     for task in tasks:
         db.execute(
@@ -257,7 +263,9 @@ async def execute_team_run(
                 auth = {"tenant": tenant_id, "sub": user_id}
                 result = await execute_agent_run(
                     knowledge_base_id,
-                    QueryRequest(question=instruction[:2000], agent_id=task["agent_id"]),
+                    QueryRequest(question=instruction[:2000], agent_id=task["agent_id"],
+                                 project_id=project_id, task_id=task_id,
+                                 repository_id=repository_id, workspace_id=workspace_id),
                     auth,
                     child_db,
                     parent_run_id=supervisor_run_id,
@@ -337,7 +345,8 @@ def _finish_task(db, run_id: str, task_key: str, status: str, *, child_run_id: s
 
 def load_team_run(db, tenant_id: str, run_id: str) -> dict[str, Any]:
     run = db.execute(
-        "SELECT id,team_id,knowledge_base_id,objective,status,supervisor_run_id,final_answer,error,"
+        "SELECT id,team_id,knowledge_base_id,project_id,task_id,repository_id,workspace_id,"
+        "objective,status,supervisor_run_id,final_answer,error,"
         "created_by,started_at,completed_at FROM agent_team_runs WHERE id=? AND tenant_id=?",
         (run_id, tenant_id),
     ).fetchone()

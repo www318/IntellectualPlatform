@@ -527,6 +527,7 @@ pub fn run() {
             im::im_start_all,
             im::im_stop_all,
             workspace::workspace_open,
+            workspace::project_repository_inspect,
             workspace::workspace_close,
             workspace::workspace_list,
             workspace::workspace_read,
