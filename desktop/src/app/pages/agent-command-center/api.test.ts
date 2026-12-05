@@ -8,7 +8,9 @@ import {
   fetchRunChildren,
   fetchRunEvents,
   fetchRunTree,
+  mergeTimelineEntries,
 } from "./api";
+import type { TimelineEntry } from "./types";
 
 describe("agent-command-center api", () => {
   beforeEach(() => {
@@ -56,5 +58,42 @@ describe("agent-command-center api", () => {
     expect(result.nextAfter).toBe(12);
     expect(result.terminal).toBe(false);
     expect(result.entries[0]).toMatchObject({ sequence: 12, type: "step_finished", tool: "grep" });
+  });
+});
+
+function entry(runId: string, sequence: number, timestamp: string): TimelineEntry {
+  return { run_id: runId, sequence, timestamp, type: "step_finished" };
+}
+
+describe("mergeTimelineEntries", () => {
+  it("合并根运行与已完成子运行，按真实时间排序", () => {
+    const merged = mergeTimelineEntries(
+      [
+        [entry("root", 1, "2026-12-05T10:00:00Z"), entry("root", 3, "2026-12-05T10:00:03Z")],
+        // 子运行已经完成，但历史事件必须保留。
+        [entry("child", 1, "2026-12-05T10:00:01Z"), entry("child", 2, "2026-12-05T10:00:02Z")],
+      ],
+      (runId) => runId === "root" || runId === "child",
+    );
+
+    expect(merged.map((item) => `${item.run_id}:${item.sequence}`)).toEqual([
+      "root:1",
+      "child:1",
+      "child:2",
+      "root:3",
+    ]);
+  });
+
+  it("丢弃旧根的子流缓存并对同键去重", () => {
+    const merged = mergeTimelineEntries(
+      [
+        [entry("root", 1, "2026-12-05T10:00:00Z")],
+        [entry("old-child", 1, "2026-12-05T10:00:01Z"), entry("root", 1, "2026-12-05T10:00:00Z")],
+      ],
+      (runId) => runId === "root",
+    );
+
+    expect(merged).toHaveLength(1);
+    expect(merged[0].run_id).toBe("root");
   });
 });

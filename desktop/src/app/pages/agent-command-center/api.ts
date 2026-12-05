@@ -145,6 +145,29 @@ export function compareTimeline(a: TimelineEntry, b: TimelineEntry): number {
   return timestamp(a.timestamp) - timestamp(b.timestamp) || a.sequence - b.sequence;
 }
 
+/**
+ * 合并根运行与各子运行的时间线条目。
+ *
+ * 只接受当前树里已知的 `run_id`：切换根运行后，旧根的子流缓存不能混进新树。
+ * 同一 `(run_id, sequence)` 只保留一份；排序按真实时间，sequence 只做同刻兜底。
+ *
+ * 注意：子流结束（例如 Agent 完成）不代表它的历史事件应该消失。调用方要保留
+ * 所有已收到的子流，而不是只传“仍在运行”的那几条。
+ */
+export function mergeTimelineEntries(
+  groups: Iterable<TimelineEntry>[],
+  isKnownRun: (runId: string) => boolean,
+): TimelineEntry[] {
+  const merged = new Map<string, TimelineEntry>();
+  for (const group of groups) {
+    for (const entry of group) {
+      if (!isKnownRun(entry.run_id)) continue;
+      merged.set(timelineKey(entry), entry);
+    }
+  }
+  return [...merged.values()].sort(compareTimeline);
+}
+
 /** 运行详情：权限、模型、审批次数与时间戳都来自后端的只读视图。 */
 export function fetchRunDetail(runId: string, options: RequestOptions = {}): Promise<RunDetail> {
   return client.request<RunDetail>(`/agent/runs/${encodeURIComponent(runId)}`, {

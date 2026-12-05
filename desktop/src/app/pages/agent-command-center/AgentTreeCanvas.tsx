@@ -246,12 +246,35 @@ function AgentTreeCanvasInner({
   }, [zoom]);
 
   // 切换任务树时自动适配一次；同一棵树的 5 秒刷新不能重置用户缩放。
+  // 首帧的网格宽度可能还没稳定（Inspector/导航仍在布局），此时适配会得到
+  // 一个偏小的比例；用 ResizeObserver 等到画布有可用尺寸后再适配一次。
   const fittedKey = useRef<string | null>(null);
   useEffect(() => {
     const key = runs[0]?.root_run_id ?? runs[0]?.run_id ?? "";
-    if (!key || fittedKey.current === key) return;
-    fittedKey.current = key;
-    fit();
+    if (!key || fittedKey.current === key) return undefined;
+    const element = scrollRef.current;
+    if (!element) return undefined;
+
+    const tryFit = () => {
+      if (element.clientWidth < 160 || element.clientHeight < 120) return false;
+      fittedKey.current = key;
+      fit();
+      return true;
+    };
+    if (tryFit()) return undefined;
+
+    // jsdom 等环境没有 ResizeObserver：退回一次即时适配，避免测试环境报错。
+    if (typeof ResizeObserver === "undefined") {
+      fittedKey.current = key;
+      fit();
+      return undefined;
+    }
+
+    const observer = new ResizeObserver(() => {
+      if (tryFit()) observer.disconnect();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
   }, [runs, fit]);
 
   const centerOn = useCallback(

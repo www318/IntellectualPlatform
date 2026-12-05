@@ -19,6 +19,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
@@ -34,14 +35,13 @@ import { AgentInspector } from "./agent-command-center/AgentInspector";
 import { AgentTreeCanvas } from "./agent-command-center/AgentTreeCanvas";
 import { ExecutionTimeline } from "./agent-command-center/ExecutionTimeline";
 import {
-  compareTimeline,
   fetchActiveRootRuns,
   fetchRunTree,
+  mergeTimelineEntries,
   openTimelineStream,
   recoverTimeline,
   timelineKey,
 } from "./agent-command-center/api";
-import { isRunning } from "./agent-command-center/layout";
 import {
   DEFAULT_CENTER_LAYOUT,
   DEFAULT_INSPECTOR_WIDTH,
@@ -78,6 +78,8 @@ export function AgentCommandCenterPage() {
   const [childStreams, setChildStreams] = useState<Record<string, ChildStream>>({});
   const [liveRunId, setLiveRunId] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<CenterLayoutPrefs>(() => readCenterLayout());
+  /** 只接受最新一次树请求的结果，避免快速切换根运行时旧响应回写。 */
+  const treeRequestRef = useRef(0);
 
   useEffect(() => {
     writeCenterLayout(prefs);
@@ -103,8 +105,8 @@ export function AgentCommandCenterPage() {
     [runs, selectedRunId],
   );
 
-  // 选中的 Agent 优先订阅；其余仍在执行的子 Agent 各占一条，避免整棵树的
-  // 历史运行同时打开几十条连接。超出上限的部分仍可在 Inspector 中查看。
+  // 选中的 Agent 优先订阅；其余子运行也各占一条，直到上限。已完成的子运行
+  // 同样订阅，否则它的事件会在完成的瞬间从「全部 Agent」时间线里消失。
   const streamRunIds = useMemo(() => {
     const ids: string[] = [];
     const push = (runId: string | null) => {
@@ -114,7 +116,7 @@ export function AgentCommandCenterPage() {
     };
     push(selectedRunId);
     for (const run of runs) {
-      if (run.run_id !== activeRootId && isRunning(run.status)) push(run.run_id);
+      if (run.run_id !== activeRootId) push(run.run_id);
     }
     return ids.slice(0, MAX_CHILD_STREAMS);
   }, [activeRootId, runs, selectedRunId]);
@@ -143,18 +145,15 @@ export function AgentCommandCenterPage() {
   );
 
   const timelineEntries = useMemo(() => {
-    const merged = new Map<string, TimelineEntry>();
-    const add = (entry: TimelineEntry) => {
-      const known = entry.run_id === activeRootId || runs.some((run) => run.run_id === entry.run_id);
-      if (!known) return;
-      merged.set(timelineKey(entry), entry);
-    };
-    for (const entry of entries) add(entry);
-    for (const runId of streamRunIds) {
-      for (const entry of childStreams[runId]?.items ?? []) add(entry);
-    }
-    return [...merged.values()].sort(compareTimeline);
-  }, [entries, childStreams, streamRunIds, runs, activeRootId]);
+    const known = new Set(runs.map((run) => run.run_id));
+    if (activeRootId) known.add(activeRootId);
+    // 合并所有已收到事件的子流，而不只是“当前仍在订阅”的那几条：子运行完成
+    // 后事件不能消失；切换根运行时旧子流由 known 过滤掉。
+    return mergeTimelineEntries(
+      [entries, ...Object.values(childStreams).map((child) => child.items)],
+      (runId) => known.has(runId),
+    );
+  }, [entries, childStreams, runs, activeRootId]);
 
   const latestEntry = timelineEntries[timelineEntries.length - 1];
   const latestKey = latestEntry ? timelineKey(latestEntry) : "";
@@ -169,9 +168,12 @@ export function AgentCommandCenterPage() {
   }, [latestKey, latestRunId]);
 
   const loadTree = useCallback(async (runId: string, silent = false) => {
+    // 快速切换根运行时，较慢的旧响应不能覆盖新树。
+    const request = ++treeRequestRef.current;
     if (!silent) setTreeLoading(true);
     try {
       const tree = await fetchRunTree(runId);
+      if (request !== treeRequestRef.current) return;
       const nextRuns = tree.runs ?? [];
       setRuns(nextRuns);
       setSelectedRunId((current) => {
@@ -180,6 +182,7 @@ export function AgentCommandCenterPage() {
       });
       setTreeError(null);
     } catch (cause) {
+      if (request !== treeRequestRef.current) return;
       if (!silent) {
         setTreeError(cause instanceof Error ? cause.message : "加载任务图失败");
       }
@@ -228,12 +231,16 @@ export function AgentCommandCenterPage() {
 
   const handleSelectRoot = useCallback(
     async (runId: string) => {
+      if (runId === activeRootId) return;
       setActiveRootId(runId);
-      setSelectedRunId(runId);
+      setSelectedRunId(null);
+      // 旧树与旧子流立即清空，避免切换瞬间用新任务名显示上一棵树。
+      setRuns([]);
+      setChildStreams({});
       setTreeError(null);
       await loadTree(runId);
     },
-    [loadTree],
+    [activeRootId, loadTree],
   );
 
   const handleOpenRun = useCallback(
@@ -366,25 +373,25 @@ export function AgentCommandCenterPage() {
         {!prefs.navCollapsed ? (
           <nav className="acc-nav" aria-label="多 Agent 任务">
             <header className="acc-nav-head">
-            <strong>任务</strong>
-            <span className="acc-nav-count">{roots.length}</span>
-          </header>
-          {loading && !roots.length ? <LoadingState rows={3} label="正在读取任务列表" /> : null}
-          {listError ? (
-            <ErrorState
-              title="无法读取任务列表"
-              message={listError}
-              retry={() => void loadRoots()}
-            />
-          ) : null}
-          {!loading && !listError && !roots.length ? (
-            <EmptyState
-              title="还没有多 Agent 任务"
-              description="在会话里让 Agent 使用委派工具，或从运行列表打开一个父子运行。"
-              action={<Button size="sm" onClick={() => navigate("tasks")}>打开任务中心</Button>}
-            />
-          ) : null}
-          <ul className="acc-nav-list">
+              <strong>任务</strong>
+              <span className="acc-nav-count">{roots.length}</span>
+            </header>
+            {loading && !roots.length ? <LoadingState rows={3} label="正在读取任务列表" /> : null}
+            {listError ? (
+              <ErrorState
+                title="无法读取任务列表"
+                message={listError}
+                retry={() => void loadRoots()}
+              />
+            ) : null}
+            {!loading && !listError && !roots.length ? (
+              <EmptyState
+                title="还没有多 Agent 任务"
+                description="在会话里让 Agent 使用委派工具，或从运行列表打开一个父子运行。"
+                action={<Button size="sm" onClick={() => navigate("tasks")}>打开任务中心</Button>}
+              />
+            ) : null}
+            <ul className="acc-nav-list">
             {roots.map((root) => (
               <li key={root.run_id}>
                 <button
