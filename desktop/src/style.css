@@ -70,8 +70,8 @@
   --ipx-ink: #18202b;
   --ipx-ink-2: #354152;
   --ipx-ink-3: #536174;
-  --ipx-muted: #737f90;
-  --ipx-muted-2: #9aa4b2;
+  --ipx-muted: #5f6b7a;
+  --ipx-muted-2: #667085;
 
   /* Brand */
   --ipx-brand: #397ed8;
@@ -137,8 +137,8 @@
   --ipx-ink: #e6ebf2;
   --ipx-ink-2: #c1cad7;
   --ipx-ink-3: #a5b0bf;
-  --ipx-muted: #8996a8;
-  --ipx-muted-2: #6e7b8e;
+  --ipx-muted: #9aa8ba;
+  --ipx-muted-2: #8996a8;
 
   --ipx-brand: #5b9bea;
   --ipx-brand-hover: #78adef;
@@ -6479,10 +6479,6 @@ button.ws-result:hover {
 .admin-insight-glyph { display: none; }
 .admin-insight-copy strong { font-size: var(--ipx-text-11); font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ipx-ink-2); }
 
-.admin-stats .stat-cell { border: 1px solid var(--ipx-line); border-radius: var(--ipx-radius-md); background: var(--ipx-surface); }
-.admin-stats .stat-cell::before { display: none; }
-.admin-stats .stat-cell span { font-size: var(--ipx-text-11); font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--ipx-muted); }
-
 .more-card-state { font-size: var(--ipx-text-11); font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--ipx-muted); }
 
 @media (prefers-reduced-motion: reduce) {
@@ -7294,85 +7290,20 @@ button.ws-result:hover {
   color: var(--ok);
 }
 
-/* --- 指标卡 --- */
-
-.admin-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
-  margin-bottom: 12px;
-  border: 0;
-  background: transparent;
-  overflow: visible;
-}
-
-.admin-stats .stat-cell {
-  position: relative;
-  overflow: hidden;
-  padding: 12px 12px 12px;
-  border: 1px solid var(--ipx-line);
-  border-radius: 11px;
-  background: linear-gradient(180deg, var(--ipx-surface), var(--ipx-surface-2));
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
-  transition: border-color 0.16s, box-shadow 0.16s, transform 0.16s;
-}
-
-.admin-stats .stat-cell:hover {
-  transform: translateY(-1px);
-  border-color: var(--brand-line);
-  box-shadow: 0 14px 28px -24px rgba(37, 99, 235, 0.55);
-}
-
-.admin-stats .stat-cell::before {
-  content: "";
-  position: absolute;
-  inset: 0 auto auto 0;
-  width: 100%;
-  height: 2px;
-  background: var(--ipx-brand-line);
-  opacity: 0.55;
-}
-
-.admin-stats .stat-cell.is-danger::before {
-  background: var(--ipx-danger);
-}
-
-.admin-stats .stat-cell.is-ok::before {
-  background: var(--ipx-ok);
-}
-
-.admin-stats .stat-cell span {
-  display: block;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: var(--muted-2);
-}
-
-.admin-stats .stat-cell strong {
-  display: block;
-  margin-top: 4px;
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-}
-
 /* --- 面板与工具条 --- */
 
 :is([data-panel="mcp"], [data-panel="skills"], [data-panel="workflows"],
   [data-panel="devices"], [data-panel="approvals"], [data-panel="monitor"]) .panel {
   border-color: var(--ipx-line);
   border-radius: 13px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.025), 0 18px 36px -34px rgba(15, 23, 42, 0.45);
+  box-shadow: none;
 }
 
 :is([data-panel="mcp"], [data-panel="skills"], [data-panel="workflows"],
   [data-panel="devices"], [data-panel="approvals"], [data-panel="monitor"]) .panel-head {
   padding: 10px 14px;
-  border-bottom-color: var(--ipx-raised);
-  background: linear-gradient(180deg, var(--ipx-surface-2), var(--ipx-surface));
+  border-bottom-color: var(--ipx-line);
+  background: var(--ipx-surface);
 }
 
 :is([data-panel="mcp"], [data-panel="skills"], [data-panel="workflows"],
@@ -7384,8 +7315,8 @@ button.ws-result:hover {
 :is([data-panel="mcp"], [data-panel="skills"], [data-panel="workflows"],
   [data-panel="devices"], [data-panel="approvals"], [data-panel="monitor"]) .admin-toolbar {
   padding: 12px 14px;
-  border-bottom: 1px solid var(--line-2);
-  background: linear-gradient(180deg, var(--ipx-surface-2), var(--ipx-surface));
+  border-bottom: 1px solid var(--ipx-line);
+  background: var(--ipx-surface);
 }
 
 :is([data-panel="mcp"], [data-panel="skills"], [data-panel="workflows"],
@@ -7444,7 +7375,7 @@ button.ws-result:hover {
 .admin-tabs .tab.active {
   background: var(--ipx-surface);
   color: var(--brand-deep);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), 0 5px 12px -10px rgba(15, 23, 42, 0.55);
+  box-shadow: none;
 }
 
 /* --- 行与元信息 --- */
@@ -7463,7 +7394,7 @@ button.ws-result:hover {
 }
 
 .admin-row.selectable.active {
-  background: linear-gradient(90deg, var(--ipx-brand-soft), var(--ipx-info-soft) 65%, var(--ipx-surface));
+  background: var(--ipx-brand-soft);
   box-shadow: inset 2px 0 0 var(--brand);
 }
 
@@ -7503,7 +7434,7 @@ button.ws-result:hover {
 
 .admin-form {
   gap: 12px 12px;
-  background: linear-gradient(180deg, var(--ipx-surface-2), var(--ipx-surface));
+  background: var(--ipx-surface);
 }
 
 .admin-form input,
@@ -7533,7 +7464,7 @@ button.ws-result:hover {
 .admin-content {
   border-color: var(--ipx-line);
   border-radius: 10px;
-  background: linear-gradient(180deg, var(--ipx-surface-2), var(--ipx-surface-2));
+  background: var(--ipx-surface-2);
 }
 
 .admin-json {
@@ -7608,13 +7539,10 @@ button.ws-result:hover {
 }
 
 .more-hero h1 {
-  font-size: 24px;
+  font-size: var(--ipx-text-20);
   font-weight: 600;
-  letter-spacing: -0.03em;
-  background: linear-gradient(100deg, var(--ipx-ink) 8%, var(--ipx-brand-active) 58%, var(--ipx-brand));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  letter-spacing: 0;
+  color: var(--ipx-ink);
 }
 
 .more-hero p {
@@ -8145,10 +8073,6 @@ button.ws-result:hover {
 .admin-insight.is-ok { border-color: var(--ipx-ok-soft); background: var(--ipx-ok-soft); }
 .admin-insight-glyph { display: none; }
 .admin-insight-copy strong { font-size: var(--ipx-text-11); font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ipx-ink-2); }
-
-.admin-stats .stat-cell { border: 1px solid var(--ipx-line); border-radius: var(--ipx-radius-md); background: var(--ipx-surface); }
-.admin-stats .stat-cell::before { display: none; }
-.admin-stats .stat-cell span { font-size: var(--ipx-text-11); font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--ipx-muted); }
 
 .more-card-state { font-size: var(--ipx-text-11); font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--ipx-muted); }
 
