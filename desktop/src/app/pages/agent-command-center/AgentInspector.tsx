@@ -8,12 +8,19 @@
 
 import { useState } from "react";
 
+import { Button, EmptyState, Tabs } from "../../ui";
 import { fmtTime, statusMeta } from "../../../ui";
 import type { AgentNode, TimelineEntry } from "./types";
 import { isFailed } from "./layout";
 
-const TABS = ["概览", "事件", "沙箱", "结果"] as const;
-type Tab = (typeof TABS)[number];
+const TABS = [
+  { id: "overview", label: "概览" },
+  { id: "events", label: "事件" },
+  { id: "sandbox", label: "沙箱" },
+  { id: "result", label: "结果" },
+] as const;
+
+type Tab = (typeof TABS)[number]["id"];
 
 interface Props {
   node: AgentNode | null;
@@ -22,15 +29,15 @@ interface Props {
 }
 
 export function AgentInspector({ node, entries, onOpenRun }: Props) {
-  const [tab, setTab] = useState<Tab>("概览");
+  const [tab, setTab] = useState<Tab>("overview");
 
   if (!node) {
     return (
-      <aside className="acc-inspector">
-        <div className="ws-placeholder">
-          <strong>未选中 Agent</strong>
-          <p>在画布上点击一个节点，这里会显示它的任务、状态与执行记录。</p>
-        </div>
+      <aside className="acc-inspector" aria-label="Agent 详情">
+        <EmptyState
+          title="未选中 Agent"
+          description="在画布上点击一个节点，这里会显示它的任务、状态与执行记录。"
+        />
       </aside>
     );
   }
@@ -39,9 +46,10 @@ export function AgentInspector({ node, entries, onOpenRun }: Props) {
   const nodeEntries = entries.filter(
     (entry) => entry.run_id === node.run_id || entry.child_run_id === node.run_id,
   );
+  const activeLabel = TABS.find((item) => item.id === tab)?.label ?? "";
 
   return (
-    <aside className="acc-inspector">
+    <aside className="acc-inspector" aria-label="Agent 详情">
       <header className="acc-inspector-head">
         <div>
           <h2>{node.agent_name || "未命名 Agent"}</h2>
@@ -52,23 +60,20 @@ export function AgentInspector({ node, entries, onOpenRun }: Props) {
         <span className={`chip ${meta.tone}`}>{meta.label}</span>
       </header>
 
-      <nav className="acc-tabs" role="tablist">
-        {TABS.map((item) => (
-          <button
-            key={item}
-            type="button"
-            role="tab"
-            aria-selected={tab === item}
-            className={tab === item ? "acc-tab active" : "acc-tab"}
-            onClick={() => setTab(item)}
-          >
-            {item}
-          </button>
-        ))}
-      </nav>
+      <Tabs
+        items={TABS}
+        active={tab}
+        onSelect={(id) => setTab(id as Tab)}
+        ariaLabel="Agent 详情标签"
+        className="acc-tabs"
+      />
 
-      <div className="acc-inspector-body">
-        {tab === "概览" ? (
+      <div
+        className="acc-inspector-body"
+        role="tabpanel"
+        aria-label={`${node.agent_name || "Agent"} · ${activeLabel}`}
+      >
+        {tab === "overview" ? (
           <dl className="acc-kv">
             <dt>任务</dt>
             <dd>{node.question || "—"}</dd>
@@ -101,7 +106,7 @@ export function AgentInspector({ node, entries, onOpenRun }: Props) {
           </dl>
         ) : null}
 
-        {tab === "事件" ? (
+        {tab === "events" ? (
           nodeEntries.length ? (
             <ol className="acc-event-list">
               {nodeEntries.map((entry) => (
@@ -113,11 +118,14 @@ export function AgentInspector({ node, entries, onOpenRun }: Props) {
               ))}
             </ol>
           ) : (
-            <p className="acc-empty">这个 Agent 还没有事件。</p>
+            <EmptyState
+              title="这个 Agent 还没有事件"
+              description="任务开始执行后，步骤与工具调用会出现在这里。"
+            />
           )
         ) : null}
 
-        {tab === "沙箱" ? (
+        {tab === "sandbox" ? (
           <dl className="acc-kv">
             <dt>沙箱档位</dt>
             <dd>{node.sandbox_profile || "—"}</dd>
@@ -135,19 +143,22 @@ export function AgentInspector({ node, entries, onOpenRun }: Props) {
           </dl>
         ) : null}
 
-        {tab === "结果" ? (
+        {tab === "result" ? (
           node.answer ? (
             <pre className="acc-answer">{node.answer}</pre>
           ) : (
-            <p className="acc-empty">{isFailed(node.status) ? "该 Agent 未产出结果。" : "尚未产出结果。"}</p>
+            <EmptyState
+              title={isFailed(node.status) ? "该 Agent 未产出结果" : "尚未产出结果"}
+              description="任务完成后，最终交付内容会显示在这里。"
+            />
           )
         ) : null}
       </div>
 
       <footer className="acc-inspector-foot">
-        <button type="button" className="btn sm" onClick={() => onOpenRun(node.run_id)}>
+        <Button size="sm" onClick={() => onOpenRun(node.run_id)}>
           打开完整运行
-        </button>
+        </Button>
       </footer>
     </aside>
   );

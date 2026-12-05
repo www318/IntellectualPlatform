@@ -16,7 +16,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { fmtDuration, toast } from "../../ui";
+import { Button, EmptyState, ErrorState, LoadingState, PageHead } from "../ui";
+import { fmtDuration, statusMeta, toast } from "../../ui";
 import { useNavigate } from "../router";
 import { AgentInspector } from "./agent-command-center/AgentInspector";
 import { AgentTreeCanvas } from "./agent-command-center/AgentTreeCanvas";
@@ -30,6 +31,13 @@ import type { AgentNode, ConnectionState, TimelineEntry } from "./agent-command-
 
 const REFRESH_MS = 5_000;
 
+const CONNECTION: Record<ConnectionState, { label: string; tone: string }> = {
+  idle: { label: "未连接", tone: "" },
+  live: { label: "实时", tone: "ok" },
+  reconnecting: { label: "重连中", tone: "warn" },
+  polling: { label: "轮询", tone: "" },
+};
+
 export function AgentCommandCenterPage() {
   const navigate = useNavigate();
   const [roots, setRoots] = useState<AgentNode[]>([]);
@@ -40,28 +48,36 @@ export function AgentCommandCenterPage() {
   const [connection, setConnection] = useState<ConnectionState>("idle");
   const [filter, setFilter] = useState<"all" | "errors" | "tools">("all");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [treeLoading, setTreeLoading] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
+  const [treeError, setTreeError] = useState<string | null>(null);
 
   const lastSequenceRef = useRef(0);
-  const timerRef = useRef<number | null>(null);
 
   const selectedNode = useMemo(
     () => runs.find((run) => run.run_id === selectedRunId) ?? null,
     [runs, selectedRunId],
   );
 
-  const loadTree = useCallback(async (runId: string) => {
+  const loadTree = useCallback(async (runId: string, silent = false) => {
+    if (!silent) setTreeLoading(true);
     try {
       const tree = await fetchRunTree(runId);
-      setRuns(tree.runs ?? []);
-      if (!selectedRunId) {
-        setSelectedRunId(tree.root_run_id);
-      }
-      setError(null);
+      const nextRuns = tree.runs ?? [];
+      setRuns(nextRuns);
+      setSelectedRunId((current) => {
+        if (current && nextRuns.some((run) => run.run_id === current)) return current;
+        return tree.root_run_id ?? nextRuns[0]?.run_id ?? null;
+      });
+      setTreeError(null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "加载任务图失败");
+      if (!silent) {
+        setTreeError(cause instanceof Error ? cause.message : "加载任务图失败");
+      }
+    } finally {
+      if (!silent) setTreeLoading(false);
     }
-  }, [selectedRunId]);
+  }, []);
 
   const loadEvents = useCallback(async (runId: string) => {
     try {
@@ -83,47 +99,51 @@ export function AgentCommandCenterPage() {
     }
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      setLoading(true);
-      try {
-        const list = await fetchActiveRootRuns(20);
-        if (cancelled) return;
-        setRoots(list);
-        const first = list[0];
-        if (first) {
-          setActiveRootId(first.run_id);
-          await loadTree(first.run_id);
-          await loadEvents(first.run_id);
-        }
-      } catch (cause) {
-        if (!cancelled) {
-          setError(cause instanceof Error ? cause.message : "加载任务列表失败");
-          toast("加载任务列表失败", "error");
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
+  const loadRoots = useCallback(async () => {
+    setLoading(true);
+    setListError(null);
+    try {
+      const list = await fetchActiveRootRuns(20);
+      setRoots(list);
+      const first = list[0];
+      if (!first) {
+        setActiveRootId(null);
+        setRuns([]);
+        setSelectedRunId(null);
+        setEntries([]);
+        setTreeError(null);
+        setConnection("idle");
+        return;
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
+      setActiveRootId(first.run_id);
+      setSelectedRunId(first.run_id);
+      setEntries([]);
+      lastSequenceRef.current = 0;
+      await loadTree(first.run_id);
+      await loadEvents(first.run_id);
+    } catch (cause) {
+      setListError(cause instanceof Error ? cause.message : "加载任务列表失败");
+      toast("加载任务列表失败", "error");
+    } finally {
+      setLoading(false);
+    }
   }, [loadTree, loadEvents]);
+
+  useEffect(() => {
+    void loadRoots();
+  }, [loadRoots]);
 
   // 轮询增量事件 + 刷新任务树：并行子 Agent 会持续产生新节点。
   useEffect(() => {
     if (!activeRootId) return undefined;
     const tick = async () => {
       await loadEvents(activeRootId);
-      await loadTree(activeRootId);
+      await loadTree(activeRootId, true);
     };
-    timerRef.current = window.setInterval(() => {
+    const timer = window.setInterval(() => {
       void tick();
     }, REFRESH_MS);
-    return () => {
-      if (timerRef.current !== null) window.clearInterval(timerRef.current);
-    };
+    return () => window.clearInterval(timer);
   }, [activeRootId, loadEvents, loadTree]);
 
   const handleSelectRoot = useCallback(
@@ -131,6 +151,7 @@ export function AgentCommandCenterPage() {
       setActiveRootId(runId);
       setSelectedRunId(runId);
       setEntries([]);
+      setTreeError(null);
       lastSequenceRef.current = 0;
       await loadTree(runId);
       await loadEvents(runId);
@@ -148,40 +169,50 @@ export function AgentCommandCenterPage() {
   const runningCount = runs.filter((run) => run.status === "running" || run.status === "in_progress").length;
   const doneCount = runs.filter((run) => run.status === "completed" || run.status === "succeeded").length;
   const failedCount = runs.filter((run) => run.status === "failed").length;
+  const conn = CONNECTION[connection];
 
   return (
     <section className="view active acc-root">
-      <header className="acc-header">
-        <div>
-          <h1>Agent 指挥中心</h1>
-          <p className="acc-header-sub">
-            多 Agent 任务编排、执行追踪与结果交付
-            <span className={`acc-conn acc-conn-${connection}`}>
-              {connection === "live" ? "实时" : connection === "reconnecting" ? "重连中" : connection === "polling" ? "轮询" : "未连接"}
+      <PageHead
+        title="Agent 指挥中心"
+        description="多 Agent 任务编排、执行追踪与结果交付"
+        meta={
+          <>
+            <span className={`chip ${conn.tone}`} role="status" aria-live="polite">
+              {conn.label}
             </span>
-          </p>
-        </div>
-        <div className="acc-header-stats">
-          <span className="chip">运行中 {runningCount}</span>
-          <span className="chip ok">完成 {doneCount}</span>
-          <span className="chip danger">失败 {failedCount}</span>
-          {activeRootId ? <span className="acc-root-id">任务 {activeRootId.slice(0, 8)}</span> : null}
-        </div>
-      </header>
+            {activeRootId ? <span className="acc-root-id">任务 {activeRootId.slice(0, 8)}</span> : null}
+          </>
+        }
+        actions={
+          <div className="acc-header-stats">
+            <span className="chip brand">运行中 {runningCount}</span>
+            <span className="chip ok">完成 {doneCount}</span>
+            <span className="chip danger">失败 {failedCount}</span>
+          </div>
+        }
+      />
 
       <div className="acc-body">
-        <nav className="acc-nav">
+        <nav className="acc-nav" aria-label="多 Agent 任务">
           <header className="acc-nav-head">
             <strong>任务</strong>
             <span className="acc-nav-count">{roots.length}</span>
           </header>
-          {loading && !roots.length ? <p className="acc-empty">加载中…</p> : null}
-          {error ? <p className="acc-empty danger">{error}</p> : null}
-          {!loading && !roots.length && !error ? (
-            <div className="ws-placeholder">
-              <strong>还没有多 Agent 任务</strong>
-              <p>在会话里让 Agent 使用委派工具，或从运行列表打开一个父子运行。</p>
-            </div>
+          {loading && !roots.length ? <LoadingState rows={3} label="正在读取任务列表" /> : null}
+          {listError ? (
+            <ErrorState
+              title="无法读取任务列表"
+              message={listError}
+              retry={() => void loadRoots()}
+            />
+          ) : null}
+          {!loading && !listError && !roots.length ? (
+            <EmptyState
+              title="还没有多 Agent 任务"
+              description="在会话里让 Agent 使用委派工具，或从运行列表打开一个父子运行。"
+              action={<Button size="sm" onClick={() => navigate("tasks")}>打开任务中心</Button>}
+            />
           ) : null}
           <ul className="acc-nav-list">
             {roots.map((root) => (
@@ -189,11 +220,12 @@ export function AgentCommandCenterPage() {
                 <button
                   type="button"
                   className={root.run_id === activeRootId ? "acc-nav-item active" : "acc-nav-item"}
+                  aria-current={root.run_id === activeRootId ? "true" : undefined}
                   onClick={() => void handleSelectRoot(root.run_id)}
                 >
                   <span className="acc-nav-title">{truncate(root.question, 34)}</span>
                   <span className="acc-nav-meta">
-                    {fmtDuration(root.created_at, root.updated_at)} · {root.status}
+                    {fmtDuration(root.created_at, root.updated_at)} · {statusMeta(root.status).label}
                   </span>
                 </button>
               </li>
@@ -205,8 +237,12 @@ export function AgentCommandCenterPage() {
           <AgentTreeCanvas
             runs={runs}
             selectedRunId={selectedRunId}
+            loading={treeLoading}
+            error={treeError}
             onSelect={setSelectedRunId}
             onOpen={handleOpenRun}
+            onRetry={() => (activeRootId ? void loadTree(activeRootId) : undefined)}
+            onOpenTasks={() => navigate("tasks")}
           />
           <ExecutionTimeline
             entries={entries}

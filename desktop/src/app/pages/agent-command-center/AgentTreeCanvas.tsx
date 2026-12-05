@@ -7,10 +7,14 @@
  *
  * 没有引入 react-flow：当前布局是纯拓扑分层，不需要节点拖拽/连线编辑，
  * 手写 SVG 比新增一个画布依赖更可控。
+ *
+ * 键盘：节点采用 roving tabIndex，Tab 只停在当前选中节点；方向键在拓扑里移动
+ * （← 父运行、→ 首个子运行、↑↓ 按纵向顺序、Home/End 首尾），Enter/Space 选中。
  */
 
-import { memo, useMemo, type MouseEvent } from "react";
+import { memo, useCallback, useMemo, useRef, type KeyboardEvent, type MouseEvent } from "react";
 
+import { Button, EmptyState, ErrorState, LoadingState } from "../../ui";
 import type { AgentNode, CanvasNodeLayout } from "./types";
 import { isDone, isFailed, isRunning, layoutTree } from "./layout";
 
@@ -20,8 +24,12 @@ const NODE_HEIGHT = 96;
 interface Props {
   runs: AgentNode[];
   selectedRunId: string | null;
+  loading?: boolean;
+  error?: string | null;
   onSelect: (runId: string) => void;
   onOpen: (runId: string) => void;
+  onRetry?: () => void;
+  onOpenTasks?: () => void;
 }
 
 function statusClass(status: string): string {
@@ -51,17 +59,17 @@ function shortStatus(status: string): string {
   return labels[status] ?? status;
 }
 
-function NodeCard({
-  item,
-  selected,
-  onSelect,
-  onOpen,
-}: {
+interface NodeCardProps {
   item: CanvasNodeLayout;
   selected: boolean;
+  tabbable: boolean;
   onSelect: (runId: string) => void;
   onOpen: (runId: string) => void;
-}) {
+  onMove: (runId: string | null, key?: "ArrowUp" | "ArrowDown" | "Home" | "End") => void;
+  register: (runId: string, node: HTMLDivElement | null) => void;
+}
+
+function NodeCard({ item, selected, tabbable, onSelect, onOpen, onMove, register }: NodeCardProps) {
   const { node } = item;
   const handleClick = (event: MouseEvent) => {
     event.stopPropagation();
@@ -71,17 +79,41 @@ function NodeCard({
     event.stopPropagation();
     onOpen(node.run_id);
   };
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onSelect(node.run_id);
+      return;
+    }
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      if (node.parent_run_id) onMove(node.parent_run_id);
+      return;
+    }
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      const child = item.children[0];
+      if (child) onMove(child);
+      return;
+    }
+    if (event.key === "ArrowUp" || event.key === "ArrowDown" || event.key === "Home" || event.key === "End") {
+      event.preventDefault();
+      onMove(null, event.key);
+    }
+  };
+
   return (
     <div
+      ref={(element) => register(node.run_id, element)}
       className={`${statusClass(node.status)}${selected ? " selected" : ""}`}
       style={{ left: item.x, top: item.y, width: NODE_WIDTH, height: NODE_HEIGHT }}
       onClick={handleClick}
       onDoubleClick={handleDoubleClick}
+      onKeyDown={handleKeyDown}
       role="button"
-      tabIndex={0}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") onSelect(node.run_id);
-      }}
+      aria-pressed={selected}
+      aria-label={`${node.agent_name || "未命名 Agent"}，${shortStatus(node.status)}，${truncate(node.question, 64)}`}
+      tabIndex={tabbable ? 0 : -1}
       title={node.question ?? node.agent_name ?? node.run_id}
     >
       <div className="acc-node-head">
@@ -115,11 +147,11 @@ function Edge({
   index,
 }: {
   from: CanvasNodeLayout | undefined;
-  to: CanvasNodeLayout;
+  to: CanvasNodeLayout | undefined;
   failed: boolean;
   index: number;
 }) {
-  if (!from) return null;
+  if (!from || !to) return null;
   const x1 = from.x + NODE_WIDTH;
   const y1 = from.y + NODE_HEIGHT / 2;
   const x2 = to.x;
@@ -135,7 +167,16 @@ function Edge({
   );
 }
 
-function AgentTreeCanvasInner({ runs, selectedRunId, onSelect, onOpen }: Props) {
+function AgentTreeCanvasInner({
+  runs,
+  selectedRunId,
+  loading = false,
+  error = null,
+  onSelect,
+  onOpen,
+  onRetry,
+  onOpenTasks,
+}: Props) {
   const layout = useMemo(() => layoutTree(runs), [runs]);
   const byId = useMemo(() => {
     const map = new Map<string, CanvasNodeLayout>();
@@ -143,19 +184,69 @@ function AgentTreeCanvasInner({ runs, selectedRunId, onSelect, onOpen }: Props) 
     return map;
   }, [layout.nodes]);
 
-  if (!runs.length) {
+  // 键盘纵向移动按视觉位置排序，而不是按接口返回顺序。
+  const ordered = useMemo(
+    () => [...layout.nodes].sort((a, b) => a.y - b.y || a.x - b.x),
+    [layout.nodes],
+  );
+  const refs = useRef<Record<string, HTMLDivElement | null>>({});
+  const register = useCallback((runId: string, node: HTMLDivElement | null) => {
+    refs.current[runId] = node;
+  }, []);
+
+  const move = useCallback(
+    (runId: string | null, key?: "ArrowUp" | "ArrowDown" | "Home" | "End") => {
+      let target: string | undefined;
+      if (runId) {
+        target = runId;
+      } else {
+        const index = ordered.findIndex((item) => item.node.run_id === selectedRunId);
+        if (key === "Home") target = ordered[0]?.node.run_id;
+        else if (key === "End") target = ordered[ordered.length - 1]?.node.run_id;
+        else if (key === "ArrowUp") target = ordered[Math.max(0, index - 1)]?.node.run_id;
+        else if (key === "ArrowDown") target = ordered[Math.min(ordered.length - 1, index + 1)]?.node.run_id;
+      }
+      if (!target) return;
+      onSelect(target);
+      refs.current[target]?.focus();
+    },
+    [ordered, selectedRunId, onSelect],
+  );
+
+  if (error) {
     return (
       <div className="acc-canvas empty">
-        <div className="ws-placeholder">
-          <strong>还没有任务图</strong>
-          <p>从左侧选择一个任务，或创建一个新的多 Agent 任务。</p>
-        </div>
+        <ErrorState title="任务图加载失败" message={error} retry={onRetry} />
       </div>
     );
   }
 
+  if (loading) {
+    return (
+      <div className="acc-canvas empty">
+        <LoadingState rows={4} label="正在加载任务图" />
+      </div>
+    );
+  }
+
+  if (!runs.length) {
+    return (
+      <div className="acc-canvas empty">
+        <EmptyState
+          title="还没有任务图"
+          description="从左侧选择一个任务，或创建一个新的多 Agent 任务。"
+          action={onOpenTasks ? <Button size="sm" onClick={onOpenTasks}>打开任务中心</Button> : undefined}
+        />
+      </div>
+    );
+  }
+
+  const focusableId = runs.some((run) => run.run_id === selectedRunId)
+    ? selectedRunId
+    : ordered[0]?.node.run_id ?? null;
+
   return (
-    <div className="acc-canvas">
+    <div className="acc-canvas" role="group" aria-label="Agent 任务拓扑">
       <svg
         className="acc-canvas-edges"
         width={layout.width}
@@ -166,7 +257,7 @@ function AgentTreeCanvasInner({ runs, selectedRunId, onSelect, onOpen }: Props) 
           <Edge
             key={`${edge.from}->${edge.to}`}
             from={byId.get(edge.from)}
-            to={byId.get(edge.to) ?? { node: runs[0], x: 0, y: 0, children: [] }}
+            to={byId.get(edge.to)}
             failed={edge.failed}
             index={index}
           />
@@ -177,8 +268,11 @@ function AgentTreeCanvasInner({ runs, selectedRunId, onSelect, onOpen }: Props) 
           key={item.node.run_id}
           item={item}
           selected={item.node.run_id === selectedRunId}
+          tabbable={item.node.run_id === focusableId}
           onSelect={onSelect}
           onOpen={onOpen}
+          onMove={move}
+          register={register}
         />
       ))}
     </div>

@@ -8,6 +8,7 @@
 
 import { useMemo } from "react";
 
+import { Button, EmptyState } from "../../ui";
 import { fmtTime } from "../../../ui";
 import type { AgentNode, TimelineEntry } from "./types";
 
@@ -51,27 +52,30 @@ export function ExecutionTimeline({
     return sorted;
   }, [entries, filter]);
 
+  const hasEntries = entries.length > 0;
+
   return (
-    <section className="acc-timeline">
+    <section className="acc-timeline" aria-label="执行时间线">
       <header className="acc-timeline-head">
         <strong>执行时间线</strong>
-        <span className="acc-timeline-count">{visible.length} 条</span>
-        <div className="acc-timeline-filters">
+        <span className="acc-timeline-count" aria-live="polite">{visible.length} 条</span>
+        <div className="acc-timeline-filters" role="group" aria-label="时间线筛选">
           {FILTERS.map((item) => (
-            <button
+            <Button
               key={item.key}
-              type="button"
-              className={filter === item.key ? "acc-tab active" : "acc-tab"}
+              size="sm"
+              variant={filter === item.key ? "primary" : "secondary"}
+              aria-pressed={filter === item.key}
               onClick={() => onFilterChange(item.key)}
             >
               {item.label}
-            </button>
+            </Button>
           ))}
         </div>
       </header>
 
       {visible.length ? (
-        <ol className="acc-lane-list">
+        <ol className="acc-lane-list" aria-label="执行事件">
           {visible.map((entry) => (
             <li key={`${entry.run_id}-${entry.sequence}`} className="acc-lane-row">
               <span className="acc-lane-time">{fmtTime(entry.timestamp)}</span>
@@ -89,7 +93,19 @@ export function ExecutionTimeline({
           ))}
         </ol>
       ) : (
-        <p className="acc-empty">没有符合筛选条件的事件。</p>
+        <EmptyState
+          title={hasEntries ? "没有符合筛选条件的事件" : "还没有执行事件"}
+          description={
+            hasEntries
+              ? "切换筛选，或等待新的执行事件。"
+              : "任务开始执行后，事件会按 Agent 分泳道显示。"
+          }
+          action={
+            hasEntries && filter !== "all" ? (
+              <Button size="sm" onClick={() => onFilterChange("all")}>显示全部</Button>
+            ) : undefined
+          }
+        />
       )}
     </section>
   );
