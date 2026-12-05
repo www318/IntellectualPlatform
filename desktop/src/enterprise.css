@@ -723,7 +723,7 @@
 
 .im-pairing-code strong {
   font-size: 24px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: 6px;
   font-variant-numeric: tabular-nums;
   color: var(--ipx-ink);
@@ -888,7 +888,7 @@
   margin-bottom: 10px;
   color: var(--ipx-ink);
   font-size: 14px;
-  font-weight: 620;
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 

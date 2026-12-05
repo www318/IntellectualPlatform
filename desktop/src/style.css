@@ -336,7 +336,7 @@ code {
 .brand-text strong {
   display: block;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.01em;
 }
 
@@ -361,7 +361,7 @@ code {
 .nav-label {
   padding: 6px 10px 4px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.12em;
   color: var(--muted-2);
   text-transform: uppercase;
@@ -412,7 +412,7 @@ code {
   background: var(--brand);
   color: var(--ipx-surface);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .sidebar-foot {
@@ -475,7 +475,7 @@ code {
   background: var(--ipx-brand-soft);
   color: var(--brand-deep);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .avatar img {
@@ -574,7 +574,7 @@ code {
 
 .page-head h1 {
   font-size: 20px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.015em;
 }
 
@@ -603,7 +603,7 @@ code {
   background: var(--ipx-surface);
   color: var(--ink-2);
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -704,7 +704,7 @@ code {
 
 .panel-head h2 {
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .panel-head .more {
@@ -747,7 +747,7 @@ code {
 
 .greet h1 {
   font-size: 24px;
-  font-weight: 680;
+  font-weight: 600;
   letter-spacing: -0.02em;
 }
 
@@ -889,7 +889,7 @@ code {
 
 .task-name {
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 500;
   color: var(--ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -938,7 +938,7 @@ code {
   display: grid;
   place-items: center;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--brand-deep);
   background: var(--ipx-brand-soft);
 }
@@ -976,7 +976,7 @@ code {
 }
 
 .stat-line strong {
-  font-weight: 650;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1011,7 +1011,7 @@ code {
   padding: 10px 12px;
   border-bottom: 1px solid var(--line-2);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--ink-3);
 }
 
@@ -1043,7 +1043,7 @@ code {
 
 .conv-title {
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1116,7 +1116,7 @@ code {
 
 .chat-intro strong {
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .chat-intro p {
@@ -1163,7 +1163,7 @@ code {
   background: var(--brand);
   color: var(--ipx-surface);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .msg-body {
@@ -1182,7 +1182,7 @@ code {
 
 .msg-meta strong {
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--ink);
 }
 
@@ -1283,7 +1283,7 @@ code {
 .answer.markdown-body h4 {
   margin: 14px 0 8px;
   color: var(--ink);
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.4;
 }
 
@@ -1308,7 +1308,7 @@ code {
 
 .answer.markdown-body strong {
   color: var(--ink);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .answer.markdown-body a {
@@ -2274,6 +2274,7 @@ code {
 .stat-cell span {
   display: block;
   font-size: 11px;
+  font-weight: 500;
   color: var(--muted);
 }
 
@@ -2281,7 +2282,7 @@ code {
   display: block;
   margin-top: 2px;
   font-size: 20px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
@@ -2388,7 +2389,7 @@ code {
 
 .detail-head h1 {
   font-size: 20px;
-  font-weight: 660;
+  font-weight: 600;
   letter-spacing: -0.015em;
 }
 
@@ -2466,10 +2467,8 @@ code {
   border-bottom: 1px solid var(--line-2);
   background: var(--ipx-surface-2);
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--muted-2);
+  font-weight: 600;
+  color: var(--muted);
 }
 
 .tbl td {
@@ -2673,7 +2672,7 @@ code {
 
 .knowledge-kb-head h2 {
   font-size: 15px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .knowledge-kb-head p {
@@ -2811,7 +2810,7 @@ button.cite-card:hover {
 
 .doc-name {
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 500;
   color: var(--ink);
   overflow-wrap: anywhere;
 }
@@ -2909,7 +2908,7 @@ button.cite-card:hover {
 
 .agent-hero h2 {
   font-size: 15px;
-  font-weight: 660;
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 
@@ -3307,7 +3306,7 @@ button.cite-card:hover {
 
 .ws-terminal-title h2 {
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: 0.02em;
 }
 
@@ -3449,7 +3448,7 @@ button.cite-card:hover {
   flex: 1;
   height: 34px;
   font-size: 11px;
-  font-weight: 550;
+  font-weight: 500;
   color: var(--muted);
   border-bottom: 2px solid transparent;
 }
@@ -3563,7 +3562,7 @@ button.cite-card:hover {
 }
 
 .ws-row.dir {
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .ws-caret {
@@ -3893,7 +3892,7 @@ button.ws-result:hover {
   background: var(--brand);
   color: #fff;
   font-size: 11.5px;
-  font-weight: 550;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -5654,7 +5653,7 @@ button.ws-result:hover {
 
 .insp-head h2 {
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .insp-body {
@@ -5694,7 +5693,7 @@ button.ws-result:hover {
   gap: 6px;
   margin-bottom: 8px;
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--ink-3);
 }
 
@@ -5827,7 +5826,7 @@ button.ws-result:hover {
 }
 .sidebar-brand .brand-mark {
   width: 24px; height: 24px; border-radius: var(--ipx-radius-control); box-shadow: none;
-  font-size: 9px; font-weight: 750; letter-spacing: -.04em; color: #fff;
+  font-size: 9px; font-weight: 600; letter-spacing: -.04em; color: #fff;
 }
 .sidebar-brand .brand-text { display: flex; align-items: baseline; gap: 5px; }
 .sidebar-brand .brand-text strong { font-size: var(--ipx-text-13); }
@@ -5845,8 +5844,8 @@ button.ws-result:hover {
   border-radius: 3px; color: var(--ipx-muted-2); font: 10px var(--font);
 }
 .sidebar-section-label {
-  padding: 0 var(--ipx-space-2) 5px; color: var(--ipx-muted); font-size: 10px;
-  font-weight: 600; letter-spacing: .045em; text-transform: uppercase;
+  padding: 0 var(--ipx-space-2) 5px; color: var(--ipx-muted); font-size: 11px;
+  font-weight: 500;
 }
 .sidebar-nav { gap: 1px; }
 .sidebar-nav .nav-item {
@@ -5873,7 +5872,7 @@ button.ws-result:hover {
 .project-glyph {
   display: grid; place-items: center; width: 15px; height: 15px; flex: none;
   border: 1px solid var(--ipx-line-strong); border-radius: 4px;
-  color: var(--ipx-muted); font-size: 8px; font-weight: 650;
+  color: var(--ipx-muted); font-size: 8px; font-weight: 600;
 }
 
 .main { background: var(--ipx-bg); }
@@ -5885,7 +5884,7 @@ button.ws-result:hover {
 
 .view { padding: 20px 24px 26px; }
 .page-head { margin-bottom: var(--ipx-space-4); }
-.page-head h1 { font-size: var(--ipx-fs-page); font-weight: 620; letter-spacing: -.02em; }
+.page-head h1 { font-size: var(--ipx-fs-page); font-weight: 600; letter-spacing: -.02em; }
 .panel, .dash-summary { border-radius: var(--ipx-radius-card); box-shadow: none; }
 .panel-head { min-height: var(--ipx-header-h); }
 .panel-head h2 { font-size: var(--ipx-fs-section); }
@@ -5894,7 +5893,7 @@ button.ws-result:hover {
 
 .inspector { background: var(--ipx-surface); }
 .insp-head { height: 38px; padding: 0 var(--ipx-space-3); }
-.insp-head h2 { font-size: var(--ipx-text-11); letter-spacing: .035em; text-transform: uppercase; }
+.insp-head h2 { font-size: var(--ipx-text-12); color: var(--ipx-ink-2); }
 .insp-body { padding: var(--ipx-space-3); }
 .insp-section { padding-bottom: var(--ipx-space-3); border-bottom: 1px solid var(--ipx-line); }
 .insp-section:last-child { border-bottom: 0; }
@@ -5935,7 +5934,7 @@ button.ws-result:hover {
 
 .empty strong {
   font-size: var(--ipx-text-13);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .empty p {
@@ -5999,7 +5998,7 @@ button.ws-result:hover {
 
 .login-card h1 {
   font-size: 20px;
-  font-weight: 660;
+  font-weight: 600;
   letter-spacing: -0.015em;
 }
 
@@ -6163,7 +6162,7 @@ button.ws-result:hover {
 .palette-label mark {
   background: transparent;
   color: var(--brand);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .palette-item .tag {
@@ -6504,12 +6503,12 @@ button.ws-result:hover {
 .dash-intro h1 { margin: 4px 0 4px; font-size: clamp(21px, 2vw, 28px); line-height: 1.2; letter-spacing: -.025em; }
 .dash-intro p, .dash-summary small, .dash-resource-copy small { color: var(--muted); }
 .dash-intro p { font-size: 12px; }
-.dash-eyebrow { color: var(--brand-deep); font-size: 11px; font-weight: 700; letter-spacing: .12em; }
+.dash-eyebrow { color: var(--brand-deep); font-size: 11px; font-weight: 600; letter-spacing: .12em; }
 .dash-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 18px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel); overflow: hidden; }
 .dash-summary button { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; min-width: 0; padding: 16px 18px; border-right: 1px solid var(--line-2); text-align: left; }
 .dash-summary button:last-child { border-right: 0; }
 .dash-summary button:hover { background: var(--brand-soft); }
-.dash-summary button > span { color: var(--ink-2); font-size: 12px; font-weight: 650; }
+.dash-summary button > span { color: var(--ink-2); font-size: 12px; font-weight: 600; }
 .dash-summary strong { grid-row: span 2; font-size: 24px; font-variant-numeric: tabular-nums; line-height: 1; }
 .dash-summary small { font-size: 11px; }
 .dash-workspace { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, .8fr); gap: 16px; align-items: stretch; }
@@ -6532,7 +6531,7 @@ button.ws-result:hover {
 .dash-recent .task-name { margin-bottom: 4px; }
 .dash-resource-row { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 12px 16px; border-top: 1px solid var(--line-2); text-align: left; }
 .dash-resource-row:hover { background: var(--brand-soft); }
-.dash-resource-row .agent-ava, .dash-knowledge-icon { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 8px; background: var(--brand-soft); color: var(--brand-deep); font-size: 13px; font-weight: 700; }
+.dash-resource-row .agent-ava, .dash-knowledge-icon { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 8px; background: var(--brand-soft); color: var(--brand-deep); font-size: 13px; font-weight: 600; }
 .dash-resource-copy { display: grid; gap: 2px; min-width: 0; flex: 1; }
 .dash-resource-copy strong, .dash-resource-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dash-resource-copy strong { font-size: 12px; }
@@ -6706,7 +6705,7 @@ button.ws-result:hover {
 
 .admin-more-intro strong {
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .admin-more-intro p {
@@ -6754,7 +6753,7 @@ button.ws-result:hover {
 .more-card strong {
   grid-column: 2;
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .more-card-desc {
@@ -6769,7 +6768,7 @@ button.ws-result:hover {
   grid-column: 2;
   margin-top: 6px;
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--brand-deep);
 }
 
@@ -6847,7 +6846,7 @@ button.ws-result:hover {
 
 .admin-link {
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--brand-deep);
 }
 
@@ -7073,7 +7072,7 @@ button.ws-result:hover {
 .admin-subpanel h3 {
   margin-bottom: 4px;
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--ink-3);
 }
 
@@ -7193,66 +7192,11 @@ button.ws-result:hover {
   min-width: 0;
 }
 
-.admin-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  width: fit-content;
-  margin-bottom: 6px;
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted-2);
-}
-
-.admin-eyebrow-glyph {
-  display: grid;
-  place-items: center;
-  width: 21px;
-  height: 21px;
-  border: 1px solid var(--ipx-brand-soft);
-  border-radius: 7px;
-  background: var(--ipx-brand-soft);
-  color: var(--ipx-brand);
-  box-shadow: inset 0 1px 0 var(--ipx-surface);
-}
-
 .admin-title-line {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-}
-
-.admin-head h1 {
-  font-size: 24px;
-  font-weight: 690;
-  letter-spacing: -0.026em;
-  color: var(--ipx-ink);
-}
-
-.admin-scope {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 20px;
-  padding: 0 8px;
-  border: 1px solid var(--ipx-brand-soft);
-  border-radius: 999px;
-  background: var(--ipx-surface-2);
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
-}
-
-.admin-scope i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--ipx-ok);
-  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.14);
 }
 
 .admin-head p {
@@ -7338,10 +7282,8 @@ button.ws-result:hover {
 
 .admin-insight-copy strong {
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--ipx-brand);
+  font-weight: 600;
+  color: var(--ipx-ink-2);
 }
 
 .admin-insight.is-warn .admin-insight-copy strong {
@@ -7402,7 +7344,7 @@ button.ws-result:hover {
 .admin-stats .stat-cell span {
   display: block;
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: 0.07em;
   text-transform: uppercase;
   color: var(--muted-2);
@@ -7412,7 +7354,7 @@ button.ws-result:hover {
   display: block;
   margin-top: 4px;
   font-size: 20px;
-  font-weight: 680;
+  font-weight: 600;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
@@ -7601,10 +7543,8 @@ button.ws-result:hover {
 }
 
 .admin-subpanel h3 {
-  font-size: 11px;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: var(--muted-2);
+  font-size: 12px;
+  color: var(--ipx-ink-2);
 }
 
 .admin-content::-webkit-scrollbar,
@@ -7669,7 +7609,7 @@ button.ws-result:hover {
 
 .more-hero h1 {
   font-size: 24px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.03em;
   background: linear-gradient(100deg, var(--ipx-ink) 8%, var(--ipx-brand-active) 58%, var(--ipx-brand));
   -webkit-background-clip: text;
@@ -8176,7 +8116,7 @@ button.ws-result:hover {
 
 .event-timeline .run-event:last-child .event-seq {
   color: var(--brand);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 /* Admin/more headers live after the first v1 block; keep the same flat rules here. */
@@ -8290,6 +8230,12 @@ button.ws-result:hover {
 :focus-visible {
   outline: 2px solid var(--ipx-brand);
   outline-offset: 2px;
+}
+
+/* 字重只保留 400/500/600，浏览器默认的 strong 700 也收敛到 600。 */
+strong,
+b {
+  font-weight: 600;
 }
 
 /* ---------------- shared component density ---------------- */
@@ -8801,7 +8747,7 @@ select.ipx-select.is-open {
 
 [data-panel="mcp"] .admin-row-head span {
   font-size: var(--ipx-text-11);
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: 0.06em;
   color: var(--muted-2);
 }

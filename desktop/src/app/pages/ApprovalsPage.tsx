@@ -25,13 +25,6 @@ const FILTERS: { id: ApprovalFilter; label: string }[] = [
   { id: "all", label: "全部" },
 ];
 
-const SPARK = (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinejoin="round" aria-hidden="true">
-    <path d="M11 3.5l1.7 4.6 4.6 1.7-4.6 1.7L11 16.1 9.3 11.5 4.7 9.8l4.6-1.7z" />
-    <path d="M18.4 15.2l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z" />
-  </svg>
-);
-
 const RISK: Record<string, { label: string; tone: string }> = {
   LOW: { label: "低风险", tone: "ok" },
   MEDIUM: { label: "中风险", tone: "" },
@@ -101,10 +94,6 @@ function AdminHead({ title, desc, actions, onMore }: {
   return (
     <div className="page-head admin-head">
       <div className="admin-head-main">
-        <div className="admin-eyebrow">
-          <span className="admin-eyebrow-glyph">{SPARK}</span>
-          扩展中心 · 智能管理
-        </div>
         <div className="admin-title-line">
           <h1>{title}</h1>
           <span className="admin-scope"><i></i>租户级</span>
@@ -123,7 +112,6 @@ function AdminInsight({ text, tone = "info" }: { text: string; tone?: "info" | "
   const label = tone === "warn" ? "需要关注" : tone === "ok" ? "运行良好" : "智能提示";
   return (
     <div className={`admin-insight${tone === "info" ? "" : ` is-${tone}`}`}>
-      <span className="admin-insight-glyph">{SPARK}</span>
       <div className="admin-insight-copy"><strong>{label}</strong><span>{text}</span></div>
     </div>
   );
