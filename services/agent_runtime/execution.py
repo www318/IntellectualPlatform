@@ -178,6 +178,7 @@ def make_executor(
     delegate_handler=None,
     hooks: HookRunner | None = None,
     call_counter: dict[str, int] | None = None,
+    execution_context: dict[str, Any] | None = None,
 ) -> StepExecutor:
     """Build the executor used by the orchestrator.
 
@@ -320,6 +321,21 @@ def make_executor(
                 # integrations that do not need the step-scoped connection.
                 result = await question_handler(step, arguments)
         elif row["transport"] == "mcp" and row["server_id"]:
+            run_context = execution_context or {}
+            if run_context.get("requires_worktree"):
+                from services.agent_runtime.files_scope import ScopeDecision, record_decision
+                decision = ScopeDecision(
+                    False, "", "Remote MCP tools cannot prove file effects are inside the bound Worktree",
+                )
+                record_decision(
+                    db, tenant_id=tenant_id, run_id=run_id,
+                    task_id=run_context.get("task_id"),
+                    worktree_id=run_context.get("worktree_id"),
+                    device_id=run_context.get("device_id"),
+                    operation="remote_tool", decision=decision,
+                )
+                db.commit()
+                raise TransientToolError(decision.reason, "files_scope_denied")
             outcome = call_endpoint_tool(
                 db, tenant_id, row["id"], arguments,
                 {**identity, "idempotency_key": idempotency_key(tenant_id, run_id, step.step_id)} if run_id else identity,
@@ -332,25 +348,120 @@ def make_executor(
             from services.agent_runtime.device_tools import DeviceError, call_device_tool
             from services.agent_runtime.device_catalog import route_for_tool
 
+            run_context = execution_context or {}
+            scoped_device_tools = {
+                "local_read_file", "local_list_dir", "local_search_files",
+                "local_write_file", "local_apply_patch", "local_run_command",
+            }
+            if run_context.get("requires_worktree") and row["name"] not in scoped_device_tools:
+                from services.agent_runtime.files_scope import ScopeDecision, record_decision
+                decision = ScopeDecision(
+                    False, "", "Device tool has no Worktree-aware file-scope adapter",
+                )
+                record_decision(
+                    db, tenant_id=tenant_id, run_id=run_id,
+                    task_id=run_context.get("task_id"),
+                    worktree_id=run_context.get("worktree_id"),
+                    device_id=run_context.get("device_id"),
+                    operation="device_tool", decision=decision,
+                )
+                db.commit()
+                raise TransientToolError(decision.reason, "files_scope_denied")
             # 目录工具必须带路由执行：服务端只登记过 (device, service, remote, revision)，
             # 设备侧再用 revision 做一次本地校验。
             route = route_for_tool(db, tenant_id, str(row["id"]))
+            file_operations = {
+                "local_read_file": "read", "local_list_dir": "read",
+                "local_search_files": "read", "local_write_file": "write",
+                "local_apply_patch": "write",
+            }
+            if row["name"] in file_operations or row["name"] == "local_run_command":
+                scope = run_context.get("files_scope")
+                if run_context.get("requires_worktree") and not run_context.get("worktree_id"):
+                    from services.agent_runtime.files_scope import ScopeDecision, record_decision
+                    decision = ScopeDecision(False, "", "Agent Run has no authorized Worktree")
+                    record_decision(
+                        db, tenant_id=tenant_id, run_id=run_id,
+                        task_id=run_context.get("task_id"), worktree_id=None,
+                        device_id=run_context.get("device_id"), operation=str(row["name"]),
+                        decision=decision,
+                    )
+                    db.commit()
+                    raise TransientToolError(decision.reason, "files_scope_denied")
+                if scope is not None:
+                    from services.agent_runtime.files_scope import ScopeDecision, authorize, record_decision
+                    if row["name"] == "local_run_command":
+                        decision = ScopeDecision(
+                            False, "", "Shell commands are disabled for scoped Worktree runs",
+                        )
+                    else:
+                        operation = "list" if row["name"] in {"local_list_dir", "local_search_files"} else file_operations[row["name"]]
+                        decision = authorize(scope, str(arguments.get("path") or "."), operation)
+                    record_decision(
+                        db, tenant_id=tenant_id, run_id=run_id,
+                        task_id=run_context.get("task_id"),
+                        worktree_id=run_context.get("worktree_id"),
+                        device_id=run_context.get("device_id"),
+                        operation=str(row["name"]), decision=decision,
+                    )
+                    db.commit()
+                    if not decision.allowed:
+                        raise TransientToolError(
+                            decision.reason or "file scope denied", "files_scope_denied",
+                        )
             # 设备期限必须严格小于这一步的总预算，否则先到的是编排器超时，
             # 失败原因会变成含糊的 "tool call timed out"。
             timeout_ms = max(1_000, int(step.timeout_seconds * 1000) - 500)
             try:
                 result = await asyncio.to_thread(
                     call_device_tool, tenant_id, row["name"], arguments, timeout_ms,
-                    run_id, route.get("device_id") if route else None, route,
+                    run_id, run_context.get("device_id") or (route.get("device_id") if route else None), route,
+                    execution_context=run_context if run_context.get("worktree_id") else None,
                 )
             except DeviceError as error:
                 message = str(error)
+                if "files_scope_denied:" in message and run_context.get("files_scope") is not None:
+                    from services.agent_runtime.files_scope import (
+                        ScopeDecision, authorize, record_decision,
+                    )
+                    operation = file_operations.get(row["name"], "write")
+                    path_decision = authorize(
+                        run_context["files_scope"],
+                        str(arguments.get("path") or "."),
+                        "list" if row["name"] in {"local_list_dir", "local_search_files"} else operation,
+                    )
+                    record_decision(
+                        db, tenant_id=tenant_id, run_id=run_id,
+                        task_id=run_context.get("task_id"),
+                        worktree_id=run_context.get("worktree_id"),
+                        device_id=run_context.get("device_id"), operation=str(row["name"]),
+                        decision=ScopeDecision(False, path_decision.normalized_path,
+                                                "device runtime rejected canonical path"),
+                    )
+                    db.commit()
                 # 补丁匹配失败是工具给出的确定性结论（没有产生任何写入）：
                 # 用独立 reason 让编排器不重试、让 durable 账本记录 REJECTED。
                 if "patch_rejected" in message[:160]:
                     raise TransientToolError(message, "tool_rejected") from error
                 raise TransientToolError(message, "device_unavailable") from error
             if isinstance(result, dict):
+                scope = run_context.get("files_scope")
+                if scope is not None and row["name"] in {"local_list_dir", "local_search_files"}:
+                    from services.agent_runtime.files_scope import authorize
+                    base = authorize(scope, str(arguments.get("path") or "."), "list").normalized_path
+                    if row["name"] == "local_list_dir" and isinstance(result.get("entries"), list):
+                        visible = []
+                        for entry in result["entries"]:
+                            name = str(entry.get("name") or "")
+                            candidate = f"{base}/{name}" if base != "." else name
+                            op = "list" if entry.get("kind") == "dir" else "read"
+                            if authorize(scope, candidate, op).allowed:
+                                visible.append(entry)
+                        result["entries"] = visible
+                        result["count"] = len(visible)
+                    elif row["name"] == "local_search_files" and isinstance(result.get("results"), list):
+                        result["results"] = [item for item in result["results"]
+                            if authorize(scope, str(item.get("path") or ""), "read").allowed]
                 # 文件已经写进用户磁盘 / 命令已经执行；审阅记录失败不能反过来
                 # 把这次调用判成失败。
                 try:
@@ -387,6 +498,24 @@ def make_executor(
                             "could not push browser task budget", exc_info=True,
                         )
         elif builtin_handler is not None:
+            run_context = execution_context or {}
+            if run_context.get("requires_worktree") and (
+                row["name"] in {"workspace_write", "workspace_read", "workspace_list", "publish_artifact"}
+                or str(row["name"]).startswith("browser_")
+            ):
+                from services.agent_runtime.files_scope import ScopeDecision, record_decision
+                decision = ScopeDecision(
+                    False, "", "Builtin tool does not use the bound Worktree file-scope adapter",
+                )
+                record_decision(
+                    db, tenant_id=tenant_id, run_id=run_id,
+                    task_id=run_context.get("task_id"),
+                    worktree_id=run_context.get("worktree_id"),
+                    device_id=run_context.get("device_id"),
+                    operation="builtin_tool", decision=decision,
+                )
+                db.commit()
+                raise TransientToolError(decision.reason, "files_scope_denied")
             parameters = inspect.signature(builtin_handler).parameters
             if "db" in parameters or any(
                 item.kind == inspect.Parameter.VAR_KEYWORD for item in parameters.values()

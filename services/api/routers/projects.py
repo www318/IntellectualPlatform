@@ -19,6 +19,7 @@ from services.api.routers.models import (
     ProjectRepositoryBindRequest,
     ProjectWorkspaceBindRequest,
     ProjectWorkspaceUpdateRequest,
+    AgentWorktreeBindRequest,
 )
 from services.api.security import current_user
 
@@ -73,6 +74,24 @@ def _workspace_public(row) -> dict:
     }
 
 
+def _worktree_public(row) -> dict:
+    # Absolute paths remain device-local metadata and are never included in the
+    # cross-device Project API representation.
+    return {
+        "id": row["id"],
+        "project_id": row["project_id"],
+        "repository_id": row["repository_id"],
+        "workspace_id": row["workspace_id"],
+        "task_id": row["task_id"],
+        "device_id": row["device_id"],
+        "branch": row["branch"],
+        "base_commit": row["base_commit"],
+        "status": row["status"],
+        "assigned_run_id": row["assigned_run_id"],
+        "created_at": row["created_at"],
+    }
+
+
 def _load_project(db, tenant_id: str, project_id: str):
     row = db.execute(
         "SELECT id,name,slug,description,status,created_by,created_at,updated_at "
@@ -117,6 +136,20 @@ def _validate_workspace_paths(local_path: str, git_root: str) -> tuple[str, str]
     if compare_local != compare_root and not compare_local.startswith(f"{compare_root}/"):
         raise HTTPException(422, "local_path must be inside git_root")
     return local, root
+
+
+def _validate_worktree_path(path: str, git_root: str) -> str:
+    normalized = _normalise_device_path(path, "worktree path")
+    root = _normalise_device_path(git_root, "git_root")
+    windows = bool(_WINDOWS_ABSOLUTE.match(root))
+    candidate = normalized.casefold() if windows else normalized
+    root_cmp = root.casefold() if windows else root
+    parent = root_cmp.rsplit("/", 1)[0] if "/" in root_cmp else ""
+    if candidate == root_cmp or candidate.startswith(root_cmp + "/"):
+        raise HTTPException(422, "worktree path must be outside the main repository")
+    if not parent or not candidate.startswith(parent.rstrip("/") + "/"):
+        raise HTTPException(422, "worktree path must stay under the repository parent directory")
+    return normalized
 
 
 def _normalise_repository_url(value: str) -> tuple[str, str]:
@@ -328,6 +361,12 @@ def bind_project_workspace(
     device_id = body.device_id.strip()
     if not device_id:
         raise HTTPException(422, "device_id is required")
+    device = db.execute(
+        "SELECT id FROM devices WHERE tenant_id=? AND id=? AND status='active'",
+        (auth["tenant"], device_id),
+    ).fetchone()
+    if not device:
+        raise HTTPException(404, "Active registered device not found")
     db.execute(
         "INSERT INTO project_workspaces(id,tenant_id,project_id,repository_id,device_id,"
         "local_path,git_root,branch,status,last_verified_at,created_by) "
@@ -410,3 +449,87 @@ def unbind_project_workspace(
           {"workspace_id": workspace_id})
     db.commit()
     return None
+
+
+@router.get("/api/projects/{project_id}/worktrees")
+def list_project_worktrees(project_id: str, task_id: str | None = None,
+                           auth=Depends(current_user), db=Depends(get_db)):
+    _load_project(db, auth["tenant"], project_id)
+    sql = (
+        "SELECT id,project_id,repository_id,workspace_id,task_id,device_id,branch,base_commit,"
+        "status,assigned_run_id,created_at FROM agent_worktrees "
+        "WHERE tenant_id=? AND project_id=?"
+    )
+    params: list[object] = [auth["tenant"], project_id]
+    if task_id:
+        sql += " AND task_id=?"
+        params.append(task_id)
+    rows = db.execute(sql + " ORDER BY created_at DESC", tuple(params)).fetchall()
+    return [_worktree_public(row) for row in rows]
+
+
+@router.post("/api/projects/{project_id}/worktrees", status_code=201)
+def bind_project_worktree(project_id: str, body: AgentWorktreeBindRequest,
+                          auth=Depends(current_user), db=Depends(get_db)):
+    project = _load_project(db, auth["tenant"], project_id)
+    _require_project_write(db, auth, project)
+    task = db.execute(
+        "SELECT id,project_id,files_scope FROM tasks WHERE id=? AND tenant_id=?",
+        (body.task_id, auth["tenant"]),
+    ).fetchone()
+    if not task:
+        raise HTTPException(404, "Task not found")
+    if str(task["project_id"]) != project_id:
+        raise HTTPException(422, "Task belongs to a different project")
+    if not task["files_scope"]:
+        raise HTTPException(409, "Configure the Task files_scope before binding a Worktree")
+    repository = db.execute(
+        "SELECT id FROM project_repositories WHERE tenant_id=? AND project_id=?",
+        (auth["tenant"], project_id),
+    ).fetchone()
+    if not repository:
+        raise HTTPException(409, "Project has no repository bound")
+    workspace = db.execute(
+        "SELECT id,device_id,git_root,status FROM project_workspaces "
+        "WHERE tenant_id=? AND project_id=? AND repository_id=? AND id=?",
+        (auth["tenant"], project_id, repository["id"], body.workspace_id),
+    ).fetchone()
+    if not workspace:
+        raise HTTPException(404, "Workspace not found for this project")
+    if str(workspace["device_id"]) != body.device_id:
+        raise HTTPException(422, "Workspace and Worktree must belong to the same device")
+    if str(workspace["status"]) not in {"active", "dirty"}:
+        raise HTTPException(409, "Workspace is not available")
+    device = db.execute(
+        "SELECT id FROM devices WHERE tenant_id=? AND id=? AND status='active'",
+        (auth["tenant"], body.device_id),
+    ).fetchone()
+    if not device:
+        raise HTTPException(404, "Active registered device not found")
+    path = _validate_worktree_path(body.path, workspace["git_root"])
+    branch = body.branch.strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", branch) or ".." in branch.split("/"):
+        raise HTTPException(422, "branch name is invalid")
+    worktree_id = str(uuid.uuid4())
+    try:
+        db.execute(
+            "INSERT INTO agent_worktrees(id,tenant_id,project_id,repository_id,workspace_id,task_id,"
+            "device_id,branch,path,base_commit,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,'ready',?)",
+            (worktree_id, auth["tenant"], project_id, repository["id"], body.workspace_id,
+             body.task_id, body.device_id, branch, path, body.base_commit.lower(), auth["sub"]),
+        )
+    except Exception as error:
+        db.rollback()
+        if is_integrity_error(error):
+            raise HTTPException(409, "Worktree is already bound or its project context is invalid") from None
+        raise
+    audit(db, auth, "agent.worktree.bind", "agent_worktree", worktree_id,
+          {"project_id": project_id, "task_id": body.task_id, "device_id": body.device_id,
+           "branch": branch})
+    db.commit()
+    row = db.execute(
+        "SELECT id,project_id,repository_id,workspace_id,task_id,device_id,branch,base_commit,"
+        "status,assigned_run_id,created_at FROM agent_worktrees WHERE tenant_id=? AND id=?",
+        (auth["tenant"], worktree_id),
+    ).fetchone()
+    return _worktree_public(row)

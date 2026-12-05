@@ -175,6 +175,7 @@ async def execute_team_run(
     task_id: str | None = None,
     repository_id: str | None = None,
     workspace_id: str | None = None,
+    worktrees: list[dict] | None = None,
     emit=None,
 ) -> dict[str, Any]:
     """跑完一次团队任务并返回团队运行视图。
@@ -190,6 +191,13 @@ async def execute_team_run(
     limit_tasks = min(int(max_tasks or team.get("max_tasks") or 6), MAX_TASKS_CEILING)
     parallel = min(int(max_parallel or team.get("max_parallel") or 3), MAX_PARALLEL_CEILING)
     tasks = plan_tasks(objective, members, limit_tasks)
+    worktrees = list(worktrees or [])
+    if worktrees and len(worktrees) != len(tasks):
+        raise TeamPlanError("每个 Team 子任务必须绑定一个独立 Worktree")
+    worktree_by_task = {
+        task["task_key"]: worktrees[index]
+        for index, task in enumerate(tasks)
+    } if worktrees else {}
 
     run_id = run_id or str(uuid.uuid4())
     supervisor_run_id = str(uuid.uuid4())
@@ -216,12 +224,14 @@ async def execute_team_run(
         "VALUES(?,?,?,?,?,?,'running','restricted',?)",
         (supervisor_run_id, tenant_id, user_id, supervisor_agent, knowledge_base_id, objective, project_id),
     )
-    for task in tasks:
+    for index, task in enumerate(tasks):
+        worktree = worktrees[index] if worktrees else None
         db.execute(
-            "INSERT INTO agent_team_tasks(id,tenant_id,team_run_id,task_key,title,instruction,agent_id,depends_on) "
-            "VALUES(?,?,?,?,?,?,?,?::jsonb)",
+            "INSERT INTO agent_team_tasks(id,tenant_id,team_run_id,task_key,title,instruction,agent_id,depends_on,worktree_id) "
+            "VALUES(?,?,?,?,?,?,?,?::jsonb,?)",
             (str(uuid.uuid4()), tenant_id, run_id, task["task_key"], task["title"],
-             task["instruction"], task["agent_id"], json.dumps(list(task["depends_on"]))),
+             task["instruction"], task["agent_id"], json.dumps(list(task["depends_on"])),
+             worktree["id"] if worktree else None),
         )
     db.commit()
     _emit({
@@ -237,6 +247,7 @@ async def execute_team_run(
     failures: list[str] = []
 
     async def run_task(task: dict, dependency_summaries: dict[str, str]) -> None:
+        child_worktree = worktree_by_task.get(task["task_key"])
         instruction = task["instruction"]
         if dependency_summaries:
             digest = "\n".join(f"- {key}: {value}" for key, value in dependency_summaries.items())
@@ -265,7 +276,9 @@ async def execute_team_run(
                     knowledge_base_id,
                     QueryRequest(question=instruction[:2000], agent_id=task["agent_id"],
                                  project_id=project_id, task_id=task_id,
-                                 repository_id=repository_id, workspace_id=workspace_id),
+                                 repository_id=repository_id, workspace_id=workspace_id,
+                                 device_id=child_worktree["device_id"] if child_worktree else None,
+                                 worktree_id=child_worktree["id"] if child_worktree else None),
                     auth,
                     child_db,
                     parent_run_id=supervisor_run_id,

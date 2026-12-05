@@ -82,7 +82,8 @@ def call_device_tool(tenant_id: str, tool_name: str, arguments: dict[str, Any],
                      timeout_ms: int = DEFAULT_TIMEOUT_MS,
                      run_id: str | None = None,
                      device_id: str | None = None,
-                     route: dict[str, Any] | None = None) -> Any:
+                     route: dict[str, Any] | None = None,
+                     execution_context: dict[str, Any] | None = None) -> Any:
     """在租户的某台在线设备上执行工具，返回设备的 result。
 
     失败一律抛出 ``DeviceError``：调用方（``mcp.py`` / 审批路径）已经有把异常
@@ -112,6 +113,10 @@ def call_device_tool(tenant_id: str, tool_name: str, arguments: dict[str, Any],
         # 目录工具必须落到上报它的那台设备与本地 MCP 服务；设备侧再校验修订。
         payload["route"] = route
         payload.setdefault("device_id", route.get("device_id"))
+    if execution_context:
+        # Device-local path and policy are sourced from the validated Worktree
+        # row, never copied from Agent or model arguments.
+        payload["execution_context"] = execution_context
     try:
         response = httpx.post(url, json=payload, headers=headers, timeout=timeout)
     except httpx.HTTPError as error:

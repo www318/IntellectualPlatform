@@ -514,23 +514,6 @@ export async function inspectRepository(path: string): Promise<RepositoryInspect
   return invoke<RepositoryInspection>("project_repository_inspect", { path });
 }
 
-/** 设备标识只用于区分同一项目的多个工作区，不是安全凭证。 */
-export function deviceId(): string {
-  const key = "ipx.device-id";
-  try {
-    const existing = localStorage.getItem(key);
-    if (existing) return existing;
-    const created =
-      typeof crypto !== "undefined" && "randomUUID" in crypto
-        ? crypto.randomUUID()
-        : `device-${Math.random().toString(36).slice(2)}`;
-    localStorage.setItem(key, created);
-    return created;
-  } catch {
-    return "device-unknown";
-  }
-}
-
 /** 聊天附件导入结果：文件已复制进工作区，文本或 OCR 内容已提取。 */
 export interface ChatAttachmentImport {
   name: string;

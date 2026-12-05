@@ -118,6 +118,15 @@ class ProjectWorkspaceUpdateRequest(BaseModel):
     status: Literal["active", "missing", "dirty", "error"] | None = None
 
 
+class AgentWorktreeBindRequest(BaseModel):
+    workspace_id: str
+    task_id: str
+    device_id: str = Field(min_length=36, max_length=36)
+    path: str = Field(min_length=1, max_length=4096)
+    branch: str = Field(min_length=1, max_length=200)
+    base_commit: str = Field(min_length=40, max_length=64, pattern=r"^[0-9a-fA-F]{40,64}$")
+
+
 class ModelProviderRequest(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     kind: str = Field(default="openai-compatible", min_length=2, max_length=32)
@@ -367,6 +376,8 @@ class QueryRequest(BaseModel):
     task_id: str | None = None
     repository_id: str | None = None
     workspace_id: str | None = None
+    device_id: str | None = Field(default=None, max_length=64)
+    worktree_id: str | None = Field(default=None, max_length=64)
     permission_mode: Literal["default", "auto", "read_only"] = "default"
     model_profile_id: str | None = Field(default=None, max_length=64)
     """Which Model Profile answers this turn.
@@ -494,6 +505,8 @@ class TeamRunRequest(BaseModel):
     task_id: str | None = None
     repository_id: str | None = None
     workspace_id: str | None = None
+    device_id: str | None = Field(default=None, max_length=64)
+    worktree_ids: list[str] = Field(default_factory=list, max_length=12)
 
 
 SkillScope = Literal["personal", "agent", "department", "enterprise", "public"]
@@ -925,6 +938,7 @@ class TaskCreateRequest(BaseModel):
     priority: Literal["low", "medium", "high", "critical"] = "medium"
     assigned_user_id: str | None = None
     due_at: datetime | None = None
+    files_scope: dict | None = None
 
     @field_validator("title")
     @classmethod
@@ -943,6 +957,7 @@ class TaskUpdateRequest(BaseModel):
     assigned_user_id: str | None = None
     parent_task_id: str | None = None
     due_at: datetime | None = None
+    files_scope: dict | None = None
 
 
 class TaskDependencyRequest(BaseModel):

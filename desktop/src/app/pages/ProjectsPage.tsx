@@ -4,7 +4,6 @@ import { ApiError } from "@ipx/ui-contract";
 import type { Project, ProjectMember, ProjectRepository, ProjectWorkspace, TaskItem } from "../../types";
 import {
   chooseRepositoryDirectory,
-  deviceId,
   inspectRepository,
   nativeWorkspace,
   type RepositoryInspection,
@@ -12,6 +11,7 @@ import {
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { DataTable, PageHead } from "../ui";
+import { runtimeStatus } from "../../local-mcp";
 
 function date(value: string | null | undefined): string {
   if (!value) return "—";
@@ -194,6 +194,10 @@ export function ProjectsPage() {
     setBusy("绑定仓库");
     setError(null);
     try {
+      const runtime = await runtimeStatus();
+      if (!runtime.running || !runtime.device_id) {
+        throw new Error("请先启动一台已注册的本地设备，再绑定设备工作区");
+      }
       await client.request<ProjectRepository>(`/projects/${encodeURIComponent(selectedId)}/repository`, {
         method: "PUT",
         body: {
@@ -206,7 +210,7 @@ export function ProjectsPage() {
       await client.request<ProjectWorkspace>(`/projects/${encodeURIComponent(selectedId)}/workspaces`, {
         method: "POST",
         body: {
-          device_id: deviceId(),
+          device_id: runtime.device_id,
           local_path: draft.local_path,
           git_root: draft.git_root,
           branch: draft.current_branch,
@@ -227,6 +231,10 @@ export function ProjectsPage() {
     setBusy("绑定当前设备");
     setError(null);
     try {
+      const runtime = await runtimeStatus();
+      if (!runtime.running || !runtime.device_id) {
+        throw new Error("请先启动一台已注册的本地设备，再绑定设备工作区");
+      }
       const directory = await chooseRepositoryDirectory();
       if (!directory) return;
       const inspected = await inspectRepository(directory);
@@ -236,7 +244,7 @@ export function ProjectsPage() {
       await client.request<ProjectWorkspace>(`/projects/${encodeURIComponent(selectedId)}/workspaces`, {
         method: "POST",
         body: {
-          device_id: deviceId(),
+          device_id: runtime.device_id,
           local_path: inspected.local_path,
           git_root: inspected.git_root,
           branch: inspected.current_branch,

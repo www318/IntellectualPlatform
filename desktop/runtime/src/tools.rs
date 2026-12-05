@@ -136,6 +136,76 @@ pub fn execute(
     arguments: &Value,
     limits: &Limits,
 ) -> Result<Value, ToolError> {
+    execute_scoped(workspace, tool, arguments, limits, None)
+}
+
+pub fn execute_scoped(
+    workspace: &Workspace,
+    tool: &str,
+    arguments: &Value,
+    limits: &Limits,
+    scope: Option<&Value>,
+) -> Result<Value, ToolError> {
+    if let Some(scope) = scope {
+        if computer_use::is_computer_tool(tool) {
+            return Err(ToolError::Internal(
+                "files_scope_denied: computer-use tools are disabled for scoped Worktree runs".into(),
+            ));
+        }
+        if tool == LOCAL_RUN_COMMAND {
+            return Err(ToolError::Internal(
+                "files_scope_denied: Shell commands are disabled for scoped Worktree runs".into(),
+            ));
+        }
+        let operation = match tool {
+            LOCAL_READ_FILE => Some("read"),
+            LOCAL_LIST_DIR | LOCAL_SEARCH_FILES => Some("list"),
+            LOCAL_WRITE_FILE | LOCAL_APPLY_PATCH => Some("write"),
+            _ => None,
+        };
+        if let Some(operation) = operation {
+            let requested = arguments.get("path").and_then(Value::as_str).unwrap_or(".");
+            let normalized = crate::files_scope::authorize(scope, requested, operation)
+                .map_err(|reason| ToolError::Internal(format!(
+                    "files_scope_denied: {requested}: {reason}"
+                )))?;
+            let mut output = match tool {
+                LOCAL_READ_FILE => read_file(workspace, arguments, limits),
+                LOCAL_LIST_DIR => list_dir(workspace, arguments, limits),
+                LOCAL_SEARCH_FILES => search_files(workspace, arguments, limits),
+                LOCAL_WRITE_FILE => write_file(workspace, arguments, limits),
+                LOCAL_APPLY_PATCH => apply_patch(workspace, arguments, limits),
+                _ => unreachable!(),
+            }.map_err(|error| match error {
+                ToolError::Workspace(WorkspaceError::Outside(path)
+                    | WorkspaceError::NotRelative(path)) => ToolError::Internal(format!(
+                        "files_scope_denied: {path}: path resolves outside the bound Worktree"
+                    )),
+                other => other,
+            })?;
+            if tool == LOCAL_LIST_DIR {
+                if let Some(entries) = output.get("entries").and_then(Value::as_array).cloned() {
+                    let visible: Vec<Value> = entries.into_iter().filter(|entry| {
+                        let name = entry.get("name").and_then(Value::as_str).unwrap_or_default();
+                        let candidate = if normalized == "." { name.to_string() }
+                            else { format!("{normalized}/{name}") };
+                        let is_dir = entry.get("kind").and_then(Value::as_str) == Some("dir");
+                        crate::files_scope::authorize(scope, &candidate, if is_dir { "list" } else { "read" }).is_ok()
+                    }).collect();
+                    output["entries"] = Value::Array(visible);
+                }
+            } else if tool == LOCAL_SEARCH_FILES {
+                if let Some(results) = output.get("results").and_then(Value::as_array).cloned() {
+                    let visible: Vec<Value> = results.into_iter().filter(|entry| {
+                        entry.get("path").and_then(Value::as_str)
+                            .is_some_and(|path| crate::files_scope::authorize(scope, path, "read").is_ok())
+                    }).collect();
+                    output["results"] = Value::Array(visible);
+                }
+            }
+            return Ok(output);
+        }
+    }
     match tool {
         LOCAL_READ_FILE => read_file(workspace, arguments, limits),
         LOCAL_LIST_DIR => list_dir(workspace, arguments, limits),
@@ -154,7 +224,22 @@ pub async fn execute_async(
     arguments: &Value,
     limits: &Limits,
 ) -> Result<Value, ToolError> {
+    execute_async_scoped(workspace, tool, arguments, limits, None).await
+}
+
+pub async fn execute_async_scoped(
+    workspace: &Workspace,
+    tool: &str,
+    arguments: &Value,
+    limits: &Limits,
+    scope: Option<&Value>,
+) -> Result<Value, ToolError> {
     if tool == LOCAL_RUN_COMMAND {
+        if scope.is_some() {
+            return Err(ToolError::Internal(
+                "files_scope_denied: Shell commands are disabled for scoped Worktree runs".into(),
+            ));
+        }
         return run_command(workspace, arguments, limits).await;
     }
     if computer_use::is_computer_tool(tool) {
@@ -168,7 +253,8 @@ pub async fn execute_async(
     let tool = tool.to_string();
     let arguments = arguments.clone();
     let limits = *limits;
-    tokio::task::spawn_blocking(move || execute(&workspace, &tool, &arguments, &limits))
+    let scope = scope.cloned();
+    tokio::task::spawn_blocking(move || execute_scoped(&workspace, &tool, &arguments, &limits, scope.as_ref()))
         .await
         .map_err(|error| ToolError::Internal(error.to_string()))?
 }
@@ -1447,6 +1533,27 @@ mod tests {
         fs::write(dir.path().join("sub/inner.txt"), "inner").unwrap();
         let workspace = Workspace::open(dir.path()).unwrap();
         (dir, workspace)
+    }
+
+    #[test]
+    fn scoped_execution_denies_out_of_scope_writes_and_shell() {
+        let (_dir, workspace) = setup();
+        let scope = json!({
+            "allowed_paths": ["src/**"], "denied_paths": [],
+            "read_permissions": true, "write_permissions": true,
+            "delete_permissions": false
+        });
+        let denied = execute_scoped(
+            &workspace, LOCAL_WRITE_FILE, &json!({"path":"notes.md","content":"changed"}),
+            &Limits::default(), Some(&scope),
+        ).unwrap_err();
+        assert!(denied.to_string().contains("files_scope_denied"));
+        let shell = execute_scoped(
+            &workspace, LOCAL_RUN_COMMAND, &json!({"command":"touch notes.md"}),
+            &Limits::default(), Some(&scope),
+        ).unwrap_err();
+        assert!(shell.to_string().contains("files_scope_denied"));
+        assert_eq!(fs::read_to_string(workspace.root().join("notes.md")).unwrap(), "# 周报\n完成度 80%");
     }
 
     #[test]

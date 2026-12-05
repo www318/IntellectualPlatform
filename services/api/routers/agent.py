@@ -59,7 +59,9 @@ from services.api.agent_versions import diff_versions, ensure_agent_version, rol
 from services.api.database import get_db, is_integrity_error
 from services.api.document_acl import visible_document_ids
 from services.api.execution_events import append_run_event, ensure_execution_run
-from services.api.project_context import resolve_project_run_context, resolve_task_project_id
+from services.api.project_context import (
+    resolve_project_run_context, resolve_run_worktree, resolve_task_project_id,
+)
 from services.api.routers.common import audit, db_datetime, is_admin, owned_kb, require_admin
 from services.api.routers.models import (
     AgentCreateRequest,
@@ -2087,6 +2089,8 @@ async def execute_agent_run(
     resume_approval_id: str | None = None,
     resume_owner: str | None = None,
     lease_generation: int | None = None,
+    run_id_override: str | None = None,
+    inherited_files_scope: dict | None = None,
 ):
     """Run one Agent turn.
 
@@ -2108,7 +2112,7 @@ async def execute_agent_run(
     Events are persisted to ``run_events`` before they reach ``on_event``, so
     a dropped stream never drops the execution record.
     """
-    run_id = existing_run_id or str(uuid.uuid4())
+    run_id = existing_run_id or run_id_override or str(uuid.uuid4())
     requested_mode = str(getattr(body, "permission_mode", "default") or "default").strip().lower()
     if requested_mode not in {"default", "auto", "read_only"}:
         raise HTTPException(422, "Unknown permission mode")
@@ -2300,6 +2304,8 @@ async def execute_agent_run(
             question=existing["question"], conversation_id=existing["conversation_id"],
             agent_id=existing["agent_id"], permission_mode=mode,
             model_profile_id=requested_model_profile_id,
+            project_id=existing["project_id"], task_id=existing["task_id"],
+            device_id=existing["device_id"], worktree_id=existing["worktree_id"],
         )
     resume_count = int(existing["resume_count"] or 0) if existing is not None else 0
     if resume and existing is not None:
@@ -2560,12 +2566,36 @@ async def execute_agent_run(
     attachment_block = render_attachment_block(chat_attachments)
     project_id = str(getattr(body, "project_id", "") or "").strip() or None
     task_id = str(getattr(body, "task_id", "") or "").strip() or None
+    if existing:
+        project_id = project_id or (str(existing["project_id"]) if existing["project_id"] else None)
+        task_id = task_id or (str(existing["task_id"]) if existing["task_id"] else None)
+    requested_device_id = str(getattr(body, "device_id", "") or "").strip() or None
+    requested_worktree_id = str(getattr(body, "worktree_id", "") or "").strip() or None
+    if existing:
+        requested_device_id = requested_device_id or (str(existing["device_id"]) if existing["device_id"] else None)
+        requested_worktree_id = requested_worktree_id or (str(existing["worktree_id"]) if existing["worktree_id"] else None)
+    run_worktree = resolve_run_worktree(
+        db, auth["tenant"], requested_worktree_id, project_id=project_id,
+        task_id=task_id, device_id=requested_device_id,
+        repository_id=getattr(body, "repository_id", None),
+        workspace_id=getattr(body, "workspace_id", None),
+        requested_run_id=run_id if existing else None,
+    )
+    if run_worktree:
+        project_id = run_worktree["project_id"]
+        task_id = run_worktree["task_id"]
+        if requested_device_id and requested_device_id != run_worktree["device_id"]:
+            raise HTTPException(422, "Worktree belongs to a different device")
+        requested_device_id = run_worktree["device_id"]
     project_id = resolve_task_project_id(db, auth["tenant"], task_id, project_id)
     repository_id = None
     workspace_id = None
-    if not project_id and (getattr(body, "repository_id", None) or getattr(body, "workspace_id", None)):
+    if run_worktree:
+        repository_id = run_worktree["repository_id"]
+        workspace_id = run_worktree["workspace_id"]
+    elif not project_id and (getattr(body, "repository_id", None) or getattr(body, "workspace_id", None)):
         raise HTTPException(422, "Repository or workspace requires a project")
-    if project_id:
+    elif project_id:
         project = db.execute(
             "SELECT id FROM projects WHERE id=? AND tenant_id=?",
             (project_id, auth["tenant"]),
@@ -2575,7 +2605,20 @@ async def execute_agent_run(
         repository_id, workspace_id = resolve_project_run_context(
             db, auth["tenant"], project_id,
             getattr(body, "repository_id", None), getattr(body, "workspace_id", None),
+            requested_device_id,
         )
+    if run_worktree and external_harness:
+        raise HTTPException(409, "External Harnesses cannot execute with a local Worktree file scope")
+    run_files_scope = run_worktree["files_scope"] if run_worktree else None
+    if run_worktree and inherited_files_scope is not None:
+        from services.agent_runtime.files_scope import narrow_scope
+        run_files_scope = narrow_scope(inherited_files_scope, run_files_scope)
+    execution_context = {
+        **(run_worktree or {}),
+        "files_scope": run_files_scope,
+        "requires_worktree": bool(project_id or task_id),
+        "task_id": task_id,
+    }
     run_status = "queued" if queue_only else "running"
     snapshot = None if existing else run_snapshot(db, auth["tenant"], agent_id, auth["sub"])
     if snapshot is not None:
@@ -2599,8 +2642,9 @@ async def execute_agent_run(
             "INSERT INTO agent_runs(id,tenant_id,user_id,agent_id,knowledge_base_id,conversation_id,"
             "question,status,allowed_tools,max_risk_level,parent_run_id,root_run_id,delegation_step_id,"
             "delegation_depth,sandbox_profile,"
-            "project_id,agent_version_id,definition_snapshot,permission_mode,schedule_id) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "project_id,agent_version_id,definition_snapshot,permission_mode,schedule_id,"
+            "task_id,device_id,worktree_id,files_scope) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb)",
             (
                 run_id, auth["tenant"], auth["sub"], agent_id, kb_id, conversation_id,
                 body.question, run_status,
@@ -2610,8 +2654,18 @@ async def execute_agent_run(
                 snapshot["agent_version_id"] if snapshot else None,
                 json.dumps(snapshot["definition_snapshot"], ensure_ascii=False, default=str) if snapshot else "{}",
                 mode, schedule_id,
+                task_id, requested_device_id, run_worktree["id"] if run_worktree else None,
+                json.dumps(run_files_scope) if run_files_scope is not None else None,
             ),
         )
+        if run_worktree:
+            reserved = db.execute(
+                "UPDATE agent_worktrees SET status='reserved',assigned_run_id=?,updated_at=now() "
+                "WHERE tenant_id=? AND id=? AND status='ready' AND assigned_run_id IS NULL",
+                (run_id, auth["tenant"], run_worktree["id"]),
+            ).rowcount
+            if reserved != 1:
+                raise HTTPException(409, "Worktree has already been assigned")
         db.execute(
             "INSERT INTO agent_messages(id,tenant_id,conversation_id,run_id,role,content,sequence_no) "
             "VALUES(?,?,?,?,'user',?,COALESCE((SELECT MAX(sequence_no)+1 FROM agent_messages WHERE conversation_id=?),1))",
@@ -2619,8 +2673,14 @@ async def execute_agent_run(
         )
     else:
         db.execute(
-            "UPDATE agent_runs SET status='running',error='',project_id=COALESCE(project_id,?),updated_at=CURRENT_TIMESTAMP WHERE id=?",
-            (project_id, run_id),
+            "UPDATE agent_runs SET status='running',error='',project_id=COALESCE(project_id,?),"
+            "task_id=COALESCE(task_id,?),device_id=COALESCE(device_id,?),"
+            "worktree_id=COALESCE(worktree_id,?),files_scope=COALESCE(?::jsonb,files_scope),"
+            "updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?",
+            (project_id, task_id, requested_device_id,
+             run_worktree["id"] if run_worktree else None,
+             json.dumps(run_files_scope) if run_files_scope is not None else None,
+             run_id, auth["tenant"]),
         )
         if resume:
             db.execute(
@@ -2638,7 +2698,14 @@ async def execute_agent_run(
         status=run_status, created_by=auth["sub"], project_id=project_id,
         task_id=task_id, schedule_id=schedule_id, permission_mode=mode,
         repository_id=repository_id, workspace_id=workspace_id,
+        worktree_id=run_worktree["id"] if run_worktree else None,
     )
+    if run_worktree:
+        db.execute(
+            "UPDATE agent_worktrees SET status=?,updated_at=now() "
+            "WHERE tenant_id=? AND id=? AND assigned_run_id=? AND status IN ('reserved','running')",
+            ("reserved" if queue_only else "running", auth["tenant"], run_worktree["id"], run_id),
+        )
     db.execute("UPDATE agent_conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?", (conversation_id,))
     if resume:
         # 一次运行可能有多条审批记录；恢复审计带 approval_id，事后排查不会把
@@ -3410,9 +3477,56 @@ async def execute_agent_run(
                 parent_run_id, delegation_depth, delegation_step_id,
                 root_run_id, on_event,
             ):
-                return await execute_agent_run(
+                child_worktree_id = None
+                child_task_id = execution_context.get("task_id")
+                child_device_id = execution_context.get("device_id")
+                parent_worktree_id = execution_context.get("worktree_id")
+                if parent_worktree_id and child_task_id and existing_run_id:
+                    assigned = child_db.execute(
+                        "SELECT worktree_id FROM agent_runs WHERE tenant_id=? AND id=?",
+                        (auth["tenant"], existing_run_id),
+                    ).fetchone()
+                    if assigned and assigned["worktree_id"]:
+                        child_worktree_id = str(assigned["worktree_id"])
+                    else:
+                        candidate = child_db.execute(
+                            "SELECT id FROM agent_worktrees WHERE tenant_id=? AND project_id=? "
+                            "AND task_id=? AND device_id=? AND status='ready' AND id<>? "
+                            "ORDER BY created_at,id LIMIT 1",
+                            (auth["tenant"], execution_context.get("project_id"), child_task_id,
+                             child_device_id, parent_worktree_id),
+                        ).fetchone()
+                        if candidate:
+                            claimed = child_db.execute(
+                                "UPDATE agent_worktrees SET status='reserved',assigned_run_id=?,updated_at=now() "
+                                "WHERE tenant_id=? AND id=? AND status='ready' AND assigned_run_id IS NULL",
+                                (existing_run_id, auth["tenant"], candidate["id"]),
+                            ).rowcount
+                            if claimed == 1:
+                                child_worktree_id = str(candidate["id"])
+                                child_db.commit()
+                child_body = QueryRequest(
+                    question=question, agent_id=agent_id,
+                    project_id=execution_context.get("project_id") if child_task_id else None,
+                    task_id=child_task_id,
+                    device_id=child_device_id if child_worktree_id else None,
+                    worktree_id=child_worktree_id,
+                )
+                if child_task_id:
+                    child_db.execute(
+                        "UPDATE agent_runs SET project_id=COALESCE(project_id,?),"
+                        "task_id=COALESCE(task_id,?),device_id=COALESCE(device_id,?),"
+                        "worktree_id=COALESCE(worktree_id,?),updated_at=CURRENT_TIMESTAMP "
+                        "WHERE tenant_id=? AND id=?",
+                        (execution_context.get("project_id"), child_task_id,
+                         child_device_id if child_worktree_id else None, child_worktree_id,
+                         auth["tenant"], existing_run_id),
+                    )
+                    child_db.commit()
+                try:
+                    return await execute_agent_run(
                     kb,
-                    QueryRequest(question=question, agent_id=agent_id),
+                    child_body,
                     auth, child_db,
                     existing_run_id=existing_run_id,
                     tool_policy=tool_policy,
@@ -3422,7 +3536,17 @@ async def execute_agent_run(
                     root_run_id=root_run_id,
                     sandbox_profile="restricted",
                     on_event=on_event,
-                )
+                    inherited_files_scope=execution_context.get("files_scope"),
+                    )
+                except BaseException:
+                    if child_worktree_id:
+                        child_db.execute(
+                            "UPDATE agent_worktrees SET status='ready',assigned_run_id=NULL,updated_at=now() "
+                            "WHERE tenant_id=? AND id=? AND assigned_run_id=? AND status='reserved'",
+                            (auth["tenant"], child_worktree_id, existing_run_id),
+                        )
+                        child_db.commit()
+                    raise
 
             try:
                 outcome = await execute_delegation(
@@ -3470,6 +3594,7 @@ async def execute_agent_run(
                     delegate_handler=delegate_handler,
                     hooks=assembly.hooks,
                     call_counter=tool_budget,
+                    execution_context=execution_context,
                 )
                 durable = durable_executor(step_db, auth["tenant"], run_id, delegate)
                 # 工具调用期间没有事件边界：用心跳把“主循环还活着”持续告诉看门狗。
@@ -4981,6 +5106,25 @@ def get_agent_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
         item["changed_files"] = changed if isinstance(changed, list) else []
         rendered_steps.append(item)
     return {**dict(run), "steps": rendered_steps}
+
+
+@router.get("/api/agent/runs/{run_id}/files-scope-audit")
+def get_agent_run_files_scope_audit(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    run = db.execute(
+        "SELECT id,user_id FROM agent_runs WHERE id=? AND tenant_id=?",
+        (run_id, auth["tenant"]),
+    ).fetchone()
+    if not run:
+        raise HTTPException(404, "Agent run not found")
+    if str(run["user_id"]) != str(auth["sub"]) and not is_admin(db, auth):
+        raise HTTPException(404, "Agent run not found")
+    rows = db.execute(
+        "SELECT agent_run_id,task_id,worktree_id,device_id,operation,normalized_path,"
+        "decision,rejection_reason,created_at FROM file_scope_audit "
+        "WHERE tenant_id=? AND agent_run_id=? ORDER BY created_at,id",
+        (auth["tenant"], run_id),
+    ).fetchall()
+    return [dict(row) for row in rows]
 
 
 @router.get("/api/agent/runs")

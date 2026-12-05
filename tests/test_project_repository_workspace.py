@@ -63,6 +63,23 @@ def _bearer(account: dict) -> dict:
     return {"Authorization": f"Bearer {account['access_token']}"}
 
 
+def _registered_device(account: dict) -> str:
+    from services.api.database import connect
+
+    device_id = str(uuid.uuid4())
+    db = connect(account["user"]["tenant_id"])
+    try:
+        db.execute(
+            "INSERT INTO devices(id,tenant_id,name,status,workspace,fingerprint,created_by) "
+            "VALUES(?,?,?,'active',?,'',?)",
+            (device_id, account["user"]["tenant_id"], "Test Device", GIT_ROOT, account["user"]["id"]),
+        )
+        db.commit()
+    finally:
+        db.close()
+    return device_id
+
+
 def _project(client, account: dict, slug: str = "ipx") -> str:
     response = client.post(
         "/api/projects",
@@ -97,6 +114,7 @@ def test_repository_and_workspace_roundtrip():
         bearer = _bearer(account)
         project_id = _project(client, account)
         repository = _bind_repository(client, account, project_id)
+        device_id = _registered_device(account)
         assert repository["default_branch"] == "main"
 
         fetched = client.get(f"/api/projects/{project_id}/repository", headers=bearer)
@@ -107,7 +125,7 @@ def test_repository_and_workspace_roundtrip():
             f"/api/projects/{project_id}/workspaces",
             headers=bearer,
             json={
-                "device_id": "device-a",
+                "device_id": device_id,
                 "local_path": LOCAL_PATH,
                 "git_root": GIT_ROOT,
                 "branch": "main",
@@ -149,11 +167,12 @@ def test_repository_and_workspace_are_tenant_scoped():
         stranger = _account("Stranger Tenant", "stranger@example.test")
         project_id = _project(client, owner)
         _bind_repository(client, owner, project_id)
+        device_id = _registered_device(owner)
         workspace = client.post(
             f"/api/projects/{project_id}/workspaces",
             headers=_bearer(owner),
             json={
-                "device_id": "device-a",
+                "device_id": device_id,
                 "local_path": LOCAL_PATH,
                 "git_root": GIT_ROOT,
                 "branch": "main",
@@ -192,12 +211,13 @@ def test_workspace_path_validation():
         bearer = _bearer(account)
         project_id = _project(client, account)
         _bind_repository(client, account, project_id)
+        device_id = _registered_device(account)
 
         def bind(local_path: str, git_root: str = GIT_ROOT):
             return client.post(
                 f"/api/projects/{project_id}/workspaces",
                 headers=bearer,
-                json={"device_id": "device-a", "local_path": local_path, "git_root": git_root},
+                json={"device_id": device_id, "local_path": local_path, "git_root": git_root},
             )
 
         assert bind("relative/path").status_code == 422
@@ -249,11 +269,12 @@ def test_run_index_records_project_repository_and_workspace():
         bearer = _bearer(account)
         project_id = _project(client, account)
         repository = _bind_repository(client, account, project_id)
+        device_id = _registered_device(account)
         workspace = client.post(
             f"/api/projects/{project_id}/workspaces",
             headers=bearer,
             json={
-                "device_id": "device-a",
+                "device_id": device_id,
                 "local_path": LOCAL_PATH,
                 "git_root": GIT_ROOT,
                 "branch": "main",
@@ -266,6 +287,10 @@ def test_run_index_records_project_repository_and_workspace():
         try:
             repository_id, workspace_id = resolve_project_run_context(db, tenant_id, project_id)
             assert repository_id == repository["id"]
+            assert workspace_id is None
+            _, workspace_id = resolve_project_run_context(
+                db, tenant_id, project_id, device_id=device_id,
+            )
             assert workspace_id == workspace["id"]
 
             run_id = str(uuid.uuid4())
@@ -306,3 +331,88 @@ def test_explicit_workspace_requires_project_repository():
                 raise AssertionError("an explicit workspace must not be silently ignored")
         finally:
             db.close()
+
+
+def test_worktree_binding_is_task_scoped_and_hides_device_paths():
+    from fastapi.testclient import TestClient
+    from services.api.main import app
+
+    with TestClient(app) as client:
+        account = _account("Worktree Tenant", "worktree@example.test")
+        bearer = _bearer(account)
+        project_id = _project(client, account, "worktree-project")
+        _bind_repository(client, account, project_id)
+        device_id = _registered_device(account)
+        workspace = client.post(
+            f"/api/projects/{project_id}/workspaces", headers=bearer,
+            json={"device_id": device_id, "local_path": LOCAL_PATH,
+                  "git_root": GIT_ROOT, "branch": "main", "status": "active"},
+        )
+        assert workspace.status_code == 201, workspace.text
+        task = client.post(
+            "/api/tasks", headers=bearer,
+            json={
+                "project_id": project_id, "title": "Implement scoped change",
+                "files_scope": {
+                    "allowed_paths": ["services/api/**"], "denied_paths": ["services/api/secrets/**"],
+                    "read_permissions": True, "write_permissions": True,
+                    "delete_permissions": False,
+                },
+            },
+        )
+        assert task.status_code == 201, task.text
+        body = {
+            "workspace_id": workspace.json()["id"], "task_id": task.json()["id"],
+            "device_id": device_id, "path": "/Users/audit/IntellectualPlatform-worktrees/task-1",
+            "branch": "feature/scoped-task", "base_commit": "a" * 40,
+        }
+        bound = client.post(f"/api/projects/{project_id}/worktrees", headers=bearer, json=body)
+        assert bound.status_code == 201, bound.text
+        assert "path" not in bound.json()
+        listed = client.get(f"/api/projects/{project_id}/worktrees", headers=bearer)
+        assert listed.status_code == 200
+        assert listed.json()[0]["id"] == bound.json()["id"]
+        assert "path" not in listed.json()[0]
+
+        from services.api.database import connect
+        run_id = str(uuid.uuid4())
+        db = connect(account["user"]["tenant_id"])
+        try:
+            db.execute(
+                "INSERT INTO agent_runs(id,tenant_id,user_id,question,status,task_id,device_id,worktree_id) "
+                "VALUES(?,?,?,'cancel lifecycle test','running',?,?,?)",
+                (run_id, account["user"]["tenant_id"], account["user"]["id"],
+                 task.json()["id"], device_id, bound.json()["id"]),
+            )
+            db.execute(
+                "UPDATE agent_worktrees SET status='reserved',assigned_run_id=? "
+                "WHERE tenant_id=? AND id=?",
+                (run_id, account["user"]["tenant_id"], bound.json()["id"]),
+            )
+            db.execute(
+                "UPDATE agent_runs SET status='cancelled' WHERE tenant_id=? AND id=?",
+                (account["user"]["tenant_id"], run_id),
+            )
+            db.execute(
+                "INSERT INTO file_scope_audit(tenant_id,agent_run_id,task_id,worktree_id,device_id,"
+                "operation,normalized_path,decision,rejection_reason) VALUES(?,?,?,?,?,'local_write_file',"
+                "'services/api/routers/example.py','deny','test denial')",
+                (account["user"]["tenant_id"], run_id, task.json()["id"],
+                 bound.json()["id"], device_id),
+            )
+            status = db.execute(
+                "SELECT status FROM agent_worktrees WHERE tenant_id=? AND id=?",
+                (account["user"]["tenant_id"], bound.json()["id"]),
+            ).fetchone()["status"]
+            db.commit()
+        finally:
+            db.close()
+        assert status == "cleanup_pending"
+        audit = client.get(f"/api/agent/runs/{run_id}/files-scope-audit", headers=bearer)
+        assert audit.status_code == 200, audit.text
+        assert audit.json()[0]["decision"] == "deny"
+        assert audit.json()[0]["normalized_path"] == "services/api/routers/example.py"
+
+        other_project = _project(client, account, "worktree-other")
+        rejected = client.post(f"/api/projects/{other_project}/worktrees", headers=bearer, json=body)
+        assert rejected.status_code == 422

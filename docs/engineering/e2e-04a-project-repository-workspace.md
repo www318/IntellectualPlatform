@@ -42,7 +42,7 @@
 | --- | --- |
 | `id` | UUID |
 | `tenant_id` / `project_id` / `repository_id` | 逐级归属 |
-| `device_id` | 桌面端本地生成的设备标识（非安全凭证） |
+| `device_id` | 已注册的 `devices.id`；API 拒绝随机、不存在或非 active 设备 |
 | `local_path` | 用户选择的目录（Tauri canonicalize 后） |
 | `git_root` | `git rev-parse --show-toplevel` 的真实根 |
 | `branch` | 最近一次检测到的当前分支 |
@@ -56,7 +56,7 @@
 `execution_runs` 增加可空 `repository_id` / `workspace_id`（`project_id` / `task_id` 已存在）；
 `agent_team_runs` 增加可空 `project_id` / `task_id` / `repository_id` / `workspace_id`：
 
-- Agent Run：请求关联 `task_id` 时继承任务项目；显式项目必须与任务项目一致。再从项目解析仓库，并选择最近校验通过的设备工作区；
+- Agent Run：请求关联 `task_id` 时继承任务项目；显式项目必须与任务项目一致。请求必须指定执行设备，Workspace 只从同一设备解析；
 - Team Run：采用同一任务项目解析；主运行、Supervisor Run 和子 Agent Run 继承相同项目、任务、仓库及工作区标识；
 - 只保存标识，不复制路径；解除 Workspace 后历史运行仍可追溯。
 
@@ -79,7 +79,8 @@ ALTER TABLE execution_runs DROP COLUMN IF EXISTS workspace_id;
 ALTER TABLE execution_runs DROP COLUMN IF EXISTS repository_id;
 DROP TABLE IF EXISTS project_workspaces;
 DROP TABLE IF EXISTS project_repositories;
--- 最后把 REQUIRED_SCHEMA_VERSION 调回 134，并删除 Flyway 历史中的 V135
+-- Flyway 历史不可手工删除或改写；生产回退应发布经验证的前向回滚迁移，
+-- 或按组织的数据库恢复流程恢复备份。
 ```
 
 V135 之前的历史迁移不修改；回滚只在新版本发布前使用。
@@ -155,7 +156,7 @@ Tauri 命令：`project_repository_inspect(path)`，返回
 
 ## 7. 上下文继承
 
-- `services/api/project_context.py::resolve_project_run_context` 集中做归属校验与默认 Workspace 选择；
+- `services/api/project_context.py::resolve_project_run_context` 集中做归属校验；未指定设备时不推断 Workspace；
 - `execute_agent_run` 会从 `task_id` 推导项目，校验显式项目，再将解析结果写入 `execution_runs`；
 - `POST /api/teams/{id}/runs` 支持可选 `project_id` / `task_id` / `repository_id` / `workspace_id`；
   创建时写入 `agent_team_runs`，并向 Supervisor Run 与全部子 Agent Run 传递相同上下文；
@@ -186,7 +187,7 @@ cd desktop/src-tauri && cargo test workspace::tests:: --lib
 - 数据库复合外键拒绝引用另一个项目的 Repository；
 - 跨租户读写全部 404；
 - 相对路径、`..`、`local_path` 越出 `git_root` 均 422；
-- 运行上下文解析与 `execution_runs` 写入；没有 Repository 时拒绝显式 Workspace。
+- 运行上下文解析与 `execution_runs` 写入；不会自动选择其它设备的 Workspace。
 
 数据库迁移已在本地 Compose 开发库执行：
 

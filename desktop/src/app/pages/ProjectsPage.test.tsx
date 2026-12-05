@@ -29,7 +29,7 @@ const WORKSPACE = {
   id: "ws-1",
   project_id: "p1",
   repository_id: "repo-1",
-  device_id: "device-test",
+  device_id: "123e4567-e89b-42d3-a456-426614174000",
   local_path: "/Users/audit/IntellectualPlatform/desktop",
   git_root: "/Users/audit/IntellectualPlatform",
   branch: "main",
@@ -50,9 +50,12 @@ const chooseRepositoryDirectory = vi.fn();
 const inspectRepository = vi.fn();
 vi.mock("../../workspace", () => ({
   nativeWorkspace: true,
-  deviceId: () => "device-test",
   chooseRepositoryDirectory: () => chooseRepositoryDirectory(),
   inspectRepository: (...args: unknown[]) => inspectRepository(...args),
+}));
+
+vi.mock("../../local-mcp", () => ({
+  runtimeStatus: async () => ({ running: true, device_id: "123e4567-e89b-42d3-a456-426614174000" }),
 }));
 
 const { ProjectsPage } = await import("./ProjectsPage");
@@ -117,7 +120,7 @@ describe("ProjectsPage 仓库绑定", () => {
         expect.objectContaining({
           method: "POST",
           body: expect.objectContaining({
-            device_id: "device-test",
+            device_id: "123e4567-e89b-42d3-a456-426614174000",
             git_root: "/Users/audit/IntellectualPlatform",
             status: "active",
           }),
