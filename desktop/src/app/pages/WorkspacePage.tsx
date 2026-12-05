@@ -1,5 +1,7 @@
 import {
   type ChatSide,
+  type WorkspaceSidebarTab,
+  clearWorkspaceLayout,
   clampChatWidth,
   clampFilesWidth,
   readChatSide,
@@ -7,11 +9,16 @@ import {
   readFilesWidth,
   readRecentRoots,
   readTerminalHeight,
+  readWorkspaceLayout,
   rememberRecentRoot,
   forgetRecentRoot,
+  writeWorkspaceLayout,
   CHAT_SIDE_KEY,
   CHAT_WIDTH_KEY,
+  DEFAULT_CHAT_WIDTH,
+  DEFAULT_FILES_WIDTH,
   FILES_WIDTH_KEY,
+  TERMINAL_DEFAULT_HEIGHT,
   TERMINAL_HEIGHT_KEY,
   TERMINAL_MIN_HEIGHT,
   MAX_TERMINAL_TABS,
@@ -133,7 +140,8 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
   const [term, setTerm] = useState<TerminalState>(TERMINAL_IDLE);
 
   // 对话面板默认展开：目录与对话同屏是迁移前的工作区默认布局。
-  const [chatOpen, setChatOpen] = useState(true);
+  const [initialLayout] = useState(readWorkspaceLayout);
+  const [chatOpen, setChatOpen] = useState(initialLayout.chatOpen);
   const [chatSide, setChatSide] = useState<ChatSide>(readChatSide);
   const [chatWidth, setChatWidth] = useState<number>(readChatWidth);
   const [filesWidth, setFilesWidth] = useState<number>(readFilesWidth);
@@ -154,7 +162,7 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
   const [switchMenuOpen, setSwitchMenuOpen] = useState(false);
   const [dockMenuOpen, setDockMenuOpen] = useState(false);
   const [recentRoots, setRecentRoots] = useState<string[]>(readRecentRoots);
-  const [filePanelOpen, setFilePanelOpen] = useState(true);
+  const [filePanelOpen, setFilePanelOpen] = useState(initialLayout.filePanelOpen);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchHit[] | null>(null);
@@ -162,7 +170,7 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
   const chromeHost = useDockHost("chrome-dock");
 
   const [pathDraft, setPathDraft] = useState("");
-  const [sidebarTab, setSidebarTab] = useState<"files" | "git">("files");
+  const [sidebarTab, setSidebarTab] = useState<WorkspaceSidebarTab>(initialLayout.sidebarTab);
   const [git, setGit] = useState<GitStatus | null>(null);
   const [branches, setBranches] = useState<GitBranch[] | null>(null);
   const [history, setHistory] = useState<GitCommit[]>([]);
@@ -267,6 +275,11 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
       // 持久化失败只影响下次启动的默认位置。
     }
   }, []);
+
+  // 面板显隐与左侧页签属于布局偏好：刷新或重开窗口后保持上一次的选择。
+  useEffect(() => {
+    writeWorkspaceLayout({ filePanelOpen, chatOpen, sidebarTab });
+  }, [filePanelOpen, chatOpen, sidebarTab]);
 
   const startChatResize = useCallback(
     (edge: "left" | "right", startX: number) => {
@@ -703,6 +716,36 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
     function onKeyDown(event: KeyboardEvent) {
       // 工作区常驻后台时不能让它的快捷键抢走其他页面的输入。
       if (hidden) return;
+      const target = event.target as Element | null;
+      // Monaco 的输入宿主也是 textarea；编辑器聚焦时仍应保留面板快捷键。
+      const inMonaco = Boolean(target?.closest(".monaco-editor"));
+      const typing =
+        !inMonaco &&
+        target instanceof Element &&
+        Boolean(target.closest("input, textarea, select, [contenteditable='true'], .xterm"));
+      // ⌘B 文件目录、⌘J 终端、⌘P 快速打开；输入框与终端内保持原有语义。
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && !typing) {
+        const key = event.key.toLowerCase();
+        if (key === "b") {
+          event.preventDefault();
+          setFilePanelOpen((open) => !open);
+          return;
+        }
+        if (key === "j") {
+          event.preventDefault();
+          toggleTerminal();
+          return;
+        }
+        if (key === "p") {
+          event.preventDefault();
+          setSwitchMenuOpen(false);
+          setDockMenuOpen(false);
+          setSearchQuery("");
+          setSearchResults(null);
+          setSearchOpen(true);
+          return;
+        }
+      }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
         const wasDirty = Boolean(files.file?.dirty && !files.file.binary);
@@ -740,7 +783,7 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [hidden, files, review.open, ctxMenu, hasStash, hasDiff, commitDetailHash, hasFileHistory, hasBlame, searchOpen, switchMenuOpen, dockMenuOpen]);
+  }, [hidden, files, review.open, ctxMenu, hasStash, hasDiff, commitDetailHash, hasFileHistory, hasBlame, searchOpen, switchMenuOpen, dockMenuOpen, term]);
 
   // 重开窗口时恢复上次打开的目录：目录树不该每次启动都是空的。
   // StrictMode 在开发模式下会把挂载副作用跑两遍，恢复到第二次就是重复的
@@ -807,6 +850,30 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
 
   function toggleFilePanel() {
     setFilePanelOpen((open) => !open);
+  }
+
+  /** 恢复到默认布局：宽度、面板显隐、左侧页签与终端高度一起复位。 */
+  function resetLayout() {
+    setFilesWidth(DEFAULT_FILES_WIDTH);
+    setChatWidth(DEFAULT_CHAT_WIDTH);
+    setChatSide("right");
+    setTerminalHeight(
+      Math.min(TERMINAL_DEFAULT_HEIGHT, Math.max(160, window.innerHeight - 96)),
+    );
+    setFilePanelOpen(true);
+    setChatOpen(true);
+    setSidebarTab("files");
+    setTerminalMaximized(false);
+    try {
+      localStorage.removeItem(FILES_WIDTH_KEY);
+      localStorage.removeItem(CHAT_WIDTH_KEY);
+      localStorage.removeItem(CHAT_SIDE_KEY);
+      localStorage.removeItem(TERMINAL_HEIGHT_KEY);
+      clearWorkspaceLayout();
+    } catch {
+      // 存储不可用时仍然复位当前会话的布局。
+    }
+    toast("已恢复默认布局", "ok");
   }
 
   function openSearch() {
@@ -1797,6 +1864,11 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
 
   const info = files.info;
   const changed = git?.files.length ?? 0;
+  const activeTermTab = term.tabs.find((tab) => tab.id === term.activeId) ?? null;
+  const activeRun = activeTermTab?.agentRunId
+    ? terminalRuns.find((run) => run.id === activeTermTab.agentRunId) ?? null
+    : null;
+  const branch = git?.branch ?? info.git?.branch ?? null;
   const enabledReviewModels = (review.models ?? []).filter((profile) => profile.enabled);
   const reviewBlockReason = !changed
     ? "没有可审阅的未提交变更"
@@ -1835,6 +1907,7 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
       toggleFilePanel={toggleFilePanel}
       toggleTerminal={toggleTerminal}
       changeToolbarPosition={changeToolbarPosition}
+      onResetLayout={resetLayout}
       readRecentRoots={readRecentRoots}
       forgetRecentRoot={forgetRecentRoot}
     />
@@ -2114,6 +2187,45 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
               readTerminalSelection={currentTerminalSelection}
             />
           ) : null}
+        </div>
+        <div className="ws-statusbar" aria-label="工作区状态">
+          <div className="ws-status-group">
+            <span className="ws-status-item" title={branch ? `当前分支 ${branch}` : "未检测到 Git 分支"}>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
+                <circle cx="6" cy="6" r="2.2" />
+                <circle cx="6" cy="18" r="2.2" />
+                <circle cx="18" cy="12" r="2.2" />
+                <path d="M6 8.2v7.6M8.2 6H14a4 4 0 0 1 4 4v.2" />
+              </svg>
+              {branch ?? "未连接 Git"}
+            </span>
+            <span className="ws-status-item" title="未提交的变更文件数">
+              {git ? `${changed} 个变更` : "Git 不可用"}
+            </span>
+            {files.file?.dirty ? (
+              <span className="ws-status-item is-warn" title="编辑器里有未保存的修改">
+                未保存
+              </span>
+            ) : null}
+          </div>
+          <div className="ws-status-file" title={files.activePath ?? undefined}>
+            {files.activePath ? relativeToRoot(files.activePath) : "未打开文件"}
+          </div>
+          {activeRun ? (
+            <button
+              className="ws-status-run"
+              type="button"
+              title="打开终端关联的 Agent Run"
+              onClick={() => navigate("task-detail", activeRun.id)}
+            >
+              Run · {activeRun.question.slice(0, 24) || activeRun.id.slice(0, 8)} · {activeRun.status}
+            </button>
+          ) : null}
+          <div className="ws-status-hints" aria-hidden="true">
+            <span><kbd>⌘P</kbd> 快速打开</span>
+            <span><kbd>⌘B</kbd> 文件</span>
+            <span><kbd>⌘J</kbd> 终端</span>
+          </div>
         </div>
         {ctxMenu ? (
           <WorkspaceContextMenu

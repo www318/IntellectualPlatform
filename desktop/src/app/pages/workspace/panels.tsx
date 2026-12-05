@@ -878,7 +878,7 @@ export function EditorPanel(props: EditorPanelProps) {
       <div className="ws-placeholder">
         <EmptyState
           title="选择一个文件开始"
-          description="从左侧文件树或搜索结果打开文件；⌘S 保存到本地工作区。"
+          description="从左侧文件树或搜索结果打开文件；⌘P 快速打开，⌘S 保存到本地工作区。"
         />
       </div>
     );

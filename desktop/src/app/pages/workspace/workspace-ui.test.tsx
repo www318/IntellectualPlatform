@@ -34,6 +34,7 @@ function toolbarProps(overrides: Partial<WorkspaceToolbarProps> = {}): Workspace
     toggleFilePanel: vi.fn(),
     toggleTerminal: vi.fn(),
     changeToolbarPosition: vi.fn(),
+    onResetLayout: vi.fn(),
     readRecentRoots: () => ["/repo", "/other"],
     forgetRecentRoot: () => ["/repo"],
     ...overrides,
@@ -68,6 +69,13 @@ describe("WorkspaceToolbar", () => {
     const trigger = screen.getByRole("button", { name: "切换文件夹" });
     rerender(<WorkspaceToolbar {...props} switchMenuOpen={false} />);
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it("布局菜单里可以重置面板布局", () => {
+    const onResetLayout = vi.fn();
+    render(<WorkspaceToolbar {...toolbarProps({ dockMenuOpen: true, onResetLayout })} />);
+    fireEvent.click(screen.getByRole("menuitem", { name: "重置面板布局" }));
+    expect(onResetLayout).toHaveBeenCalledTimes(1);
   });
 });
 

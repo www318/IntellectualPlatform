@@ -2869,6 +2869,100 @@ code,
   min-height: 0;
 }
 
+/* 工作区状态条：分支、变更数、当前文件、终端关联的 Run 与快捷键提示。 */
+.ws-ide .ws-statusbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  height: 26px;
+  padding: 0 10px;
+  border-top: 1px solid var(--ipx-line);
+  background: var(--ipx-surface-2);
+  color: var(--ipx-muted);
+  font-size: 11px;
+  overflow: hidden;
+}
+
+.ws-status-group {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+
+.ws-status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.ws-status-item.is-warn {
+  color: var(--ipx-warn);
+}
+
+.ws-status-file {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ipx-ink);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-status-run {
+  flex: none;
+  max-width: 32ch;
+  overflow: hidden;
+  padding: 1px 8px;
+  border: 1px solid var(--ipx-brand-line);
+  border-radius: 999px;
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand);
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ws-status-run:hover {
+  border-color: var(--ipx-brand);
+}
+
+.ws-status-hints {
+  display: flex;
+  flex: none;
+  gap: 10px;
+}
+
+.ws-status-hints span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.ws-status-hints kbd {
+  padding: 0 4px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 4px;
+  background: var(--ipx-surface);
+  font-size: 10px;
+  line-height: 16px;
+}
+
+@media (max-width: 900px) {
+  .ws-status-hints {
+    display: none;
+  }
+
+  .ws-status-file {
+    text-align: left;
+  }
+}
+
 .ws-ide .ws-side {
   display: flex;
   flex-direction: column;

@@ -77,6 +77,66 @@ export function readShellInspectorWidth(): number {
   return DEFAULT_SHELL_INSPECTOR_WIDTH;
 }
 
+/** 工作台面板的显隐与左侧页签；宽度仍由上面的独立键记忆。 */
+export type WorkspaceSidebarTab = "files" | "git";
+
+export const WORKSPACE_LAYOUT_KEY = "ipx.desktop.workspace.layout.v1";
+
+export interface WorkspaceLayoutPrefs {
+  filePanelOpen: boolean;
+  chatOpen: boolean;
+  sidebarTab: WorkspaceSidebarTab;
+}
+
+export const DEFAULT_WORKSPACE_LAYOUT: WorkspaceLayoutPrefs = {
+  filePanelOpen: true,
+  chatOpen: true,
+  sidebarTab: "files",
+};
+
+/** 容错归一化：字段缺失或类型不对时回退默认值。 */
+export function normalizeWorkspaceLayout(raw: unknown): WorkspaceLayoutPrefs {
+  const source = (raw ?? {}) as Partial<Record<keyof WorkspaceLayoutPrefs, unknown>>;
+  return {
+    filePanelOpen:
+      typeof source.filePanelOpen === "boolean"
+        ? source.filePanelOpen
+        : DEFAULT_WORKSPACE_LAYOUT.filePanelOpen,
+    chatOpen:
+      typeof source.chatOpen === "boolean"
+        ? source.chatOpen
+        : DEFAULT_WORKSPACE_LAYOUT.chatOpen,
+    sidebarTab: source.sidebarTab === "git" ? "git" : "files",
+  };
+}
+
+export function readWorkspaceLayout(): WorkspaceLayoutPrefs {
+  try {
+    const raw = localStorage.getItem(WORKSPACE_LAYOUT_KEY);
+    if (!raw) return DEFAULT_WORKSPACE_LAYOUT;
+    return normalizeWorkspaceLayout(JSON.parse(raw));
+  } catch {
+    // 存储被禁用或内容损坏时回到默认布局。
+    return DEFAULT_WORKSPACE_LAYOUT;
+  }
+}
+
+export function writeWorkspaceLayout(prefs: WorkspaceLayoutPrefs): void {
+  try {
+    localStorage.setItem(WORKSPACE_LAYOUT_KEY, JSON.stringify(prefs));
+  } catch {
+    // 持久化失败只影响下次启动的默认布局。
+  }
+}
+
+export function clearWorkspaceLayout(): void {
+  try {
+    localStorage.removeItem(WORKSPACE_LAYOUT_KEY);
+  } catch {
+    // 同上。
+  }
+}
+
 export const RECENT_ROOTS_KEY = "ipx.desktop.workspace.recentRoots";
 export const MAX_RECENT_ROOTS = 8;
 

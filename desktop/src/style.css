@@ -3113,6 +3113,23 @@ button.cite-card:hover {
   grid-template-areas: "files chat";
 }
 
+/* 收起目录后只剩编辑区与对话：显式两列，避免对话落进隐式栅格。 */
+.ws-body.with-chat {
+  grid-template-columns: minmax(0, 1fr) min(var(--chat-width, 380px), 46vw);
+  grid-template-areas: "main chat";
+}
+
+.ws-body.with-chat.chat-left,
+.ws-body.with-chat.chat-center {
+  grid-template-columns: min(var(--chat-width, 380px), 46vw) minmax(0, 1fr);
+  grid-template-areas: "chat main";
+}
+
+.ws-body.with-chat.no-main {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "chat";
+}
+
 .ws-body.with-chat .ws-file-panel {
   grid-area: files;
 }
@@ -6621,23 +6638,38 @@ button.ws-result:hover {
   .ws-page {
     height: calc(100vh - 40px - 30px - 40px);
   }
+  /* 1024px 下三列仍要保留可用编辑宽度：目录与对话都收窄，间距减半。 */
   .ws-body {
-    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 8px;
+    grid-template-columns: 160px minmax(0, 1fr);
   }
   .ws-body.with-files.with-chat {
-    grid-template-columns: 200px minmax(0, 1fr) min(var(--chat-width, 380px), 46vw);
+    grid-template-columns: 160px minmax(0, 1fr) min(var(--chat-width, 380px), 300px);
   }
   .ws-body.with-files.with-chat.chat-left {
-    grid-template-columns: min(var(--chat-width, 380px), 46vw) 200px minmax(0, 1fr);
+    grid-template-columns: min(var(--chat-width, 380px), 300px) 160px minmax(0, 1fr);
   }
   .ws-body.with-files.with-chat.chat-center {
-    grid-template-columns: 200px min(var(--chat-width, 380px), 46vw) minmax(0, 1fr);
+    grid-template-columns: 160px min(var(--chat-width, 380px), 300px) minmax(0, 1fr);
   }
   .ws-body.with-files.with-chat.no-main {
-    grid-template-columns: 200px minmax(0, 1fr);
+    grid-template-columns: 160px minmax(0, 1fr);
   }
   .ws-body.with-files.with-chat.chat-left.no-main {
-    grid-template-columns: min(var(--chat-width, 380px), 46vw) minmax(0, 1fr);
+    grid-template-columns: min(var(--chat-width, 380px), 300px) minmax(0, 1fr);
+  }
+  .ws-body.with-chat {
+    grid-template-columns: minmax(0, 1fr) min(var(--chat-width, 380px), 300px);
+    grid-template-areas: "main chat";
+  }
+  .ws-body.with-chat.chat-left,
+  .ws-body.with-chat.chat-center {
+    grid-template-columns: min(var(--chat-width, 380px), 300px) minmax(0, 1fr);
+    grid-template-areas: "chat main";
+  }
+  .ws-body.with-chat.no-main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "chat";
   }
   .ws-terminal {
     height: 220px;
@@ -6678,23 +6710,36 @@ button.ws-result:hover {
     display: none;
   }
   .ws-body {
-    grid-template-columns: 190px minmax(0, 1fr);
+    grid-template-columns: 150px minmax(0, 1fr);
   }
   /* 窄窗口里对话列保持可用，只压缩宽度：目录与对话同屏是工作区的核心布局。 */
   .ws-body.with-files.with-chat {
-    grid-template-columns: 170px minmax(0, 1fr) min(var(--chat-width, 380px), 46vw);
+    grid-template-columns: 150px minmax(0, 1fr) min(var(--chat-width, 380px), 26vw);
   }
   .ws-body.with-files.with-chat.chat-left {
-    grid-template-columns: min(var(--chat-width, 380px), 46vw) 170px minmax(0, 1fr);
+    grid-template-columns: min(var(--chat-width, 380px), 26vw) 150px minmax(0, 1fr);
   }
   .ws-body.with-files.with-chat.chat-center {
-    grid-template-columns: 170px min(var(--chat-width, 380px), 46vw) minmax(0, 1fr);
+    grid-template-columns: 150px min(var(--chat-width, 380px), 26vw) minmax(0, 1fr);
   }
   .ws-body.with-files.with-chat.no-main {
-    grid-template-columns: 170px minmax(0, 1fr);
+    grid-template-columns: 150px minmax(0, 1fr);
   }
   .ws-body.with-files.with-chat.chat-left.no-main {
-    grid-template-columns: min(var(--chat-width, 380px), 46vw) minmax(0, 1fr);
+    grid-template-columns: min(var(--chat-width, 380px), 26vw) minmax(0, 1fr);
+  }
+  .ws-body.with-chat {
+    grid-template-columns: minmax(0, 1fr) min(var(--chat-width, 380px), 26vw);
+    grid-template-areas: "main chat";
+  }
+  .ws-body.with-chat.chat-left,
+  .ws-body.with-chat.chat-center {
+    grid-template-columns: min(var(--chat-width, 380px), 26vw) minmax(0, 1fr);
+    grid-template-areas: "chat main";
+  }
+  .ws-body.with-chat.no-main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "chat";
   }
   .ws-toolbar .ws-hint {
     display: none;

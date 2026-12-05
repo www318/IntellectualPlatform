@@ -27,6 +27,7 @@ export interface WorkspaceToolbarProps {
   toggleFilePanel: () => void;
   toggleTerminal: () => void;
   changeToolbarPosition: (next: ChromePosition) => void;
+  onResetLayout: () => void;
   readRecentRoots: () => string[];
   forgetRecentRoot: (root: string) => string[];
 }
@@ -66,7 +67,7 @@ function moveMenuFocus(event: ReactKeyboardEvent<HTMLElement>) {
 }
 
 export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
-  const { info, browser, term, toolbarPosition, chatOpen, filePanelOpen, searchOpen, switchMenuOpen, dockMenuOpen, recentRoots, setChatOpen, setDockMenuOpen, setSwitchMenuOpen, setRecentRoots, openDirectory, openSearch, switchWorkspace, toggleBrowser, toggleFilePanel, toggleTerminal, changeToolbarPosition, readRecentRoots, forgetRecentRoot } = props;
+  const { info, browser, term, toolbarPosition, chatOpen, filePanelOpen, searchOpen, switchMenuOpen, dockMenuOpen, recentRoots, setChatOpen, setDockMenuOpen, setSwitchMenuOpen, setRecentRoots, openDirectory, openSearch, switchWorkspace, toggleBrowser, toggleFilePanel, toggleTerminal, changeToolbarPosition, onResetLayout, readRecentRoots, forgetRecentRoot } = props;
   const switchTriggerRef = useRef<HTMLButtonElement | null>(null);
   const switchMenuRef = useRef<HTMLDivElement | null>(null);
   const dockTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -105,7 +106,7 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
       <button
         className={`ws-main-icon${filePanelOpen ? " on" : ""}`}
         type="button"
-        title="文件目录"
+        title="文件目录（⌘B）"
         aria-label="显示或隐藏文件目录"
         aria-pressed={filePanelOpen}
         onClick={toggleFilePanel}
@@ -119,7 +120,7 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
       <button
         className={`ws-main-icon${searchOpen ? " on" : ""}`}
         type="button"
-        title="搜索文件、页面或命令"
+        title="快速打开文件（⌘P）"
         aria-label="搜索文件、页面或命令"
         aria-pressed={searchOpen}
         onClick={openSearch}
@@ -132,7 +133,7 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
       <button
         className={`ws-main-icon${term.open ? " on" : ""}`}
         type="button"
-        title="终端"
+        title="终端（⌘J）"
         aria-label="显示或隐藏终端"
         aria-pressed={term.open}
         onClick={toggleTerminal}
@@ -211,6 +212,18 @@ export function WorkspaceToolbar(props: WorkspaceToolbarProps) {
                 {toolbarPosition === id ? <span className="ws-dock-check">✓</span> : null}
               </button>
             ))}
+            <div className="ws-switch-sep" role="separator" />
+            <button
+              className="ws-dock-item"
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onResetLayout();
+                setDockMenuOpen(false);
+              }}
+            >
+              <span>重置面板布局</span>
+            </button>
           </div>
         ) : null}
       </div>
