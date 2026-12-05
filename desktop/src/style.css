@@ -6302,8 +6302,13 @@ button.ws-result:hover {
 .nav-item .count.danger { background: var(--ipx-danger-soft); color: var(--ipx-danger); }
 
 .btn { border-radius: var(--ipx-radius-sm); border-color: var(--ipx-line-strong); background: var(--ipx-surface); font-weight: 500; }
-.btn.primary { background: var(--ipx-brand); border-color: var(--ipx-brand); color: var(--ipx-surface); box-shadow: none; }
-.btn.primary:hover { background: var(--ipx-brand-hover); border-color: var(--ipx-brand-hover); color: var(--ipx-surface); filter: none; }
+.btn.primary { background: var(--ipx-brand); border-color: var(--ipx-brand); color: var(--ipx-on-brand); box-shadow: none; }
+.btn.primary:hover { background: var(--ipx-brand-hover); border-color: var(--ipx-brand-hover); color: var(--ipx-on-brand); filter: none; }
+
+/* 禁用态必须一眼可见：仅去掉 hover 效果并不能表达「当前不可点」。 */
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn:disabled:hover { filter: none; }
+.btn.primary:disabled:hover { background: var(--ipx-brand); border-color: var(--ipx-brand); }
 
 .chip { height: 20px; border-radius: var(--ipx-radius-xs); background: var(--ipx-surface-2); font-size: var(--ipx-text-11); font-weight: 500; }
 

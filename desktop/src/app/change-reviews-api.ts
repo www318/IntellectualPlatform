@@ -192,6 +192,76 @@ export function arbitrationLabel(action: string): string {
   }
 }
 
+/**
+ * 冲突组状态：服务端使用 open / resolved / escalated。
+ * 未知值原样返回，不伪装成已知状态。
+ */
+export function conflictStatusLabel(status: string): string {
+  if (!status) return "—";
+  switch (status.toLowerCase()) {
+    case "open":
+      return "未终结";
+    case "resolved":
+      return "已终结";
+    case "escalated":
+      return "已升级";
+    default:
+      return status;
+  }
+}
+
+/**
+ * 裁决结果同时可能来自确定性 Resolver（duplicate_merged 等）与人工动作
+ * （KEEP_MEMBER 等）；两套词表都要有中文，空值表示尚未裁决。
+ */
+export function resolutionLabel(value: string): string {
+  switch (value) {
+    case "":
+      return "未裁决";
+    case "duplicate_merged":
+      return "重复已合并";
+    case "severity_adopted":
+      return "采用较高严重度";
+    case "evidence_arbitrated":
+      return "按证据裁决";
+    case "needs_human":
+      return "需人工裁决";
+    default:
+      return arbitrationLabel(value);
+  }
+}
+
+/** 裁决运行状态（RESOLVED / NEEDS_HUMAN）。 */
+export function resolutionStatusLabel(status: string): string {
+  if (!status) return "—";
+  switch (status.toUpperCase()) {
+    case "RESOLVED":
+      return "已裁决";
+    case "NEEDS_HUMAN":
+      return "需人工";
+    default:
+      return status;
+  }
+}
+
+const ASSIGNMENT_STATUS_LABELS: Record<string, string> = {
+  PENDING: "待处理",
+  IN_REVIEW: "审核中",
+  APPROVED: "已接受",
+  REJECTED: "已驳回",
+  NEEDS_CHANGES: "需修订",
+  WITHDRAWN: "已撤回",
+};
+
+/**
+ * 人工审核任务状态机文案。它与 DecisionStage 完全独立：APPROVED 只表示
+ * 审核结论，不代表 VALIDATED。
+ */
+export function assignmentStatusLabel(status: string): string {
+  if (!status) return "—";
+  return ASSIGNMENT_STATUS_LABELS[status] ?? status;
+}
+
 /* ------------------------------------------------------------------ *
  * 请求体：UI 侧形状，函数内显式映射到后端线格式（camelCase → snake_case），
  * 因此不直接复用生成类型。

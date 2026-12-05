@@ -118,4 +118,16 @@ describe("Decision Explorer", () => {
     expect(screen.getByRole("alert").textContent).toContain("403 Forbidden");
     expect(screen.getByRole("button", { name: "重试" })).toBeTruthy();
   });
+
+  it("路由切换到另一个会话时同步 Session 输入框", () => {
+    useDecisionRuns.mockReturnValue(state([RUN]));
+    useDecisionList.mockReturnValue(state([]));
+
+    const view = render(<ChangeReviewDecisionsPage routeId="session-1" />);
+    expect((screen.getByLabelText("Session ID") as HTMLInputElement).value).toBe("session-1");
+
+    view.rerender(<ChangeReviewDecisionsPage routeId="session-2" />);
+
+    expect((screen.getByLabelText("Session ID") as HTMLInputElement).value).toBe("session-2");
+  });
 });

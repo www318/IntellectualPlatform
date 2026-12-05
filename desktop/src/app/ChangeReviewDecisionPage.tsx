@@ -5,6 +5,8 @@ import { useDecisionDetail, useDecisionList } from "./hooks/useChangeReviews";
 import {
   decodeCompositeId,
   encodeCompositeId,
+  resolutionLabel,
+  resolutionStatusLabel,
   stageLabel,
   verdictLabel,
 } from "./change-reviews-api";
@@ -232,8 +234,9 @@ export function ChangeReviewDecisionPage({ routeId }: { routeId: string | null }
               data.conflictResolutions.map((resolution) => (
                 <div key={resolution.id}>
                   <p>
-                    <strong>{resolution.conflictType}</strong> · 裁决 {resolution.resolution} · 状态{" "}
-                    {resolution.status}
+                    <strong>{resolution.conflictType}</strong> · 裁决{" "}
+                    {resolutionLabel(resolution.resolution)} · 状态{" "}
+                    {resolutionStatusLabel(resolution.status)}
                   </p>
                   {resolution.rationale ? <p>依据：{resolution.rationale}</p> : null}
                   <ul className="ep-bullets">

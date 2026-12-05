@@ -2465,6 +2465,12 @@ button.cr-row:hover {
   background: var(--ipx-surface-2);
 }
 
+/* 已选中的审核任务 / 冲突组：左侧色条 + 品牌底色，避免选中后没有任何反馈。 */
+.cr-row.is-active {
+  background: var(--ipx-brand-soft);
+  box-shadow: inset 2px 0 0 var(--ipx-brand);
+}
+
 .cr-row:focus-visible {
   outline: 2px solid var(--ipx-brand);
   outline-offset: -2px;

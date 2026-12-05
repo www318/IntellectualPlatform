@@ -266,4 +266,34 @@ describe("Session Detail", () => {
     fireEvent.click(resolve);
     expect(resolveBatchConflicts).toHaveBeenCalledWith("session-1", "run-9");
   });
+
+  it("事件超过 20 条时如实说明仅展示最近 20 条", () => {
+    useChangeReviewSession.mockReturnValue(
+      state({
+        session: SESSION,
+        agents: [],
+        findings: [],
+        conflicts: [],
+        costs: { sessionId: "session-1", totalUsd: 0, agents: [] },
+      }),
+    );
+    useDecisionRuns.mockReturnValue(state([]));
+    useChangeReviewEventStream.mockReturnValue({
+      events: Array.from({ length: 21 }, (_, index) => ({
+        sequence: index + 1,
+        type: "execution.step.started",
+        payload: {},
+        createdAt: "2026-12-04T00:00:00Z",
+      })),
+      connection: "live",
+      error: "",
+      lastSequence: 21,
+      terminal: false,
+      reconnect: vi.fn(),
+    });
+
+    render(<ChangeReviewSessionPage sessionId="session-1" />);
+
+    expect(screen.getByText(/仅显示最近 20 条事件/)).toBeTruthy();
+  });
 });

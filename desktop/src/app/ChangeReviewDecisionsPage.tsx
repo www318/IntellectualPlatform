@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 import { fmtTime, toast } from "../ui";
 import {
@@ -55,11 +55,20 @@ export function ChangeReviewDecisionsPage({ routeId }: { routeId: string | null 
   const runs = useDecisionRuns(activeSessionId);
   const { data, loading, error, reload } = useDecisionList(activeSessionId, activeRunId);
 
+  // 同一页面内路由切换到另一个会话 / Run 时，输入框跟随地址更新，
+  // 避免仍显示上一个会话 ID 而列表已经是新会话的数据。
+  useEffect(() => {
+    if (routeSessionId) setSessionId(routeSessionId);
+  }, [routeSessionId]);
+
   const decisions = useMemo(
     () => filterDecisions(data ?? [], stage, query),
     [data, stage, query],
   );
-  const counts = useMemo(() => countDecisionsByStage(data ?? []), [data]);
+  const counts = useMemo(
+    () => (data ? countDecisionsByStage(data) : null),
+    [data],
+  );
 
   function openSession(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -152,17 +161,17 @@ export function ChangeReviewDecisionsPage({ routeId }: { routeId: string | null 
           <div className="ep-kpi-grid">
             <div className="ep-kpi">
               <span>全部决策</span>
-              <strong>{counts.total}</strong>
+              <strong>{counts?.total ?? "—"}</strong>
               <small>本 Run · 按 sequence 排序</small>
             </div>
             <div className="ep-kpi">
               <span>{stageLabel("PROPOSED")}</span>
-              <strong>{counts.proposed}</strong>
+              <strong>{counts?.proposed ?? "—"}</strong>
               <small>模型建议</small>
             </div>
             <div className="ep-kpi">
               <span>{stageLabel("VALIDATED")}</span>
-              <strong>{counts.validated}</strong>
+              <strong>{counts?.validated ?? "—"}</strong>
               <small>验证通过后追加</small>
             </div>
           </div>

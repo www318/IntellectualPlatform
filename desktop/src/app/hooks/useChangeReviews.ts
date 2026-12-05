@@ -52,46 +52,76 @@ export interface AsyncState<T> {
   reload: () => Promise<void>;
 }
 
+interface Snapshot<T> {
+  key: string;
+  data: T | null;
+  loading: boolean;
+  error: string;
+}
+
 function useAsync<T>(
   fetcher: () => Promise<T>,
   deps: unknown[],
   enabled = true,
 ): AsyncState<T> {
-  const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState(enabled);
-  const [error, setError] = useState("");
   const requestId = useRef(0);
   const fetcherRef = useRef(fetcher);
   fetcherRef.current = fetcher;
   const depsKey = JSON.stringify(deps);
+  // 快照与参数键绑定：键变化后旧快照立即失效，避免新会话 / 新审核任务
+  // 在加载期间显示上一个键的数据（例如用旧版本号提交新任务）。
+  const [snapshot, setSnapshot] = useState<Snapshot<T>>({
+    key: depsKey,
+    data: null,
+    loading: enabled,
+    error: "",
+  });
 
   const reload = useCallback(async () => {
     if (!enabled) return;
     const id = ++requestId.current;
-    setLoading(true);
-    setError("");
+    setSnapshot((prev) => ({
+      key: depsKey,
+      data: prev.key === depsKey ? prev.data : null,
+      loading: true,
+      error: "",
+    }));
     try {
       const next = await fetcherRef.current();
-      if (id === requestId.current) setData(next);
+      if (id === requestId.current) {
+        setSnapshot({ key: depsKey, data: next, loading: false, error: "" });
+      }
     } catch (cause) {
       if (id === requestId.current) {
-        setError(cause instanceof Error ? cause.message : String(cause));
+        setSnapshot((prev) => ({
+          key: depsKey,
+          data: prev.key === depsKey ? prev.data : null,
+          loading: false,
+          error: cause instanceof Error ? cause.message : String(cause),
+        }));
       }
-    } finally {
-      if (id === requestId.current) setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [depsKey, enabled]);
 
   useEffect(() => {
-    if (!enabled) {
-      setLoading(false);
-      return;
-    }
+    if (!enabled) return;
     void reload();
   }, [reload, enabled]);
 
-  return { data, loading, error, reload };
+  // 参数键已经变化但 effect 尚未执行时，也按「加载中、无数据」处理，
+  // 不把上一组参数的数据渲染到新上下文里。
+  const current =
+    snapshot.key === depsKey
+      ? snapshot
+      : { key: depsKey, data: null, loading: enabled, error: "" };
+
+  return {
+    data: current.data,
+    loading: enabled ? current.loading : false,
+    error: current.error,
+    reload,
+  };
 }
 
 export function useChangeReviewSessions(): AsyncState<ChangeReviewSession[]> {

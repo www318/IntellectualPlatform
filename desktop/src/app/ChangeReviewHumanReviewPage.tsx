@@ -18,6 +18,7 @@ import {
   useHumanReviewQueue,
 } from "./hooks/useChangeReviews";
 import {
+  assignmentStatusLabel,
   createHumanReview,
   encodeCompositeId,
   stageLabel,
@@ -121,6 +122,12 @@ export function ChangeReviewHumanReviewPage({ sessionId }: { sessionId: string |
     setWithdrawConflict(null);
     setWithdrawn(false);
     setWithdrawReason("");
+    // 新任务对应新的表单：不把上一个任务的理由与裁决带过来。
+    setReason("");
+    setVerdict("ACCEPT");
+    // 切换审核任务是新的用户操作：幂等键不能跨任务复用，否则服务端可能
+    // 把上一个任务的裁决结果重放给当前任务。
+    idempotencyKey.current = crypto.randomUUID();
   }, [selectedId]);
 
   if (!sessionId) {
@@ -194,6 +201,8 @@ export function ChangeReviewHumanReviewPage({ sessionId }: { sessionId: string |
         expectedVersion: detail.data.assignment.version,
         reason: withdrawReason.trim(),
       });
+      // 撤回后旧提交结果的任务状态已经过时，避免同时显示「已提交」与「已撤回」。
+      setResult(null);
       setWithdrawn(true);
       setWithdrawReason("");
       await refreshAll();
@@ -296,9 +305,10 @@ export function ChangeReviewHumanReviewPage({ sessionId }: { sessionId: string |
               {items.map((item) => (
                 <button
                   key={item.id}
-                  className="cr-row"
+                  className={selectedId === item.id ? "cr-row is-active" : "cr-row"}
                   type="button"
                   data-assignment-id={item.id}
+                  aria-pressed={selectedId === item.id}
                   onClick={() => setSelectedId(item.id)}
                 >
                   <span className="cr-row-main">
@@ -306,14 +316,14 @@ export function ChangeReviewHumanReviewPage({ sessionId }: { sessionId: string |
                       #{item.decisionId.slice(0, 8)} · {item.findingTitle || "（无标题）"}
                     </span>
                     <span className="task-sub">
-                      {item.status} · {verdictLabel(item.decisionVerdict ?? "")} · v{item.version} ·{" "}
-                      {fmtTime(item.createdAt)}
+                      {assignmentStatusLabel(item.status)} · {verdictLabel(item.decisionVerdict ?? "")}{" "}
+                      · v{item.version} · {fmtTime(item.createdAt)}
                       {item.latestHumanDecision
                         ? ` · 最近裁决 ${item.latestHumanDecision.verdict ?? "—"}`
                         : ""}
                     </span>
                   </span>
-                  <span className="chip">{item.status}</span>
+                  <span className="chip">{assignmentStatusLabel(item.status)}</span>
                 </button>
               ))}
             </div>
@@ -342,7 +352,8 @@ export function ChangeReviewHumanReviewPage({ sessionId }: { sessionId: string |
             <>
               <ul className="ep-bullets">
                 <li>
-                  任务 {current.assignment.id.slice(0, 8)} · 状态 {current.assignment.status} · 版本{" "}
+                  任务 {current.assignment.id.slice(0, 8)} · 状态{" "}
+                  {assignmentStatusLabel(current.assignment.status)} · 版本{" "}
                   {current.assignment.version}
                 </li>
                 <li>
@@ -451,7 +462,8 @@ export function ChangeReviewHumanReviewPage({ sessionId }: { sessionId: string |
                 <div className="ep-note">
                   <p>
                     已提交：{result.humanDecision.verdict} · 任务状态{" "}
-                    {result.assignment.status} · 版本 {result.assignment.version}
+                    {assignmentStatusLabel(result.assignment.status)} · 版本{" "}
+                    {result.assignment.version}
                     {result.replayed ? "（幂等重放，未产生新记录）" : ""}
                   </p>
                   <p className="ep-muted">

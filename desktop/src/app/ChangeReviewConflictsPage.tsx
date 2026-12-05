@@ -16,8 +16,11 @@ import { connectionLabel, useChangeReviewEventStream } from "./change-review-eve
 import {
   arbitrateConflict,
   arbitrationLabel,
+  conflictStatusLabel,
   decodeCompositeId,
   encodeCompositeId,
+  resolutionLabel,
+  resolutionStatusLabel,
   stageLabel,
   verdictLabel,
   type ConflictArbitrationAction,
@@ -246,9 +249,10 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
               {groups.map((group) => (
                 <button
                   key={group.id}
-                  className="cr-row"
+                  className={selected === group.id ? "cr-row is-active" : "cr-row"}
                   type="button"
                   data-conflict-id={group.id}
+                  aria-pressed={selected === group.id}
                   onClick={() => setSelected(group.id)}
                 >
                   <span className="cr-row-main">
@@ -258,8 +262,8 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
                       {fmtTime(group.createdAt)}
                     </span>
                   </span>
-                  <span className="chip">{group.status}</span>
-                  <span className="time">{verdictLabel(group.resolution ?? "")}</span>
+                  <span className="chip">{conflictStatusLabel(group.status)}</span>
+                  <span className="time">{resolutionLabel(group.resolution ?? "")}</span>
                 </button>
               ))}
             </div>
@@ -287,10 +291,10 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
               <>
                 <ul className="ep-bullets">
                   <li>
-                    类型 {active.conflictType} · 状态 {active.status} · 成员 {active.memberCount} ·
-                    版本 v{active.version}
+                    类型 {active.conflictType} · 状态 {conflictStatusLabel(active.status)} · 成员{" "}
+                    {active.memberCount} · 版本 v{active.version}
                   </li>
-                  <li>当前裁决 {arbitrationLabel(active.resolution) || "（无）"}</li>
+                  <li>当前裁决 {resolutionLabel(active.resolution)}</li>
                   <li>
                     规范 Finding：{active.canonicalFindingId?.slice(0, 8) ?? "未归一"} · 创建于{" "}
                     {fmtTime(active.createdAt)}
@@ -375,7 +379,8 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
                   active.resolutionHistory.map((resolution) => (
                     <div key={resolution.id} className="ep-note">
                       <p>
-                        <strong>{resolution.resolution}</strong> · {resolution.status} · Resolver{" "}
+                        <strong>{resolutionLabel(resolution.resolution)}</strong> ·{" "}
+                        {resolutionStatusLabel(resolution.status)} · Resolver{" "}
                         {resolution.resolverVersion || "—"} · {fmtTime(resolution.createdAt)}
                       </p>
                       {resolution.rationale ? <p>依据：{resolution.rationale}</p> : null}
@@ -402,8 +407,9 @@ export function ChangeReviewConflictsPage({ sessionId }: { sessionId: string | n
                   <ul className="ep-bullets">
                     {active.arbitrations.map((item) => (
                       <li key={item.id}>
-                        {arbitrationLabel(item.action)} · {item.status} · v{item.previousVersion} → v
-                        {item.newVersion} · {item.actorUserId} · {fmtTime(item.createdAt)}
+                        {arbitrationLabel(item.action)} · {conflictStatusLabel(item.status)} · v
+                        {item.previousVersion} → v{item.newVersion} · {item.actorUserId} ·{" "}
+                        {fmtTime(item.createdAt)}
                         {item.rationale ? ` · ${item.rationale}` : ""}
                       </li>
                     ))}

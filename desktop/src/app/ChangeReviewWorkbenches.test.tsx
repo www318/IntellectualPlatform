@@ -373,6 +373,27 @@ describe("Diff Viewer", () => {
     expect(document.querySelectorAll(".cr-diff-line.is-add")).toHaveLength(1);
     expect(document.querySelector(".cr-diff [style]")).toBeNull();
   });
+
+  it("跨页证据定位只应用一次，用户仍可切换到其他文件", () => {
+    useSessionDiff.mockReturnValue(
+      state({
+        sessionId: "session-1",
+        files: [
+          { path: "src/auth.py", status: "modified", additions: 1, deletions: 1, diff: "@@ -1 +1 @@" },
+          { path: "src/query.py", status: "modified", additions: 1, deletions: 1, diff: "@@ -2 +2 @@" },
+        ],
+      }),
+    );
+    render(<ChangeReviewDiffPanel sessionId="session-1" focusPath="src/auth.py" />);
+
+    const select = screen.getByLabelText("文件") as HTMLSelectElement;
+    expect(select.value).toBe("src/auth.py");
+
+    fireEvent.change(select, { target: { value: "src/query.py" } });
+
+    // 证据定位不应把文件下拉框锁死。
+    expect((screen.getByLabelText("文件") as HTMLSelectElement).value).toBe("src/query.py");
+  });
 });
 
 describe("Conflict Workspace", () => {
@@ -432,6 +453,28 @@ describe("Conflict Workspace", () => {
     render(<ChangeReviewConflictsPage sessionId="session-1" />);
 
     expect(screen.getByText("该会话没有冲突组")).toBeTruthy();
+  });
+
+  it("选中的冲突组有 aria-pressed 与选中样式，避免列表没有反馈", () => {
+    useChangeReviewSession.mockReturnValue(
+      state({
+        session: SESSION,
+        agents: [],
+        findings: [],
+        conflicts: [CONFLICT],
+        costs: { sessionId: "session-1", totalUsd: 0, agents: [] },
+      }),
+    );
+    useConflictDetail.mockReturnValue(state(CONFLICT_DETAIL));
+
+    render(<ChangeReviewConflictsPage sessionId="session-1" />);
+    const row = document.querySelector('[data-conflict-id="conflict-1"]') as HTMLButtonElement;
+    expect(row.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(row);
+
+    expect(row.getAttribute("aria-pressed")).toBe("true");
+    expect(row.className).toContain("is-active");
   });
 
   it("提交人工裁决时携带冲突组版本，409 时提示重新读取", async () => {
@@ -707,6 +750,99 @@ describe("Human Review 提交", () => {
     expect(await screen.findByText("撤回原因不能为空")).toBeTruthy();
     expect(withdrawHumanReview).not.toHaveBeenCalled();
   });
+
+  it("撤回成功后不再展示已过期的提交结果", async () => {
+    useHumanReviewQueue.mockReturnValue(state(QUEUE));
+    useHumanReviewDetail.mockReturnValue(state(REVIEW_DETAIL));
+    submitHumanVerdict.mockResolvedValue({
+      assignment: { ...QUEUE.items[0], status: "APPROVED", version: 4 },
+      humanDecision: {
+        id: "hd-1",
+        decisionId: "decision-1",
+        assignmentId: "assignment-1",
+        actorUserId: "user-1",
+        verdict: "ACCEPT",
+        reason: "ok",
+        sequence: 1,
+        createdAt: "2026-12-04T00:00:00Z",
+      },
+      history: [],
+      validation: { status: "NOT_TRIGGERED", reason: "仅 ACCEPT 触发" },
+      replayed: false,
+    });
+    withdrawHumanReview.mockResolvedValue({ ...QUEUE.items[0], status: "WITHDRAWN", version: 5 });
+
+    render(<ChangeReviewHumanReviewPage sessionId="session-1" />);
+    fireEvent.click(screen.getByText(/Ambiguous authorization/));
+
+    fireEvent.change(screen.getByPlaceholderText(/说明你依据哪些证据/), {
+      target: { value: "证据充分" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "提交裁决" }));
+    await waitFor(() => expect(screen.getByText(/已提交：ACCEPT/)).toBeTruthy());
+
+    fireEvent.change(screen.getByPlaceholderText(/说明为什么撤回/), {
+      target: { value: "任务指派有误" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "撤回任务" }));
+
+    await waitFor(() => expect(screen.getByText(/已撤回该审核任务/)).toBeTruthy());
+    // 撤回后旧的任务状态已过时，不能再同时显示「已提交 · APPROVED」。
+    expect(screen.queryByText(/已提交：ACCEPT/)).toBeNull();
+  });
+
+  it("切换审核任务后使用新的幂等键，避免把上一个任务的结果重放", async () => {
+    const second = {
+      ...QUEUE.items[0],
+      id: "assignment-2",
+      decisionId: "decision-2",
+      findingTitle: "第二个审核任务",
+    };
+    useHumanReviewQueue.mockReturnValue(state({ ...QUEUE, items: [QUEUE.items[0], second] }));
+    useHumanReviewDetail.mockImplementation((_sid: unknown, assignmentId: unknown) =>
+      state(assignmentId === "assignment-2" ? { ...REVIEW_DETAIL, assignment: second } : REVIEW_DETAIL),
+    );
+    submitHumanVerdict
+      .mockRejectedValueOnce(new Error("网络失败"))
+      .mockResolvedValueOnce({
+        assignment: { ...second, status: "APPROVED", version: 4 },
+        humanDecision: {
+          id: "hd-2",
+          decisionId: "decision-2",
+          assignmentId: "assignment-2",
+          actorUserId: "user-1",
+          verdict: "ACCEPT",
+          reason: "ok",
+          sequence: 1,
+          createdAt: "2026-12-04T00:00:00Z",
+        },
+        history: [],
+        validation: { status: "NOT_TRIGGERED", reason: "仅 ACCEPT 触发" },
+        replayed: false,
+      });
+
+    render(<ChangeReviewHumanReviewPage sessionId="session-1" />);
+    fireEvent.click(document.querySelector('[data-assignment-id="assignment-1"]')!);
+    fireEvent.change(screen.getByPlaceholderText(/说明你依据哪些证据/), {
+      target: { value: "第一个任务" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "提交裁决" }));
+    await waitFor(() => expect(screen.getByText("网络失败")).toBeTruthy());
+
+    fireEvent.click(document.querySelector('[data-assignment-id="assignment-2"]')!);
+    // 新任务不携带上一个任务的理由。
+    expect((screen.getByPlaceholderText(/说明你依据哪些证据/) as HTMLTextAreaElement).value).toBe("");
+    fireEvent.change(screen.getByPlaceholderText(/说明你依据哪些证据/), {
+      target: { value: "第二个任务" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "提交裁决" }));
+
+    await waitFor(() => expect(submitHumanVerdict).toHaveBeenCalledTimes(2));
+    const firstKey = submitHumanVerdict.mock.calls[0][3];
+    const secondKey = submitHumanVerdict.mock.calls[1][3];
+    expect(firstKey).toBeTruthy();
+    expect(secondKey).not.toBe(firstKey);
+  });
 });
 
 describe("Reviewer Execution Trace", () => {
@@ -784,5 +920,36 @@ describe("Reviewer Execution Trace", () => {
     render(<ChangeReviewTracePage sessionId="session-1" />);
 
     expect(screen.getByText("该会话没有 Reviewer 执行记录")).toBeTruthy();
+  });
+
+  it("长事件流只渲染最近 200 条并说明折叠数量", () => {
+    useChangeReviewSession.mockReturnValue(
+      state({
+        session: SESSION,
+        agents: [],
+        findings: [],
+        conflicts: [],
+        costs: { sessionId: "session-1", totalUsd: 0, agents: [] },
+      }),
+    );
+    useDecisionRuns.mockReturnValue(state([]));
+    useChangeReviewEventStream.mockReturnValue({
+      events: Array.from({ length: 201 }, (_, index) => ({
+        sequence: index + 1,
+        type: "execution.step.started",
+        payload: {},
+        createdAt: "2026-12-04T00:00:00Z",
+      })),
+      connection: "live",
+      error: "",
+      lastSequence: 201,
+      terminal: false,
+      reconnect: vi.fn(),
+    });
+
+    render(<ChangeReviewTracePage sessionId="session-1" />);
+
+    expect(document.querySelectorAll(".trace-row")).toHaveLength(200);
+    expect(screen.getByText(/仅显示最近 200 条事件/)).toBeTruthy();
   });
 });

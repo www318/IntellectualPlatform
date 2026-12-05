@@ -122,19 +122,26 @@ export function ChangeReviewTracePage({ sessionId }: { sessionId: string | null 
             <LoadingState label="正在等待事件" />
           )
         ) : (
-          <TraceFeed
-            entries={stream.events.map((event) => ({
-              id: String(event.sequence),
-              sequence: event.sequence,
-              timestamp: event.createdAt,
-              type: event.type,
-              detail: reviewEventDetail(event.payload),
-            }))}
-            labelOf={eventLabel}
-            showSequence
-            scrollable
-            maxHeight={280}
-          />
+          <>
+            <TraceFeed
+              entries={stream.events.slice(-200).map((event) => ({
+                id: String(event.sequence),
+                sequence: event.sequence,
+                timestamp: event.createdAt,
+                type: event.type,
+                detail: reviewEventDetail(event.payload),
+              }))}
+              labelOf={eventLabel}
+              showSequence
+              scrollable
+              maxHeight={280}
+            />
+            {stream.events.length > 200 ? (
+              <p className="ep-muted" role="status">
+                仅显示最近 200 条事件；更早的 {stream.events.length - 200} 条已折叠，完整序号范围见会话事件流。
+              </p>
+            ) : null}
+          </>
         )}
         <p className="ep-muted">
           进行中任务 {summary.runningTasks.length} · 已完成 {summary.finishedTasks.length} · 失败{" "}

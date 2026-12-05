@@ -52,7 +52,12 @@ const STATUS: Record<string, { label: string; tone: string }> = {
   waiting_approval: { label: "等待审批", tone: "warn" },
   waiting_input: { label: "等待输入", tone: "warn" },
   paused: { label: "已暂停", tone: "" },
+  prepared: { label: "已准备", tone: "" },
+  pending: { label: "待处理", tone: "warn" },
   completed: { label: "已完成", tone: "ok" },
+  partially_completed: { label: "部分完成", tone: "warn" },
+  // Reviewer / 子任务的成功态（小写），与账本大写 SUCCEEDED 区分来源但文案一致。
+  succeeded: { label: "已成功", tone: "ok" },
   failed: { label: "失败", tone: "danger" },
   // Agent 步骤的恢复语义：重试是过程态，结果未知需要人工核实，都不是「失败」。
   retrying: { label: "重试中", tone: "brand" },

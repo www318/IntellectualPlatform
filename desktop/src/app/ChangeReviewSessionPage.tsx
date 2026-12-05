@@ -5,6 +5,7 @@ import { Button, EmptyState, ErrorState, LoadingState, PageHead } from "./ui";
 import { goBack, useNavigate } from "./router";
 import { useChangeReviewSession, useDecisionRuns } from "./hooks/useChangeReviews";
 import {
+  conflictStatusLabel,
   createAnalysisBatch,
   decodeCompositeId,
   encodeCompositeId,
@@ -277,6 +278,11 @@ export function ChangeReviewSessionPage({ sessionId: routeId }: { sessionId: str
                 ))}
               </ul>
             )}
+            {stream.events.length > 20 ? (
+              <p className="ep-muted" role="status">
+                仅显示最近 20 条事件；完整事件流见「执行轨迹」页。
+              </p>
+            ) : null}
             <p className="ep-muted">
               进行中任务 {summary.runningTasks.length} · 已完成任务 {summary.finishedTasks.length} ·
               失败 {summary.failedTasks.length} · 用量 {summary.promptTokens} +{" "}
@@ -410,7 +416,8 @@ export function ChangeReviewSessionPage({ sessionId: routeId }: { sessionId: str
               <ul className="ep-bullets">
                 {data.conflicts.map((group) => (
                   <li key={group.id}>
-                    {group.conflictType} · {group.status} · 成员 {group.members.length} · v
+                    {group.conflictType} · {conflictStatusLabel(group.status)} · 成员{" "}
+                    {group.members.length} · v
                     {group.version} · ID {group.id.slice(0, 8)}{" "}
                     <Button
                       size="sm"

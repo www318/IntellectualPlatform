@@ -5,6 +5,8 @@ import { Button, EmptyState, ErrorState, LoadingState, PageHead } from "./ui";
 import { useNavigate } from "./router";
 import { useReviewReport } from "./hooks/useChangeReviews";
 import {
+  assignmentStatusLabel,
+  conflictStatusLabel,
   encodeCompositeId,
   stageLabel,
   verdictLabel,
@@ -98,7 +100,7 @@ export function buildMarkdown(report: ReviewReport): string {
       "Conflicts",
       report.conflicts.map(
         (conflict) =>
-          `- ${conflict.conflictType} · ${conflict.status} · 成员 ${conflict.members.length} · v${conflict.version}${conflict.resolutionReason ? ` · ${conflict.resolutionReason}` : ""}`,
+          `- ${conflict.conflictType} · ${conflictStatusLabel(conflict.status)} · 成员 ${conflict.members.length} · v${conflict.version}${conflict.resolutionReason ? ` · ${conflict.resolutionReason}` : ""}`,
       ),
     ),
   );
@@ -108,7 +110,7 @@ export function buildMarkdown(report: ReviewReport): string {
       "Human Review",
       report.humanReview.assignments.map(
         (assignment) =>
-          `- 任务 ${assignment.id.slice(0, 8)} · ${assignment.status} · v${assignment.version} · Decision ${assignment.decisionId.slice(0, 8)}`,
+          `- 任务 ${assignment.id.slice(0, 8)} · ${assignmentStatusLabel(assignment.status)} · v${assignment.version} · Decision ${assignment.decisionId.slice(0, 8)}`,
       ),
     ),
   );
@@ -437,8 +439,9 @@ export function ChangeReviewReportPage({ sessionId }: { sessionId: string | null
               <ul className="ep-bullets">
                 {data.conflicts.map((conflict) => (
                   <li key={conflict.id}>
-                    {conflict.conflictType} · {conflict.status} · 成员 {conflict.members.length} · v
-                    {conflict.version} · 人工裁决 {conflict.arbitrations.length} 条
+                    {conflict.conflictType} · {conflictStatusLabel(conflict.status)} · 成员{" "}
+                    {conflict.members.length} · v{conflict.version} · 人工裁决{" "}
+                    {conflict.arbitrations.length} 条
                     {conflict.resolutionReason ? ` · ${conflict.resolutionReason}` : ""}
                   </li>
                 ))}
@@ -462,8 +465,9 @@ export function ChangeReviewReportPage({ sessionId }: { sessionId: string | null
               <ul className="ep-bullets">
                 {data.humanReview.assignments.map((assignment) => (
                   <li key={assignment.id}>
-                    任务 {assignment.id.slice(0, 8)} · {assignment.status} · v{assignment.version} ·
-                    Decision {assignment.decisionId.slice(0, 8)} · {fmtTime(assignment.createdAt)}
+                    任务 {assignment.id.slice(0, 8)} · {assignmentStatusLabel(assignment.status)} · v
+                    {assignment.version} · Decision {assignment.decisionId.slice(0, 8)} ·{" "}
+                    {fmtTime(assignment.createdAt)}
                   </li>
                 ))}
                 {data.humanReview.humanDecisions.map((decision) => (

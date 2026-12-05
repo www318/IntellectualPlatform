@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { EmptyState, ErrorState, LoadingState, Select } from "./ui";
 import { useSessionDiff } from "./hooks/useChangeReviews";
@@ -31,14 +31,18 @@ export function ChangeReviewDiffPanel({
   const { data, loading, error, reload } = useSessionDiff(sessionId);
   const files = data?.files ?? [];
   const [path, setPath] = useState(focusPath ?? "");
+  // 跨页定位只应用一次：否则用户切到其他文件后，effect 会再次把选择
+  // 强制拉回证据文件，文件下拉框等于被锁死。
+  const appliedFocus = useRef<string | null>(null);
 
   useEffect(() => {
     if (files.length === 0) return;
-    const preferred =
-      focusPath && files.some((item) => item.path === focusPath) ? focusPath : null;
-    if (preferred) {
-      if (path !== preferred) setPath(preferred);
-      return;
+    if (focusPath && appliedFocus.current !== focusPath) {
+      appliedFocus.current = focusPath;
+      if (files.some((item) => item.path === focusPath)) {
+        if (path !== focusPath) setPath(focusPath);
+        return;
+      }
     }
     if (!files.some((item) => item.path === path)) setPath(files[0].path);
   }, [files, path, focusPath]);

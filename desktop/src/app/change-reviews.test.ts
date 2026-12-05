@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  assignmentStatusLabel,
+  conflictStatusLabel,
   countDecisionsByStage,
   decodeCompositeId,
   encodeCompositeId,
   filterDecisions,
+  resolutionLabel,
+  resolutionStatusLabel,
   stageLabel,
   verdictLabel,
   type DecisionRecord,
@@ -72,5 +76,24 @@ describe("decision 文案", () => {
     expect(verdictLabel("SOMETHING_NEW")).toBe("SOMETHING_NEW");
     expect(stageLabel("VALIDATED")).toBe("已验证");
     expect(stageLabel("PROPOSED")).toBe("已提议");
+  });
+});
+
+describe("冲突与人工审核文案", () => {
+  it("冲突状态、裁决结果与审核任务状态都有中文标签", () => {
+    expect(conflictStatusLabel("open")).toBe("未终结");
+    expect(conflictStatusLabel("ESCALATED")).toBe("已升级");
+    expect(resolutionLabel("duplicate_merged")).toBe("重复已合并");
+    expect(resolutionLabel("KEEP_MEMBER")).toBe("保留该成员");
+    expect(resolutionLabel("")).toBe("未裁决");
+    expect(resolutionStatusLabel("NEEDS_HUMAN")).toBe("需人工");
+    expect(assignmentStatusLabel("PENDING")).toBe("待处理");
+    expect(assignmentStatusLabel("WITHDRAWN")).toBe("已撤回");
+  });
+
+  it("未知值原样返回，不伪装成已知状态", () => {
+    expect(conflictStatusLabel("SOMETHING")).toBe("SOMETHING");
+    expect(resolutionLabel("SOMETHING")).toBe("SOMETHING");
+    expect(assignmentStatusLabel("SOMETHING")).toBe("SOMETHING");
   });
 });
