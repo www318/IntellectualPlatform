@@ -346,6 +346,43 @@
 | 截图 | 指挥中心与任务详情 Trace 截图位于 `.screenshots/ui16-phase3/`（本地产物，不入库） |
 | 控制台 | 截图脚本无 `pageerror` 与 console error |
 
+## Phase 4 实施结果（已完成）
+
+### 修改文件
+
+| 文件 | 变更 |
+| --- | --- |
+| `ChangeReviewTracePage.tsx` | Reviewer 列表改为并行泳道；删除重复的"Reviewer 产出的 Finding"与"执行时间线"面板；Finding 归属进入泳道 |
+| `ChangeReviewWorkbenches.test.tsx` | 断言泳道、耗时、token、Finding 归属，并确认重复面板已移除 |
+| `enterprise.css` | 新增 `.cr-lane*`、`.cr-finding-chip` 泳道样式 |
+| `docs/design/UI-16-AUDIT.md` | 本报告 |
+
+### 行为变化
+
+- 每个 Reviewer 一行泳道：角色、状态、耗时、token、成本、完成时间、Finding 归属。
+- 耗时条按 `latency_ms` 相对长度展示；后端没有绝对开始时间，因此不伪造并行时间轴。
+- 删除重复的 Reviewer 列表、Finding 列表与文本时间线，保留"执行关系"作为归属说明。
+- "执行关系"继续明确写出"连线仅表达归属，不代表执行先后"。
+
+### 本轮未做
+
+- 不新增后端字段；没有 `startedAt` 就不画绝对甘特图。
+- 不改变 Decision Run 跳转与事件流逻辑。
+- 不引入图表库或虚拟滚动。
+
+### 验收
+
+| 项 | 结果 |
+| --- | --- |
+| Desktop TypeScript | `tsc --noEmit` 通过 |
+| Desktop 单元测试 | 54 个文件、365 个用例全部通过 |
+| Desktop Build | `vite build` 通过；仅有既有 chunk 体积提示 |
+| Reviewer 泳道 | 3 条泳道、3 条耗时条、2 个 Finding chip |
+| 重复面板 | "执行时间线"与"Reviewer 产出的 Finding"均不再渲染 |
+| 1024px | 无横向溢出 |
+| 截图 | `.screenshots/ui16-phase4/`（本地产物，不入库） |
+| 控制台 | 截图脚本无 `pageerror` 与 console error |
+
 ## 风险与明确不做
 
 **风险**

@@ -767,6 +767,13 @@ describe("Reviewer Execution Trace", () => {
     expect(document.body.textContent).toContain("Review Session session-");
     expect(document.body.textContent).toContain("├─ security");
     expect(document.body.textContent).toContain("└─ Decision Runs 1 次");
+    // Reviewer 改成并行泳道后，耗时、token、成本与 Finding 归属都在同一行。
+    expect(screen.getByText("Reviewer 并行泳道")).toBeTruthy();
+    expect(document.body.textContent).toContain("1200ms");
+    expect(document.body.textContent).toContain("150 tokens");
+    expect(document.body.textContent).toContain("Missing authorization");
+    expect(screen.queryByText("执行时间线")).toBeNull();
+    expect(screen.queryByText("Reviewer 产出的 Finding")).toBeNull();
   });
 
   it("无 Agent 时显示空态", () => {

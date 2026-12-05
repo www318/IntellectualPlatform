@@ -2333,6 +2333,94 @@ button.cr-row:hover {
   flex: none;
 }
 
+/* Reviewer 并行泳道：条长只表示 latency_ms 的相对大小，不伪造绝对开始时间。 */
+
+.cr-lanes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 0 8px;
+}
+
+.cr-lane {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 8px;
+  background: var(--ipx-surface);
+}
+
+.cr-lane-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cr-lane-meta {
+  margin-left: auto;
+  color: var(--ipx-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cr-lane-head .time {
+  color: var(--ipx-muted-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cr-lane-track {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--ipx-surface-2);
+}
+
+.cr-lane-bar {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ipx-line-strong);
+}
+
+.cr-lane-bar.is-ok { background: var(--ipx-ok); }
+.cr-lane-bar.is-warn { background: var(--ipx-warn); }
+.cr-lane-bar.is-brand { background: var(--ipx-brand); }
+.cr-lane-bar.is-danger { background: var(--ipx-danger); }
+
+.cr-lane-findings {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ipx-muted);
+}
+
+.cr-lane-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.cr-finding-chip {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 1px 6px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 999px;
+  background: var(--ipx-surface-2);
+  color: var(--ipx-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-lane-error {
+  color: var(--ipx-danger);
+}
+
 /* Diff 查看器：只读 Unified Diff，颜色走语义 Token，明暗主题都可读。 */
 .cr-diff-select {
   width: 100%;

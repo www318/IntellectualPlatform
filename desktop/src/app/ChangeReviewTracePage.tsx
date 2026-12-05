@@ -55,6 +55,10 @@ export function ChangeReviewTracePage({ sessionId }: { sessionId: string | null 
   const findings = data?.findings ?? [];
   const succeeded = agents.filter((agent) => agent.status === "succeeded").length;
   const failed = agents.filter((agent) => agent.status === "failed").length;
+  const maxLatency = Math.max(1, ...agents.map((agent) => agent.latency_ms ?? 0));
+  const orderedAgents = [...agents].sort(
+    (a, b) => (a.completedAt || "").localeCompare(b.completedAt || "") || a.role.localeCompare(b.role),
+  );
 
   function findingsOf(role: string) {
     return findings.filter(
@@ -193,69 +197,59 @@ export function ChangeReviewTracePage({ sessionId }: { sessionId: string | null 
 
           <section className="panel ep-panel">
             <div className="panel-head">
-              <h2>Reviewer（{agents.length}）</h2>
+              <h2>Reviewer 并行泳道</h2>
+              <span className="more">{agents.length} 个角色</span>
             </div>
-            <div>
-              {agents.map((agent) => {
+            <p className="ep-muted">
+              同一次审查会话内的 Reviewer 并行执行；条长按各自 latency_ms 相对展示。
+              Finding 归属只表示来源角色，不代表执行先后。
+            </p>
+            <div className="cr-lanes">
+              {orderedAgents.map((agent) => {
                 const own = findingsOf(agent.role);
+                const meta = statusMeta(agent.status);
+                const latency = agent.latency_ms ?? 0;
+                const width = Math.max(4, Math.round((latency / maxLatency) * 100));
+                const tokens = (agent.prompt_tokens ?? 0) + (agent.completion_tokens ?? 0);
                 return (
-                  <div key={agent.id} className="cr-row" data-agent-id={agent.id}>
-                    <span className="cr-row-main">
+                  <div key={agent.id} className="cr-lane" data-agent-id={agent.id}>
+                    <div className="cr-lane-head">
                       <span className="task-name">{agent.role}</span>
-                      <span className="task-sub">
-                        {own.length} 个 Finding · {agent.prompt_tokens ?? 0} +{" "}
-                        {agent.completion_tokens ?? 0} tokens · {agent.latency_ms ?? 0}ms · $
-                        {agent.costUsd.toFixed(4)}
-                        {agent.error ? ` · 错误：${agent.error}` : ""}
-                        {agent.skip_reason ? ` · 跳过：${agent.skip_reason}` : ""}
+                      <span className={`chip${meta.tone ? ` ${meta.tone}` : ""}`}>{meta.label}</span>
+                      <span className="cr-lane-meta">
+                        {latency}ms · {tokens} tokens · ${agent.costUsd.toFixed(4)}
                       </span>
-                    </span>
-                    <span className="chip">{statusMeta(agent.status).label}</span>
-                    <span className="time">{fmtTime(agent.completedAt)}</span>
+                      <span className="time">{fmtTime(agent.completedAt)}</span>
+                    </div>
+                    <div className="cr-lane-track" aria-hidden="true">
+                      <span
+                        className={`cr-lane-bar${meta.tone ? ` is-${meta.tone}` : ""}`}
+                        style={{ width: `${width}%` }}
+                      />
+                    </div>
+                    <div className="cr-lane-findings">
+                      <span className="cr-lane-count">{own.length} 个 Finding</span>
+                      {own.map((finding) => (
+                        <span
+                          key={finding.id}
+                          className="cr-finding-chip"
+                          title={`${finding.severity} · ${finding.title}`}
+                        >
+                          {finding.severity} · {finding.title}
+                          {finding.filePath ? ` · ${finding.filePath}` : ""}
+                        </span>
+                      ))}
+                      {agent.error ? (
+                        <span className="cr-lane-error">错误：{agent.error}</span>
+                      ) : null}
+                      {agent.skip_reason ? (
+                        <span className="cr-lane-error">跳过：{agent.skip_reason}</span>
+                      ) : null}
+                    </div>
                   </div>
                 );
               })}
             </div>
-          </section>
-
-          <section className="panel ep-panel">
-            <div className="panel-head">
-              <h2>Reviewer 产出的 Finding</h2>
-            </div>
-            {agents.every((agent) => findingsOf(agent.role).length === 0) ? (
-              <EmptyState
-                title="没有按 Reviewer 归属的 Finding"
-                description="Reviewer 执行完成前不会产出 Finding；执行后会按来源角色归到这里。"
-              />
-            ) : (
-              <ul className="ep-bullets">
-                {agents.flatMap((agent) =>
-                  findingsOf(agent.role).map((finding) => (
-                    <li key={`${agent.id}-${finding.id}`}>
-                      {agent.role} · {finding.severity} · {finding.title}
-                      {finding.filePath ? ` · ${finding.filePath}` : ""}
-                      {finding.startLine != null ? `:${finding.startLine}` : ""}
-                    </li>
-                  )),
-                )}
-              </ul>
-            )}
-          </section>
-
-          <section className="panel ep-panel">
-            <div className="panel-head">
-              <h2>执行时间线</h2>
-            </div>
-            <ul className="ep-bullets">
-              {[...agents]
-                .sort((a, b) => (a.completedAt || "").localeCompare(b.completedAt || ""))
-                .map((agent) => (
-                  <li key={`time-${agent.id}`}>
-                    {fmtTime(agent.completedAt)} · {agent.role} ·{" "}
-                    {statusMeta(agent.status).label}
-                  </li>
-                ))}
-            </ul>
           </section>
 
           {(runs.data ?? []).length > 0 ? (
