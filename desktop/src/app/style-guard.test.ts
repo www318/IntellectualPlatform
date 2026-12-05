@@ -90,6 +90,25 @@ describe("design token guard", () => {
     }
     expect(offenders).toEqual([]);
   });
+
+  it("引用的 CSS 变量必须已定义，或带显式回退", () => {
+    const files = readdirSync(root).filter((entry) => entry.endsWith(".css"));
+    const defined = new Set<string>();
+    const textOf = (file: string) =>
+      readFileSync(join(root, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const file of files) {
+      for (const match of textOf(file).matchAll(/(--[a-z0-9-]+)\s*:/g)) defined.add(match[1]);
+    }
+    const offenders: string[] = [];
+    for (const file of files) {
+      for (const match of textOf(file).matchAll(/var\((--[a-z0-9-]+)\s*(,)?/g)) {
+        // 带回退值的引用允许指向运行时注入的变量（如 --chat-width）。
+        if (match[2] || defined.has(match[1])) continue;
+        offenders.push(`${file}: ${match[1]}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
 });
 
 describe("ui kit guard", () => {

@@ -2592,7 +2592,7 @@ button.cr-row:hover {
   border: 1px solid var(--ipx-line);
   border-radius: 999px;
   background: var(--ipx-surface-2);
-  color: var(--ipx-text);
+  color: var(--ipx-ink-2);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

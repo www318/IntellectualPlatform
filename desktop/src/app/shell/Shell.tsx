@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import { LAYOUT_PRESETS } from "../../workspace/layout/presets";
 import { navItemFor, workspaceForView, workspaceMenuItems } from "../../modes";
@@ -9,6 +9,7 @@ import { CommandPalette } from "./CommandPalette";
 import { InspectorPanel } from "./InspectorPanel";
 import { Sidebar } from "./Sidebar";
 import { ServiceStatus } from "./ServiceStatus";
+import { tabScrollDelta } from "./tab-scroll";
 import { useShellLayout } from "./useShellLayout";
 
 /**
@@ -46,6 +47,7 @@ export function Shell({
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<HTMLButtonElement | null>(null);
   const [pageAnchor, setPageAnchor] = useState<HTMLButtonElement | null>(null);
+  const tabsTrackRef = useRef<HTMLDivElement | null>(null);
   const layout = useShellLayout(view, id, onNavigate);
   const workspace = workspaceForView(view);
   const pageOwnsInspector = PAGE_OWNED_INSPECTOR.has(view);
@@ -56,6 +58,15 @@ export function Shell({
     window.addEventListener("ipx:open-command-palette", open);
     return () => window.removeEventListener("ipx:open-command-palette", open);
   }, []);
+
+  // 标签超出可用宽度时，把当前活动标签滚入可视区（窄窗口下不再被右端按钮裁切）。
+  useEffect(() => {
+    const track = tabsTrackRef.current;
+    const active = track?.querySelector<HTMLElement>(".main-tab.active");
+    if (!track || !active) return;
+    const delta = tabScrollDelta(track.getBoundingClientRect(), active.getBoundingClientRect());
+    if (delta) track.scrollLeft += delta;
+  }, [view, layout.doc.center.tabs]);
 
   // ⌘K / Ctrl+K 打开命令面板；终端与输入控件里的 ⌘K 保持原有语义。
   useEffect(() => {
@@ -140,7 +151,7 @@ export function Shell({
         {bar}
         <main className="main" id="main">
           <div className="main-tabs" id="main-tabs" role="tablist" aria-label="工作区标签">
-            <div className="main-tabs-track">
+            <div className="main-tabs-track" ref={tabsTrackRef}>
               {layout.doc.center.tabs.map((tab) => {
                 const item = navItemFor(tab.panel);
                 const active = tab.panel === view;
