@@ -12,7 +12,15 @@
  * （← 父运行、→ 首个子运行、↑↓ 按纵向顺序、Home/End 首尾），Enter/Space 选中。
  */
 
-import { memo, useCallback, useMemo, useRef, type KeyboardEvent, type MouseEvent } from "react";
+import {
+  memo,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+} from "react";
 
 import { Button, EmptyState, ErrorState, LoadingState } from "../../ui";
 import type { AgentNode, CanvasNodeLayout } from "./types";
@@ -20,6 +28,9 @@ import { isDone, isFailed, isRunning, layoutTree } from "./layout";
 
 const NODE_WIDTH = 216;
 const NODE_HEIGHT = 96;
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 1.5;
+const ZOOM_STEP = 0.1;
 
 interface Props {
   runs: AgentNode[];
@@ -178,6 +189,21 @@ function AgentTreeCanvasInner({
   onOpenTasks,
 }: Props) {
   const layout = useMemo(() => layoutTree(runs), [runs]);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const zoomBy = useCallback((delta: number) => {
+    setZoom((current) => clampZoom(current + delta));
+  }, []);
+  const fit = useCallback(() => {
+    const element = scrollRef.current;
+    if (!element || !layout.width || !layout.height) return;
+    const next = Math.min(
+      (element.clientWidth - 48) / layout.width,
+      (element.clientHeight - 48) / layout.height,
+      1,
+    );
+    setZoom(clampZoom(next));
+  }, [layout.width, layout.height]);
   const byId = useMemo(() => {
     const map = new Map<string, CanvasNodeLayout>();
     for (const item of layout.nodes) map.set(item.node.run_id, item);
@@ -247,36 +273,83 @@ function AgentTreeCanvasInner({
 
   return (
     <div className="acc-canvas" role="group" aria-label="Agent 任务拓扑">
-      <svg
-        className="acc-canvas-edges"
-        width={layout.width}
-        height={layout.height}
-        aria-hidden="true"
-      >
-        {layout.edges.map((edge, index) => (
-          <Edge
-            key={`${edge.from}->${edge.to}`}
-            from={byId.get(edge.from)}
-            to={byId.get(edge.to)}
-            failed={edge.failed}
-            index={index}
-          />
-        ))}
-      </svg>
-      {layout.nodes.map((item) => (
-        <NodeCard
-          key={item.node.run_id}
-          item={item}
-          selected={item.node.run_id === selectedRunId}
-          tabbable={item.node.run_id === focusableId}
-          onSelect={onSelect}
-          onOpen={onOpen}
-          onMove={move}
-          register={register}
-        />
-      ))}
+      <div className="acc-canvas-toolbar" role="group" aria-label="画布缩放">
+        <Button
+          size="sm"
+          aria-label="缩小画布"
+          disabled={zoom <= MIN_ZOOM}
+          onClick={() => zoomBy(-ZOOM_STEP)}
+        >
+          −
+        </Button>
+        <span className="acc-canvas-zoom-value" aria-live="polite">{Math.round(zoom * 100)}%</span>
+        <Button
+          size="sm"
+          aria-label="放大画布"
+          disabled={zoom >= MAX_ZOOM}
+          onClick={() => zoomBy(ZOOM_STEP)}
+        >
+          ＋
+        </Button>
+        <Button size="sm" onClick={fit}>适配</Button>
+      </div>
+
+      <div className="acc-canvas-scroll" ref={scrollRef}>
+        <div
+          className="acc-canvas-content"
+          style={{ width: layout.width * zoom, height: layout.height * zoom }}
+        >
+          <div
+            className="acc-canvas-zoom"
+            style={{ width: layout.width, height: layout.height, transform: `scale(${zoom})` }}
+          >
+            <svg
+              className="acc-canvas-edges"
+              width={layout.width}
+              height={layout.height}
+              aria-hidden="true"
+            >
+              {layout.edges.map((edge, index) => (
+                <Edge
+                  key={`${edge.from}->${edge.to}`}
+                  from={byId.get(edge.from)}
+                  to={byId.get(edge.to)}
+                  failed={edge.failed}
+                  index={index}
+                />
+              ))}
+            </svg>
+            {layout.nodes.map((item) => (
+              <NodeCard
+                key={item.node.run_id}
+                item={item}
+                selected={item.node.run_id === selectedRunId}
+                tabbable={item.node.run_id === focusableId}
+                onSelect={onSelect}
+                onOpen={onOpen}
+                onMove={move}
+                register={register}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="acc-canvas-legend" aria-label="拓扑图例">
+        <span className="acc-legend-item"><i className="acc-legend-dot is-brand" />执行中</span>
+        <span className="acc-legend-item"><i className="acc-legend-dot is-ok" />已完成</span>
+        <span className="acc-legend-item"><i className="acc-legend-dot is-warn" />等待</span>
+        <span className="acc-legend-item"><i className="acc-legend-dot is-danger" />失败</span>
+        <span className="acc-legend-item"><i className="acc-legend-line" />委派</span>
+        <span className="acc-legend-item"><i className="acc-legend-line is-failed" />委派失败</span>
+      </div>
     </div>
   );
+}
+
+function clampZoom(value: number): number {
+  const rounded = Math.round(value * 10) / 10;
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, rounded));
 }
 
 export const AgentTreeCanvas = memo(AgentTreeCanvasInner);

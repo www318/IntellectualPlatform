@@ -10,6 +10,7 @@ import type {
 import { fmtTime, statusMeta, toast } from "../../ui";
 import { client } from "../api";
 import { Button, DataTable, EmptyState, PageHead } from "../ui";
+import { CollaborationGraph } from "./CollaborationGraph";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -692,6 +693,18 @@ export function CollaborationsPage() {
                         rowKey={(task) => task.spec.task_id}
                       />
                     )}
+                  </section>
+
+                  <section className="panel ep-panel">
+                    <div className="panel-head">
+                      <h2>任务依赖</h2>
+                      <span className="more">{tasks.length} 个任务</span>
+                    </div>
+                    <div className="panel-body">
+                      <div className="collab-graph-scroll">
+                        <CollaborationGraph tasks={tasks} />
+                      </div>
+                    </div>
                   </section>
 
                   <section className="panel ep-panel">

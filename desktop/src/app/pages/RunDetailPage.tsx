@@ -18,8 +18,10 @@ import type { TaskControlSnapshot } from "../api";
 import { openRunEventStream } from "../realtime/run-events";
 import type { RunEventEnvelope as Envelope } from "../realtime/run-events";
 import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
-import { goBack } from "../router";
+import { goBack, useNavigate } from "../router";
 import { currentWorkspaceRoot } from "../workspace-root";
+import { RunTree } from "./agent-command-center/RunTree";
+import type { AgentNode } from "./agent-command-center/types";
 
 function toItem(envelope: Envelope, fallbackVersion: number): RunEventItem {
   return {
@@ -234,7 +236,9 @@ function GuidanceVerify({ events }: { events: RunEventItem[] }) {
  * 所有交互都走具名处理函数。
  */
 export function RunDetailPage({ runId }: { runId: string }) {
+  const navigate = useNavigate();
   const [detail, setDetail] = useState<AgentRunDetail | null>(null);
+  const [lineage, setLineage] = useState<AgentNode[] | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [changes, setChanges] = useState<ChangeSet | null>(null);
@@ -280,6 +284,23 @@ export function RunDetailPage({ runId }: { runId: string }) {
       })
       .finally(() => {
         if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [runId]);
+
+  // 血缘只读：旧运行可能没有 tree 记录，失败时隐藏而不是打断详情页。
+  useEffect(() => {
+    let alive = true;
+    setLineage(undefined);
+    client
+      .request<{ runs?: AgentNode[] }>(`/runs/${encodeURIComponent(runId)}/tree`)
+      .then((tree) => {
+        if (alive) setLineage(tree.runs ?? []);
+      })
+      .catch(() => {
+        if (alive) setLineage(null);
       });
     return () => {
       alive = false;
@@ -858,6 +879,34 @@ export function RunDetailPage({ runId }: { runId: string }) {
         </div>
 
         <div className="detail-col">
+          <section className="panel">
+            <div className="panel-head">
+              <h2>运行血缘</h2>
+              <span className="more">
+                {lineage === undefined
+                  ? "读取中"
+                  : lineage
+                    ? `${lineage.length} 个运行`
+                    : "不可用"}
+              </span>
+            </div>
+            <div className="panel-body">
+              {lineage === undefined ? (
+                <div className="muted-box">正在读取运行血缘…</div>
+              ) : lineage && lineage.length > 1 ? (
+                <RunTree
+                  runs={lineage}
+                  selectedRunId={runId}
+                  onOpen={(id) => {
+                    if (id !== runId) navigate("task-detail", id);
+                  }}
+                />
+              ) : (
+                <div className="muted-box">该运行没有父/子运行记录。</div>
+              )}
+            </div>
+          </section>
+
           <section className="panel">
             <div className="panel-head">
               <h2>输入</h2>

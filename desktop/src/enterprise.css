@@ -516,6 +516,66 @@
   font-size: 12px;
 }
 
+/* ---------- 协作任务依赖图 ---------- */
+
+.collab-graph-scroll {
+  overflow: auto;
+  padding: 2px 0;
+}
+
+.collab-graph {
+  position: relative;
+}
+
+.collab-graph-edges {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.collab-graph-edge {
+  stroke: var(--ipx-line-strong);
+  stroke-width: 1.5;
+}
+
+.collab-graph-edge.is-failed {
+  stroke: var(--ipx-danger);
+  stroke-dasharray: 4 3;
+}
+
+.collab-graph-node {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--ipx-line);
+  border-left-width: 3px;
+  border-radius: 8px;
+  background: var(--ipx-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.collab-graph-node.is-ok { border-left-color: var(--ipx-ok); }
+.collab-graph-node.is-danger { border-left-color: var(--ipx-danger); }
+.collab-graph-node.is-brand { border-left-color: var(--ipx-brand); }
+.collab-graph-node.is-warn { border-left-color: var(--ipx-warn); }
+
+.collab-graph-title {
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.collab-graph-meta {
+  font-size: 11px;
+  color: var(--ipx-muted);
+  font-family: var(--ipx-mono);
+}
+
 .ep-filter {
   display: flex;
   align-items: center;
@@ -1125,7 +1185,9 @@
   position: relative;
   flex: 1;
   min-height: 430px;
-  overflow: auto;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
   border: 1px solid var(--ipx-line);
   border-radius: 10px;
   background:
@@ -1139,6 +1201,88 @@
   display: grid;
   place-items: center;
   background: var(--ipx-surface);
+}
+
+.acc-canvas-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.acc-canvas-content {
+  position: relative;
+}
+
+.acc-canvas-zoom {
+  position: relative;
+  transform-origin: 0 0;
+}
+
+.acc-canvas-toolbar {
+  align-self: flex-end;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 8px 8px 0;
+  padding: 4px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 8px;
+  background: var(--ipx-surface);
+  box-shadow: var(--ipx-shadow-xs);
+}
+
+.acc-canvas-zoom-value {
+  min-width: 38px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--ipx-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.acc-canvas-legend {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 8px;
+  background: var(--ipx-surface);
+  font-size: 11px;
+  color: var(--ipx-muted);
+}
+
+.acc-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.acc-legend-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ipx-muted);
+}
+
+.acc-legend-dot.is-brand { background: var(--ipx-brand); }
+.acc-legend-dot.is-ok { background: var(--ipx-ok); }
+.acc-legend-dot.is-warn { background: var(--ipx-warn); }
+.acc-legend-dot.is-danger { background: var(--ipx-danger); }
+
+.acc-legend-line {
+  width: 16px;
+  height: 0;
+  border-top: 2px solid var(--ipx-line-strong);
+}
+
+.acc-legend-line.is-failed {
+  border-top-color: var(--ipx-danger);
+  border-top-style: dashed;
 }
 
 .acc-canvas-edges {
@@ -1314,6 +1458,95 @@
   align-items: center;
   gap: 8px;
   margin: 0 0 8px;
+  font-size: 11px;
+  color: var(--ipx-muted);
+}
+
+/* ---------- 运行血缘树（任务详情 / 窄面板） ---------- */
+
+.acc-run-tree {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.acc-run-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.acc-run-row:hover {
+  background: var(--ipx-bg);
+}
+
+.acc-run-row.selected {
+  background: var(--ipx-bg);
+  border-color: var(--ipx-brand);
+}
+
+.acc-run-row:focus-visible {
+  outline: 2px solid var(--ipx-brand);
+  outline-offset: -2px;
+}
+
+.acc-run-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--ipx-muted);
+}
+
+.acc-run-dot.is-ok { background: var(--ipx-ok); }
+.acc-run-dot.is-warn { background: var(--ipx-warn); }
+.acc-run-dot.is-danger { background: var(--ipx-danger); }
+.acc-run-dot.is-brand { background: var(--ipx-brand); }
+
+.acc-run-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.acc-run-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.acc-run-status {
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--ipx-muted);
+}
+
+.acc-run-question {
+  font-size: 11px;
+  color: var(--ipx-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.acc-run-id {
+  flex-shrink: 0;
+  font-family: var(--ipx-mono);
   font-size: 11px;
   color: var(--ipx-muted);
 }

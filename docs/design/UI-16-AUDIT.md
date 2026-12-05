@@ -259,6 +259,50 @@
 - 任务详情父子运行入口与 `RunTree`。
 - Change Review 执行轨迹重构。
 
+## Phase 2 实施结果（已完成）
+
+### 修改文件
+
+| 文件 | 变更 |
+| --- | --- |
+| `pages/agent-command-center/RunTree.tsx` | 新增运行血缘文本树：按 `parent_run_id` / `child_sequence` 展开，孤立与成环节点不丢失 |
+| `pages/agent-command-center/RunTree.test.ts` | 覆盖排序、深度、孤立节点与成环 |
+| `pages/RunDetailPage.tsx` | 只读拉取 `/runs/{id}/tree`，右栏新增"运行血缘"面板；点击节点跳转对应运行详情 |
+| `pages/agent-command-center/AgentTreeCanvas.tsx` | 新增 50%–150% 缩放、适配宽度、拓扑图例；工具条与图例独立成行，不覆盖节点 |
+| `pages/collaboration-graph.ts` | 新增依赖图纯布局：按依赖最长路径分列，左到右层级，成环/缺失依赖兜底 |
+| `pages/collaboration-graph.test.ts` | 覆盖分层、并列任务、未知依赖与成环 |
+| `pages/CollaborationGraph.tsx` | 新增只读依赖图：节点状态色与 Agent 拓扑一致，失败边为红虚线 |
+| `pages/CollaborationsPage.tsx` | 任务表下新增"任务依赖"面板，数据仅来自 `tasks[].spec.depends_on` |
+| `enterprise.css` | 新增运行树、依赖图、画布工具条与图例样式；画布改为工具条 / 滚动区 / 图例三段布局 |
+
+### 行为变化
+
+- 任务详情页可以看到整条运行血缘，并直接打开父运行或子运行。
+- 指挥中心画布支持缩小、放大、适配；图例明确委派、失败、等待与状态色含义。
+- 协作运行详情新增只读依赖图，横向表达"前置任务 → 后续任务"，不推断后端没有的因果。
+- 依赖图与 Agent 拓扑共用状态语义：完成、执行中、等待、失败。
+
+### 本轮未做
+
+- 任务中心 `/control/tasks` 的懒加载运行树没有迁移到 `RunTree`：它按需拉取子任务，与 `agent_runs` 的整树模型不同；为避免重写稳定交互，本轮保留原实现。
+- Agent Team 看板与 Replay 未改动，只在协作图中沿用同一套状态色。
+- 不做拖拽编排、节点合并或自动布局编辑。
+
+### 验收
+
+| 项 | 结果 |
+| --- | --- |
+| Desktop TypeScript | `tsc --noEmit` 通过 |
+| Desktop 单元测试 | 54 个文件、365 个用例全部通过 |
+| Desktop Build | `vite build` 通过；仅有既有 chunk 体积提示 |
+| 运行血缘 | 任务详情显示 4 个运行，选中项高亮，点击可跳转 |
+| 画布缩放 | 100% → 110% → 适配 90%，节点数保持 4 |
+| 画布图例 | 6 项图例、3 个缩放按钮，工具条与图例不覆盖节点 |
+| 协作依赖图 | 3 个任务、2 条依赖，横向分层，失败/执行中/等待状态色正确 |
+| 1024px | 指挥中心、任务详情、协作运行均无横向溢出 |
+| 明暗截图 | 4 张，位于 `.screenshots/ui16-phase2/`（本地产物，不入库） |
+| 控制台 | 截图脚本无 `pageerror` 与 console error |
+
 ## 风险与明确不做
 
 **风险**
