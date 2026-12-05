@@ -268,10 +268,15 @@ export function reduceAgentEvent(
     });
   }
   if (event.type === "step_finished" && event.step_id) {
+    const summary = event.result_summary?.trim();
     return upsert(current, event.step_id, event.tool || "", {
       status: statusOf(event.status),
       durationMs: event.duration_ms,
       detail: event.error || undefined,
+      ...(summary ? { summary } : {}),
+      ...(typeof event.attempts === "number" && event.attempts > 0
+        ? { attempts: event.attempts }
+        : {}),
       ...(event.agent_name ? { label: `Agent · ${event.agent_name}`, kind: "agent" as const } : {}),
     });
   }
@@ -285,6 +290,23 @@ export function reduceAgentEvent(
   return steps;
 }
 
+/**
+ * 从持久化步骤事件里取出工具回执。
+ *
+ * `result_summary` 嵌在 `attributes` 里，且可能被服务端截断；这里只做透传，
+ * 不猜测缺失字段。`attempts` 为 0 或缺失时不展示。
+ */
+function stepReceipt(payload: Record<string, unknown>): Partial<ChatProcessStep> {
+  const attributes = (payload.attributes ?? {}) as Record<string, unknown>;
+  const rawSummary = attributes.result_summary ?? payload.result_summary;
+  const summary = typeof rawSummary === "string" ? rawSummary.trim() : "";
+  const attempts = Number(payload.attempts ?? 0);
+  return {
+    ...(summary ? { summary } : {}),
+    ...(Number.isFinite(attempts) && attempts > 0 ? { attempts } : {}),
+  };
+}
+
 /** Rebuild the timeline from persisted ``run_events`` (non-streaming runs). */
 export function processFromRunEvents(events: RunEventItem[]): ChatProcessStep[] {
   let steps: ChatProcessStep[] = [];
@@ -294,6 +316,7 @@ export function processFromRunEvents(events: RunEventItem[]): ChatProcessStep[] 
     const id = String(payload.step_id ?? "");
     const tool = String(payload.tool ?? "");
     const detail = payload.error ? String(payload.error) : undefined;
+    const receipt = stepReceipt(payload);
     switch (event.event_type) {
       case "execution.planner.selected": {
         steps = [...steps, plannerStep({
@@ -330,6 +353,7 @@ export function processFromRunEvents(events: RunEventItem[]): ChatProcessStep[] 
             status: "completed",
             durationMs: typeof payload.latency_ms === "number" ? Math.max(0, payload.latency_ms) : undefined,
             detail,
+            ...receipt,
           });
         }
         break;
@@ -339,11 +363,12 @@ export function processFromRunEvents(events: RunEventItem[]): ChatProcessStep[] 
             status: "failed",
             durationMs: typeof payload.latency_ms === "number" ? Math.max(0, payload.latency_ms) : undefined,
             detail: detail || "工具执行失败",
+            ...receipt,
           });
         }
         break;
       case "execution.step.skipped":
-        if (id) steps = upsert(steps, id, tool, { status: "skipped", detail });
+        if (id) steps = upsert(steps, id, tool, { status: "skipped", detail, ...receipt });
         break;
       case "execution.step.cancelled":
         if (id) steps = upsert(steps, id, tool, { status: "skipped", detail: detail || "已取消" });
@@ -548,4 +573,49 @@ export function processGlyph(step: ChatProcessStep): string {
     default:
       return "·";
   }
+}
+
+/** 交付物回执：只包含服务端 publish_artifact 真的返回的字段。 */
+export interface ArtifactReceipt {
+  id: string;
+  name: string;
+  filename: string;
+  version: number;
+  sizeBytes: number;
+  mediaType: string;
+}
+
+/**
+ * 从步骤回执里识别交付物。
+ *
+ * `publish_artifact` 的返回值是 JSON 对象，被 `tool_result_summary` 截断后
+ * 可能不再是合法 JSON；解析失败就返回 null，让界面退回普通回执，而不是
+ * 凭文件名猜一个产物。
+ */
+export function artifactFromStep(step: ChatProcessStep): ArtifactReceipt | null {
+  if (step.status !== "completed") return null;
+  if (!/publish_artifact/i.test(step.tool)) return null;
+  const raw = (step.summary ?? "").trim();
+  if (!raw.startsWith("{") || !raw.endsWith("}")) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const record = parsed as Record<string, unknown>;
+  const name = String(record.name ?? "").trim();
+  const filename = String(record.filename ?? "").trim();
+  if (!name && !filename) return null;
+  const version = Number(record.version ?? 0);
+  const sizeBytes = Number(record.size_bytes ?? 0);
+  return {
+    id: String(record.id ?? ""),
+    name: name || filename,
+    filename,
+    version: Number.isFinite(version) ? version : 0,
+    sizeBytes: Number.isFinite(sizeBytes) ? sizeBytes : 0,
+    mediaType: String(record.media_type ?? ""),
+  };
 }

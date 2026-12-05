@@ -5,7 +5,7 @@
  * 表格加标记类。不注入新的 HTML 字符串，清洗边界保持不变；流式增量重绘时
  * 通过 `data-enhanced` 保证不会叠加多条头栏。
  */
-import { useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 
 import { highlightCodeBlocks } from "./code-highlight";
 import { languageLabel, renderMarkdown } from "./markdown-render";
@@ -71,7 +71,8 @@ export interface MarkdownBodyProps {
   tone?: string;
 }
 
-export function MarkdownBody({ text, tone }: MarkdownBodyProps) {
+/** 长会话里已完成的回答不应随新 token 重渲染，正文按 text 记忆。 */
+export const MarkdownBody = memo(function MarkdownBody({ text, tone }: MarkdownBodyProps) {
   const html = useMemo(() => renderMarkdown(text), [text]);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -90,4 +91,4 @@ export function MarkdownBody({ text, tone }: MarkdownBodyProps) {
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );
-}
+});

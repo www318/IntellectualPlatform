@@ -34,6 +34,8 @@ export interface ChatTurn {
   modelLabel?: string;
   /** assistant：Agent 标签。 */
   agentLabel?: string;
+  /** assistant：本轮实际使用的权限模式（来自发送时的选择）。 */
+  permission?: "default" | "auto" | "read_only";
   /** assistant：本轮实际加载的技能快照。 */
   skills?: { id: string; name: string; version: number; truncated?: boolean }[];
   /** assistant：本轮以追问结束，等待用户补充。 */
@@ -51,6 +53,8 @@ export interface ChatTurn {
   /** 消息创建时间与完成耗时。 */
   createdAt?: number;
   durationMs?: number;
+  /** 流已中断，正在从运行记录同步真实结果；不是正常生成中。 */
+  syncing?: boolean;
   /** user：原始问题，重新生成时重放。 */
   prompt?: string;
   /** user：附件内容上下文。 */
@@ -82,6 +86,10 @@ export interface ChatStreamEvent {
   status?: string;
   steps?: { step_id: string; tool: string; agent_name?: string; description?: string }[];
   duration_ms?: number;
+  /** 工具结果的已脱敏摘要（step_finished）。 */
+  result_summary?: string;
+  /** 运行事件记录的重试次数。 */
+  attempts?: number;
   error?: string;
   detail?: string;
   text?: string;

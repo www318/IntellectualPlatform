@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { RunEventItem } from "../../../types";
 import {
+  artifactFromStep,
   contextBillFromRunEvents,
   contextSnapshotsFromRunEvents,
   processFromRunEvents,
@@ -127,6 +128,92 @@ describe("replan decisions", () => {
     expect(steps.map((step) => step.id)).toEqual(["s1", "decision-2", "s2", "decision-3"]);
     expect(steps.find((step) => step.id === "s1")?.status).toBe("completed");
     expect(steps.find((step) => step.id === "decision-3")?.label).toBe("停止自动执行");
+  });
+});
+
+describe("step receipts", () => {
+  it("keeps the live tool result summary and attempts", () => {
+    let steps = reduceAgentEvent(undefined, {
+      type: "plan",
+      steps: [{ step_id: "s1", tool: "workspace_read" }],
+    });
+    steps = reduceAgentEvent(steps, {
+      type: "step_finished",
+      step_id: "s1",
+      status: "completed",
+      duration_ms: 42,
+      attempts: 2,
+      result_summary: '{"path":"README.md"}',
+    });
+
+    expect(steps?.[0].summary).toBe('{"path":"README.md"}');
+    expect(steps?.[0].attempts).toBe(2);
+    expect(steps?.[0].detail).toBeUndefined();
+  });
+
+  it("rebuilds the receipt from persisted step events", () => {
+    const steps = processFromRunEvents([
+      runEvent("execution.plan.created", { steps: [{ step_id: "s1", tool: "workspace_list" }] }, 1),
+      runEvent(
+        "execution.step.succeeded",
+        {
+          step_id: "s1",
+          tool: "workspace_list",
+          latency_ms: 18,
+          attempts: 3,
+          attributes: { iteration: 1, result_summary: "共 12 个文件" },
+        },
+        2,
+      ),
+    ]);
+
+    expect(steps[0].summary).toBe("共 12 个文件");
+    expect(steps[0].attempts).toBe(3);
+    expect(steps[0].durationMs).toBe(18);
+  });
+
+  it("does not invent a receipt when the event has none", () => {
+    const steps = processFromRunEvents([
+      runEvent("execution.step.succeeded", { step_id: "s1", tool: "web_search" }, 1),
+    ]);
+    expect(steps[0].summary).toBeUndefined();
+    expect(steps[0].attempts).toBeUndefined();
+  });
+});
+
+describe("artifact receipts", () => {
+  const artifactStep = {
+    id: "s1",
+    tool: "publish_artifact",
+    label: "发布交付物",
+    kind: "workspace" as const,
+    status: "completed" as const,
+    summary: JSON.stringify({
+      id: "art-1",
+      name: "周报",
+      filename: "weekly.md",
+      version: 2,
+      size_bytes: 2048,
+      media_type: "text/markdown",
+    }),
+  };
+
+  it("reads a real publish_artifact receipt", () => {
+    const artifact = artifactFromStep(artifactStep);
+    expect(artifact).toMatchObject({
+      id: "art-1",
+      name: "周报",
+      filename: "weekly.md",
+      version: 2,
+      sizeBytes: 2048,
+    });
+  });
+
+  it("falls back when the summary is truncated or unrelated", () => {
+    expect(artifactFromStep({ ...artifactStep, summary: '{"id":"art-1","name":"周' })).toBeNull();
+    expect(artifactFromStep({ ...artifactStep, tool: "workspace_write" })).toBeNull();
+    expect(artifactFromStep({ ...artifactStep, status: "running" })).toBeNull();
+    expect(artifactFromStep({ ...artifactStep, summary: "已发布" })).toBeNull();
   });
 });
 

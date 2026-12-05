@@ -253,6 +253,10 @@ export interface ChatProcessStep {
   status: ChatProcessStatus;
   durationMs?: number;
   detail?: string;
+  /** 工具返回的已脱敏摘要；只有运行事件真的带上时才展示。 */
+  summary?: string;
+  /** 运行事件记录的重试次数；1 次或缺失时不展示。 */
+  attempts?: number;
   /** 停在等待态时区分"等审批"与"等用户回答"，文案不同。 */
   waitingFor?: "approval" | "input";
   /** 补丁步骤的内联差异；默认折叠，点开查看。 */

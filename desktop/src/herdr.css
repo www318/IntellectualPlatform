@@ -5510,6 +5510,106 @@ body.resizing-terminal * {
   font-weight: 500;
 }
 
+/* 步骤回执与交付物：默认收起，用户主动查看时才展开。 */
+
+.ws-chat-body .proc-more {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ipx-muted-2);
+  font: 9.5px/1.5 var(--ipx-mono);
+  cursor: pointer;
+}
+
+.ws-chat-body .proc-more:hover,
+.ws-chat-body .proc-more:focus-visible {
+  color: var(--ipx-brand);
+  text-decoration: underline;
+}
+
+.ws-chat-body .proc-attempts {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--ipx-warn-soft);
+  color: var(--ipx-warn);
+  font: 9px/1.5 var(--ipx-mono);
+}
+
+.ws-chat-body .proc-result {
+  max-height: 160px;
+  margin-top: 4px;
+  padding: 5px 7px;
+  overflow: auto;
+  border-left: 2px solid var(--ipx-line-strong);
+  border-radius: 0 4px 4px 0;
+  background: var(--ipx-surface-2);
+  color: var(--ipx-muted);
+  font: 10px/1.5 var(--ipx-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.ws-chat-body .proc-artifact {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 5px;
+  padding: 7px 9px;
+  border: 1px solid var(--ipx-brand-line);
+  border-radius: 6px;
+  background: var(--ipx-brand-soft);
+}
+
+.ws-chat-body .proc-artifact-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  background: var(--ipx-surface);
+  color: var(--ipx-brand);
+}
+
+.ws-chat-body .proc-artifact-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.ws-chat-body .proc-artifact-body strong {
+  overflow: hidden;
+  color: var(--ipx-ink);
+  font-size: 11px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-chat-body .proc-artifact-body span {
+  color: var(--ipx-muted-2);
+  font: 9.5px/1.45 var(--ipx-mono);
+}
+
+.ws-chat-body .proc-artifact-open {
+  flex: none;
+  margin-left: auto;
+  padding: 2px 6px;
+  border: 1px solid var(--ipx-brand-line);
+  border-radius: 4px;
+  background: var(--ipx-surface);
+  color: var(--ipx-brand);
+  font: 9.5px/1.5 var(--ipx-font);
+  cursor: pointer;
+}
+
+.ws-chat-body .proc-artifact-open:hover,
+.ws-chat-body .proc-artifact-open:focus-visible {
+  background: var(--ipx-brand-soft);
+}
+
 .msg-state {
   display: inline-flex;
   align-items: center;
@@ -5554,6 +5654,23 @@ body.resizing-terminal * {
   color: var(--ipx-muted-2);
   font: 9.5px/1 var(--ipx-mono);
   font-variant-numeric: tabular-nums;
+}
+
+/* 运行中的 Run 锚点：不必等回答结束才能跳到任务详情。 */
+.msg-run-chip {
+  padding: 0 5px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ipx-muted);
+  font: 9px/1.5 var(--ipx-mono);
+  cursor: pointer;
+}
+
+.msg-run-chip:hover,
+.msg-run-chip:focus-visible {
+  border-color: var(--ipx-brand-line);
+  color: var(--ipx-brand);
 }
 
 .msg-time {

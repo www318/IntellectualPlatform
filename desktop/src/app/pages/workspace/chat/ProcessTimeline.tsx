@@ -1,13 +1,113 @@
-import type { ChatProcessStep, ChatUsage } from "../../../../types";
-import { PROCESS_BADGES, formatDuration, processGlyph, processStateText } from "../process";
+import { memo, useState } from "react";
 
-export function ProcessTimeline({
+import type { ChatProcessStep, ChatUsage } from "../../../../types";
+import { formatBytes } from "../chat-format";
+import {
+  PROCESS_BADGES,
+  artifactFromStep,
+  formatDuration,
+  processGlyph,
+  processStateText,
+} from "../process";
+
+function StepRow({
+  step,
+  onOpenArtifacts,
+}: {
+  step: ChatProcessStep;
+  onOpenArtifacts?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const artifact = artifactFromStep(step);
+  // 失败原因默认可见；工具回执与产物才需要用户主动展开，避免长日志顶走对话。
+  const expandable = Boolean(artifact || step.summary?.trim());
+  const expanded = expandable && open;
+
+  return (
+    <li className={`proc-step ${step.status}`}>
+      <span className="proc-index" aria-hidden="true">
+        {processGlyph(step)}
+      </span>
+      <div className="proc-body">
+        <div className="proc-line">
+          <span className="proc-label">{step.label}</span>
+          {artifact ? (
+            <span className="proc-badge workspace">产物</span>
+          ) : (
+            <span className={`proc-badge ${step.kind}`}>{PROCESS_BADGES[step.kind]}</span>
+          )}
+          {typeof step.durationMs === "number" ? (
+            <span className="proc-duration">{formatDuration(step.durationMs)}</span>
+          ) : null}
+        </div>
+        <div className="proc-meta">
+          {step.tool ? (
+            <code className="proc-tool" title={step.tool}>
+              {step.tool}
+            </code>
+          ) : null}
+          {step.tool ? <span className="proc-sep">·</span> : null}
+          <span className={`proc-state ${step.status}`}>{processStateText(step)}</span>
+          {step.attempts && step.attempts > 1 ? (
+            <span className="proc-attempts">第 {step.attempts} 次</span>
+          ) : null}
+          {expandable ? (
+            <button
+              className="proc-more"
+              type="button"
+              aria-expanded={expanded}
+              onClick={() => setOpen((value) => !value)}
+            >
+              {expanded ? "收起" : artifact ? "查看产物" : "查看回执"}
+            </button>
+          ) : null}
+        </div>
+        {step.detail ? <div className="proc-detail">{step.detail}</div> : null}
+        {expanded && artifact ? (
+          <div className="proc-artifact">
+            <span className="proc-artifact-icon" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+                <path d="M6 3h8l4 4v14H6z" />
+                <path d="M14 3v5h4M9 13h6M9 17h4" />
+              </svg>
+            </span>
+            <span className="proc-artifact-body">
+              <strong>{artifact.name}</strong>
+              <span>
+                {[
+                  artifact.filename && artifact.filename !== artifact.name ? artifact.filename : "",
+                  artifact.version ? `v${artifact.version}` : "",
+                  artifact.sizeBytes ? formatBytes(artifact.sizeBytes) : "",
+                  artifact.mediaType,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            </span>
+            {onOpenArtifacts ? (
+              <button className="proc-artifact-open" type="button" onClick={onOpenArtifacts}>
+                打开产物库
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {expanded && !artifact && step.summary ? (
+          <div className="proc-result">{step.summary}</div>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+export const ProcessTimeline = memo(function ProcessTimeline({
   steps,
   streaming,
   waitingApproval,
   usage,
   agentLabel,
   modelLabel,
+  permissionLabel,
+  onOpenArtifacts,
 }: {
   steps: ChatProcessStep[] | undefined;
   streaming?: boolean;
@@ -15,6 +115,8 @@ export function ProcessTimeline({
   usage?: ChatUsage;
   agentLabel?: string;
   modelLabel?: string;
+  permissionLabel?: string;
+  onOpenArtifacts?: () => void;
 }) {
   const items = steps ?? [];
   if (items.length === 0 && !streaming && !waitingApproval) return null;
@@ -25,6 +127,7 @@ export function ProcessTimeline({
   // 再规划决策单独成行，但不是工具步骤，不参与“N 步”统计。
   const actionable = items.filter((step) => step.kind !== "plan").length;
   const commandCount = items.filter((step) => /(?:^|_)(?:local_run_command|run_command|shell_command)(?:$|_)/i.test(step.tool)).length;
+  const artifactCount = items.filter((step) => artifactFromStep(step)).length;
 
   const summary: string[] = [
     streaming ? "执行中" : waitingApproval ? "等待审批" : failed > 0 ? "已结束" : "已完成",
@@ -36,6 +139,7 @@ export function ProcessTimeline({
   if (counts.agent) summary.push(`Agent ${counts.agent}`);
   if (counts.web) summary.push(`网页 ${counts.web}`);
   if (counts.workspace) summary.push(`文件工具 ${counts.workspace}`);
+  if (artifactCount) summary.push(`产物 ${artifactCount}`);
   if (failed > 0) summary.push(`${failed} 步失败`);
 
   const model = usage?.model || modelLabel;
@@ -87,37 +191,15 @@ export function ProcessTimeline({
           </li>
         ) : (
           items.map((step, index) => (
-            <li className={`proc-step ${step.status}`} key={`${step.id}-${index}`}>
-              <span className="proc-index" aria-hidden="true">
-                {processGlyph(step)}
-              </span>
-              <div className="proc-body">
-                <div className="proc-line">
-                  <span className="proc-label">{step.label}</span>
-                  <span className={`proc-badge ${step.kind}`}>{PROCESS_BADGES[step.kind]}</span>
-                  {typeof step.durationMs === "number" ? (
-                    <span className="proc-duration">{formatDuration(step.durationMs)}</span>
-                  ) : null}
-                </div>
-                <div className="proc-meta">
-                  {step.tool ? (
-                    <code className="proc-tool" title={step.tool}>
-                      {step.tool}
-                    </code>
-                  ) : null}
-                  {step.tool ? <span className="proc-sep">·</span> : null}
-                  <span className={`proc-state ${step.status}`}>{processStateText(step)}</span>
-                </div>
-                {step.detail ? <div className="proc-detail">{step.detail}</div> : null}
-              </div>
-            </li>
+            <StepRow step={step} key={`${step.id}-${index}`} onOpenArtifacts={onOpenArtifacts} />
           ))
         )}
       </ol>
-      {usage || model || agentLabel ? (
+      {usage || model || agentLabel || permissionLabel ? (
         <div className="proc-foot">
           {model ? <span className="proc-foot-item">{model}</span> : null}
           {agentLabel ? <span className="proc-foot-item">{agentLabel}</span> : null}
+          {permissionLabel ? <span className="proc-foot-item">权限 · {permissionLabel}</span> : null}
           {tokens > 0 ? (
             <span className="proc-foot-item">
               {usage?.promptTokens ?? 0} + {usage?.completionTokens ?? 0} tokens
@@ -127,7 +209,7 @@ export function ProcessTimeline({
       ) : null}
     </details>
   );
-}
+});
 
 /**
  * 工作区对话面板。

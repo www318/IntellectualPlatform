@@ -3279,6 +3279,28 @@ button.cite-card:hover {
   line-height: 1.7;
 }
 
+/* 空状态显示真实工作区上下文，避免只给一段泛泛的介绍。 */
+.chat-intro-context {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 10px;
+  max-width: 100%;
+  margin-top: 14px;
+  color: var(--ipx-muted);
+  font: 10.5px/1.7 var(--ipx-mono);
+}
+
+.chat-intro-context span {
+  white-space: nowrap;
+}
+
+.chat-intro-context span + span::before {
+  content: "·";
+  margin-right: 8px;
+  color: var(--ipx-line-strong);
+}
+
 .ws-main {
   display: flex;
   flex-direction: column;

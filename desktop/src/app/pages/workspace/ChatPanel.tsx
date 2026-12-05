@@ -223,6 +223,7 @@ function turnViewState(turn: ChatTurn): { label: string; tone: string } {
   if (turn.pendingAnswer) return { label: "待确认", tone: "warn" };
   if (turn.cancelled) return { label: "已停止", tone: "muted" };
   if (turn.answered) return { label: "已确认", tone: "done" };
+  if (turn.syncing) return { label: "同步中", tone: "busy" };
   if (turn.streaming) return { label: "生成中", tone: "busy" };
   return { label: "已完成", tone: "done" };
 }
@@ -275,6 +276,8 @@ export function ChatPanel({
 }: ChatPanelProps) {
   const navigate = useNavigate();
   const confirm = useConfirm();
+  /** 产物详情页暂无路由参数，先定位到产物库；不要伪造深链。 */
+  const openArtifacts = useCallback(() => navigate("artifacts"), [navigate]);
   const [approvalBusyId, setApprovalBusyId] = useState<string | null>(null);
   const [bases, setBases] = useState<KnowledgeBase[]>([]);
   const [agents, setAgents] = useState<AgentSummary[]>([]);
@@ -612,6 +615,7 @@ export function ChatPanel({
       current.map((turn) => {
         if (turn.id !== id) return turn;
         const next = { ...turn, ...patch };
+        if (!next.streaming) next.syncing = false;
         if (turn.streaming && !next.streaming && next.durationMs === undefined) {
           next.durationMs = Math.max(0, Date.now() - (turn.createdAt ?? Date.now()));
         }
@@ -642,10 +646,13 @@ export function ChatPanel({
               if (name) updated = { ...updated, agentLabel: name };
             }
           }
-          if (turn.streaming && !updated.streaming && updated.durationMs === undefined) {
+          if (turn.streaming && !updated.streaming) {
             updated = {
               ...updated,
-              durationMs: Math.max(0, Date.now() - (updated.createdAt ?? Date.now())),
+              syncing: false,
+              ...(updated.durationMs === undefined
+                ? { durationMs: Math.max(0, Date.now() - (updated.createdAt ?? Date.now())) }
+                : {}),
             };
           }
           return updated;
@@ -795,6 +802,7 @@ export function ChatPanel({
       if (token !== turnTokenRef.current) return;
       patchTurn(assistantId, {
         streaming: false,
+        syncing: false,
         text: "运行仍在继续，稍后可在「任务」里查看结果。",
         durationMs: undefined,
       });
@@ -866,8 +874,32 @@ export function ChatPanel({
   // Approval status updates do not restart the poll loop.
   }, [approvalPollKey, finishTurn, patchTurn]);
 
-  async function decideInlineApproval(turn: ChatTurn, decision: "approved" | "rejected") {
-    if (!turn.approvalId || approvalBusyId) return;
+  /**
+   * 把一条失败或中断的回答与运行记录对齐，不重发问题。
+   *
+   * 网络断开时服务端可能仍在继续执行，直接让用户重发会浪费一次完整运行。
+   */
+  async function syncRunResult(turn: ChatTurn): Promise<void> {
+    const runId = turn.runId;
+    if (!runId || busyRef.current) return;
+    const token = ++turnTokenRef.current;
+    busyRef.current = true;
+    setBusy(true);
+    setStartedAt(Date.now());
+    setElapsedSec(0);
+    patchTurn(turn.id, { streaming: true, syncing: true, error: undefined, cancelled: false });
+    try {
+      await pollRunCompletion(runId, turn.id, token);
+    } finally {
+      if (token === turnTokenRef.current) {
+        busyRef.current = false;
+        setBusy(false);
+        setStartedAt(null);
+      }
+    }
+  }
+
+  async function decideInlineApproval(turn: ChatTurn, decision: "approved" | "rejected") {    if (!turn.approvalId || approvalBusyId) return;
     setApprovalBusyId(turn.approvalId);
     patchTurn(turn.id, { approvalError: undefined });
     try {
@@ -919,6 +951,7 @@ export function ChatPanel({
         process: [],
         agentLabel: labels.agentLabel,
         modelLabel: labels.modelLabel,
+        permission: permissionMode,
         createdAt: now,
       },
     ]);
@@ -933,6 +966,9 @@ export function ChatPanel({
     abortRef.current = controller;
     const path = kbId ? `/knowledge-bases/${kbId}/agent/stream` : "/agent/chat/stream";
     let awaitingAnswer = false;
+    // 没收到 done/error 就结束的流不是"完成"：必须按运行记录核对真实结果。
+    let sawTerminal = false;
+    let streamRunId: string | undefined;
     try {
       for await (const frame of client.stream(path, {
         method: "POST",
@@ -971,6 +1007,8 @@ export function ChatPanel({
         } catch {
           continue; // 心跳与注释帧不是 JSON，跳过即可。
         }
+        if (event.run_id) streamRunId = event.run_id;
+        if (event.type === "done" || event.type === "error") sawTerminal = true;
         if (event.type === "question" || (event.type === "done" && event.status === "waiting_input")) {
           awaitingAnswer = true;
         }
@@ -979,7 +1017,29 @@ export function ChatPanel({
       if (token !== turnTokenRef.current) return;
       // 先落盘这一帧尚未刷新的事件，再执行收尾，避免顺序倒置。
       flushTurnEvents();
-      // 流已关闭但没收到 done：按完成收尾，并补上“没有返回答案”。
+      if (!sawTerminal) {
+        if (streamRunId) {
+          // 服务端可能仍在后台跑：不要谎称完成，改为按运行记录同步。
+          patchTurn(assistantId, { streaming: true, syncing: true });
+          await pollRunCompletion(streamRunId, assistantId, token);
+          return;
+        }
+        setTurns((current) =>
+          current.map((turn) =>
+            turn.id === assistantId && turn.streaming
+              ? {
+                  ...turn,
+                  streaming: false,
+                  error: "连接已中断，且没有收到运行标识，无法确认后台是否继续。可重新生成这一轮。",
+                  durationMs: Math.max(0, Date.now() - (turn.createdAt ?? Date.now())),
+                }
+              : turn,
+          ),
+        );
+        setPendingQuestion(null);
+        return;
+      }
+      // 流已关闭但老服务端可能没有 done：只对仍在生成的轮次按完成收尾。
       setTurns((current) =>
         current.map((turn) => {
           if (turn.id !== assistantId || !turn.streaming) return turn;
@@ -1064,6 +1124,7 @@ export function ChatPanel({
         runId: pending.runId,
         agentLabel: labels.agentLabel,
         modelLabel: labels.modelLabel,
+        permission: permissionMode,
         createdAt: now,
       },
     ]);
@@ -1312,6 +1373,7 @@ export function ChatPanel({
           ? {
               ...turn,
               streaming: false,
+              syncing: false,
               pendingAnswer: false,
               questionId: undefined,
               questionOptions: undefined,
@@ -2047,6 +2109,9 @@ export function ChatPanel({
             <div
               className={`ws-chat-log chat-scroll${turns.length === 0 ? " is-empty" : ""}`}
               ref={logRef}
+              role="log"
+              aria-label="对话消息"
+              aria-busy={busy}
               data-at-bottom={atBottom}
               onScroll={handleScroll}
             >
@@ -2062,6 +2127,13 @@ export function ChatPanel({
                   <p>
                     基于当前工作区、知识库和工具回答，并保留可追溯的执行记录。不选知识库时只调用本地与设备工具。
                   </p>
+                  <div className="chat-intro-context">
+                    {workspaceName ? <span>工作区 · {workspaceName}</span> : null}
+                    {gitBranch ? <span>分支 · {gitBranch}</span> : null}
+                    <span>
+                      知识库 · {kbId ? bases.find((base) => base.id === kbId)?.name ?? "已选择" : "未选择"}
+                    </span>
+                  </div>
                 </div>
               ) : null}
               {turns.map((turn, index) => {
@@ -2241,6 +2313,16 @@ export function ChatPanel({
                           </span>
                         ) : null}
                         {turn.streaming ? <span className="msg-elapsed">{elapsedSec}s</span> : null}
+                        {turn.streaming && turn.runId ? (
+                          <button
+                            className="msg-run-chip"
+                            type="button"
+                            title="在任务详情中查看这次运行"
+                            onClick={() => navigate("task-detail", turn.runId ?? null)}
+                          >
+                            运行 {turn.runId.slice(0, 8)}
+                          </button>
+                        ) : null}
                         {!turn.streaming && stamp ? <span className="msg-time">{stamp}</span> : null}
                       </div>
 
@@ -2251,6 +2333,12 @@ export function ChatPanel({
                         usage={turn.usage}
                         agentLabel={turn.agentLabel}
                         modelLabel={turn.modelLabel}
+                        permissionLabel={
+                          turn.permission
+                            ? PERMISSION_OPTIONS.find((option) => option.value === turn.permission)?.label
+                            : undefined
+                        }
+                        onOpenArtifacts={openArtifacts}
                       />
 
                       {turn.waitingApproval ? (() => {
@@ -2316,7 +2404,7 @@ export function ChatPanel({
                           <span className="thinking-glyph" aria-hidden="true">
                             ✦
                           </span>
-                          正在思考
+                          {turn.syncing ? "连接中断，正在同步运行结果" : "正在思考"}
                           <span className="typing-dots" aria-hidden="true">
                             <i />
                             <i />
@@ -2396,6 +2484,17 @@ export function ChatPanel({
                               onClick={() => regenerate(turn.id)}
                             >
                               重新生成
+                            </button>
+                          ) : null}
+                          {turn.error && turn.runId ? (
+                            <button
+                              className="msg-action"
+                              type="button"
+                              title="从运行记录同步结果，不重发问题"
+                              disabled={busy}
+                              onClick={() => void syncRunResult(turn)}
+                            >
+                              同步结果
                             </button>
                           ) : null}
                           {turn.runId ? (
