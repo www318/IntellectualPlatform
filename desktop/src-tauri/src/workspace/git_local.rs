@@ -836,6 +836,26 @@ pub async fn workspace_git_worktree_remove(
     Ok(worktrees)
 }
 
+/// 分支清理的审计载荷。成功与拒绝（来源不可验证、被其他工作树占用、
+/// 未合并等）都要留痕，拒绝原因通过 `error` 或 `reason` 记录。
+pub(crate) fn branch_cleanup_audit_payload(
+    branch: &str,
+    outcome: &Result<BranchCleanup, String>,
+) -> serde_json::Value {
+    match outcome {
+        Ok(result) => json!({
+            "branch": branch,
+            "removed": result.removed,
+            "reason": result.reason,
+        }),
+        Err(error) => json!({
+            "branch": branch,
+            "removed": false,
+            "error": error,
+        }),
+    }
+}
+
 /// 安全清理 IPX 创建的分支；未合并、被占用或来源不可验证时保留。
 #[tauri::command]
 pub async fn workspace_git_branch_cleanup(
@@ -845,13 +865,13 @@ pub async fn workspace_git_branch_cleanup(
 ) -> Result<BranchCleanup, String> {
     let workspace = current(&state).await?;
     let audit_branch = branch.clone();
-    let result = blocking(move || git_branch_cleanup(&workspace, &branch)).await?;
+    let outcome = blocking(move || git_branch_cleanup(&workspace, &branch)).await;
     audit(
         &app,
         "workspace.git_branch_cleanup",
-        json!({ "branch": audit_branch, "removed": result.removed }),
+        branch_cleanup_audit_payload(&audit_branch, &outcome),
     );
-    Ok(result)
+    outcome
 }
 
 #[tauri::command]

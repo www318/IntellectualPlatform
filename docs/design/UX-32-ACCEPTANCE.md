@@ -335,15 +335,15 @@ VERIFIED: no residue
 | --- | --- | --- |
 | major | 清理含技能记录的租户时，`deletion_order` 先删 `skill_versions` 被 append-only 触发器阻止（即 BUG-05，已修复） | `scripts/test_tenant.py` |
 | major | `git branch -d` 的“已合并”基准是当前 HEAD，而非默认/集成分支（已在 BUG-03 复核中修复） | `desktop/src-tauri/src/workspace/git_local.rs` |
-| minor | 分支清理的来源校验/占用拒绝路径不写审计记录 | `desktop/src-tauri/src/workspace/git_local.rs` |
+| minor | 分支清理的来源校验/占用拒绝路径不写审计记录（已修复） | `desktop/src-tauri/src/workspace/git_local.rs` |
 | minor | 锚点自身移动时 Popover 不会重新定位（已修复） | `desktop/src/app/ui/Popover.tsx` |
 
-上述第 1、2、4 项已修复；仅剩第 3 项（分支清理来源校验/占用拒绝路径未写审计）未修改代码，保留为下一步修复项。
+上述 4 项审查 finding 均已修复：租户清理顺序、分支清理合并基准、分支清理拒绝路径审计、Popover 锚点移动。
 
 ## 9. 建议的下一步
 
 1. 人工确认视觉质量与交互手感（含审批中心真实待审批卡片状态）。
-2. 为分支清理的来源校验/占用拒绝路径补审计记录与回归测试。
+2. 复查 `workspace-audit.jsonl` 中的分支清理成功/拒绝记录是否符合运维预期。
 3. 由你使用 Pegasus 在独立测试仓库完成一次真实开发任务，确认界面是否好用。
 4. 按需清理测试租户 `ux32-auth-test-309a9022`、`/tmp/ipx-ux32-acceptance` 与本地运行时。
 5. 确认后再决定是否合并 Draft PR #1。

@@ -828,6 +828,41 @@ fn branch_cleanup_keeps_branch_when_integration_branch_is_unknown() {
 }
 
 #[test]
+fn branch_cleanup_audit_records_removed_retained_and_refused() {
+    let removed = branch_cleanup_audit_payload(
+        "ipx/removed",
+        &Ok(BranchCleanup {
+            branch: "ipx/removed".to_string(),
+            removed: true,
+            reason: None,
+        }),
+    );
+    assert_eq!(removed["branch"], "ipx/removed");
+    assert_eq!(removed["removed"], true);
+
+    let retained = branch_cleanup_audit_payload(
+        "ipx/retained",
+        &Ok(BranchCleanup {
+            branch: "ipx/retained".to_string(),
+            removed: false,
+            reason: Some("branch ipx/retained is not merged into main".to_string()),
+        }),
+    );
+    assert_eq!(retained["removed"], false);
+    assert_eq!(
+        retained["reason"],
+        "branch ipx/retained is not merged into main"
+    );
+
+    let refused = branch_cleanup_audit_payload(
+        "user/branch",
+        &Err("branch user/branch is not managed by IPX".to_string()),
+    );
+    assert_eq!(refused["removed"], false);
+    assert_eq!(refused["error"], "branch user/branch is not managed by IPX");
+}
+
+#[test]
 fn checkpoint_create_list_and_restore_round_trip() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("readme.md"), "# hello").unwrap();
