@@ -303,3 +303,74 @@ def test_only_admin_or_session_creator_can_authorize():
             client, member, data["session_id"], action="APPROVE", reason="Ship it."
         )
         assert denied.status_code == 403
+
+
+def test_zero_finding_review_is_ready_without_fixture_decisions():
+    """G-01：干净变更不应被 NO_DECISIONS 永久挡住。
+
+    会话 completed、没有任何 Finding、也没有 Decision 时，门禁应直接 ready；
+    是否交付仍由人工 APPROVE 决定（门禁只负责不制造死锁）。
+    """
+    account = new_tenant("Gate Zero Finding")
+    tenant_id = account["user"]["tenant_id"]
+    db = tenant_db(tenant_id)
+    try:
+        session_id, _ = create_session(db, tenant_id)
+        db.commit()
+    finally:
+        db.close()
+
+    with TestClient(app) as client:
+        gate = _gate(client, account, session_id)
+        assert gate["ready"] is True, gate
+        assert gate["blockers"] == []
+        assert gate["summary"]["decisions"] == 0
+        assert gate["summary"]["reviewFindings"] == 0
+        assert gate["allowedActions"] == ["APPROVE", "REJECT"]
+
+        approved = _authorize(
+            client,
+            account,
+            session_id,
+            action="APPROVE",
+            reason="零 Finding：人工确认可交付",
+            expectedFingerprint=gate["fingerprint"],
+        )
+        assert approved.status_code == 200, approved.text
+        assert approved.json()["authorization"]["action"] == "APPROVE"
+
+
+def test_findings_without_decisions_still_block_delivery():
+    """有 Finding 却没有裁决时仍然阻断：这条约束不能因为 G-01 被放宽。"""
+    account = new_tenant("Gate Finding No Decision")
+    tenant_id = account["user"]["tenant_id"]
+    db = tenant_db(tenant_id)
+    try:
+        session_id, _ = create_session(db, tenant_id)
+        create_finding(db, tenant_id, session_id, severity="LOW")
+        db.commit()
+    finally:
+        db.close()
+
+    with TestClient(app) as client:
+        gate = _gate(client, account, session_id)
+        assert gate["ready"] is False
+        assert [item["code"] for item in gate["blockers"]] == ["NO_DECISIONS"]
+        assert gate["summary"]["reviewFindings"] == 1
+        assert gate["summary"]["decisions"] == 0
+
+
+def test_unfinished_zero_finding_session_still_blocks():
+    account = new_tenant("Gate Zero Finding Unfinished")
+    tenant_id = account["user"]["tenant_id"]
+    db = tenant_db(tenant_id)
+    try:
+        session_id, _ = create_session(db, tenant_id, status="prepared")
+        db.commit()
+    finally:
+        db.close()
+
+    with TestClient(app) as client:
+        gate = _gate(client, account, session_id)
+        assert gate["ready"] is False
+        assert [item["code"] for item in gate["blockers"]] == ["SESSION_NOT_FINISHED"]

@@ -193,7 +193,7 @@ status: 200 json: {'status': 'ok', 'module': 'echo'}
 
 | # | 缺口 | 影响 | 建议 |
 | --- | --- | --- | --- |
-| G-01 | 零 Finding 的审查被 `NO_DECISIONS` 永久阻断 | 干净的变更无法交付，只能人工插入 fixture Decision | 在 E2E-06-02/03 之前补一个小改动：零 Finding 时允许 `NO_FINDINGS` 显式确认（作为一条真实 Decision 或可豁免阻断项） |
+| G-01 | 零 Finding 的审查被 `NO_DECISIONS` 永久阻断 | 干净的变更无法交付，只能人工插入 fixture Decision | **已修复**：见 `g01-zero-finding-delivery.md`（零 Finding 时门禁 ready，仍须人工 APPROVE） |
 | G-02 | 发起 Team Run 依赖 Tauri 原生桥 | 纯浏览器 dev / 自动化无法提交运行，只能复刻协议 | 把「工作区检查 + Worktree 创建」下沉到服务端或 device 工具，让 Desktop 与自动化共用一条路径 |
 | G-03 | `POST /teams/{id}/runs` 长阻塞到整次运行结束 | 客户端超时/断线会丢确认，取消必须并发发起 | 改为异步提交 + 事件订阅（与 E2E-04b-GUI-01 第 9 节的观察一致） |
 | G-04 | Agent 指令对「Worktree 相互隔离」不鲁棒 | 第一次运行 t2 读不到上游文件后退化为纯文本 | 规划器应把「跨 Worktree 依赖」显式转成接口契约，而不是让子 Agent 去读不存在的文件 |

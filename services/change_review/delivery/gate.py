@@ -37,7 +37,10 @@ OPEN_ASSIGNMENT_STATUSES = ("PENDING", "IN_REVIEW", "NEEDS_CHANGES")
 #: 阻断项定义：waivable 表示允许显式 WAIVE，detail 是给前端的默认说明。
 BLOCKER_RULES: dict[str, dict[str, Any]] = {
     "SESSION_NOT_FINISHED": {"waivable": False, "detail": "审查会话尚未结束"},
-    "NO_DECISIONS": {"waivable": False, "detail": "会话没有任何 Decision，无法交付"},
+    "NO_DECISIONS": {
+        "waivable": False,
+        "detail": "存在 Finding 但没有任何 Decision，无法交付",
+    },
     "HUMAN_REVIEW_OPEN": {"waivable": False, "detail": "仍有未完成的人工审核任务"},
     "VALIDATION_MISSING": {
         "waivable": False,
@@ -242,6 +245,19 @@ def evaluate_gate(db, tenant_id: str, session_id: str) -> dict[str, Any]:
         "WHERE tenant_id=? AND session_id=? ORDER BY created_at DESC, id DESC LIMIT 1",
         (tenant_id, session_id),
     ).fetchone()
+    # 零 Finding 的审查没有可裁决对象：这类会话不应该被 NO_DECISIONS 永久挡住。
+    # 是否真的允许交付仍由人工 APPROVE / WAIVE 决定，门禁只负责不制造死锁。
+    findings_total = int(
+        (
+            db.execute(
+                "SELECT count(*) AS n FROM change_review_findings "
+                "WHERE tenant_id=? AND session_id=?",
+                (tenant_id, session_id),
+            ).fetchone()
+            or {"n": 0}
+        )["n"]
+        or 0
+    )
 
     blockers: list[dict[str, Any]] = []
     if session["status"] not in FINISHED_STATUSES:
@@ -249,7 +265,7 @@ def evaluate_gate(db, tenant_id: str, session_id: str) -> dict[str, Any]:
     _collect_blocker(
         blockers, "AGENTS_FAILED", [item["role"] for item in agents if item["status"] == "failed"]
     )
-    _collect_blocker(blockers, "NO_DECISIONS", [], force=not decisions)
+    _collect_blocker(blockers, "NO_DECISIONS", [], force=not decisions and findings_total > 0)
 
     needs_human: list[str] = []
     confirmed: list[str] = []
@@ -305,7 +321,10 @@ def evaluate_gate(db, tenant_id: str, session_id: str) -> dict[str, Any]:
     summary = {
         "files": int(session.get("total_files") or 0),
         "agents": len(agents),
+        # 保持既有语义：findings 统计的是"有裁决的 Finding"。
         "findings": len(decisions),
+        # 本次审查产出的 Finding 总数（含尚未裁决的），用于区分"零 Finding"。
+        "reviewFindings": findings_total,
         "decisions": len(decisions),
         "confirmed": len(confirmed),
         "validated": validated_count,

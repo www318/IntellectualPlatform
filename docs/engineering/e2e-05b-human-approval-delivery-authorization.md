@@ -49,7 +49,7 @@
 | code | 条件 | 可豁免 |
 | --- | --- | --- |
 | `SESSION_NOT_FINISHED` | 会话状态不是 `completed` / `partially_completed` | 否 |
-| `NO_DECISIONS` | 会话没有任何 Decision | 否 |
+| `NO_DECISIONS` | 存在 Finding 但没有任何 Decision（零 Finding 的干净审查不阻断，见 `g01-zero-finding-delivery.md`） | 否 |
 | `AGENTS_FAILED` | 有 Agent `status='failed'` | 是 |
 | `NEEDS_HUMAN_DECISIONS` | 最新有效结论仍为 `NEEDS_HUMAN` | 是 |
 | `CONFLICTS_OPEN` | 冲突组状态不是 `resolved` | 是 |
