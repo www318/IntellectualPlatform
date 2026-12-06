@@ -136,3 +136,12 @@ tokens.css → style.css → herdr.css → enterprise.css → first-session.css
 - Stage 1 的删除均满足“后续同值重设”，计算值可证明不变。
 - Stage 2 依赖源码扫描判定类名未使用。若后续发现某条删除影响视觉，说明存在未识别的运行时生成类名；应按文件粒度回退对应批次，并在排除清单中补充该前缀。
 - 若后续发现某条 Stage 1 删除影响视觉，说明存在未纳入模型的选择器交互；应按文件粒度回退对应提交，而不是整体回滚。
+
+## 7. 浏览器冒烟检查（2026-12-06）
+
+- 环境：Vite 开发服务 `http://localhost:1420` + 本地 API `http://localhost:18000`；不是真实 Tauri 窗口。
+- 登录：本地临时租户 `ux30-smoke-93566442`，仅存在于开发库，不涉及生产数据。
+- 结果：工作台、Agent 指挥中心、变更审查、企业总览 **4/4 PASS**；页面无空白、无致命错误覆盖层。
+- 控制台：无 error / warning，仅有 `[vite] connecting...`、`[vite] connected.` 与 React DevTools 提示。
+- 截图：`docs/design/ux-30/app-shell.jpg`、`agent-command-center.jpg`、`enterprise-overview.jpg`。
+- 限制：新租户数据较少（组织 0、预算 0），本次覆盖布局、空状态与基础交互，未覆盖高密度真实租户数据与 Tauri 原生窗口。
