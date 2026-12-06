@@ -27,7 +27,7 @@ def load_events(db, tenant_id: str, *, limit: int = 2000) -> list[dict[str, Any]
     size = max(1, min(int(limit), MAX_EVENTS))
     rows = db.execute(
         "SELECT id,source_type,source_id,event,dedupe_key,project_id,session_id,"
-        "worktree_id,payload,occurred_at FROM experience_events "
+        "worktree_id,actor_user_id,payload,occurred_at FROM experience_events "
         "WHERE tenant_id=? ORDER BY occurred_at DESC, id DESC LIMIT ?",
         (tenant_id, size),
     ).fetchall()
@@ -50,6 +50,7 @@ def load_events(db, tenant_id: str, *, limit: int = 2000) -> list[dict[str, Any]
                 "project_id": str(row["project_id"]) if row["project_id"] else None,
                 "session_id": str(row["session_id"]) if row["session_id"] else None,
                 "worktree_id": str(row["worktree_id"]) if row["worktree_id"] else None,
+                "actor_user_id": str(row["actor_user_id"]) if row["actor_user_id"] else None,
                 "occurred_at": str(row["occurred_at"]),
                 "summary": summary if isinstance(summary, dict) else {},
             }

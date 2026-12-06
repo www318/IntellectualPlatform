@@ -49,6 +49,7 @@ class Lesson:
     project_id: str | None = None
     session_id: str | None = None
     worktree_id: str | None = None
+    actor_user_id: str | None = None
     fingerprint: str = ""
 
     def with_fingerprint(self) -> "Lesson":
@@ -74,6 +75,7 @@ class Lesson:
             project_id=self.project_id,
             session_id=self.session_id,
             worktree_id=self.worktree_id,
+            actor_user_id=self.actor_user_id,
             fingerprint=fingerprint,
         )
 
@@ -152,6 +154,7 @@ def _lesson(
         project_id=anchor.get("project_id"),
         session_id=anchor.get("session_id"),
         worktree_id=anchor.get("worktree_id"),
+        actor_user_id=anchor.get("actor_user_id"),
     ).with_fingerprint()
 
 
