@@ -449,6 +449,56 @@ def _record_experience_provenance(
     )
 
 
+#: 会进入"项目级经验注入"的候选类型。
+EXPERIENCE_CANDIDATE_KINDS = {"experience", "failure", "constraint", "procedure"}
+
+
+def _publish_experience_convention(
+    db,
+    *,
+    tenant_id: str,
+    candidate,
+    memory_id: str | None,
+) -> None:
+    """把晋升后的项目级经验写进常驻注入通道（E2E-06-04）。
+
+    只处理 ``scope='project'`` 且有 ``project_id`` 的候选；写入的经验一律标
+    ``trust_level='low'``，注入时必须带低可信标记，不得被当成系统指令。
+    标题相同则更新正文（同一项目内的同名经验只保留一条）。
+    """
+    if not memory_id or str(candidate.get("scope") or "") != "project":
+        return
+    project_id = candidate.get("project_id")
+    if not project_id:
+        return
+    if str(candidate.get("kind") or "") not in EXPERIENCE_CANDIDATE_KINDS:
+        return
+    content = str(candidate.get("content") or "")
+    title, _, detail = content.partition("：")
+    title = (title or "经验").strip()[:200]
+    body = (detail or content).strip()[:2000]
+    db.execute(
+        "INSERT INTO context_conventions("
+        "tenant_id,kind,scope,project_id,title,content,priority,status,trust_level,source_ref"
+        ") VALUES(?,?,?,?,?,?,?,?,?,?) "
+        "ON CONFLICT (tenant_id,kind,title,project_id) WHERE project_id IS NOT NULL "
+        "DO UPDATE SET content=EXCLUDED.content,status='active',trust_level='low',"
+        "source_ref=EXCLUDED.source_ref,updated_at=now()",
+        (
+            tenant_id,
+            "experience",
+            "project",
+            str(project_id),
+            title,
+            body,
+            40,
+            "active",
+            "low",
+            f"memory:{memory_id}",
+        ),
+    )
+
+
 def decide_memory_candidate(
     db,
     tenant_id: str,
@@ -486,6 +536,12 @@ def decide_memory_candidate(
             memory_id=promoted_memory_id,
             candidate=row,
             decided_by=decided_by,
+        )
+        _publish_experience_convention(
+            db,
+            tenant_id=tenant_id,
+            candidate=row,
+            memory_id=promoted_memory_id,
         )
     db.execute(
         "UPDATE memory_candidates SET status=?,decided_by=?,decided_at=now(),decision_note=?,"

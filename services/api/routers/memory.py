@@ -157,5 +157,11 @@ def delete_memory(memory_id: str, auth=Depends(current_user), db=Depends(get_db)
         "WHERE tenant_id=? AND memory_id=? AND status='ACTIVE'",
         (auth["tenant"], memory_id),
     )
+    # E2E-06-04：撤销后项目级经验必须停止注入。
+    db.execute(
+        "UPDATE context_conventions SET status='archived',updated_at=now() "
+        "WHERE tenant_id=? AND source_ref=? AND status='active'",
+        (auth["tenant"], f"memory:{memory_id}"),
+    )
     audit(db, auth, "memory.delete", "memory", memory_id, {})
     db.commit()

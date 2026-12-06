@@ -2760,6 +2760,8 @@ export interface paths {
          *     每一类都标注来源，并说明因预算被省略的条数，便于排查「模型为什么没看到
          *     某条规范」，而不是只能从生成的答案反推。``bill`` 给出按模型估算的
          *     token 用量与预算，``why`` 给出每条的命中理由。
+         *
+         *     ``project_id`` 只影响项目级经验（E2E-06-04）：不传时不会注入任何项目经验。
          */
         get: operations["get_context_bundle_api_context_bundle_get"];
         put?: never;
@@ -18475,6 +18477,7 @@ export interface operations {
             query?: {
                 question?: string;
                 agent_id?: string | null;
+                project_id?: string | null;
                 model?: string | null;
             };
             header?: {

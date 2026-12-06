@@ -2070,6 +2070,28 @@ def _run_hook_registry(db, auth, run_id: str) -> HookRegistry:
     return registry
 
 
+def _injected_context_extras(bundle) -> list[dict[str, Any]]:
+    """E2E-06-04：把实际注入的规范/经验逐条转成快照条目。
+
+    ``item_ref`` 用 convention id，回答"这次运行用了哪几条经验"。
+    没有 ref 的条目（记忆、事实、技能）仍由分区计数表示，保持原快照体积。
+    """
+    from services.context_engine.bundle import estimate_tokens
+
+    return [
+        {
+            "id": item.ref,
+            "kind": "experience" if item.section == "experience" else "convention",
+            "label": item.source,
+            "status": "included",
+            "reason_code": "",
+            "estimated_tokens": estimate_tokens(item.text),
+        }
+        for item in getattr(bundle, "items", ())
+        if getattr(item, "ref", "")
+    ]
+
+
 async def execute_agent_run(
     kb_id: str | None,
     body: QueryRequest,
@@ -2193,6 +2215,9 @@ async def execute_agent_run(
             await on_event(event)
         await renew_lease()
 
+    # 先占位：snapshot_call 在模型循环里引用 bundle，构建发生在规划之后。
+    bundle: Any = None
+
     async def snapshot_call(
         messages: list[dict[str, Any]],
         *,
@@ -2221,7 +2246,9 @@ async def execute_agent_run(
         limits = resolve_model_limits(model)
         measured = measure_messages(messages)
         budget = available_input_budget(limits, question_tokens=0)
-        items = build_items(context_bill, attachments)
+        # E2E-06-04：把实际注入的规范/经验逐条记进快照（item_ref = convention id），
+        # 这样"这次用了哪几条经验"可以从快照直接回答，而不是只看分区计数。
+        items = build_items(context_bill, attachments, extras=_injected_context_extras(bundle))
         snapshot = build_snapshot(
             items=items,
             model=model,
@@ -2780,6 +2807,8 @@ async def execute_agent_run(
     # 而用户只能从最终答案里发现「模型不知道我们的约定」。
     bundle = build_context(
         db, auth["tenant"], body.question, auth["sub"], agent_id,
+        # E2E-06-04：项目级经验只注入到该项目的运行。
+        project_id=project_id,
         skill_selection=skill_selection,
         # Use the exact resolved list (including pinned version bodies) that
         # was written to the run capability snapshot above.
