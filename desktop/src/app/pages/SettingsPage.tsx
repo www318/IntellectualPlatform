@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 
 import type {
   AgentDelegation,
+  Department,
   Organization,
   SkillCandidate,
   User,
@@ -10,6 +11,7 @@ import { client } from "../api";
 import { useAuth } from "../auth";
 import { fmtTime, statusMeta, toast } from "../../ui";
 import { Button, DataTable, EmptyState, ErrorState, Input, LoadingState, PageHead, Panel, Tabs } from "../ui";
+import { AdminWorkspaceNav } from "../AdminWorkspaceNav";
 
 type Tab = "organization" | "delegation" | "learning" | "account";
 
@@ -23,6 +25,7 @@ export function SettingsPage() {
   const canManage = (user?.roles ?? []).includes("admin");
   const [tab, setTab] = useState<Tab>("organization");
   const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [delegations, setDelegations] = useState<AgentDelegation[]>([]);
   const [candidates, setCandidates] = useState<SkillCandidate[]>([]);
@@ -36,14 +39,16 @@ export function SettingsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [organizationList, userList, delegationList, candidateList] = await Promise.all([
+      const [organizationList, departmentList, userList, delegationList, candidateList] = await Promise.all([
         client.request<Organization[]>("/organizations"),
+        client.request<Department[]>("/departments"),
         client.request<User[]>("/users"),
         client.request<AgentDelegation[]>("/agent/delegations?limit=50"),
         client.request<SkillCandidate[]>("/learning/candidates?limit=50"),
       ]);
       if (request !== requestId.current) return;
       setOrganizations(organizationList);
+      setDepartments(departmentList);
       setUsers(userList);
       setDelegations(delegationList);
       setCandidates(candidateList);
@@ -182,6 +187,37 @@ export function SettingsPage() {
             </form>
           </Panel>
         </div>
+        <Panel title="部门" actions={<span className="ep-muted">GET /departments（扁平）</span>}>
+          {departments.length ? (
+            <DataTable<Department>
+              columns={[
+                { key: "name", header: "名称", render: (item) => <strong>{item.name}</strong> },
+                {
+                  key: "organization_id",
+                  header: "组织",
+                  render: (item) =>
+                    organizations.find((org) => org.id === item.organization_id)?.name ?? item.organization_id,
+                },
+                { key: "id", header: "部门 ID", render: (item) => <code>{item.id}</code> },
+                {
+                  key: "parent",
+                  header: "父级",
+                  render: () => <span className="aw-missing">接口未返回</span>,
+                },
+              ]}
+              rows={departments}
+              rowKey={(item) => item.id}
+            />
+          ) : (
+            <div className="panel-body">
+              <EmptyState title="暂无可读部门" description="部门创建与层级维护在身份服务；当前桌面端只读取扁平部门列表。" />
+            </div>
+          )}
+          <div className="panel-body aw-inline-note">
+            部门树与部门成员端点存在于身份服务，但当前 edge 未代理 <code>/api/v1/organizations</code>；
+            本页不展示层级，也不提供成员分配动作。
+          </div>
+        </Panel>
         <Panel title="成员">
           {users.length ? (
             <DataTable<User>
@@ -195,7 +231,7 @@ export function SettingsPage() {
                     const roles = item.roles ?? [];
                     return roles.length ? roles.map((role, index) => (
                       <span key={`${role}-${index}`}>{index > 0 ? " " : ""}<span className="chip">{role}</span></span>
-                    )) : "—";
+                    )) : <span className="aw-missing">接口未返回</span>;
                   },
                 },
               ]}
@@ -325,6 +361,7 @@ export function SettingsPage() {
           <Button onClick={() => void load()}>刷新</Button>
         </>}
       />
+      <AdminWorkspaceNav active="organization" />
       {error && <ErrorState title="设置加载失败" message={error} retry={() => void load()} />}
       {busy && <div className="ep-busy" role="status" aria-live="polite">正在处理：{busy}…</div>}
       <Tabs

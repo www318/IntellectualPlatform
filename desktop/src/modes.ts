@@ -266,6 +266,7 @@ export const WORKSPACES: readonly WorkspaceDef[] = [
       {
         label: "组织与权限",
         items: [
+          { view: "enterprise-overview", label: "企业总览", icon: ICONS.overview, desc: "组织、成员、预算与审计的统一入口" },
           { view: "settings", label: "系统设置", icon: ICONS.settings, desc: "租户、模型与系统参数" },
           { view: "policies", label: "策略与安全", icon: ICONS.policy, desc: "权限、安全与数据边界" },
           { view: "templates", label: "模板管理", icon: ICONS.template, desc: "任务与交付模板" },

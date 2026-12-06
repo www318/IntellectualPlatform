@@ -4,7 +4,8 @@ import type { AuditLog, User } from "../../types";
 import { fmtTime } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
-import { Button, DataTable, EmptyState, ErrorState, Input, LoadingState, PageHead, useLocalPagination } from "../ui";
+import { AdminWorkspaceNav } from "../AdminWorkspaceNav";
+import { Button, DataTable, EmptyState, ErrorState, Input, LoadingState, PageHead, Panel, useLocalPagination } from "../ui";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -28,6 +29,7 @@ export function AuditPage() {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
   const requestId = useRef(0);
 
   const load = useCallback(async () => {
@@ -74,6 +76,7 @@ export function AuditPage() {
       })
     : logs;
   const paged = useLocalPagination(filtered, 20);
+  const selected = selectedLog && filtered.includes(selectedLog) ? selectedLog : null;
 
   useEffect(() => {
     paged.reset();
@@ -107,6 +110,8 @@ export function AuditPage() {
           <Button onClick={() => void load()}>刷新</Button>
         </>}
       />
+
+      <AdminWorkspaceNav active="audit" />
 
       <div className="ep-note">
         <strong>当前可用范围</strong>
@@ -155,10 +160,61 @@ export function AuditPage() {
                 rows={paged.rows}
                 rowKey={(log, index) => log.id ?? `${log.resource_type}-${log.resource_id}-${index}`}
                 pagination={paged.pagination}
+                onRowClick={(log) => setSelectedLog(log)}
+                rowClassName={(log) => log === selected ? "aw-row-selected" : undefined}
               />
           )}
         </section>
       )}
+
+      <Panel title="审计详情" actions={<span className="ep-muted">选中记录只读</span>}>
+        {selected ? (
+          <div className="panel-body aw-audit-detail">
+            <div className="aw-grid-2">
+              <dl className="aw-kv">
+                <dt>记录 ID</dt>
+                <dd><code>{selected.id ?? "接口未返回"}</code></dd>
+                <dt>时间</dt>
+                <dd>{fmtTime(selected.created_at)}</dd>
+                <dt>操作</dt>
+                <dd>{selected.action}</dd>
+                <dt>资源类型</dt>
+                <dd>{selected.resource_type}</dd>
+                <dt>资源 ID</dt>
+                <dd><code>{selected.resource_id}</code></dd>
+                <dt>用户</dt>
+                <dd>{selected.user_id ? names.get(selected.user_id) ?? selected.user_id : "系统"}</dd>
+              </dl>
+              <div className="aw-stack">
+                <div className="aw-inline-note">
+                  审计导出、保留期与告警规则没有端点；这里只提供单选查看与按用户过滤。
+                </div>
+                <div className="aw-actions">
+                  <Button
+                    size="sm"
+                    disabled={!selected.user_id}
+                    onClick={() => {
+                      if (!selected.user_id) return;
+                      setQuery(names.get(selected.user_id) ?? selected.user_id);
+                    }}
+                  >
+                    只看该用户
+                  </Button>
+                  <Button size="sm" disabled title="审计导出端点未提供">导出</Button>
+                </div>
+              </div>
+            </div>
+            <div className="aw-stack">
+              <strong className="aw-detail-title">details</strong>
+              <pre className="aw-json">{preview(selected.details, 4000)}</pre>
+            </div>
+          </div>
+        ) : (
+          <div className="panel-body">
+            <EmptyState title="选择一条审计记录" description="点击上方记录行查看资源、用户与 details。" />
+          </div>
+        )}
+      </Panel>
     </section>
   );
 }

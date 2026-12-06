@@ -46,6 +46,7 @@ export type ViewName =
   | "a2a"
   | "integrations"
   | "settings"
+  | "enterprise-overview"
   | "policies"
   | "audit"
   | "templates"
@@ -112,6 +113,7 @@ const APP_SLUGS: Record<string, ViewName> = {
   a2a: "a2a",
   integrations: "integrations",
   settings: "settings",
+  "enterprise-overview": "enterprise-overview",
   policies: "policies",
   audit: "audit",
   templates: "templates",

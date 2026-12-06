@@ -11,6 +11,7 @@ import type {
 import { fmtTime, statusMeta, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
+import { AdminWorkspaceNav } from "../AdminWorkspaceNav";
 import { Button, DataTable, EmptyState, ErrorState, LoadingState, PageHead, Panel, Select, Tabs } from "../ui";
 
 function messageOf(cause: unknown): string {
@@ -49,6 +50,7 @@ export function CostsPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [selectedBudgetId, setSelectedBudgetId] = useState<string | null>(null);
   const loadRequestId = useRef(0);
 
   const load = useCallback(async () => {
@@ -131,6 +133,7 @@ export function CostsPage() {
     return projectNames.get(key) ?? "未归属项目";
   };
   const exceeded = budgets.filter((budget) => budget.state === "exceeded").length;
+  const selectedBudget = budgets.find((budget) => budget.id === selectedBudgetId) ?? budgets[0] ?? null;
   const integrityBody = integrity && integrity.usage_calls > 0
     ? (
       <div className="panel-body">
@@ -167,6 +170,8 @@ export function CostsPage() {
           <Button onClick={() => void load()}>刷新</Button>
         </>}
       />
+
+      <AdminWorkspaceNav active="cost" />
 
       {error && <ErrorState title="成本数据加载失败" message={error} retry={() => void load()} />}
 
@@ -303,6 +308,8 @@ export function CostsPage() {
                   ]}
                   rows={budgets}
                   rowKey={(budget) => budget.id}
+                  onRowClick={(budget) => setSelectedBudgetId(budget.id)}
+                  rowClassName={(budget) => budget.id === selectedBudget?.id ? "aw-row-selected" : undefined}
                 />
               ) : (
                 <div className="panel-body">
@@ -340,6 +347,72 @@ export function CostsPage() {
               )}
             </Panel>
           </div>
+
+          <Panel
+            title="预算详情"
+            actions={selectedBudget ? <StatusChip status={selectedBudget.state} /> : null}
+          >
+            {selectedBudget ? (
+              <div className="panel-body aw-budget-detail">
+                <div className="aw-budget-head">
+                  <div>
+                    <strong>
+                      {selectedBudget.project_id
+                        ? projectNames.get(selectedBudget.project_id) ?? selectedBudget.project_id
+                        : "租户预算"}
+                    </strong>
+                    <div className="aw-cap-detail">
+                      <code>{selectedBudget.id}</code> · {selectedBudget.period} · 预警 {Math.round(Number(selectedBudget.warning_threshold) * 100)}%
+                    </div>
+                  </div>
+                  <span className="mono aw-budget-ratio">{Math.round(Number(selectedBudget.ratio) * 100)}%</span>
+                </div>
+                <div className={`aw-meter ${selectedBudget.state === "exceeded" ? "bad" : selectedBudget.state === "warning" ? "warn" : "ok"}`}>
+                  <i style={{ width: `${Math.min(100, Number(selectedBudget.ratio) * 100)}%` }} />
+                </div>
+                <div className="aw-grid-2">
+                  <dl className="aw-kv">
+                    <dt>类型</dt>
+                    <dd>{selectedBudget.budget_type === "tokens" ? "Token" : "金额"}</dd>
+                    <dt>本周期已用</dt>
+                    <dd>
+                      {selectedBudget.budget_type === "tokens"
+                        ? `${Math.round(Number(selectedBudget.spent || 0)).toLocaleString()} tok`
+                        : `$${Number(selectedBudget.spent || 0).toFixed(4)}`}
+                    </dd>
+                    <dt>限额</dt>
+                    <dd>
+                      {selectedBudget.budget_type === "tokens"
+                        ? Math.round(Number(selectedBudget.limit_amount || 0)).toLocaleString()
+                        : `$${Number(selectedBudget.limit_amount || 0).toFixed(2)}`}
+                    </dd>
+                    <dt>超额策略</dt>
+                    <dd>
+                      <Select
+                        inline
+                        aria-label="预算详情的超额策略"
+                        value={selectedBudget.policy}
+                        disabled={Boolean(busy)}
+                        onChange={(event) => void updatePolicy(selectedBudget.id, event.target.value)}
+                      >
+                        {["warn", "pause", "approval"].map((policy) => (
+                          <option key={policy} value={policy}>{BUDGET_POLICY_LABEL[policy]}</option>
+                        ))}
+                      </Select>
+                    </dd>
+                  </dl>
+                  <div className="aw-inline-note">
+                    预算金额由服务端按当前周期从账本计算，本页不重算。未定价调用不会被计入预算，
+                    因此未定价期间预算会被低估。模型价格只能新增版本，不能修改旧版本。
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="panel-body">
+                <EmptyState title="暂无预算" description="创建租户或项目预算后，可在这里查看使用率与超额策略。" />
+              </div>
+            )}
+          </Panel>
         </>
       )}
     </section>

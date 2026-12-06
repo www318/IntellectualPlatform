@@ -5,6 +5,7 @@ import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
+import { AdminWorkspaceNav } from "../AdminWorkspaceNav";
 import { Button, EmptyState, DataTable, ErrorState, Input, LoadingState, PageHead, Textarea } from "../ui";
 
 const DEFAULT_DEFINITION = '{"steps":[]}';
@@ -150,6 +151,13 @@ export function TemplatesPage() {
           </Button>
         </>}
       />
+
+      <AdminWorkspaceNav active="templates" />
+
+      <div className="ep-note">
+        <strong>版本边界</strong>
+        <p>模板当前只有列表、新增与删除；没有版本、启停或适用范围字段，详情以服务端返回为准。</p>
+      </div>
 
       {error && <ErrorState title="模板操作失败" message={error} retry={() => void load()} />}
       {busy && <div className="ep-busy" role="status">正在处理：{busy}…</div>}

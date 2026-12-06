@@ -16,6 +16,7 @@ import { CollaborationsPage } from "./pages/CollaborationsPage";
 import { CostsPage } from "./pages/CostsPage";
 import { DatasourcesPage } from "./pages/DatasourcesPage";
 import { DevicesPage } from "./pages/DevicesPage";
+import { EnterpriseOverviewPage } from "./pages/EnterpriseOverviewPage";
 import { EvaluationsPage } from "./pages/EvaluationsPage";
 import { ExperimentsPage } from "./pages/ExperimentsPage";
 import { FirstSessionPage } from "./pages/FirstSessionPage";
@@ -106,6 +107,7 @@ const PAGE_REGISTRY: Record<ViewName, PageFactory> = {
   a2a: () => createElement(A2APage),
   integrations: () => createElement(IntegrationsPage),
   settings: () => createElement(SettingsPage),
+  "enterprise-overview": () => createElement(EnterpriseOverviewPage),
   policies: () => createElement(PoliciesPage),
   audit: () => createElement(AuditPage),
   templates: () => createElement(TemplatesPage),

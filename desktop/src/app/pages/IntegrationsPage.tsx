@@ -13,6 +13,7 @@ import { client } from "../api";
 import { useAuth } from "../auth";
 import { useConfirm } from "../confirm";
 import { fmtTime, statusMeta, toast } from "../../ui";
+import { AdminWorkspaceNav } from "../AdminWorkspaceNav";
 import { Button, DataTable, EmptyState, ErrorState, Input, LoadingState, PageHead, Panel, Select, Tabs, Textarea } from "../ui";
 
 type Tab = "oauth" | "feishu" | "mapping" | "conventions";
@@ -509,6 +510,11 @@ export function IntegrationsPage() {
           <Button type="button" onClick={() => void load()}>刷新</Button>
         </>}
       />
+      <AdminWorkspaceNav active="integrations" />
+      <div className="ep-note">
+        <strong>企业身份边界</strong>
+        <p>SSO / SAML / OIDC、SCIM 与域名验证尚未提供；本页只管理本地 OAuth 连接、飞书入口、身份映射与上下文规范。</p>
+      </div>
       {error && <ErrorState title="外部系统读取失败" message={error} retry={() => void load()} />}
       {busy && <div className="ep-busy" role="status" aria-live="polite">正在处理：{busy}…</div>}
       <Tabs
