@@ -1,0 +1,1585 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pegasus · Change Review 高保真原型 (UX-27)</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #18191b; --rail: #131416; --sidebar: #17181a;
+    --surface: #202124; --surface-2: #27282c; --surface-3: #2c2d31; --hover: #2c2d31;
+    --border: #2d2e32; --border-strong: #3a3b40; --grid: rgba(255,255,255,.035);
+    --text: #e5e5e7; --text-2: #b7b8bd; --muted: #8b8c92; --faint: #66676d;
+    --accent: #5b9bea; --accent-strong: #7db2f2; --accent-soft: rgba(91,155,234,.14); --accent-line: rgba(91,155,234,.36);
+    --success: #63c08b; --success-soft: rgba(99,192,139,.13);
+    --warning: #d8a45c; --warning-soft: rgba(216,164,92,.13);
+    --danger: #e06c75; --danger-soft: rgba(224,108,117,.13);
+    --add-bg: rgba(99,192,139,.10); --add-line: rgba(99,192,139,.24);
+    --del-bg: rgba(224,108,117,.10); --del-line: rgba(224,108,117,.24);
+    --hl-bg: rgba(216,164,92,.14); --hl-line: rgba(216,164,92,.42);
+    --shadow: 0 18px 48px rgba(0,0,0,.42);
+    --ui: "Inter", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+    --mono: "SF Mono", "JetBrains Mono", "Cascadia Code", ui-monospace, Menlo, Consolas, monospace;
+    --topbar-h: 44px; --statusbar-h: 26px; --rail-w: 58px; --side-w: 262px;
+    --files-w: 264px; --inspector-w: 318px;
+  }
+  html[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f6f6f7; --rail: #ececee; --sidebar: #f0f0f2;
+    --surface: #ffffff; --surface-2: #f4f4f6; --surface-3: #eaeaee; --hover: #e7e7eb;
+    --border: #dedee3; --border-strong: #c9c9d0; --grid: rgba(20,21,24,.045);
+    --text: #1a1b1e; --text-2: #47484e; --muted: #6d6e75; --faint: #94959c;
+    --accent: #2f76cf; --accent-strong: #1f63b8; --accent-soft: rgba(47,118,207,.10); --accent-line: rgba(47,118,207,.30);
+    --success: #23845a; --success-soft: rgba(35,132,90,.10);
+    --warning: #9a671d; --warning-soft: rgba(154,103,29,.10);
+    --danger: #b93b47; --danger-soft: rgba(185,59,71,.10);
+    --add-bg: rgba(35,132,90,.09); --add-line: rgba(35,132,90,.22);
+    --del-bg: rgba(185,59,71,.08); --del-line: rgba(185,59,71,.20);
+    --hl-bg: rgba(154,103,29,.11); --hl-line: rgba(154,103,29,.40);
+    --shadow: 0 18px 48px rgba(20,21,24,.16);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: var(--ui); font-size: 12px; line-height: 1.45;
+    -webkit-font-smoothing: antialiased; overflow: hidden; padding-bottom: 76px;
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { border: 0; background: none; cursor: pointer; }
+  ::selection { background: var(--accent-soft); }
+  .icon { width: 15px; height: 15px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .icon-sm { width: 13px; height: 13px; }
+  .mono { font-family: var(--mono); }
+  .app { height: calc(100vh - 76px); display: grid; grid-template-rows: var(--topbar-h) minmax(0,1fr) var(--statusbar-h); min-width: 0; }
+
+  .titlebar { display: flex; align-items: center; gap: 9px; padding: 0 12px; border-bottom: 1px solid var(--border); background: var(--bg); }
+  .logo { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; background: linear-gradient(145deg, var(--accent), #3c78c4); color: #fff; font-weight: 700; font-size: 12px; }
+  .brand { font-size: 13px; font-weight: 600; letter-spacing: -.01em; }
+  .sep { color: var(--faint); font-size: 11px; }
+  .tb-title { color: var(--text-2); font-size: 12px; }
+  .device { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; }
+  .device i { width: 6px; height: 6px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px var(--success-soft); }
+  .tb-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .demo { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border: 1px dashed var(--border-strong); border-radius: 4px; color: var(--faint); font-size: 9.5px; letter-spacing: .04em; white-space: nowrap; }
+  .icon-btn { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 4px; color: var(--muted); }
+  .icon-btn:hover { background: var(--surface-2); color: var(--text); }
+
+  .body { display: grid; grid-template-columns: var(--rail-w) var(--side-w) minmax(0,1fr); min-height: 0; min-width: 0; }
+  .app.side-off .body { grid-template-columns: var(--rail-w) 0 minmax(0,1fr); }
+  .app.side-off .side { display: none; }
+  .rail { grid-column: 1; grid-row: 1 / -1; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 8px; border-right: 1px solid var(--border); background: var(--rail); }
+  .rail-btn { position: relative; width: 38px; height: 38px; border-radius: 9px; display: grid; place-items: center; color: var(--muted); }
+  .rail-btn:hover { background: var(--surface-2); color: var(--text); }
+  .rail-btn.active { background: var(--surface-3); color: var(--text); }
+  .rail-btn.active::before { content: ""; position: absolute; left: -8px; top: 9px; bottom: 9px; width: 2px; border-radius: 2px; background: var(--accent); }
+  .rail-spacer { flex: 1; }
+  .rail-avatar { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: #37455c; color: #dce7f8; font-size: 10px; font-weight: 600; }
+
+  .side { grid-column: 2; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--border); background: var(--sidebar); }
+  .side-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 12px 8px; }
+  .side-head strong { font-size: 12px; font-weight: 600; letter-spacing: -.01em; flex: 1; }
+  .side-new { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 4px; background: var(--accent-soft); color: var(--accent-strong); font-size: 10.5px; font-weight: 600; }
+  .side-search { flex: none; margin: 0 8px 6px; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); color: var(--faint); font-size: 10.5px; }
+  .side-search kbd { margin-left: auto; }
+  .side-scroll { flex: 1; min-height: 0; overflow: auto; padding: 2px 6px 10px; scrollbar-width: thin; }
+  .side-label { display: flex; align-items: center; gap: 6px; padding: 9px 6px 4px; color: var(--faint); font-size: 9.5px; font-weight: 600; letter-spacing: .07em; }
+  .side-label b { margin-left: auto; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .sess { display: block; width: 100%; padding: 7px 8px; border-radius: 5px; text-align: left; color: var(--text-2); }
+  .sess:hover { background: var(--surface-2); }
+  .sess.active { background: var(--surface-2); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
+  .sess-top { display: flex; align-items: center; gap: 6px; }
+  .sess-top strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 600; }
+  .sess-obj { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 10px; }
+  .sess-meta { margin-top: 3px; display: flex; align-items: center; gap: 6px; color: var(--faint); font: 9.5px var(--mono); }
+  .side-foot { flex: none; border-top: 1px solid var(--border); padding: 8px; }
+  .side-foot .row { display: flex; align-items: center; gap: 6px; padding: 5px 6px; color: var(--muted); font-size: 10px; }
+  .side-foot i { width: 6px; height: 6px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px var(--success-soft); }
+
+  .main { grid-column: 3; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
+  .contextbar { flex: none; min-height: 58px; display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--bg); min-width: 0; }
+  .ctx-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .ctx-title { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .ctx-title strong { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; letter-spacing: -.01em; }
+  .ctx-id { color: var(--faint); font: 10px var(--mono); }
+  .ctx-sub { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 10.5px; }
+  .ctx-sub .branch { display: inline-flex; align-items: center; gap: 4px; font-family: var(--mono); font-size: 10px; color: var(--text-2); }
+  .ctx-sub .arrow { color: var(--faint); }
+  .ctx-stats { display: flex; align-items: center; margin-left: 8px; }
+  .ctx-stat { display: flex; flex-direction: column; gap: 0; padding: 0 10px; border-left: 1px solid var(--border); }
+  .ctx-stat em { color: var(--muted); font-style: normal; font-size: 9px; letter-spacing: .04em; text-transform: uppercase; }
+  .ctx-stat b { font: 11px var(--mono); font-variant-numeric: tabular-nums; }
+  .ctx-stat b.add { color: var(--success); }
+  .ctx-stat b.del { color: var(--danger); }
+  .ctx-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .ghost-btn { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); color: var(--text-2); font-size: 11px; white-space: nowrap; }
+  .ghost-btn:hover { border-color: var(--border-strong); color: var(--text); }
+  .ghost-btn.primary { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent-strong); }
+  .ghost-btn.danger { color: var(--danger); }
+  .ghost-btn:disabled { opacity: .45; cursor: not-allowed; }
+  .ghost-btn.sm { height: 22px; padding: 0 7px; font-size: 10px; }
+
+  .stagebar { flex: none; display: flex; align-items: stretch; gap: 2px; padding: 0 10px; border-bottom: 1px solid var(--border); background: var(--bg); overflow-x: auto; scrollbar-width: none; }
+  .stagebar::-webkit-scrollbar { display: none; }
+  .stage-tab { position: relative; display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 10px; color: var(--muted); font-size: 11px; white-space: nowrap; border-bottom: 2px solid transparent; }
+  .stage-tab:hover { color: var(--text-2); }
+  .stage-tab.active { color: var(--text); border-bottom-color: var(--accent); }
+  .stage-tab .n { min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: var(--surface-3); color: var(--muted); font: 9px var(--mono); display: inline-grid; place-items: center; }
+  .stage-tab.active .n { background: var(--accent-soft); color: var(--accent-strong); }
+  .stage-spacer { flex: 1; }
+  .stage-hint { display: flex; align-items: center; gap: 5px; color: var(--faint); font-size: 9.5px; padding-right: 4px; }
+
+  .workspace { flex: 1; min-height: 0; min-width: 0; display: grid; grid-template-columns: var(--files-w) minmax(0,1fr) var(--inspector-w); }
+  .app.files-off .workspace { grid-template-columns: 0 minmax(0,1fr) var(--inspector-w); }
+  .app.files-off .files { display: none; }
+  .app.inspector-off .workspace { grid-template-columns: var(--files-w) minmax(0,1fr) 0; }
+  .app.inspector-off .inspector { display: none; }
+  .app.files-off.inspector-off .workspace { grid-template-columns: 0 minmax(0,1fr) 0; }
+  .app.mode-index .workspace { display: block; }
+  .app.mode-index .center { grid-column: auto; height: 100%; }
+  .app.mode-index .files, .app.mode-index .inspector, .app.mode-index .stagebar { display: none; }
+  .app.mode-index .contextbar { min-height: 64px; }
+
+  .files { grid-column: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--border); background: var(--sidebar); }
+  .files-head { flex: none; display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 10px; font-weight: 600; letter-spacing: .06em; }
+  .files-head b { margin-left: auto; color: var(--faint); font: 10px var(--mono); }
+  .files-scroll { flex: 1; min-height: 0; overflow: auto; padding: 4px 6px 12px; scrollbar-width: thin; }
+  .fgroup { display: flex; align-items: center; gap: 6px; padding: 8px 6px 4px; color: var(--faint); font-size: 9.5px; font-weight: 600; letter-spacing: .06em; }
+  .fgroup b { margin-left: auto; font-weight: 500; }
+  .file-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px; width: 100%; padding: 6px 7px; border-radius: 5px; text-align: left; color: var(--text-2); }
+  .file-row:hover { background: var(--surface-2); }
+  .file-row.active { background: var(--surface-2); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
+  .file-name { display: flex; align-items: center; gap: 6px; min-width: 0; font: 10.5px var(--mono); }
+  .file-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-stat { display: flex; gap: 4px; font: 9.5px var(--mono); }
+  .file-stat .a { color: var(--success); }
+  .file-stat .d { color: var(--danger); }
+  .file-sev { width: 5px; height: 5px; border-radius: 50%; flex: none; }
+  .sev-high { background: var(--danger); }
+  .sev-medium { background: var(--warning); }
+  .sev-low { background: var(--muted); }
+  .finding-row { display: block; width: 100%; padding: 7px; border-radius: 5px; text-align: left; }
+  .finding-row:hover { background: var(--surface-2); }
+  .finding-row.active { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent); }
+  .finding-top { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 10.5px; font-weight: 600; }
+  .finding-top .fid { color: var(--faint); font: 9px var(--mono); }
+  .finding-sub { margin-top: 2px; color: var(--faint); font-size: 9.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fsv { display: inline-flex; align-items: center; gap: 4px; font-size: 9px; letter-spacing: .04em; text-transform: uppercase; }
+  .fsv i { width: 5px; height: 5px; border-radius: 50%; }
+
+  .center { grid-column: 2; min-width: 0; min-height: 0; overflow: auto; background: var(--bg); scrollbar-width: thin; }
+  .inspector { grid-column: 3; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--border); background: var(--sidebar); }
+  .insp-head { flex: none; display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 10px; font-weight: 600; letter-spacing: .06em; }
+  .insp-head b { margin-left: auto; color: var(--faint); font: 10px var(--mono); }
+  .insp-scroll { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 16px; scrollbar-width: thin; }
+  .insp-sec { padding: 9px 0; border-bottom: 1px solid var(--border); }
+  .insp-sec:last-child { border-bottom: 0; }
+  .insp-sec h4 { margin: 0 0 6px; color: var(--faint); font-size: 9px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+  .kv { display: grid; grid-template-columns: 84px minmax(0,1fr); gap: 3px 8px; font-size: 10.5px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; color: var(--text-2); overflow-wrap: anywhere; }
+  .kv dd code { font: 10px var(--mono); padding: 1px 4px; border-radius: 3px; background: var(--surface-2); color: var(--text); }
+  .insp-note { margin-top: 6px; padding: 7px 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); color: var(--muted); font-size: 10px; line-height: 1.5; }
+  .insp-note.warn { border-color: rgba(216,164,92,.35); background: var(--warning-soft); color: var(--warning); }
+  .insp-note.bad { border-color: rgba(224,108,117,.35); background: var(--danger-soft); color: var(--danger); }
+  .insp-note.ok { border-color: rgba(99,192,139,.30); background: var(--success-soft); color: var(--success); }
+
+  .chip { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--muted); font-size: 9.5px; white-space: nowrap; }
+  .chip.ok { border-color: rgba(99,192,139,.30); background: var(--success-soft); color: var(--success); }
+  .chip.warn { border-color: rgba(216,164,92,.32); background: var(--warning-soft); color: var(--warning); }
+  .chip.bad { border-color: rgba(224,108,117,.32); background: var(--danger-soft); color: var(--danger); }
+  .chip.info { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent-strong); }
+  .chip .dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+  kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 17px; height: 17px; padding: 0 4px; border: 1px solid var(--border); border-bottom-color: var(--border-strong); border-radius: 4px; background: var(--surface-2); color: var(--muted); font: 9.5px/1 var(--ui); }
+
+  .statusbar { display: flex; align-items: center; gap: 10px; padding: 0 12px; border-top: 1px solid var(--border); background: var(--sidebar); color: var(--muted); font-size: 10px; overflow: hidden; }
+  .statusbar .seg { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .statusbar i { width: 6px; height: 6px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px var(--success-soft); }
+  .statusbar .grow { flex: 1; }
+
+  .proto { position: fixed; left: 12px; right: 12px; bottom: 6px; z-index: 100; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 9px; background: color-mix(in srgb, var(--surface) 94%, transparent); box-shadow: var(--shadow); backdrop-filter: blur(10px); }
+  .proto-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .proto-head strong { font-size: 10px; letter-spacing: .08em; }
+  .proto-head .badge { padding: 1px 5px; border: 1px dashed var(--warning); border-radius: 3px; color: var(--warning); font-size: 9px; }
+  .proto-head .grow { flex: 1; }
+  .proto-head button, .proto-states button { height: 22px; padding: 0 7px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--muted); font-size: 9.5px; }
+  .proto-head button:hover, .proto-states button:hover { border-color: var(--border-strong); color: var(--text); }
+  .proto-states { display: flex; flex-wrap: nowrap; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  .proto-states::-webkit-scrollbar { display: none; }
+  .proto-states button { flex: none; }
+  .proto.collapsed .proto-states { display: none; }
+  .proto.collapsed { padding-bottom: 7px; }
+  .proto-states button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }
+
+  @media (max-width: 1280px) {
+    :root { --side-w: 236px; --files-w: 234px; --inspector-w: 296px; }
+    .ctx-stat:nth-of-type(4) { display: none; }
+    .ctx-title strong { max-width: 230px; }
+  }
+  @media (max-width: 1100px) {
+    :root { --files-w: 212px; --inspector-w: 282px; }
+    .ctx-stats .ctx-stat:nth-of-type(n+3) { display: none; }
+    .ctx-right .ghost-btn:not(.primary) { display: none; }
+    .stage-hint { display: none; }
+  }
+  body[data-narrow="true"] { --side-w: 0px; --files-w: 220px; --inspector-w: 276px; }
+  body[data-narrow="true"] .side { display: none; }
+  body[data-narrow="true"] .app .body { grid-template-columns: var(--rail-w) 0 minmax(0,1fr); }
+  body[data-narrow="true"] .ctx-stat:nth-of-type(3),
+  body[data-narrow="true"] .ctx-stat:nth-of-type(4) { display: none; }
+  body[data-narrow="true"] .ctx-title strong { max-width: 190px; }
+
+  /* ---------- shared content ---------- */
+  .page { padding: 16px 18px 28px; max-width: 1180px; }
+  .page.wide { max-width: none; }
+  .page-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+  .page-head h1 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -.02em; }
+  .page-head p { margin: 3px 0 0; color: var(--muted); font-size: 11px; }
+  .page-head .actions { margin-left: auto; display: flex; gap: 6px; }
+  .note { display: flex; gap: 8px; padding: 9px 11px; margin-bottom: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--muted); font-size: 10.5px; line-height: 1.55; }
+  .note strong { color: var(--text-2); }
+  .note.warn { border-color: rgba(216,164,92,.32); background: var(--warning-soft); color: var(--warning); }
+  .note.warn strong { color: var(--warning); }
+  .note.ok { border-color: rgba(99,192,139,.28); background: var(--success-soft); color: var(--success); }
+  .note.bad { border-color: rgba(224,108,117,.30); background: var(--danger-soft); color: var(--danger); }
+  .note .grow { flex: 1; }
+
+  .kpis { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 1px; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 7px; background: var(--border); overflow: hidden; }
+  .kpi { padding: 10px 12px; background: var(--surface); }
+  .kpi em { display: block; color: var(--muted); font-style: normal; font-size: 9px; letter-spacing: .07em; text-transform: uppercase; }
+  .kpi b { display: block; margin-top: 3px; font: 19px var(--mono); font-weight: 500; letter-spacing: -.02em; }
+  .kpi small { color: var(--faint); font-size: 9.5px; }
+
+  .card { border: 1px solid var(--border); border-radius: 7px; background: var(--surface); overflow: hidden; margin-bottom: 12px; }
+  .card-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--border); background: var(--surface-2); }
+  .card-head h3 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: -.01em; }
+  .card-head .sub { color: var(--faint); font-size: 9.5px; }
+  .card-head .grow { flex: 1; }
+  .card-body { padding: 12px; }
+  .card-body.flush { padding: 0; }
+  .muted { color: var(--muted); }
+  .tiny { font-size: 9.5px; color: var(--faint); }
+  .mono-sm { font: 10px var(--mono); }
+
+  table.grid { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+  table.grid th { padding: 7px 10px; border-bottom: 1px solid var(--border); background: var(--surface-2); color: var(--muted); font-weight: 500; text-align: left; white-space: nowrap; }
+  table.grid td { padding: 8px 10px; border-bottom: 1px solid var(--border); color: var(--text-2); vertical-align: top; }
+  table.grid tr:last-child td { border-bottom: 0; }
+  table.grid tr.click { cursor: pointer; }
+  table.grid tr.click:hover td { background: var(--surface-2); }
+  table.grid tr.active td { background: var(--accent-soft); }
+  table.grid .strong { color: var(--text); font-weight: 600; }
+
+  .sess-table .obj { display: block; color: var(--text); font-size: 11px; font-weight: 600; }
+  .sess-table .id { color: var(--faint); font: 9.5px var(--mono); }
+  .branchpair { display: inline-flex; align-items: center; gap: 4px; font: 9.5px var(--mono); color: var(--text-2); }
+  .diffstat { display: inline-flex; gap: 4px; font: 9.5px var(--mono); }
+  .diffstat .a { color: var(--success); }
+  .diffstat .d { color: var(--danger); }
+
+  .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { color: var(--text-2); font-size: 10px; font-weight: 500; }
+  .field select, .field input[type="text"], .field textarea { height: 28px; padding: 0 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--text); font-size: 11px; outline: none; }
+  .field textarea { height: auto; min-height: 58px; padding: 7px 8px; resize: vertical; }
+  .field select:focus, .field input:focus, .field textarea:focus { border-color: var(--accent); }
+  .checks { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 6px; color: var(--text-2); font-size: 10.5px; }
+  .checks label { display: inline-flex; align-items: center; gap: 5px; }
+  .steps { display: flex; align-items: center; gap: 0; margin: 4px 0 14px; }
+  .step { display: flex; align-items: center; gap: 7px; color: var(--faint); font-size: 10px; white-space: nowrap; }
+  .step i { width: 19px; height: 19px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--border-strong); font: 9px var(--mono); font-style: normal; }
+  .step.done { color: var(--success); }
+  .step.done i { border-color: rgba(99,192,139,.45); background: var(--success-soft); }
+  .step.now { color: var(--accent-strong); }
+  .step.now i { border-color: var(--accent); background: var(--accent-soft); }
+  .step-line { flex: 1; height: 1px; min-width: 18px; margin: 0 8px; background: var(--border); }
+
+  .worktrees { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; }
+  .wt { padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+  .wt.on { border-color: var(--accent-line); background: var(--accent-soft); }
+  .wt-top { display: flex; align-items: center; gap: 6px; }
+  .wt-top strong { font: 10.5px var(--mono); color: var(--text); flex: 1; }
+  .wt-meta { margin-top: 5px; color: var(--muted); font-size: 9.5px; line-height: 1.5; }
+  .wt-files { margin: 6px 0 0; padding: 0; list-style: none; }
+  .wt-files li { padding: 2px 0; color: var(--text-2); font: 9.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ---------- diff ---------- */
+  .diff-shell { border: 1px solid var(--border); border-radius: 7px; background: var(--surface); overflow: hidden; }
+  .diff-toolbar { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--border); background: var(--surface-2); }
+  .diff-path { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; font: 10.5px var(--mono); color: var(--text); }
+  .diff-path span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .diff-toolbar .grow { flex: 1; }
+  .segmented { display: inline-flex; padding: 1px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); }
+  .segmented button { height: 20px; padding: 0 7px; border-radius: 4px; color: var(--muted); font-size: 9.5px; }
+  .segmented button.on { background: var(--surface-3); color: var(--text); }
+  .diff-scroll { overflow: auto; height: calc(100vh - 390px); min-height: 300px; max-height: 600px; scrollbar-width: thin; }
+  body[data-scenario="finding"] .diff-scroll,
+  body[data-scenario="evidence"] .diff-scroll { height: calc(100vh - 560px); min-height: 240px; max-height: 420px; }
+  .diff { min-width: 500px; font: 11px/1.65 var(--mono); }
+  .dl { display: grid; grid-template-columns: 42px 42px minmax(0,1fr); }
+  .dl .no { padding: 0 8px; border-right: 1px solid var(--border); color: var(--faint); text-align: right; user-select: none; background: rgba(127,127,127,.025); font-variant-numeric: tabular-nums; }
+  .dl .tx { padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-2); }
+  .dl.hunk .tx { color: var(--accent-strong); background: var(--accent-soft); }
+  .dl.add { background: var(--add-bg); box-shadow: inset 2px 0 0 var(--add-line); }
+  .dl.add .tx { color: var(--text); }
+  .dl.del { background: var(--del-bg); box-shadow: inset 2px 0 0 var(--del-line); }
+  .dl.del .tx { color: var(--text-2); }
+  .dl.hl { background: var(--hl-bg); box-shadow: inset 2px 0 0 var(--hl-line); }
+  .dl.hl .no { color: var(--warning); }
+  .dl .fmark { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 0 5px; border: 1px solid var(--hl-line); border-radius: 3px; color: var(--warning); font: 8.5px var(--ui); vertical-align: 1px; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; min-width: 500px; font: 11px/1.65 var(--mono); }
+  .split .half { min-width: 0; }
+  .split .half + .half { border-left: 1px solid var(--border-strong); }
+  .dl2 { display: grid; grid-template-columns: 38px minmax(0,1fr); }
+  .dl2 .no { padding: 0 7px; border-right: 1px solid var(--border); color: var(--faint); text-align: right; background: rgba(127,127,127,.025); font-variant-numeric: tabular-nums; }
+  .dl2 .tx { padding: 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-2); }
+  .dl2.add { background: var(--add-bg); }
+  .dl2.del { background: var(--del-bg); }
+  .dl2.hl { background: var(--hl-bg); }
+  .dl2.blank { background: rgba(127,127,127,.03); }
+  .split-hunk { grid-column: 1 / -1; padding: 0 10px; color: var(--accent-strong); background: var(--accent-soft); font: 11px/1.65 var(--mono); }
+
+  .finding-bar { display: flex; align-items: center; gap: 7px; padding: 7px 10px; border-top: 1px solid var(--border); background: var(--surface-2); font-size: 10px; color: var(--muted); }
+  .finding-bar .grow { flex: 1; }
+  .sev { display: inline-flex; align-items: center; gap: 4px; font-size: 9px; letter-spacing: .04em; text-transform: uppercase; }
+  .sev i { width: 6px; height: 6px; border-radius: 50%; }
+  .sev.high { color: var(--danger); } .sev.high i { background: var(--danger); }
+  .sev.medium { color: var(--warning); } .sev.medium i { background: var(--warning); }
+  .sev.low { color: var(--muted); } .sev.low i { background: var(--muted); }
+
+  /* ---------- conflict / review ---------- */
+  .split-2 { display: grid; grid-template-columns: minmax(0,1.1fr) minmax(260px,.9fr); gap: 12px; align-items: start; }
+  .split-2 > * { min-width: 0; }
+  .member { padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); margin-bottom: 8px; }
+  .member:last-child { margin-bottom: 0; }
+  .member.sel { border-color: var(--accent-line); background: var(--accent-soft); }
+  .member-top { display: flex; align-items: center; gap: 6px; }
+  .member-top strong { flex: 1; font-size: 11px; font-weight: 600; }
+  .member p { margin: 5px 0 0; color: var(--muted); font-size: 10px; line-height: 1.55; }
+  .member .ev { margin-top: 6px; padding: 6px 8px; border-left: 2px solid var(--border-strong); background: var(--bg); color: var(--text-2); font: 9.5px/1.55 var(--mono); }
+  .radio-row { display: flex; flex-direction: column; gap: 5px; }
+  .radio-row label { display: flex; align-items: flex-start; gap: 7px; padding: 7px 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); color: var(--text-2); font-size: 10.5px; cursor: pointer; }
+  .radio-row label:has(input:checked) { border-color: var(--accent-line); background: var(--accent-soft); }
+  .radio-row small { display: block; color: var(--faint); font-size: 9.5px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+
+  .checks-list { display: flex; flex-direction: column; gap: 1px; }
+  .check { display: grid; grid-template-columns: 18px minmax(0,1fr) auto; gap: 8px; align-items: start; padding: 9px 10px; border-bottom: 1px solid var(--border); background: var(--surface); }
+  .check:last-child { border-bottom: 0; }
+  .check .ic { width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; font-size: 9px; }
+  .check .ic.ok { background: var(--success-soft); color: var(--success); }
+  .check .ic.bad { background: var(--danger-soft); color: var(--danger); }
+  .check .ic.wait { background: var(--warning-soft); color: var(--warning); }
+  .check .tt { font-size: 10.5px; color: var(--text-2); }
+  .check .tt code { font: 9.5px var(--mono); color: var(--text); }
+  .check .tt small { display: block; margin-top: 2px; color: var(--faint); font-size: 9.5px; }
+
+  .blocker { display: flex; align-items: flex-start; gap: 8px; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+  .blocker:last-child { border-bottom: 0; }
+  .blocker .mark { width: 16px; height: 16px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 9px; background: var(--danger-soft); color: var(--danger); }
+  .blocker.waivable .mark { background: var(--warning-soft); color: var(--warning); }
+  .blocker .body { display: block; min-width: 0; flex: 1; }
+  .blocker .body strong { display: block; font: 10px var(--mono); color: var(--text); }
+  .blocker .body p { margin: 2px 0 0; color: var(--muted); font-size: 10px; }
+  .blocker .items { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; }
+  .blocker .items code { font: 9px var(--mono); padding: 1px 4px; border-radius: 3px; background: var(--surface-2); color: var(--text-2); }
+  .fp { display: block; padding: 7px 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--text-2); font: 9.5px/1.5 var(--mono); overflow-wrap: anywhere; }
+  .fp.stale { border-color: rgba(224,108,117,.35); background: var(--danger-soft); color: var(--danger); }
+  .auth-banner { display: flex; gap: 10px; align-items: flex-start; padding: 11px 12px; border: 1px solid rgba(216,164,92,.34); border-radius: 7px; background: var(--warning-soft); margin-bottom: 12px; }
+  .auth-banner.bad { border-color: rgba(224,108,117,.34); background: var(--danger-soft); }
+  .auth-banner .iconbox { width: 26px; height: 26px; flex: none; border-radius: 6px; display: grid; place-items: center; background: rgba(216,164,92,.16); color: var(--warning); }
+  .auth-banner.bad .iconbox { background: rgba(224,108,117,.16); color: var(--danger); }
+  .auth-banner h3 { margin: 0; font-size: 11.5px; }
+  .auth-banner p { margin: 3px 0 0; color: var(--muted); font-size: 10px; line-height: 1.55; }
+  .auth-banner .actions { margin-top: 8px; }
+
+  /* ---------- delivery ---------- */
+  .delivery-steps { display: grid; grid-template-columns: repeat(7, minmax(0,1fr)); gap: 1px; border: 1px solid var(--border); border-radius: 7px; background: var(--border); overflow: hidden; margin-bottom: 12px; }
+  .dstep { padding: 9px 10px; background: var(--surface); min-width: 0; }
+  .dstep .dt { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 9px; letter-spacing: .05em; text-transform: uppercase; }
+  .dstep .dt i { width: 6px; height: 6px; border-radius: 50%; background: var(--border-strong); }
+  .dstep strong { display: block; margin-top: 4px; font-size: 10.5px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dstep small { display: block; margin-top: 2px; color: var(--faint); font: 9px var(--mono); }
+  .dstep.ok .dt i { background: var(--success); box-shadow: 0 0 0 2px var(--success-soft); }
+  .dstep.ok strong { color: var(--success); }
+  .dstep.bad .dt i { background: var(--danger); box-shadow: 0 0 0 2px var(--danger-soft); }
+  .dstep.bad strong { color: var(--danger); }
+  .dstep.run .dt i { background: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .dstep.run strong { color: var(--accent-strong); }
+  .dstep.wait .dt i { background: var(--warning); box-shadow: 0 0 0 2px var(--warning-soft); }
+  .dstep.wait strong { color: var(--warning); }
+
+  .file-result { display: grid; grid-template-columns: 18px minmax(0,1fr) auto; gap: 7px; align-items: center; padding: 7px 10px; border-bottom: 1px solid var(--border); font-size: 10px; }
+  .file-result:last-child { border-bottom: 0; }
+  .file-result .ic { width: 14px; height: 14px; border-radius: 50%; display: grid; place-items: center; font-size: 8px; }
+  .file-result .ic.ok { background: var(--success-soft); color: var(--success); }
+  .file-result .ic.bad { background: var(--danger-soft); color: var(--danger); }
+  .file-result .ic.wait { background: var(--warning-soft); color: var(--warning); }
+  .file-result .p { font: 10px var(--mono); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-result .err { color: var(--danger); font-size: 9.5px; }
+
+  .timeline { position: relative; padding: 4px 0 4px 0; }
+  .tstep { display: grid; grid-template-columns: 62px 20px minmax(0,1fr); gap: 8px; align-items: start; }
+  .tstep .time { padding-top: 7px; color: var(--faint); font: 9px var(--mono); text-align: right; }
+  .tstep .rail2 { position: relative; min-height: 34px; }
+  .tstep .rail2::before { content: ""; position: absolute; left: 9px; top: 0; bottom: 0; width: 1px; background: var(--border); }
+  .tstep:first-child .rail2::before { top: 12px; }
+  .tstep:last-child .rail2::before { bottom: calc(100% - 13px); }
+  .tstep .node { position: absolute; left: 4px; top: 6px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--bg); background: var(--border-strong); }
+  .tstep.ok .node { background: var(--success); }
+  .tstep.bad .node { background: var(--danger); }
+  .tstep.wait .node { background: var(--warning); }
+  .tstep.run .node { background: var(--accent); }
+  .tstep .box { padding: 7px 9px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); margin-bottom: 7px; }
+  .tstep .box strong { display: block; font-size: 10.5px; }
+  .tstep .box p { margin: 3px 0 0; color: var(--muted); font-size: 9.5px; line-height: 1.5; overflow-wrap: anywhere; }
+  .tstep .box code { font: 9px var(--mono); color: var(--text-2); }
+  .tstep .at { color: var(--faint); font: 9px var(--mono); white-space: nowrap; }
+
+  .branchgraph { display: flex; flex-direction: column; gap: 0; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .commit-line { display: grid; grid-template-columns: 74px 16px minmax(0,1fr) auto; gap: 6px; align-items: center; padding: 7px 10px; border-bottom: 1px solid var(--border); background: var(--surface); font-size: 10px; }
+  .commit-line:last-child { border-bottom: 0; }
+  .commit-line .h { font: 9.5px var(--mono); color: var(--text-2); }
+  .commit-line .g { width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); justify-self: center; }
+  .commit-line.key .g { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .commit-line.merged .g { background: var(--success); box-shadow: 0 0 0 3px var(--success-soft); }
+  .commit-line .m { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .commit-line .ref { font: 9px var(--mono); color: var(--faint); }
+
+  @media (max-width: 1100px) {
+    .kpis { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .split-2 { grid-template-columns: minmax(0,1fr); }
+    .delivery-steps { grid-template-columns: repeat(4, minmax(0,1fr)); }
+    .worktrees { grid-template-columns: minmax(0,1fr); }
+    .form-grid { grid-template-columns: minmax(0,1fr); }
+  }
+  @media (max-width: 1024px) {
+    :root { --side-w: 0px; --files-w: 210px; --inspector-w: 268px; }
+    .side { display: none; }
+    .app .body, .app.side-off .body { grid-template-columns: var(--rail-w) 0 minmax(0,1fr); }
+  }
+</style>
+</head>
+<body data-theme="dark" data-narrow="false">
+<div class="app" id="app">
+  <header class="titlebar">
+    <span class="logo">P</span>
+    <span class="brand">Pegasus</span>
+    <span class="sep">/</span>
+    <span class="tb-title">Change Review</span>
+    <span class="sep">/</span>
+    <span class="ctx-id" id="tb-cr">CR-0182</span>
+    <span class="sep">·</span>
+    <span class="device"><i></i> 设备在线</span>
+    <div class="tb-right">
+      <span class="demo">演示数据 · 非真实审查/交付</span>
+      <button class="icon-btn" type="button" title="切换主题" data-theme-toggle>
+        <svg class="icon" viewBox="0 0 24 24"><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/><circle cx="12" cy="12" r="4"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="body">
+    <nav class="rail" aria-label="工作区导航">
+      <button class="rail-btn" type="button" title="Agent 指挥中心"><svg class="icon" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><path d="M8 6h8M7.5 8l3.5 8M16.5 8 13 16"/></svg></button>
+      <button class="rail-btn" type="button" title="Development Workspace"><svg class="icon" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 5l-4 14"/></svg></button>
+      <button class="rail-btn" type="button" title="对话"><svg class="icon" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg></button>
+      <button class="rail-btn active" type="button" title="Change Review"><svg class="icon" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13l2 2 4-4"/></svg></button>
+      <button class="rail-btn" type="button" title="Agent Team"><svg class="icon" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="18" cy="9" r="2"/><path d="M16 14c2.8 0 5 2.2 5 5"/></svg></button>
+      <span class="rail-spacer"></span>
+      <button class="rail-btn" type="button" title="设置"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></svg></button>
+      <span class="rail-avatar">WJ</span>
+    </nav>
+
+    <aside class="side" id="side"></aside>
+
+    <main class="main">
+      <div class="contextbar" id="contextbar"></div>
+      <div class="stagebar" id="stagebar"></div>
+      <div class="workspace">
+        <aside class="files" id="files"></aside>
+        <section class="center" id="center"></section>
+        <aside class="inspector" id="inspector"></aside>
+      </div>
+    </main>
+  </div>
+
+  <footer class="statusbar">
+    <span class="seg"><i></i> 设备在线</span>
+    <span class="seg"><span class="mono" id="status-cr">CR-0182</span></span>
+    <span class="seg" id="status-worktree">来源 ipx/security → main</span>
+    <span class="seg">Files Scope · services/api/**</span>
+    <span class="grow"></span>
+    <span class="seg">Pegasus Runtime</span>
+    <span class="seg">演示数据</span>
+  </footer>
+</div>
+
+<div class="proto" role="region" aria-label="原型状态切换">
+  <div class="proto-head">
+    <strong>UX-27 · CHANGE REVIEW</strong>
+    <span class="badge">演示数据 · 非真实审查/交付</span>
+    <span class="grow"></span>
+    <button type="button" data-theme-toggle>切换明暗</button>
+    <button type="button" data-narrow-toggle>窄窗口</button>
+    <button type="button" data-panel="side">收起会话</button>
+    <button type="button" data-panel="files">收起文件</button>
+    <button type="button" data-panel="inspector">收起 Inspector</button>
+    <button type="button" data-proto-collapse>折叠</button>
+  </div>
+  <div class="proto-states" role="group" aria-label="原型场景"></div>
+</div>
+
+<script>
+  "use strict";
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const esc = (value) => String(value).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  const SESSION = {
+    cr: "CR-0182", sid: "sess_8f42c1a9", title: "Enterprise authorization changes",
+    repo: "IntellectualPlatform", source: "ipx/security", target: "main",
+    status: "等待人工审批", tone: "warn", files: 4, add: 110, del: 14,
+    run: "#0182", team: "企业安全审计", device: "macOS · local",
+    updated: "2026-12-06 09:21", created: "2026-12-06 09:12",
+    digest: "digest_4b7e2c81", fingerprint: "9f2c41d8e7b3a6054c1f9d2e8a71d",
+    oldFingerprint: "41ab7c90d2e4f816a03b5c7d9e1f2"
+  };
+
+  const FILES = [
+    {
+      path: "services/api/security.py", add: 24, del: 8, sev: "high",
+      lines: [
+        { k: "hunk", t: "@@ -40,8 +40,12 @@ def authorize(context):" },
+        { k: "ctx", o: 40, n: 40, t: "def authorize(context):" },
+        { k: "ctx", o: 41, n: 41, t: "    tenant = context.tenant_id" },
+        { k: "del", o: 42, n: null, t: "    return context.is_admin" },
+        { k: "add", o: null, n: 42, t: "    if tenant is None:" },
+        { k: "add", o: null, n: 43, t: '        raise AccessDenied("tenant required")' },
+        { k: "add", o: null, n: 44, t: "    if not resource_belongs_to(tenant, context.resource_id):" },
+        { k: "add", o: null, n: 45, t: '        raise AccessDenied("cross-tenant access")' },
+        { k: "add", o: null, n: 46, t: "    return check_policy(context)" },
+        { k: "ctx", o: 43, n: 47, t: "" },
+        { k: "ctx", o: 44, n: 48, t: "def revoke(token):" },
+        { k: "ctx", o: 45, n: 49, t: "    cache.delete(token)" }
+      ]
+    },
+    {
+      path: "services/api/routers/projects.py", add: 18, del: 4, sev: "medium",
+      lines: [
+        { k: "hunk", t: "@@ -86,7 +86,10 @@ def list_projects(tenant, user):" },
+        { k: "ctx", o: 86, n: 86, t: "def list_projects(tenant, user):" },
+        { k: "del", o: 87, n: null, t: '    rows = db.query("SELECT * FROM projects")' },
+        { k: "add", o: null, n: 87, t: "    if user.tenant_id != tenant:" },
+        { k: "add", o: null, n: 88, t: "        raise AccessDenied()" },
+        { k: "add", o: null, n: 89, t: "    rows = db.query(" },
+        { k: "add", o: null, n: 90, t: '        "SELECT * FROM projects WHERE tenant_id = ?", (tenant,)' },
+        { k: "ctx", o: 88, n: 91, t: "    return [Project(**row) for row in rows]" }
+      ]
+    },
+    {
+      path: "tests/test_security.py", add: 56, del: 0, sev: "low",
+      lines: [
+        { k: "hunk", t: "@@ -8,4 +8,18 @@" },
+        { k: "ctx", o: 8, n: 8, t: "def test_admin_can_read():" },
+        { k: "ctx", o: 9, n: 9, t: "    assert authorize(admin_context)" },
+        { k: "add", o: null, n: 10, t: "" },
+        { k: "add", o: null, n: 11, t: "def test_cross_tenant_denied():" },
+        { k: "add", o: null, n: 12, t: "    with pytest.raises(AccessDenied):" },
+        { k: "add", o: null, n: 13, t: "        authorize(tenant_b_context(resource_from_a))" },
+        { k: "add", o: null, n: 14, t: "" },
+        { k: "add", o: null, n: 15, t: "def test_missing_tenant_denied():" },
+        { k: "add", o: null, n: 16, t: "    with pytest.raises(AccessDenied):" },
+        { k: "add", o: null, n: 17, t: "        authorize(context_without_tenant)" },
+        { k: "ctx", o: 10, n: 18, t: "" }
+      ]
+    },
+    {
+      path: "docs/engineering/audit.md", add: 12, del: 2, sev: "low",
+      lines: [
+        { k: "hunk", t: "@@ -3,4 +3,6 @@" },
+        { k: "ctx", o: 3, n: 3, t: "# Enterprise authorization" },
+        { k: "add", o: null, n: 4, t: "## Tenant boundary" },
+        { k: "add", o: null, n: 5, t: "All object reads must bind tenant and resource ownership." },
+        { k: "del", o: 4, n: null, t: "Admins bypass tenant checks." },
+        { k: "ctx", o: 5, n: 6, t: "## Review checklist" }
+      ]
+    }
+  ];
+
+  const FINDINGS = [
+    {
+      id: "F-01", sev: "high", title: "对象级授权未绑定租户与资源归属",
+      file: "services/api/security.py", start: 42, end: 46,
+      reviewer: "Security Reviewer", status: "已确认", tone: "bad", confidence: 0.92,
+      category: "授权", decision: "VALIDATED",
+      desc: "authorize() 只判断 is_admin，未校验资源是否属于当前租户；跨租户资源 ID 可被直接读取。",
+      evidence: "Diff 42–46：新增 tenant 判空、resource_belongs_to 与 check_policy；删除 is_admin 直通分支。",
+      tests: "tests/test_security.py · test_cross_tenant_denied"
+    },
+    {
+      id: "F-02", sev: "medium", title: "租户过滤新增后仍复用全局缓存键",
+      file: "services/api/routers/projects.py", start: 87, end: 90,
+      reviewer: "Architecture Reviewer", status: "需人工裁决", tone: "warn", confidence: 0.78,
+      category: "架构 / 数据隔离", decision: "NEEDS_HUMAN",
+      desc: "查询已增加 tenant_id 条件，但结果仍写入不带租户维度的进程级缓存，可能跨租户复用。",
+      evidence: "Diff 87–90：WHERE tenant_id = ? 已加入；缓存装饰器仍在函数外层，键未包含 tenant。",
+      tests: "无对应缓存回归用例"
+    },
+    {
+      id: "F-03", sev: "medium", title: "令牌缓存未校验过期时间",
+      file: "services/api/security.py", start: 44, end: 49,
+      reviewer: "Security Reviewer", status: "已确认", tone: "bad", confidence: 0.84,
+      category: "会话安全", decision: "CONFIRMED",
+      desc: "revoke() 只删除本地缓存项；缓存命中路径没有检查 token.exp，过期令牌可能继续通过。",
+      evidence: "Diff 44–49 未触及缓存读取路径；该风险来自上下文，需补充验证。",
+      tests: "缺过期令牌用例"
+    },
+    {
+      id: "F-04", sev: "low", title: "缺少 tenant=None 的负向用例",
+      file: "tests/test_security.py", start: 10, end: 17,
+      reviewer: "Test Reviewer", status: "已确认", tone: "ok", confidence: 0.81,
+      category: "测试覆盖", decision: "CONFIRMED",
+      desc: "新增跨租户拒绝用例，但没有覆盖 tenant 为空时的错误类型与响应码。",
+      evidence: "Diff 10–17：只断言 AccessDenied，没有断言 403 与错误信息。",
+      tests: "本文件"
+    },
+    {
+      id: "F-05", sev: "low", title: "旧审计文档仍描述管理员绕过租户校验",
+      file: "docs/engineering/audit.md", start: 3, end: 6,
+      reviewer: "Docs Reviewer", status: "已驳回", tone: "", confidence: 0.62,
+      category: "文档", decision: "REJECTED",
+      desc: "文档已新增 Tenant boundary 小节，旧句子被删除；Reviewer 认为不构成阻断。",
+      evidence: "Diff 3–6：新增边界说明并删除旧绕过描述。",
+      tests: "—"
+    }
+  ];
+
+  const CONFLICT = {
+    id: "C-01", type: "SCOPE · 授权边界", status: "未终结", version: 3,
+    opened: "09:18", members: ["F-01", "F-02"], resolution: "需人工裁决",
+    question: "跨租户拒绝逻辑应放在路由层 authorize()，还是下沉到统一 middleware？两位 Reviewer 对是否阻断交付存在分歧。"
+  };
+
+  const VALIDATION = {
+    id: "V-2041", decision: "D-01", finding: "F-01", status: "FAILED", tone: "bad",
+    rule: "tenant_boundary", trigger: "人工 ACCEPT 后自动触发",
+    started: "09:19:12", duration: "4.2s", engine: "deterministic·pytest",
+    checks: [
+      { name: "cross_tenant_returns_403", ok: false, detail: "期望 403，实际 200；tenant_b 读取 tenant_a 资源成功" },
+      { name: "missing_tenant_returns_403", ok: true, detail: "tenant=None → 403 AccessDenied" },
+      { name: "resource_ownership_enforced", ok: true, detail: "resource_belongs_to 在 3 个路由生效" },
+      { name: "policy_regression", ok: true, detail: "原有 admin 用例 12/12 通过" }
+    ]
+  };
+
+  const GATE = {
+    ready: false, fingerprint: SESSION.fingerprint,
+    summary: { files: 4, agents: 3, findings: 5, decisions: 5, confirmed: 3, validated: 2, needsHuman: 1, blockingFindings: 1, advisoryFindings: 2 },
+    blockers: [
+      { code: "VALIDATION_FAILED", waivable: false, items: ["D-01 · V-2041"], detail: "存在验证运行失败，必须重试验证" },
+      { code: "CONFLICTS_OPEN", waivable: true, items: ["C-01"], detail: "存在未终结的冲突组" },
+      { code: "BLOCKING_FINDINGS", waivable: true, items: ["F-01"], detail: "存在已验证的高严重度问题，交付前应修复或显式豁免" }
+    ],
+    allowed: ["WAIVE", "REJECT"]
+  };
+
+  const AUTH_HISTORY = [
+    { id: "AUTH-003", action: "APPROVE", fingerprint: SESSION.oldFingerprint, actor: "WJ", at: "09:14:02", reason: "初审通过，授权交付" },
+    { id: "AUTH-002", action: "REJECT", fingerprint: "8c11d0b4e6f29a7350c8d1e4b7a90", actor: "WJ", at: "09:07:41", reason: "等待安全验证完成" },
+    { id: "AUTH-001", action: "WAIVE", fingerprint: "5d02a8c6e1b4f97320a6c5d8e3f17", actor: "WJ", at: "08:58:19", reason: "豁免 AGENTS_FAILED（Test Reviewer 跳过）" }
+  ];
+</script>
+<script>
+  const APPLY_PLAN = {
+    planHash: "p-77ce9a41d0b8e2f6", worktree: "ipx/security", device: "macOS · local",
+    ready: true, evaluatedAt: "09:22:18",
+    summary: { files: 4, ready: 4, conflict: 0, additions: 110, deletions: 14 },
+    files: [
+      { path: "services/api/security.py", kind: "modified", state: "ready", hunks: 3, add: 24, del: 8 },
+      { path: "services/api/routers/projects.py", kind: "modified", state: "ready", hunks: 2, add: 18, del: 4 },
+      { path: "tests/test_security.py", kind: "modified", state: "ready", hunks: 1, add: 56, del: 0 },
+      { path: "docs/engineering/audit.md", kind: "modified", state: "ready", hunks: 1, add: 12, del: 2 }
+    ]
+  };
+
+  const APPLY = {
+    id: "A-0091", status: "partial", tone: "warn", at: "2026-12-06 09:24:36",
+    applied: 3, already: 0, failed: 1, error: "audit.md 备份写入失败：EACCES",
+    files: [
+      { path: "services/api/security.py", status: "applied", detail: "写入 24 行，备份 .bak-01" },
+      { path: "services/api/routers/projects.py", status: "applied", detail: "写入 18 行，备份 .bak-02" },
+      { path: "tests/test_security.py", status: "applied", detail: "写入 56 行，备份 .bak-03" },
+      { path: "docs/engineering/audit.md", status: "failed", detail: "EACCES：无法创建备份文件，未修改原文件" }
+    ]
+  };
+
+  const COMMIT = {
+    id: "C-0042", hash: "4c1a9e2", parent: "a412d17", branch: "ipx/security",
+    files: 4, status: "committed", at: "2026-12-06 09:26:10",
+    message: "fix(auth): bind tenant and resource ownership"
+  };
+
+  const CI = {
+    id: "CI-0117", commit: "4c1a9e2", result: "verified", tone: "ok", at: "2026-12-06 09:27:44",
+    engine: "本地内容校验 · SHA-256（非 GitHub Actions）",
+    checks: [
+      { path: "services/api/security.py", ok: true },
+      { path: "services/api/routers/projects.py", ok: true },
+      { path: "tests/test_security.py", ok: true },
+      { path: "docs/engineering/audit.md", ok: true }
+    ]
+  };
+
+  const MERGE = {
+    id: "M-0031", status: "merged", tone: "ok", at: "2026-12-06 09:28:52",
+    target: "main", branch: "ipx/security", mergedCommit: "b7d3f10", headAfter: "b7d3f10",
+    message: "Merge branch 'ipx/security' of IntellectualPlatform",
+    note: "本地 --no-ff 合并；未 push 远端，也未触发远端 CI/CD。"
+  };
+
+  const RECOVERY = {
+    consistent: false,
+    checks: [
+      { code: "apply_has_authorization", ok: true, detail: "A-0091 引用 AUTH-003" },
+      { code: "authorization_fingerprint_current", ok: false, detail: "AUTH-003 绑定 41ab…，当前门禁为 9f2c…；授权已失效" },
+      { code: "commit_after_successful_apply", ok: false, detail: "A-0091 部分成功，未生成 Commit" },
+      { code: "ci_after_commit", ok: true, detail: "CI-0117 引用 C-0042" },
+      { code: "merge_after_verified_ci", ok: true, detail: "M-0031 引用 CI-0117（verified）" }
+    ],
+    actions: [
+      { action: "ROLLBACK_APPLY", target: "A-0091", reason: "撤销未提交的 3 个文件写入，恢复备份" },
+      { action: "RESTORE_FILE", target: "docs/engineering/audit.md", reason: "单文件失败后重试前的安全恢复" },
+      { action: "RETRY_CI", target: "C-0042", reason: "本地内容校验可重跑" }
+    ]
+  };
+
+  const AUDIT = {
+    counts: { authorizations: 3, applies: 2, commits: 1, ci: 1, merges: 1, recoveries: 1, cleanups: 1 },
+    steps: [
+      { stage: "authorization", status: "stale", tone: "bad", at: "09:14:02", title: "人工放行 AUTH-003", detail: "APPROVE · 绑定 fingerprint 41ab…", id: "AUTH-003" },
+      { stage: "apply", status: "succeeded", tone: "ok", at: "09:16:40", title: "Apply A-0090 成功", detail: "4/4 文件写入 · plan p-2f9c…", id: "A-0090" },
+      { stage: "apply", status: "partial", tone: "warn", at: "09:24:36", title: "Apply A-0091 部分失败", detail: "3 applied · 1 failed（audit.md EACCES）", id: "A-0091" },
+      { stage: "commit", status: "committed", tone: "ok", at: "09:26:10", title: "Commit C-0042", detail: "4c1a9e2 · ipx/security · parent a412d17", id: "C-0042" },
+      { stage: "ci", status: "verified", tone: "ok", at: "09:27:44", title: "本地 CI CI-0117", detail: "4/4 SHA-256 一致 · result=verified", id: "CI-0117" },
+      { stage: "merge", status: "merged", tone: "ok", at: "09:28:52", title: "Merge M-0031", detail: "main ← ipx/security · head b7d3f10", id: "M-0031" },
+      { stage: "recovery", status: "rolled_back", tone: "warn", at: "09:31:18", title: "Recovery R-0012", detail: "ROLLBACK_APPLY A-0091 · 3 个文件恢复", id: "R-0012" },
+      { stage: "cleanup", status: "partial", tone: "warn", at: "09:33:05", title: "Cleanup CL-0004", detail: "目录已移除 · 分支保留（未合并检测）", id: "CL-0004" }
+    ],
+    consistency: [
+      { code: "authorization_bound_to_fingerprint", ok: false, detail: "AUTH-003 已失效，但历史 Apply 仍引用它" },
+      { code: "commit_has_successful_apply", ok: true, detail: "C-0042 引用 A-0090" },
+      { code: "merge_has_verified_ci", ok: true, detail: "M-0031 引用 CI-0117" },
+      { code: "cleanup_after_merge", ok: true, detail: "CL-0004 在 M-0031 之后" }
+    ]
+  };
+
+  const SESSIONS = [
+    { cr: "CR-0182", title: "Enterprise authorization changes", source: "ipx/security", target: "main", status: "等待人工审批", tone: "warn", files: 4, add: 110, del: 14, findings: 5, updated: "2 分钟前", active: true },
+    { cr: "CR-0181", title: "Split tenant middleware", source: "ipx/api", target: "main", status: "审查中", tone: "info", files: 6, add: 84, del: 31, findings: 2, updated: "9 分钟前" },
+    { cr: "CR-0180", title: "Audit log retention policy", source: "ipx/audit", target: "main", status: "验证中", tone: "info", files: 3, add: 42, del: 9, findings: 1, updated: "21 分钟前" },
+    { cr: "CR-0179", title: "Token rotation hardening", source: "ipx/security", target: "main", status: "已合并", tone: "ok", files: 5, add: 96, del: 22, findings: 3, updated: "1 小时前" },
+    { cr: "CR-0178", title: "Billing guard tests", source: "ipx/tests", target: "release", status: "已交付", tone: "ok", files: 2, add: 31, del: 4, findings: 0, updated: "3 小时前" },
+    { cr: "CR-0176", title: "Repo cleanup", source: "chore/cleanup", target: "main", status: "已驳回", tone: "bad", files: 18, add: 12, del: 640, findings: 4, updated: "昨天" }
+  ];
+
+  const SCENARIOS = [
+    { id: "list", label: "1 Session 列表" },
+    { id: "new", label: "2 创建 Review" },
+    { id: "multi", label: "3 多 Worktree" },
+    { id: "unified", label: "4 Unified Diff" },
+    { id: "split", label: "5 Split Diff" },
+    { id: "finding", label: "6 Finding 定位" },
+    { id: "evidence", label: "7 Reviewer Evidence" },
+    { id: "conflict", label: "8 冲突裁决" },
+    { id: "validation", label: "9 Validation 失败" },
+    { id: "approval", label: "10 人工审批" },
+    { id: "expired", label: "11 授权失效" },
+    { id: "apply", label: "12 Apply 部分失败" },
+    { id: "commit", label: "13 Commit + CI" },
+    { id: "merge", label: "14 Merge 完成" },
+    { id: "recovery", label: "15 Recovery" },
+    { id: "audit", label: "16 Delivery Audit" }
+  ];
+
+  const STAGE_OF = {
+    list: "index", new: "index", multi: "review", unified: "review", split: "review",
+    finding: "review", evidence: "review", conflict: "decisions", validation: "validation",
+    approval: "approval", expired: "approval", apply: "delivery", commit: "delivery",
+    merge: "delivery", recovery: "delivery", audit: "audit"
+  };
+
+  const STAGE_TABS = [
+    { id: "review", label: "审查", n: 4 },
+    { id: "decisions", label: "决策", n: 5 },
+    { id: "validation", label: "验证", n: 1 },
+    { id: "approval", label: "审批", n: 3 },
+    { id: "delivery", label: "交付", n: 7 },
+    { id: "audit", label: "审计", n: 8 }
+  ];
+
+  const state = {
+    scenario: "unified", theme: "dark", narrow: false,
+    file: "services/api/security.py", finding: "F-01", diffMode: "unified",
+    side: true, files: true, inspector: true
+  };
+</script>
+<script>
+  function chip(text, tone) { return `<span class="chip ${tone || ""}">${esc(text)}</span>`; }
+  function findingById(id) { return FINDINGS.find((item) => item.id === id) || null; }
+  function currentFile() { return FILES.find((item) => item.path === state.file) || FILES[0]; }
+  function scenarioStage() { return STAGE_OF[state.scenario] || "review"; }
+  function fmtRange(f) { return `${f.start}–${f.end}`; }
+
+  function renderSide() {
+    const groups = [
+      { label: "进行中", items: SESSIONS.slice(0, 3) },
+      { label: "最近", items: SESSIONS.slice(3) }
+    ];
+    const rows = groups.map((group) => `
+      <div class="side-label">${group.label}<b>${group.items.length}</b></div>
+      ${group.items.map((s) => {
+        const active = s.active && scenarioStage() !== "index";
+        return `<button class="sess${active ? " active" : ""}" type="button" data-session="${s.cr}">
+          <span class="sess-top"><strong>${esc(s.title)}</strong>${chip(s.status, s.tone)}</span>
+          <span class="sess-obj">${esc(s.cr)} · ${esc(s.source)} → ${esc(s.target)}</span>
+          <span class="sess-meta"><span>${s.files} 文件</span><span class="diffstat"><span class="a">+${s.add}</span><span class="d">−${s.del}</span></span><span>${esc(s.updated)}</span></span>
+        </button>`;
+      }).join("")}
+    `).join("");
+    $("#side").innerHTML = `
+      <div class="side-head"><strong>Change Review</strong><button class="side-new" type="button" data-go="new">＋ 新建</button></div>
+      <div class="side-search"><svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>搜索会话、文件或 Finding<kbd>⌘K</kbd></div>
+      <div class="side-scroll">${rows}</div>
+      <div class="side-foot"><div class="row"><i></i> Runtime 已连接 <span class="mono" style="margin-left:auto">${SESSION.device}</span></div></div>`;
+  }
+
+  function renderContext() {
+    const stage = scenarioStage();
+    if (stage === "index" && state.scenario === "list") {
+      $("#contextbar").innerHTML = `
+        <div class="ctx-main">
+          <div class="ctx-title"><strong>变更审查</strong>${chip("12 个会话 · 3 个待处理", "info")}</div>
+          <div class="ctx-sub">以 Review Session 为中心组织证据、决策、审批与受控交付</div>
+        </div>
+        <div class="ctx-stats">
+          <div class="ctx-stat"><em>Sessions</em><b>12</b></div>
+          <div class="ctx-stat"><em>Awaiting</em><b style="color:var(--warning)">3</b></div>
+          <div class="ctx-stat"><em>Merged</em><b style="color:var(--success)">5</b></div>
+        </div>
+        <div class="ctx-right"><button class="ghost-btn" type="button">刷新</button><button class="ghost-btn primary" type="button" data-go="new">＋ 新建审查</button></div>`;
+      return;
+    }
+    if (stage === "index" && state.scenario === "new") {
+      $("#contextbar").innerHTML = `
+        <div class="ctx-main">
+          <div class="ctx-title"><strong>新建代码审查</strong>${chip("未创建", "")}</div>
+          <div class="ctx-sub"><span>读取本机 Git 变更 → 冻结 Digest → 创建会话 → 启动多 Agent 审查</span></div>
+        </div>
+        <div class="ctx-stats">
+          <div class="ctx-stat"><em>Workspace</em><b style="font-size:10px">IntellectualPlatform</b></div>
+          <div class="ctx-stat"><em>Branch</em><b style="font-size:10px">ipx/security</b></div>
+        </div>
+        <div class="ctx-right"><button class="ghost-btn" type="button" data-go="list">返回列表</button></div>`;
+      return;
+    }
+    $("#contextbar").innerHTML = `
+      <div class="ctx-main">
+        <div class="ctx-title"><strong>${esc(SESSION.title)}</strong>${chip(SESSION.status, SESSION.tone)}<span class="ctx-id">${SESSION.cr}</span></div>
+        <div class="ctx-sub">
+          <span class="branch">⎇ ${esc(SESSION.source)}</span><span class="arrow">→</span><span class="branch">${esc(SESSION.target)}</span>
+          <span>·</span><span>${esc(SESSION.repo)}</span><span>·</span><span>来源 Run ${esc(SESSION.run)}</span><span>·</span><span>Team ${esc(SESSION.team)}</span>
+        </div>
+      </div>
+      <div class="ctx-stats">
+        <div class="ctx-stat"><em>Files</em><b>${SESSION.files}</b></div>
+        <div class="ctx-stat"><em>Lines</em><b><span style="color:var(--success)">+${SESSION.add}</span> <span style="color:var(--danger)">−${SESSION.del}</span></b></div>
+        <div class="ctx-stat"><em>Findings</em><b>${FINDINGS.length}</b></div>
+        <div class="ctx-stat"><em>Blockers</em><b style="color:var(--warning)">${GATE.blockers.length}</b></div>
+      </div>
+      <div class="ctx-right">
+        <button class="ghost-btn sm" type="button">返回 Run</button>
+        <button class="ghost-btn sm" type="button" data-panel="inspector">Inspector</button>
+        <button class="ghost-btn sm" type="button">刷新</button>
+      </div>`;
+  }
+
+  function renderStage() {
+    const active = scenarioStage();
+    const counts = { review: FILES.length, decisions: FINDINGS.length, validation: 1, approval: GATE.blockers.length, delivery: 7, audit: AUDIT.steps.length };
+    $("#stagebar").innerHTML = `
+      ${STAGE_TABS.map((tab) => `<button class="stage-tab${tab.id === active ? " active" : ""}" type="button" data-stage="${tab.id}">${tab.label}<span class="n">${counts[tab.id]}</span></button>`).join("")}
+      <span class="stage-spacer"></span>
+      <span class="stage-hint">深链兼容 · 旧页面仍可直达</span>`;
+  }
+
+  function renderStatus() {
+    const index = scenarioStage() === "index";
+    $("#tb-cr").textContent = index ? "Sessions" : SESSION.cr;
+    $("#status-cr").textContent = index ? "Sessions" : SESSION.cr;
+    $("#status-worktree").textContent = index ? "12 个会话" : `来源 ${SESSION.source} → ${SESSION.target}`;
+  }
+
+  function renderFiles() {
+    const stage = scenarioStage();
+    if (stage === "index") { $("#files").innerHTML = ""; return; }
+    let body = "";
+    if (stage === "review" || stage === "decisions" || stage === "validation") {
+      body += `<div class="fgroup">变更文件<b>${FILES.length}</b></div>`;
+      body += FILES.map((file) => {
+        const f = FINDINGS.find((item) => item.file === file.path);
+        return `<button class="file-row${file.path === state.file ? " active" : ""}" type="button" data-file="${esc(file.path)}">
+          <span class="file-name"><i class="file-sev sev-${f ? f.sev : "low"}"></i><span>${esc(file.path.split("/").pop())}</span></span>
+          <span class="file-stat"><span class="a">+${file.add}</span><span class="d">−${file.del}</span></span>
+        </button>`;
+      }).join("");
+      body += `<div class="fgroup">Findings<b>${FINDINGS.length}</b></div>`;
+      body += FINDINGS.map((f) => `<button class="finding-row${f.id === state.finding ? " active" : ""}" type="button" data-finding="${f.id}">
+        <span class="finding-top"><span class="fsv ${f.sev}"><i class="sev-${f.sev}"></i>${f.sev}</span><span class="fid">${f.id}</span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.title)}</span></span>
+        <span class="finding-sub">${esc(f.file.split("/").pop())}:${f.start} · ${esc(f.reviewer)} · ${esc(f.status)}</span>
+      </button>`).join("");
+    } else if (stage === "approval") {
+      body += `<div class="fgroup">交付门禁<b>${GATE.blockers.length}</b></div>`;
+      body += GATE.blockers.map((b) => `<div class="blocker${b.waivable ? " waivable" : ""}"><span class="mark">${b.waivable ? "!" : "×"}</span><span class="body"><strong>${b.code}</strong><p>${esc(b.detail)}</p></span></div>`).join("");
+      body += `<div class="fgroup">授权历史<b>${AUTH_HISTORY.length}</b></div>`;
+      body += AUTH_HISTORY.map((a) => `<div class="finding-row"><span class="finding-top"><span class="fid">${a.id}</span><span style="flex:1">${a.action}</span>${chip(a.action === "APPROVE" ? "已放行" : a.action === "REJECT" ? "已拒绝" : "已豁免", a.action === "APPROVE" ? "warn" : a.action === "REJECT" ? "bad" : "info")}</span><span class="finding-sub">${a.at} · ${esc(a.reason)}</span></div>`).join("");
+    } else if (stage === "delivery") {
+      const steps = deliverySummary();
+      body += `<div class="fgroup">交付步骤<b>7</b></div>`;
+      body += steps.map((s) => `<div class="finding-row"><span class="finding-top"><span class="fsv"><i class="sev-${s.tone === "ok" ? "low" : s.tone === "bad" ? "high" : "medium"}"></i></span><span style="flex:1">${s.name}</span></span><span class="finding-sub">${s.id} · ${s.status}</span></div>`).join("");
+      body += `<div class="fgroup">目标分支<b>main</b></div>`;
+      body += `<div class="finding-row"><span class="finding-sub">本地 --no-ff 合并；不会 push 远端，也不会触发 GitHub Actions。</span></div>`;
+    } else {
+      body += `<div class="fgroup">交付审计<b>${AUDIT.steps.length}</b></div>`;
+      body += AUDIT.steps.map((s) => `<div class="finding-row"><span class="finding-top"><span class="fsv"><i class="sev-${s.tone === "ok" ? "low" : s.tone === "bad" ? "high" : "medium"}"></i></span><span style="flex:1">${esc(s.title)}</span></span><span class="finding-sub">${s.at} · ${s.stage} · ${esc(s.id)}</span></div>`).join("");
+    }
+    $("#files").innerHTML = `<div class="files-head">导航 <b>${stage === "review" ? "证据" : stage === "delivery" ? "交付" : stage === "audit" ? "审计" : "决策"}</b></div><div class="files-scroll">${body}</div>`;
+  }
+
+  function inRange(line, hl) {
+    if (!hl) return false;
+    return (line.n != null && line.n >= hl.start && line.n <= hl.end) || (line.o != null && line.o >= hl.start && line.o <= hl.end);
+  }
+
+  function renderUnified(file, hl) {
+    return `<div class="diff">${file.lines.map((line) => {
+      const hit = inRange(line, hl);
+      const mark = hit && line.n === hl.start ? `<span class="fmark">${hl.id}</span>` : "";
+      return `<div class="dl ${line.k}${hit ? " hl" : ""}"><span class="no">${line.o ?? ""}</span><span class="no">${line.n ?? ""}</span><span class="tx">${esc(line.t) || " "}${mark}</span></div>`;
+    }).join("")}</div>`;
+  }
+
+  function renderSplit(file, hl) {
+    let out = "";
+    for (let i = 0; i < file.lines.length; i += 1) {
+      const line = file.lines[i];
+      if (line.k === "hunk") { out += `<div class="split-hunk">${esc(line.t)}</div>`; continue; }
+      if (line.k === "ctx") {
+        const hit = inRange(line, hl);
+        out += `<div class="dl2${hit ? " hl" : ""}"><span class="no">${line.o ?? ""}</span><span class="tx">${esc(line.t) || " "}</span></div>`;
+        out += `<div class="dl2${hit ? " hl" : ""}"><span class="no">${line.n ?? ""}</span><span class="tx">${esc(line.t) || " "}</span></div>`;
+        continue;
+      }
+      if (line.k === "del") {
+        const add = file.lines[i + 1] && file.lines[i + 1].k === "add" ? file.lines[++i] : null;
+        const dh = inRange(line, hl);
+        out += `<div class="dl2 del${dh ? " hl" : ""}"><span class="no">${line.o ?? ""}</span><span class="tx">${esc(line.t) || " "}</span></div>`;
+        if (add) {
+          const ah = inRange(add, hl);
+          out += `<div class="dl2 add${ah ? " hl" : ""}"><span class="no">${add.n ?? ""}</span><span class="tx">${esc(add.t) || " "}${ah && add.n === hl.start ? `<span class="fmark">${hl.id}</span>` : ""}</span></div>`;
+        } else {
+          out += `<div class="dl2 blank"><span class="no"></span><span class="tx"></span></div>`;
+        }
+        continue;
+      }
+      if (line.k === "add") {
+        const hit = inRange(line, hl);
+        out += `<div class="dl2 blank"><span class="no"></span><span class="tx"></span></div>`;
+        out += `<div class="dl2 add${hit ? " hl" : ""}"><span class="no">${line.n ?? ""}</span><span class="tx">${esc(line.t) || " "}${hit && line.n === hl.start ? `<span class="fmark">${hl.id}</span>` : ""}</span></div>`;
+      }
+    }
+    return `<div class="split">${out}</div>`;
+  }
+
+  function diffShell(file, hl, showToolbar = true) {
+    const mode = state.scenario === "split" ? "split" : state.scenario === "unified" ? "unified" : state.diffMode;
+    const toolbar = showToolbar ? `<div class="diff-toolbar">
+      <span class="diff-path"><svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/></svg><span>${esc(file.path)}</span></span>
+      ${chip(`+${file.add} −${file.del}`, "")}
+      <span class="grow"></span>
+      <span class="segmented" role="group" aria-label="Diff 模式">
+        <button type="button" data-diff="unified" class="${mode === "unified" ? "on" : ""}">Unified</button>
+        <button type="button" data-diff="split" class="${mode === "split" ? "on" : ""}">Split</button>
+      </span>
+      <button class="ghost-btn sm" type="button">上一个</button>
+      <button class="ghost-btn sm" type="button">下一个</button>
+    </div>` : "";
+    const body = mode === "split" ? renderSplit(file, hl) : renderUnified(file, hl);
+    return `<div class="diff-shell">${toolbar}<div class="diff-scroll">${body}</div></div>`;
+  }
+
+  function findingForFile(file) {
+    const f = findingById(state.finding);
+    if (f && f.file === file.path) return f;
+    return FINDINGS.find((item) => item.file === file.path) || null;
+  }
+</script>
+<script>
+  function renderList() {
+    const rows = SESSIONS.map((s) => `<tr class="click" data-go="unified">
+      <td><span class="strong">${esc(s.title)}</span><span class="id">${s.cr}</span></td>
+      <td><span class="branchpair">⎇ ${esc(s.source)} <span style="color:var(--faint)">→</span> ${esc(s.target)}</span></td>
+      <td>${chip(s.status, s.tone)}</td>
+      <td>${s.files}</td>
+      <td><span class="diffstat"><span class="a">+${s.add}</span><span class="d">−${s.del}</span></span></td>
+      <td>${s.findings}</td>
+      <td class="muted">${esc(s.updated)}</td>
+    </tr>`).join("");
+    $("#center").innerHTML = `<div class="page wide">
+      <div class="kpis">
+        <div class="kpi"><em>审查会话</em><b>12</b><small>进行中 3 · 等待审批 2</small></div>
+        <div class="kpi"><em>Decision</em><b>37</b><small>已验证 21 · 已提议 16</small></div>
+        <div class="kpi"><em>Finding</em><b>18</b><small>高 2 · 中 5 · 低 11</small></div>
+        <div class="kpi"><em>冲突组</em><b>3</b><small>需人工 1</small></div>
+      </div>
+      <div class="note"><strong>数据口径</strong><span class="grow">数字来自 <code>GET /change-reviews/digest</code> 的 SQL 聚合；本页为演示数据，不代表真实租户统计。</span></div>
+      <div class="card">
+        <div class="card-head"><h3>审查会话</h3><span class="sub">按更新时间排序</span><span class="grow"></span><span class="tiny">演示数据</span></div>
+        <div class="card-body flush"><table class="grid sess-table">
+          <thead><tr><th>会话</th><th>来源 → 目标</th><th>状态</th><th>文件</th><th>变更</th><th>Findings</th><th>更新</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table></div>
+      </div>
+    </div>`;
+  }
+
+  function renderNew() {
+    $("#center").innerHTML = `<div class="page">
+      <div class="steps">
+        <span class="step now"><i>1</i>读取变更</span><span class="step-line"></span>
+        <span class="step"><i>2</i>冻结 Digest</span><span class="step-line"></span>
+        <span class="step"><i>3</i>创建会话</span><span class="step-line"></span>
+        <span class="step"><i>4</i>启动审查</span>
+      </div>
+      <div class="note warn"><strong>当前边界</strong><span class="grow">服务端 Digest 只接受一个工作区的变更。多 Worktree 汇总是 UX-27 的设计目标，需要先确认聚合契约，不能由前端拼接伪造。</span></div>
+      <div class="card"><div class="card-head"><h3>1 · 审查范围</h3><span class="sub">HEAD ↔ 工作区</span></div>
+        <div class="card-body">
+          <div class="form-grid">
+            <div class="field"><label>来源 Worktree</label><select><option>ipx/security（当前工作区）</option></select></div>
+            <div class="field"><label>目标分支</label><select><option>main</option><option>release</option></select></div>
+            <div class="field"><label>最多审查文件数</label><select><option>200 个文件</option><option>100 个文件</option><option>50 个文件</option></select></div>
+            <div class="field"><label>单文件 Diff 字符上限</label><select><option>8000 字符</option><option>4000 字符</option><option>12000 字符</option></select></div>
+          </div>
+          <div class="note" style="margin:12px 0 0"><strong>脱敏</strong><span class="grow">.env、密钥、凭据与 secrets 目录不会离开本机；疑似凭据行替换为 [REDACTED]。演示数据，不含真实源码。</span></div>
+          <div class="actions"><button class="ghost-btn primary" type="button">读取本机变更</button></div>
+          <div class="note ok" style="margin-top:12px"><strong>已读取</strong><span class="grow">4 个文件进入范围 · +110 / −14 · 12,480 字符 Diff · 0 敏感 · 0 二进制 · 1 个文件部分截断（演示）。</span></div>
+        </div>
+      </div>
+      <div class="card"><div class="card-head"><h3>2 · Reviewer 与审查策略</h3></div>
+        <div class="card-body">
+          <div class="form-grid">
+            <div class="field"><label>模型 Profile</label><select><option>Security Review · gpt-5.2（演示）</option></select></div>
+            <div class="field"><label>并行 Agent 数（1–4）</label><input type="text" value="3" readonly></div>
+          </div>
+          <div class="field" style="margin-top:12px"><label>参与角色</label>
+            <div class="checks"><label><input type="checkbox" checked> 安全</label><label><input type="checkbox" checked> 测试</label><label><input type="checkbox" checked> 架构</label></div>
+          </div>
+          <p class="tiny" style="margin:10px 0 0">角色由服务端按文件类型确定性规划；被跳过的角色会记录原因，不声称“全量审查”。</p>
+        </div>
+      </div>
+      <div class="card"><div class="card-head"><h3>3 · 创建并启动</h3></div>
+        <div class="card-body">
+          <div class="actions" style="margin-top:0"><button class="ghost-btn primary" type="button">创建 Digest 与会话</button><button class="ghost-btn" type="button" disabled>启动审查</button></div>
+          <p class="tiny" style="margin:10px 0 0">重复点击不会创建第二个任务：同一次操作复用同一个幂等键，服务端返回同一个会话。演示数据。</p>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function renderMulti() {
+    const worktrees = [
+      { branch: "ipx/security", active: true, files: ["services/api/security.py", "tests/test_security.py"], add: 80, del: 8, status: "审查中" },
+      { branch: "ipx/api", active: true, files: ["services/api/routers/projects.py"], add: 18, del: 4, status: "审查中" },
+      { branch: "ipx/docs", active: false, files: ["docs/engineering/audit.md"], add: 12, del: 2, status: "未纳入" }
+    ];
+    $("#center").innerHTML = `<div class="page wide">
+      <div class="page-head"><div><h1>多 Worktree 变更</h1><p>同一 Review Session 汇总多个来源 Worktree 的变更。</p></div><div class="actions">${chip("演示数据", "")}</div></div>
+      <div class="note warn"><strong>设计目标</strong><span class="grow">当前后端 Digest 契约只接收单个工作区的变更。多 Worktree 汇总需要在 Phase 2 先确认服务端聚合方式与指纹口径；原型不把它展示成已实现能力。</span></div>
+      <div class="worktrees">${worktrees.map((w) => `<div class="wt${w.active ? " on" : ""}">
+        <div class="wt-top"><i class="file-sev sev-${w.active ? "low" : "low"}" style="background:${w.active ? "var(--accent)" : "var(--faint)"}"></i><strong>⎇ ${esc(w.branch)}</strong>${chip(w.status, w.active ? "info" : "")}</div>
+        <div class="wt-meta">${w.files.length} 个文件 · <span class="diffstat"><span class="a">+${w.add}</span><span class="d">−${w.del}</span></span></div>
+        <ul class="wt-files">${w.files.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
+      </div>`).join("")}</div>
+      <div class="card" style="margin-top:12px"><div class="card-head"><h3>合并后的审查范围</h3><span class="sub">4 个文件 · +110 / −14</span><span class="grow"></span><span class="tiny">演示数据</span></div>
+        <div class="card-body flush"><table class="grid">
+          <thead><tr><th>Worktree</th><th>文件</th><th>变更</th><th>来源</th></tr></thead>
+          <tbody>
+            <tr><td class="mono-sm">ipx/security</td><td class="mono-sm">services/api/security.py</td><td><span class="diffstat"><span class="a">+24</span><span class="d">−8</span></span></td><td class="muted">Agent Run #0182 · Backend</td></tr>
+            <tr><td class="mono-sm">ipx/security</td><td class="mono-sm">tests/test_security.py</td><td><span class="diffstat"><span class="a">+56</span><span class="d">−0</span></span></td><td class="muted">Agent Run #0182 · Test</td></tr>
+            <tr><td class="mono-sm">ipx/api</td><td class="mono-sm">services/api/routers/projects.py</td><td><span class="diffstat"><span class="a">+18</span><span class="d">−4</span></span></td><td class="muted">Agent Run #0183 · Backend</td></tr>
+            <tr><td class="mono-sm">ipx/docs</td><td class="mono-sm">docs/engineering/audit.md</td><td><span class="diffstat"><span class="a">+12</span><span class="d">−2</span></span></td><td class="muted">未纳入 · 演示</td></tr>
+          </tbody>
+        </table></div>
+      </div>
+    </div>`;
+  }
+
+  function renderReview() {
+    const file = currentFile();
+    const selected = findingById(state.finding);
+    const hl = (state.scenario === "finding" || state.scenario === "evidence") && selected ? { id: selected.id, start: selected.start, end: selected.end } : null;
+    const summary = ["high", "medium", "low"].map((sev) => {
+      const n = FINDINGS.filter((f) => f.sev === sev).length;
+      return `<span class="sev ${sev}"><i></i>${sev} ${n}</span>`;
+    }).join("");
+    const evidence = state.scenario === "evidence" && selected ? `<div class="split-2" style="margin-top:12px">
+      <div class="card" style="margin:0"><div class="card-head"><h3>Reviewer Evidence</h3><span class="sub">${selected.id}</span><span class="grow"></span>${chip(selected.reviewer, "info")}</div>
+        <div class="card-body">
+          <p class="muted" style="margin:0 0 8px">${esc(selected.desc)}</p>
+          <div class="member"><div class="member-top"><strong>证据定位</strong>${chip("diff " + fmtRange(selected), "")}</div><div class="ev">${esc(selected.evidence)}</div></div>
+          <dl class="kv" style="margin-top:10px">
+            <dt>置信度</dt><dd>${selected.confidence.toFixed(2)}</dd>
+            <dt>类别</dt><dd>${esc(selected.category)}</dd>
+            <dt>测试</dt><dd>${esc(selected.tests)}</dd>
+          </dl>
+        </div>
+      </div>
+      <div class="card" style="margin:0"><div class="card-head"><h3>关联决策</h3><span class="sub">Decision / Validation</span></div>
+        <div class="card-body">
+          <dl class="kv">
+            <dt>Finding</dt><dd><code>${selected.id}</code> · ${esc(selected.sev)}</dd>
+            <dt>Stage</dt><dd>${chip(selected.decision, selected.decision === "VALIDATED" ? "ok" : selected.decision === "NEEDS_HUMAN" ? "warn" : "")}</dd>
+            <dt>Validation</dt><dd>${selected.id === "F-01" ? chip("FAILED · V-2041", "bad") : chip("未运行", "")}</dd>
+            <dt>交付影响</dt><dd>${selected.id === "F-01" ? chip("阻断交付", "bad") : selected.id === "F-02" ? chip("冲突未终结", "warn") : chip("不阻断", "")}</dd>
+          </dl>
+          <div class="note" style="margin:10px 0 0"><strong>语义</strong><span class="grow">Evidence 来自 Reviewer 执行记录与冻结 Diff；前端不推断未提供的文件内容，也不伪造 Reviewer 结论。</span></div>
+        </div>
+      </div>
+    </div>` : "";
+    $("#center").innerHTML = `<div class="page wide">
+      <div class="note"><strong>冻结快照</strong><span class="grow">Diff 来自会话 Digest <code>${SESSION.digest}</code>；只展示摘录，行号以 <code>@@</code> 段头为准，不推断完整文件。演示数据。</span></div>
+      ${diffShell(file, hl)}
+      <div class="finding-bar">${summary}<span class="grow"></span><span>${esc(file.path)}</span><span>·</span><span>${file.lines.filter((l) => l.k === "add").length} 增 / ${file.lines.filter((l) => l.k === "del").length} 删（本摘录）</span></div>
+      ${state.scenario === "finding" && selected ? `<div class="card" style="margin-top:12px"><div class="card-head"><h3>${selected.id} · ${esc(selected.title)}</h3>${chip(selected.sev, selected.sev === "high" ? "bad" : selected.sev === "medium" ? "warn" : "")}<span class="grow"></span><span class="tiny">已定位 ${esc(selected.file)}:${fmtRange(selected)}</span></div>
+        <div class="card-body"><p class="muted" style="margin:0 0 8px">${esc(selected.desc)}</p><div class="ev" style="padding:7px 9px;border-left:2px solid var(--warning);background:var(--bg);color:var(--text-2);font:9.5px/1.55 var(--mono)">${esc(selected.evidence)}</div></div></div>` : ""}
+      ${evidence}
+    </div>`;
+  }
+
+  function renderConflict() {
+    const members = CONFLICT.members.map((id) => findingById(id)).filter(Boolean);
+    $("#center").innerHTML = `<div class="page wide">
+      <div class="note warn"><strong>冲突未终结</strong><span class="grow">C-01 让 Security 与 Architecture 的结论分歧保持开放；在人工裁决或确定性解决前，交付门禁会持续报告 <code>CONFLICTS_OPEN</code>。</span></div>
+      <div class="card"><div class="card-head"><h3>冲突 C-01</h3>${chip(CONFLICT.status, "warn")}<span class="grow"></span><span class="tiny">v${CONFLICT.version} · ${CONFLICT.type}</span></div>
+          <div class="card-body">
+            <p class="muted" style="margin:0 0 10px">${esc(CONFLICT.question)}</p>
+            ${members.map((m) => `<div class="member${m.id === "F-01" ? " sel" : ""}">
+              <div class="member-top"><span class="fsv ${m.sev}"><i class="sev-${m.sev}"></i>${m.sev}</span><strong>${m.id} · ${esc(m.title)}</strong>${chip(m.reviewer, "info")}</div>
+              <p>${esc(m.desc)}</p><div class="ev">${esc(m.evidence)}</div>
+            </div>`).join("")}
+          </div>
+        </div>
+        <div class="card" style="margin:0"><div class="card-head"><h3>人工裁决</h3><span class="sub">决定哪些 Finding 成立</span></div>
+          <div class="card-body">
+            <div class="radio-row">
+              <label><input type="radio" name="arb" checked><span><strong>保留该成员</strong><small>指定一个成员 Finding 作为规范结论</small></span></label>
+              <label><input type="radio" name="arb"><span><strong>全部保留</strong><small>成员各自成立，不合并</small></span></label>
+              <label><input type="radio" name="arb"><span><strong>全部驳回</strong><small>该冲突不成立</small></span></label>
+              <label><input type="radio" name="arb"><span><strong>升级人工</strong><small>交回人工队列，冲突保持未终结</small></span></label>
+            </div>
+            <div class="field" style="margin-top:10px"><label>裁决理由</label><textarea placeholder="说明为何选择该结论；写入追加式裁决历史。">跨租户拒绝必须在对象访问边界生效；middleware 方案另开 Finding 跟踪，不阻断本次修复。</textarea></div>
+            <div class="actions"><button class="ghost-btn primary" type="button">提交裁决</button><button class="ghost-btn" type="button">重新读取</button></div>
+            <p class="tiny" style="margin:10px 0 0">乐观锁：expectedVersion = v${CONFLICT.version}。已终结的冲突组必须先 REOPEN 才能再次裁决；演示数据。</p>
+          </div>
+        </div>
+      <div class="card"><div class="card-head"><h3>裁决历史</h3><span class="sub">追加式，不覆盖历史</span></div>
+        <div class="card-body flush"><table class="grid">
+          <thead><tr><th>时间</th><th>动作</th><th>结论</th><th>操作人</th><th>理由</th></tr></thead>
+          <tbody>
+            <tr><td class="mono-sm">09:18:20</td><td>DETECTED</td><td>${chip("需人工裁决", "warn")}</td><td class="muted">确定性 Resolver</td><td class="muted">两位 Reviewer 对阻断范围存在分歧</td></tr>
+            <tr><td class="mono-sm">09:17:04</td><td>SEVERITY_ADOPTED</td><td>${chip("采用 High", "")}</td><td class="muted">确定性 Resolver</td><td class="muted">按较高严重度保留 F-01</td></tr>
+          </tbody>
+        </table></div>
+      </div>
+    </div>`;
+  }
+
+  function renderValidation() {
+    $("#center").innerHTML = `<div class="page wide">
+      <div class="note bad"><strong>验证失败</strong><span class="grow">V-2041 在 <code>cross_tenant_returns_403</code> 上失败，门禁产生不可豁免阻断项 <code>VALIDATION_FAILED</code>。交付动作在前端保持禁用，最终以服务端返回为准。</span></div>
+      <div class="split-2">
+        <div class="card" style="margin:0"><div class="card-head"><h3>Validation Run</h3>${chip(VALIDATION.status, "bad")}<span class="grow"></span><span class="tiny">${VALIDATION.trigger}</span></div>
+          <div class="card-body">
+            <dl class="kv">
+              <dt>Run</dt><dd><code>${VALIDATION.id}</code></dd>
+              <dt>源 Decision</dt><dd><code>${VALIDATION.decision}</code> · Finding ${VALIDATION.finding}</dd>
+              <dt>规则</dt><dd><code>${VALIDATION.rule}</code></dd>
+              <dt>引擎</dt><dd>${esc(VALIDATION.engine)}</dd>
+              <dt>开始</dt><dd>${VALIDATION.started}</dd>
+              <dt>耗时</dt><dd>${VALIDATION.duration}</dd>
+            </dl>
+            <div class="note bad" style="margin:10px 0 0"><strong>失败断言</strong><span class="grow">tenant_b 读取 tenant_a 资源返回 200；期望 403。必须修复或重新验证，不能通过 WAIVE 绕过。</span></div>
+          </div>
+        </div>
+        <div class="card" style="margin:0"><div class="card-head"><h3>检查项</h3><span class="sub">4 项 · 1 失败</span></div>
+          <div class="checks-list">${VALIDATION.checks.map((c) => `<div class="check"><span class="ic ${c.ok ? "ok" : "bad"}">${c.ok ? "✓" : "✕"}</span><span class="tt"><code>${c.name}</code><small>${esc(c.detail)}</small></span>${chip(c.ok ? "通过" : "失败", c.ok ? "ok" : "bad")}</div>`).join("")}</div>
+        </div>
+      </div>
+      <div class="card"><div class="card-head"><h3>对交付的影响</h3><span class="sub">Gate 只读快照</span></div>
+        <div class="card-body"><div class="split-2" style="gap:14px">
+          <div><div class="blocker" style="padding:0;border:0"><span class="mark">×</span><span class="body"><strong>VALIDATION_FAILED</strong><p>不可豁免 · 必须重试验证</p><div class="items"><code>D-01</code><code>V-2041</code></div></span></div></div>
+          <div class="actions" style="margin:0"><button class="ghost-btn primary" type="button">重试验证</button><button class="ghost-btn" type="button">查看源 Decision</button><button class="ghost-btn" type="button" disabled>授权交付</button></div>
+        </div></div>
+      </div>
+    </div>`;
+  }
+
+  function renderApproval() {
+    const expired = state.scenario === "expired";
+    const banner = expired
+      ? `<div class="auth-banner bad"><span class="iconbox">!</span><div><h3>交付授权已失效</h3><p>AUTH-003 放行时绑定的门禁指纹与当前审查状态不一致。审查状态在授权后发生变化，服务端会拒绝继续使用该授权；需要重新评估并重新授权。</p><div class="actions"><button class="ghost-btn" type="button" disabled>重新授权</button><button class="ghost-btn" type="button">查看差异</button><button class="ghost-btn danger" type="button">拒绝交付</button></div></div></div>`
+      : `<div class="auth-banner"><span class="iconbox">!</span><div><h3>等待人工审批</h3><p>门禁仍有 ${GATE.blockers.length} 个阻断项：1 个不可豁免（验证失败），2 个可豁免。APPROVE 在门禁未通过时不可用；WAIVE 只能逐项列出并给出理由。</p><div class="actions"><button class="ghost-btn primary" type="button" disabled>APPROVE</button><button class="ghost-btn" type="button">WAIVE 可豁免项</button><button class="ghost-btn danger" type="button">REJECT</button></div></div></div>`;
+    $("#center").innerHTML = `<div class="page wide">
+      ${banner}
+      <div class="split-2">
+        <div class="card" style="margin:0"><div class="card-head"><h3>交付门禁</h3>${chip(GATE.ready ? "READY" : "BLOCKED", GATE.ready ? "ok" : "bad")}<span class="grow"></span><span class="tiny">${GATE.blockers.length} blockers</span></div>
+          <div class="card-body flush">${GATE.blockers.map((b) => `<div class="blocker${b.waivable ? " waivable" : ""}"><span class="mark">${b.waivable ? "!" : "×"}</span><span class="body"><strong>${b.code}</strong><p>${esc(b.detail)}</p><div class="items">${b.items.map((i) => `<code>${esc(i)}</code>`).join("")}${chip(b.waivable ? "可豁免" : "不可豁免", b.waivable ? "warn" : "bad")}</div></span></div>`).join("")}</div>
+        </div>
+        <div class="card" style="margin:0"><div class="card-head"><h3>授权状态</h3><span class="sub">绑定 gate fingerprint</span></div>
+          <div class="card-body">
+            <h4 style="margin:0 0 5px;color:var(--faint);font-size:9px;letter-spacing:.08em;text-transform:uppercase">当前指纹</h4>
+            <code class="fp">${GATE.fingerprint}</code>
+            ${expired ? `<h4 style="margin:10px 0 5px;color:var(--faint);font-size:9px;letter-spacing:.08em;text-transform:uppercase">AUTH-003 绑定指纹（已过期）</h4><code class="fp stale">${SESSION.oldFingerprint}</code>` : `<div class="insp-note" style="margin-top:8px">当前没有有效授权；APPROVE 需先让门禁 ready。</div>`}
+            <dl class="kv" style="margin-top:10px">
+              <dt>交付范围</dt><dd>4 个文件 · ipx/security → main</dd>
+              <dt>来源设备</dt><dd>${esc(SESSION.device)}</dd>
+              <dt>Files Scope</dt><dd><code>services/api/**</code></dd>
+              <dt>Plan</dt><dd><code>${APPLY_PLAN.planHash}</code></dd>
+            </dl>
+          </div>
+        </div>
+      </div>
+      <div class="card"><div class="card-head"><h3>授权历史</h3><span class="sub">追加式 · 最新一条为当前授权</span><span class="grow"></span>${expired ? chip("当前授权已失效", "bad") : chip("无有效授权", "warn")}</div>
+        <div class="card-body flush"><table class="grid">
+          <thead><tr><th>授权</th><th>动作</th><th>绑定指纹</th><th>时间</th><th>操作人</th><th>理由</th></tr></thead>
+          <tbody>${AUTH_HISTORY.map((a, i) => `<tr class="${expired && i === 0 ? "active" : ""}"><td class="mono-sm">${a.id}</td><td>${chip(a.action, a.action === "APPROVE" ? "warn" : a.action === "REJECT" ? "bad" : "info")}</td><td class="mono-sm">${a.fingerprint.slice(0, 18)}…</td><td class="mono-sm">${a.at}</td><td>${a.actor}</td><td class="muted">${esc(a.reason)}</td></tr>`).join("")}</tbody>
+        </table></div>
+      </div>
+    </div>`;
+  }
+
+  function deliverySummary() {
+    const base = [
+      { name: "授权", id: "AUTH-003", status: "已放行", tone: "ok" },
+      { name: "Apply", id: "A-0090", status: "succeeded", tone: "ok" },
+      { name: "Commit", id: "C-0042", status: "committed", tone: "ok" },
+      { name: "本地 CI", id: "CI-0117", status: "verified", tone: "ok" },
+      { name: "Merge", id: "M-0031", status: "merged", tone: "ok" },
+      { name: "Recovery", id: "R-0012", status: "无", tone: "wait" },
+      { name: "Cleanup", id: "CL-0004", status: "未开始", tone: "wait" }
+    ];
+    if (state.scenario === "apply") {
+      base[1] = { name: "Apply", id: "A-0091", status: "partial", tone: "wait" };
+      base[2] = { name: "Commit", id: "C-0042", status: "未开始", tone: "wait" };
+      base[3] = { name: "本地 CI", id: "CI-0117", status: "未运行", tone: "wait" };
+      base[4] = { name: "Merge", id: "M-0031", status: "未开始", tone: "wait" };
+    }
+    if (state.scenario === "commit") {
+      base[4] = { name: "Merge", id: "M-0031", status: "未开始", tone: "wait" };
+    }
+    if (state.scenario === "recovery") {
+      base[0] = { name: "授权", id: "AUTH-003", status: "已失效", tone: "bad" };
+      base[1] = { name: "Apply", id: "A-0091", status: "partial", tone: "wait" };
+      base[5] = { name: "Recovery", id: "R-0012", status: "计划中", tone: "wait" };
+    }
+    if (state.scenario === "audit") {
+      base[0] = { name: "授权", id: "AUTH-003", status: "已失效", tone: "bad" };
+      base[1] = { name: "Apply", id: "A-0091", status: "partial", tone: "wait" };
+      base[5] = { name: "Recovery", id: "R-0012", status: "rolled_back", tone: "wait" };
+      base[6] = { name: "Cleanup", id: "CL-0004", status: "partial", tone: "wait" };
+    }
+    return base;
+  }
+
+  function deliverySteps(active) {
+    const steps = deliverySummary();
+    return `<div class="delivery-steps">${steps.map((s, i) => `<div class="dstep ${i === active ? "run" : s.tone}"><div class="dt"><i></i>${s.name}</div><strong>${s.status}</strong><small>${s.id}</small></div>`).join("")}</div>`;
+  }
+
+  function renderDelivery() {
+    const scenario = state.scenario;
+    if (scenario === "apply") {
+      $("#center").innerHTML = `<div class="page wide">
+        ${deliverySteps(1)}
+        <div class="note warn"><strong>Apply 部分失败</strong><span class="grow">A-0091：3 个文件写入成功，1 个失败（备份写入 EACCES）。未提交、未运行 CI；失败文件保持原内容。可以在恢复后重试。</span></div>
+        <div class="card"><div class="card-head"><h3>Apply 计划</h3><span class="sub">${APPLY_PLAN.worktree} · ${APPLY_PLAN.device}</span><span class="grow"></span>${chip("plan " + APPLY_PLAN.planHash, "")}</div>
+          <div class="card-body flush"><table class="grid"><thead><tr><th>文件</th><th>类型</th><th>Hunks</th><th>变更</th><th>计划状态</th></tr></thead><tbody>
+            ${APPLY_PLAN.files.map((f) => `<tr><td class="mono-sm">${esc(f.path)}</td><td>${f.kind}</td><td>${f.hunks}</td><td><span class="diffstat"><span class="a">+${f.add}</span><span class="d">−${f.del}</span></span></td><td>${chip(f.state, "ok")}</td></tr>`).join("")}
+          </tbody></table></div>
+        </div>
+        <div class="card"><div class="card-head"><h3>Apply 结果</h3>${chip("partial", "warn")}<span class="sub">${APPLY.at}</span><span class="grow"></span><span class="tiny">3 applied · 0 already · 1 failed</span></div>
+          <div class="card-body flush">${APPLY.files.map((f) => `<div class="file-result"><span class="ic ${f.status === "applied" ? "ok" : "bad"}">${f.status === "applied" ? "✓" : "✕"}</span><span class="p">${esc(f.path)}</span><span class="${f.status === "applied" ? "muted" : "err"}">${esc(f.detail)}</span></div>`).join("")}</div>
+          <div class="card-body" style="border-top:1px solid var(--border)"><div class="actions" style="margin:0"><button class="ghost-btn primary" type="button">重试失败文件</button><button class="ghost-btn" type="button">恢复已写文件</button><button class="ghost-btn danger" type="button">回滚 Apply</button></div><p class="tiny" style="margin:8px 0 0">重试仍走服务端授权与 planHash 校验；前端不直接写文件。演示数据。</p></div>
+        </div>
+      </div>`;
+      return;
+    }
+    if (scenario === "commit") {
+      $("#center").innerHTML = `<div class="page wide">
+        ${deliverySteps(2)}
+        <div class="note ok"><strong>Commit 已创建</strong><span class="grow">Commit 只能引用成功的 Apply；服务端已逐路径校验 <code>files_scope</code> 与 <code>expected_head</code>。本地 CI 是内容校验，不等于 GitHub Actions。</span></div>
+        <div class="split-2">
+          <div class="card" style="margin:0"><div class="card-head"><h3>Commit</h3>${chip(COMMIT.status, "ok")}<span class="grow"></span><span class="tiny">${COMMIT.at}</span></div>
+            <div class="card-body"><dl class="kv">
+              <dt>Commit</dt><dd><code>${COMMIT.hash}</code></dd>
+              <dt>Parent</dt><dd><code>${COMMIT.parent}</code></dd>
+              <dt>分支</dt><dd><code>${COMMIT.branch}</code></dd>
+              <dt>文件</dt><dd>${COMMIT.files} 个 · 来自 A-0090</dd>
+              <dt>Message</dt><dd>${esc(COMMIT.message)}</dd>
+            </dl><div class="note" style="margin:10px 0 0"><strong>不会 push</strong><span class="grow">当前能力只在本地 Worktree 提交；未实现远端 Push。</span></div></div>
+          </div>
+          <div class="card" style="margin:0"><div class="card-head"><h3>本地 CI</h3>${chip(CI.result, "ok")}<span class="grow"></span><span class="tiny">${CI.at}</span></div>
+            <div class="card-body">
+              <div class="checks-list">${CI.checks.map((c) => `<div class="check"><span class="ic ok">✓</span><span class="tt"><code>${esc(c.path)}</code><small>HEAD 内容 SHA-256 与 Apply 计划一致</small></span>${chip("verified", "ok")}</div>`).join("")}</div>
+              <p class="tiny" style="margin:10px 0 0">${esc(CI.engine)} · 记录 ${CI.id}</p>
+            </div>
+          </div>
+        </div>
+      </div>`;
+      return;
+    }
+    if (scenario === "merge") {
+      $("#center").innerHTML = `<div class="page wide">
+        ${deliverySteps(4)}
+        <div class="note ok"><strong>本地 Merge 完成</strong><span class="grow">M-0031 引用 verified 的 CI-0117，本地 <code>--no-ff</code> 合并到 main。未 push 远端，也未触发远端 CI/CD；这两个能力当前不展示为已完成。</span></div>
+        <div class="split-2">
+          <div class="card" style="margin:0"><div class="card-head"><h3>Merge</h3>${chip(MERGE.status, "ok")}<span class="grow"></span><span class="tiny">${MERGE.at}</span></div>
+            <div class="card-body"><dl class="kv">
+              <dt>目标分支</dt><dd><code>${MERGE.target}</code></dd>
+              <dt>来源分支</dt><dd><code>${MERGE.branch}</code></dd>
+              <dt>合并提交</dt><dd><code>${MERGE.mergedCommit}</code></dd>
+              <dt>HEAD after</dt><dd><code>${MERGE.headAfter}</code></dd>
+              <dt>CI 引用</dt><dd><code>${CI.id}</code> · verified</dd>
+            </dl><p class="tiny" style="margin:10px 0 0">${esc(MERGE.note)}</p></div>
+          </div>
+          <div class="card" style="margin:0"><div class="card-head"><h3>分支状态</h3><span class="sub">本地图，非远端</span></div>
+            <div class="card-body"><div class="branchgraph">
+              <div class="commit-line merged"><span class="h">${MERGE.mergedCommit}</span><span class="g">●</span><span class="m">Merge branch 'ipx/security'</span><span class="ref">main</span></div>
+              <div class="commit-line key"><span class="h">${COMMIT.hash}</span><span class="g">●</span><span class="m">${esc(COMMIT.message)}</span><span class="ref">ipx/security</span></div>
+              <div class="commit-line"><span class="h">${COMMIT.parent}</span><span class="g">●</span><span class="m">fix: previous baseline</span><span class="ref">main@{1}</span></div>
+            </div></div>
+          </div>
+        </div>
+      </div>`;
+      return;
+    }
+    $("#center").innerHTML = `<div class="page wide">
+      ${deliverySteps(5)}
+      <div class="note bad"><strong>一致性检查未通过</strong><span class="grow">服务端发现授权指纹与当前状态不一致，且 A-0091 部分成功但未生成 Commit。页面只展示服务端审计结果，不在前端推算“应该恢复什么”。</span></div>
+      <div class="card"><div class="card-head"><h3>一致性检查</h3>${chip("INCONSISTENT", "bad")}</div>
+        <div class="checks-list">${RECOVERY.checks.map((c) => `<div class="check"><span class="ic ${c.ok ? "ok" : "bad"}">${c.ok ? "✓" : "✕"}</span><span class="tt"><code>${c.code}</code><small>${esc(c.detail)}</small></span>${chip(c.ok ? "通过" : "异常", c.ok ? "ok" : "bad")}</div>`).join("")}</div>
+      </div>
+      <div class="card"><div class="card-head"><h3>恢复计划</h3><span class="sub">只读建议</span></div>
+        <div class="card-body flush"><table class="grid"><thead><tr><th>动作</th><th>目标</th><th>说明</th></tr></thead><tbody>
+          ${RECOVERY.actions.map((a) => `<tr><td>${chip(a.action, a.action === "ROLLBACK_APPLY" ? "warn" : "info")}</td><td class="mono-sm">${esc(a.target)}</td><td class="muted">${esc(a.reason)}</td></tr>`).join("")}
+        </tbody></table></div>
+        <div class="card-body" style="border-top:1px solid var(--border)"><div class="actions" style="margin:0"><button class="ghost-btn primary" type="button">执行 ROLLBACK_APPLY</button><button class="ghost-btn" type="button">RESTORE_FILE</button><button class="ghost-btn" type="button">RETRY_CI</button></div><p class="tiny" style="margin:8px 0 0">每个恢复动作同样经过服务端授权与幂等校验；演示数据。</p></div>
+      </div>
+    </div>`;
+  }
+
+  function renderAudit() {
+    $("#center").innerHTML = `<div class="page wide">
+      <div class="page-head"><div><h1>Delivery Audit</h1><p>授权、Apply、Commit、本地 CI、Merge、恢复与清理的完整时间线。</p></div><div class="actions"><button class="ghost-btn" type="button">导出审计</button></div></div>
+      <div class="kpis">
+        <div class="kpi"><em>授权</em><b>${AUDIT.counts.authorizations}</b><small>1 条已失效</small></div>
+        <div class="kpi"><em>Apply</em><b>${AUDIT.counts.applies}</b><small>1 成功 · 1 部分失败</small></div>
+        <div class="kpi"><em>Commit / CI</em><b>${AUDIT.counts.commits} / ${AUDIT.counts.ci}</b><small>本地 verified</small></div>
+        <div class="kpi"><em>Merge</em><b>${AUDIT.counts.merges}</b><small>未 push 远端</small></div>
+      </div>
+      <div class="card"><div class="card-head"><h3>交付时间线</h3><span class="sub">${AUDIT.steps.length} 步</span><span class="grow"></span><span class="tiny">服务端记录</span></div>
+        <div class="card-body"><div class="timeline">${AUDIT.steps.map((s) => `<div class="tstep ${s.tone}"><span class="time">${s.at}</span><span class="rail2"><span class="node"></span></span><span class="box"><strong>${esc(s.title)}</strong><p>${esc(s.detail)} · <code>${esc(s.id)}</code> · <span class="at">${s.stage}</span></p></span></div>`).join("")}</div></div>
+      </div>
+      <div class="split-2" style="margin-top:12px">
+        <div class="card" style="margin:0"><div class="card-head"><h3>一致性校验</h3>${chip("1 项异常", "bad")}</div>
+          <div class="checks-list">${AUDIT.consistency.map((c) => `<div class="check"><span class="ic ${c.ok ? "ok" : "bad"}">${c.ok ? "✓" : "✕"}</span><span class="tt"><code>${c.code}</code><small>${esc(c.detail)}</small></span></div>`).join("")}</div>
+        </div>
+        <div class="card" style="margin:0"><div class="card-head"><h3>交付边界</h3><span class="sub">不补写历史</span></div>
+          <div class="card-body">
+            <div class="note" style="margin:0 0 8px"><strong>本地交付</strong><span class="grow">审计只包含授权、Apply、Commit、本地 CI、Merge、Recovery 与 Cleanup；不包含远端 Push 与 GitHub Actions。</span></div>
+            <div class="note bad" style="margin:0"><strong>异常</strong><span class="grow">授权指纹失效后，历史 Apply 仍引用 AUTH-003。页面只展示断链，不在前端改写审计记录。</span></div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function renderInspector() {
+    const stage = scenarioStage();
+    let html = "";
+    if (stage === "index" && state.scenario === "list") {
+      html = `<div class="insp-head">概览 <b>Change Review</b></div><div class="insp-scroll">
+        <div class="insp-sec"><h4>工作区</h4><dl class="kv"><dt>Repository</dt><dd>IntellectualPlatform</dd><dt>Sessions</dt><dd>12</dd><dt>待处理</dt><dd>3</dd><dt>最近同步</dt><dd>2 分钟前</dd></dl></div>
+        <div class="insp-sec"><h4>数据来源</h4><dl class="kv"><dt>Digest</dt><dd><code>GET /change-reviews/digest</code></dd><dt>Sessions</dt><dd><code>GET /change-reviews/sessions</code></dd></dl></div>
+        <div class="insp-note">列表固定最近 30 条，无服务端分页；本地筛选只作用于已加载数据。</div>
+        <div class="insp-note warn">演示数据，不代表真实租户统计。</div>
+      </div>`;
+    } else if (stage === "index") {
+      html = `<div class="insp-head">新建 <b>Workspace</b></div><div class="insp-scroll">
+        <div class="insp-sec"><h4>来源</h4><dl class="kv"><dt>Workspace</dt><dd>IntellectualPlatform</dd><dt>Worktree</dt><dd><code>ipx/security</code></dd><dt>目标</dt><dd><code>main</code></dd><dt>范围</dt><dd>HEAD ↔ 工作区</dd></dl></div>
+        <div class="insp-sec"><h4>过滤</h4><dl class="kv"><dt>敏感文件</dt><dd>0</dd><dt>二进制</dt><dd>0</dd><dt>超限</dt><dd>1 部分截断</dd><dt>脱敏行</dt><dd>0</dd></dl></div>
+        <div class="insp-note warn">多 Worktree 汇总尚未有服务端契约；本页只读取当前工作区。</div>
+        <div class="insp-note">幂等：一次用户操作复用一个 Idempotency-Key。</div>
+      </div>`;
+    } else if (stage === "review") {
+      const file = currentFile();
+      const f = findingForFile(file);
+      html = `<div class="insp-head">Inspector <b>证据</b></div><div class="insp-scroll">
+        <div class="insp-sec"><h4>Selected file</h4><dl class="kv"><dt>Path</dt><dd><code>${esc(file.path)}</code></dd><dt>Change</dt><dd><span style="color:var(--success)">+${file.add}</span> / <span style="color:var(--danger)">−${file.del}</span></dd><dt>Risk</dt><dd>${f ? chip(f.sev.toUpperCase(), f.sev === "high" ? "bad" : f.sev === "medium" ? "warn" : "") : chip("—", "")}</dd><dt>Digest</dt><dd><code>${SESSION.digest}</code></dd></dl></div>
+        ${f ? `<div class="insp-sec"><h4>Finding</h4><dl class="kv"><dt>ID</dt><dd><code>${f.id}</code></dd><dt>Title</dt><dd>${esc(f.title)}</dd><dt>Reviewer</dt><dd>${esc(f.reviewer)}</dd><dt>Lines</dt><dd><code>${fmtRange(f)}</code></dd><dt>Stage</dt><dd>${chip(f.decision, f.decision === "VALIDATED" ? "ok" : f.decision === "NEEDS_HUMAN" ? "warn" : "")}</dd></dl><div class="insp-note">${esc(f.evidence)}</div></div>` : ""}
+        <div class="insp-sec"><h4>交付</h4><dl class="kv"><dt>Gate</dt><dd>${chip("BLOCKED", "bad")}</dd><dt>Approval</dt><dd>${chip("等待人工", "warn")}</dd><dt>Merge</dt><dd>未开始</dd></dl></div>
+        <div class="insp-note">Diff 为冻结摘录；未知内容显示为缺失，不推断完整文件。</div>
+      </div>`;
+    } else if (stage === "decisions") {
+      html = `<div class="insp-head">Inspector <b>冲突</b></div><div class="insp-scroll">
+        <div class="insp-sec"><h4>Conflict</h4><dl class="kv"><dt>ID</dt><dd><code>${CONFLICT.id}</code></dd><dt>Type</dt><dd>${esc(CONFLICT.type)}</dd><dt>Status</dt><dd>${chip("OPEN", "warn")}</dd><dt>Version</dt><dd>v${CONFLICT.version}</dd><dt>Opened</dt><dd>${CONFLICT.opened}</dd></dl></div>
+        <div class="insp-sec"><h4>Members</h4>${CONFLICT.members.map((id) => { const m = findingById(id); return m ? `<div class="member" style="padding:7px;margin-bottom:6px"><div class="member-top"><span class="fsv ${m.sev}"><i class="sev-${m.sev}"></i>${m.sev}</span><strong style="font-size:10px">${m.id}</strong></div><p style="font-size:9.5px">${esc(m.title)}</p></div>` : ""; }).join("")}</div>
+        <div class="insp-sec"><h4>Gate impact</h4><dl class="kv"><dt>Blocker</dt><dd><code>CONFLICTS_OPEN</code></dd><dt>可豁免</dt><dd>${chip("是", "warn")}</dd><dt>Resolution</dt><dd>${chip("NEEDS_HUMAN", "warn")}</dd></dl></div>
+        <div class="insp-note warn">提交裁决需要 expectedVersion；前端不覆盖历史 Decision。</div>
+      </div>`;
+    } else if (stage === "validation") {
+      html = `<div class="insp-head">Inspector <b>验证</b></div><div class="insp-scroll">
+        <div class="insp-sec"><h4>Validation</h4><dl class="kv"><dt>Run</dt><dd><code>${VALIDATION.id}</code></dd><dt>Decision</dt><dd><code>${VALIDATION.decision}</code></dd><dt>Finding</dt><dd><code>${VALIDATION.finding}</code></dd><dt>Result</dt><dd>${chip("FAILED", "bad")}</dd><dt>Rule</dt><dd><code>${VALIDATION.rule}</code></dd><dt>Duration</dt><dd>${VALIDATION.duration}</dd></dl></div>
+        <div class="insp-sec"><h4>检查结果</h4><dl class="kv">${VALIDATION.checks.map((c) => `<dt>${c.name.split("_")[0]}</dt><dd>${chip(c.ok ? "通过" : "失败", c.ok ? "ok" : "bad")}</dd>`).join("")}</dl></div>
+        <div class="insp-note bad">VALIDATION_FAILED 不可豁免；APPROVE 保持禁用。</div>
+        <div class="insp-note">人工 ACCEPT 只是审核意见，不等于 VALIDATED；验证是独立运行记录。</div>
+      </div>`;
+    } else if (stage === "approval") {
+      html = `<div class="insp-head">Inspector <b>审批</b></div><div class="insp-scroll">
+        <div class="insp-sec"><h4>Gate</h4><dl class="kv"><dt>Ready</dt><dd>${chip("false", "bad")}</dd><dt>Blockers</dt><dd>${GATE.blockers.length}</dd><dt>Evaluated</dt><dd>09:21:08</dd></dl></div>
+        <div class="insp-sec"><h4>Summary</h4><dl class="kv"><dt>Files</dt><dd>${GATE.summary.files}</dd><dt>Decisions</dt><dd>${GATE.summary.decisions}</dd><dt>Confirmed</dt><dd>${GATE.summary.confirmed}</dd><dt>Validated</dt><dd>${GATE.summary.validated}</dd><dt>Needs human</dt><dd>${GATE.summary.needsHuman}</dd><dt>Blocking</dt><dd>${GATE.summary.blockingFindings}</dd></dl></div>
+        <div class="insp-sec"><h4>授权</h4><dl class="kv"><dt>Current</dt><dd>${state.scenario === "expired" ? chip("AUTH-003 已失效", "bad") : chip("无", "warn")}</dd><dt>Actions</dt><dd>${GATE.allowed.join(" · ")}</dd></dl></div>
+        <div class="insp-note warn">APPROVE 需门禁 ready；WAIVE 必须逐项列出可豁免阻断项。最终以服务端返回为准。</div>
+      </div>`;
+    } else if (stage === "delivery") {
+      const title = state.scenario === "apply" ? "Apply" : state.scenario === "commit" ? "Commit / CI" : state.scenario === "merge" ? "Merge" : "Recovery";
+      html = `<div class="insp-head">Inspector <b>${title}</b></div><div class="insp-scroll">
+        <div class="insp-sec"><h4>Target</h4><dl class="kv"><dt>Worktree</dt><dd><code>${APPLY_PLAN.worktree}</code></dd><dt>Device</dt><dd>${esc(APPLY_PLAN.device)}</dd><dt>Branch</dt><dd><code>${COMMIT.branch}</code> → <code>${MERGE.target}</code></dd><dt>Scope</dt><dd><code>services/api/**</code></dd></dl></div>
+        <div class="insp-sec"><h4>Records</h4><dl class="kv"><dt>Authorization</dt><dd>${state.scenario === "recovery" ? chip("已失效", "bad") : chip("已放行", "ok")}</dd><dt>Apply</dt><dd><code>${state.scenario === "apply" || state.scenario === "recovery" ? "A-0091" : "A-0090"}</code> · ${chip(state.scenario === "apply" || state.scenario === "recovery" ? "partial" : "succeeded", state.scenario === "apply" || state.scenario === "recovery" ? "warn" : "ok")}</dd><dt>Commit</dt><dd><code>${COMMIT.hash}</code></dd><dt>Local CI</dt><dd><code>${CI.id}</code> · ${chip("verified", "ok")}</dd><dt>Merge</dt><dd><code>${MERGE.id}</code> · ${chip("merged", "ok")}</dd></dl></div>
+        <div class="insp-sec"><h4>Boundary</h4><div class="insp-note">本地 CI 是 SHA-256 内容校验，不是 GitHub Actions；Merge 不 push 远端。</div><div class="insp-note warn">计划指纹 <code>${APPLY_PLAN.planHash}</code> 必须与执行时一致。</div></div>
+      </div>`;
+    } else {
+      html = `<div class="insp-head">Inspector <b>审计</b></div><div class="insp-scroll">
+        <div class="insp-sec"><h4>Session</h4><dl class="kv"><dt>Review</dt><dd><code>${SESSION.cr}</code></dd><dt>Session</dt><dd><code>${SESSION.sid}</code></dd><dt>Digest</dt><dd><code>${SESSION.digest}</code></dd><dt>Updated</dt><dd>${SESSION.updated}</dd></dl></div>
+        <div class="insp-sec"><h4>Counts</h4><dl class="kv"><dt>Authorizations</dt><dd>${AUDIT.counts.authorizations}</dd><dt>Applies</dt><dd>${AUDIT.counts.applies}</dd><dt>Commits</dt><dd>${AUDIT.counts.commits}</dd><dt>CI</dt><dd>${AUDIT.counts.ci}</dd><dt>Merges</dt><dd>${AUDIT.counts.merges}</dd><dt>Recoveries</dt><dd>${AUDIT.counts.recoveries}</dd><dt>Cleanups</dt><dd>${AUDIT.counts.cleanups}</dd></dl></div>
+        <div class="insp-sec"><h4>Consistency</h4><div class="insp-note bad">1 项异常：授权指纹已失效，但历史 Apply 仍引用它。</div><div class="insp-note">审计是追加式记录；前端不补写、不改写历史。</div></div>
+      </div>`;
+    }
+    $("#inspector").innerHTML = html;
+  }
+
+  function renderCenter() {
+    const stage = scenarioStage();
+    if (state.scenario === "list") return renderList();
+    if (state.scenario === "new") return renderNew();
+    if (state.scenario === "multi") return renderMulti();
+    if (stage === "review") return renderReview();
+    if (stage === "decisions") return renderConflict();
+    if (stage === "validation") return renderValidation();
+    if (stage === "approval") return renderApproval();
+    if (stage === "delivery") return renderDelivery();
+    return renderAudit();
+  }
+</script>
+<script>
+  function buildProto() {
+    $(".proto-states").innerHTML = SCENARIOS.map((s) => `<button type="button" data-scenario="${s.id}" aria-pressed="false">${s.label}</button>`).join("");
+  }
+
+  function render() {
+    document.documentElement.dataset.theme = state.theme;
+    document.body.dataset.theme = state.theme;
+    document.body.dataset.narrow = String(state.narrow);
+    document.body.dataset.scenario = state.scenario;
+    const app = $("#app");
+    const index = scenarioStage() === "index";
+    app.classList.toggle("mode-index", index);
+    app.classList.toggle("side-off", !state.side);
+    app.classList.toggle("files-off", !state.files);
+    app.classList.toggle("inspector-off", !state.inspector);
+    renderSide();
+    renderContext();
+    renderStage();
+    renderStatus();
+    renderFiles();
+    renderCenter();
+    renderInspector();
+    document.querySelectorAll("[data-scenario]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.scenario === state.scenario)));
+    document.querySelectorAll(".proto [data-panel]").forEach((b) => {
+      const key = b.dataset.panel;
+      const on = key === "side" ? state.side : key === "files" ? state.files : state.inspector;
+      b.textContent = `${on ? "收起" : "展开"}${key === "side" ? "会话" : key === "files" ? "文件" : " Inspector"}`;
+    });
+  }
+
+  function goStage(stage) {
+    const map = { review: "unified", decisions: "conflict", validation: "validation", approval: "approval", delivery: "apply", audit: "audit" };
+    if (!map[stage]) return;
+    state.scenario = map[stage];
+    render();
+  }
+
+  document.addEventListener("click", (event) => {
+    const trigger = event.target.closest("[data-scenario],[data-stage],[data-theme-toggle],[data-narrow-toggle],[data-panel],[data-proto-collapse],[data-file],[data-finding],[data-diff],[data-go],[data-session]");
+    if (!trigger) return;
+    const d = trigger.dataset;
+    if (d.scenario) { state.scenario = d.scenario; render(); return; }
+    if (d.stage) { goStage(d.stage); return; }
+    if (d.themeToggle !== undefined) { state.theme = state.theme === "dark" ? "light" : "dark"; render(); return; }
+    if (d.narrowToggle !== undefined) { state.narrow = !state.narrow; render(); return; }
+    if (d.protoCollapse !== undefined) { $(".proto").classList.toggle("collapsed"); return; }
+    if (d.panel) {
+      if (d.panel === "side") state.side = !state.side;
+      if (d.panel === "files") state.files = !state.files;
+      if (d.panel === "inspector") state.inspector = !state.inspector;
+      render();
+      return;
+    }
+    if (d.file) { state.file = d.file; render(); return; }
+    if (d.finding) {
+      const f = findingById(d.finding);
+      state.finding = d.finding;
+      if (f) state.file = f.file;
+      render();
+      return;
+    }
+    if (d.diff) {
+      state.diffMode = d.diff;
+      if (state.scenario === "split" || state.scenario === "unified") state.scenario = d.diff;
+      render();
+      return;
+    }
+    if (d.go) {
+      if (d.go === "new" || d.go === "list" || d.go === "unified") state.scenario = d.go;
+      render();
+      return;
+    }
+    if (d.session) { state.scenario = "unified"; render(); }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    const tag = (event.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select") return;
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    const ids = SCENARIOS.map((s) => s.id);
+    const index = ids.indexOf(state.scenario);
+    const next = event.key === "ArrowRight" ? (index + 1) % ids.length : (index - 1 + ids.length) % ids.length;
+    state.scenario = ids[next];
+    render();
+  });
+
+  buildProto();
+  render();
+</script>
+</body>
+</html>
