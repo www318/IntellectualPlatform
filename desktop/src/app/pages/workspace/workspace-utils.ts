@@ -6,6 +6,48 @@ export function shellName(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).pop() ?? "终端";
 }
 
+const LANGUAGE_LABELS: Record<string, string> = {
+  ts: "TypeScript",
+  tsx: "TypeScript",
+  js: "JavaScript",
+  jsx: "JavaScript",
+  json: "JSON",
+  md: "Markdown",
+  py: "Python",
+  rs: "Rust",
+  go: "Go",
+  java: "Java",
+  kt: "Kotlin",
+  swift: "Swift",
+  c: "C",
+  h: "C",
+  cpp: "C++",
+  cs: "C#",
+  rb: "Ruby",
+  php: "PHP",
+  sh: "Shell",
+  bash: "Shell",
+  zsh: "Shell",
+  sql: "SQL",
+  html: "HTML",
+  css: "CSS",
+  scss: "SCSS",
+  yml: "YAML",
+  yaml: "YAML",
+  toml: "TOML",
+  xml: "XML",
+  vue: "Vue",
+};
+
+/** 状态栏语言标签：只做扩展名映射，和编辑器语言服务保持同名即可。 */
+export function languageLabelOf(path: string): string {
+  const name = path.split("/").pop()?.toLowerCase() ?? "";
+  if (name === "dockerfile" || name.startsWith("dockerfile.")) return "Dockerfile";
+  if (name === "makefile") return "Makefile";
+  const extension = name.includes(".") ? name.split(".").pop() ?? "" : "";
+  return LANGUAGE_LABELS[extension] ?? "Plain Text";
+}
+
 export const NO_GIT_SECTIONS: Record<GitSectionKey, boolean> = {
   history: false,
   branches: false,

@@ -33,8 +33,9 @@ import { WorkspaceToolbar } from "./workspace/WorkspaceToolbar";
 import { useWorkspaceReview } from "./workspace/useWorkspaceReview";
 import { messageOf } from "./workspace/errors";
 import { useWorkspaceRemote } from "./workspace/useWorkspaceRemote";
+import { useServiceHealth } from "./workspace/useServiceHealth";
 import { PageHead } from "./workspace/PageHead";
-import { NO_GIT_SECTIONS, checkoutBlockMessage, shellName } from "./workspace/workspace-utils";
+import { NO_GIT_SECTIONS, checkoutBlockMessage, languageLabelOf, shellName } from "./workspace/workspace-utils";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 
@@ -136,8 +137,10 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
   const files = useWorkspaceFiles();
   const confirm = useConfirm();
   const navigate = useNavigate();
+  const service = useServiceHealth();
   const [browser, setBrowser] = useState<BrowserState>(BROWSER_IDLE);
   const [term, setTerm] = useState<TerminalState>(TERMINAL_IDLE);
+  const [editorCursor, setEditorCursor] = useState<{ line: number; column: number } | null>(null);
 
   // 对话面板默认展开：目录与对话同屏是迁移前的工作区默认布局。
   const [initialLayout] = useState(readWorkspaceLayout);
@@ -636,6 +639,7 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
     if (view.kind === "none") {
       if (!monacoMountedRef.current) return;
       monacoMountedRef.current = false;
+      setEditorCursor(null);
       void import("../../editor")
         .then((mod) => mod.disposeEditors())
         .catch(() => undefined);
@@ -644,6 +648,7 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
     const host = monacoHostRef.current;
     if (!host) return;
     let live = true;
+    let offCursor: (() => void) | null = null;
     void import("../../editor")
       .then((mod) => {
         if (!live) return;
@@ -664,10 +669,14 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
         } else {
           mod.mountPatch(host, view.text);
         }
+        offCursor = mod.onEditorCursorChange(setEditorCursor);
+        // Diff / 补丁视图没有可编辑光标，避免状态栏继续显示上一个文件的位置。
+        if (view.kind !== "file") setEditorCursor(null);
       })
       .catch(() => undefined);
     return () => {
       live = false;
+      offCursor?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewKey, browser.open]);
@@ -850,6 +859,22 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
 
   function toggleFilePanel() {
     setFilePanelOpen((open) => !open);
+  }
+
+  /** 从 Explorer 切换 Worktree；有未保存修改时先确认，避免静默丢失编辑内容。 */
+  async function switchToWorktree(path: string) {
+    if (!path || path === files.info?.root) return;
+    if (files.file?.dirty) {
+      const label = files.activePath ? relativeToRoot(files.activePath) : "当前文件";
+      const ok = await confirm({
+        title: "切换 Worktree？",
+        body: `${label} 有未保存的修改。切换后编辑器会重新加载，未保存内容将丢失。`,
+        confirmLabel: "仍然切换",
+        tone: "danger",
+      });
+      if (!ok) return;
+    }
+    switchWorkspace(path);
   }
 
   /** 恢复到默认布局：宽度、面板显隐、左侧页签与终端高度一起复位。 */
@@ -1922,6 +1947,15 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
             {toolbar}
           </div>
         )}
+        {service.state === "offline" ? (
+          <div className="ws-offline-banner" role="alert">
+            <span className="ws-offline-dot" aria-hidden="true" />
+            <span className="ws-offline-text">{service.detail}</span>
+            <button className="ws-offline-retry" type="button" onClick={service.retry}>
+              重新连接
+            </button>
+          </div>
+        ) : null}
         <div
           className={`ws-body${filePanelOpen ? " with-files" : ""}${mainVisible ? "" : " no-main"}${chatOpen ? ` with-chat chat-${chatSide}` : ""}`}
           style={
@@ -2071,6 +2105,12 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
               renamePath={renamePath}
               renameDraft={renameDraft}
               changed={changed}
+              branch={branch}
+              worktrees={worktrees}
+              worktreeError={gitError}
+              changes={git?.files ?? []}
+              onOpenChangedFile={(path) => openGitDiff(path, "worktree")}
+              onSwitchWorktree={(path) => void switchToWorktree(path)}
               onSelectTab={setSidebarTab}
               onClosePanel={() => setFilePanelOpen(false)}
               onResizeStart={startFilesResize}
@@ -2221,6 +2261,32 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
               Run · {activeRun.question.slice(0, 24) || activeRun.id.slice(0, 8)} · {activeRun.status}
             </button>
           ) : null}
+          <div className="ws-status-right">
+            {files.activePath && !files.file?.binary ? (
+              <>
+                <span className="ws-status-item" title="编辑器光标位置">
+                  {editorCursor ? `Ln ${editorCursor.line}, Col ${editorCursor.column}` : "Ln —, Col —"}
+                </span>
+                <span className="ws-status-item" title="当前文件语言">
+                  {languageLabelOf(files.activePath)}
+                </span>
+                <span className="ws-status-item" title="文本文件按 UTF-8 读取与保存">
+                  UTF-8
+                </span>
+              </>
+            ) : null}
+            <span
+              className={`ws-status-item ws-status-device${nativeWorkspace ? "" : " is-warn"}`}
+              title={
+                nativeWorkspace
+                  ? "文件、Git 与终端由本机设备执行"
+                  : "浏览器预览模式，无法访问本机文件与终端"
+              }
+            >
+              <i className={`ws-status-device-dot${service.state === "offline" ? " is-off" : ""}`} aria-hidden="true" />
+              {nativeWorkspace ? "本机设备" : "浏览器模式"}
+            </span>
+          </div>
           <div className="ws-status-hints" aria-hidden="true">
             <span><kbd>⌘P</kbd> 快速打开</span>
             <span><kbd>⌘B</kbd> 文件</span>

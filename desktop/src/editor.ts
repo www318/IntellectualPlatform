@@ -109,6 +109,26 @@ let diffModels: monaco.editor.ITextModel[] = [];
 let lastViewState: monaco.editor.ICodeEditorViewState | null = null;
 let lastViewPath = "";
 
+export interface EditorPosition {
+  line: number;
+  column: number;
+}
+
+type CursorListener = (position: EditorPosition | null) => void;
+const cursorListeners = new Set<CursorListener>();
+
+/** 订阅真实光标位置；切换到 Diff / 补丁视图时回调 null，避免状态栏展示过期位置。 */
+export function onEditorCursorChange(listener: CursorListener): () => void {
+  cursorListeners.add(listener);
+  return () => {
+    cursorListeners.delete(listener);
+  };
+}
+
+function emitCursor(position: EditorPosition | null): void {
+  for (const listener of cursorListeners) listener(position);
+}
+
 export function mountEditor(
   host: HTMLElement,
   value: string,
@@ -131,6 +151,12 @@ export function mountEditor(
     const current = editor?.getValue();
     if (current !== undefined) onChange(current);
   });
+  const reportPosition = () => {
+    const position = editor?.getPosition();
+    emitCursor(position ? { line: position.lineNumber, column: position.column } : null);
+  };
+  editor.onDidChangeCursorPosition(reportPosition);
+  reportPosition();
 }
 
 /**
@@ -225,6 +251,7 @@ export function mountPatch(host: HTMLElement, value: string): void {
 }
 
 export function disposeEditors(): void {
+  emitCursor(null);
   if (editor) {
     lastViewState = editor.saveViewState();
     const model = editor.getModel();
