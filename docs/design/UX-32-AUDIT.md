@@ -122,7 +122,7 @@
 | Phase 0 审计 | 完成（只读） | 本文档 |
 | Phase 1 加固 | 完成 | `scripts/test_tenant.py`：文件锁、原子写、0600、删除重试、ES 不再吞异常、清理前等待、`cleanup_failed`、环境身份校验、凭证脱敏 |
 | Phase 2 Browser E2E | 完成，12 PASS / 0 FAIL / 1 BLOCKED | `desktop/e2e/browser/product-acceptance.mjs`；`docs/design/ux-32/browser/results.json` |
-| Phase 3 Native Tauri | PARTIAL | WebDriver 不可用（macOS 上 `tauri-driver` 不支持，`safaridriver` 无法附加 WKWebView）；改用 System Events + cliclick + 区域截图；目录选择器、Worktree 打开/创建/移除、身份识别、账号菜单、900×600、明暗主题已 PASS；原生重新登录与人工视觉确认未完成，详见 `UX-32-ACCEPTANCE.md` 第 4 节 |
+| Phase 3 Native Tauri | PARTIAL | WebDriver 不可用（macOS 上 `tauri-driver` 不支持，`safaridriver` 无法附加 WKWebView）；改用 System Events + cliclick + 区域截图；目录选择器、Worktree 打开/创建/移除、身份识别、账号菜单、900×600、明暗主题、原生登录/退出/重启恢复已 PASS；仅剩人工视觉确认，详见 `UX-32-ACCEPTANCE.md` 第 4 节 |
 | Phase 4 核心 | PASS | Team Run `305a9e0c…`：2/2 任务、t1→t2、独立 Worktree、Files Scope、`deepseek-flash` 8 次调用、验证 2 passed、Change Review 会话 `0f2509d9…` 完成；Delivery NOT_RUN |
 | Phase 5–6 | 未开始 | 学习开关与两轮闭环 / 人工视觉确认 |
 | Phase 7 清理 | 本租户完成 | 测试租户 `ux31-test-20261206220836-228e75-9d94c1ff` 已清理并复核 0 残留 |

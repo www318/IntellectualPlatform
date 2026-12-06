@@ -33,7 +33,7 @@
 
 | 编号 | 场景 | 状态 | 证据 / 缺口 |
 | --- | --- | --- | --- |
-| UX-32-01 | 登录与首次启动 | **PASS（浏览器登录 / 原生窗口）** | 浏览器：真实租户登录成功，`#profile-email` 与测试邮箱一致，`01-shell.png`。原生：窗口 1440×900，已登录会话，`01-current.png`；原生重新登录未测 |
+| UX-32-01 | 登录与首次启动 | **PASS（浏览器登录 / 原生窗口）** | 浏览器：真实租户登录成功，`#profile-email` 与测试邮箱一致，`01-shell.png`。原生：窗口 1440×900；独立租户退出→登录→重启恢复均通过（`116/117/118-*.png`） |
 | UX-32-02 | Agent Conversation | **PASS（原生）/ BLOCKED（浏览器）** | 原生发送真实消息，`deepseek-flash` 完成两次模型调用并流式返回 `OK`，Run `16af6314-11d5-4173-9b78-e48b39a65352`，截图 `15-agent-streaming.png`；浏览器中 Workspace 只显示原生提示，未冒充 |
 | UX-32-03 | Development Workspace | **PASS（核心）/ NOT_TESTED（目录选择器、Worktree 生命周期）** | 原生 Monaco 打开真实文件并语法高亮（`13-monaco-file-open.png`）；终端执行 `pwd` 返回仓库路径（`09-terminal-enter.png`）；Git 面板与历史可见；目录选择器与 Worktree 创建/清理未测 |
 | UX-32-04 | Agent Command Center | **PASS（真实多 Agent）** | Team Run `305a9e0c…` completed，2/2 任务成功；`t1 → t2` 依赖、独立 Worktree、Files Scope 与真实模型均验证，截图 `44-run-board.png`；Token 看板显示 0（见 5.1 问题） |
@@ -118,11 +118,11 @@ Browser E2E 明确不冒充 Tauri 原生验收；Agent Conversation 因原生限
 | 900×600 最小窗口 | **PASS** | 布局完整、无横向溢出；账号菜单经 Popover 收敛后完整可见，明暗主题均验证（`112/113-fix-account-menu-900-*.png`） |
 | 账号菜单视口碰撞 | **PASS** | 900×600 下自动向上翻转并整体留在窗口内；放大到 1024×800 后重新定位（`112/113/114-*.png`） |
 | Worktree 身份识别 | **PASS** | 主仓库显示“主工作树 · 当前工作树”；切到 linked worktree 后主仓库仍为“主工作树”，linked 为“当前工作树”；review Worktree 显示“Detached HEAD · 当前工作树”（`104/106/115-*.png`） |
+| 原生登录 / 退出 / 重启恢复 | **PASS** | 使用独立租户 `ux32-auth-test-309a9022`：退出后进入登录页（`116`），登录成功显示 `UX 31 Admin`（`117`）；重启应用后仍保持登录并恢复工作区（`118`）；localStorage 中 token/refresh 与 tenant_slug 正确 |
 | 明暗主题切换 | **PASS** | 账号菜单切换浅色/深色均即时生效并持久化；1440×900 与 900×600 均已取证明暗两套（`90/95/96/97-*.png`） |
 | 目录选择器 | **PASS** | 原生目录选择框可打开（`58-folder-dialog.png`）；通过选择框分别打开 `…-ipx-305a9e0c-t1`（`64-open-t1-result.png`）与 `…-ipx-305a9e0c-review`（`65-open-review-result.png`），无 git 分支错误 |
 | 打开已注册 Worktree | **PASS** | 重启应用后自动恢复 review Worktree；代码工作台显示 `IntellectualPlatform-ipx-305a9e0c-review`（`76-restarted-state.png`、`82-after-restart.png`） |
-| 布局持久化 | **PARTIAL** | 重启后工作区、标签与页面状态恢复（`76/82-*.png`）；窗口尺寸、主题与分栏比例未逐项核对 |
-| 原生重新登录 | **NOT_TESTED** | 使用已有登录会话，未执行退出→重新登录 |
+| 布局持久化 | **PARTIAL** | 重启后工作区、标签、登录态与页面状态恢复（`76/82/118-*.png`）；窗口尺寸、主题与分栏比例未逐项核对 |
 
 模型用量（`model_usage`，Run `16af6314-11d5-4173-9b78-e48b39a65352`）：
 
@@ -167,12 +167,13 @@ Browser E2E 明确不冒充 Tauri 原生验收；Agent Conversation 因原生限
 
 回归测试：typecheck 通过；Vitest 61 文件 / 419 用例通过；`cargo test --lib` 172 用例通过；`npm run build` 通过。
 
+**未修复的次要问题**：退出登录后，错误 Toast 仍停留在登录页（`116-auth-logged-out.png` 右下角），未随会话清理。
+
 ### 4.6 仍需人工完成
 
-1. 退出并重新登录，确认登录页、错误提示与主题恢复（需要可用账号，未执行）。
-2. 人工确认原生视觉质量与交互手感。
+1. 人工确认原生视觉质量与交互手感。
 
-Worktree 创建/清理、身份识别、账号菜单、900×600 与明暗主题均已通过；Phase 3 仅剩原生重新登录与人工视觉确认，整体仍为 **PARTIAL**。
+Worktree 创建/清理、身份识别、账号菜单、900×600、明暗主题与原生登录/退出/重启恢复均已通过；Phase 3 仅剩人工视觉确认，整体仍为 **PARTIAL**。
 
 ## 5. Phase 4–6 — 执行结果与未完成项
 
@@ -270,7 +271,7 @@ VERIFIED: no residue
 
 ## 8. 建议的下一步
 
-1. 完成 Phase 3 剩余人工项：原生重新登录，并逐项核对重启后的窗口尺寸/主题/分栏；决定 4.4 的界面问题是否修复。
+1. 完成 Phase 3 剩余人工项：逐项核对重启后的窗口尺寸/主题/分栏，并人工确认视觉质量。
 2. 修复 Finding 置信度 `0.00` / `EVIDENCE_INVALID` 与审查成本归零（与看板 Token 汇总同源）。
 3. 在独立测试仓库中执行 Approval → Delivery → Merge 的受控交付，并记录审批人、Commit、CI 与 Merge。
 4. 开启学习开关，执行 Phase 5 两轮学习闭环。
