@@ -599,8 +599,28 @@ export interface SkillVersion {
   content_hash?: string;
   parent_version_id?: string | null;
   validation_status?: "pending" | "passed" | "failed";
+  required_tools?: string[];
   created_by?: string | null;
   created_at: string;
+}
+
+export interface SkillVersionEvaluation {
+  id: string;
+  tenant_id: string;
+  skill_id: string;
+  version_id: string;
+  version: number;
+  content_hash: string;
+  verdict: "passed" | "failed";
+  score: number;
+  checks: Record<string, { passed: boolean; advisory?: boolean; [key: string]: unknown }>;
+  evaluator_id?: string | null;
+  note: string;
+  created_at: string;
+}
+
+export interface SkillVersionDetail extends SkillVersion {
+  latest_evaluation?: SkillVersionEvaluation | null;
 }
 
 export interface SkillPreviewMatch {

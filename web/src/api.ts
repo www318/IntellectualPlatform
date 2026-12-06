@@ -74,6 +74,8 @@ import type {
   SkillDefinition,
   SkillPreview,
   SkillVersion,
+  SkillVersionDetail,
+  SkillVersionEvaluation,
   SyncReport,
   TaskDetail,
   TaskItem,
@@ -631,6 +633,17 @@ export const api = {
   },
   skillVersions(id: string) {
     return request<SkillVersion[]>(`/skills/${id}/versions`);
+  },
+  skillVersion(id: string, version: number) {
+    return request<SkillVersionDetail>(`/skills/${id}/versions/${version}`);
+  },
+  evaluateSkillVersion(id: string, version: number) {
+    return request<SkillVersionEvaluation>(`/skills/${id}/versions/${version}/evaluate`, {
+      method: "POST",
+    });
+  },
+  skillVersionEvaluations(id: string, version: number) {
+    return request<SkillVersionEvaluation[]>(`/skills/${id}/versions/${version}/evaluations`);
   },
   rollbackSkill(id: string, version: number, changeNote = "") {
     return request<SkillDefinition>(`/skills/${id}/rollback`, {
