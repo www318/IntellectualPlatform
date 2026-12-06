@@ -1,7 +1,9 @@
 """Skill Candidate 多来源映射（E2E-06-05-03）。"""
 from __future__ import annotations
 
+import json
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from services.api import database
 
@@ -85,6 +87,142 @@ def test_candidate_accepts_multiple_run_sources_idempotently():
         assert {(item["source_type"], item["source_id"]) for item in listed} == {
             ("run", first), ("run", second),
         }
+
+
+def _chain_events(
+    db, tenant_id: str, project_id: str, session_id: str, *, started: datetime | None = None,
+) -> None:
+    """一条真实的 apply→commit→ci→merge 证据链。"""
+    events = [
+        ("delivery.applied", {"files": 2, "applied": 2, "failed": 0}),
+        ("delivery.committed", {"file_count": 2, "parent_matches_expected": True}),
+        ("delivery.ci_verified", {"checks": 2, "failed": 0}),
+        ("delivery.merged", {"target_branch": "main", "source_branch": "ipx/e2e"}),
+    ]
+    began = started or datetime.now(UTC)
+    for index, (event, summary) in enumerate(events):
+        db.execute(
+            "INSERT INTO experience_events("
+            "id,tenant_id,source_type,source_id,event,dedupe_key,project_id,session_id,payload,occurred_at"
+            ") VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (
+                str(uuid.uuid4()), tenant_id, "delivery_apply", str(uuid.uuid4()), event,
+                f"delivery:{session_id}:{event}", project_id, session_id,
+                {"summary": summary}, began + timedelta(seconds=index),
+            ),
+        )
+    db.commit()
+
+
+def test_extraction_needs_repeated_success_and_keeps_sources():
+    from fastapi.testclient import TestClient
+
+    from conftest import register_account
+    from services.api.main import app
+
+    account = register_account("Skill Extraction Tenant")
+    tenant_id, user_id = account["user"]["tenant_id"], account["user"]["id"]
+    db = database.connect(tenant_id)
+    try:
+        project_id = _project(db, tenant_id, user_id)
+        first_session = str(uuid.uuid4())
+        _chain_events(db, tenant_id, project_id, first_session)
+    finally:
+        db.close()
+
+    with TestClient(app) as client:
+        first = client.post(
+            "/api/learning/candidates/extract", headers=_headers(account),
+            json={"project_id": project_id},
+        )
+        assert first.status_code == 200, first.text
+        assert first.json()["created"] == 1
+
+        candidates = client.get(
+            f"/api/learning/candidates?project_id={project_id}", headers=_headers(account),
+        ).json()
+        assert len(candidates) == 1
+        candidate = candidates[0]
+        assert candidate["confidence"] == 0.5
+        assert candidate["status"] == "pending"
+        assert candidate["scope"] == "project"
+        assert len(candidate["steps"]) == 7
+
+        # 单次成功不能通过评估，因此不能发布。
+        evaluated = client.post(
+            f"/api/learning/candidates/{candidate['id']}/evaluate", headers=_headers(account),
+        ).json()
+        assert evaluated["status"] == "pending"
+        assert evaluated["evaluation"]["evidence_ok"] is False
+
+        db = database.connect(tenant_id)
+        try:
+            second_session = str(uuid.uuid4())
+            _chain_events(db, tenant_id, project_id, second_session, started=datetime.now(UTC) + timedelta(minutes=1))
+        finally:
+            db.close()
+        second = client.post(
+            "/api/learning/candidates/extract", headers=_headers(account),
+            json={"project_id": project_id},
+        ).json()
+        assert second["created"] == 0
+        assert second["sources_added"] == 1
+
+        updated = client.get(
+            f"/api/learning/candidates/{candidate['id']}", headers=_headers(account),
+        ).json()
+        assert updated["confidence"] == 0.85
+        evaluated = client.post(
+            f"/api/learning/candidates/{candidate['id']}/evaluate", headers=_headers(account),
+        ).json()
+        assert evaluated["status"] == "evaluated"
+
+        duplicate = client.post(
+            "/api/learning/candidates/extract", headers=_headers(account),
+            json={"project_id": project_id},
+        ).json()
+        assert duplicate["sources_added"] == 0
+        sources = client.get(
+            f"/api/learning/candidates/{candidate['id']}/sources", headers=_headers(account),
+        ).json()
+        assert {item["source_id"] for item in sources} == {first_session, second_session}
+
+
+def test_failure_recovery_only_contributes_failure_handling():
+    from fastapi.testclient import TestClient
+
+    from conftest import register_account
+    from services.api.main import app
+
+    account = register_account("Skill Failure Tenant")
+    tenant_id, user_id = account["user"]["tenant_id"], account["user"]["id"]
+    db = database.connect(tenant_id)
+    try:
+        project_id = _project(db, tenant_id, user_id)
+        failed_session = str(uuid.uuid4())
+        db.execute(
+            "INSERT INTO experience_events("
+            "id,tenant_id,source_type,source_id,event,dedupe_key,project_id,session_id,payload"
+            ") VALUES(?,?,?,?,?,?,?,?,?)",
+            (
+                str(uuid.uuid4()), tenant_id, "delivery_apply", str(uuid.uuid4()),
+                "delivery.apply_failed", f"delivery:{failed_session}:failed", project_id,
+                failed_session, {"summary": {"files": 2, "failed": 2}},
+            ),
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    with TestClient(app) as client:
+        result = client.post(
+            "/api/learning/candidates/extract", headers=_headers(account),
+            json={"project_id": project_id},
+        ).json()
+        assert result["created"] == 0
+        assert client.get(
+            f"/api/learning/candidates?project_id={project_id}", headers=_headers(account),
+        ).json() == []
 
 
 def test_cross_tenant_and_cross_project_sources_are_rejected():

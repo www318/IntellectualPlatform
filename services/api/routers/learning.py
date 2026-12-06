@@ -10,9 +10,11 @@ from services.api.routers.models import (
     LearningCandidateRequest,
     LearningDecisionRequest,
     LearningSourceRequest,
+    SkillExtractionRequest,
 )
 from services.api.routers.skills import create_learned_skill
 from services.api.security import current_user
+from services.skill_learning import extraction as skill_extraction
 from services.skill_learning import sources as source_service
 
 router = APIRouter()
@@ -63,6 +65,29 @@ def create_candidate(
         })
         db.commit()
     return {"candidate": candidate, "created": created}
+
+
+@router.post("/api/learning/candidates/extract")
+def extract_candidates(
+    body: SkillExtractionRequest,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """从真实交付事件规则提取候选；重复调用幂等。"""
+    require_admin(db, auth)
+    if body.project_id:
+        project = db.execute(
+            "SELECT 1 FROM projects WHERE id=? AND tenant_id=?",
+            (body.project_id, auth["tenant"]),
+        ).fetchone()
+        if not project:
+            raise HTTPException(404, "Project not found")
+    counts = skill_extraction.extract_candidates(
+        db, auth["tenant"], project_id=body.project_id, limit=body.limit,
+    )
+    audit(db, auth, "learning.candidate.extract", "skill_candidate", "extract", counts)
+    db.commit()
+    return counts
 
 
 @router.get("/api/learning/candidates/{candidate_id}/sources")

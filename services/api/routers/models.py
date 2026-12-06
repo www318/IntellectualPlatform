@@ -649,6 +649,13 @@ class LearningSourceRequest(BaseModel):
     contribution: str = Field(default="", max_length=200)
 
 
+class SkillExtractionRequest(BaseModel):
+    """从 experience_events 规则提取技能候选；不读原始内容。"""
+
+    project_id: str | None = None
+    limit: int = Field(default=1000, ge=1, le=5000)
+
+
 class LearningDecisionRequest(BaseModel):
     decision: Literal["approved", "rejected"]
     reason: str = Field(default="", max_length=500)
