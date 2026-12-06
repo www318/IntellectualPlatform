@@ -551,20 +551,14 @@ code,
 }
 
 .sidebar-nav .nav-group {
-  gap: 2px;
   margin-bottom: 14px;
 }
 
 .sidebar-nav {
-  flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
   align-content: start;
-}
-
-.sidebar-foot {
-  flex: none;
 }
 
 .nav-group {
@@ -606,7 +600,6 @@ code,
 .main {
   padding: 0;
   background: var(--ipx-surface);
-  overflow: hidden;
 }
 
 .view.active {
@@ -1453,24 +1446,7 @@ code,
 /* ---------------- 标题栏内嵌顶部导航 ---------------- */
 
 .window {
-  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 54px minmax(0, 1fr) 26px;
-  grid-template-areas:
-    "titlebar"
-    "body"
-    "statusbar";
-}
-
-.titlebar {
-  grid-area: titlebar;
-}
-
-.app-body {
-  grid-area: body;
-}
-
-.statusbar {
-  grid-area: statusbar;
 }
 
 /* 整条图标栏换边：左右各占一列，底部在状态栏上方加一行 */
@@ -1619,7 +1595,6 @@ code,
   display: flex;
   flex-direction: row;
   align-items: center;
-  flex: none;
   gap: 8px;
   margin: 0 0 0 auto;
   padding: 0 0 0 10px;
@@ -3845,7 +3820,6 @@ code,
   flex: none;
   height: 220px;
   border: 0;
-  border-top: 1px solid var(--ipx-line);
   border-radius: 0;
   box-shadow: none;
 }
@@ -5470,7 +5444,6 @@ body.resizing-terminal * {
 .ws-chat-body .msg-meta strong {
   color: var(--ipx-ink);
   font-size: 11px;
-  font-weight: 600;
 }
 
 .msg-agent-label {
@@ -5679,7 +5652,6 @@ body.resizing-terminal * {
 
 .ws-chat-body .proc > summary {
   min-height: 27px;
-  padding: 6px 0;
   gap: 6px;
 }
 
@@ -6389,10 +6361,6 @@ body.resizing-terminal * {
   to {
     transform: rotate(360deg);
   }
-}
-
-.ws-chat-composer {
-  position: relative;
 }
 
 .ws-chat-composer.is-drop-target .ws-agent-box {

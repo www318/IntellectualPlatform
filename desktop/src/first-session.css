@@ -493,7 +493,6 @@
   grid-template-columns: var(--ipx-sidebar-w) 8px minmax(0, 1fr) 0 0;
   grid-template-areas: "sidebar left-gap main main main";
 }
-.app-body > .sidebar { grid-area: sidebar; }
 .app-body > .main { grid-area: main; }
 .app-body > .inspector { grid-area: inspector; }
 .app-body > [data-resize="inspector"] { grid-area: gap; }

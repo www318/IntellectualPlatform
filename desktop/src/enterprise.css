@@ -3423,7 +3423,6 @@ button.cr-row:hover {
 .cr-diff {
   max-height: 480px;
   margin-top: 8px;
-  overflow: auto;
   padding: 10px 0;
   border: 1px solid var(--ipx-line);
   border-radius: 8px;
@@ -3448,12 +3447,10 @@ button.cr-row:hover {
 }
 
 .cr-diff-line.is-add {
-  background: var(--ipx-ok-soft);
   color: var(--ipx-ok);
 }
 
 .cr-diff-line.is-del {
-  background: var(--ipx-danger-soft);
   color: var(--ipx-danger);
 }
 
