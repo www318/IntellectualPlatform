@@ -132,6 +132,15 @@ function samePosition(left: PopoverPosition | null, right: PopoverPosition): boo
   );
 }
 
+function sameRect(left: Rect, right: Rect): boolean {
+  return (
+    left.left === right.left &&
+    left.top === right.top &&
+    left.right === right.right &&
+    left.bottom === right.bottom
+  );
+}
+
 /**
  * 浮层：贴着锚点定位，空间不足时自动翻转，点击外部或 Esc 关闭。
  *
@@ -165,7 +174,21 @@ export function Popover({ open, onClose, anchor, placement = "bottom", children,
     if (panelRef.current) observer?.observe(panelRef.current);
     window.addEventListener("scroll", compute, true);
     window.addEventListener("resize", compute);
+    // 锚点可能被布局变化（侧栏展开、工具栏移动等）带动而不触发刷新事件，
+    // 因此逐帧比较矩形；只有位置真正变化时才重算，避免多余渲染。
+    let frame = 0;
+    let lastRect = anchor.getBoundingClientRect();
+    const watchAnchor = () => {
+      const rect = anchor.getBoundingClientRect();
+      if (!sameRect(lastRect, rect)) {
+        lastRect = rect;
+        compute();
+      }
+      frame = requestAnimationFrame(watchAnchor);
+    };
+    frame = requestAnimationFrame(watchAnchor);
     return () => {
+      cancelAnimationFrame(frame);
       observer?.disconnect();
       window.removeEventListener("scroll", compute, true);
       window.removeEventListener("resize", compute);

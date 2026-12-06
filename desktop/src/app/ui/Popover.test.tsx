@@ -59,6 +59,40 @@ describe("Popover", () => {
       expect(document.activeElement).toBe(screen.getByRole("button", { name: "浮层操作" })),
     );
   });
+
+  it("锚点被布局移动后重新定位", async () => {
+    const anchor = document.createElement("button");
+    document.body.appendChild(anchor);
+    const rect = (top: number) =>
+      ({
+        x: 100,
+        y: top,
+        left: 100,
+        top,
+        right: 180,
+        bottom: top + 20,
+        width: 80,
+        height: 20,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    let current = rect(500);
+    anchor.getBoundingClientRect = () => current;
+    try {
+      render(
+        <Popover open anchor={anchor} onClose={() => {}}>
+          <button type="button">浮层操作</button>
+        </Popover>,
+      );
+      const dialog = await screen.findByRole("dialog");
+      await waitFor(() => expect(dialog.style.top).toBe("528px"));
+
+      // 锚点上移 400px：没有 resize/scroll 事件，浮层也必须跟随。
+      current = rect(100);
+      await waitFor(() => expect(dialog.style.top).toBe("128px"));
+    } finally {
+      anchor.remove();
+    }
+  });
 });
 
 describe("computePopoverPosition", () => {
