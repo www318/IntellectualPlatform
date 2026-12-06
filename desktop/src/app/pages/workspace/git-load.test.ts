@@ -45,7 +45,16 @@ const COMMITS: GitCommit[] = [
 const TAGS: GitTag[] = [{ name: "v1", target: "abcdef1", subject: "release" }];
 const STASHES: GitStash[] = [{ index: 0, reference: "stash@{0}", message: "wip" }];
 const WORKTREES: GitWorktree[] = [
-  { path: "/tmp/repo", branch: "main", head: "abcdef1", locked: false },
+  {
+    path: "/tmp/repo",
+    branch: "main",
+    head: "abcdef1",
+    locked: false,
+    is_main: true,
+    is_current: true,
+    detached: false,
+    managed: false,
+  },
 ];
 const CHECKPOINTS: GitCheckpoint[] = [
   { id: "cp-1", commit: "abcdef1", message: "before", created_at: "2026-12-03T10:00:00Z" },

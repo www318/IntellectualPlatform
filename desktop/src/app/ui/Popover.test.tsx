@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { Popover } from "./Popover";
+import { computePopoverPosition, Popover } from "./Popover";
 
 afterEach(cleanup);
 
@@ -58,5 +58,59 @@ describe("Popover", () => {
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole("button", { name: "浮层操作" })),
     );
+  });
+});
+
+describe("computePopoverPosition", () => {
+  const panel = { width: 268, height: 450 };
+  // 账号行位于窗口左下角：模拟 900×600 下侧栏锚点。
+  const accountAnchor = { left: 56, top: 500, right: 268, bottom: 520 };
+
+  it("900×600 下向空间不足时翻转到上方并完整留在视口内", () => {
+    const position = computePopoverPosition(accountAnchor, panel, { width: 900, height: 600 }, "bottom");
+    expect(position.placement).toBe("top");
+    expect(position.left).toBeGreaterThanOrEqual(8);
+    expect(position.left + panel.width).toBeLessThanOrEqual(900 - 8);
+    expect(position.top).toBeGreaterThanOrEqual(8);
+    expect(position.top + Math.min(panel.height, position.maxHeight ?? panel.height)).toBeLessThanOrEqual(600 - 8);
+  });
+
+  it.each([
+    [1024, 800],
+    [1280, 800],
+    [1440, 900],
+  ])("%i×%i 下账号菜单完整落在视口内", (width, height) => {
+    const anchor = { left: 56, top: height - 100, right: 268, bottom: height - 80 };
+    const position = computePopoverPosition(anchor, panel, { width, height }, "top");
+    expect(position.left).toBeGreaterThanOrEqual(8);
+    expect(position.left + panel.width).toBeLessThanOrEqual(width - 8);
+    expect(position.top).toBeGreaterThanOrEqual(8);
+    const visible = Math.min(panel.height, position.maxHeight ?? panel.height);
+    expect(position.top + visible).toBeLessThanOrEqual(height - 8);
+  });
+
+  it("垂直空间都放不下时压缩最大高度并保持贴边", () => {
+    const position = computePopoverPosition(
+      { left: 40, top: 140, right: 240, bottom: 160 },
+      { width: 260, height: 600 },
+      { width: 600, height: 300 },
+      "bottom",
+    );
+    expect(position.maxHeight).toBeGreaterThan(0);
+    expect(position.maxHeight!).toBeLessThan(600);
+    expect(position.top).toBeGreaterThanOrEqual(8);
+    expect(position.top + Math.min(600, position.maxHeight!)).toBeLessThanOrEqual(300 - 8);
+  });
+
+  it("水平方向同样支持翻转与收敛", () => {
+    const position = computePopoverPosition(
+      { left: 880, top: 100, right: 980, bottom: 120 },
+      { width: 240, height: 160 },
+      { width: 1000, height: 700 },
+      "right",
+    );
+    expect(position.placement).toBe("left");
+    expect(position.left).toBe(880 - 240 - 8);
+    expect(position.top).toBeGreaterThanOrEqual(8);
   });
 });

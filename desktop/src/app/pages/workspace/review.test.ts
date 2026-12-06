@@ -66,6 +66,11 @@ describe("gitFilesSignature", () => {
       gitFilesSignature([file("a.ts", { index: "A", staged: true, unstaged: false })]),
     );
   });
+
+  it("不含 NUL，签名要随 Digest 写入 Postgres text 字段", () => {
+    const signature = gitFilesSignature([file("a.ts"), file("b.ts")]);
+    expect(signature).not.toContain("\u0000");
+  });
 });
 
 describe("classifyReviewFailure", () => {

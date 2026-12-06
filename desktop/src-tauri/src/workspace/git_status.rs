@@ -641,6 +641,13 @@ pub fn git_branch_delete(
 
 pub fn git_checkout(workspace: &Workspace, branch: &str) -> Result<GitStatus, FsError> {
     let branch = checked_branch(branch)?;
+    // Git 不允许同一分支在多个 Worktree 中同时检出；先给出明确错误，
+    // 避免把原始 fatal 文本直接暴露到界面。
+    if let Some(path) = branch_worktree_path(workspace, branch)? {
+        return Err(FsError::Git(format!(
+            "branch {branch} is already checked out in worktree {path}"
+        )));
+    }
     // 末尾的 `--` 把参数固定在"分支"位置，避免同名文件被当成路径恢复。
     let output = git(workspace, &["checkout", branch, "--"])?;
     if !output.status.success() {
@@ -692,11 +699,20 @@ pub fn git_checkout_preview(
     if !verify.status.success() {
         return Err(FsError::Git(format!("branch {branch} does not exist")));
     }
+    if let Some(path) = branch_worktree_path(workspace, branch)? {
+        return Ok(CheckoutPreview {
+            branch: branch.to_string(),
+            conflicts: vec![],
+            untracked: vec![],
+            worktree: Some(path),
+        });
+    }
     if status.clean {
         return Ok(CheckoutPreview {
             branch: branch.to_string(),
             conflicts: vec![],
             untracked: vec![],
+            worktree: None,
         });
     }
 
@@ -738,7 +754,34 @@ pub fn git_checkout_preview(
         branch: branch.to_string(),
         conflicts,
         untracked,
+        worktree: None,
     })
+}
+
+/// 返回目标分支已检出的其它 Worktree 路径；当前工作区自身不算冲突。
+fn branch_worktree_path(workspace: &Workspace, branch: &str) -> Result<Option<String>, FsError> {
+    let output = git(workspace, &["worktree", "list", "--porcelain"])?;
+    if !output.status.success() {
+        return Ok(None);
+    }
+    let target = format!("branch refs/heads/{branch}");
+    let root = fs::canonicalize(workspace.root()).unwrap_or_else(|_| workspace.root().to_path_buf());
+    let mut current: Option<String> = None;
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        if let Some(path) = line.strip_prefix("worktree ") {
+            current = Some(path.to_string());
+            continue;
+        }
+        if line.trim() == target {
+            if let Some(path) = &current {
+                let canonical = fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path));
+                if canonical != root {
+                    return Ok(Some(path.clone()));
+                }
+            }
+        }
+    }
+    Ok(None)
 }
 
 pub(crate) fn parse_tag_list(bytes: &[u8]) -> Vec<GitTag> {

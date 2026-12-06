@@ -299,6 +299,37 @@ fn checkout_preview_flags_conflicting_and_untracked_files() {
 }
 
 #[test]
+fn checkout_preview_blocks_branch_checked_out_in_another_worktree() {
+    let (dir, _) = setup();
+    init_repo(dir.path());
+
+    let other = tempfile::tempdir().unwrap();
+    let other_path = other.path().join("feature-wt");
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(dir.path())
+        .args(["worktree", "add", "-q", "-b", "feature"])
+        .arg(&other_path)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "git worktree add failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let workspace = Workspace::open(dir.path()).unwrap();
+    let preview = git_checkout_preview(&workspace, "feature").unwrap();
+    let expected = fs::canonicalize(&other_path).unwrap();
+    assert_eq!(
+        preview.worktree.as_deref().map(Path::new),
+        Some(expected.as_path())
+    );
+    assert!(git_checkout(&workspace, "feature").is_err());
+}
+
+#[test]
 fn git_stash_round_trip_includes_untracked_files() {
     let (dir, _) = setup();
     let run = |args: &[&str]| {
@@ -501,11 +532,29 @@ fn worktree_create_list_and_remove_round_trip() {
     let created =
         git_worktree_create(&workspace, sibling.to_string_lossy().as_ref(), "feature").unwrap();
     assert_eq!(created.len(), 2);
+    // 主工作树身份来自 git 元数据，不依赖当前打开目录。
+    assert!(created[0].is_main);
+    assert!(created[0].is_current);
+    assert!(!created[0].detached);
     assert!(created.iter().any(|worktree| {
         worktree.branch == "feature"
             && same_path(Path::new(&worktree.path), &sibling)
             && worktree.locked == false
+            && !worktree.is_main
+            && !worktree.is_current
+            && !worktree.detached
+            && worktree.managed
     }));
+
+    // 从 linked worktree 观察时，当前工作树与主工作树仍是两个独立字段。
+    let feature_workspace = Workspace::open(&sibling).unwrap();
+    let from_feature = git_worktree_list(&feature_workspace).unwrap();
+    let feature_row = from_feature.iter().find(|row| row.branch == "feature").unwrap();
+    let main_row = from_feature.iter().find(|row| row.is_main).unwrap();
+    assert!(feature_row.is_current);
+    assert!(!feature_row.is_main);
+    assert_eq!(main_row.branch, "main");
+    assert!(!main_row.is_current);
 
     let planned = parent.path().join("repo-planned");
     let planned_rows = git_worktree_create_from_branch(
@@ -573,6 +622,98 @@ fn worktree_create_list_and_remove_round_trip() {
         true,
     )
     .is_err());
+}
+
+#[test]
+fn worktree_identity_and_branch_cleanup_protections() {
+    let parent = tempfile::tempdir().unwrap();
+    let repo = parent.path().join("repo");
+    fs::create_dir(&repo).unwrap();
+    fs::write(repo.join("readme.md"), "# hello").unwrap();
+    init_repo(&repo);
+    let workspace = Workspace::open(&repo).unwrap();
+
+    // detached HEAD 的工作树：不是主工作树，也不属于可清理分支。
+    let detached_path = parent.path().join("repo-detached");
+    let detached = Command::new("git")
+        .arg("-C")
+        .arg(&repo)
+        .args([
+            "worktree",
+            "add",
+            "--detach",
+            detached_path.to_string_lossy().as_ref(),
+        ])
+        .output()
+        .unwrap();
+    assert!(detached.status.success());
+    let rows = git_worktree_list(&workspace).unwrap();
+    let detached_row = rows
+        .iter()
+        .find(|row| same_path(Path::new(&row.path), &detached_path))
+        .unwrap();
+    assert!(detached_row.detached);
+    assert!(!detached_row.is_main);
+    assert!(!detached_row.managed);
+
+    // 已合并的 IPX 分支：目录移除后可以安全删除。
+    let merged_path = parent.path().join("repo-merged");
+    git_worktree_create(&workspace, merged_path.to_string_lossy().as_ref(), "ipx/merged").unwrap();
+    git_worktree_remove(&workspace, merged_path.to_string_lossy().as_ref(), false).unwrap();
+    let cleaned = git_branch_cleanup(&workspace, "ipx/merged").unwrap();
+    assert!(cleaned.removed, "merged managed branch should be removed");
+    assert!(!git_branches(&workspace)
+        .unwrap()
+        .iter()
+        .any(|branch| branch.name == "ipx/merged"));
+
+    // 未合并的 IPX 分支：保留并返回原因，不视为整体失败。
+    let unmerged_path = parent.path().join("repo-unmerged");
+    git_worktree_create(
+        &workspace,
+        unmerged_path.to_string_lossy().as_ref(),
+        "ipx/unmerged",
+    )
+    .unwrap();
+    fs::write(unmerged_path.join("new.txt"), "new").unwrap();
+    for args in [vec!["add", "-A"], vec!["commit", "-qm", "work in progress"]] {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(&unmerged_path)
+            .args(&args)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+    }
+    git_worktree_remove(&workspace, unmerged_path.to_string_lossy().as_ref(), false).unwrap();
+    let kept = git_branch_cleanup(&workspace, "ipx/unmerged").unwrap();
+    assert!(!kept.removed);
+    assert!(kept.reason.is_some());
+    assert!(git_branches(&workspace)
+        .unwrap()
+        .iter()
+        .any(|branch| branch.name == "ipx/unmerged"));
+
+    // 用户已有分支没有 IPX 标记，禁止推断所有权。
+    let user_branch = Command::new("git")
+        .arg("-C")
+        .arg(&repo)
+        .args(["branch", "user/branch"])
+        .output()
+        .unwrap();
+    assert!(user_branch.status.success());
+    let refused = git_branch_cleanup(&workspace, "user/branch")
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("not managed"), "unexpected: {refused}");
+
+    // 仍被其他工作树检出的分支禁止删除。
+    let busy_path = parent.path().join("repo-busy");
+    git_worktree_create(&workspace, busy_path.to_string_lossy().as_ref(), "ipx/busy").unwrap();
+    let busy = git_branch_cleanup(&workspace, "ipx/busy")
+        .unwrap_err()
+        .to_string();
+    assert!(busy.contains("checked out"), "unexpected: {busy}");
 }
 
 #[test]

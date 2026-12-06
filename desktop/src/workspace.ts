@@ -209,6 +209,7 @@ export interface CheckoutPreview {
   branch: string;
   conflicts: string[];
   untracked: string[];
+  worktree?: string | null;
 }
 
 export interface GitWorktree {
@@ -216,6 +217,20 @@ export interface GitWorktree {
   branch: string;
   head: string;
   locked: boolean;
+  /** Git 主工作树（`git worktree list` 第一项）。 */
+  is_main: boolean;
+  /** 当前打开的工作区根目录就是此工作树。 */
+  is_current: boolean;
+  /** detached HEAD。 */
+  detached: boolean;
+  /** 分支带 IPX 创建标记，可在安全检查后清理。 */
+  managed: boolean;
+}
+
+export interface BranchCleanup {
+  branch: string;
+  removed: boolean;
+  reason: string | null;
 }
 
 export interface GitCheckpoint {
@@ -433,6 +448,10 @@ export const workspaceApi = {
   },
   gitWorktreeRemove(path: string, force: boolean) {
     return invoke<GitWorktree[]>("workspace_git_worktree_remove", { path, force });
+  },
+  /** 仅删除带 IPX 创建标记的分支；未合并或被占用时保留并返回原因。 */
+  gitBranchCleanup(branch: string) {
+    return invoke<BranchCleanup>("workspace_git_branch_cleanup", { branch });
   },
   projectGitWorktrees(root: string) {
     return invoke<GitWorktree[]>("project_git_worktree_list", { root });

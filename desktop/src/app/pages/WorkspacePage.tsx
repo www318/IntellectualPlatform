@@ -1696,6 +1696,35 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
       .finally(() => setCheckpointCreating(false));
   }
 
+  /**
+   * 移除工作树后可选清理 IPX 创建的分支。
+   *
+   * 只对带 `ipxManaged` 标记的分支给出选项；实际删除由 Rust 侧再次校验
+   * 归属与占用，并使用 `git branch -d`，因此未合并分支一定会被保留。
+   */
+  async function offerWorktreeBranchCleanup(worktree: GitWorktree) {
+    if (worktree.detached || !worktree.managed || !worktree.branch) return;
+    const remove = await confirm({
+      title: "同时删除本地分支？",
+      body: `工作树已移除。\n\n分支 ${worktree.branch} 带有 IPX 创建标记。仅当分支已合并且未被其他工作树使用时才会删除；未合并分支会保留。`,
+      confirmLabel: "删除分支",
+      cancelLabel: "保留",
+      tone: "danger",
+    });
+    if (!remove) return;
+    try {
+      const outcome = await workspaceApi.gitBranchCleanup(worktree.branch);
+      toast(
+        outcome.removed
+          ? `已删除分支 ${outcome.branch}`
+          : `分支 ${outcome.branch} 未删除：${outcome.reason ?? "未合并"}`,
+        outcome.removed ? "ok" : "error",
+      );
+    } catch (cause) {
+      toast(messageOf(cause), "error");
+    }
+  }
+
   async function removeWorktree(worktree: GitWorktree) {
     if (worktree.locked) {
       await confirm({
@@ -1719,6 +1748,7 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
       setWorktrees(list);
       toast("已移除工作树", "ok");
       await loadGit(files.info?.root);
+      await offerWorktreeBranchCleanup(worktree);
     } catch (cause) {
       const raw = messageOf(cause);
       const lower = raw.toLowerCase();

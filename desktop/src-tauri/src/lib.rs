@@ -585,6 +585,7 @@ pub fn run() {
             workspace::workspace_git_worktree_list,
             workspace::workspace_git_worktree_create,
             workspace::workspace_git_worktree_remove,
+            workspace::workspace_git_branch_cleanup,
             workspace::project_git_worktree_list,
             workspace::project_git_branch_list,
             workspace::project_git_worktree_create,

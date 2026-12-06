@@ -454,8 +454,9 @@ fn git_files_signature(files: &[GitFile]) -> String {
             if file.untracked {
                 flags.push('u');
             }
+            // 分隔符不能是 NUL：签名会随 Digest 持久化到 Postgres text 字段。
             format!(
-                "{}\0{}\0{}{}{}",
+                "{}\u{1f}{}\u{1f}{}{}{}",
                 file.path, file.status, file.index, file.worktree, flags
             )
         })
@@ -880,6 +881,22 @@ mod tests {
         let first = git_files_signature(&files);
         files[0].staged = true;
         assert_ne!(first, git_files_signature(&files));
+    }
+
+    #[test]
+    fn signature_avoids_nul_bytes_for_postgres() {
+        let file = GitFile {
+            path: "src/main.rs".to_string(),
+            status: "modified".to_string(),
+            staged: false,
+            from: None,
+            index: String::new(),
+            worktree: "M".to_string(),
+            unstaged: true,
+            untracked: false,
+            conflicted: false,
+        };
+        assert!(!git_files_signature(&[file]).contains('\0'));
     }
 
     #[test]

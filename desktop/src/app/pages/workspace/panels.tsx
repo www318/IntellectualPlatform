@@ -408,7 +408,6 @@ export function GitPanel(props: GitPanelProps) {
     toolBody = (
       <WorktreesBody
         worktrees={props.worktrees}
-        root={props.info.root}
         pathDraft={props.worktreePath}
         branchDraft={props.worktreeBranch}
         busy={props.worktreeBusy}

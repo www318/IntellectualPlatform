@@ -61,6 +61,11 @@ export const NO_GIT_SECTIONS: Record<GitSectionKey, boolean> = {
 /** 切换分支前，把 Git 会拒绝的原因整理成可读文本；没有阻断时返回 null。 */
 export function checkoutBlockMessage(preview: CheckoutPreview): string | null {
   const blocks: string[] = [];
+  if (preview.worktree) {
+    blocks.push(
+      `${preview.branch} 已在另一个 Worktree 中检出：\n· ${preview.worktree}`,
+    );
+  }
   if (preview.conflicts.length > 0) {
     blocks.push(
       `这些文件的本地改动与 ${preview.branch} 冲突：\n${preview.conflicts
@@ -76,7 +81,14 @@ export function checkoutBlockMessage(preview: CheckoutPreview): string | null {
     );
   }
   if (blocks.length === 0) return null;
+  const hints: string[] = [];
+  if (preview.worktree) {
+    hints.push("请先在该 Worktree 中切换到其他分支或移除该 Worktree。");
+  }
+  if (preview.conflicts.length > 0 || preview.untracked.length > 0) {
+    hints.push("请先提交、暂存或丢弃这些文件。");
+  }
   return `无法切换到 ${preview.branch}：\n\n${blocks.join(
     "\n\n",
-  )}\n\n请先提交、暂存或丢弃这些文件，再切换分支。`;
+  )}\n\n${hints.join(" ")}`;
 }

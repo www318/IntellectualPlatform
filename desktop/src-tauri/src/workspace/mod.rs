@@ -286,6 +286,8 @@ pub struct CheckoutPreview {
     pub branch: String,
     pub conflicts: Vec<String>,
     pub untracked: Vec<String>,
+    /// 目标分支已在另一个 Worktree 中检出时，记录该 Worktree 路径。
+    pub worktree: Option<String>,
 }
 #[derive(Debug, Serialize)]
 pub struct GitWorktree {
@@ -293,6 +295,23 @@ pub struct GitWorktree {
     pub branch: String,
     pub head: String,
     pub locked: bool,
+    /// Git 主工作树：`git worktree list` 的第一项，不由当前打开目录推断。
+    pub is_main: bool,
+    /// 当前打开的工作区根目录就是这个工作树。
+    pub is_current: bool,
+    /// detached HEAD（没有关联分支）。
+    pub detached: bool,
+    /// 分支带 IPX 创建标记（`branch.<name>.ipxManaged=true`），可安全清理。
+    pub managed: bool,
+}
+
+/// 安全删除本地分支的结果：目录移除与分支删除分开报告，便于重试。
+#[derive(Debug, Serialize)]
+pub struct BranchCleanup {
+    pub branch: String,
+    pub removed: bool,
+    /// 未删除时的可读原因（未合并、被其他工作树占用、来源不可验证等）。
+    pub reason: Option<String>,
 }
 #[derive(Debug, Serialize)]
 pub struct GitCheckpoint {

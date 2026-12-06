@@ -1,0 +1,278 @@
+# UX-32 — Pegasus Desktop Real Product Acceptance
+
+- 分支：`codex/e2e-04b-desktop-orchestration`
+- 基线：`5578d51`（UX-31）
+- 验收日期：2026-12-06（Asia/Shanghai）
+- 环境：本机 Docker Compose 开发栈（API `127.0.0.1:18000`、Vite `localhost:1420`、Postgres / Qdrant / Elasticsearch / RustFS / Redis）+ 本机 Chrome
+- 结论：Phase 0–2 已执行；Phase 3 完成 **8 PASS / 2 PARTIAL / 2 NOT_TESTED**；Phase 4 核心多 Agent 开发 **PASS**（真实 Team Run、DAG、独立 Worktree、真实模型、Files Scope、测试通过），Change Review / Approval / Delivery **NOT_RUN**；Phase 5–6 **NOT_RUN**；Phase 7 仅完成测试租户清理，运行 Worktree 保留为证据
+
+状态定义：**PASS** 有真实执行证据；**FAIL** 真实执行不成立；**BLOCKED** 环境或平台能力阻止执行；**NOT_RUN** 尚未执行。BLOCKED 与 NOT_RUN 均不视为通过。
+
+## 1. 交付物
+
+| 交付物 | 路径/值 | 状态 |
+| --- | --- | --- |
+| 验收基础设施审计 | `docs/design/UX-32-AUDIT.md` | 完成 |
+| 测试租户工具加固 | `scripts/test_tenant.py` | 完成 |
+| Browser E2E 脚本 | `desktop/e2e/browser/product-acceptance.mjs` | 完成 |
+| Browser E2E 结果 | `docs/design/ux-32/browser/results.json` | 12 PASS / 0 FAIL / 1 BLOCKED |
+| Browser 截图 | `docs/design/ux-32/browser/*.png`（10 张） | 完成 |
+| Native Tauri 截图与记录 | `docs/design/ux-32/native/01/02/03/04/06/09/11/13/15-*.png` | 部分完成（见第 4 节） |
+| Phase 4 多 Agent 截图 | `docs/design/ux-32/native/31/35/36/39/40/42/43/44/45-*.png` | 完成 |
+| Change Review 尝试截图 | `docs/design/ux-32/native/58/60/61/62-*.png` | 目录选择与审查入口可打开；Worktree 切换受阻 |
+| 原生 Agent Run ID | `16af6314-11d5-4173-9b78-e48b39a65352` | 真实模型调用完成 |
+| 本轮测试租户 | `ux31-test-20261206220836-228e75-9d94c1ff` | 已清理 |
+| 真实 Team Run | `305a9e0c-e2e1-49b4-a165-9f1f4d8af253` | completed，2/2 任务成功 |
+| Supervisor / 子 Run | `b97918fe…` / `d576af06…` + `b1d402ed…` | 真实模型调用完成 |
+| 独立 Worktree | `ipx/305a9e0c/t1`、`ipx/305a9e0c/t2` | 文件隔离，未合并 |
+| Change Review / Delivery ID | `0f2509d9-0839-4b4e-9f0c-c0640b7ed63a` / — | Change Review 完成；Delivery NOT_RUN |
+| 明暗主题截图矩阵 | 1440×900 与 900×600 明暗两套 | 部分覆盖；Empty/Loading/Error/Long-running/Approval 状态未取 |
+| Token / Cost 记录 | `deepseek-flash` 8 次调用，14,726 tokens | 已记录（未计价）；UI 看板错误显示 0 tokens |
+
+## 2. 验收场景
+
+| 编号 | 场景 | 状态 | 证据 / 缺口 |
+| --- | --- | --- | --- |
+| UX-32-01 | 登录与首次启动 | **PASS（浏览器登录 / 原生窗口）** | 浏览器：真实租户登录成功，`#profile-email` 与测试邮箱一致，`01-shell.png`。原生：窗口 1440×900，已登录会话，`01-current.png`；原生重新登录未测 |
+| UX-32-02 | Agent Conversation | **PASS（原生）/ BLOCKED（浏览器）** | 原生发送真实消息，`deepseek-flash` 完成两次模型调用并流式返回 `OK`，Run `16af6314-11d5-4173-9b78-e48b39a65352`，截图 `15-agent-streaming.png`；浏览器中 Workspace 只显示原生提示，未冒充 |
+| UX-32-03 | Development Workspace | **PASS（核心）/ NOT_TESTED（目录选择器、Worktree 生命周期）** | 原生 Monaco 打开真实文件并语法高亮（`13-monaco-file-open.png`）；终端执行 `pwd` 返回仓库路径（`09-terminal-enter.png`）；Git 面板与历史可见；目录选择器与 Worktree 创建/清理未测 |
+| UX-32-04 | Agent Command Center | **PASS（真实多 Agent）** | Team Run `305a9e0c…` completed，2/2 任务成功；`t1 → t2` 依赖、独立 Worktree、Files Scope 与真实模型均验证，截图 `44-run-board.png`；Token 看板显示 0（见 5.1 问题） |
+| UX-32-05 | Change Review | **PARTIAL / 本次运行 NOT_RUN** | 变更审查页与新建审查页可打开（`60/61-*.png`）；本次 Team Run 未自动创建会话。尝试将合并后的 Worktree 打开为活动工作区时失败：`git failed: ... 'ipx/305a9e0c/t1' is already used by worktree`（`62-open-t1.png`），无法把本次运行的两文件冻结为审查输入 |
+| UX-32-06 | Controlled Delivery | **NOT_RUN** | 未执行审批、Apply、Commit、本地 CI、Merge |
+| UX-32-07 | Knowledge | **PASS（API + 页面）** | API：知识库 1、文档 `indexed`、chunks=1、检索有引用；Browser：`h1=知识库`，截图 `07-knowledge.png` |
+| UX-32-08 | Memory | **PASS（页面）/ NOT_RUN（提取注入）** | `h1=上下文与记忆`，截图 `08-memory.png`；未执行真实记忆提取、审核、注入、撤销 |
+| UX-32-09 | Skills | **PASS（页面）/ NOT_RUN（生命周期）** | `h1=Skills`，截图 `09-skills.png`；未执行候选、验证、发布、使用 |
+| UX-32-10 | Enterprise Security | **NOT_RUN** | 未执行权限、租户隔离、设备授权专项验收 |
+| UX-32-11 | Visual Regression | **NOT_RUN** | 仅 1440×900 浏览器截图；缺少 1280×800、1024×800、明暗主题与状态矩阵，且需人工确认 |
+| UX-32-12 | Cleanup | **PASS（测试租户）** | DB 143 行、S3 1 对象、Qdrant 1 向量、ES 1 文档、Redis 2 键全部归零；`verify` 复核 0 残留 |
+
+## 3. Phase 0–2 执行结果
+
+### 3.1 Phase 0 — 基础设施审计
+
+- 复用 `test_tenant.py`、Vitest 59 个测试文件、`desktop/e2e` 的 Tauri 驱动骨架、`scripts/ui_snapshot.mjs` 的 `playwright-core` + 本机 Chrome。
+- 发现并记录：现有 Tauri spec 只覆盖浏览器子系统；`ui_snapshot.mjs` 的桌面登录选择器已过期；`test_tenant.py` 存在并发、状态一致性、重试、异步任务与凭证传递缺口。
+- 详见 `docs/design/UX-32-AUDIT.md`。
+
+### 3.2 Phase 1 — 测试租户加固
+
+`scripts/test_tenant.py` 已补齐：
+
+| 项目 | 实现 |
+| --- | --- |
+| 注册表原子写 | 同目录临时文件 + `fsync` + `os.replace` + 目录 `fsync` |
+| 并发生命周期 | `flock` 文件锁串行化 create/seed/run/cleanup |
+| 文件权限 | 注册表与锁文件 `0600` |
+| 清理重试 | S3 / Qdrant / ES / Redis 有限重试；ES 不再吞异常 |
+| 异步任务 | 清理前等待 seed 文档离开 pending/processing 状态 |
+| 跨存储复核 | 仅当 DB/S3/Qdrant/ES/Redis 全零才写 `cleaned` |
+| 状态一致性 | 新增 `cleanup_failed`，保留失败证据 |
+| 环境身份 | `/api/health.service=ipx-api`；本地 API 容器 `IPX_ENV` 拒绝 production；Postgres 库名校验 |
+| 凭证脱敏 | 错误输出替换测试密码；`--ui-command` 通过 `IPX_TEST_*` 环境变量传递 |
+| 删除范围 | 未扩大；仍仅限注册表内 `kind=ux31-test` + `@example.test` |
+
+### 3.3 Phase 2 — Browser E2E
+
+命令：
+
+```bash
+python3 scripts/test_tenant.py run \
+  --tenant ux31-test-20261206220836-228e75-9d94c1ff \
+  --ui-command "node desktop/e2e/browser/product-acceptance.mjs" \
+  --ui-timeout 300
+```
+
+结果：
+
+| 检查 | 结果 |
+| --- | --- |
+| API 业务闭环 | 6/6 PASS |
+| Browser E2E | 12 PASS / 0 FAIL / 1 BLOCKED |
+| 页面覆盖 | Login、Shell、Projects、Tasks、Command Center、Change Review、Knowledge、Memory、Skills、Settings |
+| 控制台 | 0 pageerror / 0 console error |
+| 截图 | 10 张，`docs/design/ux-32/browser/` |
+
+Browser E2E 明确不冒充 Tauri 原生验收；Agent Conversation 因原生限制标记为 BLOCKED。
+
+## 4. Phase 3 — Native Tauri 验收（PARTIAL）
+
+### 4.1 执行方式
+
+`tauri-driver` v2.2.0 在 macOS 上不支持，`safaridriver` 无法附加 Tauri 内部 WKWebView（见 `docs/desktop/browser-acceptance-report.md` 第 3.1 节），因此 WebDriver 自动化不可用。
+
+本轮改用 **System Events + cliclick + `screencapture` 区域截图** 对已启动的 native 窗口进行操作与取证；这不是 WebDriver，也不能替代人工对视觉与交互质量的确认。
+
+### 4.2 实测结果
+
+| 检查项 | 状态 | 证据 |
+| --- | --- | --- |
+| 原生窗口 | **PASS** | 窗口 `Pegasus`，位置 337,71，尺寸 1440×900，`01-current.png` |
+| 窗口缩放 | **PASS** | 调整为 1280×800 后布局完整、无横向溢出，`02-resize-1280x800.png` |
+| 键盘快捷键 | **PASS** | ⌘K 打开命令面板；⌘J 打开终端；⌘P 打开快速文件搜索（`03/06/11-*.png`） |
+| Monaco 编辑器 | **PASS** | 打开真实文件 `phosphor-package.json`，JSON 语法高亮，`13-monaco-file-open.png` |
+| Terminal | **PASS** | 执行 `pwd`，输出 `/Volumes/Samsung SSD 860 EVO 500G Media/IntellectualPlatform`，`09-terminal-enter.png` |
+| 本地文件系统 | **PASS** | 编辑器读取真实工作区文件；终端位于仓库根目录 |
+| Device Runtime | **PASS** | DB 中设备 `本机 · IntellectualPlatform`（macOS）状态 `active`；应用状态栏显示“已连接” |
+| Agent 流式输出 | **PASS** | 真实消息 → `deepseek-flash` 两次调用 → 回复 `OK`；Run `16af6314-11d5-4173-9b78-e48b39a65352`，`15-agent-streaming.png` |
+| Git Worktree 创建/清理 | **PASS** | 在独立测试仓库创建 `ipx/ux32-fix-check` 并移除；确认删除分支后，目录、分支与 IPX 标记全部清理（`105/108/109-*.png`）。未合并的 `ipx/ux32-unmerged` 被保留并给出原因（`111-unmerged-branch-kept.png`） |
+| 900×600 最小窗口 | **PASS** | 布局完整、无横向溢出；账号菜单经 Popover 收敛后完整可见，明暗主题均验证（`112/113-fix-account-menu-900-*.png`） |
+| 账号菜单视口碰撞 | **PASS** | 900×600 下自动向上翻转并整体留在窗口内；放大到 1024×800 后重新定位（`112/113/114-*.png`） |
+| Worktree 身份识别 | **PASS** | 主仓库显示“主工作树 · 当前工作树”；切到 linked worktree 后主仓库仍为“主工作树”，linked 为“当前工作树”；review Worktree 显示“Detached HEAD · 当前工作树”（`104/106/115-*.png`） |
+| 明暗主题切换 | **PASS** | 账号菜单切换浅色/深色均即时生效并持久化；1440×900 与 900×600 均已取证明暗两套（`90/95/96/97-*.png`） |
+| 目录选择器 | **PASS** | 原生目录选择框可打开（`58-folder-dialog.png`）；通过选择框分别打开 `…-ipx-305a9e0c-t1`（`64-open-t1-result.png`）与 `…-ipx-305a9e0c-review`（`65-open-review-result.png`），无 git 分支错误 |
+| 打开已注册 Worktree | **PASS** | 重启应用后自动恢复 review Worktree；代码工作台显示 `IntellectualPlatform-ipx-305a9e0c-review`（`76-restarted-state.png`、`82-after-restart.png`） |
+| 布局持久化 | **PARTIAL** | 重启后工作区、标签与页面状态恢复（`76/82-*.png`）；窗口尺寸、主题与分栏比例未逐项核对 |
+| 原生重新登录 | **NOT_TESTED** | 使用已有登录会话，未执行退出→重新登录 |
+
+模型用量（`model_usage`，Run `16af6314-11d5-4173-9b78-e48b39a65352`）：
+
+| 指标 | 值 |
+| --- | --- |
+| 模型 | `deepseek-flash` |
+| 调用次数 | 2（memory + answer） |
+| Prompt tokens | 735 |
+| Completion tokens | 129 |
+| 状态 | `ok` |
+| 成本 | `0.00000000`（`unpriced`，未配置价格表） |
+
+### 4.3 修复记录 — “打开已注册 Worktree 时错误恢复分支”
+
+初版验收把 `git failed: ... 'ipx/305a9e0c/t1' is already used by worktree` 归因为“打开 Worktree 触发分支恢复”。复核后确认该提示是早先一次分支切换遗留的错误 Toast，**不是打开 Worktree 造成的**；通过目录选择框正确点击 Open 后，t1 与 review Worktree 均能打开，分支显示符合仓库实际（review Worktree 为 detached HEAD，界面显示 `—`）。
+
+实际存在并已修复三个问题：
+
+| # | 问题 | 根因 | 修复 | 验证 |
+| --- | --- | --- | --- | --- |
+| 1 | 变更审查读取到陈旧工作区 | React 工作台只写 `ipx.workspace.root`，经典界面 `currentWorkspaceRoot()` 读 `ipx.desktop.workspace.root` | [`useWorkspaceFiles.ts`](../../desktop/src/app/hooks/useWorkspaceFiles.ts) 打开/关闭时同步维护两个键 | 单测 + SQLite 两键均为 review Worktree + UI 展示一致（`78/85-*.png`） |
+| 2 | 切换到已被其它 Worktree 检出的分支时报原始 git fatal | `git_checkout` 未预检分支占用 | [`git_status.rs`](../../desktop/src-tauri/src/workspace/git_status.rs) 增加 `branch_worktree_path()` 预检；预览返回 `worktree` 字段，前端给出可读阻断提示 | Rust 单测 `checkout_preview_blocks_branch_checked_out_in_another_worktree` + 前端 `workspace-utils.test.ts` |
+| 3 | 新建审查创建 Digest 返回 500 | 工作区签名以 NUL（`\0`）分隔，被写入 Postgres text 字段（`psycopg.DataError: text fields cannot contain NUL`） | Rust 与 TS 的 `git_files_signature` 改用 `U+001F` 分隔；各补一条“签名不含 NUL”回归测试 | 真实 UI 创建成功（`86-digest-created-2.png`），审查完成（`88-review-progress.png`） |
+
+### 4.4 本轮新发现的界面问题（UX-32-FIX 已修复）
+
+| 问题 | 位置 | 修复后验证 |
+| --- | --- | --- |
+| 900×600 时账号菜单向左溢出并被窗口裁切 | 账号菜单 → 外观 | Popover 翻转 + 视口收敛 + 最大高度；`112/113/114-*.png` |
+| 当前打开的工作树被标记为“主工作树” | 代码工作台 → 工作树 | Rust 按 Git 元数据返回 `is_main / is_current / detached / managed`；`104/106-*.png` |
+| 移除工作树不删除创建时自动新建的分支 | 工作树面板 | 创建时写入 `branch.<name>.ipxManaged`，移除后仅在确认且安全检查通过时用 `git branch -d` 删除；`108/109/111-*.png` |
+
+### 4.5 UX-32-FIX 独立仓库验证
+
+使用 `/tmp/ipx-ux32-fix/repo`（临时独立仓库，验证后已清理）完成真实操作：
+
+1. 创建工作树 `ipx/ux32-fix-check`，写入 IPX 管理标记（`git config` 实测 `true`）。
+2. 打开 linked worktree，确认“主工作树”与“当前工作树”不再混用。
+3. 移除工作树后确认删除分支：目录、分支、标记全部消失。
+4. 创建并提交未合并改动后移除，选择删除分支：分支被保留，Toast 显示 git 的 `not fully merged` 原因。
+5. 测试仓库、分支与标记已在验证后清理，未触碰主开发仓库。
+
+回归测试：typecheck 通过；Vitest 61 文件 / 419 用例通过；`cargo test --lib` 172 用例通过；`npm run build` 通过。
+
+### 4.6 仍需人工完成
+
+1. 退出并重新登录，确认登录页、错误提示与主题恢复（需要可用账号，未执行）。
+2. 人工确认原生视觉质量与交互手感。
+
+Worktree 创建/清理、身份识别、账号菜单、900×600 与明暗主题均已通过；Phase 3 仅剩原生重新登录与人工视觉确认，整体仍为 **PARTIAL**。
+
+## 5. Phase 4–6 — 执行结果与未完成项
+
+### 5.1 Phase 4 真实多 Agent 开发（核心 PASS / 交付 NOT_RUN）
+
+通过 Pegasus Desktop「Agent 团队 → 创建开发运行」执行本轮独立运行。运行前 Device Runtime 从“未连接”切换为“已连接”（设备 `27cacd73…`），项目复用 `IPX E2E-04b Acceptance`，团队复用 `IPX Multi-Agent Dev`。
+
+目标：
+
+> 新增独立文件 `services/api/ux32_ping.py`，提供 `GET /api/ux32/ping` 返回 `{"status":"ok","marker":"ux32"}`；新增独立测试 `tests/test_ux32_ping.py`，包含 2 个测试。不要修改或读取任何现有文件。
+
+| 项目 | 值 | 状态 |
+| --- | --- | --- |
+| Team Run | `305a9e0c-e2e1-49b4-a165-9f1f4d8af253` | completed |
+| Supervisor Run | `b97918fe-070e-486d-a670-383414b2fe0a` | completed |
+| t1 Backend Agent | `d576af06-6493-40b0-a960-5241a659fd3e` | SUCCEEDED |
+| t1 Worktree | `ipx/305a9e0c/t1` / `…-ipx-305a9e0c-t1` | 仅新增 `services/api/ux32_ping.py` |
+| t2 Test Agent | `b1d402ed-4b00-47c2-832e-81f3867d44b7` | SUCCEEDED |
+| t2 Worktree | `ipx/305a9e0c/t2` / `…-ipx-305a9e0c-t2` | 仅新增 `tests/test_ux32_ping.py` |
+| DAG | t2 `depends_on = [t1]` | 与计划一致 |
+| Files Scope | `services/api/ux32_ping.py`、`tests/test_ux32_ping.py`；read/write on，delete off | 无越权记录 |
+| 模型 | `deepseek-flash`，8 次调用，14,726 tokens，1 次 planner `fallback` | 真实模型 |
+| 验证 | 临时验证 Worktree 合并两个新文件后 `pytest` → **2 passed in 9.83s** | PASS |
+| 审计 | `file_scope_audit` 记录 `local_write_file` 与 `local_list_dir` allow | PASS |
+| Change Review | 会话 `0f2509d9-0839-4b4e-9f0c-c0640b7ed63a`：2/2 文件、4 Reviewer 完成、1 个 LOW Finding；证据见 `85–89-*.png` | PASS |
+| Approval / Delivery / Merge | 未执行 | NOT_RUN |
+
+生成文件要点：
+
+- `ux32_ping.py` 自包含，仅导入 `fastapi.APIRouter`，不依赖仓库现有模块。
+- `test_ux32_ping.py` 自包含，模块内构造 `FastAPI` 与 `TestClient`，两个用例分别断言状态码 200 与 `marker == "ux32"`。
+- 两个 Worktree 均只包含一个未跟踪新文件；未修改任何 tracked 文件，未合并到主分支。
+
+**已发现产品问题（FAIL）**：Team Run 看板显示 `completed · 0 tokens · $0.0000`，但 `model_usage` 记录 8 次调用共 14,726 tokens。Token 汇总未写入看板数据，验收文档以数据库为准；本轮不修改业务代码。
+
+Change Review 执行过程：
+
+- Team Run 完成后没有自动创建审查会话，本轮手动在 review Worktree 中新建。
+- 修复工作区根路径同步（4.3 问题 1）后，新建审查页的“工作区”正确显示 `…-ipx-305a9e0c-review`（`78-new-review-dialog.png`、`85-read-changes-2.png`）。
+- 修复签名 NUL 导致的 500（4.3 问题 3）后，Digest 与会话创建成功（`86-digest-created-2.png`）。
+- 审查完成：architecture / code / security / test 四个 Reviewer 全部完成；test Reviewer 产生 1 个 LOW Finding“未声明完整响应契约”，验证状态 `EVIDENCE_INVALID`、置信度 `0.00`（`89-finding-detail.png`）。
+
+**新发现产品问题（不阻塞流程，记 FAIL）**：Finding 的置信度为 `0.00`、验证状态为 `EVIDENCE_INVALID`、Reviewer 结论为空；同时审查成本显示 `$0.0000`，而 Reviewer 列表已有真实 tokens（例如 architecture 530+2527）。前者削弱 Finding 的可信度，后者与看板 Token 归零同源（价格表/用量汇总未接入）。
+
+Approval / Delivery / Merge 未执行：会 Apply / Commit / Merge 到真实仓库，需要显式审批；在未获授权前不执行。
+
+Phase 4 结论：**真实多 Agent 开发、独立 Worktree、Files Scope、真实模型、测试验证与 Change Review PASS；Approval / Delivery / Merge NOT_RUN**。
+
+### 5.2 Phase 5 学习闭环（NOT_RUN）
+
+依赖 Phase 4 的真实交付经验；需开启 `IPX_SKILLS_ENABLED` 与 `IPX_LEARNING_ENABLED`，并复用 `docs/engineering/e2e-06-09-two-round-acceptance.md` 的判定口径，区分经验曝光、实际技能调用与任务结果。
+
+### 5.3 Phase 6 视觉验收（PARTIAL）
+
+已取：1440×900 明/暗、900×600 明/暗（`90/95/96/97-*.png`）、账号菜单 900×600 明/暗与 1024×800 重定位（`112/113/114-*.png`），以及有数据的代码工作台与变更审查页；浏览器侧 1440×900 已有截图。缺少 1280×800 的完整页面组合，以及 Empty / Loading / Error / Long-running / Approval 状态矩阵。900×600 账号菜单裁切已在 UX-32-FIX 中修复。视觉结果需人工确认，本文档不根据截图自动判定美观。
+
+## 6. Phase 7 — 清理
+
+| 检查项 | 结果 |
+| --- | --- |
+| 测试租户 `ux31-test-20261206220836-228e75-9d94c1ff` | 已清理 |
+| 数据库记录 | 143 → 0 |
+| S3 对象 | 1 → 0 |
+| Qdrant 向量 | 1 → 0 |
+| Elasticsearch 文档 | 1 → 0 |
+| Redis 键 | 2 → 0 |
+| 注册表状态 | `cleaned` |
+| 本轮 Team Run Worktree | 保留为证据，待清理：`…-ipx-305a9e0c-t1`、`…-ipx-305a9e0c-t2` |
+| 临时验证 Worktree | 已删除（`/tmp/ux32-validation-305a9e0c`） |
+| 合并审查 Worktree | 保留为 Change Review 证据与活动工作区：`…-ipx-305a9e0c-review`（detached HEAD，含 2 个未跟踪验收文件） |
+| 设备绑定 / 测试凭证 | 未新增；复用既有 `27cacd73…` 设备 |
+
+`verify` 输出：
+
+```text
+DB rows 0
+S3 objects 0
+Qdrant ipx_chunks_1024 0
+Qdrant ipx_chunks_256 0
+Qdrant ipx_memories_1024 0
+Elasticsearch docs 0
+Redis keys 0
+VERIFIED: no residue
+```
+
+## 7. 限制与声明
+
+1. Browser E2E 使用真实后端与真实测试租户，但不是 Tauri 原生验收。
+2. Agent Conversation、Development Workspace 在浏览器中不可用，已标记 BLOCKED；原生侧已另行验证并通过。
+3. Phase 4 核心多 Agent 开发与 Change Review 已执行；Approval、Delivery、Merge 与学习闭环为 NOT_RUN。
+4. 真实模型 Token 已从 `model_usage` 记录（14,726），但 UI 看板与审查成本显示 0；本轮不修改用量汇总业务代码，作为产品问题记录。
+5. 视觉结果需人工确认，本文档不根据截图自动判定美观。
+6. 保持 Draft PR #1，未合并 main，未自动 push/merge 远端分支。
+7. 未删除任何非测试租户；未提交测试凭证；运行 Worktree 未合并。
+
+## 8. 建议的下一步
+
+1. 完成 Phase 3 剩余人工项：原生重新登录，并逐项核对重启后的窗口尺寸/主题/分栏；决定 4.4 的界面问题是否修复。
+2. 修复 Finding 置信度 `0.00` / `EVIDENCE_INVALID` 与审查成本归零（与看板 Token 汇总同源）。
+3. 在独立测试仓库中执行 Approval → Delivery → Merge 的受控交付，并记录审批人、Commit、CI 与 Merge。
+4. 开启学习开关，执行 Phase 5 两轮学习闭环。
+5. 补充 Phase 6 明暗主题 × 尺寸 × 状态截图矩阵，并由人工确认。
+6. 清理本轮 `ipx/305a9e0c/t1`、`t2` 与 `…-ipx-305a9e0c-review` Worktree 及本地运行时，复核 Phase 7。

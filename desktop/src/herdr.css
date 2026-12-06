@@ -8258,6 +8258,9 @@ body.ui-modal-open {
   z-index: var(--ipx-z-overlay);
   min-width: 180px;
   max-width: 360px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--ipx-space-3);
   border-radius: var(--ipx-radius-md);
   background: var(--ipx-raised);

@@ -220,7 +220,9 @@ function WorktreeRow({
       onClick={() => onSwitch?.(worktree.path)}
     >
       <span className={`ws-wt-dot${current ? " on" : ""}`} aria-hidden="true" />
-      <span className="ws-wt-branch">{worktree.branch || "detached"}</span>
+      <span className="ws-wt-branch">
+        {worktree.detached ? "Detached HEAD" : worktree.branch}
+      </span>
       <span className="ws-wt-path">{name}</span>
       {worktree.locked ? (
         <svg className="ws-wt-lock" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-label="已锁定">
@@ -292,7 +294,7 @@ export function FilePanel(props: FilePanelProps) {
                 <WorktreeRow
                   key={worktree.path}
                   worktree={worktree}
-                  current={worktree.path === props.root}
+                  current={worktree.is_current}
                   onSwitch={props.onSwitchWorktree}
                 />
               ))

@@ -5,6 +5,7 @@ import type { ViewName } from "../../router";
 import { resolvedTheme, setThemeChoice, themeChoice, type ThemeChoice } from "../../theme";
 import { client } from "../api";
 import { useAuth } from "../auth";
+import { Popover } from "../ui/Popover";
 
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 const AVATAR_TYPES = ["image/png", "image/jpeg", "image/webp"];
@@ -59,24 +60,6 @@ export function Sidebar({ current, onNavigate }: { current: ViewName; onNavigate
     setDisplayName(user?.display_name ?? "");
     setBio(user?.bio ?? "");
   }, [user?.display_name, user?.bio]);
-
-  // 账号菜单点击外部或按 Esc 关闭，行为与经典实现一致。
-  useEffect(() => {
-    if (!profileOpen) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (profileRowRef.current?.contains(event.target as Node)) return;
-      setProfileOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setProfileOpen(false);
-    };
-    window.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [profileOpen]);
 
   function chooseTheme(next: ThemeChoice) {
     setThemeChoice(next);
@@ -285,7 +268,13 @@ export function Sidebar({ current, onNavigate }: { current: ViewName; onNavigate
             </svg>
           </button>
 
-          <div className="profile-pop" id="profile-pop" role="dialog" aria-label="账号菜单" hidden={!profileOpen}>
+          <Popover
+            open={profileOpen}
+            anchor={profileRowRef.current}
+            placement="top"
+            onClose={() => setProfileOpen(false)}
+            className="profile-pop"
+          >
             <div className="status-pop-head">
               <button
                 className="profile-avatar-btn"
@@ -437,7 +426,7 @@ export function Sidebar({ current, onNavigate }: { current: ViewName; onNavigate
                 {notice.text}
               </p>
             ) : null}
-          </div>
+          </Popover>
         </div>
       </div>
     </aside>
