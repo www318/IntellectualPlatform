@@ -73,14 +73,15 @@ export interface CanvasNodeLayout {
  * 单个运行的真实指标。
  *
  * Token 来自 `execution.usage.reported` 事件，成本来自 cost_entries（按
- * agent_run_id 归集），权限与模型来自运行详情。任何一项取不到都保留 null，
- * 由 UI 显示「未提供」，不能用 0 冒充真实值。
+ * agent_run_id 归集），权限与模型来自运行详情，文件访问来自 file_scope_audit。
+ * 任何一项取不到都保留 null，由 UI 显示「未提供」，不能用 0 冒充真实值。
  */
 export interface RunMetrics {
   detail: RunDetail | null;
   tokens: number | null;
   costUsd: number | null;
   eventCount: number | null;
+  filesAudit: FilesScopeAuditEntry[];
   error: string | null;
 }
 
@@ -101,6 +102,57 @@ export interface RunDetail {
   updated_at?: string | null;
   approval_count?: number;
   resume_count?: number;
+  /** 运行落库时的能力快照（技能 / 工具），JSON 字符串；缺失表示旧运行没有记录。 */
+  capability_snapshot_json?: string | null;
+  /** 运行步骤；`/agent/runs/{id}` 额外返回的只读列表。 */
+  steps?: RunStep[];
+}
+
+/** agent_run_steps 的一步；工具名、状态与变更文件都用于「执行」页签。 */
+export interface RunStep {
+  step_index: number;
+  step_id: string;
+  tool_name: string | null;
+  status: string | null;
+  error: string | null;
+  purpose?: string | null;
+  verification_status?: string | null;
+  changed_files?: string[] | null;
+  created_at?: string | null;
+  completed_at?: string | null;
+}
+
+/** 运行级能力快照：技能版本钉定与工具可用性。 */
+export interface RunCapabilitySnapshot {
+  generated_at?: string | null;
+  mode?: string | null;
+  harness?: string | null;
+  skills: Array<{
+    id?: string | null;
+    name?: string | null;
+    version?: string | null;
+    pinned?: boolean;
+  }>;
+  tools: Array<{
+    id?: string | null;
+    name?: string | null;
+    status?: string | null;
+    reasons?: string[];
+  }>;
+  summary?: unknown;
+}
+
+/** file_scope_audit 的一条真实文件访问决策。 */
+export interface FilesScopeAuditEntry {
+  agent_run_id: string | null;
+  task_id: string | null;
+  worktree_id: string | null;
+  device_id: string | null;
+  operation: string;
+  normalized_path: string;
+  decision: string;
+  rejection_reason: string | null;
+  created_at: string;
 }
 
 export type TimelineScope = "all" | "selected";

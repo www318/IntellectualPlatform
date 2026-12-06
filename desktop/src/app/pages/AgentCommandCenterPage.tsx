@@ -1,11 +1,12 @@
 /**
  * Agent Command Center：多 Agent 任务编排的统一入口。
  *
- * 四个区域分责明确，不要让它们抢同一块注意力：
- *   左  任务导航      —— 看有哪些任务树
- *   中  任务拓扑画布   —— 看谁在做什么、谁产出了谁（视觉中心）
- *   右  Agent 详情    —— 看单个 Agent 的状态、沙箱与结果
- *   下  执行时间线    —— 看过程、并行泳道、错误
+ * 五个区域分责明确，不要让它们抢同一块注意力：
+ *   顶  Run Context Bar —— 当前任务、真实计数与动作
+ *   左  任务导航        —— Team Run / 任务 / 执行节点
+ *   中  任务拓扑画布     —— 看谁在做什么、谁产出了谁（视觉中心）
+ *   右  Agent Inspector —— 看单个 Agent 的状态、上下文与结果
+ *   下  执行时间线      —— 看并行泳道、工具调用与错误
  *
  * 数据流单向：api 层取数 → 本页 store → 各面板订阅。不让每个面板自己拉一份，
  * 否则画布显示执行中、右侧显示已完成这类不一致迟早出现。
@@ -25,8 +26,9 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
-import { Button, EmptyState, ErrorState, LoadingState, PageHead } from "../ui";
+import { Button, EmptyState, ErrorState, LoadingState } from "../ui";
 import { fmtDuration, statusMeta, toast } from "../../ui";
+import type { TeamBoard } from "../../types";
 import { CONNECTION_META } from "../realtime/labels";
 import type { RealtimeConnection } from "../realtime/realtime";
 import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
@@ -35,8 +37,11 @@ import { AgentInspector } from "./agent-command-center/AgentInspector";
 import { AgentTreeCanvas } from "./agent-command-center/AgentTreeCanvas";
 import { ExecutionTimeline } from "./agent-command-center/ExecutionTimeline";
 import {
+  cancelAgentRun,
+  cancelTeamRun,
   fetchActiveRootRuns,
   fetchRunTree,
+  fetchTeamBoardForSupervisor,
   mergeTimelineEntries,
   openTimelineStream,
   recoverTimeline,
@@ -46,8 +51,10 @@ import {
   DEFAULT_CENTER_LAYOUT,
   DEFAULT_INSPECTOR_WIDTH,
   DEFAULT_NAV_WIDTH,
+  DEFAULT_TIMELINE_HEIGHT,
   clampInspectorWidth,
   clampNavWidth,
+  clampTimelineHeight,
   readCenterLayout,
   writeCenterLayout,
   type CenterLayoutPrefs,
@@ -78,9 +85,14 @@ export function AgentCommandCenterPage() {
   const [treeError, setTreeError] = useState<string | null>(null);
   const [childStreams, setChildStreams] = useState<Record<string, ChildStream>>({});
   const [liveRunId, setLiveRunId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [focusMode, setFocusMode] = useState(false);
+  const [teamBoard, setTeamBoard] = useState<TeamBoard | null>(null);
   const [prefs, setPrefs] = useState<CenterLayoutPrefs>(() => readCenterLayout());
   /** 只接受最新一次树请求的结果，避免快速切换根运行时旧响应回写。 */
   const treeRequestRef = useRef(0);
+  /** 同上：Team Run 看板也必须只接受当前根运行的结果。 */
+  const teamRequestRef = useRef(0);
 
   useEffect(() => {
     writeCenterLayout(prefs);
@@ -104,6 +116,13 @@ export function AgentCommandCenterPage() {
   const selectedNode = useMemo(
     () => runs.find((run) => run.run_id === selectedRunId) ?? null,
     [runs, selectedRunId],
+  );
+  const activeRoot = useMemo(
+    () =>
+      runs.find((run) => run.run_id === activeRootId) ??
+      roots.find((run) => run.run_id === activeRootId) ??
+      null,
+    [activeRootId, roots, runs],
   );
 
   // 选中的 Agent 优先订阅；其余子运行也各占一条，直到上限。已完成的子运行
@@ -176,7 +195,8 @@ export function AgentCommandCenterPage() {
       const tree = await fetchRunTree(runId);
       if (request !== treeRequestRef.current) return;
       const nextRuns = tree.runs ?? [];
-      setRuns(nextRuns);
+      // 5 秒刷新时只有真正变化的运行才换对象，画布布局与 memo 才能复用。
+      setRuns((previous) => mergeRuns(previous, nextRuns));
       setSelectedRunId((current) => {
         if (current && nextRuns.some((run) => run.run_id === current)) return current;
         return tree.root_run_id ?? nextRuns[0]?.run_id ?? null;
@@ -192,6 +212,25 @@ export function AgentCommandCenterPage() {
     }
   }, []);
 
+  /**
+   * 根运行对应的 Team Run 看板。
+   *
+   * 这是可选增强：没有关联 Team Run（或旧服务端不支持精确查询）时保持 null，
+   * 页面用真实运行数据照常工作，不把别的团队看板套在当前任务上。
+   */
+  const loadTeam = useCallback(async (runId: string) => {
+    const request = ++teamRequestRef.current;
+    try {
+      const board = await fetchTeamBoardForSupervisor(runId);
+      if (request !== teamRequestRef.current) return;
+      setTeamBoard(board);
+    } catch {
+      // Team Run 是可选增强：轮询失败时保留上一份同一根运行的真实看板，
+      // 避免任务与 Worktree 在瞬时网络抖动中消失；切换根运行时已主动清空。
+      if (request !== teamRequestRef.current) return;
+    }
+  }, []);
+
   const loadRoots = useCallback(async () => {
     setLoading(true);
     setListError(null);
@@ -203,45 +242,50 @@ export function AgentCommandCenterPage() {
         setActiveRootId(null);
         setRuns([]);
         setSelectedRunId(null);
+        setTeamBoard(null);
         setTreeError(null);
         return;
       }
       setActiveRootId(first.run_id);
       setSelectedRunId(first.run_id);
       await loadTree(first.run_id);
+      void loadTeam(first.run_id);
     } catch (cause) {
       setListError(cause instanceof Error ? cause.message : "加载任务列表失败");
       toast("加载任务列表失败", "error");
     } finally {
       setLoading(false);
     }
-  }, [loadTree, initialRunId]);
+  }, [loadTeam, loadTree, initialRunId]);
 
   useEffect(() => {
     void loadRoots();
   }, [loadRoots]);
 
-  // 子运行的状态变化不一定产生根事件，任务树继续按固定间隔刷新。
+  // 子运行的状态变化不一定产生根事件，任务树与 Team Run 看板继续按固定间隔刷新。
   useEffect(() => {
     if (!activeRootId) return undefined;
     const timer = window.setInterval(() => {
       void loadTree(activeRootId, true);
+      void loadTeam(activeRootId);
     }, REFRESH_MS);
     return () => window.clearInterval(timer);
-  }, [activeRootId, loadTree]);
+  }, [activeRootId, loadTeam, loadTree]);
 
   const handleSelectRoot = useCallback(
     async (runId: string) => {
       if (runId === activeRootId) return;
       setActiveRootId(runId);
       setSelectedRunId(null);
-      // 旧树与旧子流立即清空，避免切换瞬间用新任务名显示上一棵树。
+      // 旧树、旧子流与旧 Team Run 立即清空，避免切换瞬间张冠李戴。
       setRuns([]);
       setChildStreams({});
+      setTeamBoard(null);
       setTreeError(null);
       await loadTree(runId);
+      void loadTeam(runId);
     },
-    [activeRootId, loadTree],
+    [activeRootId, loadTeam, loadTree],
   );
 
   const handleOpenRun = useCallback(
@@ -257,6 +301,21 @@ export function AgentCommandCenterPage() {
     },
     [navigate],
   );
+
+  const handleCancel = useCallback(async () => {
+    if (!activeRootId) return;
+    const title = teamBoard?.run.objective || activeRoot?.question || activeRootId;
+    if (!window.confirm(`确定取消「${title}」吗？`)) return;
+    try {
+      if (teamBoard) await cancelTeamRun(teamBoard.run.id);
+      else await cancelAgentRun(activeRootId);
+      toast("已提交取消请求", "ok");
+      await loadTree(activeRootId);
+      void loadTeam(activeRootId);
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : "取消失败", "error");
+    }
+  }, [activeRoot, activeRootId, loadTeam, loadTree, teamBoard]);
 
   const beginResize = useCallback(
     (kind: "nav" | "inspector", event: ReactPointerEvent<HTMLButtonElement>) => {
@@ -284,6 +343,29 @@ export function AgentCommandCenterPage() {
     [prefs.inspectorWidth, prefs.navWidth],
   );
 
+  const beginTimelineResize = useCallback(
+    (event: ReactPointerEvent<HTMLButtonElement>) => {
+      event.preventDefault();
+      const startY = event.clientY;
+      const startHeight = prefs.timelineHeight;
+      document.body.classList.add("layout-resizing");
+      const onMove = (move: PointerEvent) => {
+        setPrefs((current) => ({
+          ...current,
+          timelineHeight: clampTimelineHeight(startHeight - (move.clientY - startY)),
+        }));
+      };
+      const onUp = () => {
+        document.body.classList.remove("layout-resizing");
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    },
+    [prefs.timelineHeight],
+  );
+
   const resetLayout = useCallback(() => {
     setPrefs({ ...DEFAULT_CENTER_LAYOUT });
   }, []);
@@ -301,11 +383,14 @@ export function AgentCommandCenterPage() {
       : prefs.inspectorWidth !== DEFAULT_INSPECTOR_WIDTH
         ? { "--acc-inspector-width": `${prefs.inspectorWidth}px` }
         : {}),
+    ...(prefs.timelineHeight !== DEFAULT_TIMELINE_HEIGHT
+      ? { "--acc-timeline-height": `${prefs.timelineHeight}px` }
+      : {}),
   } as CSSProperties;
 
   const runningCount = runs.filter((run) => run.status === "running" || run.status === "in_progress").length;
   const doneCount = runs.filter((run) => run.status === "completed" || run.status === "succeeded").length;
-  const failedCount = runs.filter((run) => run.status === "failed").length;
+  const failedCount = runs.filter((run) => isFailedStatus(run.status)).length;
   const conn = CONNECTION_META[stream.connection];
   const childError = streamRunIds
     .map((runId) => childStreams[runId]?.error)
@@ -318,52 +403,128 @@ export function AgentCommandCenterPage() {
       : stream.connection;
   const selectedStreamError = selectedChildStream?.error || stream.error || null;
 
+  const rootMeta = statusMeta((teamBoard?.run.status ?? activeRoot?.status ?? "queued").toLowerCase());
+  const liveTokens = useMemo(() => {
+    let total = 0;
+    let reported = false;
+    for (const entry of timelineEntries) {
+      if (entry.type !== "execution.usage.reported") continue;
+      total += Number(entry.raw.prompt_tokens ?? 0) + Number(entry.raw.completion_tokens ?? 0);
+      reported = true;
+    }
+    return reported ? total : null;
+  }, [timelineEntries]);
+  const tokens = teamBoard ? teamBoard.run.total_tokens : liveTokens;
+  const duration = activeRoot ? fmtDuration(activeRoot.created_at, activeRoot.updated_at) : "—";
+  const title = teamBoard?.run.objective || activeRoot?.question || "未选择任务";
+  const subtitle = activeRoot
+    ? teamBoard
+      ? `${teamBoard.run.team_name || "Agent Team"} · Team Run #${shortId(teamBoard.run.id)}`
+      : `Agent Run #${shortId(activeRoot.run_id)} · ${activeRoot.agent_name || "多 Agent 任务"}`
+    : "Agent Command Center";
+  const activeStatus = (teamBoard?.run.status ?? activeRoot?.status ?? "").toLowerCase();
+  const canCancel =
+    Boolean(activeRootId) &&
+    !["completed", "succeeded", "partial", "failed", "cancelled", "canceled"].includes(activeStatus);
+
+  const childRuns = useMemo(
+    () => runs.filter((run) => run.run_id !== activeRootId),
+    [activeRootId, runs],
+  );
+  const filteredRoots = useMemo(() => {
+    const text = query.trim().toLowerCase();
+    if (!text) return roots;
+    return roots.filter((run) => matchesRun(run, text));
+  }, [query, roots]);
+  const filteredTasks = useMemo(() => {
+    if (!teamBoard) return [];
+    const text = query.trim().toLowerCase();
+    return teamBoard.tasks.filter(
+      (task) =>
+        !text ||
+        `${task.task_key} ${task.title} ${task.agent_name ?? ""}`.toLowerCase().includes(text),
+    );
+  }, [query, teamBoard]);
+  const filteredChildren = useMemo(() => {
+    const text = query.trim().toLowerCase();
+    return text ? childRuns.filter((run) => matchesRun(run, text)) : childRuns;
+  }, [childRuns, query]);
+
   return (
     <section className="view active acc-root">
-      <PageHead
-        title="Agent 指挥中心"
-        description="多 Agent 任务编排、执行追踪与结果交付"
-        meta={
-          <>
-            <span className={`chip ${conn.tone}`} role="status" aria-live="polite">
-              {conn.label}
-            </span>
-            {activeRootId ? <span className="acc-root-id">任务 {activeRootId.slice(0, 8)}</span> : null}
-          </>
-        }
-        actions={
-          <div className="acc-header-actions">
-            <div className="acc-header-stats">
-              <span className="chip brand">运行中 {runningCount}</span>
-              <span className="chip ok">完成 {doneCount}</span>
-              <span className="chip danger">失败 {failedCount}</span>
-            </div>
-            <div className="acc-layout-actions" role="group" aria-label="布局控制">
-              <Button
-                size="sm"
-                variant="secondary"
-                aria-pressed={!prefs.navCollapsed}
-                onClick={() => setPrefs((current) => ({ ...current, navCollapsed: !current.navCollapsed }))}
-              >
-                {prefs.navCollapsed ? "显示任务导航" : "收起任务导航"}
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                aria-pressed={!prefs.inspectorCollapsed}
-                onClick={() =>
-                  setPrefs((current) => ({ ...current, inspectorCollapsed: !current.inspectorCollapsed }))
-                }
-              >
-                {prefs.inspectorCollapsed ? "显示 Agent 详情" : "收起 Agent 详情"}
-              </Button>
-              <Button size="sm" variant="secondary" onClick={resetLayout}>
-                重置布局
-              </Button>
-            </div>
-          </div>
-        }
-      />
+      <h1 className="acc-sr-only">Agent 指挥中心</h1>
+
+      <header className="acc-contextbar" aria-label="当前运行">
+        <div className="acc-ctx-run">
+          <strong title={title}>{title}</strong>
+          <small>{subtitle}</small>
+        </div>
+        <span className={`chip ${rootMeta.tone}`}>{rootMeta.label}</span>
+
+        <div className="acc-ctx-stats">
+          <span className={`chip ${conn.tone}`} role="status" aria-live="polite">
+            {conn.label}
+          </span>
+          <span className="chip brand">运行中 {runningCount}</span>
+          <span className="chip ok">完成 {doneCount}</span>
+          <span className="chip danger">失败 {failedCount}</span>
+          <span className="ctx-stat"><em>Agents</em><b>{runs.length}</b></span>
+          <span className="ctx-stat">
+            <em>Tokens</em>
+            <b>{tokens == null ? "—" : tokens.toLocaleString("zh-CN")}</b>
+          </span>
+          <span className="ctx-stat"><em>Duration</em><b>{duration}</b></span>
+        </div>
+
+        <div className="acc-ctx-actions">
+          <Button
+            size="sm"
+            variant={focusMode ? "primary" : "secondary"}
+            aria-pressed={focusMode}
+            onClick={() => setFocusMode((value) => !value)}
+          >
+            聚焦
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={!activeRootId}
+            onClick={() => activeRootId && handleOpenRun(activeRootId)}
+          >
+            打开 Run
+          </Button>
+          <Button
+            size="sm"
+            variant="danger"
+            disabled={!canCancel}
+            onClick={() => void handleCancel()}
+          >
+            取消运行
+          </Button>
+          <span className="acc-ctx-divider" aria-hidden="true" />
+          <Button
+            size="sm"
+            variant="secondary"
+            aria-pressed={!prefs.navCollapsed}
+            onClick={() => setPrefs((current) => ({ ...current, navCollapsed: !current.navCollapsed }))}
+          >
+            {prefs.navCollapsed ? "显示任务导航" : "收起任务导航"}
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            aria-pressed={!prefs.inspectorCollapsed}
+            onClick={() =>
+              setPrefs((current) => ({ ...current, inspectorCollapsed: !current.inspectorCollapsed }))
+            }
+          >
+            {prefs.inspectorCollapsed ? "显示 Agent 详情" : "收起 Agent 详情"}
+          </Button>
+          <Button size="sm" variant="secondary" onClick={resetLayout}>
+            重置布局
+          </Button>
+        </div>
+      </header>
 
       <div
         className={`acc-body${prefs.navCollapsed ? " nav-collapsed" : ""}${
@@ -374,41 +535,131 @@ export function AgentCommandCenterPage() {
         {!prefs.navCollapsed ? (
           <nav className="acc-nav" aria-label="多 Agent 任务">
             <header className="acc-nav-head">
-              <strong>任务</strong>
+              <strong>任务导航</strong>
               <span className="acc-nav-count">{roots.length}</span>
             </header>
-            {loading && !roots.length ? <LoadingState rows={3} label="正在读取任务列表" /> : null}
-            {listError ? (
-              <ErrorState
-                title="无法读取任务列表"
-                message={listError}
-                retry={() => void loadRoots()}
+            <label className="acc-nav-search">
+              <span className="acc-sr-only">筛选任务或 Agent</span>
+              <input
+                type="search"
+                value={query}
+                placeholder="筛选任务或 Agent"
+                onChange={(event) => setQuery(event.target.value)}
               />
-            ) : null}
-            {!loading && !listError && !roots.length ? (
-              <EmptyState
-                title="还没有多 Agent 任务"
-                description="在会话里让 Agent 使用委派工具，或从运行列表打开一个父子运行。"
-                action={<Button size="sm" onClick={() => navigate("tasks")}>打开任务中心</Button>}
-              />
-            ) : null}
-            <ul className="acc-nav-list">
-            {roots.map((root) => (
-              <li key={root.run_id}>
-                <button
-                  type="button"
-                  className={root.run_id === activeRootId ? "acc-nav-item active" : "acc-nav-item"}
-                  aria-current={root.run_id === activeRootId ? "true" : undefined}
-                  onClick={() => void handleSelectRoot(root.run_id)}
-                >
-                  <span className="acc-nav-title">{truncate(root.question, 34)}</span>
-                  <span className="acc-nav-meta">
-                    {fmtDuration(root.created_at, root.updated_at)} · {statusMeta(root.status).label}
-                  </span>
-                </button>
-              </li>
-            ))}
-            </ul>
+            </label>
+            <div className="acc-nav-scroll">
+              {loading && !roots.length ? <LoadingState rows={3} label="正在读取任务列表" /> : null}
+              {listError ? (
+                <ErrorState
+                  title="无法读取任务列表"
+                  message={listError}
+                  retry={() => void loadRoots()}
+                />
+              ) : null}
+              {!loading && !listError && !roots.length ? (
+                <EmptyState
+                  title="还没有多 Agent 任务"
+                  description="在会话里让 Agent 使用委派工具，或从运行列表打开一个父子运行。"
+                  action={<Button size="sm" onClick={() => navigate("tasks")}>打开任务中心</Button>}
+                />
+              ) : null}
+
+              {roots.length ? (
+                <>
+                  <div className="acc-nav-label">TEAM RUNS <b>{filteredRoots.length}</b></div>
+                  <ul className="acc-nav-list">
+                    {filteredRoots.map((root) => {
+                      const meta = statusMeta(root.status);
+                      return (
+                        <li key={root.run_id}>
+                          <button
+                            type="button"
+                            className={root.run_id === activeRootId ? "acc-run-item active" : "acc-run-item"}
+                            aria-current={root.run_id === activeRootId ? "true" : undefined}
+                            onClick={() => void handleSelectRoot(root.run_id)}
+                          >
+                            <span className="acc-run-item-top">
+                              <strong title={root.question ?? undefined}>{truncate(root.question, 28)}</strong>
+                              <span className={`chip ${meta.tone}`}>{meta.label}</span>
+                            </span>
+                            <span className="acc-run-item-obj">
+                              {root.agent_name || "多 Agent 任务"}
+                            </span>
+                            <span className="acc-run-item-meta">
+                              #{shortId(root.run_id)} · {fmtDuration(root.created_at, root.updated_at)}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
+              ) : null}
+
+              {teamBoard ? (
+                <>
+                  <div className="acc-nav-label">TASKS <b>{filteredTasks.length}</b></div>
+                  <ul className="acc-nav-list">
+                    {filteredTasks.map((task) => {
+                      const meta = statusMeta((task.status ?? "").toLowerCase());
+                      const target = task.child_run_id;
+                      return (
+                        <li key={task.id} className="acc-task-group">
+                          <button
+                            type="button"
+                            className={`acc-task-row${target && target === selectedRunId ? " active" : ""}`}
+                            title={target ? task.instruction : "该任务尚未产生子运行"}
+                            onClick={() => {
+                              if (target) setSelectedRunId(target);
+                              else if (activeRootId) setSelectedRunId(activeRootId);
+                            }}
+                          >
+                            <span className="acc-task-key">{task.task_key}</span>
+                            <span className="acc-task-name">{task.title}</span>
+                            <span className={`acc-task-state ${meta.tone}`}>{meta.label}</span>
+                          </button>
+                          {task.worktree ? (
+                            <div className="acc-task-wt" title={`${task.worktree.branch} · ${task.worktree.status}`}>
+                              ⎇ {task.worktree.branch}
+                            </div>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {!filteredTasks.length ? (
+                    <p className="acc-nav-note">没有符合筛选条件的任务。</p>
+                  ) : null}
+                </>
+              ) : childRuns.length ? (
+                <>
+                  <div className="acc-nav-label">执行节点 <b>{filteredChildren.length}</b></div>
+                  <ul className="acc-nav-list">
+                    {filteredChildren.map((run) => {
+                      const meta = statusMeta(run.status);
+                      return (
+                        <li key={run.run_id}>
+                          <button
+                            type="button"
+                            className={`acc-task-row${run.run_id === selectedRunId ? " active" : ""}`}
+                            onClick={() => setSelectedRunId(run.run_id)}
+                          >
+                            <span className="acc-task-key">{run.child_sequence + 1}</span>
+                            <span className="acc-task-name">{run.agent_name || truncate(run.question, 24)}</span>
+                            <span className={`acc-task-state ${meta.tone}`}>{meta.label}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
+              ) : null}
+            </div>
+            <footer className="acc-nav-foot">
+              <i className={`acc-nav-dot ${conn.tone}`} aria-hidden="true" />
+              <span>{conn.label}</span>
+              <span className="acc-nav-runtime">Pegasus Runtime</span>
+            </footer>
           </nav>
         ) : null}
 
@@ -430,10 +681,19 @@ export function AgentCommandCenterPage() {
             liveRunId={liveRunId}
             loading={treeLoading}
             error={treeError}
+            focusMode={focusMode}
+            onFocusModeChange={setFocusMode}
             onSelect={setSelectedRunId}
             onOpen={handleOpenRun}
             onRetry={() => (activeRootId ? void loadTree(activeRootId) : undefined)}
             onOpenTasks={() => navigate("tasks")}
+          />
+          <button
+            type="button"
+            className="acc-timeline-resizer"
+            aria-label="调整执行时间线高度"
+            title="拖动调整执行时间线高度"
+            onPointerDown={beginTimelineResize}
           />
           <ExecutionTimeline
             entries={timelineEntries}
@@ -467,6 +727,7 @@ export function AgentCommandCenterPage() {
             entries={timelineEntries}
             connection={selectedConnection}
             streamError={selectedStreamError}
+            teamBoard={teamBoard}
             onOpenRun={handleOpenRun}
             onOpenTrace={handleOpenTrace}
           />
@@ -513,8 +774,53 @@ function RunEventCollector({
   return null;
 }
 
+/** 5 秒刷新里的增量合并：未变化的运行保持原对象，画布布局与 memo 不失效。 */
+function mergeRuns(previous: AgentNode[], next: AgentNode[]): AgentNode[] {
+  if (previous.length !== next.length) return next;
+  let changed = false;
+  const merged = next.map((run, index) => {
+    const old = previous[index];
+    if (old && old.run_id === run.run_id && sameRun(old, run)) return old;
+    changed = true;
+    return run;
+  });
+  return changed ? merged : previous;
+}
+
+function sameRun(a: AgentNode, b: AgentNode): boolean {
+  return (
+    a.run_id === b.run_id &&
+    a.parent_run_id === b.parent_run_id &&
+    a.root_run_id === b.root_run_id &&
+    a.delegation_step_id === b.delegation_step_id &&
+    a.child_sequence === b.child_sequence &&
+    a.delegation_depth === b.delegation_depth &&
+    a.agent_id === b.agent_id &&
+    a.agent_name === b.agent_name &&
+    a.status === b.status &&
+    a.sandbox_profile === b.sandbox_profile &&
+    a.question === b.question &&
+    a.answer === b.answer &&
+    a.error === b.error &&
+    a.created_at === b.created_at &&
+    a.updated_at === b.updated_at
+  );
+}
+
+function matchesRun(run: AgentNode, text: string): boolean {
+  return `${run.run_id} ${run.agent_name ?? ""} ${run.question ?? ""}`.toLowerCase().includes(text);
+}
+
+function isFailedStatus(status: string): boolean {
+  return status === "failed" || status === "cancelled" || status === "canceled" || status === "blocked";
+}
+
 function truncate(value: string | null, max: number): string {
   const text = (value ?? "").replace(/\s+/g, " ").trim();
   if (!text) return "未命名任务";
   return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+function shortId(value: string): string {
+  return value.length > 8 ? value.slice(0, 8) : value;
 }

@@ -2,10 +2,14 @@
  * 右侧 Agent 详情面板。
  *
  * 画布只回答「谁在做什么」，这里回答「为什么、用了什么、结果是什么」。
- * 页签分责明确：概览看身份、血缘与真实指标，事件看过程，沙箱看权限，结果看交付。
+ * 五个页签分责明确：
+ *   概览   身份、血缘与真实指标
+ *   事件   过程事件（由页面统一订阅，这里不再另开连接）
+ *   执行   工具步骤、变更加文件与错误
+ *   上下文 Worktree、Files Scope、权限、技能快照与文件访问审计
+ *   结果   最终交付
  *
- * 事件不在这里另开连接：页面已经把根运行与选中子运行的事件合并成唯一数据源，
- * 双订阅只会让同一事件在两条连接上重复到达。
+ * 所有字段都来自真实 API；取不到时显示「未提供」，不用 0 或演示值冒充。
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -15,15 +19,23 @@ import { fmtDuration, fmtTime, statusMeta } from "../../../ui";
 import { eventLabel } from "../../event-labels";
 import { CONNECTION_META } from "../../realtime/labels";
 import type { RealtimeConnection } from "../../realtime/realtime";
+import type { TeamBoard } from "../../../types";
 import { fetchRunMetrics } from "./api";
-import type { AgentNode, RunMetrics, TimelineEntry } from "./types";
+import type {
+  AgentNode,
+  RunCapabilitySnapshot,
+  RunMetrics,
+  RunStep,
+  TimelineEntry,
+} from "./types";
 import { isFailed } from "./layout";
 
 const TABS = [
   { id: "overview", label: "概览" },
   { id: "events", label: "事件" },
-  { id: "sandbox", label: "沙箱" },
-  { id: "result", label: "结果" },
+  { id: "execution", label: "执行" },
+  { id: "context", label: "上下文" },
+  { id: "results", label: "结果" },
 ] as const;
 
 type Tab = (typeof TABS)[number]["id"];
@@ -43,6 +55,8 @@ interface Props {
   /** 选中 Agent 的事件连接状态。 */
   connection: RealtimeConnection;
   streamError: string | null;
+  /** 当前根运行关联的 Team Run 看板；没有关联时为空。 */
+  teamBoard: TeamBoard | null;
   onOpenRun: (runId: string) => void;
   onOpenTrace: (runId: string) => void;
 }
@@ -53,6 +67,7 @@ export function AgentInspector({
   entries,
   connection,
   streamError,
+  teamBoard,
   onOpenRun,
   onOpenTrace,
 }: Props) {
@@ -109,12 +124,21 @@ export function AgentInspector({
     return () => controller.abort();
   }, [runId]);
 
+  const capability = useMemo(
+    () => parseCapability(metrics?.detail?.capability_snapshot_json),
+    [metrics],
+  );
+  const teamTask = useMemo(
+    () => teamBoard?.tasks.find((task) => task.child_run_id === node?.run_id) ?? null,
+    [node?.run_id, teamBoard],
+  );
+
   if (!node) {
     return (
       <aside className="acc-inspector" aria-label="Agent 详情">
         <EmptyState
           title="未选中 Agent"
-          description="在画布上点击一个节点，这里会显示它的任务、状态与执行记录。"
+          description="在画布或时间线中选择一个节点，这里会显示它的任务、状态与执行记录。"
         />
       </aside>
     );
@@ -134,6 +158,11 @@ export function AgentInspector({
     : metrics?.costUsd == null
       ? "未提供"
       : `$${metrics.costUsd.toFixed(4)}`;
+  const audit = metrics?.filesAudit ?? [];
+  const worktree = teamTask?.worktree?.branch ?? uniqueValue(audit.map((item) => item.worktree_id));
+  const device = uniqueValue(audit.map((item) => item.device_id));
+  const steps = detail?.steps ?? [];
+  const blocked = audit.filter((item) => item.decision === "deny");
 
   return (
     <aside className="acc-inspector" aria-label="Agent 详情">
@@ -170,10 +199,16 @@ export function AgentInspector({
           }
         />
         <Metric
-          label="权限"
-          value={metricsLoading ? "…" : permission ?? "未提供"}
-          missing={!metricsLoading && !permission}
-          title="运行记录中的 permission_mode"
+          label="审批"
+          value={
+            metricsLoading
+              ? "…"
+              : detail?.approval_count == null
+                ? "未提供"
+                : `${detail.approval_count}${node.status === "waiting_approval" ? " 待处理" : ""}`
+          }
+          missing={!metricsLoading && detail?.approval_count == null}
+          title="运行详情中的 approval_count"
         />
       </div>
 
@@ -202,41 +237,8 @@ export function AgentInspector({
             <dd>{node.question || "—"}</dd>
             <dt>状态</dt>
             <dd>{meta.label}</dd>
-            <dt>执行时长</dt>
-            <dd>
-              {duration}
-              <small className="acc-kv-hint">创建 → 最近更新</small>
-            </dd>
-            <dt>Token</dt>
-            <dd>
-              {metricsLoading && liveTokens == null
-                ? "…"
-                : tokens == null
-                  ? <Missing />
-                  : formatInt(tokens)}
-            </dd>
-            <dt>成本</dt>
-            <dd>{metricsLoading ? "…" : metrics?.costUsd == null ? <Missing /> : `$${metrics.costUsd.toFixed(4)}`}</dd>
-            <dt>权限模式</dt>
-            <dd>{metricsLoading ? "…" : permission ?? <Missing />}</dd>
-            <dt>运行模型</dt>
-            <dd>
-              {metricsLoading ? "…" : detail?.model || detail?.model_profile_name || <Missing />}
-            </dd>
-            <dt>Harness</dt>
-            <dd>
-              {metricsLoading ? "…" : detail?.harness_id ? (
-                <code title={detail.harness_id}>{detail.harness_id}</code>
-              ) : (
-                <Missing title="运行记录未提供 Harness 信息" />
-              )}
-            </dd>
-            <dt>工作树</dt>
-            <dd>
-              {metricsLoading ? "…" : <Missing title="运行记录未提供工作树信息" />}
-            </dd>
-            <dt>Agent ID</dt>
-            <dd><code>{node.agent_id ?? "—"}</code></dd>
+            <dt>Run ID</dt>
+            <dd><code>{node.run_id}</code></dd>
             <dt>父运行</dt>
             <dd>
               {node.parent_run_id ? (
@@ -247,26 +249,53 @@ export function AgentInspector({
                 "根运行"
               )}
             </dd>
-            <dt>委派步骤</dt>
-            <dd>{node.delegation_step_id ?? "—"}</dd>
-            <dt>子序列</dt>
-            <dd>{node.child_sequence}</dd>
-            <dt>事件数</dt>
-            <dd>{metricsLoading && !nodeEntries.length ? "…" : eventCount == null ? <Missing /> : formatInt(eventCount)}</dd>
-            <dt>审批次数</dt>
-            <dd>{metricsLoading ? "…" : detail?.approval_count == null ? <Missing /> : detail.approval_count}</dd>
-            <dt>续跑次数</dt>
-            <dd>{metricsLoading ? "…" : detail?.resume_count == null ? <Missing /> : detail.resume_count}</dd>
-            <dt>开始</dt>
-            <dd>{fmtTime(node.created_at)}</dd>
-            <dt>更新</dt>
-            <dd>{fmtTime(node.updated_at)}</dd>
+            <dt>执行时长</dt>
+            <dd>
+              {duration}
+              <small className="acc-kv-hint">创建 → 最近更新</small>
+            </dd>
+
+            <dt className="acc-kv-section">执行环境</dt>
+            <dt>Worktree</dt>
+            <dd>{worktree ? <code>{worktree}</code> : <Missing title="Team Run 任务或文件审计未提供 Worktree" />}</dd>
+            <dt>Files Scope</dt>
+            <dd>{renderScope(teamBoard)}</dd>
+            <dt>设备</dt>
+            <dd>{device ? <code>{device}</code> : <Missing title="文件访问审计未记录设备" />}</dd>
+            <dt>运行模型</dt>
+            <dd>{metricsLoading ? "…" : detail?.model || detail?.model_profile_name || <Missing />}</dd>
+            <dt>Harness</dt>
+            <dd>
+              {metricsLoading ? "…" : detail?.harness_id || capability?.harness ? (
+                <code title={detail?.harness_id ?? capability?.harness ?? ""}>
+                  {detail?.harness_id || capability?.harness}
+                </code>
+              ) : (
+                <Missing title="运行记录未提供 Harness 信息" />
+              )}
+            </dd>
+            <dt>权限</dt>
+            <dd>{metricsLoading ? "…" : permission ?? <Missing />}</dd>
+            <dt>Token</dt>
+            <dd>{tokenValue}</dd>
+            <dt>成本</dt>
+            <dd>{costValue}</dd>
+            <dt>Memory</dt>
+            <dd><Missing title="当前 API 尚未按运行返回 Memory 快照" /></dd>
+            <dt>Skill 快照</dt>
+            <dd>{renderSkills(capability, metricsLoading)}</dd>
             {node.error ? (
               <>
                 <dt>错误</dt>
                 <dd className="danger">{node.error}</dd>
               </>
             ) : null}
+
+            <dt className="acc-kv-section">时间</dt>
+            <dt>开始</dt>
+            <dd>{fmtTime(node.created_at)}</dd>
+            <dt>更新</dt>
+            <dd>{fmtTime(node.updated_at)}</dd>
           </dl>
         ) : null}
 
@@ -314,27 +343,101 @@ export function AgentInspector({
           </>
         ) : null}
 
-        {tab === "sandbox" ? (
-          <dl className="acc-kv">
-            <dt>沙箱档位</dt>
-            <dd>{node.sandbox_profile || <Missing />}</dd>
-            <dt>权限模式</dt>
-            <dd>{metricsLoading ? "…" : permission ?? <Missing />}</dd>
-            <dt>风险天花板</dt>
-            <dd>{node.sandbox_profile === "restricted" ? "MEDIUM" : "CRITICAL"}</dd>
-            <dt>需审批工具</dt>
-            <dd>{node.sandbox_profile === "restricted" ? "不可见" : "按策略"}</dd>
-            <dt>可再委派</dt>
-            <dd>{node.sandbox_profile === "restricted" ? "否（工具不可见）" : "是"}</dd>
-            <dt>说明</dt>
-            <dd>
-              子运行的权限是父权限、Agent 自身授权与本次任务授权的交集，
-              不会因为被委派就继承父 Agent 的高风险工具。
-            </dd>
-          </dl>
+        {tab === "execution" ? (
+          <>
+            {metricsLoading && !steps.length ? (
+              <p className="acc-inspector-note">正在读取运行步骤…</p>
+            ) : null}
+            {steps.length ? (
+              <ul className="acc-step-list">
+                {steps.map((step) => (
+                  <StepRow key={`${step.step_index}-${step.step_id}`} step={step} />
+                ))}
+              </ul>
+            ) : !metricsLoading ? (
+              <EmptyState
+                title="没有工具步骤"
+                description="该运行尚未记录 agent_run_steps；事件流中的工具调用仍可在「事件」页签查看。"
+              />
+            ) : null}
+            <dl className="acc-kv acc-kv-spaced">
+              <dt>委派子运行</dt>
+              <dd>{teamTask ? "1 个任务绑定" : node.delegation_depth === 0 ? "根运行" : "—"}</dd>
+              <dt>事件数</dt>
+              <dd>{metricsLoading && !nodeEntries.length ? "…" : eventCount == null ? <Missing /> : formatInt(eventCount)}</dd>
+              <dt>审批次数</dt>
+              <dd>{metricsLoading ? "…" : detail?.approval_count == null ? <Missing /> : detail.approval_count}</dd>
+              <dt>续跑次数</dt>
+              <dd>{metricsLoading ? "…" : detail?.resume_count == null ? <Missing /> : detail.resume_count}</dd>
+              <dt>变更文件</dt>
+              <dd>{changedFiles(steps).length ? changedFiles(steps).join("、") : <Missing title="步骤记录未提供 changed_files" />}</dd>
+            </dl>
+          </>
         ) : null}
 
-        {tab === "result" ? (
+        {tab === "context" ? (
+          <>
+            <dl className="acc-kv">
+              <dt>Worktree</dt>
+              <dd>{worktree ? <code>{worktree}</code> : <Missing title="Team Run 任务或文件审计未提供 Worktree" />}</dd>
+              <dt>设备</dt>
+              <dd>{device ? <code>{device}</code> : <Missing title="文件访问审计未记录设备" />}</dd>
+              <dt>Files Scope</dt>
+              <dd>{renderScope(teamBoard)}</dd>
+              <dt>沙箱档位</dt>
+              <dd>{node.sandbox_profile || <Missing />}</dd>
+              <dt>权限模式</dt>
+              <dd>{metricsLoading ? "…" : permission ?? <Missing />}</dd>
+              <dt>风险天花板</dt>
+              <dd>{node.sandbox_profile === "restricted" ? "MEDIUM" : "CRITICAL"}</dd>
+              <dt>可再委派</dt>
+              <dd>{node.sandbox_profile === "restricted" ? "否（工具不可见）" : "是"}</dd>
+              <dt>Memory 快照</dt>
+              <dd><Missing title="当前 API 尚未按运行返回 Memory 快照" /></dd>
+              <dt>Skill 快照</dt>
+              <dd>{renderSkills(capability, metricsLoading)}</dd>
+              <dt>能力模式</dt>
+              <dd>{capability?.mode ?? <Missing title="该运行没有 capability_snapshot_json" />}</dd>
+            </dl>
+
+            <h3 className="acc-subhead">文件访问审计</h3>
+            {audit.length ? (
+              <>
+                <dl className="acc-kv">
+                  <dt>访问次数</dt>
+                  <dd>{audit.length}</dd>
+                  <dt>越权拦截</dt>
+                  <dd className={blocked.length ? "danger" : undefined}>{blocked.length}</dd>
+                </dl>
+                <ul className="acc-audit-list">
+                  {audit.slice(-12).reverse().map((item, index) => (
+                    <li key={`${item.created_at}-${index}`}>
+                      <span className={`acc-audit-decision ${item.decision === "deny" ? "bad" : "ok"}`}>
+                        {item.decision === "deny" ? "拒绝" : "允许"}
+                      </span>
+                      <span className="acc-audit-op">{item.operation}</span>
+                      <code title={item.normalized_path}>{item.normalized_path}</code>
+                      {item.rejection_reason ? (
+                        <span className="acc-audit-reason">{item.rejection_reason}</span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <EmptyState
+                title="没有文件访问记录"
+                description="该运行没有通过受控文件访问产生 file_scope_audit 记录。"
+              />
+            )}
+            <p className="acc-inspector-note">
+              子运行的权限是父权限、Agent 自身授权与本次任务授权的交集，
+              不会因为被委派就继承父 Agent 的高风险工具。
+            </p>
+          </>
+        ) : null}
+
+        {tab === "results" ? (
           node.answer ? (
             <pre className="acc-answer">{node.answer}</pre>
           ) : (
@@ -355,6 +458,29 @@ export function AgentInspector({
         </Button>
       </footer>
     </aside>
+  );
+}
+
+function StepRow({ step }: { step: RunStep }) {
+  const duration = fmtDuration(step.created_at, step.completed_at);
+  const failed = step.status === "failed" || Boolean(step.error);
+  const files = step.changed_files ?? [];
+  return (
+    <li className="acc-step">
+      <span className="acc-step-index">{step.step_index}</span>
+      <span className="acc-step-main">
+        <code title={step.tool_name ?? undefined}>{step.tool_name || "未知工具"}</code>
+        {step.purpose ? <span className="acc-step-purpose">{step.purpose}</span> : null}
+        {step.error ? <span className="acc-step-error">{step.error}</span> : null}
+        {files.length ? (
+          <span className="acc-step-files">{files.slice(0, 3).join("、")}{files.length > 3 ? ` +${files.length - 3}` : ""}</span>
+        ) : null}
+      </span>
+      <span className={`acc-step-state ${failed ? "bad" : step.status === "completed" ? "ok" : ""}`}>
+        {failed ? "失败" : step.status === "completed" ? "完成" : step.status || "—"}
+      </span>
+      <span className="acc-step-duration">{duration}</span>
+    </li>
   );
 }
 
@@ -383,6 +509,71 @@ function Missing({ title = "运行记录未提供该字段" }: { title?: string 
       未提供
     </span>
   );
+}
+
+function renderScope(board: TeamBoard | null) {
+  const scope = board?.run.files_scope;
+  if (!scope) {
+    return <Missing title="该运行没有关联 Team Run，或任务未配置 Files Scope" />;
+  }
+  const allowed = scope.allowed_paths?.length ? scope.allowed_paths.join("、") : "无允许路径";
+  return (
+    <>
+      <code>{allowed}</code>
+      <small className="acc-kv-hint">
+        Read {scope.read_permissions ? "on" : "off"} · Write {scope.write_permissions ? "on" : "off"} · Delete{" "}
+        {scope.delete_permissions ? "on" : "off"}
+      </small>
+    </>
+  );
+}
+
+function renderSkills(capability: RunCapabilitySnapshot | null, loading: boolean) {
+  if (loading) return "…";
+  if (!capability?.skills?.length) {
+    return <Missing title="该运行没有 capability_snapshot_json，或快照中没有技能" />;
+  }
+  return (
+    <span className="acc-skill-list">
+      {capability.skills.slice(0, 4).map((skill, index) => (
+        <code key={`${skill.id ?? skill.name ?? index}`} title={skill.id ?? undefined}>
+          {skill.name || skill.id || "未命名技能"}
+          {skill.version ? ` v${skill.version}` : ""}
+          {skill.pinned ? " · pinned" : ""}
+        </code>
+      ))}
+      {capability.skills.length > 4 ? <small>+{capability.skills.length - 4}</small> : null}
+    </span>
+  );
+}
+
+function parseCapability(raw: string | null | undefined): RunCapabilitySnapshot | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as RunCapabilitySnapshot;
+    if (!parsed || typeof parsed !== "object") return null;
+    return {
+      ...parsed,
+      skills: Array.isArray(parsed.skills) ? parsed.skills : [],
+      tools: Array.isArray(parsed.tools) ? parsed.tools : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function uniqueValue(values: Array<string | null | undefined>): string | null {
+  const set = new Set(values.filter((value): value is string => Boolean(value)));
+  if (set.size !== 1) return null;
+  return [...set][0];
+}
+
+function changedFiles(steps: RunStep[]): string[] {
+  const set = new Set<string>();
+  for (const step of steps) {
+    for (const file of step.changed_files ?? []) set.add(file);
+  }
+  return [...set];
 }
 
 function formatInt(value: number): string {

@@ -30,8 +30,8 @@ import type { AgentNode, CanvasNodeLayout } from "./types";
 import { isDone, isFailed, isRunning, layoutTree } from "./layout";
 
 const NODE_WIDTH = 216;
-const NODE_HEIGHT = 96;
-const MIN_ZOOM = 0.5;
+const NODE_HEIGHT = 92;
+const MIN_ZOOM = 0.4;
 const MAX_ZOOM = 1.5;
 const ZOOM_STEP = 0.1;
 
@@ -42,6 +42,9 @@ interface Props {
   liveRunId?: string | null;
   loading?: boolean;
   error?: string | null;
+  /** 聚焦模式：只保留选中节点的祖先 / 后代，其余降噪。 */
+  focusMode?: boolean;
+  onFocusModeChange?: (enabled: boolean) => void;
   onSelect: (runId: string) => void;
   onOpen: (runId: string) => void;
   onRetry?: () => void;
@@ -79,6 +82,9 @@ interface NodeCardProps {
   item: CanvasNodeLayout;
   selected: boolean;
   live: boolean;
+  dimmed: boolean;
+  collapsed: boolean;
+  totalChildren: number;
   tabbable: boolean;
   onSelect: (runId: string) => void;
   onOpen: (runId: string) => void;
@@ -93,7 +99,19 @@ function dotClass(status: string): string {
   return "is-warn";
 }
 
-function NodeCard({ item, selected, live, tabbable, onSelect, onOpen, onMove, register }: NodeCardProps) {
+const NodeCard = memo(function NodeCard({
+  item,
+  selected,
+  live,
+  dimmed,
+  collapsed,
+  totalChildren,
+  tabbable,
+  onSelect,
+  onOpen,
+  onMove,
+  register,
+}: NodeCardProps) {
   const { node } = item;
   const handleClick = (event: MouseEvent) => {
     event.stopPropagation();
@@ -126,10 +144,13 @@ function NodeCard({ item, selected, live, tabbable, onSelect, onOpen, onMove, re
     }
   };
 
+  const waiting = node.status === "waiting_approval" || node.status === "waiting_input";
   return (
     <div
       ref={(element) => register(node.run_id, element)}
-      className={`${statusClass(node.status)}${selected ? " selected" : ""}${live ? " live" : ""}`}
+      className={`${statusClass(node.status)}${selected ? " selected" : ""}${live ? " live" : ""}${
+        dimmed ? " dimmed" : ""
+      }${collapsed ? " collapsed" : ""}`}
       style={{ left: item.x, top: item.y, width: NODE_WIDTH, height: NODE_HEIGHT }}
       onClick={handleClick}
       onDoubleClick={handleDoubleClick}
@@ -148,15 +169,20 @@ function NodeCard({ item, selected, live, tabbable, onSelect, onOpen, onMove, re
         <span className="acc-node-state">{shortStatus(node.status)}</span>
       </div>
       <div className="acc-node-task">{truncate(node.question, 64)}</div>
-      <div className="acc-node-meta">
-        <span>层级 {node.delegation_depth}</span>
-        <span>{item.children.length ? `子 ${item.children.length}` : "叶子"}</span>
-        <span>{fmtDuration(node.created_at, node.updated_at)}</span>
+      <div className="acc-node-foot">
+        <span className="acc-node-duration">{fmtDuration(node.created_at, node.updated_at)}</span>
+        <span className="acc-node-children">
+          {totalChildren ? (collapsed ? `子 ${totalChildren} · 已折叠` : `子 ${totalChildren}`) : "叶子"}
+        </span>
+        {waiting ? <span className="acc-node-flag warn">待审批</span> : null}
+        {!waiting && (node.error || isFailed(node.status)) ? (
+          <span className="acc-node-flag bad">失败</span>
+        ) : null}
         <span className="acc-node-id">{shortId(node.run_id)}</span>
       </div>
     </div>
   );
-}
+});
 
 function truncate(value: string | null, max: number): string {
   const text = (value ?? "").replace(/\s+/g, " ").trim();
@@ -172,12 +198,12 @@ function Edge({
   from,
   to,
   failed,
-  index,
+  dimmed,
 }: {
   from: CanvasNodeLayout | undefined;
   to: CanvasNodeLayout | undefined;
   failed: boolean;
-  index: number;
+  dimmed: boolean;
 }) {
   if (!from || !to) return null;
   const x1 = from.x + NODE_WIDTH;
@@ -187,8 +213,7 @@ function Edge({
   const mid = (x1 + x2) / 2;
   return (
     <path
-      key={`${from.node.run_id}-${to.node.run_id}-${index}`}
-      className={failed ? "acc-edge failed" : "acc-edge"}
+      className={`acc-edge${failed ? " failed" : ""}${dimmed ? " dimmed" : ""}`}
       d={`M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`}
       fill="none"
     />
@@ -201,17 +226,65 @@ function AgentTreeCanvasInner({
   liveRunId = null,
   loading = false,
   error = null,
+  focusMode = false,
+  onFocusModeChange,
   onSelect,
   onOpen,
   onRetry,
   onOpenTasks,
 }: Props) {
-  const layout = useMemo(() => layoutTree(runs), [runs]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+
+  // 父 → 子映射只依赖运行列表；折叠与聚焦都复用它，不重复遍历。
+  const childrenMap = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const run of runs) {
+      if (!run.parent_run_id) continue;
+      const list = map.get(run.parent_run_id) ?? [];
+      list.push(run.run_id);
+      map.set(run.parent_run_id, list);
+    }
+    return map;
+  }, [runs]);
+
+  const totalChildren = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const [parent, list] of childrenMap) map.set(parent, list.length);
+    return map;
+  }, [childrenMap]);
+
+  const hidden = useMemo(() => {
+    const set = new Set<string>();
+    if (!collapsed.size) return set;
+    const walk = (runId: string) => {
+      for (const child of childrenMap.get(runId) ?? []) {
+        if (set.has(child)) continue;
+        set.add(child);
+        walk(child);
+      }
+    };
+    for (const runId of collapsed) walk(runId);
+    return set;
+  }, [childrenMap, collapsed]);
+
+  const visibleRuns = useMemo(
+    () => (hidden.size ? runs.filter((run) => !hidden.has(run.run_id)) : runs),
+    [runs, hidden],
+  );
+
+  const layout = useMemo(() => layoutTree(visibleRuns), [visibleRuns]);
+  const byId = useMemo(() => {
+    const map = new Map<string, CanvasNodeLayout>();
+    for (const item of layout.nodes) map.set(item.node.run_id, item);
+    return map;
+  }, [layout.nodes]);
+
   const zoomBy = useCallback((delta: number) => {
     setZoom((current) => clampZoom(current + delta));
   }, []);
+
   const fit = useCallback(() => {
     const element = scrollRef.current;
     if (!element || !layout.width || !layout.height) return;
@@ -222,11 +295,12 @@ function AgentTreeCanvasInner({
     );
     setZoom(clampZoom(next));
   }, [layout.width, layout.height]);
-  const byId = useMemo(() => {
-    const map = new Map<string, CanvasNodeLayout>();
-    for (const item of layout.nodes) map.set(item.node.run_id, item);
-    return map;
-  }, [layout.nodes]);
+
+  const resetView = useCallback(() => {
+    setZoom(1);
+    const element = scrollRef.current;
+    if (element) scrollTo(element, { left: 0, top: 0, behavior: "auto" });
+  }, []);
 
   // 缩放时保持视口中心不动，否则放大后用户会丢失刚才看的位置。
   const previousZoom = useRef(zoom);
@@ -250,7 +324,7 @@ function AgentTreeCanvasInner({
   // 一个偏小的比例；用 ResizeObserver 等到画布有可用尺寸后再适配一次。
   const fittedKey = useRef<string | null>(null);
   useEffect(() => {
-    const key = runs[0]?.root_run_id ?? runs[0]?.run_id ?? "";
+    const key = visibleRuns[0]?.root_run_id ?? visibleRuns[0]?.run_id ?? "";
     if (!key || fittedKey.current === key) return undefined;
     const element = scrollRef.current;
     if (!element) return undefined;
@@ -275,7 +349,7 @@ function AgentTreeCanvasInner({
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [runs, fit]);
+  }, [visibleRuns, fit]);
 
   const centerOn = useCallback(
     (runId: string, behavior: ScrollBehavior = "smooth") => {
@@ -311,6 +385,17 @@ function AgentTreeCanvasInner({
   useEffect(() => {
     if (selectedRunId) ensureVisible(selectedRunId);
   }, [selectedRunId, ensureVisible]);
+
+  const toggleCollapse = useCallback(() => {
+    if (!selectedRunId) return;
+    // 折叠的是当前选中节点本身，选中不会被隐藏，不必回退选择。
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (next.has(selectedRunId)) next.delete(selectedRunId);
+      else next.add(selectedRunId);
+      return next;
+    });
+  }, [selectedRunId]);
 
   const [panning, setPanning] = useState(false);
   const beginPan = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
@@ -381,6 +466,27 @@ function AgentTreeCanvasInner({
     [ordered, selectedRunId, onSelect],
   );
 
+  // 聚焦模式只降噪，不改变数据：选中节点 + 祖先 + 后代保持常亮。
+  const related = useMemo(() => {
+    if (!focusMode || !selectedRunId) return null;
+    const set = new Set<string>([selectedRunId]);
+    let cursor = runs.find((run) => run.run_id === selectedRunId)?.parent_run_id ?? null;
+    while (cursor) {
+      set.add(cursor);
+      cursor = runs.find((run) => run.run_id === cursor)?.parent_run_id ?? null;
+    }
+    const stack = [selectedRunId];
+    while (stack.length) {
+      const currentId = stack.pop()!;
+      for (const child of childrenMap.get(currentId) ?? []) {
+        if (set.has(child)) continue;
+        set.add(child);
+        stack.push(child);
+      }
+    }
+    return set;
+  }, [childrenMap, focusMode, runs, selectedRunId]);
+
   if (error) {
     return (
       <div className="acc-canvas empty">
@@ -409,9 +515,10 @@ function AgentTreeCanvasInner({
     );
   }
 
-  const focusableId = runs.some((run) => run.run_id === selectedRunId)
+  const focusableId = visibleRuns.some((run) => run.run_id === selectedRunId)
     ? selectedRunId
     : ordered[0]?.node.run_id ?? null;
+  const selectedCollapsed = Boolean(selectedRunId && collapsed.has(selectedRunId));
 
   return (
     <div className="acc-canvas" role="group" aria-label="Agent 任务拓扑">
@@ -434,12 +541,29 @@ function AgentTreeCanvasInner({
           ＋
         </Button>
         <Button size="sm" onClick={fit}>适配</Button>
+        <Button size="sm" onClick={resetView}>重置</Button>
         <Button
           size="sm"
           disabled={!selectedRunId || !byId.has(selectedRunId)}
           onClick={() => selectedRunId && centerOn(selectedRunId)}
         >
           定位
+        </Button>
+        <span className="acc-canvas-divider" aria-hidden="true" />
+        <Button
+          size="sm"
+          variant={focusMode ? "primary" : "secondary"}
+          aria-pressed={focusMode}
+          onClick={() => onFocusModeChange?.(!focusMode)}
+        >
+          聚焦
+        </Button>
+        <Button
+          size="sm"
+          disabled={!selectedRunId || !totalChildren.get(selectedRunId)}
+          onClick={toggleCollapse}
+        >
+          {selectedCollapsed ? "展开子树" : "折叠子树"}
         </Button>
       </div>
 
@@ -465,13 +589,15 @@ function AgentTreeCanvasInner({
               height={layout.height}
               aria-hidden="true"
             >
-              {layout.edges.map((edge, index) => (
+              {layout.edges.map((edge) => (
                 <Edge
                   key={`${edge.from}->${edge.to}`}
                   from={byId.get(edge.from)}
                   to={byId.get(edge.to)}
                   failed={edge.failed}
-                  index={index}
+                  dimmed={Boolean(
+                    related && (!related.has(edge.from) || !related.has(edge.to)),
+                  )}
                 />
               ))}
             </svg>
@@ -481,6 +607,9 @@ function AgentTreeCanvasInner({
                 item={item}
                 selected={item.node.run_id === selectedRunId}
                 live={item.node.run_id === liveRunId}
+                dimmed={Boolean(related && !related.has(item.node.run_id))}
+                collapsed={collapsed.has(item.node.run_id)}
+                totalChildren={totalChildren.get(item.node.run_id) ?? 0}
                 tabbable={item.node.run_id === focusableId}
                 onSelect={onSelect}
                 onOpen={onOpen}
@@ -495,9 +624,9 @@ function AgentTreeCanvasInner({
       <div className="acc-canvas-legend" aria-label="拓扑图例">
         <span className="acc-legend-item"><i className="acc-legend-dot is-brand" />执行中</span>
         <span className="acc-legend-item"><i className="acc-legend-dot is-ok" />已完成</span>
-        <span className="acc-legend-item"><i className="acc-legend-dot is-warn" />等待</span>
+        <span className="acc-legend-item"><i className="acc-legend-dot is-warn" />等待 / 审批</span>
         <span className="acc-legend-item"><i className="acc-legend-dot is-danger" />失败</span>
-        <span className="acc-legend-item"><i className="acc-legend-line" />委派</span>
+        <span className="acc-legend-item"><i className="acc-legend-line" />父子委派</span>
         <span className="acc-legend-item"><i className="acc-legend-line is-failed" />委派失败</span>
       </div>
     </div>

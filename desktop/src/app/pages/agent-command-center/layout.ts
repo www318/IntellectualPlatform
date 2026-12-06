@@ -8,9 +8,9 @@
 
 import type { AgentNode, CanvasNodeLayout } from "./types";
 
-const COLUMN_WIDTH = 260;
-const ROW_HEIGHT = 132;
-const PADDING = 32;
+const COLUMN_WIDTH = 240;
+const ROW_HEIGHT = 104;
+const PADDING = 24;
 
 export interface TreeLayout {
   nodes: CanvasNodeLayout[];

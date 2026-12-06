@@ -8,17 +8,22 @@
 
 export const ACC_LAYOUT_KEY = "ipx.desktop.agentCenter.layout.v1";
 
-export const DEFAULT_NAV_WIDTH = 200;
-export const MIN_NAV_WIDTH = 180;
+export const DEFAULT_NAV_WIDTH = 224;
+export const MIN_NAV_WIDTH = 200;
 export const MAX_NAV_WIDTH = 360;
 
-export const DEFAULT_INSPECTOR_WIDTH = 300;
+export const DEFAULT_INSPECTOR_WIDTH = 320;
 export const MIN_INSPECTOR_WIDTH = 280;
 export const MAX_INSPECTOR_WIDTH = 480;
+
+export const DEFAULT_TIMELINE_HEIGHT = 260;
+export const MIN_TIMELINE_HEIGHT = 170;
+export const MAX_TIMELINE_HEIGHT = 360;
 
 export interface CenterLayoutPrefs {
   navWidth: number;
   inspectorWidth: number;
+  timelineHeight: number;
   navCollapsed: boolean;
   inspectorCollapsed: boolean;
 }
@@ -26,6 +31,7 @@ export interface CenterLayoutPrefs {
 export const DEFAULT_CENTER_LAYOUT: CenterLayoutPrefs = {
   navWidth: DEFAULT_NAV_WIDTH,
   inspectorWidth: DEFAULT_INSPECTOR_WIDTH,
+  timelineHeight: DEFAULT_TIMELINE_HEIGHT,
   navCollapsed: false,
   inspectorCollapsed: false,
 };
@@ -40,11 +46,16 @@ export function clampInspectorWidth(value: number): number {
   return Math.max(MIN_INSPECTOR_WIDTH, Math.min(MAX_INSPECTOR_WIDTH, Math.round(value)));
 }
 
+export function clampTimelineHeight(value: number): number {
+  return Math.max(MIN_TIMELINE_HEIGHT, Math.min(MAX_TIMELINE_HEIGHT, Math.round(value)));
+}
+
 /** 容错归一化：损坏字段回退默认值，不让坏 localStorage 破坏整个页面。 */
 export function normalizeCenterLayout(raw: unknown): CenterLayoutPrefs {
   const source = (raw ?? {}) as Partial<Record<keyof CenterLayoutPrefs, unknown>>;
   const navWidth = Number(source.navWidth);
   const inspectorWidth = Number(source.inspectorWidth);
+  const timelineHeight = Number(source.timelineHeight);
   return {
     navWidth: Number.isFinite(navWidth) && navWidth > 0
       ? clampNavWidth(navWidth)
@@ -52,6 +63,9 @@ export function normalizeCenterLayout(raw: unknown): CenterLayoutPrefs {
     inspectorWidth: Number.isFinite(inspectorWidth) && inspectorWidth > 0
       ? clampInspectorWidth(inspectorWidth)
       : DEFAULT_INSPECTOR_WIDTH,
+    timelineHeight: Number.isFinite(timelineHeight) && timelineHeight > 0
+      ? clampTimelineHeight(timelineHeight)
+      : DEFAULT_TIMELINE_HEIGHT,
     navCollapsed: source.navCollapsed === true,
     inspectorCollapsed: source.inspectorCollapsed === true,
   };

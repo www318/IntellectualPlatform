@@ -160,6 +160,19 @@ def test_team_run_executes_tasks_in_restricted_child_runs(monkeypatch):
         assert recent.status_code == 200
         assert recent.json()[0]["task_count"] == 1
 
+        # 指挥中心按 supervisor run 精确反查；过滤必须只命中关联的 Team Run。
+        filtered = client.get(
+            f"/api/team-runs?supervisor_run_id={run['supervisor_run_id']}", headers=_headers(account)
+        )
+        assert filtered.status_code == 200
+        assert [row["id"] for row in filtered.json()] == [run["id"]]
+        missing = client.get(
+            "/api/team-runs?supervisor_run_id=00000000-0000-0000-0000-000000000000",
+            headers=_headers(account),
+        )
+        assert missing.status_code == 200
+        assert missing.json() == []
+
 
 def test_team_cancel_signals_running_children_and_marks_pending_tasks_cancelled():
     from fastapi.testclient import TestClient

@@ -5,6 +5,7 @@ import {
   DEFAULT_CENTER_LAYOUT,
   clampInspectorWidth,
   clampNavWidth,
+  clampTimelineHeight,
   normalizeCenterLayout,
   readCenterLayout,
   writeCenterLayout,
@@ -24,10 +25,12 @@ function memoryStorage(seed?: string) {
 
 describe("指挥中心布局偏好", () => {
   it("宽度越界时夹到可用范围", () => {
-    expect(clampNavWidth(20)).toBe(180);
+    expect(clampNavWidth(20)).toBe(200);
     expect(clampNavWidth(999)).toBe(360);
     expect(clampInspectorWidth(100)).toBe(280);
     expect(clampInspectorWidth(999)).toBe(480);
+    expect(clampTimelineHeight(100)).toBe(170);
+    expect(clampTimelineHeight(999)).toBe(360);
   });
 
   it("损坏或缺失的存储回退默认布局", () => {
@@ -40,10 +43,14 @@ describe("指挥中心布局偏好", () => {
 
   it("写入后可恢复宽度与收起状态", () => {
     const storage = memoryStorage();
-    writeCenterLayout({ navWidth: 260, inspectorWidth: 390, navCollapsed: true, inspectorCollapsed: false }, storage);
+    writeCenterLayout(
+      { navWidth: 260, inspectorWidth: 390, timelineHeight: 240, navCollapsed: true, inspectorCollapsed: false },
+      storage,
+    );
     expect(readCenterLayout(storage)).toEqual({
       navWidth: 260,
       inspectorWidth: 390,
+      timelineHeight: 240,
       navCollapsed: true,
       inspectorCollapsed: false,
     });

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -234,15 +235,23 @@ async def run_team(team_id: str, body: TeamRunRequest,
 
 @router.get("/api/team-runs")
 def list_team_runs(limit: int = Query(default=20, ge=1, le=100),
+                   supervisor_run_id: str | None = Query(default=None),
                    auth=Depends(current_user), db=Depends(get_db)):
-    rows = db.execute(
+    sql = (
         "SELECT r.id,r.team_id,t.name AS team_name,r.project_id,r.task_id,r.repository_id,r.workspace_id,"
         "r.objective,r.status,r.created_at,r.completed_at,"
         "(SELECT COUNT(*) FROM agent_team_tasks x WHERE x.team_run_id=r.id) AS task_count "
         "FROM agent_team_runs r JOIN agent_teams t ON t.id=r.team_id AND t.tenant_id=r.tenant_id "
-        "WHERE r.tenant_id=? ORDER BY r.created_at DESC LIMIT ?",
-        (auth["tenant"], limit),
-    ).fetchall()
+        "WHERE r.tenant_id=?"
+    )
+    params: list[Any] = [auth["tenant"]]
+    # 指挥中心按 supervisor run 精确反查 Team Run；只做只读过滤，不改变团队状态机。
+    if supervisor_run_id:
+        sql += " AND r.supervisor_run_id=?"
+        params.append(supervisor_run_id)
+    sql += " ORDER BY r.created_at DESC LIMIT ?"
+    params.append(limit)
+    rows = db.execute(sql, tuple(params)).fetchall()
     return [dict(row) for row in rows]
 
 
