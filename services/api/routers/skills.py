@@ -21,7 +21,7 @@ from services.api.routers.models import (
     SkillUpdateRequest,
 )
 from services.api.security import current_user
-from services.skill_learning import evaluation, versioning
+from services.skill_learning import effectiveness, evaluation, versioning
 
 router = APIRouter()
 
@@ -343,6 +343,42 @@ def export_skills(auth=Depends(current_user), db=Depends(get_db)):
             for row in rows
         ],
     }
+
+
+@router.get("/api/skills/effectiveness")
+def skill_effectiveness(
+    days: int = 30,
+    project_id: str | None = None,
+    agent_id: str | None = None,
+    skill_id: str | None = None,
+    limit_runs: int = 5000,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """观察性指标：技能曝光后的 Run 结果，不作因果归因。"""
+    require_admin(db, auth)
+    return effectiveness.observe(
+        db, auth["tenant"], days=days, project_id=project_id, agent_id=agent_id,
+        skill_id=skill_id, limit_runs=limit_runs,
+    )
+
+
+@router.get("/api/skills/effectiveness/runs")
+def skill_effectiveness_runs(
+    days: int = 30,
+    project_id: str | None = None,
+    agent_id: str | None = None,
+    skill_id: str | None = None,
+    limit: int = 100,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """Run 级追溯：某次运行曝光了哪个技能版本。"""
+    require_admin(db, auth)
+    return effectiveness.observe_runs(
+        db, auth["tenant"], days=days, project_id=project_id, agent_id=agent_id,
+        skill_id=skill_id, limit=limit,
+    )
 
 
 @router.get("/api/skills/{skill_id}")
