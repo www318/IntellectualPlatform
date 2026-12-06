@@ -318,7 +318,7 @@ VERIFIED: no residue
 | # | 缺陷 | 影响 | 修复 |
 | --- | --- | --- | --- |
 | BUG-04 | `V147__skill_version_evaluation.sql` 直接 `UPDATE skill_versions`，但 `V146` 已创建 append-only 触发器，任何 `BEFORE UPDATE` 都会 `RAISE` | 从 `V144` 升级或全新安装都会在 `V147` 失败，API 无法启动，学习/技能功能不可用 | 在该迁移的父链回填前后临时 `DISABLE / ENABLE TRIGGER skill_versions_append_only_trigger`；已在真实数据库应用成功（`flyway_schema_history` 至 `147 success`） |
-| BUG-05 | `scripts/test_tenant.py` 的 `deletion_order` 先删子表 `skill_versions`、后删父表 `skill_definitions`，而 V146 触发器要求父定义先消失 | 带技能记录的租户执行 `cleanup` 时数据库事务报错并标记 `cleanup_failed`，验收收尾时实际复现 | 未修改工具代码；本次通过临时 `DISABLE TRIGGER` 完成清理。建议跳过 `skill_versions` 显式删除、依赖 `ON DELETE CASCADE`，或先删 `skill_definitions`，并补回归测试 |
+| BUG-05 | `scripts/test_tenant.py` 的 `deletion_order` 先删子表 `skill_versions`、后删父表 `skill_definitions`，而 V146 触发器要求父定义先消失 | 带技能记录的租户执行 `cleanup` 时数据库事务报错并标记 `cleanup_failed`，验收收尾时实际复现 | 已修复：`deletion_order` 将 `skill_definitions` 调整到 `skill_versions` 之前，依赖 `ON DELETE CASCADE` 级联删除版本；新建独立测试租户并写入 2 条技能定义/版本，`cleanup --confirm` 成功且 `cleanup verified: no residue` |
 | BUG-01 复核补充 | 浮层最终收敛把 `maxHeight`（最大可用空间）当成实际可见高度，短面板会被 `maxTop` 顶到视口顶部，远离锚点 | 900×600 下浏览器账号菜单从锚点上方的 396px 被错误放到 68px；原生长菜单因高度接近可用空间而不明显 | `computePopoverPosition` 改用 `min(panel.height, maxHeight)` 作为可见高度；新增“900×600 短菜单仍紧贴锚点”单测；原生截图 `121-bug01-account-menu-900x600-fixed.png`，各尺寸间距 8px、无横向溢出 |
 | BUG-02 复核补充 | “主工作树识别错误”的数据层复核未发现缺陷：Rust 由 `git worktree list --porcelain` 首项确定 `is_main`，`is_current` 仅比较规范化路径。真实问题是角色标签与分支名渲染在同一个 `text-overflow: ellipsis` 的 `span` 内，长分支名把“主工作树”一起截掉 | 1440×900 原生界面中第一行 `codex/e2e-04b-desktop-…` 分支名以省略号结尾，角色标签不可见，用户无法分辨主工作树 | 拆分 `.ws-worktree-roles`（`flex: none`，角色前置）与 `.ws-worktree-branch`（独立省略），角色与分支间加固定分隔符；行 tooltip 改为“分支 + 路径”；新增 `WorktreesBody` 渲染回归测试 3 条；原生截图 `122-bug02-worktrees-1440x900-fixed.png`、`123-bug02-worktrees-900x600-fixed.png`；Vitest 61 文件 / 423 用例、typecheck、build 通过 |
 | 锚点移动后浮层停留在旧坐标 | `Popover` 只在窗口 resize/scroll 与面板尺寸变化时重算，锚点被侧栏、工具栏等布局变化移动时不触发刷新 | 账号菜单与触发按钮错位 | 浮层打开期间用 `requestAnimationFrame` 逐帧比较锚点矩形，位置变化时重算；复用 `samePosition` 避免多余渲染；新增“锚点移动后重新定位”单测；Vitest 61 文件 / 424 用例、typecheck、build 通过 |
@@ -333,17 +333,17 @@ VERIFIED: no residue
 
 | 严重度 | 问题 | 位置 |
 | --- | --- | --- |
-| major | 清理含技能记录的租户时，`deletion_order` 先删 `skill_versions` 被 append-only 触发器阻止（即 BUG-05） | `scripts/test_tenant.py` |
+| major | 清理含技能记录的租户时，`deletion_order` 先删 `skill_versions` 被 append-only 触发器阻止（即 BUG-05，已修复） | `scripts/test_tenant.py` |
 | major | `git branch -d` 的“已合并”基准是当前 HEAD，而非默认/集成分支（已在 BUG-03 复核中修复） | `desktop/src-tauri/src/workspace/git_local.rs` |
 | minor | 分支清理的来源校验/占用拒绝路径不写审计记录 | `desktop/src-tauri/src/workspace/git_local.rs` |
 | minor | 锚点自身移动时 Popover 不会重新定位（已修复） | `desktop/src/app/ui/Popover.tsx` |
 
-上述第 2、4 项已修复；其余 2 项（租户清理顺序、分支清理拒绝路径审计）未修改代码，保留为下一步修复项。
+上述第 1、2、4 项已修复；仅剩第 3 项（分支清理来源校验/占用拒绝路径未写审计）未修改代码，保留为下一步修复项。
 
 ## 9. 建议的下一步
 
 1. 人工确认视觉质量与交互手感（含审批中心真实待审批卡片状态）。
-2. 修复 BUG-05 的租户清理顺序，并为分支清理的审计缺口补回归测试。
+2. 为分支清理的来源校验/占用拒绝路径补审计记录与回归测试。
 3. 由你使用 Pegasus 在独立测试仓库完成一次真实开发任务，确认界面是否好用。
 4. 按需清理测试租户 `ux32-auth-test-309a9022`、`/tmp/ipx-ux32-acceptance` 与本地运行时。
 5. 确认后再决定是否合并 Draft PR #1。

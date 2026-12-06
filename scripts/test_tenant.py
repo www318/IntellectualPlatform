@@ -407,6 +407,12 @@ def deletion_order(tables: list[str]) -> list[str]:
 
     for table in sorted(tables):
         visit(table)
+    # V146 的 append-only 触发器只允许 skill_versions 随 skill_definitions 级联删除
+    # （直接 DELETE 版本会 RAISE），而两者的外键都是 ON DELETE CASCADE。
+    # 因此父表必须排在版本表之前，让级联完成删除。
+    if "skill_definitions" in order and "skill_versions" in order:
+        order.remove("skill_definitions")
+        order.insert(order.index("skill_versions"), "skill_definitions")
     return order
 
 

@@ -9,7 +9,7 @@
 
 | 领域 | 现有资产 | 实际状态 | UX-32 复用建议 |
 | --- | --- | --- | --- |
-| 测试租户生命周期 | [`scripts/test_tenant.py`](../../scripts/test_tenant.py)（882 行） | `create/seed/run/cleanup/verify/list` 可用；两次完整生命周期通过 | 直接复用，按 Phase 1 加固 |
+| 测试租户生命周期 | [`scripts/test_tenant.py`](../../scripts/test_tenant.py)（1117 行） | `create/seed/run/cleanup/verify/list` 可用；两次完整生命周期通过 | 直接复用，按 Phase 1 加固 |
 | 后端业务闭环 | `test_tenant.py` 的 `run` | 5 项检查：身份、知识库、文档索引、检索引用、跨存储传播 | 保留，作为 Browser E2E 的前置数据准备 |
 | UI 命令接入 | `run --ui-command` | 已预留，使用 `shell=True` 执行，超时 900s | 保留接口，改造凭证传递方式 |
 | Vitest | `desktop/src` 下 59 个 `*.test.ts(x)`（上一次完整运行 60 文件 / 408 用例） | 通过；覆盖组件、路由、状态与交互 | 作为快速回归，不替代 E2E |
@@ -158,16 +158,18 @@
 
 对 `5578d51..58956e2` 的审查报告 `review-ce0e8699-4591-485d-a60c-3864829fd203` 保留 4 个问题：
 
-1. **major**：`scripts/test_tenant.py` 的 `deletion_order` 先删 `skill_versions`，被 V146 append-only 触发器阻止，带技能的租户清理失败（已实际复现，见 BUG-05）。
+1. **major**：`scripts/test_tenant.py` 的 `deletion_order` 先删 `skill_versions`，被 V146 append-only 触发器阻止，带技能的租户清理失败（已修复，见下方 BUG-05 补充）。
 2. **major**：`git_branch_cleanup` 的 `git branch -d` 以当前 HEAD 判断“已合并”，主工作区切换分支后可能删除未合并进默认分支的 IPX 分支（已在 BUG-03 复核中修复，见下方补充）。
 3. **minor**：分支清理的来源校验/占用拒绝路径不写审计记录。
 4. **minor**：Popover 未监听锚点自身移动，布局变化时可能停留在旧坐标（已修复，见下方补充）。
 
-以上除第 2、4 项外均记录为下一步修复项，本轮未修改对应代码。
+以上除第 1、2、4 项外，仅剩第 3 项记录为下一步修复项，本轮未修改对应代码。
 
 补充：复核 BUG-01 时发现浮层收敛使用 `maxHeight` 而非面板实际高度，导致 900×600 下短菜单被顶到视口顶部（68px 而非 396px）。已在 `computePopoverPosition` 修复并新增回归测试。
 
 补充：审查报告中的“锚点移动不重算”已修复。浮层打开期间用 `requestAnimationFrame` 逐帧比较锚点矩形，位置变化时重算坐标（不依赖 resize/scroll 事件），并复用 `samePosition` 避免多余渲染；新增“锚点被布局移动后重新定位”单测。Vitest 424 用例、typecheck、build 通过。
+
+补充：复核 BUG-05（租户清理顺序）确认 V146 触发器只允许 `skill_versions` 随 `skill_definitions` 级联删除，而 `deletion_order` 的“子表先删”逻辑会把版本表放在父定义之前。已调整 `deletion_order`：父表 `skill_definitions` 排在 `skill_versions` 之前，靠 `ON DELETE CASCADE` 删除版本，不再显式 DELETE 版本行。验证：真实 schema（191 张租户表）中定义为 #185、版本为 #186；新建独立测试租户并写入 2 条定义/版本后执行 `cleanup --confirm`，成功且 `cleanup verified: no residue`（修复前会因触发器报错标记 `cleanup_failed`）。
 
 补充：复核 BUG-03（工作树移除后分支残留）确认根因是清理逻辑用 `git branch -d`，以主工作区当前 HEAD 作为“已合并”基准。主工作区停在功能分支时，已合并进 main 的 IPX 分支会被拒绝删除而残留；反之只合并进当前功能分支的分支会被误删。已改为解析集成分支（`origin/HEAD`、本地/远端 main、master），逐个用 `merge-base --is-ancestor` 判断，确认后再 `git branch -D`；集成分支无法确定或未合并时保留。新增 2 条 Rust 回归测试（HEAD 不在 main、只合并进功能分支、集成分支未知），`cargo test --lib` 174 用例通过。
 
