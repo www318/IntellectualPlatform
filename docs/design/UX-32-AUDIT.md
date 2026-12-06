@@ -171,7 +171,7 @@
 
 补充：复核 BUG-05（租户清理顺序）确认 V146 触发器只允许 `skill_versions` 随 `skill_definitions` 级联删除，而 `deletion_order` 的“子表先删”逻辑会把版本表放在父定义之前。已调整 `deletion_order`：父表 `skill_definitions` 排在 `skill_versions` 之前，靠 `ON DELETE CASCADE` 删除版本，不再显式 DELETE 版本行。验证：真实 schema（191 张租户表）中定义为 #185、版本为 #186；新建独立测试租户并写入 2 条定义/版本后执行 `cleanup --confirm`，成功且 `cleanup verified: no residue`（修复前会因触发器报错标记 `cleanup_failed`）。
 
-补充：分支清理的拒绝路径审计已补全。`workspace_git_branch_cleanup` 先保留执行结果，再统一写审计：成功或保留记录 `branch / removed / reason`，来源不可验证、被占用等报错记录 `branch / removed:false / error`，因此拒绝删除也会留痕。载荷构造抽为 `branch_cleanup_audit_payload` 并新增单测；`cargo test --lib` 175 用例通过。
+补充：分支清理的拒绝路径审计已补全。`workspace_git_branch_cleanup` 先保留执行结果，再统一写审计：成功或保留记录 `branch / removed / reason`，来源不可验证、被占用等报错记录 `branch / removed:false / error`，因此拒绝删除也会留痕。载荷构造抽为 `branch_cleanup_audit_payload` 并新增单测；`cargo test --lib` 175 用例通过。实机验证（独立仓库、未合并分支）：Toast 显示“未删除：branch ipx/audit is not merged into main”，`workspace-audit.jsonl` 新增 `{"action":"workspace.git_branch_cleanup","detail":{"branch":"ipx/audit","reason":"branch ipx/audit is not merged into main","removed":false}}`，见 `ux-32/native/126-branch-cleanup-audit-retained.png`。
 
 补充：复核 BUG-03（工作树移除后分支残留）确认根因是清理逻辑用 `git branch -d`，以主工作区当前 HEAD 作为“已合并”基准。主工作区停在功能分支时，已合并进 main 的 IPX 分支会被拒绝删除而残留；反之只合并进当前功能分支的分支会被误删。已改为解析集成分支（`origin/HEAD`、本地/远端 main、master），逐个用 `merge-base --is-ancestor` 判断，确认后再 `git branch -D`；集成分支无法确定或未合并时保留。新增 2 条 Rust 回归测试（HEAD 不在 main、只合并进功能分支、集成分支未知），`cargo test --lib` 174 用例通过。
 

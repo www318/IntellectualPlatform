@@ -324,6 +324,8 @@ VERIFIED: no residue
 | 锚点移动后浮层停留在旧坐标 | `Popover` 只在窗口 resize/scroll 与面板尺寸变化时重算，锚点被侧栏、工具栏等布局变化移动时不触发刷新 | 账号菜单与触发按钮错位 | 浮层打开期间用 `requestAnimationFrame` 逐帧比较锚点矩形，位置变化时重算；复用 `samePosition` 避免多余渲染；新增“锚点移动后重新定位”单测；Vitest 61 文件 / 424 用例、typecheck、build 通过 |
 | BUG-03 复核补充 | 分支清理用 `git branch -d`，其“已合并”基准是主工作区当前 HEAD，而非集成分支 | 用户把主工作区停在功能分支时，已合并进 main 的分支会被拒绝删除而残留；反过来，只合并进当前功能分支但未进入 main 的分支会被误删 | 改为解析集成分支候选（`origin/HEAD`、本地/远端 main、master），逐个执行 `merge-base --is-ancestor`；确认已合并后用 `git branch -D` 删除，无法确定集成分支或未合并时保留并返回原因；新增“HEAD 不在 main 仍能删除已合并分支”“只合并进功能分支必须保留”“集成分支未知时保留”回归测试；`cargo test --lib` 174 用例通过；独立仓库 `/tmp/ipx-bug03-accept` 实机复现修复：HEAD 在 `other`、分支已合并进 main，移除工作树并确认删除后分支消失，见 `124/125-bug03-*.png` |
 
+| 分支清理拒绝路径不写审计 | 代码工作台 → 工作树 → 删除分支 | 来源校验/占用/未合并拒绝时提前返回，`audit` 不执行；保留分支只有 `removed` 没有原因 | 统一在返回前写审计：成功/保留记录 `branch / removed / reason`，报错记录 `branch / removed:false / error`；载荷抽为 `branch_cleanup_audit_payload` 并补 3 种结果单测；实机未合并分支验证记录 `{"branch":"ipx/audit","reason":"branch ipx/audit is not merged into main","removed":false}`，见 `126-branch-cleanup-audit-retained.png`；`cargo test --lib` 175 用例通过 |
+
 环境说明：本机数据库对象由超级用户创建，Flyway 以 `ipx_app` 运行时还会遇到 `must be owner of table`；该问题属于本地环境初始化方式，不是迁移脚本缺陷，本轮用一次性超级用户迁移容器完成 `V145–V147`，随后恢复正常服务账号。
 
 
@@ -343,7 +345,6 @@ VERIFIED: no residue
 ## 9. 建议的下一步
 
 1. 人工确认视觉质量与交互手感（含审批中心真实待审批卡片状态）。
-2. 复查 `workspace-audit.jsonl` 中的分支清理成功/拒绝记录是否符合运维预期。
-3. 由你使用 Pegasus 在独立测试仓库完成一次真实开发任务，确认界面是否好用。
-4. 按需清理测试租户 `ux32-auth-test-309a9022`、`/tmp/ipx-ux32-acceptance` 与本地运行时。
-5. 确认后再决定是否合并 Draft PR #1。
+2. 由你使用 Pegasus 在独立测试仓库完成一次真实开发任务，确认界面是否好用。
+3. 按需清理测试租户 `ux32-auth-test-309a9022`、`/tmp/ipx-ux32-acceptance` 与本地运行时。
+4. 确认后再决定是否合并 Draft PR #1。
