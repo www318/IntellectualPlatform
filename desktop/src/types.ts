@@ -558,6 +558,18 @@ export interface SkillVersion {
   created_at: string;
 }
 
+export interface SkillCandidateSource {
+  id: string;
+  tenant_id: string;
+  candidate_id: string;
+  source_type: "run" | "team_run" | "delivery" | "experience_session";
+  source_id: string;
+  project_id?: string | null;
+  evidence_ref: string;
+  contribution: string;
+  created_at: string;
+}
+
 export interface SkillVersionEvaluation {
   id: string;
   tenant_id: string;
@@ -571,6 +583,89 @@ export interface SkillVersionEvaluation {
   evaluator_id?: string | null;
   note: string;
   created_at: string;
+}
+
+export interface SkillEffectivenessMetrics {
+  runs: number;
+  terminal_runs: number;
+  completed: number;
+  failed: number;
+  completed_rate: number | null;
+  failure_rate: number | null;
+  sufficient_sample: boolean;
+  avg_tokens: number | null;
+  tokens_covered_runs: number;
+  avg_duration_ms: number | null;
+  duration_ms_p50: number | null;
+  tool_error_rate: number | null;
+  tool_steps: number;
+  tool_errors: number;
+  avg_approvals: number | null;
+}
+
+export interface SkillEffectivenessEntry extends SkillEffectivenessMetrics {
+  skill_id: string;
+  name: string;
+  version: number;
+  content_digest: string;
+  exposures: number;
+  deltas_vs_baseline: {
+    completed_rate: number | null;
+    avg_tokens: number | null;
+    avg_duration_ms: number | null;
+    tool_error_rate: number | null;
+  };
+}
+
+export interface SkillEffectiveness {
+  generated_at: string;
+  window: { days: number; from: string; to: string };
+  filters: {
+    project_id: string | null;
+    agent_id: string | null;
+    skill_id: string | null;
+    limit_runs: number;
+  };
+  attribution: {
+    mode: "observational";
+    unit: string;
+    causal_claim: boolean;
+    exposure_is_not_usage: boolean;
+    min_sample: number;
+    notes: string[];
+  };
+  baseline: SkillEffectivenessMetrics & { definition: string };
+  skills: SkillEffectivenessEntry[];
+  uncounted: {
+    runs: number;
+    runs_without_snapshot: number;
+    invalid_snapshots: number;
+    runs_without_usage: number;
+    non_terminal_runs: number;
+  };
+}
+
+export interface SkillEffectivenessRun {
+  run_id: string;
+  agent_id: string | null;
+  project_id: string | null;
+  status: string;
+  terminal: boolean;
+  created_at: string | null;
+  duration_ms: number | null;
+  tokens: number | null;
+  tool_steps: number | null;
+  tool_errors: number | null;
+  approval_count: number;
+  resume_count: number;
+  snapshot_present: boolean;
+  skills: Array<{
+    skill_id: string;
+    name: string;
+    version: number;
+    content_digest: string;
+    pinned: boolean;
+  }>;
 }
 
 export interface SkillPreviewMatch {
