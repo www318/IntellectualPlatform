@@ -639,6 +639,16 @@ class LearningCandidateRequest(BaseModel):
     run_id: str = Field(min_length=8, max_length=64)
 
 
+class LearningSourceRequest(BaseModel):
+    """候选来源关联；project_id 只用于一致性校验，以服务端解析为准。"""
+
+    source_type: Literal["run", "team_run", "delivery", "experience_session"]
+    source_id: str = Field(min_length=8, max_length=64)
+    project_id: str | None = None
+    evidence_ref: str = Field(default="", max_length=200)
+    contribution: str = Field(default="", max_length=200)
+
+
 class LearningDecisionRequest(BaseModel):
     decision: Literal["approved", "rejected"]
     reason: str = Field(default="", max_length=500)

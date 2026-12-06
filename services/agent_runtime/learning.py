@@ -20,7 +20,7 @@ import os
 import uuid
 from datetime import UTC, datetime
 
-from services.skill_learning import domain
+from services.skill_learning import domain, sources as source_service
 
 PASS_SCORE = 0.6
 MAX_CANDIDATES = 200
@@ -107,20 +107,12 @@ def add_source(
     evidence_ref: str = "",
     contribution: str = "",
 ) -> bool:
-    """幂等追加一个候选来源；重复关联返回 False。"""
-    if source_type not in domain.SOURCE_TYPES:
-        raise ValueError("unsupported source type")
-    cursor = db.execute(
-        "INSERT INTO skill_candidate_sources("
-        "id,tenant_id,candidate_id,source_type,source_id,project_id,evidence_ref,contribution"
-        ") VALUES(?,?,?,?,?,?,?,?) "
-        "ON CONFLICT (tenant_id, candidate_id, source_type, source_id) DO NOTHING",
-        (
-            str(uuid.uuid4()), tenant_id, candidate_id, source_type, source_id,
-            project_id, (evidence_ref or "")[:200], (contribution or "")[:200],
-        ),
+    """兼容旧调用：低层幂等来源写入。"""
+    return source_service.insert_source(
+        db, tenant_id, candidate_id,
+        source_type=source_type, source_id=source_id, project_id=project_id,
+        evidence_ref=evidence_ref, contribution=contribution,
     )
-    return bool(getattr(cursor, "rowcount", 0))
 
 
 def create_candidate_from_run(

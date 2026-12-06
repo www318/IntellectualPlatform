@@ -6,9 +6,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from services.agent_runtime import learning
 from services.api.database import get_db
 from services.api.routers.common import audit, require_admin
-from services.api.routers.models import LearningCandidateRequest, LearningDecisionRequest
+from services.api.routers.models import (
+    LearningCandidateRequest,
+    LearningDecisionRequest,
+    LearningSourceRequest,
+)
 from services.api.routers.skills import create_learned_skill
 from services.api.security import current_user
+from services.skill_learning import sources as source_service
 
 router = APIRouter()
 
@@ -58,6 +63,47 @@ def create_candidate(
         })
         db.commit()
     return {"candidate": candidate, "created": created}
+
+
+@router.get("/api/learning/candidates/{candidate_id}/sources")
+def list_candidate_sources(
+    candidate_id: str, auth=Depends(current_user), db=Depends(get_db),
+):
+    require_admin(db, auth)
+    candidate = learning.get_candidate(db, auth["tenant"], candidate_id)
+    if not candidate:
+        raise HTTPException(404, "Learning candidate not found")
+    return source_service.list_sources(db, auth["tenant"], candidate_id)
+
+
+@router.post("/api/learning/candidates/{candidate_id}/sources", status_code=201)
+def add_candidate_source(
+    candidate_id: str,
+    body: LearningSourceRequest,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """追加候选来源；重复关联幂等，跨租户/跨项目拒绝。"""
+    require_admin(db, auth)
+    candidate = learning.get_candidate(db, auth["tenant"], candidate_id)
+    if not candidate:
+        raise HTTPException(404, "Learning candidate not found")
+    try:
+        view, created = source_service.add_source(
+            db, auth["tenant"], candidate,
+            source_type=body.source_type, source_id=body.source_id,
+            project_id=body.project_id, evidence_ref=body.evidence_ref,
+            contribution=body.contribution,
+        )
+    except source_service.SourceError as error:
+        status = 404 if error.code == "source_not_found" else 422
+        raise HTTPException(status, str(error)) from error
+    if created:
+        audit(db, auth, "learning.candidate.source", "skill_candidate", candidate_id, {
+            "source_type": body.source_type, "source_id": body.source_id,
+        })
+        db.commit()
+    return {"source": view, "created": created}
 
 
 @router.post("/api/learning/candidates/{candidate_id}/evaluate")
