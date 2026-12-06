@@ -82,8 +82,8 @@ def snapshot(
         "INSERT INTO skill_versions("
         "id,tenant_id,skill_id,version,name,description,content,enabled,scope,project_id,"
         "owner_user_id,agent_id,department_id,status,source,change_note,created_by,"
-        "content_hash,parent_version_id,validation_status"
-        ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "content_hash,parent_version_id,validation_status,required_tools"
+        ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             version_id, tenant_id, skill_id, version, row["name"],
             row.get("description") or "", row["content"], bool(row.get("enabled", True)),
@@ -92,6 +92,14 @@ def snapshot(
             row.get("status") or "published", row.get("source") or "manual",
             (change_note or "")[:500], actor_id, digest,
             previous_version_id(db, tenant_id, skill_id, version), validation_status,
+            tools,
         ),
+    )
+    # 每个新版本都留下一次静态验证记录；失败不会回滚版本写入，但会如实标记。
+    from services.skill_learning import evaluation
+
+    evaluation.record(
+        db, tenant_id, skill_id, version,
+        evaluator_id=actor_id, note="auto validation on version creation",
     )
     return version_id
