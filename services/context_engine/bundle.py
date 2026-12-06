@@ -446,7 +446,8 @@ def _memory_items(
 
 def _skill_items(db, tenant_id: str, user_id: str | None, agent_id: str | None,
                  question: str, selection: dict | None = None,
-                 resolved_skills: list[Mapping[str, Any]] | None = None) -> list[ContextItem]:
+                 resolved_skills: list[Mapping[str, Any]] | None = None,
+                 project_id: str | None = None) -> list[ContextItem]:
     from services.agent_runtime import capabilities, skills
 
     # A run-level capability resolution is authoritative. Do not re-query the
@@ -474,6 +475,7 @@ def _skill_items(db, tenant_id: str, user_id: str | None, agent_id: str | None,
         resolved = capabilities.resolve_skills(
             db, tenant_id, user_id=user_id, agent_id=agent_id,
             question=question, selection={**selection, "mode": "explicit"},
+            project_id=project_id,
         )
         return [
             ContextItem(
@@ -490,7 +492,8 @@ def _skill_items(db, tenant_id: str, user_id: str | None, agent_id: str | None,
     except (TypeError, ValueError):
         limit = skills.DEFAULT_LIMIT
     ranked = skills.rank_skills(
-        skills.load_skills(db, tenant_id, user_id, agent_id), question, min(max(limit, 1), 10),
+        skills.load_skills(db, tenant_id, user_id, agent_id, project_id=project_id),
+        question, min(max(limit, 1), 10),
     )
     return [
         ContextItem(
@@ -638,7 +641,7 @@ def build_context(
         ("facts", _fact_items(db, tenant_id, user_id, question)),
         ("skills", _skill_items(
             db, tenant_id, user_id, agent_id, question, skill_selection,
-            resolved_skills=resolved_skills,
+            resolved_skills=resolved_skills, project_id=project_id,
         )),
     ):
         kept, lost = _pack(section, candidates, limits[section])

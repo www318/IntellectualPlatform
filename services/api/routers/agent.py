@@ -2789,7 +2789,7 @@ async def execute_agent_run(
     }
     capability_snapshot = resolve_capabilities(
         db, auth["tenant"], auth["sub"], agent_id=agent_id,
-        question=body.question, selection=skill_selection,
+        question=body.question, selection=skill_selection, project_id=project_id,
     )
     # G21：run 启动时把能力解析固化成不可变快照，供事后追溯
     # “这次 Run 用的哪个技能版本、为什么某个工具不可用”。

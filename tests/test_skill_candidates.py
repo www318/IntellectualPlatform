@@ -225,6 +225,47 @@ def test_failure_recovery_only_contributes_failure_handling():
         ).json() == []
 
 
+def test_request_changes_is_terminal_and_blocks_publish():
+    from fastapi.testclient import TestClient
+
+    from conftest import register_account
+    from services.api.main import app
+
+    account = register_account("Skill Governance Tenant")
+    tenant_id, user_id = account["user"]["tenant_id"], account["user"]["id"]
+    db = database.connect(tenant_id)
+    try:
+        project_id = _project(db, tenant_id, user_id)
+    finally:
+        db.close()
+    with TestClient(app) as client:
+        agent_id = client.get("/api/agents", headers=_headers(account)).json()[0]["id"]
+        db = database.connect(tenant_id)
+        try:
+            run_id = _completed_run(db, tenant_id, user_id, agent_id, project_id)
+        finally:
+            db.close()
+        candidate = client.post(
+            "/api/learning/candidates", headers=_headers(account), json={"run_id": run_id},
+        ).json()["candidate"]
+        assert candidate["status"] == "evaluated"
+
+        changed = client.post(
+            f"/api/learning/candidates/{candidate['id']}/decision",
+            headers=_headers(account),
+            json={"decision": "request_changes", "reason": "补充失败处理"},
+        )
+        assert changed.status_code == 200, changed.text
+        assert changed.json()["status"] == "changes_requested"
+
+        blocked = client.post(
+            f"/api/learning/candidates/{candidate['id']}/decision",
+            headers=_headers(account),
+            json={"decision": "publish"},
+        )
+        assert blocked.status_code == 409
+
+
 def test_cross_tenant_and_cross_project_sources_are_rejected():
     from fastapi.testclient import TestClient
 
