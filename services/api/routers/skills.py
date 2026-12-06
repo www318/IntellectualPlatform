@@ -21,7 +21,7 @@ from services.api.routers.models import (
     SkillUpdateRequest,
 )
 from services.api.security import current_user
-from services.skill_learning import versioning
+from services.skill_learning import evaluation, versioning
 
 router = APIRouter()
 
@@ -247,6 +247,23 @@ def publish_skill_version(
     return _view(row, with_content=True), version_id
 
 
+def _version_view(row, latest_evaluation: dict | None = None) -> dict:
+    item = dict(row)
+    for key in ("id", "project_id", "parent_version_id", "owner_user_id", "agent_id",
+                "department_id", "created_by"):
+        item[key] = str(item[key]) if item.get(key) else None
+    tools = item.get("required_tools") or []
+    if isinstance(tools, str):
+        try:
+            tools = json.loads(tools)
+        except ValueError:
+            tools = []
+    item["required_tools"] = tools if isinstance(tools, list) else []
+    if latest_evaluation is not None:
+        item["latest_evaluation"] = latest_evaluation
+    return item
+
+
 @router.get("/api/skills")
 def list_skills(auth=Depends(current_user), db=Depends(get_db)):
     """当前租户的全部技能配置；``master_enabled`` 是运行时总开关。"""
@@ -341,25 +358,63 @@ def list_skill_versions(skill_id: str, auth=Depends(current_user), db=Depends(ge
     rows = db.execute(
         "SELECT id,version,name,description,content,enabled,scope,project_id,owner_user_id,agent_id,"
         "department_id,status,source,change_note,created_by,created_at,"
-        "content_hash,parent_version_id,validation_status "
+        "content_hash,parent_version_id,validation_status,required_tools "
         "FROM skill_versions WHERE tenant_id=? AND skill_id=? ORDER BY version DESC",
         (auth["tenant"], skill_id),
     ).fetchall()
-    return [
-        {
-            **dict(row),
-            "id": str(row["id"]),
-            "project_id": str(row["project_id"]) if row["project_id"] else None,
-            "parent_version_id": (
-                str(row["parent_version_id"]) if row["parent_version_id"] else None
-            ),
-            "owner_user_id": str(row["owner_user_id"]) if row["owner_user_id"] else None,
-            "agent_id": str(row["agent_id"]) if row["agent_id"] else None,
-            "department_id": str(row["department_id"]) if row["department_id"] else None,
-            "created_by": str(row["created_by"]) if row["created_by"] else None,
-        }
-        for row in rows
-    ]
+    return [_version_view(row) for row in rows]
+
+
+@router.get("/api/skills/{skill_id}/versions/{version}")
+def get_skill_version(
+    skill_id: str, version: int, auth=Depends(current_user), db=Depends(get_db),
+):
+    require_admin(db, auth)
+    _load(db, auth["tenant"], skill_id)
+    row = db.execute(
+        "SELECT * FROM skill_versions WHERE tenant_id=? AND skill_id=? AND version=?",
+        (auth["tenant"], skill_id, version),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Skill version not found")
+    latest = evaluation.latest_for_version(db, auth["tenant"], skill_id, version)
+    return _version_view(row, latest)
+
+
+@router.post("/api/skills/{skill_id}/versions/{version}/evaluate")
+def evaluate_skill_version(
+    skill_id: str, version: int, auth=Depends(current_user), db=Depends(get_db),
+):
+    """复验一个不可变版本；追加验证记录，不回写版本。"""
+    require_admin(db, auth)
+    _load(db, auth["tenant"], skill_id)
+    try:
+        report = evaluation.evaluate_version(
+            db, auth["tenant"], skill_id, version,
+            evaluator_id=auth["sub"], note="manual re-evaluation",
+        )
+    except LookupError as error:
+        raise HTTPException(404, "Skill version not found") from error
+    audit(db, auth, "skill.version.evaluate", "skill_version", f"{skill_id}:{version}", {
+        "verdict": report["verdict"], "score": report["score"],
+    })
+    db.commit()
+    return report
+
+
+@router.get("/api/skills/{skill_id}/versions/{version}/evaluations")
+def list_skill_version_evaluations(
+    skill_id: str,
+    version: int,
+    limit: int = 50,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    require_admin(db, auth)
+    _load(db, auth["tenant"], skill_id)
+    return evaluation.list_evaluations(
+        db, auth["tenant"], skill_id, version, limit=limit,
+    )
 
 
 @router.patch("/api/skills/{skill_id}")

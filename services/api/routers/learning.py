@@ -14,6 +14,7 @@ from services.api.routers.models import (
 )
 from services.api.routers.skills import create_learned_skill, publish_skill_version
 from services.api.security import current_user
+from services.skill_learning import evaluation as skill_evaluation
 from services.skill_learning import extraction as skill_extraction
 from services.skill_learning import sources as source_service
 
@@ -190,6 +191,20 @@ def decide_candidate(
         raise HTTPException(409, "Candidate confidence is too low to publish")
     scope = body.scope or candidate["scope"]
     tools = candidate.get("required_tools") or []
+    preflight = skill_evaluation.preflight(db, auth["tenant"], {
+        "name": candidate["name"], "description": candidate["description"],
+        "content": candidate["content"], "scope": scope,
+        "project_id": candidate.get("project_id"),
+        "owner_user_id": auth["sub"] if scope == "personal" else None,
+        "agent_id": candidate.get("agent_id") if scope == "agent" else None,
+        "required_tools": tools,
+    })
+    if preflight["verdict"] != "passed":
+        raise HTTPException(422, {
+            "message": "Skill version failed pre-publish validation",
+            "score": preflight["score"],
+            "checks": preflight["checks"],
+        })
     if candidate.get("skill_id"):
         skill, version_id = publish_skill_version(
             db, auth["tenant"], auth["sub"],
