@@ -14,6 +14,8 @@ import {
   getChangeReviewSession,
   getConflictDetail,
   getDecisionDetail,
+  getDeliveryAudit,
+  getDeliveryGate,
   getHumanReview,
   getHumanReviewHistory,
   getReviewReport,
@@ -24,6 +26,9 @@ import {
   listChangeReviewSessions,
   listDecisionRuns,
   listDecisions,
+  listDeliveryApplies,
+  listDeliveryAuthorizations,
+  listDeliveryCommits,
   listHumanReviews,
   type ChangeReviewAgent,
   type ChangeReviewDigest,
@@ -34,6 +39,11 @@ import {
   type DecisionDetailResponse,
   type DecisionRecord,
   type DecisionRunSummary,
+  type DeliveryApplyHistory,
+  type DeliveryAudit,
+  type DeliveryAuthorizationHistory,
+  type DeliveryCommitHistory,
+  type DeliveryGate,
   type ReviewDetailResponse,
   type ReviewHistoryEntry,
   type ReviewAuditEntry,
@@ -272,5 +282,70 @@ export function useHumanReviewHistory(
     },
     [sessionId, assignmentId],
     Boolean(sessionId && assignmentId),
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * 受控交付：每次读取都来自服务端记录；UI 不缓存「已放行」的本地结论。
+ * ------------------------------------------------------------------ */
+
+export function useDeliveryGate(sessionId: string | null): AsyncState<DeliveryGate> {
+  return useAsync(
+    async () => {
+      if (!sessionId) throw new Error("缺少 Session ID");
+      return getDeliveryGate(sessionId);
+    },
+    [sessionId],
+    Boolean(sessionId),
+  );
+}
+
+export function useDeliveryAuthorizations(
+  sessionId: string | null,
+): AsyncState<DeliveryAuthorizationHistory> {
+  return useAsync(
+    async () => {
+      if (!sessionId) throw new Error("缺少 Session ID");
+      return listDeliveryAuthorizations(sessionId);
+    },
+    [sessionId],
+    Boolean(sessionId),
+  );
+}
+
+export function useDeliveryApplies(
+  sessionId: string | null,
+): AsyncState<DeliveryApplyHistory> {
+  return useAsync(
+    async () => {
+      if (!sessionId) throw new Error("缺少 Session ID");
+      return listDeliveryApplies(sessionId);
+    },
+    [sessionId],
+    Boolean(sessionId),
+  );
+}
+
+export function useDeliveryCommits(
+  sessionId: string | null,
+): AsyncState<DeliveryCommitHistory> {
+  return useAsync(
+    async () => {
+      if (!sessionId) throw new Error("缺少 Session ID");
+      return listDeliveryCommits(sessionId);
+    },
+    [sessionId],
+    Boolean(sessionId),
+  );
+}
+
+export function useDeliveryAudit(sessionId: string | null): AsyncState<DeliveryAudit> {
+  return useAsync(
+    async () => {
+      if (!sessionId) throw new Error("缺少 Session ID");
+      return getDeliveryAudit(sessionId);
+    },
+    [sessionId],
+    Boolean(sessionId),
   );
 }

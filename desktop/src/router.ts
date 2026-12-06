@@ -58,6 +58,7 @@ export type ViewName =
   | "change-review-decision"
   | "change-review-conflicts"
   | "change-review-human-review"
+  | "change-review-delivery"
   | "change-review-trace"
   | "change-review-report"
   | "change-review-dashboard";
@@ -122,6 +123,7 @@ const APP_SLUGS: Record<string, ViewName> = {
   "change-review-decision": "change-review-decision",
   "change-review-conflicts": "change-review-conflicts",
   "change-review-human-review": "change-review-human-review",
+  "change-review-delivery": "change-review-delivery",
   "change-review-trace": "change-review-trace",
   "change-review-report": "change-review-report",
   "change-review-dashboard": "change-review-dashboard",
@@ -199,6 +201,7 @@ const ID_VIEWS: ReadonlySet<ViewName> = new Set<ViewName>([
   "change-review-decision",
   "change-review-conflicts",
   "change-review-human-review",
+  "change-review-delivery",
   "change-review-trace",
   "change-review-report",
 ]);

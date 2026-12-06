@@ -197,6 +197,7 @@ export const WORKSPACES: readonly WorkspaceDef[] = [
           { view: "change-review-decision", label: "裁决详情", icon: ICONS.evaluation, desc: "单条裁决的依据与结论", detail: true },
           { view: "change-review-conflicts", label: "审查冲突", icon: ICONS.evaluation, desc: "Reviewer 之间的意见冲突", detail: true },
           { view: "change-review-human-review", label: "人工复核", icon: ICONS.evaluation, desc: "需要人工确认的审查项", detail: true },
+          { view: "change-review-delivery", label: "受控交付", icon: ICONS.artifact, desc: "门禁、授权、Apply、Commit 与本地校验", detail: true },
           { view: "change-review-trace", label: "Reviewer Trace", icon: ICONS.timeline, desc: "Reviewer 的推理与工具轨迹", detail: true },
           { view: "change-review-report", label: "审查报告", icon: ICONS.artifact, desc: "审查结论与证据报告", detail: true },
           { view: "change-review-dashboard", label: "审查仪表盘", icon: ICONS.monitor, desc: "审查效率与质量指标", detail: true },

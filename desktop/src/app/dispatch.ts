@@ -55,6 +55,7 @@ import { ChangeReviewSessionPage } from "./ChangeReviewSessionPage";
 import { ChangeReviewsPage } from "./ChangeReviewsPage";
 import { ChangeReviewConflictsPage } from "./ChangeReviewConflictsPage";
 import { ChangeReviewHumanReviewPage } from "./ChangeReviewHumanReviewPage";
+import { ChangeReviewDeliveryPage } from "./ChangeReviewDeliveryPage";
 import { ChangeReviewTracePage } from "./ChangeReviewTracePage";
 import { ChangeReviewDashboardPage } from "./ChangeReviewDashboardPage";
 import { KnowledgeGraphPage } from "./knowledge-graph/KnowledgeGraphPage";
@@ -118,6 +119,7 @@ const PAGE_REGISTRY: Record<ViewName, PageFactory> = {
   "change-review-decision": (id) => createElement(ChangeReviewDecisionPage, { routeId: id }),
   "change-review-conflicts": (id) => createElement(ChangeReviewConflictsPage, { sessionId: id }),
   "change-review-human-review": (id) => createElement(ChangeReviewHumanReviewPage, { sessionId: id }),
+  "change-review-delivery": (id) => createElement(ChangeReviewDeliveryPage, { sessionId: id }),
   "change-review-trace": (id) => createElement(ChangeReviewTracePage, { sessionId: id }),
   "change-review-report": (id) => createElement(ChangeReviewReportPage, { sessionId: id }),
   "change-review-dashboard": () => createElement(ChangeReviewDashboardPage),
