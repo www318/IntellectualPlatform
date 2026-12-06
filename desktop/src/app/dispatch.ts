@@ -59,6 +59,7 @@ import { ChangeReviewDeliveryPage } from "./ChangeReviewDeliveryPage";
 import { ChangeReviewTracePage } from "./ChangeReviewTracePage";
 import { ChangeReviewDashboardPage } from "./ChangeReviewDashboardPage";
 import { KnowledgeGraphPage } from "./knowledge-graph/KnowledgeGraphPage";
+import { AgentLensPage } from "./pages/AgentLensPage";
 
 type PageFactory = (id: string | null) => ReactNode;
 
@@ -94,6 +95,7 @@ const PAGE_REGISTRY: Record<ViewName, PageFactory> = {
   activity: () => createElement(ActivityPage),
   memory: () => createElement(MemoryPage),
   "memory-internals": () => createElement(MemoryInternalsPage),
+  "context-lens": () => createElement(AgentLensPage),
   graph: () => createElement(KnowledgeGraphPage),
   datasources: () => createElement(DatasourcesPage),
   intelligence: () => createElement(IntelligencePage),

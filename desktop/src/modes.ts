@@ -162,6 +162,12 @@ export const WORKSPACES: readonly WorkspaceDef[] = [
         ],
       },
       {
+        label: "Agent Lens",
+        items: [
+          { view: "context-lens", label: "Agent Lens", icon: ICONS.timeline, desc: "本轮实际注入的上下文、预算与省略项" },
+        ],
+      },
+      {
         label: "检索与情报",
         items: [
           { view: "intelligence", label: "每日情报", icon: ICONS.intelligence, desc: "主题订阅与每日情报" },

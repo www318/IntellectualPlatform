@@ -18,6 +18,7 @@ import { fmtTime, toast } from "../../ui";
 import { client } from "../api";
 import { goBack } from "../router";
 import { Button, EmptyState, ErrorState, Input, Insight, LoadingState, PageHead, Panel, Select, StatsRow, Tabs, Textarea } from "../ui";
+import { ContextWorkspaceNav } from "../ContextWorkspaceNav";
 
 type SkillFilter = "all" | SkillStatus;
 
@@ -809,6 +810,8 @@ export function SkillsPage() {
           </>
         )}
       />
+
+      <ContextWorkspaceNav active="skills" />
 
       {error ? <ErrorState title="Skills 读取失败" message={error} retry={() => void loadList()} /> : null}
 

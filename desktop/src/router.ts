@@ -35,6 +35,7 @@ export type ViewName =
   | "activity"
   | "memory"
   | "memory-internals"
+  | "context-lens"
   | "graph"
   | "datasources"
   | "intelligence"
@@ -100,6 +101,7 @@ const APP_SLUGS: Record<string, ViewName> = {
   activity: "activity",
   memory: "memory",
   "memory-internals": "memory-internals",
+  "context-lens": "context-lens",
   graph: "graph",
   datasources: "datasources",
   intelligence: "intelligence",

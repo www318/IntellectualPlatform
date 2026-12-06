@@ -17,9 +17,55 @@ import {
   Textarea,
   type SelectOption,
 } from "../ui";
+import { ContextWorkspaceNav } from "../ContextWorkspaceNav";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
+}
+
+type TraceRecord = Record<string, unknown>;
+
+function traceText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return "";
+}
+
+function traceEntityLabel(item: TraceRecord): string {
+  const entity = item.entity as TraceRecord | undefined;
+  return (
+    traceText(entity?.name) ||
+    traceText(item.name) ||
+    traceText(item.entity_id) ||
+    traceText(item.item_id) ||
+    "未命名实体"
+  );
+}
+
+function traceDetail(item: TraceRecord): string {
+  return (
+    traceText(item.detail) ||
+    traceText(item.summary) ||
+    traceText(item.quote) ||
+    traceText(item.description) ||
+    traceText(item.source_id) ||
+    traceText(item.ref) ||
+    "—"
+  );
+}
+
+function traceTime(item: TraceRecord): string {
+  return traceText(item.created_at) || traceText(item.at) || traceText(item.updated_at);
+}
+
+function traceKind(item: TraceRecord): string {
+  return (
+    traceText(item.kind) ||
+    traceText(item.source_type) ||
+    traceText(item.type) ||
+    traceText(item.status) ||
+    "记录"
+  );
 }
 
 export function MemoryPage() {
@@ -32,6 +78,14 @@ export function MemoryPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [traceMemory, setTraceMemory] = useState<AgentMemoryRecord | null>(null);
+  const [traceData, setTraceData] = useState<{
+    entities: TraceRecord[];
+    provenance: TraceRecord[];
+    history: TraceRecord[];
+  } | null>(null);
+  const [traceLoading, setTraceLoading] = useState(false);
+  const [traceError, setTraceError] = useState<string | null>(null);
   const requestId = useRef(0);
 
   const load = useCallback(async (entity: string, alive: () => boolean) => {
@@ -64,6 +118,44 @@ export function MemoryPage() {
     void load(query, () => live);
     return () => { live = false; };
   }, [load, query, refreshKey]);
+
+  useEffect(() => {
+    if (!traceMemory) {
+      setTraceData(null);
+      setTraceError(null);
+      return;
+    }
+    let live = true;
+    const id = encodeURIComponent(traceMemory.id);
+    setTraceLoading(true);
+    setTraceError(null);
+    Promise.allSettled([
+      client.request<{ items?: TraceRecord[] }>(`/memories/${id}/entities`),
+      client.request<{ items?: TraceRecord[] }>(`/memories/${id}/provenance`),
+      client.request<{ items?: TraceRecord[] }>(`/memories/${id}/history`),
+    ])
+      .then((results) => {
+        if (!live) return;
+        const [entitiesResult, provenanceResult, historyResult] = results;
+        const failures = [
+          entitiesResult.status === "rejected" ? "实体" : "",
+          provenanceResult.status === "rejected" ? "来源" : "",
+          historyResult.status === "rejected" ? "历史" : "",
+        ].filter(Boolean);
+        setTraceData({
+          entities: entitiesResult.status === "fulfilled" ? entitiesResult.value.items ?? [] : [],
+          provenance: provenanceResult.status === "fulfilled" ? provenanceResult.value.items ?? [] : [],
+          history: historyResult.status === "fulfilled" ? historyResult.value.items ?? [] : [],
+        });
+        setTraceError(failures.length > 0 ? `以下溯源数据不可用：${failures.join(" / ")}` : null);
+      })
+      .finally(() => {
+        if (live) setTraceLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [traceMemory]);
 
   function submitQuery(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -190,6 +282,8 @@ export function MemoryPage() {
         </>}
       />
 
+      <ContextWorkspaceNav active="memory" />
+
       {error && <ErrorState message={error} retry={() => setRefreshKey((current) => current + 1)} />}
       {busy && <div className="ep-busy" role="status">正在处理：{busy}…</div>}
 
@@ -256,7 +350,10 @@ export function MemoryPage() {
                     key: "actions",
                     header: "操作",
                     render: (memory) => (
-                      <Button size="sm" variant="danger" disabled={Boolean(busy)} onClick={() => void deleteMemory(memory)}>忘记</Button>
+                      <div className="row" style={{ gap: 4 }}>
+                        <Button size="sm" onClick={() => setTraceMemory(memory)}>溯源</Button>
+                        <Button size="sm" variant="danger" disabled={Boolean(busy)} onClick={() => void deleteMemory(memory)}>忘记</Button>
+                      </div>
                     ),
                   },
                 ]}
@@ -265,6 +362,87 @@ export function MemoryPage() {
               />
             )}
           </section>
+
+          {traceMemory ? (
+            <section className="panel ep-panel cw-trace">
+              <div className="panel-head">
+                <h2>记忆溯源</h2>
+                <span className="more">
+                  <button type="button" className="link-btn" onClick={() => setTraceMemory(null)}>
+                    关闭
+                  </button>
+                </span>
+              </div>
+              <div className="panel-body">
+                <dl className="cw-doc-kv">
+                  <dt>记忆</dt>
+                  <dd>{traceMemory.content}</dd>
+                  <dt>类型 / 来源</dt>
+                  <dd>
+                    {traceMemory.kind} · {traceMemory.source} · 置信度{" "}
+                    {Math.round((Number(traceMemory.confidence) || 0) * 100)}%
+                  </dd>
+                  <dt>过期</dt>
+                  <dd>{traceMemory.expires_at ? fmtTime(traceMemory.expires_at) : "长期"}</dd>
+                </dl>
+                {traceLoading ? (
+                  <LoadingState label="正在读取关联实体、来源与历史" rows={3} />
+                ) : (
+                  <>
+                    {traceError ? <p className="cw-notice">{traceError}</p> : null}
+                    <div className="cw-trace-grid">
+                      <div className="cw-trace-block">
+                        <h3>关联实体（{traceData?.entities.length ?? 0}）</h3>
+                        {(traceData?.entities.length ?? 0) === 0 ? (
+                          <p className="cw-note">没有可见的关联实体；不可见实体已被服务端 ACL 过滤。</p>
+                        ) : (
+                          (traceData?.entities ?? []).map((item, index) => (
+                            <div key={`${traceEntityLabel(item)}-${index}`} className="cw-trace-item">
+                              <strong>{traceEntityLabel(item)}</strong>
+                              <span className="chip">{traceKind(item)}</span>
+                              <p>{traceDetail(item)}</p>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                      <div className="cw-trace-block">
+                        <h3>来源（{traceData?.provenance.length ?? 0}）</h3>
+                        {(traceData?.provenance.length ?? 0) === 0 ? (
+                          <p className="cw-note">没有来源记录；未提供不等同于来源不存在。</p>
+                        ) : (
+                          (traceData?.provenance ?? []).map((item, index) => (
+                            <div key={`${traceKind(item)}-${index}`} className="cw-trace-item">
+                              <strong>{traceKind(item)}</strong>
+                              {traceTime(item) ? <span className="cw-trace-time">{fmtTime(traceTime(item))}</span> : null}
+                              <p>{traceDetail(item)}</p>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                      <div className="cw-trace-block">
+                        <h3>版本历史（{traceData?.history.length ?? 0}）</h3>
+                        {(traceData?.history.length ?? 0) === 0 ? (
+                          <p className="cw-note">没有历史记录；仅所有者可读。</p>
+                        ) : (
+                          (traceData?.history ?? []).map((item, index) => (
+                            <div key={`${traceKind(item)}-${index}`} className="cw-trace-item">
+                              <strong>{traceKind(item)}</strong>
+                              {traceTime(item) ? <span className="cw-trace-time">{fmtTime(traceTime(item))}</span> : null}
+                              <p>{traceDetail(item)}</p>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  </>
+                )}
+                <p className="cw-note" style={{ padding: "8px 0 0" }}>
+                  实体、来源与历史分别来自 `/memories/{"{id}"}/entities`、`/provenance`、`/history`；
+                  某一分区失败时只标记该分区，不用其他数据补位。
+                </p>
+              </div>
+            </section>
+          ) : null}
 
           <section className="panel ep-panel">
             <div className="panel-head"><h2>事实</h2></div>

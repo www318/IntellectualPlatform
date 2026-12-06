@@ -3,7 +3,7 @@
 - 原型：`docs/design/ux-28-knowledge-memory-skills.html`
 - 截图：`docs/design/ux-28/`（44 张）
 - 基线：`18204d6`（UX-27 生产实现）
-- 状态：**等待用户确认原型**；本轮未修改生产代码。
+- 状态：**用户已确认原型**；Phase 2 生产实现已开始，验收记录见 `UX-28-ACCEPTANCE.md`。
 
 ## 1. 原型范围
 
@@ -67,4 +67,4 @@
 
 ## 6. 待确认
 
-确认原型后进入 Phase 2 生产实现，优先复用现有页面与真实端点；不新增顶级工作台，不重写 Knowledge / Graph / Memory / Skills 状态机。
+用户已确认原型，进入 Phase 2 生产实现；优先复用现有页面与真实端点，不新增顶级工作台，不重写 Knowledge / Graph / Memory / Skills 状态机。
