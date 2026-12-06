@@ -16,14 +16,19 @@
 - 拒绝在 IPX_ENV=production/production 下运行；
 - cleanup 只接受注册表中 kind=ux31-test 且邮箱为 @example.test 的租户；
 - cleanup 默认只做删除预览，必须显式传入 --confirm <slug>；
+- cleanup 会等待 seed 文档离开处理中状态，再对 S3/Qdrant/ES/Redis 做有限重试；
 - 数据库删除在单个事务中执行，任一步失败即整体回滚；
+- 只有跨存储复核无残留后才写入 status=cleaned；失败写入 cleanup_failed；
+- 生命周期命令通过注册表文件锁串行化，注册表原子写入并限制为 0600；
+- --ui-command 的凭证通过 IPX_TEST_* 环境变量传递，不进入命令行；
 - 注册表位于 data/test-tenants/registry.json（data/ 已被 .gitignore 忽略）。
 
 示例：
 
     python3 scripts/test_tenant.py create
     python3 scripts/test_tenant.py seed --tenant ux31-test-xxxxxxxx
-    python3 scripts/test_tenant.py run --tenant ux31-test-xxxxxxxx
+    python3 scripts/test_tenant.py run --tenant ux31-test-xxxxxxxx \
+        --ui-command "node desktop/e2e/browser/product-acceptance.mjs"
     python3 scripts/test_tenant.py cleanup --tenant ux31-test-xxxxxxxx
     python3 scripts/test_tenant.py cleanup --tenant ux31-test-xxxxxxxx --confirm ux31-test-xxxxxxxx
     python3 scripts/test_tenant.py verify --tenant ux31-test-xxxxxxxx
@@ -32,11 +37,14 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import fcntl
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from collections import defaultdict
@@ -64,6 +72,26 @@ PG_DB = os.getenv("IPX_TEST_PG_DB", "ipx")
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
 TEST_EMAIL_SUFFIX = "@example.test"
 TEST_KIND = "ux31-test"
+API_CONTAINER = os.getenv("IPX_TEST_API_CONTAINER", "ipx-api-1")
+LOCK_PATH = REGISTRY_PATH.with_name(REGISTRY_PATH.name + ".lock")
+
+STATUS_ACTIVE = "active"
+STATUS_SEEDED = "seeded"
+STATUS_CLEANED = "cleaned"
+STATUS_CLEANUP_FAILED = "cleanup_failed"
+
+TERMINAL_DOCUMENT_STATUSES = {"indexed", "failed", "deleted"}
+ACTIVE_DOCUMENT_STATUSES = {
+    "pending",
+    "queued",
+    "uploaded",
+    "parsing",
+    "chunking",
+    "embedding",
+    "indexing",
+    "processing",
+    "running",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -73,8 +101,36 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def container_env(name: str, key: str) -> str | None:
+    """读取本地容器环境变量；容器不存在时返回 None。"""
+    completed = subprocess.run(
+        ["docker", "exec", name, "printenv", key],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        return None
+    return completed.stdout.strip()
+
+
+def running_containers(name: str) -> list[str]:
+    return subprocess.run(
+        ["docker", "ps", "--filter", f"name={name}", "--format", "{{.Names}}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.split()
+
+
 def ensure_local() -> None:
-    """拒绝非本地环境，避免把测试租户工具指向共享或生产数据面。"""
+    """拒绝非本地环境，避免把测试租户工具指向共享或生产数据面。
+
+    仅检查 host 名不足以识别端口转发，因此额外校验：
+    - API 服务身份（``/api/health``）；
+    - 本地 API 容器的 ``IPX_ENV``（存在容器时）；
+    - Postgres 实际连接库名。
+    """
     env = os.getenv("IPX_ENV", "").strip().lower()
     if env in {"production", "prod"}:
         raise SystemExit("refusing to run: IPX_ENV indicates production")
@@ -90,14 +146,28 @@ def ensure_local() -> None:
     redis_host = urlparse(REDIS_URL).hostname or ""
     if redis_host not in LOCAL_HOSTS:
         raise SystemExit(f"refusing to run: Redis is not local ({REDIS_URL})")
-    names = subprocess.run(
-        ["docker", "ps", "--filter", f"name={PG_CONTAINER}", "--format", "{{.Names}}"],
-        capture_output=True,
-        text=True,
-        check=False,
-    ).stdout.split()
-    if PG_CONTAINER not in names:
+
+    if PG_CONTAINER not in running_containers(PG_CONTAINER):
         raise SystemExit(f"refusing to run: Docker container {PG_CONTAINER} is not running")
+
+    try:
+        health = httpx.get(f"{API_BASE}/api/health", timeout=10.0)
+        health.raise_for_status()
+        payload = health.json()
+    except Exception as error:
+        raise SystemExit(f"refusing to run: cannot verify API identity at {API_BASE}: {error}")
+    if payload.get("service") != "ipx-api":
+        raise SystemExit(f"refusing to run: {API_BASE} is not ipx-api ({payload})")
+
+    # 本地 Compose 栈存在时，容器内的 IPX_ENV 比宿主环境变量更可信。
+    if API_CONTAINER in running_containers(API_CONTAINER):
+        api_env = (container_env(API_CONTAINER, "IPX_ENV") or "").strip().lower()
+        if api_env in {"production", "prod"}:
+            raise SystemExit(f"refusing to run: {API_CONTAINER} IPX_ENV is production")
+
+    database = psql("SELECT current_database();")[0][0]
+    if database != PG_DB:
+        raise SystemExit(f"refusing to run: connected database {database!r} != {PG_DB!r}")
 
 
 def sql_literal(value: str) -> str:
@@ -160,19 +230,84 @@ def request(client: httpx.Client, method: str, path: str, **kwargs):
 def load_registry() -> dict:
     if not REGISTRY_PATH.exists():
         return {"version": 1, "tenants": []}
-    with REGISTRY_PATH.open("r", encoding="utf-8") as handle:
-        data = json.load(handle)
+    try:
+        with REGISTRY_PATH.open("r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, json.JSONDecodeError) as error:
+        raise SystemExit(f"cannot read registry {REGISTRY_PATH}: {error}")
     data.setdefault("tenants", [])
     return data
 
 
-def save_registry(registry: dict) -> None:
+@contextlib.contextmanager
+def registry_lock():
+    """串行化生命周期命令，避免并发 create/seed/cleanup 互相覆盖注册表。"""
     REGISTRY_PATH.parent.mkdir(parents=True, exist_ok=True)
-    temporary = REGISTRY_PATH.with_suffix(".tmp")
-    with temporary.open("w", encoding="utf-8") as handle:
-        json.dump(registry, handle, ensure_ascii=False, indent=2)
-        handle.write("\n")
-    os.replace(temporary, REGISTRY_PATH)
+    descriptor = os.open(LOCK_PATH, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        yield
+    finally:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        os.close(descriptor)
+
+
+def save_registry(registry: dict) -> None:
+    """原子写入：同目录临时文件 + fsync + replace，权限收紧到 0600。"""
+    REGISTRY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(
+        dir=str(REGISTRY_PATH.parent), prefix=REGISTRY_PATH.name + ".", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(registry, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, REGISTRY_PATH)
+        directory = os.open(str(REGISTRY_PATH.parent), os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def redact(text: str, entry: dict | None = None) -> str:
+    """避免测试密码出现在错误输出或日志里。"""
+    secrets: list[str] = []
+    if entry and entry.get("password"):
+        secrets.append(str(entry["password"]))
+    try:
+        secrets.extend(
+            str(item["password"])
+            for item in load_registry().get("tenants", [])
+            if item.get("password")
+        )
+    except SystemExit:
+        pass
+    output = str(text)
+    for secret in secrets:
+        if secret:
+            output = output.replace(secret, "***")
+    return output
+
+
+def retry(operation, label: str, attempts: int = 3, delay: float = 1.0):
+    """幂等存储删除的有限重试。"""
+    last_error: Exception | None = None
+    for attempt in range(1, attempts + 1):
+        try:
+            return operation()
+        except Exception as error:  # noqa: BLE001 - 需要保留最后一次错误
+            last_error = error
+            if attempt < attempts:
+                print(f"warning: {label} failed (attempt {attempt}/{attempts}): {error}", file=sys.stderr)
+                time.sleep(delay * attempt)
+    raise RuntimeError(f"{label} failed after {attempts} attempts: {last_error}")
 
 
 def find_entry(registry: dict, slug: str) -> dict | None:
@@ -377,17 +512,14 @@ def es_count(tenant_id: str) -> int:
 
 
 def es_delete(tenant_id: str) -> None:
-    try:
-        response = httpx.post(
-            f"{ES_URL}/{ES_INDEX}/_delete_by_query",
-            params={"refresh": "true", "conflicts": "proceed"},
-            json={"query": {"term": {"tenant_id": tenant_id}}},
-            timeout=120.0,
-        )
-        if response.status_code not in (200, 404):
-            response.raise_for_status()
-    except Exception as error:
-        print(f"warning: elasticsearch cleanup failed: {error}", file=sys.stderr)
+    response = httpx.post(
+        f"{ES_URL}/{ES_INDEX}/_delete_by_query",
+        params={"refresh": "true", "conflicts": "proceed"},
+        json={"query": {"term": {"tenant_id": tenant_id}}},
+        timeout=120.0,
+    )
+    if response.status_code not in (200, 404):
+        response.raise_for_status()
 
 
 def s3_client():
@@ -486,6 +618,42 @@ def redis_delete(slug: str, tenant_id: str) -> None:
         redis.Redis.from_url(REDIS_URL, decode_responses=True).delete(*keys)
 
 
+def wait_for_documents_settled(entry: dict, timeout: float = 120.0) -> None:
+    """清理前等待 seed 文档离开处理中状态，避免 Worker 在删除后重新写入。
+
+    Agent 运行等其它异步任务不在本工具的删除范围，也不在此等待；本轮只覆盖
+    test_tenant 自己创建的文档。
+    """
+    seed = entry.get("seed") or {}
+    knowledge_base_id = seed.get("knowledge_base_id")
+    if not knowledge_base_id:
+        return
+    token, _ = login(entry)
+    headers = headers_for(token)
+    deadline = time.time() + timeout
+    pending: list[str] = []
+    with http_client() as client:
+        while time.time() < deadline:
+            documents = request(
+                client,
+                "GET",
+                f"/api/knowledge-bases/{knowledge_base_id}/documents",
+                headers=headers,
+            )
+            pending = [
+                str(item.get("filename") or item.get("id"))
+                for item in documents
+                if str(item.get("status") or "").lower() in ACTIVE_DOCUMENT_STATUSES
+            ]
+            if not pending:
+                return
+            time.sleep(2.0)
+    raise RuntimeError(
+        "documents still processing after "
+        f"{int(timeout)}s; refusing to delete: {', '.join(pending)}"
+    )
+
+
 # ---------------------------------------------------------------------------
 # 汇总
 # ---------------------------------------------------------------------------
@@ -564,7 +732,7 @@ def cmd_create(args: argparse.Namespace) -> int:
         "email": email,
         "password": password,
         "kind": TEST_KIND,
-        "status": "active",
+        "status": STATUS_ACTIVE,
         "created_at": now(),
         "seed": {},
     }
@@ -639,7 +807,7 @@ def cmd_seed(args: argparse.Namespace) -> int:
         "document_id": doc_id,
         "seeded_at": now(),
     }
-    entry["status"] = "seeded"
+    entry["status"] = STATUS_SEEDED
     upsert_entry(registry, entry)
     save_registry(registry)
     print(f"seeded tenant {entry['slug']}")
@@ -716,18 +884,34 @@ def cmd_run(args: argparse.Namespace) -> int:
         return f"qdrant={qdrant} es={es} s3={objects}"
 
     def ui_suite():
+        # 凭证通过环境变量传递，不拼进命令行，避免进入进程列表与 shell 历史。
+        environment = os.environ.copy()
+        environment.update(
+            {
+                "IPX_TEST_API_BASE": API_BASE,
+                "IPX_TEST_TENANT": entry["slug"],
+                "IPX_TEST_TENANT_ID": entry["tenant_id"],
+                "IPX_TEST_EMAIL": entry["email"],
+                "IPX_TEST_PASSWORD": entry["password"],
+                "IPX_TEST_TOKEN": token,
+                "IPX_TEST_KNOWLEDGE_BASE_ID": str(seed.get("knowledge_base_id") or ""),
+                "IPX_TEST_DOCUMENT_ID": str(seed.get("document_id") or ""),
+                "IPX_TEST_SEED_MARKER": str(seed.get("marker") or ""),
+            }
+        )
         completed = subprocess.run(
             args.ui_command,
             shell=True,
             cwd=str(ROOT),
             capture_output=True,
             text=True,
-            timeout=900,
+            timeout=args.ui_timeout,
             check=False,
+            env=environment,
         )
         if completed.returncode != 0:
-            tail = (completed.stdout or completed.stderr or "").strip()[-400:]
-            raise AssertionError(tail or f"exit {completed.returncode}")
+            tail = (completed.stdout or completed.stderr or "").strip()[-800:]
+            raise AssertionError(redact(tail or f"exit {completed.returncode}", entry))
         return "exit 0"
 
     def request_raw(method: str, path: str, **kwargs):
@@ -761,7 +945,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 def cmd_cleanup(args: argparse.Namespace) -> int:
     ensure_local()
     registry, entry = require_entry(args.tenant)
-    if entry.get("status") == "cleaned":
+    if entry.get("status") == STATUS_CLEANED:
         print(f"tenant {entry['slug']} is already marked cleaned; running verify only")
         return cmd_verify(args)
     print(f"cleanup preview for {entry['slug']} ({entry['tenant_id']})")
@@ -771,33 +955,59 @@ def cmd_cleanup(args: argparse.Namespace) -> int:
         print("\npreview only. Re-run with --confirm " + entry["slug"] + " to delete.")
         return 0
 
-    print("\ndeleting storage data...")
-    redis_delete(entry["slug"], entry["tenant_id"])
-    s3_delete(entry)
-    es_delete(entry["tenant_id"])
-    for collection in qdrant_targets():
-        qdrant_delete(collection, entry["tenant_id"])
+    def mark_failed(payload: dict) -> None:
+        entry["status"] = STATUS_CLEANUP_FAILED
+        entry["cleanup"] = {
+            "at": now(),
+            "before": status,
+            "by": "scripts/test_tenant.py",
+            "confirm": args.confirm,
+            **payload,
+        }
+        upsert_entry(registry, entry)
+        save_registry(registry)
 
-    print("deleting database rows in one transaction...")
-    db_delete(entry["tenant_id"], entry["slug"])
+    try:
+        print("\nwaiting for seeded documents to settle...")
+        wait_for_documents_settled(entry)
 
-    entry["status"] = "cleaned"
-    entry["cleanup"] = {
-        "at": now(),
-        "before": status,
-        "by": "scripts/test_tenant.py",
-        "confirm": args.confirm,
-    }
-    upsert_entry(registry, entry)
-    save_registry(registry)
-    print("cleanup committed.")
+        print("deleting storage data (with retry)...")
+        retry(lambda: redis_delete(entry["slug"], entry["tenant_id"]), "redis cleanup")
+        retry(lambda: s3_delete(entry), "s3 cleanup")
+        retry(lambda: es_delete(entry["tenant_id"]), "elasticsearch cleanup")
+        for collection in qdrant_targets():
+            retry(
+                lambda name=collection: qdrant_delete(name, entry["tenant_id"]),
+                f"qdrant {collection} cleanup",
+            )
+
+        print("deleting database rows in one transaction...")
+        db_delete(entry["tenant_id"], entry["slug"])
+    except Exception as error:
+        message = redact(str(error), entry)
+        mark_failed({"error": message})
+        print(f"cleanup failed: {message}", file=sys.stderr)
+        print("fix the error and re-run cleanup; the operation is idempotent.", file=sys.stderr)
+        return 1
 
     print("\nverifying residue...")
     final = collect_status(entry)
     print_status(final)
     if not status_is_clean(final):
+        mark_failed({"residue": final})
         print("RESIDUE DETECTED", file=sys.stderr)
         return 1
+
+    entry["status"] = STATUS_CLEANED
+    entry["cleanup"] = {
+        "at": now(),
+        "before": status,
+        "after": final,
+        "by": "scripts/test_tenant.py",
+        "confirm": args.confirm,
+    }
+    upsert_entry(registry, entry)
+    save_registry(registry)
     print("cleanup verified: no residue")
     return 0
 
@@ -850,6 +1060,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     run.add_argument("--tenant", required=True)
     run.add_argument("--ui-command", default="", help="optional shell command for UI acceptance")
+    run.add_argument(
+        "--ui-timeout",
+        type=int,
+        default=900,
+        help="seconds allowed for --ui-command (default 900)",
+    )
     run.set_defaults(func=cmd_run)
 
     cleanup = subparsers.add_parser(
@@ -869,12 +1085,25 @@ def main(argv: list[str] | None = None) -> int:
     listing.set_defaults(func=cmd_list)
 
     args = parser.parse_args(argv)
+    mutating = {
+        "create",
+        "create_test_tenant",
+        "seed",
+        "seed_test_data",
+        "run",
+        "run_acceptance",
+        "cleanup",
+        "cleanup_test_tenant",
+    }
     try:
+        if args.command in mutating:
+            with registry_lock():
+                return args.func(args)
         return args.func(args)
     except KeyboardInterrupt:
         return 130
     except Exception as error:
-        print(f"{args.command} FAILED: {error}", file=sys.stderr)
+        print(f"{args.command} FAILED: {redact(str(error))}", file=sys.stderr)
         return 1
 
 

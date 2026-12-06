@@ -123,9 +123,10 @@
 | Phase 1 加固 | 完成 | `scripts/test_tenant.py`：文件锁、原子写、0600、删除重试、ES 不再吞异常、清理前等待、`cleanup_failed`、环境身份校验、凭证脱敏 |
 | Phase 2 Browser E2E | 完成，12 PASS / 0 FAIL / 1 BLOCKED | `desktop/e2e/browser/product-acceptance.mjs`；`docs/design/ux-32/browser/results.json` |
 | Phase 3 Native Tauri | PARTIAL | WebDriver 不可用（macOS 上 `tauri-driver` 不支持，`safaridriver` 无法附加 WKWebView）；改用 System Events + cliclick + 区域截图；目录选择器、Worktree 打开/创建/移除、身份识别、账号菜单、900×600、明暗主题、原生登录/退出/重启恢复已 PASS；仅剩人工视觉确认，详见 `UX-32-ACCEPTANCE.md` 第 4 节 |
-| Phase 4 核心 | PASS | Team Run `305a9e0c…`：2/2 任务、t1→t2、独立 Worktree、Files Scope、`deepseek-flash` 8 次调用、验证 2 passed、Change Review 会话 `0f2509d9…` 完成；Delivery NOT_RUN |
-| Phase 5–6 | 未开始 | 学习开关与两轮闭环 / 人工视觉确认 |
-| Phase 7 清理 | 本租户完成 | 测试租户 `ux31-test-20261206220836-228e75-9d94c1ff` 已清理并复核 0 残留 |
+| Phase 4 核心 | PASS | Team Run `305a9e0c…` 与独立仓库两轮交付：Apply → Commit → CI → Merge 全部 PASS；Change Review 两轮均完成（1 LOW 被驳回 / 0 Finding） |
+| Phase 5 | PASS | 5 条经验批准并注入第二轮 Context Snapshot；交付技能候选 0.50 → 0.85 → 发布 → 下一次 Run 能力快照曝光 |
+| Phase 6 | PARTIAL | 浏览器 3 尺寸 × 明暗 × 6 页面 36 张无横向溢出；原生补 1024×800 / 1280×800；状态矩阵与人工视觉确认待补 |
+| Phase 7 清理 | 有意保留 | 测试租户 `ux32-auth-test-309a9022`、独立仓库与设备运行时保留供人工复核；凭证未提交 |
 | UX-32-ACCEPTANCE.md | 已生成 | 记录 PASS / FAIL / BLOCKED / NOT_RUN |
 
 ### 7.1 Phase 3/4 运行期复核与修复
@@ -139,6 +140,19 @@
 | 3 | 创建审查 Digest 返回 500 | 工作区签名以 NUL 分隔，Postgres text 拒绝 `0x00` | Rust 与 TS `git_files_signature` 改用 `U+001F`，各补回归测试；真实 UI 创建成功 |
 
 其余新发现问题（Finding 置信度 `0.00`、`EVIDENCE_INVALID`、审查成本 `$0`）已记录在 `UX-32-ACCEPTANCE.md` 第 5.1 节，未在本轮修改业务代码。
+
+### 7.4 阻断性迁移缺陷（本轮发现并修复）
+
+`V147__skill_version_evaluation.sql` 在 `V146__skill_version_contract.sql` 创建 append-only 触发器后直接 `UPDATE skill_versions`，导致任何升级或全新安装都在 V147 失败，API 无法启动、学习与技能功能不可用。修复方式：在父链回填前后临时 `DISABLE / ENABLE TRIGGER skill_versions_append_only_trigger`。已在本机真实数据库应用至 `V147 success`，并据此完成 Phase 5 验收。
+
+本机数据库对象由超级用户创建，Flyway 以 `ipx_app` 运行还会报 `must be owner of table`；这是本地环境初始化问题，本轮用一次性超级用户迁移容器完成 `V145–V147`，之后恢复正常服务账号。
+
+### 7.5 交付与学习证据索引
+
+- 独立仓库：`/tmp/ipx-ux32-acceptance/repo`，`main` 最终 `b715a85`，`pytest` 5 passed。
+- 两轮 Team Run：`3b0b5d6f…`（2/2）、`d7ca368f…`（1/1）；审查会话：`c0f6e403…`、`abd3fc11…`。
+- 技能：候选 `e799ba15…`（0.50 → 0.85）→ 发布 `35924763…` → 第三轮 Run `4cb65dd8…` 能力快照曝光。
+- 视觉：`docs/design/ux-32/visual/matrix.json` 与 36 张截图。
 
 ### 7.2 Phase 2 实际结果
 

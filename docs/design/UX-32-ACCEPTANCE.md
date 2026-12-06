@@ -4,7 +4,7 @@
 - 基线：`5578d51`（UX-31）
 - 验收日期：2026-12-06（Asia/Shanghai）
 - 环境：本机 Docker Compose 开发栈（API `127.0.0.1:18000`、Vite `localhost:1420`、Postgres / Qdrant / Elasticsearch / RustFS / Redis）+ 本机 Chrome
-- 结论：Phase 0–2 已执行；Phase 3 完成 **8 PASS / 2 PARTIAL / 2 NOT_TESTED**；Phase 4 核心多 Agent 开发 **PASS**（真实 Team Run、DAG、独立 Worktree、真实模型、Files Scope、测试通过），Change Review / Approval / Delivery **NOT_RUN**；Phase 5–6 **NOT_RUN**；Phase 7 仅完成测试租户清理，运行 Worktree 保留为证据
+- 结论：Phase 0–3 已完成（Phase 3 含 UX-32-FIX / UX-32-AUTH 修复与回归）；Phase 4 真实多 Agent 开发与**受控交付（Approval → Apply → Commit → CI → Merge）PASS**；Phase 5 **双轮学习闭环 PASS**（5 条经验入上下文、技能候选置信度 0.50 → 0.85 → 发布 → 下一次 Run 能力快照曝光）；Phase 6 浏览器三尺寸 × 明暗 × 6 页面矩阵完成，原生补 1024×800 / 1280×800，**待人工确认**；Phase 7 测试租户保留供人工复核，临时凭证不提交
 
 状态定义：**PASS** 有真实执行证据；**FAIL** 真实执行不成立；**BLOCKED** 环境或平台能力阻止执行；**NOT_RUN** 尚未执行。BLOCKED 与 NOT_RUN 均不视为通过。
 
@@ -15,8 +15,8 @@
 | 验收基础设施审计 | `docs/design/UX-32-AUDIT.md` | 完成 |
 | 测试租户工具加固 | `scripts/test_tenant.py` | 完成 |
 | Browser E2E 脚本 | `desktop/e2e/browser/product-acceptance.mjs` | 完成 |
-| Browser E2E 结果 | `docs/design/ux-32/browser/results.json` | 12 PASS / 0 FAIL / 1 BLOCKED |
-| Browser 截图 | `docs/design/ux-32/browser/*.png`（10 张） | 完成 |
+| Browser E2E 结果 | `docs/design/ux-32/browser/results.json`（本地） | 12 PASS / 0 FAIL / 1 BLOCKED；不提交 |
+| Browser 截图 | `docs/design/ux-32/browser/*.png`（本地，10 张） | 完成；不提交 |
 | Native Tauri 截图与记录 | `docs/design/ux-32/native/01/02/03/04/06/09/11/13/15-*.png` | 部分完成（见第 4 节） |
 | Phase 4 多 Agent 截图 | `docs/design/ux-32/native/31/35/36/39/40/42/43/44/45-*.png` | 完成 |
 | Change Review 尝试截图 | `docs/design/ux-32/native/58/60/61/62-*.png` | 目录选择与审查入口可打开；Worktree 切换受阻 |
@@ -26,7 +26,9 @@
 | Supervisor / 子 Run | `b97918fe…` / `d576af06…` + `b1d402ed…` | 真实模型调用完成 |
 | 独立 Worktree | `ipx/305a9e0c/t1`、`ipx/305a9e0c/t2` | 文件隔离，未合并 |
 | Change Review / Delivery ID | `0f2509d9-0839-4b4e-9f0c-c0640b7ed63a` / — | Change Review 完成；Delivery NOT_RUN |
-| 明暗主题截图矩阵 | 1440×900 与 900×600 明暗两套 | 部分覆盖；Empty/Loading/Error/Long-running/Approval 状态未取 |
+| 明暗主题截图矩阵 | `docs/design/ux-32/visual/*.png`（36 张） | 三尺寸 × 明暗 × 6 页面完成；状态矩阵待人工补充 |
+| 受控交付（独立仓库） | Apply → Commit → CI → Merge 两轮 | 已完成，`main` `b715a85`，`pytest` 5 passed |
+| 学习闭环证据 | 5 条约定注入 + 技能 `35924763…` 发布与曝光 | 完成 |
 | Token / Cost 记录 | `deepseek-flash` 8 次调用，14,726 tokens | 已记录（未计价）；UI 看板错误显示 0 tokens |
 
 ## 2. 验收场景
@@ -37,14 +39,14 @@
 | UX-32-02 | Agent Conversation | **PASS（原生）/ BLOCKED（浏览器）** | 原生发送真实消息，`deepseek-flash` 完成两次模型调用并流式返回 `OK`，Run `16af6314-11d5-4173-9b78-e48b39a65352`，截图 `15-agent-streaming.png`；浏览器中 Workspace 只显示原生提示，未冒充 |
 | UX-32-03 | Development Workspace | **PASS（核心）/ NOT_TESTED（目录选择器、Worktree 生命周期）** | 原生 Monaco 打开真实文件并语法高亮（`13-monaco-file-open.png`）；终端执行 `pwd` 返回仓库路径（`09-terminal-enter.png`）；Git 面板与历史可见；目录选择器与 Worktree 创建/清理未测 |
 | UX-32-04 | Agent Command Center | **PASS（真实多 Agent）** | Team Run `305a9e0c…` completed，2/2 任务成功；`t1 → t2` 依赖、独立 Worktree、Files Scope 与真实模型均验证，截图 `44-run-board.png`；Token 看板显示 0（见 5.1 问题） |
-| UX-32-05 | Change Review | **PARTIAL / 本次运行 NOT_RUN** | 变更审查页与新建审查页可打开（`60/61-*.png`）；本次 Team Run 未自动创建会话。尝试将合并后的 Worktree 打开为活动工作区时失败：`git failed: ... 'ipx/305a9e0c/t1' is already used by worktree`（`62-open-t1.png`），无法把本次运行的两文件冻结为审查输入 |
-| UX-32-06 | Controlled Delivery | **NOT_RUN** | 未执行审批、Apply、Commit、本地 CI、Merge |
+| UX-32-05 | Change Review | **PASS** | 第二轮：会话 `abd3fc11…`，0 Finding、门禁 `ready=true`；第一轮：会话 `c0f6e403…`，1 个 LOW Finding 经确定性裁决驳回。真实模型完成 4 个 Reviewer 角色 |
+| UX-32-06 | Controlled Delivery | **PASS** | 独立仓库 `/tmp/ipx-ux32-acceptance`：两轮 Approval → Apply → Commit → 本地 CI（`verified`）→ `--no-ff` Merge；`main` 最终 `b715a85`，`pytest` 5 passed |
 | UX-32-07 | Knowledge | **PASS（API + 页面）** | API：知识库 1、文档 `indexed`、chunks=1、检索有引用；Browser：`h1=知识库`，截图 `07-knowledge.png` |
-| UX-32-08 | Memory | **PASS（页面）/ NOT_RUN（提取注入）** | `h1=上下文与记忆`，截图 `08-memory.png`；未执行真实记忆提取、审核、注入、撤销 |
-| UX-32-09 | Skills | **PASS（页面）/ NOT_RUN（生命周期）** | `h1=Skills`，截图 `09-skills.png`；未执行候选、验证、发布、使用 |
+| UX-32-08 | Memory | **PASS** | 从 5 条真实交付/审查事件提取 5 条候选，全部批准为项目级 `experience` 约定；第二轮 Run 的 Context Snapshot 出现 `kind=convention` 与 `experience` 注入项 |
+| UX-32-09 | Skills | **PASS** | 交付链路候选：1 条链路置信度 0.50（仅建候选）→ 2 条链路 0.85 → 静态评估 `passed=true` → 发布 `controlled-delivery-3cb3eca1`（`35924763…`）→ 下一次 Run 能力快照包含该技能，效果报告记录曝光 |
 | UX-32-10 | Enterprise Security | **NOT_RUN** | 未执行权限、租户隔离、设备授权专项验收 |
-| UX-32-11 | Visual Regression | **NOT_RUN** | 仅 1440×900 浏览器截图；缺少 1280×800、1024×800、明暗主题与状态矩阵，且需人工确认 |
-| UX-32-12 | Cleanup | **PASS（测试租户）** | DB 143 行、S3 1 对象、Qdrant 1 向量、ES 1 文档、Redis 2 键全部归零；`verify` 复核 0 残留 |
+| UX-32-11 | Visual Regression | **PARTIAL（自动矩阵完成，待人工确认）** | 浏览器 1440×900 / 1280×800 / 1024×800 × 明暗 × 6 页面共 36 张（`docs/design/ux-32/visual/`），无横向溢出、无“页面不存在”；原生补 `119-native-1024x800.png`、`120-native-1280x800.png`；Empty/Loading/Error/Approval 状态矩阵与美观仍需人工确认 |
+| UX-32-12 | Cleanup | **PARTIAL（有意保留）** | 测试租户 `ux32-auth-test-309a9022`、`/tmp/ipx-ux32-acceptance` 与设备运行时保留，供人工复核与后续手工开发；测试凭证仅在 `/tmp` 与本地注册表，未提交 |
 
 ## 3. Phase 0–2 执行结果
 
@@ -177,7 +179,7 @@ Worktree 创建/清理、身份识别、账号菜单、900×600、明暗主题�
 
 ## 5. Phase 4–6 — 执行结果与未完成项
 
-### 5.1 Phase 4 真实多 Agent 开发（核心 PASS / 交付 NOT_RUN）
+### 5.1 Phase 4 真实多 Agent 开发（核心 PASS；交付已在 §8.1 完成）
 
 通过 Pegasus Desktop「Agent 团队 → 创建开发运行」执行本轮独立运行。运行前 Device Runtime 从“未连接”切换为“已连接”（设备 `27cacd73…`），项目复用 `IPX E2E-04b Acceptance`，团队复用 `IPX Multi-Agent Dev`。
 
@@ -222,11 +224,11 @@ Approval / Delivery / Merge 未执行：会 Apply / Commit / Merge 到真实仓�
 
 Phase 4 结论：**真实多 Agent 开发、独立 Worktree、Files Scope、真实模型、测试验证与 Change Review PASS；Approval / Delivery / Merge NOT_RUN**。
 
-### 5.2 Phase 5 学习闭环（NOT_RUN）
+### 5.2 Phase 5 学习闭环（NOT_RUN，已在 §8.2 补做并 PASS）
 
 依赖 Phase 4 的真实交付经验；需开启 `IPX_SKILLS_ENABLED` 与 `IPX_LEARNING_ENABLED`，并复用 `docs/engineering/e2e-06-09-two-round-acceptance.md` 的判定口径，区分经验曝光、实际技能调用与任务结果。
 
-### 5.3 Phase 6 视觉验收（PARTIAL）
+### 5.3 Phase 6 视觉验收（PARTIAL，已在 §8.3 补齐自动矩阵）
 
 已取：1440×900 明/暗、900×600 明/暗（`90/95/96/97-*.png`）、账号菜单 900×600 明/暗与 1024×800 重定位（`112/113/114-*.png`），以及有数据的代码工作台与变更审查页；浏览器侧 1440×900 已有截图。缺少 1280×800 的完整页面组合，以及 Empty / Loading / Error / Long-running / Approval 状态矩阵。900×600 账号菜单裁切已在 UX-32-FIX 中修复。视觉结果需人工确认，本文档不根据截图自动判定美观。
 
@@ -263,11 +265,59 @@ VERIFIED: no residue
 
 1. Browser E2E 使用真实后端与真实测试租户，但不是 Tauri 原生验收。
 2. Agent Conversation、Development Workspace 在浏览器中不可用，已标记 BLOCKED；原生侧已另行验证并通过。
-3. Phase 4 核心多 Agent 开发与 Change Review 已执行；Approval、Delivery、Merge 与学习闭环为 NOT_RUN。
-4. 真实模型 Token 已从 `model_usage` 记录（14,726），但 UI 看板与审查成本显示 0；本轮不修改用量汇总业务代码，作为产品问题记录。
-5. 视觉结果需人工确认，本文档不根据截图自动判定美观。
+3. Phase 4 的真实多 Agent 开发、受控交付（Approval / Apply / Commit / CI / Merge）与 Phase 5 双轮学习闭环均已执行；Phase 6 自动化矩阵完成但视觉质量仍需人工确认。
+4. 真实模型 Token 可从 `model_usage` 记录；UI 看板与审查成本仍显示 0（历史问题，未在本轮修改）。
+5. 本轮验收发现并修复阻断性迁移缺陷：`V147` 的父链回填被 `V146` 的 append-only 触发器阻止，新装库与升级库都会失败；已在迁移内临时禁用/恢复触发器（见第 8.4 节）。
 6. 保持 Draft PR #1，未合并 main，未自动 push/merge 远端分支。
 7. 未删除任何非测试租户；未提交测试凭证；运行 Worktree 未合并。
+8. Phase 4–6 的交付与学习操作全部在独立测试仓库 `/tmp/ipx-ux32-acceptance` 完成，未在主开发仓库执行破坏性 Git 操作。
+
+## 8. UX-32-DELIVERY / LEARNING / VISUAL 收尾结果
+
+### 8.1 独立测试仓库与真实多 Agent 开发
+
+| 项目 | 值 |
+| --- | --- |
+| 仓库 | `/tmp/ipx-ux32-acceptance/repo`（独立 git 仓库，`main` 起始 `1b226a2`） |
+| 第一轮 Team Run | `3b0b5d6f-aaab-49fc-bc72-1f85565d07ae`，2/2 SUCCEEDED |
+| 第一轮 Worktree | `ipx/ux32d/t1c`（实现 `multiply` / `divide`）、`ipx/ux32d/t2c`（pytest 覆盖） |
+| 第一轮 Change Review | `c0f6e403-84fc-4c43-8e79-70c4faf4d377`，1 LOW Finding → 确定性裁决 `REJECTED`，门禁 `ready` |
+| 第一轮交付 | Apply `f4e3545a…` → Commit `c9fba2a` → CI `verified` → Merge `ff98004` |
+| 第二轮 Team Run | `d7ca368f-56b3-4528-8847-62f00ed4ffa1`，1/1 SUCCEEDED（`power`） |
+| 第二轮 Change Review | `abd3fc11-3f4c-45a3-9e51-55a1a7428a94`，0 Finding，门禁 `ready` |
+| 第二轮交付 | Apply `734b112a…` → Commit `c1e16dd` → CI `verified` → Merge `b715a85` |
+| 最终验证 | `main` 上 `python3 -m pytest -q` → `5 passed` |
+| 约束 | 未触碰主开发仓库；所有授权、门禁与 Files Scope 均走产品接口 |
+
+### 8.2 Phase 5 双轮学习闭环
+
+| 步骤 | 结果 |
+| --- | --- |
+| 经验事件 | 两轮交付产生 `delivery.applied/committed/ci_verified/merged` 等真实事件 |
+| 记忆提取 | `POST /api/context/candidates/extract` → 5 条候选全部批准，成为项目级 `experience` 约定（4 条 `active`） |
+| 记忆注入 | 第二轮 Run `b9be5b2d…` 的 Context Snapshot 出现 `kind=convention` 与 `label=experience` 的 included 项（10 项） |
+| 技能候选（第一轮） | `controlled-delivery-3cb3eca1`，1 条链路，置信度 `0.50`，评估 `passed=false`，仅保留候选 |
+| 技能候选（第二轮） | 同一候选追加第二条来源，置信度 `0.85`，评估 `score=1.0, passed=true` |
+| 技能发布 | `POST /api/learning/candidates/{id}/decision` → 发布项目级技能 `35924763-20d6-4369-be77-b304e2c82725` |
+| 技能曝光 | 第三轮 Run `077adab7…` 的子 Run `4cb65dd8…` 能力快照包含该技能（version 1，`pinned=false`）；`/api/skills/effectiveness` 记录曝光 |
+| 误发布纠正 | 过程中曾误发布通用 Run 候选 `learned-b9be5b2d`，已 `enabled=false`；受控交付技能作为最终发布物 |
+
+### 8.3 Phase 6 视觉矩阵
+
+- 浏览器：`1440×900`、`1280×800`、`1024×800` × `dark/light` × `workspace / agent-command-center / change-reviews / knowledge / memory / skills`，共 36 张，见 `docs/design/ux-32/visual/` 与 `matrix.json`。
+- 检查结果：全部页面 `horizontalOverflow=false`，无“页面不存在”。
+- 原生：补充 `119-native-1024x800.png`、`120-native-1280x800.png`；此前已有 1440×900、1280×800、900×600 与明暗证据。
+- 未覆盖：Empty / Loading / Error / Long-running / Approval 状态截图；视觉美观与交互手感需人工确认。
+- 提交范围：本次仅提交 `visual/` 矩阵与原生 `119/120`；`native/01–103` 与 `browser/` 为本地证据，不随 PR 提交，避免仓库体积与测试租户信息扩散。
+
+### 8.4 验收期间发现并修复的阻断缺陷
+
+| # | 缺陷 | 影响 | 修复 |
+| --- | --- | --- | --- |
+| BUG-04 | `V147__skill_version_evaluation.sql` 直接 `UPDATE skill_versions`，但 `V146` 已创建 append-only 触发器，任何 `BEFORE UPDATE` 都会 `RAISE` | 从 `V144` 升级或全新安装都会在 `V147` 失败，API 无法启动，学习/技能功能不可用 | 在该迁移的父链回填前后临时 `DISABLE / ENABLE TRIGGER skill_versions_append_only_trigger`；已在真实数据库应用成功（`flyway_schema_history` 至 `147 success`） |
+
+环境说明：本机数据库对象由超级用户创建，Flyway 以 `ipx_app` 运行时还会遇到 `must be owner of table`；该问题属于本地环境初始化方式，不是迁移脚本缺陷，本轮用一次性超级用户迁移容器完成 `V145–V147`，随后恢复正常服务账号。
+
 
 ## 8. 建议的下一步
 
