@@ -516,7 +516,7 @@ class TeamPlanRequest(BaseModel):
     max_tasks: int | None = Field(default=None, ge=1, le=12)
 
 
-SkillScope = Literal["personal", "agent", "department", "enterprise", "public"]
+SkillScope = Literal["personal", "agent", "department", "enterprise", "public", "project"]
 SkillStatus = Literal["draft", "published", "archived"]
 
 
@@ -530,6 +530,7 @@ class SkillCreateRequest(BaseModel):
     owner_user_id: str | None = None
     agent_id: str | None = None
     department_id: str | None = None
+    project_id: str | None = None
     change_note: str = Field(default="", max_length=500)
 
     @field_validator("name", "content")
@@ -551,6 +552,7 @@ class SkillUpdateRequest(BaseModel):
     owner_user_id: str | None = None
     agent_id: str | None = None
     department_id: str | None = None
+    project_id: str | None = None
     change_note: str = Field(default="", max_length=500)
 
     @field_validator("name", "content")
@@ -657,9 +659,11 @@ class SkillExtractionRequest(BaseModel):
 
 
 class LearningDecisionRequest(BaseModel):
-    decision: Literal["approved", "rejected"]
+    decision: Literal[
+        "approved", "rejected", "publish", "reject", "request_changes"
+    ]
     reason: str = Field(default="", max_length=500)
-    scope: Literal["agent", "enterprise"] | None = None
+    scope: Literal["agent", "enterprise", "project"] | None = None
 
 
 class MemoryCreateRequest(BaseModel):

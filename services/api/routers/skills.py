@@ -1,6 +1,7 @@
 """Skill Engine: scoped skills with append-only versions and preview."""
 from __future__ import annotations
 
+import json
 import re
 import uuid
 from datetime import UTC, datetime
@@ -20,12 +21,13 @@ from services.api.routers.models import (
     SkillUpdateRequest,
 )
 from services.api.security import current_user
+from services.skill_learning import versioning
 
 router = APIRouter()
 
 _LIST_COLUMNS = (
-    "d.id,d.name,d.description,d.enabled,d.version,d.scope,d.owner_user_id,d.agent_id,"
-    "d.department_id,d.status,d.source,d.reviewed_at,d.created_at,d.updated_at"
+    "d.id,d.name,d.description,d.enabled,d.version,d.scope,d.project_id,d.owner_user_id,"
+    "d.agent_id,d.department_id,d.status,d.source,d.reviewed_at,d.created_at,d.updated_at"
 )
 
 _SCOPE_TARGET = (
@@ -60,6 +62,7 @@ def _view(row, with_content: bool = False) -> dict:
         "owner_user_id": str(row["owner_user_id"]) if row["owner_user_id"] else None,
         "agent_id": str(row["agent_id"]) if row["agent_id"] else None,
         "department_id": str(row["department_id"]) if row["department_id"] else None,
+        "project_id": str(row["project_id"]) if row["project_id"] else None,
         "owner_email": row["owner_email"],
         "agent_name": row["agent_name"],
         "department_name": row["department_name"],
@@ -80,6 +83,7 @@ def _resolve_targets(
     owner_user_id: str | None,
     agent_id: str | None,
     department_id: str | None,
+    project_id: str | None = None,
 ) -> tuple[str | None, str | None, str | None]:
     owner_user_id = (owner_user_id or "").strip() or None
     agent_id = (agent_id or "").strip() or None
@@ -110,25 +114,34 @@ def _resolve_targets(
         return None, None, department_id
     if scope in {"enterprise", "public"}:
         return None, None, None
+    if scope == "project":
+        if not _resolve_project(db, tenant_id, project_id):
+            raise HTTPException(422, "project scope requires project_id")
+        return None, None, None
     raise HTTPException(422, "unsupported skill scope")
 
 
-def _snapshot(db, tenant_id: str, row, change_note: str, actor_id: str) -> None:
-    db.execute(
-        "INSERT INTO skill_versions(id,tenant_id,skill_id,version,name,description,content,enabled,"
-        "scope,owner_user_id,agent_id,department_id,status,source,change_note,created_by) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (
-            str(uuid.uuid4()), tenant_id, str(row["id"]), int(row["version"]), row["name"],
-            row["description"], row["content"], bool(row["enabled"]), row["scope"],
-            row["owner_user_id"], row["agent_id"], row["department_id"], row["status"],
-            row["source"], (change_note or "")[:500], actor_id,
-        ),
+def _resolve_project(db, tenant_id: str, project_id: str | None) -> str | None:
+    value = (project_id or "").strip() or None
+    if value is None:
+        return None
+    row = db.execute(
+        "SELECT 1 FROM projects WHERE id=? AND tenant_id=?", (value, tenant_id)
+    ).fetchone()
+    if not row:
+        raise HTTPException(422, "project_id is not a project of this tenant")
+    return value
+
+
+def _snapshot(db, tenant_id: str, row, change_note: str, actor_id: str) -> str:
+    """追加不可变版本并写入内容指纹/父版本/验证状态。"""
+    return versioning.snapshot(
+        db, tenant_id, row, change_note=change_note, actor_id=actor_id,
     )
 
 
 def _same(current, description: str, content: str, enabled: bool, scope: str,
-          owner_user_id, agent_id, department_id, status: str) -> bool:
+          owner_user_id, agent_id, department_id, status: str, project_id=None) -> bool:
     return (
         current["description"] == description
         and current["content"] == content
@@ -137,6 +150,7 @@ def _same(current, description: str, content: str, enabled: bool, scope: str,
         and str(current["owner_user_id"] or "") == str(owner_user_id or "")
         and str(current["agent_id"] or "") == str(agent_id or "")
         and str(current["department_id"] or "") == str(department_id or "")
+        and str(current["project_id"] or "") == str(project_id or "")
         and current["status"] == status
     )
 
@@ -151,14 +165,25 @@ def create_learned_skill(
     content: str,
     agent_id: str | None,
     scope: str = "agent",
+    project_id: str | None = None,
+    required_tools: list[str] | None = None,
 ) -> dict:
     """Publish one reviewed learning candidate as a normal skill row."""
     base = re.sub(r"[^a-zA-Z0-9._-]+", "-", name.strip().lower()).strip("-_") or "learned-skill"
     base = base[:110]
     if scope == "agent" and not agent_id:
         scope = "enterprise"
-    if scope not in {"agent", "enterprise"}:
-        raise HTTPException(422, "learned skills can only be agent or enterprise scoped")
+    if scope not in {"agent", "enterprise", "project"}:
+        raise HTTPException(422, "learned skills can only be agent, enterprise or project scoped")
+    project = _resolve_project(db, tenant_id, project_id) if scope == "project" else None
+    if scope == "project" and not project:
+        raise HTTPException(422, "project scope requires project_id")
+    manifest_json = None
+    tools = sorted({str(item).strip() for item in (required_tools or []) if str(item).strip()})
+    if tools:
+        manifest_json = json.dumps(
+            {"required_tools": tools}, ensure_ascii=False, sort_keys=True,
+        )
     existing = db.execute(
         "SELECT 1 FROM skill_definitions WHERE tenant_id=? AND name=?", (tenant_id, base)
     ).fetchone()
@@ -166,12 +191,60 @@ def create_learned_skill(
     skill_id = str(uuid.uuid4())
     db.execute(
         "INSERT INTO skill_definitions(id,tenant_id,name,description,content,enabled,scope,"
-        "agent_id,status,source,created_by) VALUES(?,?,?,?,?,TRUE,?,?,'published','learned',?)",
-        (skill_id, tenant_id, name, description[:500], content, scope, agent_id, actor_id),
+        "project_id,agent_id,status,source,manifest_json,created_by) "
+        "VALUES(?,?,?,?,?,TRUE,?,?,?,'published','learned',?,?)",
+        (
+            skill_id, tenant_id, name, description[:500], content, scope, project,
+            agent_id, manifest_json, actor_id,
+        ),
     )
     row = _load(db, tenant_id, skill_id)
     _snapshot(db, tenant_id, row, "published from learning candidate", actor_id)
     return _view(row, with_content=True)
+
+
+def publish_skill_version(
+    db,
+    tenant_id: str,
+    actor_id: str,
+    *,
+    skill_id: str,
+    name: str,
+    description: str,
+    content: str,
+    scope: str,
+    project_id: str | None = None,
+    required_tools: list[str] | None = None,
+    change_note: str = "",
+) -> tuple[dict, str]:
+    """把审核通过的内容写成已有技能的新版本；绝不原地修改历史版本。"""
+    current = _load(db, tenant_id, skill_id)
+    if str(current["status"]) == "archived":
+        raise HTTPException(409, "Archived skills cannot receive new versions")
+    if scope == "agent" and not current["agent_id"]:
+        raise HTTPException(422, "agent scope requires an agent binding")
+    project = _resolve_project(db, tenant_id, project_id) if scope == "project" else None
+    if scope == "project" and not project:
+        raise HTTPException(422, "project scope requires project_id")
+    manifest_json = None
+    if required_tools is not None:
+        tools = sorted({str(item).strip() for item in required_tools if str(item).strip()})
+        manifest_json = json.dumps({"required_tools": tools}, ensure_ascii=False, sort_keys=True)
+    version = int(current["version"]) + 1
+    db.execute(
+        "UPDATE skill_definitions SET name=?,description=?,content=?,scope=?,project_id=?,"
+        "status='published',manifest_json=COALESCE(?,manifest_json),version=?,updated_at=now() "
+        "WHERE id=? AND tenant_id=?",
+        (
+            name, description[:500], content, scope, project, manifest_json, version,
+            skill_id, tenant_id,
+        ),
+    )
+    row = _load(db, tenant_id, skill_id)
+    version_id = _snapshot(
+        db, tenant_id, row, change_note or f"publish candidate as v{version}", actor_id,
+    )
+    return _view(row, with_content=True), version_id
 
 
 @router.get("/api/skills")
@@ -198,18 +271,20 @@ def list_skills(auth=Depends(current_user), db=Depends(get_db)):
 def create_skill(body: SkillCreateRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     owner, agent, department = _resolve_targets(
-        db, auth["tenant"], auth["sub"], body.scope, body.owner_user_id, body.agent_id, body.department_id,
+        db, auth["tenant"], auth["sub"], body.scope, body.owner_user_id, body.agent_id,
+        body.department_id, body.project_id,
     )
+    project = _resolve_project(db, auth["tenant"], body.project_id) if body.scope == "project" else None
     skill_id = str(uuid.uuid4())
     reviewed_at = datetime.now(UTC) if body.scope == "public" and body.status == "published" else None
     try:
         db.execute(
             "INSERT INTO skill_definitions(id,tenant_id,name,description,content,enabled,scope,"
-            "owner_user_id,agent_id,department_id,status,source,reviewed_at,reviewed_by,created_by) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "owner_user_id,agent_id,department_id,project_id,status,source,reviewed_at,reviewed_by,created_by) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 skill_id, auth["tenant"], body.name, body.description, body.content, body.enabled,
-                body.scope, owner, agent, department, body.status, "manual",
+                body.scope, owner, agent, department, project, body.status, "manual",
                 reviewed_at, auth["sub"] if reviewed_at else None, auth["sub"],
             ),
         )
@@ -264,8 +339,9 @@ def list_skill_versions(skill_id: str, auth=Depends(current_user), db=Depends(ge
     require_admin(db, auth)
     _load(db, auth["tenant"], skill_id)
     rows = db.execute(
-        "SELECT id,version,name,description,content,enabled,scope,owner_user_id,agent_id,"
-        "department_id,status,source,change_note,created_by,created_at "
+        "SELECT id,version,name,description,content,enabled,scope,project_id,owner_user_id,agent_id,"
+        "department_id,status,source,change_note,created_by,created_at,"
+        "content_hash,parent_version_id,validation_status "
         "FROM skill_versions WHERE tenant_id=? AND skill_id=? ORDER BY version DESC",
         (auth["tenant"], skill_id),
     ).fetchall()
@@ -273,6 +349,10 @@ def list_skill_versions(skill_id: str, auth=Depends(current_user), db=Depends(ge
         {
             **dict(row),
             "id": str(row["id"]),
+            "project_id": str(row["project_id"]) if row["project_id"] else None,
+            "parent_version_id": (
+                str(row["parent_version_id"]) if row["parent_version_id"] else None
+            ),
             "owner_user_id": str(row["owner_user_id"]) if row["owner_user_id"] else None,
             "agent_id": str(row["agent_id"]) if row["agent_id"] else None,
             "department_id": str(row["department_id"]) if row["department_id"] else None,
@@ -294,13 +374,16 @@ def update_skill(skill_id: str, body: SkillUpdateRequest, auth=Depends(current_u
     enabled = bool(current["enabled"]) if fields.get("enabled") is None else bool(fields["enabled"])
     scope = fields.get("scope") or current["scope"]
     status = fields.get("status") or current["status"]
+    project_value = fields.get("project_id", current["project_id"])
+    project = _resolve_project(db, auth["tenant"], project_value) if project_value else None
     owner, agent, department = _resolve_targets(
         db, auth["tenant"], auth["sub"], scope,
         fields.get("owner_user_id", current["owner_user_id"]),
         fields.get("agent_id", current["agent_id"]),
         fields.get("department_id", current["department_id"]),
+        project_value,
     )
-    if _same(current, description, content, enabled, scope, owner, agent, department, status):
+    if _same(current, description, content, enabled, scope, owner, agent, department, status, project):
         return _view(current, with_content=True)
     reviewed_at = current["reviewed_at"]
     reviewed_by = current["reviewed_by"]
@@ -315,11 +398,11 @@ def update_skill(skill_id: str, body: SkillUpdateRequest, auth=Depends(current_u
     try:
         db.execute(
             "UPDATE skill_definitions SET name=?,description=?,content=?,enabled=?,scope=?,"
-            "owner_user_id=?,agent_id=?,department_id=?,status=?,reviewed_at=?,reviewed_by=?,"
+            "owner_user_id=?,agent_id=?,department_id=?,project_id=?,status=?,reviewed_at=?,reviewed_by=?,"
             "version=?,updated_at=now() WHERE id=? AND tenant_id=?",
             (
-                name, description, content, enabled, scope, owner, agent, department, status,
-                reviewed_at, reviewed_by, version, skill_id, auth["tenant"],
+                name, description, content, enabled, scope, owner, agent, department, project,
+                status, reviewed_at, reviewed_by, version, skill_id, auth["tenant"],
             ),
         )
         row = _load(db, auth["tenant"], skill_id)
@@ -353,20 +436,22 @@ def rollback_skill(
     if not target:
         raise HTTPException(404, "Skill version not found")
     scope = target["scope"]
+    project = _resolve_project(db, auth["tenant"], target["project_id"])
     owner, agent, department = _resolve_targets(
         db, auth["tenant"], auth["sub"], scope,
         target["owner_user_id"], target["agent_id"], target["department_id"],
+        target["project_id"],
     )
     version = int(current["version"]) + 1
     reviewed_at = datetime.now(UTC) if scope == "public" and target["status"] == "published" else None
     try:
         db.execute(
             "UPDATE skill_definitions SET name=?,description=?,content=?,enabled=?,scope=?,"
-            "owner_user_id=?,agent_id=?,department_id=?,status=?,source=?,"
+            "owner_user_id=?,agent_id=?,department_id=?,project_id=?,status=?,source=?,"
             "reviewed_at=?,reviewed_by=?,version=?,updated_at=now() WHERE id=? AND tenant_id=?",
             (
                 target["name"], target["description"], target["content"], bool(target["enabled"]),
-                scope, owner, agent, department, target["status"], target["source"],
+                scope, owner, agent, department, project, target["status"], target["source"],
                 reviewed_at, auth["sub"] if reviewed_at else None, version, skill_id, auth["tenant"],
             ),
         )
@@ -395,9 +480,10 @@ def import_skills(body: SkillImportRequest, auth=Depends(current_user), db=Depen
             if item.name in names:
                 raise HTTPException(422, f"duplicate skill name in import: {item.name}")
             names.add(item.name)
+            project = _resolve_project(db, auth["tenant"], item.project_id) if item.project_id else None
             owner, agent, department = _resolve_targets(
                 db, auth["tenant"], auth["sub"], item.scope,
-                item.owner_user_id, item.agent_id, item.department_id,
+                item.owner_user_id, item.agent_id, item.department_id, item.project_id,
             )
             existing = db.execute(
                 "SELECT * FROM skill_definitions WHERE tenant_id=? AND name=?",
@@ -407,11 +493,12 @@ def import_skills(body: SkillImportRequest, auth=Depends(current_user), db=Depen
                 skill_id = str(uuid.uuid4())
                 db.execute(
                     "INSERT INTO skill_definitions(id,tenant_id,name,description,content,enabled,scope,"
-                    "owner_user_id,agent_id,department_id,status,source,created_by) "
-                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,'imported',?)",
+                    "owner_user_id,agent_id,department_id,project_id,status,source,created_by) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'imported',?)",
                     (
                         skill_id, auth["tenant"], item.name, item.description, item.content,
-                        item.enabled, item.scope, owner, agent, department, item.status, auth["sub"],
+                        item.enabled, item.scope, owner, agent, department, project,
+                        item.status, auth["sub"],
                     ),
                 )
                 row = _load(db, auth["tenant"], skill_id)
@@ -420,18 +507,18 @@ def import_skills(body: SkillImportRequest, auth=Depends(current_user), db=Depen
                 continue
             if _same(
                 existing, item.description, item.content, item.enabled, item.scope,
-                owner, agent, department, item.status,
+                owner, agent, department, item.status, project,
             ):
                 skipped += 1
                 continue
             version = int(existing["version"]) + 1
             db.execute(
                 "UPDATE skill_definitions SET description=?,content=?,enabled=?,scope=?,"
-                "owner_user_id=?,agent_id=?,department_id=?,status=?,version=?,updated_at=now() "
+                "owner_user_id=?,agent_id=?,department_id=?,project_id=?,status=?,version=?,updated_at=now() "
                 "WHERE id=? AND tenant_id=?",
                 (
                     item.description, item.content, item.enabled, item.scope, owner, agent,
-                    department, item.status, version, existing["id"], auth["tenant"],
+                    department, project, item.status, version, existing["id"], auth["tenant"],
                 ),
             )
             row = _load(db, auth["tenant"], str(existing["id"]))

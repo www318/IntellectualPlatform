@@ -12,7 +12,7 @@ from services.api.routers.models import (
     LearningSourceRequest,
     SkillExtractionRequest,
 )
-from services.api.routers.skills import create_learned_skill
+from services.api.routers.skills import create_learned_skill, publish_skill_version
 from services.api.security import current_user
 from services.skill_learning import extraction as skill_extraction
 from services.skill_learning import sources as source_service
@@ -156,9 +156,10 @@ def decide_candidate(
     candidate = learning.get_candidate(db, auth["tenant"], candidate_id)
     if not candidate:
         raise HTTPException(404, "Learning candidate not found")
-    if candidate["status"] == "published":
-        raise HTTPException(409, "Learning candidate has already been published")
-    if body.decision == "rejected":
+    if candidate["status"] in {"published", "rejected", "changes_requested"}:
+        raise HTTPException(409, "Learning candidate has already reached a terminal state")
+    decision = body.decision
+    if decision in {"rejected", "reject"}:
         db.execute(
             "UPDATE skill_candidates SET status='rejected',review_reason=?,reviewed_by=?,"
             "updated_at=now() WHERE id=? AND tenant_id=?",
@@ -169,20 +170,58 @@ def decide_candidate(
         })
         db.commit()
         return learning.get_candidate(db, auth["tenant"], candidate_id)
+    if decision == "request_changes":
+        if candidate["status"] not in {"pending", "evaluated"}:
+            raise HTTPException(409, "Only pending or evaluated candidates can request changes")
+        db.execute(
+            "UPDATE skill_candidates SET status='changes_requested',review_reason=?,reviewed_by=?,"
+            "updated_at=now() WHERE id=? AND tenant_id=?",
+            (body.reason[:500], auth["sub"], candidate_id, auth["tenant"]),
+        )
+        audit(db, auth, "learning.candidate.request_changes", "skill_candidate", candidate_id, {
+            "reason": body.reason,
+        })
+        db.commit()
+        return learning.get_candidate(db, auth["tenant"], candidate_id)
+
     if candidate["status"] != "evaluated" or candidate["score"] < learning.PASS_SCORE:
         raise HTTPException(409, "Evaluate the candidate successfully before publishing")
-    skill = create_learned_skill(
-        db, auth["tenant"], auth["sub"],
-        name=candidate["name"], description=candidate["description"], content=candidate["content"],
-        agent_id=candidate["agent_id"], scope=body.scope or candidate["scope"],
-    )
+    if float(candidate.get("confidence") or 0.0) < learning.PASS_SCORE:
+        raise HTTPException(409, "Candidate confidence is too low to publish")
+    scope = body.scope or candidate["scope"]
+    tools = candidate.get("required_tools") or []
+    if candidate.get("skill_id"):
+        skill, version_id = publish_skill_version(
+            db, auth["tenant"], auth["sub"],
+            skill_id=str(candidate["skill_id"]),
+            name=candidate["name"], description=candidate["description"],
+            content=candidate["content"], scope=scope,
+            project_id=candidate.get("project_id"), required_tools=tools,
+            change_note=body.reason or "publish learning candidate",
+        )
+    else:
+        skill = create_learned_skill(
+            db, auth["tenant"], auth["sub"],
+            name=candidate["name"], description=candidate["description"],
+            content=candidate["content"], agent_id=candidate["agent_id"],
+            scope=scope, project_id=candidate.get("project_id"), required_tools=tools,
+        )
+        row = db.execute(
+            "SELECT id FROM skill_versions WHERE tenant_id=? AND skill_id=? ORDER BY version DESC LIMIT 1",
+            (auth["tenant"], skill["id"]),
+        ).fetchone()
+        version_id = str(row["id"]) if row else None
     db.execute(
-        "UPDATE skill_candidates SET status='published',published_skill_id=?,reviewed_by=?,"
-        "review_reason=?,updated_at=now() WHERE id=? AND tenant_id=?",
-        (skill["id"], auth["sub"], body.reason[:500], candidate_id, auth["tenant"]),
+        "UPDATE skill_candidates SET status='published',published_skill_id=?,published_version_id=?,"
+        "reviewed_by=?,review_reason=?,updated_at=now() WHERE id=? AND tenant_id=?",
+        (
+            skill["id"], version_id, auth["sub"], body.reason[:500],
+            candidate_id, auth["tenant"],
+        ),
     )
     audit(db, auth, "learning.candidate.publish", "skill_candidate", candidate_id, {
-        "skill_id": skill["id"], "scope": skill["scope"], "score": candidate["score"],
+        "skill_id": skill["id"], "version_id": version_id, "scope": skill["scope"],
+        "score": candidate["score"],
     })
     db.commit()
     return {"candidate": learning.get_candidate(db, auth["tenant"], candidate_id), "skill": skill}
