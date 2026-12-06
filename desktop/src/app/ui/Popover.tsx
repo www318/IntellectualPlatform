@@ -108,7 +108,10 @@ export function computePopoverPosition(
   }
 
   const maxLeft = Math.max(VIEWPORT_MARGIN, viewport.width - panel.width - VIEWPORT_MARGIN);
-  const visibleHeight = Math.min(maxHeight ?? panel.height, viewport.height - VIEWPORT_MARGIN * 2);
+  // 收敛时必须使用面板的实际可见高度，而不是“可用空间”。
+  // 否则短菜单（实际高度小于可用空间）会被 maxTop 推到视口顶部，远离锚点。
+  const effectiveHeight = Math.min(panel.height, maxHeight ?? panel.height);
+  const visibleHeight = Math.min(effectiveHeight, viewport.height - VIEWPORT_MARGIN * 2);
   const maxTop = Math.max(VIEWPORT_MARGIN, viewport.height - visibleHeight - VIEWPORT_MARGIN);
 
   return {

@@ -75,6 +75,14 @@ describe("computePopoverPosition", () => {
     expect(position.top + Math.min(panel.height, position.maxHeight ?? panel.height)).toBeLessThanOrEqual(600 - 8);
   });
 
+  it("900×600 下短菜单仍紧贴锚点上方，而不是被顶到视口顶部", () => {
+    const shortPanel = { width: 268, height: 135 };
+    const position = computePopoverPosition(accountAnchor, shortPanel, { width: 900, height: 600 }, "top");
+    expect(position.placement).toBe("top");
+    expect(position.top).toBe(accountAnchor.top - shortPanel.height - 8);
+    expect(position.top + shortPanel.height).toBeLessThanOrEqual(600 - 8);
+  });
+
   it.each([
     [1024, 800],
     [1280, 800],

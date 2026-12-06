@@ -317,6 +317,7 @@ VERIFIED: no residue
 | --- | --- | --- | --- |
 | BUG-04 | `V147__skill_version_evaluation.sql` 直接 `UPDATE skill_versions`，但 `V146` 已创建 append-only 触发器，任何 `BEFORE UPDATE` 都会 `RAISE` | 从 `V144` 升级或全新安装都会在 `V147` 失败，API 无法启动，学习/技能功能不可用 | 在该迁移的父链回填前后临时 `DISABLE / ENABLE TRIGGER skill_versions_append_only_trigger`；已在真实数据库应用成功（`flyway_schema_history` 至 `147 success`） |
 | BUG-05 | `scripts/test_tenant.py` 的 `deletion_order` 先删子表 `skill_versions`、后删父表 `skill_definitions`，而 V146 触发器要求父定义先消失 | 带技能记录的租户执行 `cleanup` 时数据库事务报错并标记 `cleanup_failed`，验收收尾时实际复现 | 未修改工具代码；本次通过临时 `DISABLE TRIGGER` 完成清理。建议跳过 `skill_versions` 显式删除、依赖 `ON DELETE CASCADE`，或先删 `skill_definitions`，并补回归测试 |
+| BUG-01 复核补充 | 浮层最终收敛把 `maxHeight`（最大可用空间）当成实际可见高度，短面板会被 `maxTop` 顶到视口顶部，远离锚点 | 900×600 下浏览器账号菜单从锚点上方的 396px 被错误放到 68px；原生长菜单因高度接近可用空间而不明显 | `computePopoverPosition` 改用 `min(panel.height, maxHeight)` 作为可见高度；新增“900×600 短菜单仍紧贴锚点”单测；原生截图 `121-bug01-account-menu-900x600-fixed.png`，各尺寸间距 8px、无横向溢出 |
 
 环境说明：本机数据库对象由超级用户创建，Flyway 以 `ipx_app` 运行时还会遇到 `must be owner of table`；该问题属于本地环境初始化方式，不是迁移脚本缺陷，本轮用一次性超级用户迁移容器完成 `V145–V147`，随后恢复正常服务账号。
 
