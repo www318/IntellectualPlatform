@@ -17,12 +17,15 @@ router = APIRouter()
 def list_candidates(
     status: str | None = Query(default=None),
     agent_id: str | None = Query(default=None),
+    project_id: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     auth=Depends(current_user),
     db=Depends(get_db),
 ):
     require_admin(db, auth)
-    items = learning.list_candidates(db, auth["tenant"], status=status, limit=limit)
+    items = learning.list_candidates(
+        db, auth["tenant"], status=status, project_id=project_id, limit=limit,
+    )
     if agent_id:
         items = [item for item in items if item.get("agent_id") == agent_id]
     return items

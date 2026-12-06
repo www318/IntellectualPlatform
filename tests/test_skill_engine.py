@@ -135,7 +135,11 @@ def test_import_is_idempotent_and_export_round_trips():
         exported = client.get("/api/skills/export", headers=_headers(account))
         assert exported.status_code == 200
         payload = exported.json()
-        assert [item["name"] for item in payload["skills"]] == ["policy-answer"]
+        # 租户还带有默认种入的 web-engineering-guidance（enabled=false），
+        # 导出包含全部技能头，因此这里只断言本次创建的技能存在。
+        names = [item["name"] for item in payload["skills"]]
+        assert "policy-answer" in names
+        payload["skills"] = [item for item in payload["skills"] if item["name"] == "policy-answer"]
 
         skipped = client.post(
             "/api/skills/import",
