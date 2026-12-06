@@ -8,10 +8,14 @@
 """
 from __future__ import annotations
 
+import json
 from uuid import uuid4
+
+from fastapi.testclient import TestClient
 
 from fixtures.change_review import new_tenant, tenant_db
 from services.api import memory_governance
+from services.api.main import app
 from services.experience import candidates, extraction, rules
 
 SESSION = "55555555-5555-4555-8555-555555555555"
@@ -143,3 +147,45 @@ def test_approval_promotes_new_kind_into_agent_memories():
     assert decided["promoted_memory_id"]
     assert promoted["kind"] in ("experience", "procedure")
     assert promoted["status"] == "active"
+
+
+def test_extract_api_persists_pending_candidates_idempotently():
+    """06-09-01：经验提取有了服务入口，且重复调用幂等。"""
+    account = new_tenant("Experience Extract API")
+    tenant_id, user_id = account["user"]["tenant_id"], account["user"]["id"]
+    db = tenant_db(tenant_id)
+    try:
+        for item in _delivery_events(user_id):
+            db.execute(
+                "INSERT INTO experience_events(id,tenant_id,source_type,source_id,event,dedupe_key,"
+                "project_id,session_id,worktree_id,actor_user_id,payload,occurred_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    item["id"], tenant_id, item["source_type"], item["source_id"], item["event"],
+                    item["dedupe_key"], item["project_id"], item["session_id"], item["worktree_id"],
+                    item["actor_user_id"], json.dumps({"summary": item["summary"]}),
+                    item["occurred_at"],
+                ),
+            )
+        db.commit()
+        before = _rows(db, tenant_id)
+    finally:
+        db.close()
+    assert before == []
+
+    headers = {"Authorization": f"Bearer {account['access_token']}"}
+    with TestClient(app) as client:
+        first = client.post(
+            "/api/context/candidates/extract", headers=headers, json={"limit": 100},
+        )
+        assert first.status_code == 200, first.text
+        counts = first.json()
+        second = client.post(
+            "/api/context/candidates/extract", headers=headers, json={"limit": 100},
+        )
+        assert second.status_code == 200, second.text
+
+    assert counts["inserted"] == 2
+    assert counts["skipped_no_owner"] == 0
+    assert second.json()["inserted"] == 0
+    assert second.json()["duplicates"] == 2

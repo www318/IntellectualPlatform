@@ -6304,6 +6304,20 @@
         "title": "EvidenceReviewRequest",
         "type": "object"
       },
+      "ExperienceExtractionRequest": {
+        "description": "从 experience_events 规则提取经验候选；只读结构化证据，不调用模型。",
+        "properties": {
+          "limit": {
+            "default": 500,
+            "maximum": 5000.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "ExperienceExtractionRequest",
+        "type": "object"
+      },
       "FeedbackRequest": {
         "properties": {
           "decision": {
@@ -23620,6 +23634,61 @@
           }
         },
         "summary": "Get Context Bundle"
+      }
+    },
+    "/api/context/candidates/extract": {
+      "post": {
+        "description": "从真实执行证据规则提取经验候选；重复调用幂等。",
+        "operationId": "extract_experience_candidates_api_context_candidates_extract_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExperienceExtractionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Extract Experience Candidates"
       }
     },
     "/api/context/candidates/facts": {
