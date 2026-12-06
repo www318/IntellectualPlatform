@@ -152,7 +152,18 @@
 - 独立仓库：`/tmp/ipx-ux32-acceptance/repo`，`main` 最终 `b715a85`，`pytest` 5 passed。
 - 两轮 Team Run：`3b0b5d6f…`（2/2）、`d7ca368f…`（1/1）；审查会话：`c0f6e403…`、`abd3fc11…`。
 - 技能：候选 `e799ba15…`（0.50 → 0.85）→ 发布 `35924763…` → 第三轮 Run `4cb65dd8…` 能力快照曝光。
-- 视觉：`docs/design/ux-32/visual/matrix.json` 与 36 张截图。
+- 视觉：`docs/design/ux-32/visual/matrix.json` 与 36 张截图；`visual/states/` 另有空/加载/错误与审批中心空状态。
+
+### 7.6 收尾代码审查发现（未修复）
+
+对 `5578d51..58956e2` 的审查报告 `review-ce0e8699-4591-485d-a60c-3864829fd203` 保留 4 个问题：
+
+1. **major**：`scripts/test_tenant.py` 的 `deletion_order` 先删 `skill_versions`，被 V146 append-only 触发器阻止，带技能的租户清理失败（已实际复现，见 BUG-05）。
+2. **major**：`git_branch_cleanup` 的 `git branch -d` 以当前 HEAD 判断“已合并”，主工作区切换分支后可能删除未合并进默认分支的 IPX 分支。
+3. **minor**：分支清理的来源校验/占用拒绝路径不写审计记录。
+4. **minor**：Popover 未监听锚点自身移动，布局变化时可能停留在旧坐标。
+
+以上均记录为下一步修复项，本轮未修改对应代码。
 
 ### 7.2 Phase 2 实际结果
 

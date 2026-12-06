@@ -308,6 +308,7 @@ VERIFIED: no residue
 - 检查结果：全部页面 `horizontalOverflow=false`，无“页面不存在”。
 - 原生：补充 `119-native-1024x800.png`、`120-native-1280x800.png`；此前已有 1440×900、1280×800、900×600 与明暗证据。
 - 未覆盖：Empty / Loading / Error / Long-running / Approval 状态截图；视觉美观与交互手感需人工确认。
+- 状态矩阵（1280×800，dark）：在独立空租户 `ux32-visual-empty-2c1d8d88` 上采集 change-reviews / tasks / memory / skills / projects / command-center 空状态（该租户已清理）；通过延迟 `/api/change-reviews/sessions` 采集 Loading，通过返回 500 采集 Error（“出错了 / 重试”）；审批中心与收件箱空状态已取。**真实 pending approval 卡片未捕获（NOT_TESTED）**。
 - 提交范围：本次仅提交 `visual/` 矩阵与原生 `119/120`；`native/01–103` 与 `browser/` 为本地证据，不随 PR 提交，避免仓库体积与测试租户信息扩散。
 
 ### 8.4 验收期间发现并修复的阻断缺陷
@@ -315,15 +316,28 @@ VERIFIED: no residue
 | # | 缺陷 | 影响 | 修复 |
 | --- | --- | --- | --- |
 | BUG-04 | `V147__skill_version_evaluation.sql` 直接 `UPDATE skill_versions`，但 `V146` 已创建 append-only 触发器，任何 `BEFORE UPDATE` 都会 `RAISE` | 从 `V144` 升级或全新安装都会在 `V147` 失败，API 无法启动，学习/技能功能不可用 | 在该迁移的父链回填前后临时 `DISABLE / ENABLE TRIGGER skill_versions_append_only_trigger`；已在真实数据库应用成功（`flyway_schema_history` 至 `147 success`） |
+| BUG-05 | `scripts/test_tenant.py` 的 `deletion_order` 先删子表 `skill_versions`、后删父表 `skill_definitions`，而 V146 触发器要求父定义先消失 | 带技能记录的租户执行 `cleanup` 时数据库事务报错并标记 `cleanup_failed`，验收收尾时实际复现 | 未修改工具代码；本次通过临时 `DISABLE TRIGGER` 完成清理。建议跳过 `skill_versions` 显式删除、依赖 `ON DELETE CASCADE`，或先删 `skill_definitions`，并补回归测试 |
 
 环境说明：本机数据库对象由超级用户创建，Flyway 以 `ipx_app` 运行时还会遇到 `must be owner of table`；该问题属于本地环境初始化方式，不是迁移脚本缺陷，本轮用一次性超级用户迁移容器完成 `V145–V147`，随后恢复正常服务账号。
 
 
-## 8. 建议的下一步
+### 8.5 代码审查结果
 
-1. 完成 Phase 3 剩余人工项：逐项核对重启后的窗口尺寸/主题/分栏，并人工确认视觉质量。
-2. 修复 Finding 置信度 `0.00` / `EVIDENCE_INVALID` 与审查成本归零（与看板 Token 汇总同源）。
-3. 在独立测试仓库中执行 Approval → Delivery → Merge 的受控交付，并记录审批人、Commit、CI 与 Merge。
-4. 开启学习开关，执行 Phase 5 两轮学习闭环。
-5. 补充 Phase 6 明暗主题 × 尺寸 × 状态截图矩阵，并由人工确认。
-6. 清理本轮 `ipx/305a9e0c/t1`、`t2` 与 `…-ipx-305a9e0c-review` Worktree 及本地运行时，复核 Phase 7。
+对 `5578d51..58956e2`（UX-32 相关提交）执行了双验证代码审查，报告 `review-ce0e8699-4591-485d-a60c-3864829fd203`，共 4 个问题：
+
+| 严重度 | 问题 | 位置 |
+| --- | --- | --- |
+| major | 清理含技能记录的租户时，`deletion_order` 先删 `skill_versions` 被 append-only 触发器阻止（即 BUG-05） | `scripts/test_tenant.py` |
+| major | `git branch -d` 的“已合并”基准是当前 HEAD，而非默认/集成分支 | `desktop/src-tauri/src/workspace/git_local.rs` |
+| minor | 分支清理的来源校验/占用拒绝路径不写审计记录 | `desktop/src-tauri/src/workspace/git_local.rs` |
+| minor | 锚点自身移动时 Popover 不会重新定位 | `desktop/src/app/ui/Popover.tsx` |
+
+上述问题均未在本轮修改代码，保留为下一步修复项。
+
+## 9. 建议的下一步
+
+1. 人工确认视觉质量与交互手感（含审批中心真实待审批卡片状态）。
+2. 修复 BUG-05 的租户清理顺序，并为分支清理的“已合并”基准与审计补回归测试。
+3. 由你使用 Pegasus 在独立测试仓库完成一次真实开发任务，确认界面是否好用。
+4. 按需清理测试租户 `ux32-auth-test-309a9022`、`/tmp/ipx-ux32-acceptance` 与本地运行时。
+5. 确认后再决定是否合并 Draft PR #1。
