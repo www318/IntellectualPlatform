@@ -229,10 +229,80 @@ pub fn git_worktree_list(workspace: &Workspace) -> Result<Vec<GitWorktree>, FsEr
     Ok(rows)
 }
 
+/// 集成分支候选：`origin/HEAD` 指向的默认分支，以及本地/远端的 main、master。
+///
+/// 分支清理不能拿主工作区当前 HEAD 当“已合并”基准：用户可能正停在某个
+/// 功能分支上，此时已合并进 main 的分支会被误判为未合并而残留。
+fn integration_references(workspace: &Workspace) -> Vec<String> {
+    let mut candidates = Vec::new();
+    if let Ok(output) = git(
+        workspace,
+        &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+    ) {
+        if output.status.success() {
+            let value = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            if value.starts_with("refs/remotes/") {
+                candidates.push(value);
+            }
+        }
+    }
+    for candidate in [
+        "refs/heads/main",
+        "refs/heads/master",
+        "refs/remotes/origin/main",
+        "refs/remotes/origin/master",
+    ] {
+        candidates.push(candidate.to_string());
+    }
+    let mut references = Vec::new();
+    for candidate in candidates {
+        if references.contains(&candidate) {
+            continue;
+        }
+        let Ok(output) = git(workspace, &["rev-parse", "--verify", "--quiet", &candidate])
+        else {
+            continue;
+        };
+        if output.status.success() {
+            references.push(candidate);
+        }
+    }
+    references
+}
+
+fn branch_merged_into(
+    workspace: &Workspace,
+    branch: &str,
+    base: &str,
+) -> Result<bool, FsError> {
+    let output = git(
+        workspace,
+        &[
+            "merge-base",
+            "--is-ancestor",
+            &format!("refs/heads/{branch}"),
+            base,
+        ],
+    )?;
+    match output.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => Err(FsError::Git(git_failure_message(&output))),
+    }
+}
+
+fn short_reference(reference: &str) -> &str {
+    reference
+        .strip_prefix("refs/heads/")
+        .or_else(|| reference.strip_prefix("refs/remotes/"))
+        .unwrap_or(reference)
+}
+
 /// 安全删除 IPX 创建的本地分支。
 ///
-/// 只使用 `git branch -d`（未合并会失败），因此未合并分支会保留；
-/// 归属、占用情况无法验证时直接拒绝，调用方不会误删用户分支。
+/// “已合并”以集成分支（`origin/HEAD`、main、master）为基准，不用主工作区
+/// 当前 HEAD：否则停在功能分支时，已合并进 main 的分支会残留。未合并、归属
+/// 或占用情况无法验证时一律保留，调用方不会误删用户分支。
 pub fn git_branch_cleanup(workspace: &Workspace, branch: &str) -> Result<BranchCleanup, FsError> {
     let branch = branch.trim();
     if branch.is_empty() || branch == "(detached)" {
@@ -253,7 +323,38 @@ pub fn git_branch_cleanup(workspace: &Workspace, branch: &str) -> Result<BranchC
             "branch {branch} is checked out in another worktree"
         )));
     }
-    let output = git(workspace, &["branch", "-d", branch])?;
+    let bases = integration_references(workspace);
+    if bases.is_empty() {
+        return Ok(BranchCleanup {
+            branch: branch.to_string(),
+            removed: false,
+            reason: Some(
+                "cannot determine the integration branch (main/master or origin/HEAD)"
+                    .to_string(),
+            ),
+        });
+    }
+    let mut merged = false;
+    for base in &bases {
+        if branch_merged_into(workspace, branch, base)? {
+            merged = true;
+            break;
+        }
+    }
+    if !merged {
+        let names = bases
+            .iter()
+            .map(|base| short_reference(base))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Ok(BranchCleanup {
+            branch: branch.to_string(),
+            removed: false,
+            reason: Some(format!("branch {branch} is not merged into {names}")),
+        });
+    }
+    // 已按集成分支确认祖先关系，使用 -D 避免 `git branch -d` 再次用 HEAD 误判。
+    let output = git(workspace, &["branch", "-D", branch])?;
     if output.status.success() {
         let key = format!("branch.{branch}.ipxManaged");
         let _ = git(workspace, &["config", "--local", "--unset", &key]);

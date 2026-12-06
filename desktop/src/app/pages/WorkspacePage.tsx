@@ -1706,7 +1706,7 @@ export function WorkspacePage({ hidden = false }: { hidden?: boolean }) {
     if (worktree.detached || !worktree.managed || !worktree.branch) return;
     const remove = await confirm({
       title: "同时删除本地分支？",
-      body: `工作树已移除。\n\n分支 ${worktree.branch} 带有 IPX 创建标记。仅当分支已合并且未被其他工作树使用时才会删除；未合并分支会保留。`,
+      body: `工作树已移除。\n\n分支 ${worktree.branch} 带有 IPX 创建标记。仅当分支已合并进集成分支（origin/HEAD、main 或 master）且未被其他工作树使用时才会删除；未合并分支会保留。`,
       confirmLabel: "删除分支",
       cancelLabel: "保留",
       tone: "danger",

@@ -159,13 +159,15 @@
 对 `5578d51..58956e2` 的审查报告 `review-ce0e8699-4591-485d-a60c-3864829fd203` 保留 4 个问题：
 
 1. **major**：`scripts/test_tenant.py` 的 `deletion_order` 先删 `skill_versions`，被 V146 append-only 触发器阻止，带技能的租户清理失败（已实际复现，见 BUG-05）。
-2. **major**：`git_branch_cleanup` 的 `git branch -d` 以当前 HEAD 判断“已合并”，主工作区切换分支后可能删除未合并进默认分支的 IPX 分支。
+2. **major**：`git_branch_cleanup` 的 `git branch -d` 以当前 HEAD 判断“已合并”，主工作区切换分支后可能删除未合并进默认分支的 IPX 分支（已在 BUG-03 复核中修复，见下方补充）。
 3. **minor**：分支清理的来源校验/占用拒绝路径不写审计记录。
 4. **minor**：Popover 未监听锚点自身移动，布局变化时可能停留在旧坐标。
 
-以上均记录为下一步修复项，本轮未修改对应代码。
+以上除第 2 项外均记录为下一步修复项，本轮未修改对应代码。
 
 补充：复核 BUG-01 时发现浮层收敛使用 `maxHeight` 而非面板实际高度，导致 900×600 下短菜单被顶到视口顶部（68px 而非 396px）。已在 `computePopoverPosition` 修复并新增回归测试；审查报告中的“锚点移动不重算”仍是独立未修复项。
+
+补充：复核 BUG-03（工作树移除后分支残留）确认根因是清理逻辑用 `git branch -d`，以主工作区当前 HEAD 作为“已合并”基准。主工作区停在功能分支时，已合并进 main 的 IPX 分支会被拒绝删除而残留；反之只合并进当前功能分支的分支会被误删。已改为解析集成分支（`origin/HEAD`、本地/远端 main、master），逐个用 `merge-base --is-ancestor` 判断，确认后再 `git branch -D`；集成分支无法确定或未合并时保留。新增 2 条 Rust 回归测试（HEAD 不在 main、只合并进功能分支、集成分支未知），`cargo test --lib` 174 用例通过。
 
 补充：复核 BUG-02（主工作树识别错误）确认数据层无缺陷——`is_main` 取 `git worktree list --porcelain` 首项，`is_current` 仅比较规范化路径，detached/managed/locked 各自独立。实际问题是 UI 把角色标签与分支名放在同一个省略号 `span` 中，长分支名会把“主工作树”一起截掉。已拆分 `.ws-worktree-roles`（不收缩、前置）与 `.ws-worktree-branch`（独立省略），行 tooltip 携带分支与路径，并新增 `WorktreesBody` 渲染测试；原生 1440×900 与 900×600 截图见 `ux-32/native/122/123-bug02-*.png`。
 
@@ -184,6 +186,6 @@
 | --- | --- | --- | --- |
 | 账号菜单在 900×600 被裁切 | `.profile-pop` 以侧栏右边缘定位，宽度大于侧栏时向左溢出；无翻转与高度约束 | [`Popover.tsx`](../../desktop/src/app/ui/Popover.tsx) 增加 `computePopoverPosition`（翻转、视口收敛、最大高度、ResizeObserver）；账号菜单改用统一 Popover | 900×600 明/暗、1024×800 重定位截图；4 组定位单测 |
 | 当前工作树被误标为主工作树 | UI 用 `worktree.path === root` 推断主工作树 | [`git_local.rs`](../../desktop/src-tauri/src/workspace/git_local.rs) 按 `git worktree list --porcelain` 首项标记 `is_main`，按规范化路径标记 `is_current`，并区分 `detached` | 主仓库/ linked / detached 三类实机截图；Rust 单测覆盖 |
-| 移除工作树后自动分支残留 | 移除只执行 `git worktree remove`；README 承诺与实现不一致 | 创建时写入 `branch.<name>.ipxManaged`；新增 `workspace_git_branch_cleanup`，仅对可验证归属、未被占用且已合并的分支执行 `git branch -d`，未合并返回原因并保留 | 独立仓库：已合并分支删除成功；未合并分支保留；用户分支拒绝 |
+| 移除工作树后自动分支残留 | 移除只执行 `git worktree remove`；README 承诺与实现不一致 | 创建时写入 `branch.<name>.ipxManaged`；新增 `workspace_git_branch_cleanup`，仅对可验证归属、未被占用且已合并进集成分支（`origin/HEAD`、main、master）的分支删除，未合并返回原因并保留 | 独立仓库：已合并分支删除成功；未合并分支保留；用户分支拒绝；补充“HEAD 不在 main”回归测试 |
 
 回归：Typecheck 通过；Vitest 61 文件 / 419 用例；`cargo test --lib` 172 用例；`npm run build` 通过。未使用主开发仓库做破坏性测试，独立测试仓库已清理。

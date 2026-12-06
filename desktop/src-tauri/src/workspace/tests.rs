@@ -717,6 +717,117 @@ fn worktree_identity_and_branch_cleanup_protections() {
 }
 
 #[test]
+fn branch_cleanup_judges_merged_against_integration_branch() {
+    let parent = tempfile::tempdir().unwrap();
+    let repo = parent.path().join("repo");
+    fs::create_dir(&repo).unwrap();
+    fs::write(repo.join("readme.md"), "# hello").unwrap();
+    init_repo(&repo);
+    let workspace = Workspace::open(&repo).unwrap();
+
+    let git_in_repo = |args: &[&str]| {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    let git_in_worktree = |path: &std::path::Path, args: &[&str]| {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(path)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+
+    // 先分出一个不包含后续合并的 other，模拟用户把主工作区停在功能分支上。
+    git_in_repo(&["branch", "other"]);
+
+    // 分支已合并进 main，但 HEAD 在 other：清理仍应成功，不能留下残留分支。
+    let merged_path = parent.path().join("repo-merged");
+    git_worktree_create(&workspace, merged_path.to_string_lossy().as_ref(), "ipx/merged").unwrap();
+    git_in_worktree(&merged_path, &["commit", "-qm", "merged work", "--allow-empty"]);
+    git_in_repo(&["merge", "-q", "--no-ff", "ipx/merged", "-m", "merge ipx/merged"]);
+    git_in_repo(&["checkout", "-q", "other"]);
+    git_worktree_remove(&workspace, merged_path.to_string_lossy().as_ref(), false).unwrap();
+    let cleaned = git_branch_cleanup(&workspace, "ipx/merged").unwrap();
+    assert!(
+        cleaned.removed,
+        "branch merged into main must be removable while HEAD is another branch: {:?}",
+        cleaned.reason
+    );
+
+    // 分支只合并进当前 HEAD（feature）而未进入 main：必须保留，不能按 HEAD 误删。
+    git_in_repo(&["checkout", "-q", "-b", "feature"]);
+    let risky_path = parent.path().join("repo-risky");
+    git_worktree_create(&workspace, risky_path.to_string_lossy().as_ref(), "ipx/risky").unwrap();
+    git_in_worktree(&risky_path, &["commit", "-qm", "risky work", "--allow-empty"]);
+    git_in_repo(&["merge", "-q", "--no-ff", "ipx/risky", "-m", "merge ipx/risky"]);
+    git_worktree_remove(&workspace, risky_path.to_string_lossy().as_ref(), false).unwrap();
+    let kept = git_branch_cleanup(&workspace, "ipx/risky").unwrap();
+    assert!(!kept.removed, "branch not merged into main must be kept");
+    assert!(kept.reason.as_deref().unwrap_or("").contains("not merged"));
+    assert!(git_branches(&workspace)
+        .unwrap()
+        .iter()
+        .any(|branch| branch.name == "ipx/risky"));
+}
+
+#[test]
+fn branch_cleanup_keeps_branch_when_integration_branch_is_unknown() {
+    let parent = tempfile::tempdir().unwrap();
+    let repo = parent.path().join("repo");
+    fs::create_dir(&repo).unwrap();
+    fs::write(repo.join("readme.md"), "# hello").unwrap();
+    let run = |args: &[&str]| {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    for args in [
+        vec!["init", "-q", "-b", "trunk"],
+        vec!["config", "user.email", "desktop@example.test"],
+        vec!["config", "user.name", "Desktop Test"],
+        vec!["add", "-A"],
+        vec!["commit", "-qm", "initial"],
+    ] {
+        run(&args);
+    }
+    let workspace = Workspace::open(&repo).unwrap();
+
+    let path = parent.path().join("repo-trunk");
+    git_worktree_create(&workspace, path.to_string_lossy().as_ref(), "ipx/trunk").unwrap();
+    git_worktree_remove(&workspace, path.to_string_lossy().as_ref(), false).unwrap();
+    let kept = git_branch_cleanup(&workspace, "ipx/trunk").unwrap();
+    assert!(!kept.removed, "unknown integration branch must not delete anything");
+    assert!(kept
+        .reason
+        .as_deref()
+        .unwrap_or("")
+        .contains("integration branch"));
+}
+
+#[test]
 fn checkpoint_create_list_and_restore_round_trip() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("readme.md"), "# hello").unwrap();
