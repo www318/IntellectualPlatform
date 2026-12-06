@@ -177,15 +177,6 @@
 }
 
 /* 表格内的行内策略选择器：预算超额策略可以直接在这里改。 */
-.ep-inline-select {
-  padding: 3px 6px;
-  border: 1px solid var(--ipx-line);
-  border-radius: var(--ipx-radius-md);
-  background: var(--ipx-surface);
-  color: inherit;
-  font: inherit;
-  font-size: 11px;
-}
 
 .ep-table th {
   padding: 8px 12px;
@@ -838,25 +829,6 @@
 
 .ep-bullets li strong {
   color: var(--ipx-ink);
-}
-
-.ep-crumb {
-  margin-bottom: 8px;
-  color: var(--ipx-muted);
-  font-size: 11px;
-}
-
-.ep-code {
-  width: 100%;
-  padding: 10px;
-  border: 1px solid var(--ipx-line);
-  border-radius: 8px;
-  background: var(--ipx-surface);
-  color: var(--ipx-ink);
-  font-family: var(--ipx-mono);
-  font-size: 12px;
-  line-height: 1.55;
-  resize: vertical;
 }
 
 .ep-plan-actions {

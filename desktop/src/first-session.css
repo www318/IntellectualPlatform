@@ -500,10 +500,7 @@
 .sidebar-nav { display: grid; }
 .sidebar .sidebar-nav .nav-item { width: 100%; flex: none; }
 .sidebar .sidebar-search { flex: none; }
-.sidebar-projects { min-height: 0; }
-.sidebar-projects .sidebar-project { flex: none; }
 .sidebar-nav .nav-item { display: flex; }
-.nav-chevron { pointer-events: none; }
 .sidebar-foot { margin-top: auto; }
 
 @media (max-width: 1120px) {
