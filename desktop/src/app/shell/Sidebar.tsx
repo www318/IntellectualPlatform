@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 
-import { WORKSPACES, navItemFor, workspaceForView, type NavItem } from "../../modes";
+import { workspaceForView } from "../../modes";
 import type { ViewName } from "../../router";
 import { resolvedTheme, setThemeChoice, themeChoice, type ThemeChoice } from "../../theme";
 import { client } from "../api";
@@ -35,27 +35,24 @@ export function Sidebar({ current, onNavigate }: { current: ViewName; onNavigate
   const [editing, setEditing] = useState(false);
   // 记录加载失败的地址；换新头像后旧地址不再生效，自动回退到首字母。
   const [brokenAvatar, setBrokenAvatar] = useState<string | null>(null);
+  // 二级分组默认全部展开；折叠状态只存在本次会话里。
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const profileRowRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   // 用户开始编辑后，后台资料刷新不再覆盖输入框。
   const dirtyRef = useRef(false);
   const showAvatar = Boolean(avatarUrl) && brokenAvatar !== avatarUrl;
-  // 第二段只列当前工作区的真实页面（首页 + 前几个非详情页）；不伪造「最近访问」
-  // 或项目名——那些数据当前没有来源。
-  const workspacePages: NavItem[] = activeWorkspace
-    ? [navItemFor(activeWorkspace.home), ...activeWorkspace.sections
-        .flatMap((section) => section.items.filter((item) => !item.detail))
-        .filter((item) => item.view !== activeWorkspace.home)]
-        .filter((item): item is NavItem => Boolean(item))
-        .slice(0, 6)
-    : [];
+  // 二级导航来自当前工作区的完整分组；`detail` 只进标签与命令面板，不占侧栏。
+  const sections = (activeWorkspace?.sections ?? [])
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => !item.detail),
+    }))
+    .filter((section) => section.items.length > 0);
 
-  useEffect(() => {
-    const search = document.querySelector<HTMLButtonElement>("[data-command-search]");
-    const open = () => window.dispatchEvent(new CustomEvent("ipx:open-command-palette"));
-    search?.addEventListener("click", open);
-    return () => search?.removeEventListener("click", open);
-  }, []);
+  function toggleSection(label: string) {
+    setCollapsed((current) => ({ ...current, [label]: !current[label] }));
+  }
 
   useEffect(() => {
     if (dirtyRef.current) return;
@@ -194,67 +191,75 @@ export function Sidebar({ current, onNavigate }: { current: ViewName; onNavigate
 
   return (
     <aside className="sidebar" id="sidebar">
-      <button className="brand sidebar-brand" type="button" onClick={() => onNavigate(activeWorkspace?.home ?? "agent-board")} aria-label="Pegasus Desktop 首页">
-        <span className="brand-mark" aria-hidden="true">P</span>
-        <span className="brand-text"><strong>Pegasus</strong><small>Desktop</small></span>
-        <span className="sidebar-workspace-menu" aria-hidden="true">⌄</span>
-      </button>
+      <div className="sidebar-head">
+        <div className="sidebar-title">{activeWorkspace?.label ?? "Pegasus"}</div>
+        <div className="sidebar-sub">{activeWorkspace?.summary ?? "选择一个工作区"}</div>
+      </div>
 
-      <button className="sidebar-search" type="button" data-command-search aria-label="搜索页面与操作，Command K">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg>
-        <span>搜索页面与操作</span><kbd>⌘K</kbd>
-      </button>
-
-      <div className="sidebar-section-label">工作区</div>
-      <div id="sidebar-nav" className="sidebar-nav">
-        {WORKSPACES.map((workspace) => {
-          const active = activeWorkspace?.id === workspace.id;
+      <div className="sidebar-scroll" id="sidebar-nav">
+        {sections.map((section) => {
+          const isCollapsed = Boolean(collapsed[section.label]);
           return (
-            <button
-              key={workspace.id}
-              className={`nav-item${active ? " active" : ""}`}
-              type="button"
-              data-view={workspace.home}
-              data-workspace={workspace.id}
-              title={`${workspace.label} · ${workspace.summary}`}
-              aria-label={workspace.label}
-              aria-current={active ? "page" : undefined}
-              onClick={() => onNavigate(workspace.home)}
-            >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                strokeLinejoin="round"
-                dangerouslySetInnerHTML={{ __html: workspace.icon }}
-              />
-              <span>{workspace.short}</span>
-              {active ? <span className="nav-chevron" aria-hidden="true">⌄</span> : null}
-            </button>
+            <div key={section.label} className={`nav-group${isCollapsed ? " collapsed" : ""}`}>
+              <button
+                className="nav-group-head"
+                type="button"
+                aria-expanded={!isCollapsed}
+                onClick={() => toggleSection(section.label)}
+              >
+                <svg
+                  className="nav-group-chev"
+                  width="12"
+                  height="12"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
+                >
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+                <span>{section.label}</span>
+                <span className="nav-group-count">{section.items.length}</span>
+              </button>
+
+              <div className="nav-items">
+                {section.items.map((item) => {
+                  const active = current === item.view;
+                  return (
+                    <button
+                      key={item.view}
+                      className={`nav-item${active ? " active" : ""}`}
+                      type="button"
+                      data-view={item.view}
+                      title={item.desc}
+                      aria-current={active ? "page" : undefined}
+                      onClick={() => onNavigate(item.view)}
+                    >
+                      <span className="nav-icon" aria-hidden="true">
+                        <svg
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.7"
+                          strokeLinejoin="round"
+                          dangerouslySetInnerHTML={{ __html: item.icon }}
+                        />
+                      </span>
+                      <span>{item.label}</span>
+                      {item.availability === "planned" ? (
+                        <span className="nav-plan">规划中</span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           );
         })}
       </div>
-
-      {workspacePages.length > 0 ? (
-        <div className="sidebar-projects">
-          <div className="sidebar-section-label">工作区页面</div>
-          {workspacePages.map((item) => (
-            <button
-              key={item.view}
-              className={`sidebar-project${current === item.view ? " active" : ""}`}
-              type="button"
-              onClick={() => onNavigate(item.view)}
-              title={item.desc}
-            >
-              <span className="project-glyph" aria-hidden="true">{item.label.slice(0, 1)}</span>
-              <span>{item.label}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
 
       <div className="sidebar-foot">
         <div className="profile-row" ref={profileRowRef}>

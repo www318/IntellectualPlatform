@@ -523,3 +523,416 @@
   }
   .app-body > .inspector, .app-body > [data-resize="inspector"] { display: none; }
 }
+
+/* ---------------------------------------------------------------------------
+   Pegasus Desktop shell (UX-23)
+
+   60px 工作区 Rail + 252px 二级页面 Sidebar + 主区。
+   全局 Inspector 已移除；布局设置留在标签栏的「布局」菜单，右侧空间交还页面。
+   --------------------------------------------------------------------------- */
+
+.app-body,
+.app-body.no-inspector {
+  grid-template-columns: 60px 252px minmax(0, 1fr);
+  grid-template-areas: "rail sidebar main";
+}
+
+.app-body > .workspace-rail { grid-area: rail; }
+.app-body > .sidebar { grid-area: sidebar; }
+
+/* 一级工作区 Rail ---------------------------------------------------------- */
+.workspace-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 0;
+  padding: 10px 8px;
+  background: var(--ipx-rail);
+  border-right: 1px solid var(--ipx-line);
+}
+
+.rail-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ipx-muted);
+  cursor: pointer;
+  transition: background var(--ipx-duration-fast) var(--ipx-ease-out),
+    color var(--ipx-duration-fast) var(--ipx-ease-out);
+}
+
+.rail-btn:hover {
+  background: var(--ipx-surface-2);
+  color: var(--ipx-ink);
+}
+
+.rail-btn.active {
+  background: var(--ipx-hover);
+  color: var(--ipx-ink);
+}
+
+.rail-btn.active::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--ipx-brand);
+}
+
+/* 二级页面 Sidebar --------------------------------------------------------- */
+.app-body > .sidebar {
+  padding: 12px 8px 8px;
+  /* 页面列表在 .sidebar-scroll 内部滚动；侧栏本身保持 visible，
+     否则底部的账号弹层会被裁掉。 */
+  overflow: visible;
+  background: var(--ipx-sidebar);
+  border-right: 1px solid var(--ipx-line);
+}
+
+/* 账号菜单从底栏向上展开，避免超出侧栏底部被窗口裁切。 */
+.sidebar-foot .profile-pop {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+
+.sidebar-head {
+  flex: none;
+  padding: 2px 8px 10px;
+}
+
+.sidebar-title {
+  color: var(--ipx-ink);
+  font-size: var(--ipx-text-13);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.sidebar-sub {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--ipx-muted);
+  font-size: var(--ipx-text-11);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 2px 8px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ipx-line) transparent;
+}
+
+.nav-group {
+  display: block;
+  margin-top: 10px;
+}
+
+.nav-group:first-child {
+  margin-top: 0;
+}
+
+.nav-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--ipx-radius-xs);
+  background: transparent;
+  color: var(--ipx-muted-2);
+  font-size: var(--ipx-text-11);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nav-group-head:hover {
+  background: var(--ipx-surface-2);
+  color: var(--ipx-ink-2);
+}
+
+.nav-group-chev {
+  flex: none;
+  transition: transform var(--ipx-duration-base) var(--ipx-ease-out);
+}
+
+.nav-group.collapsed .nav-group-chev {
+  transform: rotate(-90deg);
+}
+
+.nav-group.collapsed .nav-items {
+  display: none;
+}
+
+.nav-group-count {
+  margin-left: auto;
+  color: var(--ipx-muted-2);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.nav-items {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 2px;
+}
+
+.sidebar .nav-items .nav-item {
+  width: 100%;
+  height: 28px;
+  gap: 9px;
+  padding: 0 8px;
+  border-radius: var(--ipx-radius-xs);
+  color: var(--ipx-ink-2);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.sidebar .nav-items .nav-item:hover {
+  background: var(--ipx-surface-2);
+  color: var(--ipx-ink);
+}
+
+.sidebar .nav-items .nav-item.active {
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand-active);
+  font-weight: 500;
+}
+
+.nav-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--ipx-muted-2);
+}
+
+.nav-icon svg {
+  width: 15px;
+  height: 15px;
+  opacity: 1;
+}
+
+.nav-items .nav-item.active .nav-icon {
+  color: var(--ipx-brand);
+}
+
+.nav-plan {
+  margin-left: auto;
+  color: var(--ipx-muted-2);
+  font-size: 10px;
+}
+
+.sidebar-foot {
+  flex: none;
+}
+
+/* 顶部栏（UX-23） ---------------------------------------------------------- */
+.brand-sep {
+  color: var(--ipx-muted-2);
+  font-size: var(--ipx-text-11);
+}
+
+.ws-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--ipx-radius-xs);
+  background: transparent;
+  color: var(--ipx-ink-2);
+  font-size: var(--ipx-text-12);
+  cursor: pointer;
+}
+
+.ws-chip:hover {
+  background: var(--ipx-surface-2);
+  color: var(--ipx-ink);
+}
+
+.ws-chip .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ipx-ok);
+}
+
+.search-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  min-width: 240px;
+  max-width: 340px;
+  margin-left: 0;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--ipx-line);
+  border-radius: var(--ipx-radius-sm);
+  background: var(--ipx-surface);
+  color: var(--ipx-muted);
+  cursor: pointer;
+  transition: border-color var(--ipx-duration-fast) var(--ipx-ease-out),
+    color var(--ipx-duration-fast) var(--ipx-ease-out);
+}
+
+.search-trigger:hover {
+  border-color: var(--ipx-line-strong);
+  color: var(--ipx-ink-2);
+}
+
+.search-trigger .label {
+  flex: 1;
+  overflow: hidden;
+  font-size: var(--ipx-text-12);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-trigger kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--ipx-line);
+  border-bottom-color: var(--ipx-line-strong);
+  border-radius: 4px;
+  background: var(--ipx-surface-2);
+  color: var(--ipx-muted);
+  font: 10.5px/1 var(--ipx-font);
+}
+
+.theme-toggle[aria-pressed="true"] {
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand);
+}
+
+.main-tabs {
+  background: var(--ipx-sidebar);
+}
+
+.layout-menu kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 3px;
+  color: var(--ipx-muted-2);
+  font: 10px var(--ipx-mono);
+}
+
+@media (max-width: 900px) {
+  .app-body,
+  .app-body.no-inspector {
+    grid-template-columns: 56px 200px minmax(0, 1fr);
+  }
+  .workspace-rail { padding: 10px 8px; }
+}
+
+@media (max-width: 720px) {
+  .app-body,
+  .app-body.no-inspector {
+    grid-template-columns: 56px minmax(0, 1fr);
+    grid-template-areas: "rail main";
+  }
+  .app-body > .sidebar { display: none; }
+}
+
+/* ---------------------------------------------------------------------------
+   Agent Conversation (UX-24)
+
+   消息流以文字为主：Agent 头部只保留元信息，不再让头像占一整行；
+   用户消息改为中性表面卡，强调色只留给状态、审批与发送按钮。
+   --------------------------------------------------------------------------- */
+
+.ws-chat-body {
+  background: var(--ipx-bg);
+}
+
+.ws-chat-body .ws-chat-log {
+  padding: 18px 18px 10px;
+}
+
+.ws-chat-body .msg-agent {
+  margin: 0 0 22px;
+}
+
+/* 旧版把头像与正文放在同一个块级容器里，头像会独占一行；这里收敛为纯文本流。 */
+.ws-chat-body .msg-agent .ava {
+  display: none;
+}
+
+.ws-chat-body .msg-body {
+  max-width: 860px;
+}
+
+.ws-chat-body .msg-meta {
+  margin-bottom: 5px;
+}
+
+.ws-chat-body .msg-meta strong {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.ws-chat-body .msg-user {
+  margin-bottom: 22px;
+  padding: 10px 14px;
+  border-color: var(--ipx-line);
+  border-radius: 12px 12px 4px 12px;
+  background: var(--ipx-surface);
+}
+
+.ws-chat-body .msg-user:hover {
+  border-color: var(--ipx-line-strong);
+}
+
+.ws-chat-body .msg-user .msg-time {
+  color: var(--ipx-muted-2);
+}
+
+.ws-chat .chat-top {
+  border-bottom-color: var(--ipx-line);
+  background: var(--ipx-bg);
+}
+
+.ws-chat-composer {
+  padding: 10px 18px 14px;
+  border-top-color: var(--ipx-line);
+  background: var(--ipx-bg);
+}
+
+.ws-agent-box {
+  border-color: var(--ipx-line);
+  border-radius: 10px;
+  background: var(--ipx-surface);
+}
+
+.ws-agent-box:focus-within {
+  box-shadow: 0 0 0 3px var(--ipx-brand-soft);
+}
+
+.ws-chat-approval-card {
+  border-radius: 9px;
+  box-shadow: none;
+}
+
+.ws-chat-body .ws-chat-empty {
+  max-width: 520px;
+  margin: 0 auto;
+}
