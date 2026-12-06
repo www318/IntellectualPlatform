@@ -145,3 +145,19 @@ tokens.css → style.css → herdr.css → enterprise.css → first-session.css
 - 控制台：无 error / warning，仅有 `[vite] connecting...`、`[vite] connected.` 与 React DevTools 提示。
 - 截图：`docs/design/ux-30/app-shell.jpg`、`agent-command-center.jpg`、`enterprise-overview.jpg`。
 - 限制：新租户数据较少（组织 0、预算 0），本次覆盖布局、空状态与基础交互，未覆盖高密度真实租户数据与 Tauri 原生窗口。
+
+### 7.1 测试数据清理
+
+冒烟使用的临时租户 `ux30-smoke-93566442`（`tenant_id = 12166cc5-d42f-426b-9ad7-df67cc0daba2`）已在本地开发库清理：
+
+| 检查项 | 结果 |
+| --- | --- |
+| 数据库删除记录 | 128 行 |
+| 事务提交 | 成功 |
+| 关联租户数据残留 | 0 行 |
+| Tenant 记录 | 0 行 |
+| User 记录 | 0 行 |
+| 对象存储 | 无需清理（未上传文件） |
+| 清理状态 | 已完成 |
+
+清理覆盖 `agent_tool_bindings`、`tool_definitions`、`agent_definitions`、`users`、`roles`、`user_roles`、`refresh_sessions`、`audit_logs`、`skill_definitions`、`skill_versions`、`tenants`；删除后在所有含 `tenant_id` 的表上复核残留为 0。
