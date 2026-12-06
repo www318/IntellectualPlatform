@@ -30,6 +30,7 @@ from services.change_review.delivery.exceptions import (
     InvalidAuthorization,
     NotPermitted,
 )
+from services.experience import publisher
 
 BRANCH_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-/")
 
@@ -216,6 +217,23 @@ def execute_commit(
         "WHERE tenant_id=? AND id=?",
         (commit_hash, tenant_id, apply_record["worktreeId"]),
     )
+    # E2E-06-01a：提交是交付链路的成功经验来源。
+    publisher.emit(
+        db,
+        tenant_id=tenant_id,
+        source_type="delivery_commit",
+        source_id=str(row["id"]),
+        event="delivery.committed",
+        summary={
+            "branch": branch,
+            "file_count": len(files),
+            "parent_matches_expected": (parent or target["baseCommit"]) == target["baseCommit"],
+        },
+        project_id=target["projectId"],
+        session_id=session_id,
+        worktree_id=apply_record["worktreeId"],
+        actor_user_id=actor_user_id,
+    )
     db.commit()
     stored = repository.get_commit(db, tenant_id, session_id, str(row["id"]))
     return {"commit": repository.commit_row(stored), "reused": False}
@@ -317,6 +335,23 @@ def run_ci(
             request_hash=request_hash,
         )
         db.execute("RELEASE SAVEPOINT delivery_ci_insert")
+        # E2E-06-01a：校验结果（通过/不通过）都是经验证据。
+        publisher.emit(
+            db,
+            tenant_id=tenant_id,
+            source_type="delivery_ci_run",
+            source_id=str(row["id"]),
+            event="delivery.ci_verified" if result_value == "verified" else "delivery.ci_failed",
+            summary={
+                "result": result_value,
+                "checks": len(checks),
+                "failed": failures,
+            },
+            project_id=target["projectId"],
+            session_id=session_id,
+            worktree_id=commit["worktreeId"],
+            actor_user_id=actor_user_id,
+        )
         db.commit()
     except Exception as error:  # noqa: BLE001
         db.execute("ROLLBACK TO SAVEPOINT delivery_ci_insert")
@@ -436,6 +471,25 @@ def execute_merge(
         "UPDATE agent_worktrees SET status='completed', updated_at=now() "
         "WHERE tenant_id=? AND id=?",
         (tenant_id, commit["worktreeId"]),
+    )
+    # E2E-06-01a：合并成功是整条交付链路的终态证据。
+    publisher.emit(
+        db,
+        tenant_id=tenant_id,
+        source_type="delivery_merge",
+        source_id=str(row["id"]),
+        event="delivery.merged",
+        summary={
+            "target_branch": branch_name,
+            "source_branch": commit["branch"],
+            "merged_commit": commit["commitHash"],
+            "head_after": head_after,
+            "ci_run_id": ci_record["id"],
+        },
+        project_id=target["projectId"],
+        session_id=session_id,
+        worktree_id=commit["worktreeId"],
+        actor_user_id=actor_user_id,
     )
     db.commit()
     stored = db.execute(

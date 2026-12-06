@@ -43,6 +43,7 @@ from services.change_review.delivery.exceptions import (
     NotPermitted,
     SessionNotFound,
 )
+from services.experience import publisher
 
 GRANTING_ACTIONS = ("APPROVE", "WAIVE")
 APPLICABLE_WORKTREE_STATUSES = {"ready", "completed"}
@@ -979,6 +980,26 @@ def execute(
         already_applied=already,
         failed=failed,
         error=failure,
+    )
+    # E2E-06-01a：交付终态写入经验事件；失败不影响 Apply 结果。
+    publisher.emit(
+        db,
+        tenant_id=tenant_id,
+        source_type="delivery_apply",
+        source_id=apply_id,
+        event="delivery.applied" if status == "applied" else "delivery.apply_failed",
+        summary={
+            "status": status,
+            "files": len(plan["files"]),
+            "applied": applied,
+            "already_applied": already,
+            "failed": failed,
+            "error_present": bool(failure),
+        },
+        project_id=target["projectId"],
+        session_id=session_id,
+        worktree_id=worktree_id,
+        actor_user_id=actor_user_id,
     )
     db.commit()
     stored = repository.get_apply(db, tenant_id, session_id, apply_id)

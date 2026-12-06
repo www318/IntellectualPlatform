@@ -30,9 +30,22 @@ from services.change_review.delivery.exceptions import (
     InvalidAuthorization,
     NotPermitted,
 )
+from services.experience import publisher
 
 CLEANUP_BLOCKED_STATUSES = ("running", "reserved")
 REAPPLY_KINDS = ("ROLLBACK_APPLY", "RESTORE_FILE")
+
+#: 恢复结果的终态 → 经验事件名（成功/部分/失败三分）。
+RECOVERY_EVENTS = {
+    "recovered": "delivery.recovery_succeeded",
+    "partial": "delivery.recovery_partial",
+    "failed": "delivery.recovery_failed",
+}
+CLEANUP_EVENTS = {
+    "removed": "delivery.cleanup_completed",
+    "partial": "delivery.cleanup_partial",
+    "failed": "delivery.cleanup_failed",
+}
 
 
 def _canonical(value: Any) -> str:
@@ -652,6 +665,25 @@ def rollback_apply(
             request_id=request_id,
             request_hash=request_hash,
         )
+        # E2E-06-01a：预检阻断是一条失败经验（只保留冲突代码集合）。
+        publisher.emit(
+            db,
+            tenant_id=tenant_id,
+            source_type="delivery_recovery",
+            source_id=str(record["id"]),
+            event=RECOVERY_EVENTS["failed"],
+            summary={
+                "kind": "ROLLBACK_APPLY",
+                "status": "failed",
+                "blocked": True,
+                "conflicts": len(conflicts),
+                "codes": sorted({str(item.get("code", "")) for item in conflicts}),
+            },
+            project_id=target["projectId"],
+            session_id=session_id,
+            worktree_id=apply_record["worktreeId"],
+            actor_user_id=actor_user_id,
+        )
         db.commit()
         raise ApplyFailed(
             error, latest={"recovery": repository.recovery_row(record), "conflicts": conflicts}
@@ -679,6 +711,26 @@ def rollback_apply(
         actor_user_id=actor_user_id,
         request_id=request_id,
         request_hash=request_hash,
+    )
+    # E2E-06-01a：回滚结果（完整/部分/失败）是失败恢复经验的主要来源。
+    publisher.emit(
+        db,
+        tenant_id=tenant_id,
+        source_type="delivery_recovery",
+        source_id=str(record["id"]),
+        event=RECOVERY_EVENTS.get(status, RECOVERY_EVENTS["failed"]),
+        summary={
+            "kind": "ROLLBACK_APPLY",
+            "status": status,
+            "files": len(verified),
+            "failed": failures,
+            "modified": sum(1 for item in plan if item["kind"] == "modified"),
+            "added": sum(1 for item in plan if item["kind"] == "added"),
+        },
+        project_id=target["projectId"],
+        session_id=session_id,
+        worktree_id=apply_record["worktreeId"],
+        actor_user_id=actor_user_id,
     )
     db.commit()
     stored = repository.find_recovery_by_hash(db, tenant_id, request_hash)
@@ -749,6 +801,25 @@ def restore_file(
             request_id=request_id,
             request_hash=request_hash,
         )
+        # E2E-06-01a：单文件还原的预检阻断同样留痕。
+        publisher.emit(
+            db,
+            tenant_id=tenant_id,
+            source_type="delivery_recovery",
+            source_id=str(record["id"]),
+            event=RECOVERY_EVENTS["failed"],
+            summary={
+                "kind": "RESTORE_FILE",
+                "status": "failed",
+                "blocked": True,
+                "conflicts": len(conflicts),
+                "codes": sorted({str(item.get("code", "")) for item in conflicts}),
+            },
+            project_id=target["projectId"],
+            session_id=session_id,
+            worktree_id=apply_record["worktreeId"],
+            actor_user_id=actor_user_id,
+        )
         db.commit()
         raise ApplyFailed(
             "预检未通过，未写入任何文件",
@@ -776,6 +847,24 @@ def restore_file(
         actor_user_id=actor_user_id,
         request_id=request_id,
         request_hash=request_hash,
+    )
+    # E2E-06-01a：单文件还原结果。
+    publisher.emit(
+        db,
+        tenant_id=tenant_id,
+        source_type="delivery_recovery",
+        source_id=str(record["id"]),
+        event=RECOVERY_EVENTS.get(status, RECOVERY_EVENTS["failed"]),
+        summary={
+            "kind": "RESTORE_FILE",
+            "status": status,
+            "files": len(verified),
+            "failed": failures,
+        },
+        project_id=target["projectId"],
+        session_id=session_id,
+        worktree_id=apply_record["worktreeId"],
+        actor_user_id=actor_user_id,
     )
     db.commit()
     stored = repository.find_recovery_by_hash(db, tenant_id, request_hash)
@@ -880,6 +969,24 @@ def cleanup_worktree(
             "WHERE tenant_id=? AND id=?",
             (tenant_id, worktree_id),
         )
+    # E2E-06-01a：清理结果（含未合并分支被保留的原因）。
+    publisher.emit(
+        db,
+        tenant_id=tenant_id,
+        source_type="delivery_cleanup",
+        source_id=str(record["id"]),
+        event=CLEANUP_EVENTS.get(status, CLEANUP_EVENTS["failed"]),
+        summary={
+            "status": status,
+            "path_removed": path_removed,
+            "branch_removed": branch_removed,
+            "branch_error_present": bool(branch_error),
+        },
+        project_id=target["projectId"],
+        session_id=session_id,
+        worktree_id=worktree_id,
+        actor_user_id=actor_user_id,
+    )
     db.commit()
     stored = repository.find_cleanup_by_hash(db, tenant_id, request_hash)
     result_value = {"cleanup": repository.cleanup_row(stored), "reused": False}

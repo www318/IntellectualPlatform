@@ -679,6 +679,27 @@ services:
       rabbitmq: { condition: service_healthy }
     restart: unless-stopped
     profiles: [core]
+  # E2E-06-01a：消费 ipx.experience.event.v1，把可信终态落到 experience_events。
+  # 只做证据存档；归纳、治理与检索在后续阶段，不在本进程内实现。
+  experience-worker:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/api.Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    command: ["python", "-m", "services.ingestion_worker.experience_jobs"]
+    environment:
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_EXPERIENCE_QUEUE: ${IPX_EXPERIENCE_QUEUE:-ipx.experience.events}
+      IPX_RABBITMQ_HOST: rabbitmq
+      IPX_RABBITMQ_USER: ${RABBITMQ_USER:-ipx}
+      IPX_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-change-this-rabbitmq-password}
+    volumes: ["ipx-data:/app/data"]
+    depends_on:
+      db-migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+    restart: unless-stopped
+    profiles: [core]
   # Compares PostgreSQL chunks with the vectors actually present in Qdrant and
   # repairs drift (orphan points, chunks without vectors).
   reconcile:

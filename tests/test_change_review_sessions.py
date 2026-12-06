@@ -216,6 +216,26 @@ def test_multi_agent_review_closed_loop(monkeypatch, db_rows):
         assert len(usage) == 5
         assert all(row["run_id"] for row in usage)
 
+        # E2E-06-01a：审查终态写一条经验事件（证据层可见，不含原始 Prompt/Diff）。
+        from fixtures.change_review import tenant_db
+
+        event_db = tenant_db(account["user"]["tenant_id"])
+        try:
+            rows = event_db.execute(
+                "SELECT payload FROM outbox_events WHERE tenant_id=? AND event_type=?",
+                (account["user"]["tenant_id"], "ipx.experience.event.v1"),
+            ).fetchall()
+        finally:
+            event_db.close()
+        assert len(rows) == 1
+        envelope = rows[0]["payload"]
+        if isinstance(envelope, str):
+            envelope = json.loads(envelope)
+        assert envelope["event"] == "review.completed"
+        assert envelope["session_id"] == session_id
+        assert envelope["summary"]["status"] == "completed"
+        assert envelope["summary"]["findings"] == 5
+
         with client.stream(
             "GET",
             f"/api/change-reviews/sessions/{session_id}/events?after=0&timeout=1",

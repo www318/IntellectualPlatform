@@ -49,6 +49,7 @@ DEFAULT_ROUTES: dict[str, str] = {
     "ipx.memory.extraction.requested.v1": "ipx.memory.events",
     "ipx.knowledge_graph.build_requested.v1": "ipx.knowledge_graph.jobs",
     "ipx.knowledge_graph.acl_recalculation_requested.v1": "ipx.knowledge_graph.jobs",
+    "ipx.experience.event.v1": "ipx.experience.events",
 }
 
 
