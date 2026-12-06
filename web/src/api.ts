@@ -73,6 +73,8 @@ import type {
   SkillCandidateSource,
   SkillDefinition,
   SkillPreview,
+  SkillEffectiveness,
+  SkillEffectivenessRun,
   SkillVersion,
   SkillVersionDetail,
   SkillVersionEvaluation,
@@ -644,6 +646,36 @@ export const api = {
   },
   skillVersionEvaluations(id: string, version: number) {
     return request<SkillVersionEvaluation[]>(`/skills/${id}/versions/${version}/evaluations`);
+  },
+  skillEffectiveness(params: {
+    days?: number;
+    project_id?: string;
+    agent_id?: string;
+    skill_id?: string;
+    limit_runs?: number;
+  } = {}) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== "") query.set(key, String(value));
+    }
+    const suffix = query.toString();
+    return request<SkillEffectiveness>(`/skills/effectiveness${suffix ? `?${suffix}` : ""}`);
+  },
+  skillEffectivenessRuns(params: {
+    days?: number;
+    project_id?: string;
+    agent_id?: string;
+    skill_id?: string;
+    limit?: number;
+  } = {}) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== "") query.set(key, String(value));
+    }
+    const suffix = query.toString();
+    return request<SkillEffectivenessRun[]>(
+      `/skills/effectiveness/runs${suffix ? `?${suffix}` : ""}`,
+    );
   },
   rollbackSkill(id: string, version: number, changeNote = "") {
     return request<SkillDefinition>(`/skills/${id}/rollback`, {
