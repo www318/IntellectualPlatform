@@ -167,6 +167,8 @@
 
 补充：复核 BUG-01 时发现浮层收敛使用 `maxHeight` 而非面板实际高度，导致 900×600 下短菜单被顶到视口顶部（68px 而非 396px）。已在 `computePopoverPosition` 修复并新增回归测试；审查报告中的“锚点移动不重算”仍是独立未修复项。
 
+补充：复核 BUG-02（主工作树识别错误）确认数据层无缺陷——`is_main` 取 `git worktree list --porcelain` 首项，`is_current` 仅比较规范化路径，detached/managed/locked 各自独立。实际问题是 UI 把角色标签与分支名放在同一个省略号 `span` 中，长分支名会把“主工作树”一起截掉。已拆分 `.ws-worktree-roles`（不收缩、前置）与 `.ws-worktree-branch`（独立省略），行 tooltip 携带分支与路径，并新增 `WorktreesBody` 渲染测试；原生 1440×900 与 900×600 截图见 `ux-32/native/122/123-bug02-*.png`。
+
 ### 7.2 Phase 2 实际结果
 
 完整生命周期使用租户 `ux31-test-20261206220836-228e75-9d94c1ff`：

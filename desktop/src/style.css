@@ -4239,6 +4239,25 @@ button.ws-result:hover {
   white-space: nowrap;
 }
 
+/* 工作树身份（主工作树/当前工作树/Detached/IPX 管理）不能被长分支名截断。 */
+.ws-tag-name.worktree {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ws-tag-name.worktree .ws-worktree-roles,
+.ws-tag-name.worktree .ws-worktree-sep {
+  flex: none;
+}
+
+.ws-tag-name.worktree .ws-worktree-branch {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .ws-git-rebase {
   display: flex;
   flex: none;

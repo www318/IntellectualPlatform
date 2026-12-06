@@ -451,10 +451,22 @@ export function WorktreesBody({
               key={worktree.path}
               className={`ws-tag-row${removing === worktree.path ? " busy" : ""}`}
             >
-              <div className="ws-stash-main static" title={worktree.path}>
-                <span className="ws-tag-name">
-                  {worktree.detached ? "（分离 HEAD）" : worktree.branch}
-                  {roles.length ? ` · ${roles.join(" · ")}` : ""}
+              <div
+                className="ws-stash-main static"
+                title={`${worktree.detached ? "（分离 HEAD）" : worktree.branch}\n${worktree.path}`}
+              >
+                <span className="ws-tag-name worktree">
+                  {roles.length ? (
+                    <span className="ws-worktree-roles">{roles.join(" · ")}</span>
+                  ) : null}
+                  {roles.length ? (
+                    <span className="ws-worktree-sep" aria-hidden="true">
+                      ·
+                    </span>
+                  ) : null}
+                  <span className="ws-worktree-branch">
+                    {worktree.detached ? "（分离 HEAD）" : worktree.branch}
+                  </span>
                 </span>
                 <span className="ws-tag-meta">
                   {worktree.path}

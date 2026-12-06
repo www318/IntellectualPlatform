@@ -155,6 +155,7 @@ Browser E2E 明确不冒充 Tauri 原生验收；Agent Conversation 因原生限
 | --- | --- | --- |
 | 900×600 时账号菜单向左溢出并被窗口裁切 | 账号菜单 → 外观 | Popover 翻转 + 视口收敛 + 最大高度；`112/113/114-*.png` |
 | 当前打开的工作树被标记为“主工作树” | 代码工作台 → 工作树 | Rust 按 Git 元数据返回 `is_main / is_current / detached / managed`；`104/106-*.png` |
+| 主工作树标签被长分支名截断隐藏（易被误判为“主工作树识别错误”） | 代码工作台 → 工作树 | 角色标签与分支名拆分渲染：角色 `flex:none` 始终可见，分支名单独省略；行 tooltip 携带分支与路径；`122/123-*.png` |
 | 移除工作树不删除创建时自动新建的分支 | 工作树面板 | 创建时写入 `branch.<name>.ipxManaged`，移除后仅在确认且安全检查通过时用 `git branch -d` 删除；`108/109/111-*.png` |
 
 ### 4.5 UX-32-FIX 独立仓库验证
@@ -318,6 +319,7 @@ VERIFIED: no residue
 | BUG-04 | `V147__skill_version_evaluation.sql` 直接 `UPDATE skill_versions`，但 `V146` 已创建 append-only 触发器，任何 `BEFORE UPDATE` 都会 `RAISE` | 从 `V144` 升级或全新安装都会在 `V147` 失败，API 无法启动，学习/技能功能不可用 | 在该迁移的父链回填前后临时 `DISABLE / ENABLE TRIGGER skill_versions_append_only_trigger`；已在真实数据库应用成功（`flyway_schema_history` 至 `147 success`） |
 | BUG-05 | `scripts/test_tenant.py` 的 `deletion_order` 先删子表 `skill_versions`、后删父表 `skill_definitions`，而 V146 触发器要求父定义先消失 | 带技能记录的租户执行 `cleanup` 时数据库事务报错并标记 `cleanup_failed`，验收收尾时实际复现 | 未修改工具代码；本次通过临时 `DISABLE TRIGGER` 完成清理。建议跳过 `skill_versions` 显式删除、依赖 `ON DELETE CASCADE`，或先删 `skill_definitions`，并补回归测试 |
 | BUG-01 复核补充 | 浮层最终收敛把 `maxHeight`（最大可用空间）当成实际可见高度，短面板会被 `maxTop` 顶到视口顶部，远离锚点 | 900×600 下浏览器账号菜单从锚点上方的 396px 被错误放到 68px；原生长菜单因高度接近可用空间而不明显 | `computePopoverPosition` 改用 `min(panel.height, maxHeight)` 作为可见高度；新增“900×600 短菜单仍紧贴锚点”单测；原生截图 `121-bug01-account-menu-900x600-fixed.png`，各尺寸间距 8px、无横向溢出 |
+| BUG-02 复核补充 | “主工作树识别错误”的数据层复核未发现缺陷：Rust 由 `git worktree list --porcelain` 首项确定 `is_main`，`is_current` 仅比较规范化路径。真实问题是角色标签与分支名渲染在同一个 `text-overflow: ellipsis` 的 `span` 内，长分支名把“主工作树”一起截掉 | 1440×900 原生界面中第一行 `codex/e2e-04b-desktop-…` 分支名以省略号结尾，角色标签不可见，用户无法分辨主工作树 | 拆分 `.ws-worktree-roles`（`flex: none`，角色前置）与 `.ws-worktree-branch`（独立省略），角色与分支间加固定分隔符；行 tooltip 改为“分支 + 路径”；新增 `WorktreesBody` 渲染回归测试 3 条；原生截图 `122-bug02-worktrees-1440x900-fixed.png`、`123-bug02-worktrees-900x600-fixed.png`；Vitest 61 文件 / 423 用例、typecheck、build 通过 |
 
 环境说明：本机数据库对象由超级用户创建，Flyway 以 `ipx_app` 运行时还会遇到 `must be owner of table`；该问题属于本地环境初始化方式，不是迁移脚本缺陷，本轮用一次性超级用户迁移容器完成 `V145–V147`，随后恢复正常服务账号。
 
