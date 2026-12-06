@@ -151,5 +151,11 @@ def delete_memory(memory_id: str, auth=Depends(current_user), db=Depends(get_db)
         "WHERE id=? AND tenant_id=? AND tx_to IS NULL",
         (memory_id, auth["tenant"]),
     )
+    # E2E-06-03：撤销记忆时来源同步失效，避免"已撤销"的经验仍被当成有效依据。
+    db.execute(
+        "UPDATE memory_provenance SET status='REVOKED',updated_at=now() "
+        "WHERE tenant_id=? AND memory_id=? AND status='ACTIVE'",
+        (auth["tenant"], memory_id),
+    )
     audit(db, auth, "memory.delete", "memory", memory_id, {})
     db.commit()
