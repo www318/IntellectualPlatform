@@ -260,7 +260,7 @@ export function SettingsPage() {
                 {
                   key: "source",
                   header: "来源",
-                  render: (candidate) => candidate.agent_name || candidate.run_id.slice(0, 8),
+                  render: (candidate) => candidate.agent_name || (candidate.run_id ?? "").slice(0, 8) || "—",
                 },
                 {
                   key: "actions",

@@ -559,7 +559,7 @@ export interface OAuthConnection {
   updated_at: string;
 }
 
-export type SkillScope = "personal" | "agent" | "department" | "enterprise" | "public";
+export type SkillScope = "personal" | "agent" | "department" | "enterprise" | "public" | "project";
 export type SkillStatus = "draft" | "published" | "archived";
 
 export interface SkillDefinition {
@@ -574,6 +574,7 @@ export interface SkillDefinition {
   owner_user_id?: string | null;
   agent_id?: string | null;
   department_id?: string | null;
+  project_id?: string | null;
   owner_email?: string | null;
   agent_name?: string | null;
   department_name?: string | null;
@@ -591,9 +592,13 @@ export interface SkillVersion {
   content: string;
   enabled: boolean;
   scope: SkillScope;
+  project_id?: string | null;
   status: SkillStatus;
   source: string;
   change_note: string;
+  content_hash?: string;
+  parent_version_id?: string | null;
+  validation_status?: "pending" | "passed" | "failed";
   created_by?: string | null;
   created_at: string;
 }
@@ -676,28 +681,55 @@ export interface SkillCandidate {
   id: string;
   agent_id?: string | null;
   agent_name?: string | null;
-  run_id: string;
+  run_id?: string | null;
   conversation_id?: string | null;
+  skill_id?: string | null;
+  project_id?: string | null;
+  dedupe_key?: string;
   name: string;
   description: string;
+  purpose?: string;
+  preconditions?: unknown[];
+  steps?: Array<{ order: number; action: string; tool?: string; status?: string; expected?: string }>;
+  required_tools?: string[];
+  expected_outputs?: unknown[];
+  failure_handling?: string;
   content: string;
+  content_hash?: string;
+  confidence?: number;
   scope: SkillScope;
-  status: "pending" | "evaluated" | "published" | "rejected";
+  status: "pending" | "evaluated" | "changes_requested" | "published" | "rejected";
   score: number;
   evaluation: {
     checks?: Record<string, boolean>;
     tool_sequence?: string[];
     step_count?: number;
     passed?: boolean;
+    evidence_ok?: boolean;
+    confidence?: number;
+    source_count?: number;
     run_status?: string;
     evaluated_at?: string;
   };
   review_reason: string;
   published_skill_id?: string | null;
+  published_version_id?: string | null;
   reviewed_by?: string | null;
   created_by?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface SkillCandidateSource {
+  id: string;
+  tenant_id: string;
+  candidate_id: string;
+  source_type: "run" | "team_run" | "delivery" | "experience_session";
+  source_id: string;
+  project_id?: string | null;
+  evidence_ref: string;
+  contribution: string;
+  created_at: string;
 }
 
 export interface Department {

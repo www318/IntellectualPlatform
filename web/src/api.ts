@@ -70,6 +70,7 @@ import type {
   RunSpan,
   RunTrace,
   SkillCandidate,
+  SkillCandidateSource,
   SkillDefinition,
   SkillPreview,
   SkillVersion,
@@ -737,7 +738,38 @@ export const api = {
   evaluateLearningCandidate(id: string) {
     return request<SkillCandidate>(`/learning/candidates/${id}/evaluate`, { method: "POST" });
   },
-  decideLearningCandidate(id: string, input: { decision: "approved" | "rejected"; reason?: string; scope?: "agent" | "enterprise" }) {
+  extractSkillCandidates(input: { project_id?: string; limit?: number }) {
+    return request<{
+      events: number; projects: number; candidates: number; created: number;
+      sources_added: number; unchanged: number;
+    }>("/learning/candidates/extract", { method: "POST", body: input });
+  },
+  listCandidateSources(id: string) {
+    return request<SkillCandidateSource[]>(`/learning/candidates/${id}/sources`);
+  },
+  addCandidateSource(
+    id: string,
+    input: {
+      source_type: SkillCandidateSource["source_type"];
+      source_id: string;
+      project_id?: string;
+      evidence_ref?: string;
+      contribution?: string;
+    },
+  ) {
+    return request<{ source: SkillCandidateSource; created: boolean }>(
+      `/learning/candidates/${id}/sources`,
+      { method: "POST", body: input },
+    );
+  },
+  decideLearningCandidate(
+    id: string,
+    input: {
+      decision: "approved" | "rejected" | "publish" | "reject" | "request_changes";
+      reason?: string;
+      scope?: "agent" | "enterprise" | "project";
+    },
+  ) {
     return request<{ candidate: SkillCandidate; skill?: SkillDefinition } | SkillCandidate>(
       `/learning/candidates/${id}/decision`,
       { method: "POST", body: input },

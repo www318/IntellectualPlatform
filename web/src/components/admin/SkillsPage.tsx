@@ -35,6 +35,7 @@ const SKILL_SCOPE_LABELS: Record<SkillScope, string> = {
   department: "部门",
   enterprise: "企业",
   public: "公开",
+  project: "项目",
 };
 
 const SKILL_STATUS_LABELS: Record<SkillStatus, string> = {
@@ -481,7 +482,7 @@ export function SkillsPage({ notify }: { notify: Notify }) {
                 <div className="cx-admin-card" key={candidate.id}>
                   <strong>{candidate.name}</strong>
                   <small>
-                    score {candidate.score.toFixed(2)} · {candidate.agent_name || "无 Agent"} · run {shortId(candidate.run_id)}
+                    score {candidate.score.toFixed(2)} · {candidate.agent_name || "无 Agent"} · run {shortId(candidate.run_id ?? "")}
                   </small>
                   <div className="cx-admin-actions">
                     <StatePill label={candidate.status} tone={candidate.status === "published" ? "ok" : candidate.status === "rejected" ? "bad" : "warn"} />

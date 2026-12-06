@@ -7584,7 +7584,10 @@
           "decision": {
             "enum": [
               "approved",
-              "rejected"
+              "rejected",
+              "publish",
+              "reject",
+              "request_changes"
             ],
             "title": "Decision",
             "type": "string"
@@ -7600,7 +7603,8 @@
               {
                 "enum": [
                   "agent",
-                  "enterprise"
+                  "enterprise",
+                  "project"
                 ],
                 "type": "string"
               },
@@ -7615,6 +7619,56 @@
           "decision"
         ],
         "title": "LearningDecisionRequest",
+        "type": "object"
+      },
+      "LearningSourceRequest": {
+        "description": "候选来源关联；project_id 只用于一致性校验，以服务端解析为准。",
+        "properties": {
+          "contribution": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Contribution",
+            "type": "string"
+          },
+          "evidence_ref": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Evidence Ref",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "source_id": {
+            "maxLength": 64,
+            "minLength": 8,
+            "title": "Source Id",
+            "type": "string"
+          },
+          "source_type": {
+            "enum": [
+              "run",
+              "team_run",
+              "delivery",
+              "experience_session"
+            ],
+            "title": "Source Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_type",
+          "source_id"
+        ],
+        "title": "LearningSourceRequest",
         "type": "object"
       },
       "LoginRequest": {
@@ -12090,6 +12144,17 @@
             ],
             "title": "Owner User Id"
           },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
           "scope": {
             "default": "enterprise",
             "enum": [
@@ -12097,7 +12162,8 @@
               "agent",
               "department",
               "enterprise",
-              "public"
+              "public",
+              "project"
             ],
             "title": "Scope",
             "type": "string"
@@ -12118,6 +12184,31 @@
           "content"
         ],
         "title": "SkillCreateRequest",
+        "type": "object"
+      },
+      "SkillExtractionRequest": {
+        "description": "从 experience_events 规则提取技能候选；不读原始内容。",
+        "properties": {
+          "limit": {
+            "default": 1000,
+            "maximum": 5000.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          }
+        },
+        "title": "SkillExtractionRequest",
         "type": "object"
       },
       "SkillImportRequest": {
@@ -12222,7 +12313,8 @@
               "agent",
               "department",
               "enterprise",
-              "public"
+              "public",
+              "project"
             ],
             "title": "Scope",
             "type": "string"
@@ -12427,6 +12519,17 @@
             ],
             "title": "Owner User Id"
           },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
           "scope": {
             "anyOf": [
               {
@@ -12435,7 +12538,8 @@
                   "agent",
                   "department",
                   "enterprise",
-                  "public"
+                  "public",
+                  "project"
                 ],
                 "type": "string"
               },
@@ -33262,6 +33366,22 @@
           },
           {
             "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -33362,6 +33482,61 @@
           }
         },
         "summary": "Create Candidate"
+      }
+    },
+    "/api/learning/candidates/extract": {
+      "post": {
+        "description": "从真实交付事件规则提取候选；重复调用幂等。",
+        "operationId": "extract_candidates_api_learning_candidates_extract_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillExtractionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Extract Candidates"
       }
     },
     "/api/learning/candidates/{candidate_id}": {
@@ -33531,6 +33706,121 @@
           }
         },
         "summary": "Evaluate Candidate"
+      }
+    },
+    "/api/learning/candidates/{candidate_id}/sources": {
+      "get": {
+        "operationId": "list_candidate_sources_api_learning_candidates__candidate_id__sources_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "candidate_id",
+            "required": true,
+            "schema": {
+              "title": "Candidate Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Candidate Sources"
+      },
+      "post": {
+        "description": "追加候选来源；重复关联幂等，跨租户/跨项目拒绝。",
+        "operationId": "add_candidate_source_api_learning_candidates__candidate_id__sources_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "candidate_id",
+            "required": true,
+            "schema": {
+              "title": "Candidate Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningSourceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Candidate Source"
       }
     },
     "/api/mcp": {

@@ -43,6 +43,7 @@ const CANDIDATE_STATUS: Record<SkillCandidate["status"], { label: string; tone: 
   evaluated: { label: "已评测", tone: "brand" },
   published: { label: "已发布", tone: "ok" },
   rejected: { label: "已拒绝", tone: "danger" },
+  changes_requested: { label: "要求修改", tone: "warn" },
 };
 
 function messageOf(cause: unknown): string {
@@ -515,7 +516,7 @@ export function SkillsPage() {
               {candidateStatusChip(candidate.status)}
               <span className="chip">{SKILL_SCOPE_LABEL[candidate.scope] ?? candidate.scope}</span>
               {candidate.agent_name ? <span className="chip">{candidate.agent_name}</span> : null}
-              <span className="chip mono">run {candidate.run_id.slice(0, 8)}</span>
+              <span className="chip mono">run {(candidate.run_id ?? "").slice(0, 8) || "—"}</span>
               {candidate.evaluation.passed === true
                 ? <span className="chip ok">校验通过</span>
                 : candidate.evaluation.passed === false
