@@ -145,6 +145,12 @@ java:
 # Python and TypeScript run straight from source and are not built here.
 build-mcp-examples: mcp-examples-go mcp-examples-rust mcp-examples-java mcp-examples-c mcp-examples-cpp
 
+# BRT-03: install the pinned chrome-devtools-mcp used by the desktop
+# ChromeDevToolsProvider (Apache-2.0, version fixed in provider_chrome.rs).
+chrome-mcp:
+	mkdir -p vendor/chrome-devtools-mcp
+	cd vendor/chrome-devtools-mcp && npm install chrome-devtools-mcp@1.15.0 --no-audit --no-fund
+
 mcp-examples-go:
 	cd examples/mcp/go && go build -o server .
 

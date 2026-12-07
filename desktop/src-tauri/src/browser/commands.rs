@@ -1744,6 +1744,140 @@ pub(super) async fn e2e_bridge_impl(
                 "blockedHosts": manager.store.settings.blocked_hosts,
             }))
         }
+        // ---- BRT-03：Chrome DevTools MCP Provider 验证入口（仅调试构建） ----
+        "chrome_status" => Ok(json!({
+            "version": super::provider_chrome::CHROME_DEVTOOLS_MCP_VERSION,
+            "contractVersion": PROVIDER_CONTRACT_VERSION,
+        })),
+        "chrome_navigate" => {
+            let url = required_string(&payload, &["url"])?.to_string();
+            let provider =
+                super::provider_chrome::ChromeDevToolsProvider::connect(state.inner().clone())
+                    .await
+                    .map_err(|error| error.message)?;
+            let session_id = match optional_string(&payload, &["sessionId", "session_id"]) {
+                Some(session_id) => {
+                    let session_id = session_id.to_string();
+                    provider
+                        .navigate(&session_id, &url)
+                        .await
+                        .map_err(|error| error.message)?;
+                    session_id
+                }
+                None => provider
+                    .create_session(SessionSpec {
+                        actor: Actor::Agent,
+                        initial_url: Some(url),
+                        persistent_profile: false,
+                    })
+                    .await
+                    .map_err(|error| error.message)?,
+            };
+            let snapshot = provider
+                .snapshot(&session_id)
+                .await
+                .map_err(|error| error.message)?;
+            Ok(json!({ "sessionId": session_id, "url": snapshot.url }))
+        }
+        "chrome_snapshot" => {
+            let session_id = required_string(&payload, &["sessionId", "session_id"])?;
+            let provider =
+                super::provider_chrome::ChromeDevToolsProvider::connect(state.inner().clone())
+                    .await
+                    .map_err(|error| error.message)?;
+            let snapshot = provider
+                .snapshot(session_id)
+                .await
+                .map_err(|error| error.message)?;
+            serde_json::to_value(snapshot).map_err(|error| error.to_string())
+        }
+        "chrome_execute" => {
+            let session_id = required_string(&payload, &["sessionId", "session_id"])?;
+            let kind = required_string(&payload, &["kind"])?;
+            let snapshot_id = required_string(&payload, &["snapshotId", "snapshot_id"])?;
+            let ref_id = required_string(&payload, &["ref", "ref_id", "refId"])?;
+            let value = optional_string(&payload, &["value", "text"]).map(str::to_string);
+            let approval_id =
+                optional_string(&payload, &["approvalId", "approval_id"]).map(str::to_string);
+            let provider =
+                super::provider_chrome::ChromeDevToolsProvider::connect(state.inner().clone())
+                    .await
+                    .map_err(|error| error.message)?;
+            provider
+                .execute(
+                    session_id,
+                    PageAction {
+                        kind: if kind == "fill" {
+                            ActionKind::Fill
+                        } else {
+                            ActionKind::Click
+                        },
+                        target: Some(ElementRef {
+                            ref_id: ref_id.to_string(),
+                            snapshot_id: snapshot_id.to_string(),
+                            generation: None,
+                        }),
+                        url: None,
+                        value,
+                        approval_id,
+                    },
+                )
+                .await
+                .map_err(|error| error.message)
+        }
+        "chrome_console" => {
+            let session_id = required_string(&payload, &["sessionId", "session_id"])?;
+            let limit = payload.get("limit").and_then(Value::as_u64).unwrap_or(50) as u32;
+            let provider =
+                super::provider_chrome::ChromeDevToolsProvider::connect(state.inner().clone())
+                    .await
+                    .map_err(|error| error.message)?;
+            let entries = provider
+                .console_messages(session_id, limit)
+                .await
+                .map_err(|error| error.message)?;
+            Ok(json!({ "entries": entries }))
+        }
+        "chrome_network" => {
+            let session_id = required_string(&payload, &["sessionId", "session_id"])?;
+            let limit = payload.get("limit").and_then(Value::as_u64).unwrap_or(50) as u32;
+            let provider =
+                super::provider_chrome::ChromeDevToolsProvider::connect(state.inner().clone())
+                    .await
+                    .map_err(|error| error.message)?;
+            let entries = provider
+                .network_entries(session_id, limit)
+                .await
+                .map_err(|error| error.message)?;
+            Ok(json!({ "entries": entries }))
+        }
+        "chrome_screenshot" => {
+            let session_id = required_string(&payload, &["sessionId", "session_id"])?;
+            let provider =
+                super::provider_chrome::ChromeDevToolsProvider::connect(state.inner().clone())
+                    .await
+                    .map_err(|error| error.message)?;
+            let bytes = provider
+                .screenshot(session_id)
+                .await
+                .map_err(|error| error.message)?;
+            Ok(json!({ "bytes": bytes.len(), "png": bytes.starts_with(&[0x89, b'P', b'N', b'G']) }))
+        }
+        "chrome_close" => {
+            let session_id = required_string(&payload, &["sessionId", "session_id"])?;
+            let provider =
+                super::provider_chrome::ChromeDevToolsProvider::connect(state.inner().clone())
+                    .await
+                    .map_err(|error| error.message)?;
+            provider
+                .close_session(session_id)
+                .await
+                .map_err(|error| error.message)?;
+            Ok(json!({ "closed": session_id }))
+        }
+        "chrome_shutdown" => {
+            Ok(json!({ "killed": super::provider_chrome::shutdown_chrome_server() }))
+        }
         other => Err(format!("不支持的 E2E 动作：{other}")),
     }
 }

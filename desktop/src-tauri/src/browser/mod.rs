@@ -24,6 +24,7 @@ mod events;
 mod executor;
 mod planner;
 mod provider;
+mod provider_chrome;
 mod risk;
 mod snapshot;
 mod store;

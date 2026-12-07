@@ -1,6 +1,6 @@
 # BRT-02 提案：BrowserProvider 统一接口契约（草案 v0.1）
 
-- 状态：契约已实现（`provider.rs` + `TauriWebViewProvider` 适配层，2026-12-07）；ChromeDevTools Provider 属 BRT-03，未开始
+- 状态：契约已实现（`provider.rs` + `TauriWebViewProvider`，2026-12-07）；BRT-03 ChromeDevTools Provider 已实现（`provider_chrome.rs`，调试桥真实 Chrome 验证通过）；任务级 Provider 选择（§5）与网关 schema 变更未开始
 - 日期：2026-12-07
 - 前置阅读：`docs/desktop/browser-brt-audit.md`（BRT-01 审计）、`docs/desktop/browser-task-runtime.md`、`docs/desktop/browser-architecture.md`
 - 目标模块：`desktop/src-tauri/src/browser/`
