@@ -128,6 +128,14 @@ def test_executable_under_usr_needs_no_extra_mount(tmp_path):
     assert _command_mounts(["/usr/bin/python3"], str(tmp_path)) == []
 
 
+def test_script_argument_is_mounted_read_only(tmp_path):
+    script = tmp_path / "runner.py"
+    script.write_text("print('ok')", encoding="utf-8")
+    mounts = _command_mounts(["/usr/bin/python3", str(script)], str(tmp_path / "ws"))
+    assert mounts[:1] == ["--ro-bind"]
+    assert len(mounts) == 3
+
+
 def test_non_linux_probe_is_unsupported(monkeypatch):
     monkeypatch.setattr(sys, "platform", "darwin")
     probe = LinuxBubblewrapProvider().probe()

@@ -63,6 +63,18 @@ _ALLOW_POLICY = TenantHarnessPolicy(allow_tool_proxy=True, allow_approval_wait=T
 _ALLOW_RUN = RunHarnessAuthorization(allow_tool_proxy=True)
 
 
+@pytest.fixture(autouse=True)
+def _force_unsupported_isolation(monkeypatch):
+    """Capability-contract tests must not depend on the host having bwrap."""
+    from services.agent_runtime import harness_capabilities as module
+    from services.agent_runtime.isolation import IsolationProbe
+
+    monkeypatch.setattr(
+        module, "probe_isolation",
+        lambda: IsolationProbe(provider="unsupported", reason="test: isolation disabled"),
+    )
+
+
 def _account(email: str) -> dict:
     from conftest import register_account
 

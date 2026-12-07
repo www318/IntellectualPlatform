@@ -217,7 +217,13 @@ def test_partial_isolation_never_unlocks_the_proxy(monkeypatch):
     assert effective.tool_proxy_disabled_reason
 
 
-def test_default_deployment_stays_unsupported():
+def test_default_deployment_stays_unsupported(monkeypatch):
+    from services.agent_runtime.isolation import IsolationProbe
+
+    monkeypatch.setattr(
+        harness_capabilities, "probe_isolation",
+        lambda: IsolationProbe(provider="unsupported", reason="test: isolation disabled"),
+    )
     verified = harness_capabilities.verify_capabilities("external", _EXTERNAL_CONFIG)
     assert verified.verification_status == "unsupported"
     assert verified.isolation_ready is False

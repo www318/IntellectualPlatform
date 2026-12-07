@@ -161,28 +161,52 @@ def _base_mount_args() -> list[str]:
 
 
 def _command_mounts(command: Sequence[str], workspace_dir: str) -> list[str]:
-    """Make an executable outside /usr,/opt visible, without exposing HOME."""
+    """Make the executable and explicit path arguments visible, read-only.
+
+    Wrapper commands such as ``python3 /app/runner.py`` are common; mounting
+    only ``command[0]`` would hide the script. Absolute path arguments that
+    exist on the host get their parent directory mounted read-only. ``/home``,
+    ``/root``, ``/etc``, ``/var``, ``/run`` and kernel filesystems are refused.
+    """
     if not command:
         return []
-    raw = os.path.abspath(command[0])
-    real = os.path.realpath(command[0])
     workspace = os.path.realpath(workspace_dir)
-    for path in (real, raw):
-        if path == workspace or path.startswith(workspace + os.sep):
-            return []
-        for prefix in ("/usr", "/opt", "/bin", "/sbin", "/lib", "/lib64"):
-            if path == prefix or path.startswith(prefix + os.sep):
-                return []
-    parent = os.path.dirname(real)
-    forbidden = ("/home", "/root", "/etc", "/var", "/proc", "/sys", "/dev", "/run")
-    for path in (parent, os.path.dirname(raw)):
-        if path == os.sep or any(
-            path == item or path.startswith(item + os.sep) for item in forbidden
-        ):
-            raise IsolationError(
-                f"可执行文件位于未授权目录，隔离 Provider 拒绝启动：{command[0]}",
-            )
-    return ["--ro-bind", parent, parent]
+    mounts: list[str] = []
+    seen: set[str] = set()
+
+    def consider(path: str) -> None:
+        raw = os.path.abspath(path)
+        real = os.path.realpath(path)
+        for candidate in (real, raw):
+            if candidate == workspace or candidate.startswith(workspace + os.sep):
+                return
+            for prefix in ("/usr", "/opt", "/bin", "/sbin", "/lib", "/lib64"):
+                if candidate == prefix or candidate.startswith(prefix + os.sep):
+                    return
+        parent = os.path.dirname(real)
+        forbidden = ("/home", "/root", "/etc", "/var", "/proc", "/sys", "/dev", "/run")
+        for path_candidate in (parent, os.path.dirname(raw)):
+            if path_candidate == os.sep or any(
+                path_candidate == item or path_candidate.startswith(item + os.sep)
+                for item in forbidden
+            ):
+                raise IsolationError(
+                    f"命令引用了未授权目录，隔离 Provider 拒绝启动：{path}",
+                )
+        if parent not in seen:
+            seen.add(parent)
+            mounts.extend(["--ro-bind", parent, parent])
+
+    consider(command[0])
+    for argument in command[1:]:
+        if not isinstance(argument, str) or not argument.startswith("/"):
+            continue
+        if not os.path.exists(argument):
+            continue
+        consider(argument)
+        if len(seen) >= 8:
+            break
+    return mounts
 
 
 def _env_args(spec: SandboxSpec) -> list[str]:
