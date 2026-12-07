@@ -4,7 +4,7 @@
 - 基线：`5578d51`（UX-31）
 - 验收日期：2026-12-06（Asia/Shanghai）
 - 环境：本机 Docker Compose 开发栈（API `127.0.0.1:18000`、Vite `localhost:1420`、Postgres / Qdrant / Elasticsearch / RustFS / Redis）+ 本机 Chrome
-- 结论：Phase 0–3 已完成（Phase 3 含 UX-32-FIX / UX-32-AUTH 修复与回归）；Phase 4 真实多 Agent 开发与**受控交付（Approval → Apply → Commit → CI → Merge）PASS**；Phase 5 **双轮学习闭环 PASS**（5 条经验入上下文、技能候选置信度 0.50 → 0.85 → 发布 → 下一次 Run 能力快照曝光）；Phase 6 浏览器三尺寸 × 明暗 × 6 页面矩阵完成，原生补 1024×800 / 1280×800，**待人工确认**；Phase 7 测试租户保留供人工复核，临时凭证不提交
+- 结论：Phase 0–6 自动检查全部完成。Phase 3 含 UX-32-FIX / UX-32-AUTH 修复与回归，Worktree 身份/清理、900×600、明暗主题、登录恢复与布局持久化均 PASS；Phase 4 真实多 Agent 开发与**受控交付（Approval → Apply → Commit → CI → Merge）PASS**；Phase 5 **双轮学习闭环 PASS**（5 条经验入上下文、技能候选置信度 0.50 → 0.85 → 发布 → 下一次 Run 能力快照曝光）；Phase 6 浏览器三尺寸 × 明暗 × 6 页面矩阵完成，原生补 1024×800 / 1280×800。剩余为人工视觉/交互确认、真实任务体验，以及测试租户清理与是否合并 Draft PR #1 的决定；Phase 7 测试租户保留供人工复核，临时凭证不提交
 
 状态定义：**PASS** 有真实执行证据；**FAIL** 真实执行不成立；**BLOCKED** 环境或平台能力阻止执行；**NOT_RUN** 尚未执行。BLOCKED 与 NOT_RUN 均不视为通过。
 
