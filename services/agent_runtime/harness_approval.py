@@ -112,6 +112,14 @@ def verify_approval_grant(
     ).fetchone()
     if row is None or str(row["status"]) != "approved":
         return False
+    # A cancellation that landed between the gate's resume and dispatch must
+    # still win. This is the last DB-visible check before the write executes.
+    run_row = db.execute(
+        "SELECT status FROM agent_runs WHERE id=? AND tenant_id=?",
+        (run_id, tenant_id),
+    ).fetchone()
+    if run_row is None or str(run_row["status"]) != "running":
+        return False
     if str(row["run_id"] or "") != str(run_id):
         return False
     if str(row["step_id"] or "") != str(step_id):

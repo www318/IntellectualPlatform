@@ -223,13 +223,17 @@ def test_grant_binds_run_step_tool_and_arguments(env):
         "tool_id": env["tool"], "identity": _identity(env), "arguments": ARGUMENTS,
     }
     assert verify_approval_grant(env["db"], grant, run_id=env["run"], **common) is True
-    assert verify_approval_grant(env["db"], grant, run_id="other-run", **common) is False
+    assert verify_approval_grant(env["db"], grant, run_id=str(uuid.uuid4()), **common) is False
     assert verify_approval_grant(
         env["db"], grant, run_id=env["run"], **{**common, "arguments": {"path": "x", "content": "y"}},
     ) is False
     assert verify_approval_grant(
         env["db"], grant, run_id=env["run"], **{**common, "step_id": "harness:other"},
     ) is False
+    # Cancellation after approval but before dispatch revokes the grant.
+    env["db"].execute("UPDATE agent_runs SET status='cancelled' WHERE id=?", (env["run"],))
+    env["db"].commit()
+    assert verify_approval_grant(env["db"], grant, run_id=env["run"], **common) is False
 
 
 def test_executor_requires_a_matching_grant(env):
