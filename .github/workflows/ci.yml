@@ -31,7 +31,11 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv lock --check
       - uses: arduino/setup-protoc@v3
-        with: { version: '29.x' }
+        with:
+          version: '29.x'
+          # 未认证的 GitHub API 很容易触发共享 IP 的速率限制，导致下载
+          # protoc 失败。用内置 token 认证请求，避免外部依赖抖动。
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - run: go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.5 && go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
       - run: echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - run: sudo apt-get update && sudo apt-get install -y postgresql-client
@@ -199,7 +203,11 @@ jobs:
         with: { python-version: '3.12', cache: pip }
       - run: pip install -r requirements-dev.txt
       - uses: arduino/setup-protoc@v3
-        with: { version: '29.x' }
+        with:
+          version: '29.x'
+          # 未认证的 GitHub API 很容易触发共享 IP 的速率限制，导致下载
+          # protoc 失败。用内置 token 认证请求，避免外部依赖抖动。
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - run: go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.5 && go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
       - run: echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - run: ./scripts/generate_proto.sh

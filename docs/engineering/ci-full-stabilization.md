@@ -158,6 +158,15 @@ MCP 的 HTTP 一致性测试需要 7 种语言的构建产物，属于「跨语�
 映射为 5432。修复：从 `conftest.TEST_DATABASE_URL` 推导同一集群的 `postgres`
 库地址，使契约与端口无关。
 
+### 4.11 CI 外部依赖：setup-protoc 的 GitHub API 速率限制
+
+修复验证过程中，`OpenAPI → TypeScript 契约生成` Job 在 `arduino/setup-protoc@v3`
+步骤失败：共享 runner IP 的未认证 GitHub API 请求触发
+`API rate limit exceeded`，protoc 未能下载。
+
+修复：两个使用该 action 的 Job 都传入 `repo-token: ${{ secrets.GITHUB_TOKEN }}`，
+以认证请求提高配额。这属于外部依赖稳定性加固，不改变构建产物。
+
 ## 5. 测试数量变化
 
 | 项目 | 修复前 | 修复后 |
@@ -203,12 +212,13 @@ MCP 的 HTTP 一致性测试需要 7 种语言的构建产物，属于「跨语�
 
 1. `ci: install pytest-asyncio for async tests`
 2. `ci: run MCP HTTP conformance tests in the build job`
-3. `fix(observability): export enabled from the package`
-4. `fix(temporal): move fake methods onto the workflow client`
-5. `fix(device-gateway): align executor signature and approval semantics`
-6. `fix(agent): stream knowledge answers and repair approval resume`
+3. `ci: authenticate setup-protoc to avoid API rate limits`
+4. `fix(observability): export enabled from the package`
+5. `fix(temporal): move fake methods onto the workflow client`
+6. `fix(device-gateway): align executor signature and approval semantics`
+7. `fix(agent): stream knowledge answers and repair approval resume`
    （同一次改动包含流式/接地答案与审批路径缺失的 `redact_json` 导入）
-7. `test(harness): assert external tool calls fail closed`
-8. `fix(sql-adapter): derive admin database from the test URL`
-9. `test(mcp-hub): bind tools on a custom agent`
-10. `docs: record CI full stabilization`
+8. `test(harness): assert external tool calls fail closed`
+9. `fix(sql-adapter): derive admin database from the test URL`
+10. `test(mcp-hub): bind tools on a custom agent`
+11. `docs: record CI full stabilization`
