@@ -14,6 +14,11 @@
 ALTER TABLE skill_versions
     ADD COLUMN IF NOT EXISTS required_tools JSONB NOT NULL DEFAULT '[]'::jsonb;
 
+-- V146 让 skill_versions 变为 append-only（BEFORE UPDATE 直接 RAISE）。
+-- 这里只做一次受控的父链回填，因此必须在该 UPDATE 期间临时关闭触发器，
+-- 回填后立刻恢复；否则新装库与升级库都会在 V147 失败。
+ALTER TABLE skill_versions DISABLE TRIGGER skill_versions_append_only_trigger;
+
 UPDATE skill_versions v
 SET parent_version_id = p.id
 FROM skill_versions p
@@ -22,6 +27,8 @@ WHERE v.parent_version_id IS NULL
   AND p.tenant_id = v.tenant_id
   AND p.skill_id = v.skill_id
   AND p.version = v.version - 1;
+
+ALTER TABLE skill_versions ENABLE TRIGGER skill_versions_append_only_trigger;
 
 ALTER TABLE skill_versions DROP CONSTRAINT IF EXISTS skill_versions_tenant_id_id_key;
 ALTER TABLE skill_versions ADD CONSTRAINT skill_versions_tenant_id_id_key UNIQUE (tenant_id, id);
