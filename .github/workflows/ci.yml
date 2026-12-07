@@ -83,6 +83,22 @@ jobs:
       - run: python scripts/test_mcp_consistency.py
   native:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        # tests/conftest.py defaults to 127.0.0.1:55432.
+        image: postgres:17
+        env:
+          POSTGRES_USER: ipx
+          POSTGRES_PASSWORD: change-this-local-password
+          POSTGRES_DB: postgres
+        ports: ['55432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ipx"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      IPX_TEST_DATABASE_URL: postgresql://ipx:change-this-local-password@127.0.0.1:55432/ipx_test
     steps:
       - uses: actions/checkout@v4
       - uses: lukka/get-cmake@latest
@@ -136,6 +152,9 @@ jobs:
         working-directory: web
   desktop:
     runs-on: ubuntu-latest
+    env:
+      # vite build 在 2GB 默认堆上偶发 OOM；4GB 足够且不影响产物。
+      NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -146,6 +165,8 @@ jobs:
         working-directory: desktop
   desktop-tauri:
     runs-on: ubuntu-latest
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
