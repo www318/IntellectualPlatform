@@ -39,6 +39,8 @@ class _WorkflowMissing(LookupError):
 
 
 class _FakeTemporal:
+    CollaborationWorkflowMissing = _WorkflowMissing
+
     def __init__(self) -> None:
         self.started: list[dict] = []
         self.actors: list[str] = []
@@ -46,24 +48,6 @@ class _FakeTemporal:
         self.results: dict[str, dict] = {}
         self.snapshot: dict | None = None
         self.next_result = {"ok": True, "kind": "ok", "message": "", "result": None}
-
-
-class _FakeDB:
-    def commit(self) -> None:
-        pass
-
-    def rollback(self) -> None:
-        pass
-
-    def execute(self, *_args, **_kwargs):
-        return _FakeRow()
-
-
-class _FakeRow:
-    def fetchone(self):
-        return None
-
-    CollaborationWorkflowMissing = _WorkflowMissing
 
     async def start_collaboration(self, run: dict, *, actor: str = "") -> str:
         self.started.append(run)
@@ -91,6 +75,23 @@ class _FakeRow:
 
     async def await_command(self, run_id: str, command_id: str) -> dict:
         return self.results.get(command_id, {"ok": "unknown", "kind": "pending", "message": ""})
+
+
+class _FakeDB:
+    def commit(self) -> None:
+        pass
+
+    def rollback(self) -> None:
+        pass
+
+    def execute(self, *_args, **_kwargs):
+        return _FakeRow()
+
+
+class _FakeRow:
+    def fetchone(self):
+        return None
+
 
 
 @pytest.fixture(name="fake")
