@@ -9,12 +9,25 @@ import {
 
 /** 上次打开的目录：重开窗口时目录树不该每次都是空的。 */
 const ROOT_KEY = "ipx.workspace.root";
+/** 经典界面的 Change Review 通过该键读取当前工作区根路径。 */
+const REVIEW_ROOT_KEY = "ipx.desktop.workspace.root";
 
 function rememberRoot(root: string): void {
   try {
     localStorage.setItem(ROOT_KEY, root);
+    // 两套界面共用一个根路径，避免 Change Review 读到上一次打开的目录。
+    localStorage.setItem(REVIEW_ROOT_KEY, root);
   } catch {
     // 隐私模式或存储被禁用时只是不记忆，不影响打开目录。
+  }
+}
+
+function forgetRoot(): void {
+  try {
+    localStorage.removeItem(ROOT_KEY);
+    localStorage.removeItem(REVIEW_ROOT_KEY);
+  } catch {
+    // 存储不可用时忽略。
   }
 }
 
@@ -176,6 +189,7 @@ export function useWorkspaceFiles() {
 
   const close = useCallback(async () => {
     await workspaceApi.close().catch(() => undefined);
+    forgetRoot();
     loaded.current = new Set();
     setInfo(null);
     setTree({});
@@ -199,13 +213,7 @@ export function useWorkspaceFiles() {
     }
     if (!saved) return null;
     const next = await open(saved);
-    if (!next) {
-      try {
-        localStorage.removeItem(ROOT_KEY);
-      } catch {
-        // 存储不可用时忽略：下次仍然只是恢复失败。
-      }
-    }
+    if (!next) forgetRoot();
     return next;
   }, [open]);
 

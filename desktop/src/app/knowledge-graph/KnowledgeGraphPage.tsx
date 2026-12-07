@@ -15,6 +15,7 @@ import {
   Select,
   Tabs,
 } from "../ui";
+import { ContextWorkspaceNav } from "../ContextWorkspaceNav";
 import {
   findPaths,
   loadAudit,
@@ -242,6 +243,8 @@ export function KnowledgeGraphPage() {
           <span className="chip">{overview?.documents.evidence_sources ?? 0} 证据来源</span>
         </>}
       />
+
+      <ContextWorkspaceNav active="graph" />
 
       <Tabs
         className="kg-tabs"

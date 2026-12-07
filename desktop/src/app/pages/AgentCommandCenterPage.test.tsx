@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const navigate = vi.fn();
-vi.mock("../router", () => ({ useNavigate: () => navigate }));
+vi.mock("../router", () => ({ useNavigate: () => navigate, useRoute: () => ({ id: null }) }));
 
 const request = vi.fn();
 const stream = vi.fn();
@@ -100,6 +100,21 @@ function mockCenter(options: { events?: unknown[]; childEvents?: unknown[] } = {
     if (url === "/agent/runs?limit=100") return [root];
     if (url === "/agent/runs/root-1") return detail("root-1", "running");
     if (url === "/agent/runs/child-1") return detail("child-1", "running");
+    if (url === "/agent/runs/root-1/files-scope-audit") {
+      return [{
+        agent_run_id: "root-1",
+        task_id: "task-1",
+        worktree_id: "wt-12345678",
+        device_id: "device-1",
+        operation: "read",
+        normalized_path: "services/api/routers/projects.py",
+        decision: "allow",
+        rejection_reason: null,
+        created_at: "2026-12-05T10:00:06Z",
+      }];
+    }
+    if (url === "/agent/runs/child-1/files-scope-audit") return [];
+    if (url.startsWith("/team-runs?limit=1")) return [];
     if (url === "/runs/root-1/tree") {
       return { root_run_id: "root-1", runs: [root, child], count: 2 };
     }
@@ -189,6 +204,23 @@ describe("AgentCommandCenterPage", () => {
     expect(rootNode.getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("折叠子树隐藏后代，展开后恢复并保留选中", async () => {
+    mockCenter();
+
+    render(<AgentCommandCenterPage />);
+
+    const canvas = await screen.findByRole("group", { name: "Agent 任务拓扑" });
+    const rootNode = within(canvas).getByRole("button", { name: /研究助手/ });
+    expect(within(canvas).getByRole("button", { name: /数据助手/ })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "折叠子树" }));
+    expect(within(canvas).queryByRole("button", { name: /数据助手/ })).toBeNull();
+    expect(rootNode.getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "展开子树" }));
+    expect(within(canvas).getByRole("button", { name: /数据助手/ })).toBeTruthy();
+  });
+
   it("时间线筛选为空时给出显示全部动作", async () => {
     mockCenter({ events: [event(1, "tool_call", { tool: "search_docs", detail: "检索财报" })] });
 
@@ -221,7 +253,8 @@ describe("AgentCommandCenterPage", () => {
     failing = false;
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
 
-    expect(await screen.findByRole("button", { name: /数据助手/ })).toBeTruthy();
+    const canvas = await screen.findByRole("group", { name: "Agent 任务拓扑" });
+    expect(await within(canvas).findByRole("button", { name: /数据助手/ })).toBeTruthy();
     expect(child.status).toBe("running");
   });
 
@@ -236,7 +269,7 @@ describe("AgentCommandCenterPage", () => {
     expect(screen.getByText("检索财报")).toBeTruthy();
 
     // 泳道按钮把选中切到子 Agent，范围再跟随选中只显示它的事件。
-    fireEvent.click(screen.getByRole("button", { name: "数据助手" }));
+    fireEvent.click(screen.getByRole("button", { name: "泳道 数据助手" }));
     expect(childNode.getAttribute("aria-pressed")).toBe("true");
 
     fireEvent.click(screen.getByRole("button", { name: "当前 Agent" }));

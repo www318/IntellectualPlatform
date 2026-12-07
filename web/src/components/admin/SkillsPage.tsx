@@ -5,12 +5,17 @@ import { formatDateTime, shortId } from "../../lib/format";
 import type {
   AgentSummary,
   Department,
+  Project,
   SkillCandidate,
+  SkillCandidateSource,
   SkillDefinition,
+  SkillEffectiveness,
+  SkillEffectivenessRun,
   SkillPreview,
   SkillScope,
   SkillStatus,
   SkillVersion,
+  SkillVersionEvaluation,
 } from "../../types";
 import {
   ContentPanel,
@@ -35,6 +40,7 @@ const SKILL_SCOPE_LABELS: Record<SkillScope, string> = {
   department: "部门",
   enterprise: "企业",
   public: "公开",
+  project: "项目",
 };
 
 const SKILL_STATUS_LABELS: Record<SkillStatus, string> = {
@@ -58,8 +64,32 @@ const EMPTY_SKILL_FORM = {
   status: "published" as SkillStatus,
   agent_id: "",
   department_id: "",
+  project_id: "",
   change_note: "",
 };
+
+const CANDIDATE_STATUS_LABELS: Record<SkillCandidate["status"], string> = {
+  pending: "待评测",
+  evaluated: "已评测",
+  published: "已发布",
+  rejected: "已拒绝",
+  changes_requested: "要求修改",
+};
+
+function candidateTone(status: SkillCandidate["status"]): Tone {
+  if (status === "published") return "ok";
+  if (status === "rejected") return "bad";
+  if (status === "evaluated") return "info";
+  return "warn";
+}
+
+function formatRate(value: number | null | undefined): string {
+  return value === null || value === undefined ? "样本不足" : `${(value * 100).toFixed(1)}%`;
+}
+
+function formatNumber(value: number | null | undefined, suffix = ""): string {
+  return value === null || value === undefined ? "—" : `${value}${suffix}`;
+}
 
 type SkillFilter = "all" | SkillStatus;
 
@@ -74,6 +104,9 @@ function scopeLabel(skill: SkillDefinition): string {
   if (skill.scope === "personal") return skill.owner_email || "个人";
   if (skill.scope === "agent") return skill.agent_name || "Agent";
   if (skill.scope === "department") return skill.department_name || "部门";
+  if (skill.scope === "project") {
+    return skill.project_id ? `项目 ${shortId(skill.project_id)}` : "项目";
+  }
   return "全租户";
 }
 
@@ -82,11 +115,14 @@ export function SkillsPage({ notify }: { notify: Notify }) {
   const [masterEnabled, setMasterEnabled] = useState(false);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [agents, setAgents] = useState<AgentSummary[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
   const [candidates, setCandidates] = useState<SkillCandidate[]>([]);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<SkillFilter>("all");
   const [selectedId, setSelectedId] = useState("");
   const [versions, setVersions] = useState<SkillVersion[]>([]);
+  const [evaluations, setEvaluations] = useState<Record<number, SkillVersionEvaluation>>({});
+  const [evaluatingVersion, setEvaluatingVersion] = useState<number | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState("");
   const [form, setForm] = useState(EMPTY_SKILL_FORM);
@@ -94,6 +130,18 @@ export function SkillsPage({ notify }: { notify: Notify }) {
   const [preview, setPreview] = useState<SkillPreview | null>(null);
   const [importJson, setImportJson] = useState("");
   const [candidateRunId, setCandidateRunId] = useState("");
+  const [candidateBusy, setCandidateBusy] = useState("");
+  const [extracting, setExtracting] = useState(false);
+  const [sourceOpenId, setSourceOpenId] = useState("");
+  const [sourcesByCandidate, setSourcesByCandidate] = useState<
+    Record<string, SkillCandidateSource[]>
+  >({});
+  const [effectivenessOpen, setEffectivenessOpen] = useState(false);
+  const [effectivenessDays, setEffectivenessDays] = useState(30);
+  const [effectiveness, setEffectiveness] = useState<SkillEffectiveness | null>(null);
+  const [effectivenessRuns, setEffectivenessRuns] = useState<SkillEffectivenessRun[]>([]);
+  const [effectivenessSkill, setEffectivenessSkill] = useState("");
+  const [effectivenessBusy, setEffectivenessBusy] = useState(false);
 
   const loadSkills = useCallback(async () => {
     const result = await api.skills();
@@ -110,6 +158,7 @@ export function SkillsPage({ notify }: { notify: Notify }) {
       loadSkills(),
       api.departments().then(setDepartments),
       api.agents().then(setAgents),
+      api.projects(100).then(setProjects),
       loadCandidates(),
     ]).catch((error: unknown) => notify(error instanceof Error ? error.message : "加载技能失败"));
   }, [loadCandidates, loadSkills, notify]);
@@ -152,6 +201,7 @@ export function SkillsPage({ notify }: { notify: Notify }) {
         status: detail.status,
         agent_id: detail.agent_id ?? "",
         department_id: detail.department_id ?? "",
+        project_id: detail.project_id ?? "",
         change_note: "",
       });
       setEditorOpen(true);
@@ -172,6 +222,7 @@ export function SkillsPage({ notify }: { notify: Notify }) {
         status: form.status,
         agent_id: form.scope === "agent" ? form.agent_id || null : null,
         department_id: form.scope === "department" ? form.department_id || null : null,
+        project_id: form.scope === "project" ? form.project_id || null : null,
         change_note: form.change_note.trim(),
       };
       if (editingId) await api.updateSkill(editingId, payload);
@@ -213,10 +264,94 @@ export function SkillsPage({ notify }: { notify: Notify }) {
   async function showVersions(skill: SkillDefinition) {
     try {
       setSelectedId(skill.id);
-      setVersions(await api.skillVersions(skill.id));
+      const list = await api.skillVersions(skill.id);
+      setVersions(list);
+      setEvaluations({});
+      const head = list.find((item) => item.version === skill.version);
+      if (head) {
+        const detail = await api.skillVersion(skill.id, head.version);
+        if (detail.latest_evaluation) {
+          setEvaluations({ [head.version]: detail.latest_evaluation });
+        }
+      }
     } catch (error) {
       notify(error instanceof Error ? error.message : "加载版本历史失败");
     }
+  }
+
+  async function evaluateVersion(version: number) {
+    if (!selectedSkill) return;
+    setEvaluatingVersion(version);
+    try {
+      const result = await api.evaluateSkillVersion(selectedSkill.id, version);
+      setEvaluations((current) => ({ ...current, [version]: result }));
+      notify(result.verdict === "passed" ? `v${version} 验证通过` : `v${version} 验证未通过`);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "验证失败");
+    } finally {
+      setEvaluatingVersion(null);
+    }
+  }
+
+  async function toggleSources(candidateId: string) {
+    if (sourceOpenId === candidateId) {
+      setSourceOpenId("");
+      return;
+    }
+    setSourceOpenId(candidateId);
+    if (sourcesByCandidate[candidateId]) return;
+    try {
+      const sources = await api.listCandidateSources(candidateId);
+      setSourcesByCandidate((current) => ({ ...current, [candidateId]: sources }));
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "加载来源失败");
+    }
+  }
+
+  async function extractCandidates() {
+    setExtracting(true);
+    try {
+      const result = await api.extractSkillCandidates({ limit: 1000 });
+      await loadCandidates();
+      notify(
+        result.created > 0
+          ? `已从交付事件生成 ${result.created} 个候选，新增 ${result.sources_added} 条来源`
+          : `没有新的成功链路；检查了 ${result.events} 条事件`,
+      );
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "提取候选失败");
+    } finally {
+      setExtracting(false);
+    }
+  }
+
+  async function loadEffectiveness(days = effectivenessDays, skillId = "") {
+    setEffectivenessBusy(true);
+    try {
+      const [summary, runs] = await Promise.all([
+        api.skillEffectiveness({ days, skill_id: skillId || undefined }),
+        skillId
+          ? api.skillEffectivenessRuns({ days, skill_id: skillId, limit: 50 })
+          : Promise.resolve([]),
+      ]);
+      setEffectiveness(summary);
+      setEffectivenessRuns(runs);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "加载效果观察失败");
+    } finally {
+      setEffectivenessBusy(false);
+    }
+  }
+
+  async function openEffectiveness() {
+    const next = !effectivenessOpen;
+    setEffectivenessOpen(next);
+    if (next && effectiveness === null) await loadEffectiveness();
+  }
+
+  async function selectEffectivenessSkill(skillId: string) {
+    setEffectivenessSkill(skillId);
+    await loadEffectiveness(effectivenessDays, skillId);
   }
 
   async function rollbackVersion(version: number) {
@@ -225,8 +360,14 @@ export function SkillsPage({ notify }: { notify: Notify }) {
     try {
       await api.rollbackSkill(selectedSkill.id, version);
       await loadSkills();
-      setVersions(await api.skillVersions(selectedSkill.id));
-      notify(`已回滚到 v${version}`);
+      const list = await api.skillVersions(selectedSkill.id);
+      setVersions(list);
+      const head = list[0];
+      if (head) {
+        const detail = await api.skillVersion(selectedSkill.id, head.version);
+        setEvaluations(detail.latest_evaluation ? { [head.version]: detail.latest_evaluation } : {});
+      }
+      notify(`已回滚到 v${version}，生成了 v${list[0]?.version ?? version + 1}`);
     } catch (error) {
       notify(error instanceof Error ? error.message : "回滚失败");
     }
@@ -290,28 +431,53 @@ export function SkillsPage({ notify }: { notify: Notify }) {
   }
 
   async function evaluateCandidate(candidate: SkillCandidate) {
+    setCandidateBusy(candidate.id);
     try {
       await api.evaluateLearningCandidate(candidate.id);
       await loadCandidates();
       notify("候选已重新评测");
     } catch (error) {
       notify(error instanceof Error ? error.message : "评测失败");
+    } finally {
+      setCandidateBusy("");
     }
   }
 
-  async function decideCandidate(candidate: SkillCandidate, decision: "approved" | "rejected") {
-    const reason = window.prompt(decision === "approved" ? "审核说明（可选）" : "拒绝原因", "");
+  async function decideCandidate(
+    candidate: SkillCandidate,
+    decision: "publish" | "rejected" | "request_changes",
+  ) {
+    const labels = {
+      publish: "审核说明（可选）",
+      rejected: "拒绝原因",
+      request_changes: "需要修改什么",
+    } as const;
+    const reason = window.prompt(labels[decision], "");
     if (reason === null) return;
+    const publishScope = candidate.scope === "agent"
+      || candidate.scope === "enterprise"
+      || candidate.scope === "project"
+      ? candidate.scope
+      : "enterprise";
+    setCandidateBusy(candidate.id);
     try {
       await api.decideLearningCandidate(candidate.id, {
         decision,
         reason,
-        scope: candidate.scope === "enterprise" ? "enterprise" : "agent",
+        scope: publishScope,
       });
       await Promise.all([loadCandidates(), loadSkills()]);
-      notify(decision === "approved" ? "候选已发布为 learned 技能" : "候选已拒绝");
+      notify(
+        decision === "publish"
+          ? "候选已发布为技能新版本"
+          : decision === "request_changes"
+            ? "已要求修改"
+            : "候选已拒绝",
+      );
     } catch (error) {
       notify(error instanceof Error ? error.message : "审核失败");
+    } finally {
+      setCandidateBusy("");
     }
   }
 
@@ -321,10 +487,15 @@ export function SkillsPage({ notify }: { notify: Notify }) {
         title="技能中心"
         subtitle="复用已审核的提示规范、工具组合与执行经验。"
         actions={
-          <PrimaryButton onClick={openCreate}>
-            <Icon name="plus" size={15} />
-            创建技能
-          </PrimaryButton>
+          <>
+            <Button type="button" onClick={() => void openEffectiveness()}>
+              {effectivenessOpen ? "收起效果观察" : "效果观察"}
+            </Button>
+            <PrimaryButton onClick={openCreate}>
+              <Icon name="plus" size={15} />
+              创建技能
+            </PrimaryButton>
+          </>
         }
       />
 
@@ -377,15 +548,65 @@ export function SkillsPage({ notify }: { notify: Notify }) {
               {selectedSkill === null || versions.length === 0 ? (
                 <EmptyHint>{selectedSkill ? "暂无版本记录。" : "选择技能查看版本。"}</EmptyHint>
               ) : (
-                versions.map((version) => (
-                  <DataRow
-                    key={version.id}
-                    name={`v${version.version} · ${SKILL_STATUS_LABELS[version.status]}`}
-                    detail={`${formatDateTime(version.created_at)} · ${version.change_note || "无变更说明"}`}
-                    action={version.version === selectedSkill.version ? undefined : "回滚"}
-                    onAction={() => void rollbackVersion(version.version)}
-                  />
-                ))
+                versions.map((version) => {
+                  const evaluation = evaluations[version.version];
+                  const isHead = version.version === selectedSkill.version;
+                  return (
+                    <div className="cx-admin-card" key={version.id}>
+                      <strong>
+                        v{version.version} · {SKILL_STATUS_LABELS[version.status]}
+                        {isHead ? " · 当前" : ""}
+                      </strong>
+                      <small>
+                        {formatDateTime(version.created_at)} · {version.change_note || "无变更说明"}
+                      </small>
+                      <small>
+                        指纹 {version.content_hash ? version.content_hash.slice(0, 12) : "—"}
+                        {version.parent_version_id ? ` · 父版本 ${shortId(version.parent_version_id)}` : ""}
+                      </small>
+                      <div className="cx-admin-actions">
+                        <StatePill
+                          label={
+                            evaluation
+                              ? evaluation.verdict === "passed" ? "验证通过" : "验证未通过"
+                              : version.validation_status === "passed" ? "已验证" : "待验证"
+                          }
+                          tone={
+                            evaluation
+                              ? evaluation.verdict === "passed" ? "ok" : "bad"
+                              : version.validation_status === "passed" ? "ok" : "warn"
+                          }
+                        />
+                        <button
+                          className="cx-link"
+                          type="button"
+                          disabled={evaluatingVersion === version.version}
+                          onClick={() => void evaluateVersion(version.version)}
+                        >
+                          {evaluatingVersion === version.version ? "验证中…" : "复验"}
+                        </button>
+                        {isHead ? null : (
+                          <button
+                            className="cx-link"
+                            type="button"
+                            onClick={() => void rollbackVersion(version.version)}
+                          >
+                            回滚
+                          </button>
+                        )}
+                      </div>
+                      {evaluation ? (
+                        <small>
+                          得分 {evaluation.score.toFixed(2)} · 权威记录以数据库为准；
+                          关键检查：{Object.entries(evaluation.checks)
+                            .filter(([, check]) => !check.advisory)
+                            .map(([name, check]) => `${name}=${check.passed ? "通过" : "失败"}`)
+                            .join("，")}
+                        </small>
+                      ) : null}
+                    </div>
+                  );
+                })
               )}
             </div>
           </ContentPanel>
@@ -476,23 +697,87 @@ export function SkillsPage({ notify }: { notify: Notify }) {
               />
               <Button type="submit">生成候选</Button>
             </form>
+            <div className="cx-admin-actions" style={{ marginTop: 8 }}>
+              <Button type="button" disabled={extracting} onClick={() => void extractCandidates()}>
+                {extracting ? "提取中…" : "从交付事件提取"}
+              </Button>
+            </div>
+            <p className="cx-admin-note">
+              提取只读真实交付事件：同项目至少两条完整 apply→commit→ci→merge 链路才会达到可发布置信度。
+            </p>
             <div className="cx-stack-sm" style={{ marginTop: 12 }}>
-              {candidates.slice(0, 4).map((candidate) => (
+              {candidates.slice(0, 6).map((candidate) => (
                 <div className="cx-admin-card" key={candidate.id}>
                   <strong>{candidate.name}</strong>
                   <small>
-                    score {candidate.score.toFixed(2)} · {candidate.agent_name || "无 Agent"} · run {shortId(candidate.run_id)}
+                    score {candidate.score.toFixed(2)} · 置信度 {candidate.confidence?.toFixed(2) ?? "—"}
+                    {" · "}{candidate.agent_name || "无 Agent"} · run {shortId(candidate.run_id ?? "")}
+                  </small>
+                  <small>
+                    来源 {candidate.project_id ? `项目 ${shortId(candidate.project_id)}` : "租户级"}
+                    {" · "}步骤 {candidate.steps?.length ?? 0}
                   </small>
                   <div className="cx-admin-actions">
-                    <StatePill label={candidate.status} tone={candidate.status === "published" ? "ok" : candidate.status === "rejected" ? "bad" : "warn"} />
-                    <button className="cx-link" type="button" onClick={() => void evaluateCandidate(candidate)}>评测</button>
+                    <StatePill
+                      label={CANDIDATE_STATUS_LABELS[candidate.status]}
+                      tone={candidateTone(candidate.status)}
+                    />
+                    <button className="cx-link" type="button" onClick={() => void toggleSources(candidate.id)}>
+                      {sourceOpenId === candidate.id ? "收起来源" : "来源"}
+                    </button>
+                    <button
+                      className="cx-link"
+                      type="button"
+                      disabled={candidateBusy === candidate.id}
+                      onClick={() => void evaluateCandidate(candidate)}
+                    >
+                      {candidateBusy === candidate.id ? "评测中…" : "评测"}
+                    </button>
                     {candidate.status === "evaluated" ? (
-                      <button className="cx-link" type="button" onClick={() => void decideCandidate(candidate, "approved")}>批准</button>
+                      <button
+                        className="cx-link"
+                        type="button"
+                        disabled={candidateBusy === candidate.id}
+                        onClick={() => void decideCandidate(candidate, "publish")}
+                      >
+                        批准
+                      </button>
                     ) : null}
-                    {candidate.status !== "published" ? (
-                      <button className="cx-link" type="button" onClick={() => void decideCandidate(candidate, "rejected")}>拒绝</button>
+                    {candidate.status === "pending" || candidate.status === "evaluated" ? (
+                      <button
+                        className="cx-link"
+                        type="button"
+                        disabled={candidateBusy === candidate.id}
+                        onClick={() => void decideCandidate(candidate, "request_changes")}
+                      >
+                        要求修改
+                      </button>
+                    ) : null}
+                    {candidate.status !== "published" && candidate.status !== "rejected" ? (
+                      <button
+                        className="cx-link"
+                        type="button"
+                        disabled={candidateBusy === candidate.id}
+                        onClick={() => void decideCandidate(candidate, "rejected")}
+                      >
+                        拒绝
+                      </button>
                     ) : null}
                   </div>
+                  {sourceOpenId === candidate.id ? (
+                    <div className="cx-stack-sm">
+                      {(sourcesByCandidate[candidate.id] ?? []).map((source) => (
+                        <DataRow
+                          key={source.id}
+                          name={`${source.source_type} · ${shortId(source.source_id)}`}
+                          detail={source.contribution || source.evidence_ref || "无补充说明"}
+                        />
+                      ))}
+                      {(sourcesByCandidate[candidate.id] ?? []).length === 0 ? (
+                        <EmptyHint>还没有来源记录。</EmptyHint>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               ))}
               {candidates.length === 0 ? <EmptyHint>还没有学习候选。</EmptyHint> : null}
@@ -500,6 +785,101 @@ export function SkillsPage({ notify }: { notify: Notify }) {
           </ContentPanel>
         </div>
       </div>
+
+      {effectivenessOpen ? (
+        <ContentPanel
+          title="技能效果观察"
+          detail="只观察技能曝光后的运行结果，不作因果归因。"
+          actions={
+            <FilterTabs
+              tabs={[
+                { id: "7", label: "7 天" },
+                { id: "30", label: "30 天" },
+                { id: "90", label: "90 天" },
+              ]}
+              active={String(effectivenessDays)}
+              onChange={(value) => {
+                const days = Number(value);
+                setEffectivenessDays(days);
+                void loadEffectiveness(days, effectivenessSkill);
+              }}
+            />
+          }
+        >
+          {effectiveness === null ? (
+            <EmptyHint>{effectivenessBusy ? "正在读取观察指标…" : "点击加载观察指标。"}</EmptyHint>
+          ) : (
+            <div className="cx-stack-sm">
+              <InsightBanner
+                heading="归因边界"
+                body={effectiveness.attribution.notes.join(" ")}
+              />
+              <FactList
+                facts={[
+                  {
+                    label: "基线",
+                    value: `未选择技能的 Run ${effectiveness.baseline.runs} 个 · 完成率 ${formatRate(effectiveness.baseline.completed_rate)}`,
+                  },
+                  {
+                    label: "未计数",
+                    value: `无快照 ${effectiveness.uncounted.runs_without_snapshot} · 无效快照 ${effectiveness.uncounted.invalid_snapshots} · 无 Token ${effectiveness.uncounted.runs_without_usage} · 非终态 ${effectiveness.uncounted.non_terminal_runs}`,
+                  },
+                  {
+                    label: "样本门槛",
+                    value: `终态 Run 少于 ${effectiveness.attribution.min_sample} 个时只展示计数，不展示比率`,
+                  },
+                ]}
+              />
+              {effectiveness.skills.length === 0 ? (
+                <EmptyHint>当前时间窗内没有技能曝光记录。</EmptyHint>
+              ) : (
+                effectiveness.skills.map((entry) => (
+                  <DataRow
+                    key={`${entry.skill_id}:${entry.version}`}
+                    name={`${entry.name} · v${entry.version}`}
+                    detail={[
+                      `曝光 ${entry.exposures}`,
+                      `终态 ${entry.terminal_runs}`,
+                      `完成率 ${formatRate(entry.completed_rate)}`,
+                      `Token ${formatNumber(entry.avg_tokens)}`,
+                      `耗时中位 ${formatNumber(entry.duration_ms_p50, "ms")}`,
+                      `工具错误率 ${formatRate(entry.tool_error_rate)}`,
+                      `较基线 ${entry.deltas_vs_baseline.completed_rate === null ? "不可比" : `${(entry.deltas_vs_baseline.completed_rate * 100).toFixed(1)}pp`}`,
+                    ].join(" · ")}
+                    state={entry.sufficient_sample ? "样本充足" : "样本不足"}
+                    tone={entry.sufficient_sample ? "info" : "warn"}
+                    action="样本 Run"
+                    onAction={() => void selectEffectivenessSkill(entry.skill_id)}
+                  />
+                ))
+              )}
+              {effectivenessSkill ? (
+                <div className="cx-stack-sm">
+                  <p className="cx-admin-note">
+                    Run 追溯 · {shortId(effectivenessSkill)}：只展示该技能出现在能力快照中的运行。
+                  </p>
+                  {effectivenessRuns.length === 0 ? (
+                    <EmptyHint>没有可追溯的 Run。</EmptyHint>
+                  ) : (
+                    effectivenessRuns.map((run) => (
+                      <DataRow
+                        key={run.run_id}
+                        name={`run ${shortId(run.run_id)} · ${run.status}`}
+                        detail={[
+                          run.terminal ? "终态" : "非终态",
+                          `Token ${formatNumber(run.tokens)}`,
+                          `工具错误 ${formatNumber(run.tool_errors)}`,
+                          `曝光 ${run.skills.map((skill) => `${skill.name} v${skill.version}`).join("、") || "无"}`,
+                        ].join(" · ")}
+                      />
+                    ))
+                  )}
+                </div>
+              ) : null}
+            </div>
+          )}
+        </ContentPanel>
+      ) : null}
 
       {editorOpen ? (
         <dialog className="cx-admin-dialog" open>
@@ -559,6 +939,17 @@ export function SkillsPage({ notify }: { notify: Notify }) {
                   <option value="" disabled>选择部门</option>
                   {departments.map((department) => (
                     <option key={department.id} value={department.id}>{department.name}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            {form.scope === "project" ? (
+              <label>
+                项目
+                <select value={form.project_id} onChange={(event) => updateForm({ project_id: event.target.value })} required>
+                  <option value="" disabled>选择项目</option>
+                  {projects.map((project) => (
+                    <option key={project.id} value={project.id}>{project.name}</option>
                   ))}
                 </select>
               </label>

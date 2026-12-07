@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use super::*;
 
 pub(crate) fn parse_stash_list(bytes: &[u8]) -> Vec<GitStash> {
@@ -118,7 +120,11 @@ pub fn git_stash_show(workspace: &Workspace, index: usize) -> Result<String, FsE
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
-pub(crate) fn parse_worktree_list(bytes: &[u8]) -> Vec<GitWorktree> {
+/// 解析 `git worktree list --porcelain`。
+///
+/// `git` 保证第一项是主工作树；`is_current` 只跟传入的工作区根比较，
+/// 与“主工作树”是两个独立语义，不能用当前打开目录反推主工作树。
+pub(crate) fn parse_worktree_list(bytes: &[u8], current_root: Option<&Path>) -> Vec<GitWorktree> {
     let mut result = Vec::new();
     let mut current: Option<GitWorktree> = None;
     for line in String::from_utf8_lossy(bytes).lines() {
@@ -137,6 +143,10 @@ pub(crate) fn parse_worktree_list(bytes: &[u8]) -> Vec<GitWorktree> {
                 branch: "(detached)".to_string(),
                 head: String::new(),
                 locked: false,
+                is_main: false,
+                is_current: false,
+                detached: true,
+                managed: false,
             });
             continue;
         }
@@ -148,6 +158,7 @@ pub(crate) fn parse_worktree_list(bytes: &[u8]) -> Vec<GitWorktree> {
                     .strip_prefix("refs/heads/")
                     .unwrap_or(value)
                     .to_string();
+                item.detached = false;
             } else if line == "locked" || line.starts_with("locked ") {
                 item.locked = true;
             }
@@ -156,7 +167,52 @@ pub(crate) fn parse_worktree_list(bytes: &[u8]) -> Vec<GitWorktree> {
     if let Some(item) = current.take() {
         result.push(item);
     }
+    for (index, item) in result.iter_mut().enumerate() {
+        item.is_main = index == 0;
+        item.is_current = current_root
+            .map(|root| same_path(Path::new(&item.path), root))
+            .unwrap_or(false);
+    }
     result
+}
+
+/// 读取由 IPX 写入的分支归属标记；没有标记的分支一律视为来源不可验证。
+fn managed_branches(workspace: &Workspace) -> HashSet<String> {
+    let Ok(output) = git(
+        workspace,
+        &[
+            "config",
+            "--local",
+            "--get-regexp",
+            r"^branch\..*\.ipxmanaged$",
+        ],
+    ) else {
+        return HashSet::new();
+    };
+    if !output.status.success() {
+        return HashSet::new();
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| {
+            let (key, value) = line.split_once(' ')?;
+            if !value.trim().eq_ignore_ascii_case("true") {
+                return None;
+            }
+            let name = key.strip_prefix("branch.")?.strip_suffix(".ipxmanaged")?;
+            Some(name.to_string())
+        })
+        .collect()
+}
+
+/// 创建成功后写入归属标记。写入失败不阻断创建，只是该分支不会被自动清理。
+fn mark_branch_managed(workspace: &Workspace, branch: &str) -> Result<(), FsError> {
+    let key = format!("branch.{branch}.ipxManaged");
+    let output = git(workspace, &["config", "--local", &key, "true"])?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    Ok(())
 }
 
 pub fn git_worktree_list(workspace: &Workspace) -> Result<Vec<GitWorktree>, FsError> {
@@ -165,7 +221,154 @@ pub fn git_worktree_list(workspace: &Workspace) -> Result<Vec<GitWorktree>, FsEr
     if !output.status.success() {
         return Err(FsError::Git(git_failure_message(&output)));
     }
-    Ok(parse_worktree_list(&output.stdout))
+    let mut rows = parse_worktree_list(&output.stdout, Some(workspace.root()));
+    let managed = managed_branches(workspace);
+    for row in &mut rows {
+        row.managed = !row.detached && managed.contains(&row.branch);
+    }
+    Ok(rows)
+}
+
+/// 集成分支候选：`origin/HEAD` 指向的默认分支，以及本地/远端的 main、master。
+///
+/// 分支清理不能拿主工作区当前 HEAD 当“已合并”基准：用户可能正停在某个
+/// 功能分支上，此时已合并进 main 的分支会被误判为未合并而残留。
+fn integration_references(workspace: &Workspace) -> Vec<String> {
+    let mut candidates = Vec::new();
+    if let Ok(output) = git(
+        workspace,
+        &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+    ) {
+        if output.status.success() {
+            let value = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            if value.starts_with("refs/remotes/") {
+                candidates.push(value);
+            }
+        }
+    }
+    for candidate in [
+        "refs/heads/main",
+        "refs/heads/master",
+        "refs/remotes/origin/main",
+        "refs/remotes/origin/master",
+    ] {
+        candidates.push(candidate.to_string());
+    }
+    let mut references = Vec::new();
+    for candidate in candidates {
+        if references.contains(&candidate) {
+            continue;
+        }
+        let Ok(output) = git(workspace, &["rev-parse", "--verify", "--quiet", &candidate])
+        else {
+            continue;
+        };
+        if output.status.success() {
+            references.push(candidate);
+        }
+    }
+    references
+}
+
+fn branch_merged_into(
+    workspace: &Workspace,
+    branch: &str,
+    base: &str,
+) -> Result<bool, FsError> {
+    let output = git(
+        workspace,
+        &[
+            "merge-base",
+            "--is-ancestor",
+            &format!("refs/heads/{branch}"),
+            base,
+        ],
+    )?;
+    match output.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => Err(FsError::Git(git_failure_message(&output))),
+    }
+}
+
+fn short_reference(reference: &str) -> &str {
+    reference
+        .strip_prefix("refs/heads/")
+        .or_else(|| reference.strip_prefix("refs/remotes/"))
+        .unwrap_or(reference)
+}
+
+/// 安全删除 IPX 创建的本地分支。
+///
+/// “已合并”以集成分支（`origin/HEAD`、main、master）为基准，不用主工作区
+/// 当前 HEAD：否则停在功能分支时，已合并进 main 的分支会残留。未合并、归属
+/// 或占用情况无法验证时一律保留，调用方不会误删用户分支。
+pub fn git_branch_cleanup(workspace: &Workspace, branch: &str) -> Result<BranchCleanup, FsError> {
+    let branch = branch.trim();
+    if branch.is_empty() || branch == "(detached)" {
+        return Err(FsError::Git("branch is invalid".to_string()));
+    }
+    let managed = managed_branches(workspace);
+    if !managed.contains(branch) {
+        return Err(FsError::Git(format!(
+            "branch {branch} is not managed by IPX"
+        )));
+    }
+    let worktrees = git_worktree_list(workspace)?;
+    if worktrees
+        .iter()
+        .any(|worktree| !worktree.detached && worktree.branch == branch)
+    {
+        return Err(FsError::Git(format!(
+            "branch {branch} is checked out in another worktree"
+        )));
+    }
+    let bases = integration_references(workspace);
+    if bases.is_empty() {
+        return Ok(BranchCleanup {
+            branch: branch.to_string(),
+            removed: false,
+            reason: Some(
+                "cannot determine the integration branch (main/master or origin/HEAD)"
+                    .to_string(),
+            ),
+        });
+    }
+    let mut merged = false;
+    for base in &bases {
+        if branch_merged_into(workspace, branch, base)? {
+            merged = true;
+            break;
+        }
+    }
+    if !merged {
+        let names = bases
+            .iter()
+            .map(|base| short_reference(base))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Ok(BranchCleanup {
+            branch: branch.to_string(),
+            removed: false,
+            reason: Some(format!("branch {branch} is not merged into {names}")),
+        });
+    }
+    // 已按集成分支确认祖先关系，使用 -D 避免 `git branch -d` 再次用 HEAD 误判。
+    let output = git(workspace, &["branch", "-D", branch])?;
+    if output.status.success() {
+        let key = format!("branch.{branch}.ipxManaged");
+        let _ = git(workspace, &["config", "--local", "--unset", &key]);
+        return Ok(BranchCleanup {
+            branch: branch.to_string(),
+            removed: true,
+            reason: None,
+        });
+    }
+    Ok(BranchCleanup {
+        branch: branch.to_string(),
+        removed: false,
+        reason: Some(git_failure_message(&output)),
+    })
 }
 
 /// Worktree 目标路径必须留在仓库父目录内，且不能落在仓库自身。
@@ -240,6 +443,35 @@ pub fn git_worktree_create(
     if !output.status.success() {
         return Err(FsError::Git(git_failure_message(&output)));
     }
+    let _ = mark_branch_managed(workspace, branch);
+    git_worktree_list(workspace)
+}
+
+pub fn git_worktree_create_from_branch(
+    workspace: &Workspace,
+    path: &str,
+    branch: &str,
+    base_branch: &str,
+) -> Result<Vec<GitWorktree>, FsError> {
+    git_status(workspace)?.ok_or(FsError::NotGitRepository)?;
+    let branch = checked_branch(branch)?;
+    let target = checked_worktree_path(workspace, path)?;
+    let base = valid_branch_name(workspace, base_branch)?;
+    let reference = format!("refs/heads/{base}^{{commit}}");
+    let output = git(workspace, &["rev-parse", "--verify", &reference])?;
+    if !output.status.success() {
+        return Err(FsError::Git(format!("base branch '{base}' is not available")));
+    }
+    let commit = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if !commit.bytes().all(|byte| byte.is_ascii_hexdigit()) || commit.len() < 40 {
+        return Err(FsError::Git("base branch did not resolve to a commit".to_string()));
+    }
+    let target_text = target.to_string_lossy().to_string();
+    let output = git(workspace, &["worktree", "add", "-b", &branch, &target_text, &commit])?;
+    if !output.status.success() {
+        return Err(FsError::Git(git_failure_message(&output)));
+    }
+    let _ = mark_branch_managed(workspace, branch);
     git_worktree_list(workspace)
 }
 
@@ -515,6 +747,58 @@ pub async fn workspace_git_worktree_list(
     blocking(move || git_worktree_list(&workspace)).await
 }
 
+/// Project orchestration operates on the explicitly selected registered workspace,
+/// which may differ from the app's currently open editor workspace.
+#[tauri::command]
+pub async fn project_git_worktree_list(root: String) -> Result<Vec<GitWorktree>, String> {
+    let workspace = Workspace::open(root).map_err(|error| error.to_string())?;
+    blocking(move || git_worktree_list(&workspace)).await
+}
+
+#[tauri::command]
+pub async fn project_git_branch_list(root: String) -> Result<Vec<GitBranch>, String> {
+    let workspace = Workspace::open(root).map_err(|error| error.to_string())?;
+    blocking(move || git_branches(&workspace)).await
+}
+
+#[tauri::command]
+pub async fn project_git_worktree_create(
+    app: AppHandle,
+    root: String,
+    path: String,
+    branch: String,
+    base_branch: String,
+) -> Result<Vec<GitWorktree>, String> {
+    let workspace = Workspace::open(root).map_err(|error| error.to_string())?;
+    let audit_path = path.clone();
+    let audit_branch = branch.clone();
+    let audit_base_branch = base_branch.clone();
+    let worktrees = blocking(move || git_worktree_create_from_branch(&workspace, &path, &branch, &base_branch)).await?;
+    audit(
+        &app,
+        "project.git_worktree_create",
+        json!({ "path": audit_path, "branch": audit_branch, "base_branch": audit_base_branch }),
+    );
+    Ok(worktrees)
+}
+
+#[tauri::command]
+pub async fn project_git_worktree_remove(
+    app: AppHandle,
+    root: String,
+    path: String,
+) -> Result<Vec<GitWorktree>, String> {
+    let workspace = Workspace::open(root).map_err(|error| error.to_string())?;
+    let audit_path = path.clone();
+    let worktrees = blocking(move || git_worktree_remove(&workspace, &path, false)).await?;
+    audit(
+        &app,
+        "project.git_worktree_remove",
+        json!({ "path": audit_path, "force": false }),
+    );
+    Ok(worktrees)
+}
+
 #[tauri::command]
 pub async fn workspace_git_worktree_create(
     app: AppHandle,
@@ -550,6 +834,44 @@ pub async fn workspace_git_worktree_remove(
         json!({ "path": audit_path, "force": force }),
     );
     Ok(worktrees)
+}
+
+/// 分支清理的审计载荷。成功与拒绝（来源不可验证、被其他工作树占用、
+/// 未合并等）都要留痕，拒绝原因通过 `error` 或 `reason` 记录。
+pub(crate) fn branch_cleanup_audit_payload(
+    branch: &str,
+    outcome: &Result<BranchCleanup, String>,
+) -> serde_json::Value {
+    match outcome {
+        Ok(result) => json!({
+            "branch": branch,
+            "removed": result.removed,
+            "reason": result.reason,
+        }),
+        Err(error) => json!({
+            "branch": branch,
+            "removed": false,
+            "error": error,
+        }),
+    }
+}
+
+/// 安全清理 IPX 创建的分支；未合并、被占用或来源不可验证时保留。
+#[tauri::command]
+pub async fn workspace_git_branch_cleanup(
+    app: AppHandle,
+    state: State<'_, WorkspaceState>,
+    branch: String,
+) -> Result<BranchCleanup, String> {
+    let workspace = current(&state).await?;
+    let audit_branch = branch.clone();
+    let outcome = blocking(move || git_branch_cleanup(&workspace, &branch)).await;
+    audit(
+        &app,
+        "workspace.git_branch_cleanup",
+        branch_cleanup_audit_payload(&audit_branch, &outcome),
+    );
+    outcome
 }
 
 #[tauri::command]

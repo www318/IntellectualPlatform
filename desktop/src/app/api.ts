@@ -113,6 +113,7 @@ class DesktopTokenStorage implements TokenStorage {
   async clear(): Promise<void> {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(REFRESH_KEY);
+    window.dispatchEvent(new Event("ipx:session-cleared"));
     if (!USE_KEYCHAIN) return;
     await Promise.all([
       invoke("secure_store_delete", { key: SECURE_ACCESS }).catch(() => undefined),

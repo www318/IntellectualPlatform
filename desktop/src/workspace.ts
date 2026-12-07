@@ -209,6 +209,7 @@ export interface CheckoutPreview {
   branch: string;
   conflicts: string[];
   untracked: string[];
+  worktree?: string | null;
 }
 
 export interface GitWorktree {
@@ -216,6 +217,20 @@ export interface GitWorktree {
   branch: string;
   head: string;
   locked: boolean;
+  /** Git 主工作树（`git worktree list` 第一项）。 */
+  is_main: boolean;
+  /** 当前打开的工作区根目录就是此工作树。 */
+  is_current: boolean;
+  /** detached HEAD。 */
+  detached: boolean;
+  /** 分支带 IPX 创建标记，可在安全检查后清理。 */
+  managed: boolean;
+}
+
+export interface BranchCleanup {
+  branch: string;
+  removed: boolean;
+  reason: string | null;
 }
 
 export interface GitCheckpoint {
@@ -434,6 +449,22 @@ export const workspaceApi = {
   gitWorktreeRemove(path: string, force: boolean) {
     return invoke<GitWorktree[]>("workspace_git_worktree_remove", { path, force });
   },
+  /** 仅删除带 IPX 创建标记的分支；未合并或被占用时保留并返回原因。 */
+  gitBranchCleanup(branch: string) {
+    return invoke<BranchCleanup>("workspace_git_branch_cleanup", { branch });
+  },
+  projectGitWorktrees(root: string) {
+    return invoke<GitWorktree[]>("project_git_worktree_list", { root });
+  },
+  projectGitBranches(root: string) {
+    return invoke<GitBranch[]>("project_git_branch_list", { root });
+  },
+  projectGitWorktreeCreate(root: string, path: string, branch: string, baseBranch: string) {
+    return invoke<GitWorktree[]>("project_git_worktree_create", { root, path, branch, baseBranch });
+  },
+  projectGitWorktreeRemove(root: string, path: string) {
+    return invoke<GitWorktree[]>("project_git_worktree_remove", { root, path });
+  },
   gitCheckpoints() {
     return invoke<GitCheckpoint[]>("workspace_git_checkpoint_list");
   },
@@ -483,6 +514,35 @@ export async function chooseWorkspaceDirectory(): Promise<string | null> {
     title: "选择工作区目录",
   });
   return typeof selected === "string" ? selected : null;
+}
+
+/** 项目仓库检测结果；只包含元数据，不含文件内容。 */
+export interface RepositoryInspection {
+  local_path: string;
+  git_root: string;
+  repository_url: string | null;
+  repository_identity: string;
+  default_branch: string;
+  current_branch: string;
+  clean: boolean;
+}
+
+export async function chooseRepositoryDirectory(): Promise<string | null> {
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const selected = await open({
+    directory: true,
+    multiple: false,
+    title: "选择代码仓库目录",
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+/** 由 Tauri 完成 canonicalize、Git 根目录与路径越界校验；浏览器环境直接拒绝。 */
+export async function inspectRepository(path: string): Promise<RepositoryInspection> {
+  if (!isTauri()) {
+    throw new Error("绑定本地仓库需要在 Pegasus Desktop 中操作");
+  }
+  return invoke<RepositoryInspection>("project_repository_inspect", { path });
 }
 
 /** 聊天附件导入结果：文件已复制进工作区，文本或 OCR 内容已提取。 */

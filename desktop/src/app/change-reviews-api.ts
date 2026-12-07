@@ -668,3 +668,200 @@ export const TERMINAL_EVENT_TYPES: readonly string[] = [
 export function isTerminalEvent(type: string): boolean {
   return TERMINAL_EVENT_TYPES.includes(type);
 }
+
+/* ------------------------------------------------------------------ *
+ * 受控交付（Delivery）
+ *
+ * 契约来自 `services/api/routers/change_review_sessions.py`（gate /
+ * authorization / apply / commit / ci / merge / audit / recovery / cleanup）
+ * 与 `services/api/change_review_contracts.py`；响应形状直接取生成类型。
+ *
+ * 前端只负责发起动作与展示服务端记录，不自行判断授权是否有效、不推断
+ * 门禁通过、不把本地内容校验描述成 GitHub Actions。
+ * ------------------------------------------------------------------ */
+
+export type DeliveryGate = Schemas["DeliveryGateView"];
+export type DeliveryGateBlocker = Schemas["DeliveryGateBlocker"];
+export type DeliveryAuthorizationRecord = Schemas["DeliveryAuthorizationRecord"];
+export type DeliveryAuthorizationHistory = Schemas["DeliveryAuthorizationHistory"];
+export type DeliveryApplyPlan = Schemas["DeliveryApplyPlan"];
+export type DeliveryApplyPlanFile = Schemas["DeliveryApplyPlanFile"];
+export type DeliveryApplyRecord = Schemas["DeliveryApplyRecord"];
+export type DeliveryApplyHistory = Schemas["DeliveryApplyHistory"];
+export type DeliveryApplyResponse = Schemas["DeliveryApplyResponse"];
+export type DeliveryCommitRecord = Schemas["DeliveryCommitRecord"];
+export type DeliveryCommitHistory = Schemas["DeliveryCommitHistory"];
+export type DeliveryCiRecord = Schemas["DeliveryCiRecord"];
+export type DeliveryMergeRecord = Schemas["DeliveryMergeRecord"];
+export type DeliveryAudit = Schemas["DeliveryAudit"];
+export type DeliveryAuditStep = Schemas["DeliveryAuditStep"];
+export type DeliveryRecoveryPlan = Schemas["DeliveryRecoveryPlan"];
+export type DeliveryRecoveryResponse = Schemas["DeliveryRecoveryResponse"];
+export type DeliveryCleanupResponse = Schemas["DeliveryCleanupResponse"];
+
+/** 授权动作：服务端只接受这三个值。 */
+export type DeliveryAuthorizationAction = "APPROVE" | "WAIVE" | "REJECT";
+
+export const DELIVERY_BLOCKER_LABELS: Record<string, string> = {
+  SESSION_NOT_FINISHED: "审查未结束",
+  NO_DECISIONS: "没有决策",
+  HUMAN_REVIEW_OPEN: "人工审核未完成",
+  VALIDATION_MISSING: "已确认问题未验证",
+  VALIDATION_FAILED: "验证失败",
+  VALIDATION_NEEDS_HUMAN: "验证挂起",
+  AGENTS_FAILED: "部分 Reviewer 失败",
+  NEEDS_HUMAN_DECISIONS: "存在需人工裁决的决策",
+  CONFLICTS_OPEN: "冲突未终结",
+  CONFLICTS_NEEDS_HUMAN: "冲突等待人工",
+  BLOCKING_FINDINGS: "存在阻塞级问题",
+};
+
+export function deliveryBlockerLabel(code: string): string {
+  return DELIVERY_BLOCKER_LABELS[code] ?? code;
+}
+
+/** 交付阶段中文名：只覆盖服务端实际使用的值，未知值原样显示。 */
+export function deliveryStageLabel(stage: string): string {
+  switch (stage) {
+    case "authorization":
+      return "授权";
+    case "apply":
+      return "Apply";
+    case "commit":
+      return "Commit";
+    case "ci":
+      return "本地校验";
+    case "merge":
+      return "Merge";
+    case "recovery":
+      return "恢复";
+    case "cleanup":
+      return "清理";
+    default:
+      return stage || "—";
+  }
+}
+
+function deliveryPath(sessionId: string, suffix: string): string {
+  return `/change-reviews/sessions/${enc(sessionId)}/${suffix}`;
+}
+
+export async function getDeliveryGate(sessionId: string): Promise<DeliveryGate> {
+  return client.request<DeliveryGate>(deliveryPath(sessionId, "delivery-gate"));
+}
+
+export async function listDeliveryAuthorizations(
+  sessionId: string,
+): Promise<DeliveryAuthorizationHistory> {
+  return client.request<DeliveryAuthorizationHistory>(
+    deliveryPath(sessionId, "delivery-gate/authorizations"),
+  );
+}
+
+/** 人工放行 / 豁免 / 拒绝。`expectedFingerprint` 必须是用户确认时的门禁指纹。 */
+export async function authorizeDelivery(
+  sessionId: string,
+  body: {
+    action: DeliveryAuthorizationAction;
+    reason: string;
+    expectedFingerprint: string;
+    waivedBlockers?: string[];
+  },
+): Promise<Schemas["DeliveryAuthorizationResponse"]> {
+  return client.request(deliveryPath(sessionId, "delivery-gate/authorizations"), {
+    method: "POST",
+    body,
+  });
+}
+
+/** 只读 Apply 计划：不会写入任何文件，返回的 planHash 是执行凭证。 */
+export async function buildDeliveryApplyPlan(
+  sessionId: string,
+  worktreeId: string,
+): Promise<DeliveryApplyPlan> {
+  return client.request<DeliveryApplyPlan>(deliveryPath(sessionId, "delivery-apply/plan"), {
+    method: "POST",
+    body: { worktreeId },
+  });
+}
+
+export async function listDeliveryApplies(sessionId: string): Promise<DeliveryApplyHistory> {
+  return client.request<DeliveryApplyHistory>(deliveryPath(sessionId, "delivery-apply"));
+}
+
+export async function executeDeliveryApply(
+  sessionId: string,
+  body: { authorizationId: string; worktreeId: string; planHash: string },
+): Promise<DeliveryApplyResponse> {
+  return client.request<DeliveryApplyResponse>(deliveryPath(sessionId, "delivery-apply"), {
+    method: "POST",
+    body,
+  });
+}
+
+export async function executeDeliveryCommit(
+  sessionId: string,
+  body: { applyId: string; message: string },
+): Promise<Schemas["DeliveryCommitResponse"]> {
+  return client.request(deliveryPath(sessionId, "delivery-commit"), {
+    method: "POST",
+    body,
+  });
+}
+
+/** 本地受控校验：逐文件比对 HEAD 内容 SHA-256，不是 GitHub Actions。 */
+export async function runDeliveryCi(
+  sessionId: string,
+  commitId: string,
+): Promise<Schemas["DeliveryCiResponse"]> {
+  return client.request(deliveryPath(sessionId, "delivery-ci"), {
+    method: "POST",
+    body: { commitId },
+  });
+}
+
+export async function executeDeliveryMerge(
+  sessionId: string,
+  body: { commitId: string; targetBranch: string; message: string },
+): Promise<Schemas["DeliveryMergeResponse"]> {
+  return client.request(deliveryPath(sessionId, "delivery-merge"), {
+    method: "POST",
+    body,
+  });
+}
+
+export async function listDeliveryCommits(sessionId: string): Promise<DeliveryCommitHistory> {
+  return client.request<DeliveryCommitHistory>(deliveryPath(sessionId, "delivery-commits"));
+}
+
+export async function getDeliveryAudit(sessionId: string): Promise<DeliveryAudit> {
+  return client.request<DeliveryAudit>(deliveryPath(sessionId, "delivery-audit"));
+}
+
+export async function getDeliveryRecoveryPlan(
+  sessionId: string,
+): Promise<DeliveryRecoveryPlan> {
+  return client.request<DeliveryRecoveryPlan>(
+    deliveryPath(sessionId, "delivery-recovery-plan"),
+  );
+}
+
+export async function executeDeliveryRecovery(
+  sessionId: string,
+  body: { action: "ROLLBACK_APPLY" | "RESTORE_FILE" | "RETRY_CI"; applyId?: string; commitId?: string; path?: string },
+): Promise<DeliveryRecoveryResponse> {
+  return client.request<DeliveryRecoveryResponse>(deliveryPath(sessionId, "delivery-recover"), {
+    method: "POST",
+    body,
+  });
+}
+
+export async function executeDeliveryCleanup(
+  sessionId: string,
+  worktreeId: string,
+): Promise<DeliveryCleanupResponse> {
+  return client.request<DeliveryCleanupResponse>(deliveryPath(sessionId, "delivery-cleanup"), {
+    method: "POST",
+    body: { worktreeId },
+  });
+}

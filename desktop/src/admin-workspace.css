@@ -1,0 +1,231 @@
+/* UX-29 企业管理共用样式：只放 aw-*，不覆盖 enterprise.css 既有规则。 */
+
+.aw-nav {
+  margin: 0;
+}
+
+.aw-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ipx-space-3);
+}
+
+.aw-cap-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ipx-space-2);
+}
+
+.aw-cap-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: var(--ipx-space-2);
+  align-items: center;
+  padding: var(--ipx-space-2) var(--ipx-space-3);
+  border: 1px solid var(--ipx-line);
+  border-radius: var(--ipx-radius-sm);
+  background: var(--ipx-surface-2);
+}
+
+.aw-cap-row strong {
+  display: block;
+  font-size: var(--ipx-text-12);
+}
+
+.aw-cap-detail {
+  margin-top: 2px;
+  color: var(--ipx-muted);
+  font-size: var(--ipx-text-11);
+  line-height: var(--ipx-leading-ui);
+  overflow-wrap: anywhere;
+}
+
+.aw-link-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ipx-space-2);
+  width: 100%;
+  padding: var(--ipx-space-2) var(--ipx-space-3);
+  border: 1px solid var(--ipx-line);
+  border-radius: var(--ipx-radius-sm);
+  background: var(--ipx-surface-2);
+  color: var(--ipx-ink-2);
+  text-align: left;
+  cursor: pointer;
+}
+
+.aw-link-row:hover {
+  border-color: var(--ipx-line-strong);
+  background: var(--ipx-hover);
+}
+
+.aw-link-row strong {
+  display: block;
+  color: var(--ipx-ink);
+  font-size: var(--ipx-text-12);
+}
+
+.aw-link-row small {
+  color: var(--ipx-muted);
+  font-size: var(--ipx-text-11);
+}
+
+.aw-inline-warn {
+  margin: 0;
+  padding: var(--ipx-space-2) var(--ipx-space-3);
+  border: 1px solid var(--ipx-warn);
+  border-radius: var(--ipx-radius-sm);
+  background: var(--ipx-warn-soft);
+  color: var(--ipx-warn);
+  font-size: var(--ipx-text-11);
+}
+
+.aw-inline-note {
+  margin: 0;
+  padding: var(--ipx-space-2) var(--ipx-space-3);
+  border: 1px solid var(--ipx-line);
+  border-radius: var(--ipx-radius-sm);
+  background: var(--ipx-surface-2);
+  color: var(--ipx-muted);
+  font-size: var(--ipx-text-11);
+  line-height: var(--ipx-leading-prose);
+}
+
+.aw-missing {
+  color: var(--ipx-muted-2);
+  font-size: var(--ipx-text-11);
+  font-style: italic;
+}
+
+.aw-tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ipx-space-1);
+}
+
+.aw-budget-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ipx-space-3);
+}
+
+.aw-budget-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ipx-space-3);
+}
+
+.aw-budget-head strong {
+  font-size: var(--ipx-text-13);
+}
+
+.aw-budget-ratio {
+  color: var(--ipx-ink);
+  font-size: var(--ipx-text-20);
+  font-variant-numeric: tabular-nums;
+}
+
+.aw-meter {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--ipx-line);
+  overflow: hidden;
+}
+
+.aw-meter i {
+  display: block;
+  height: 100%;
+  background: var(--ipx-brand);
+}
+
+.aw-meter.warn i {
+  background: var(--ipx-warn);
+}
+
+.aw-meter.bad i {
+  background: var(--ipx-danger);
+}
+
+.aw-meter.ok i {
+  background: var(--ipx-ok);
+}
+
+.aw-kv {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: var(--ipx-space-1) var(--ipx-space-2);
+  margin: 0;
+  font-size: var(--ipx-text-12);
+}
+
+.aw-kv dt {
+  color: var(--ipx-muted);
+}
+
+.aw-kv dd {
+  margin: 0;
+  color: var(--ipx-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.aw-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ipx-space-2);
+}
+
+.aw-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ipx-space-2);
+}
+
+.aw-audit-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ipx-space-3);
+}
+
+.aw-detail-title {
+  color: var(--ipx-muted);
+  font-size: var(--ipx-text-11);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.aw-json {
+  max-height: 320px;
+  margin: 0;
+  padding: var(--ipx-space-3);
+  border: 1px solid var(--ipx-line);
+  border-radius: var(--ipx-radius-sm);
+  background: var(--ipx-surface-2);
+  color: var(--ipx-ink-2);
+  font-family: var(--ipx-mono);
+  font-size: var(--ipx-text-11);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: auto;
+}
+
+.aw-row-selected td {
+  background: var(--ipx-selected);
+}
+
+@media (max-width: 1080px) {
+  .aw-grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .aw-cap-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .aw-cap-row > :last-child:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+}

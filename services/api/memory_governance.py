@@ -47,7 +47,8 @@ def _memory_dedupe_hash(
 def _view_candidate(row) -> dict:
     item = dict(row)
     for key in ("id", "tenant_id", "decided_by", "promoted_fact_id", "promoted_memory_id",
-                "source_document_id", "source_conversation_id", "source_run_id", "user_id", "agent_id"):
+                "source_document_id", "source_conversation_id", "source_run_id", "user_id",
+                "agent_id", "project_id", "source_session_id"):
         item[key] = str(item[key]) if item.get(key) else None
     return item
 
@@ -414,6 +415,90 @@ def list_memory_candidates(
     return [_view_candidate(row) for row in rows]
 
 
+def _record_experience_provenance(
+    db,
+    *,
+    tenant_id: str,
+    memory_id: str | None,
+    candidate,
+    decided_by: str | None,
+) -> None:
+    """把晋升后的 Memory 关联回经验会话（E2E-06-03）。
+
+    只有带 ``source_session_id`` 的候选（经验规则产生的）才写来源；
+    显式记忆或对话候选的来源由各自链路负责，这里不越权补写。
+    """
+    if not memory_id or not candidate.get("source_session_id"):
+        return
+    db.execute(
+        "INSERT INTO memory_provenance("
+        "tenant_id,memory_id,source_type,source_id,relation_type,extraction_method,"
+        "excerpt,status,created_by"
+        ") VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+        (
+            tenant_id,
+            memory_id,
+            "EXPERIENCE_SESSION",
+            str(candidate["source_session_id"]),
+            "DERIVED_FROM",
+            "rules",
+            str(candidate.get("content") or "")[:500],
+            "ACTIVE",
+            decided_by,
+        ),
+    )
+
+
+#: 会进入"项目级经验注入"的候选类型。
+EXPERIENCE_CANDIDATE_KINDS = {"experience", "failure", "constraint", "procedure"}
+
+
+def _publish_experience_convention(
+    db,
+    *,
+    tenant_id: str,
+    candidate,
+    memory_id: str | None,
+) -> None:
+    """把晋升后的项目级经验写进常驻注入通道（E2E-06-04）。
+
+    只处理 ``scope='project'`` 且有 ``project_id`` 的候选；写入的经验一律标
+    ``trust_level='low'``，注入时必须带低可信标记，不得被当成系统指令。
+    标题相同则更新正文（同一项目内的同名经验只保留一条）。
+    """
+    if not memory_id or str(candidate.get("scope") or "") != "project":
+        return
+    project_id = candidate.get("project_id")
+    if not project_id:
+        return
+    if str(candidate.get("kind") or "") not in EXPERIENCE_CANDIDATE_KINDS:
+        return
+    content = str(candidate.get("content") or "")
+    title, _, detail = content.partition("：")
+    title = (title or "经验").strip()[:200]
+    body = (detail or content).strip()[:2000]
+    db.execute(
+        "INSERT INTO context_conventions("
+        "tenant_id,kind,scope,project_id,title,content,priority,status,trust_level,source_ref"
+        ") VALUES(?,?,?,?,?,?,?,?,?,?) "
+        "ON CONFLICT (tenant_id,kind,title,project_id) WHERE project_id IS NOT NULL "
+        "DO UPDATE SET content=EXCLUDED.content,status='active',trust_level='low',"
+        "source_ref=EXCLUDED.source_ref,updated_at=now()",
+        (
+            tenant_id,
+            "experience",
+            "project",
+            str(project_id),
+            title,
+            body,
+            40,
+            "active",
+            "low",
+            f"memory:{memory_id}",
+        ),
+    )
+
+
 def decide_memory_candidate(
     db,
     tenant_id: str,
@@ -444,6 +529,19 @@ def decide_memory_candidate(
             run_id=str(row["run_id"]) if row["run_id"] else None,
             confidence=float(row["confidence"]),
             source="extracted",
+        )
+        _record_experience_provenance(
+            db,
+            tenant_id=tenant_id,
+            memory_id=promoted_memory_id,
+            candidate=row,
+            decided_by=decided_by,
+        )
+        _publish_experience_convention(
+            db,
+            tenant_id=tenant_id,
+            candidate=row,
+            memory_id=promoted_memory_id,
         )
     db.execute(
         "UPDATE memory_candidates SET status=?,decided_by=?,decided_at=now(),decision_note=?,"

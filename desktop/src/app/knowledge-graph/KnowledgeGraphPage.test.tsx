@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { GraphOverview } from "./types";
@@ -61,7 +61,7 @@ describe("KnowledgeGraphPage 页签", () => {
     render(<KnowledgeGraphPage />);
 
     const tablist = await screen.findByRole("tablist", { name: "图谱视图" });
-    const tabs = screen.getAllByRole("tab");
+    const tabs = within(tablist).getAllByRole("tab");
     expect(tabs).toHaveLength(5);
     expect(tablist.contains(tabs[0])).toBe(true);
     expect(tabs[0].getAttribute("aria-selected")).toBe("true");
@@ -69,7 +69,7 @@ describe("KnowledgeGraphPage 页签", () => {
 
     tabs[0].focus();
     fireEvent.keyDown(tabs[0], { key: "ArrowRight" });
-    expect(screen.getAllByRole("tab")[1].getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(screen.getAllByRole("tab")[1]);
+    expect(within(tablist).getAllByRole("tab")[1].getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(within(tablist).getAllByRole("tab")[1]);
   });
 });

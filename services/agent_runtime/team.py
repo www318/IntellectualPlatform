@@ -171,6 +171,12 @@ async def execute_team_run(
     max_tasks: int | None = None,
     max_parallel: int | None = None,
     run_id: str | None = None,
+    project_id: str | None = None,
+    task_id: str | None = None,
+    repository_id: str | None = None,
+    workspace_id: str | None = None,
+    worktrees: list[dict] | None = None,
+    planned_tasks: list[dict] | None = None,
     emit=None,
 ) -> dict[str, Any]:
     """跑完一次团队任务并返回团队运行视图。
@@ -180,12 +186,20 @@ async def execute_team_run(
     """
     from services.api import database
     from services.api.audit_log import record_event
+    from services.api.execution_events import ensure_execution_run
     from services.api.routers.agent import execute_agent_run
     from services.api.routers.models import QueryRequest
 
     limit_tasks = min(int(max_tasks or team.get("max_tasks") or 6), MAX_TASKS_CEILING)
     parallel = min(int(max_parallel or team.get("max_parallel") or 3), MAX_PARALLEL_CEILING)
-    tasks = plan_tasks(objective, members, limit_tasks)
+    tasks = normalise_tasks(planned_tasks, members, limit_tasks) if planned_tasks is not None else plan_tasks(objective, members, limit_tasks)
+    worktrees = list(worktrees or [])
+    if worktrees and len(worktrees) != len(tasks):
+        raise TeamPlanError("每个 Team 子任务必须绑定一个独立 Worktree")
+    worktree_by_task = {
+        task["task_key"]: worktrees[index]
+        for index, task in enumerate(tasks)
+    } if worktrees else {}
 
     run_id = run_id or str(uuid.uuid4())
     supervisor_run_id = str(uuid.uuid4())
@@ -202,21 +216,30 @@ async def execute_team_run(
 
     db.execute(
         "INSERT INTO agent_team_runs(id,tenant_id,team_id,knowledge_base_id,objective,status,"
-        "supervisor_run_id,created_by) VALUES(?,?,?,?,?,'RUNNING',?,?)",
-        (run_id, tenant_id, team["id"], knowledge_base_id, objective, supervisor_run_id, user_id),
+        "supervisor_run_id,created_by,project_id,task_id,repository_id,workspace_id) "
+        "VALUES(?,?,?,?,?,'RUNNING',?,?,?,?,?,?)",
+        (run_id, tenant_id, team["id"], knowledge_base_id, objective, supervisor_run_id, user_id,
+         project_id, task_id, repository_id, workspace_id),
     )
     db.execute(
-        "INSERT INTO agent_runs(id,tenant_id,user_id,agent_id,knowledge_base_id,question,status,sandbox_profile) "
-        "VALUES(?,?,?,?,?,?,'running','restricted')",
-        (supervisor_run_id, tenant_id, user_id, supervisor_agent, knowledge_base_id, objective),
+        "INSERT INTO agent_runs(id,tenant_id,user_id,agent_id,knowledge_base_id,question,status,sandbox_profile,project_id) "
+        "VALUES(?,?,?,?,?,?,'running','restricted',?)",
+        (supervisor_run_id, tenant_id, user_id, supervisor_agent, knowledge_base_id, objective, project_id),
     )
-    for task in tasks:
+    for index, task in enumerate(tasks):
+        worktree = worktrees[index] if worktrees else None
         db.execute(
-            "INSERT INTO agent_team_tasks(id,tenant_id,team_run_id,task_key,title,instruction,agent_id,depends_on) "
-            "VALUES(?,?,?,?,?,?,?,?::jsonb)",
+            "INSERT INTO agent_team_tasks(id,tenant_id,team_run_id,task_key,title,instruction,agent_id,depends_on,worktree_id) "
+            "VALUES(?,?,?,?,?,?,?,?::jsonb,?)",
             (str(uuid.uuid4()), tenant_id, run_id, task["task_key"], task["title"],
-             task["instruction"], task["agent_id"], json.dumps(list(task["depends_on"]))),
+             task["instruction"], task["agent_id"], json.dumps(list(task["depends_on"])),
+             worktree["id"] if worktree else None),
         )
+    ensure_execution_run(
+        db, tenant_id, supervisor_run_id, status="running", created_by=user_id,
+        project_id=project_id, task_id=task_id, kind="agent",
+        repository_id=repository_id, workspace_id=workspace_id,
+    )
     db.commit()
     _emit({
         "type": "team_started",
@@ -231,6 +254,7 @@ async def execute_team_run(
     failures: list[str] = []
 
     async def run_task(task: dict, dependency_summaries: dict[str, str]) -> None:
+        child_worktree = worktree_by_task.get(task["task_key"])
         instruction = task["instruction"]
         if dependency_summaries:
             digest = "\n".join(f"- {key}: {value}" for key, value in dependency_summaries.items())
@@ -257,7 +281,17 @@ async def execute_team_run(
                 auth = {"tenant": tenant_id, "sub": user_id}
                 result = await execute_agent_run(
                     knowledge_base_id,
-                    QueryRequest(question=instruction[:2000], agent_id=task["agent_id"]),
+                    QueryRequest(question=instruction[:2000], agent_id=task["agent_id"],
+                                 project_id=project_id, task_id=task_id,
+                                 repository_id=repository_id, workspace_id=workspace_id,
+                                 device_id=child_worktree["device_id"] if child_worktree else None,
+                                 worktree_id=child_worktree["id"] if child_worktree else None,
+                                 # A Worktree-scoped child writes inside the Files Scope the
+                                 # user confirmed with the plan; the server authorizes every
+                                 # path and records the decision, so no second human approval
+                                 # is requested per file. Unscoped team runs keep the default
+                                 # approval gate.
+                                 permission_mode="auto" if child_worktree else "default"),
                     auth,
                     child_db,
                     parent_run_id=supervisor_run_id,
@@ -265,11 +299,17 @@ async def execute_team_run(
                     sandbox_profile="restricted",
                 )
             results[task["task_key"]] = result
-            _finish_task(child_db, run_id, task["task_key"], "SUCCEEDED",
-                         child_run_id=result.get("run_id"), summary=_summary(result))
+            task_status = str(result.get("status") or "").lower()
+            if task_status == "cancelled":
+                _finish_task(child_db, run_id, task["task_key"], "CANCELLED",
+                             child_run_id=result.get("run_id"), error="由用户取消")
+                failures.append(task["task_key"])
+            else:
+                _finish_task(child_db, run_id, task["task_key"], "SUCCEEDED",
+                             child_run_id=result.get("run_id"), summary=_summary(result))
             _emit({
                 "type": "team_task_finished", "task_key": task["task_key"],
-                "title": task["title"], "status": "SUCCEEDED",
+                "title": task["title"], "status": "CANCELLED" if task_status == "cancelled" else "SUCCEEDED",
                 "child_run_id": result.get("run_id"),
             })
         except Exception as error:  # 单个任务失败不阻断同层其他任务
@@ -283,17 +323,41 @@ async def execute_team_run(
         finally:
             child_db.close()
 
+    cancellation_requested = False
     for level in task_levels(tasks):
+        status_db = database.connect(tenant_id)
+        try:
+            root_status = status_db.execute(
+                "SELECT status FROM execution_runs WHERE tenant_id=? AND id=?",
+                (tenant_id, run_id),
+            ).fetchone()
+            cancellation_requested = bool(root_status and root_status["status"] == "cancelled")
+        finally:
+            status_db.close()
+        if cancellation_requested:
+            for pending in tasks:
+                if pending["task_key"] not in results:
+                    _finish_task(db, run_id, pending["task_key"], "CANCELLED", error="由用户取消")
+            break
         await asyncio.gather(*(
             run_task(task, {key: _summary(results[key]) for key in task["depends_on"] if key in results})
             for task in level
         ))
+    status_db = database.connect(tenant_id)
+    try:
+        root_status = status_db.execute(
+            "SELECT status FROM execution_runs WHERE tenant_id=? AND id=?",
+            (tenant_id, run_id),
+        ).fetchone()
+        cancellation_requested = cancellation_requested or bool(root_status and root_status["status"] == "cancelled")
+    finally:
+        status_db.close()
 
     final_answer = "\n\n".join(
         f"## {task['title']}\n{_summary(results[task['task_key']])}"
         for task in tasks if task["task_key"] in results
     )
-    status = "completed" if not failures else ("partial" if results else "failed")
+    status = "cancelled" if cancellation_requested else ("completed" if not failures else ("partial" if results else "failed"))
     error = "" if not failures else f"未完成的任务：{', '.join(failures)}"
     db.execute(
         "UPDATE agent_team_runs SET status=?,final_answer=?,error=?,completed_at=now() WHERE id=? AND tenant_id=?",
@@ -302,6 +366,18 @@ async def execute_team_run(
     db.execute(
         "UPDATE agent_runs SET status=?,answer=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?",
         (status, final_answer, supervisor_run_id, tenant_id),
+    )
+    execution_status = "cancelled" if status == "cancelled" else ("succeeded" if status == "completed" else "failed")
+    db.execute(
+        "UPDATE execution_runs SET status=?,completed_at=COALESCE(completed_at,now()),"
+        "total_prompt_tokens=COALESCE((SELECT SUM(e.total_prompt_tokens) FROM agent_team_tasks x "
+        "JOIN execution_runs e ON e.id=x.child_run_id WHERE x.team_run_id=?),0),"
+        "total_completion_tokens=COALESCE((SELECT SUM(e.total_completion_tokens) FROM agent_team_tasks x "
+        "JOIN execution_runs e ON e.id=x.child_run_id WHERE x.team_run_id=?),0),"
+        "total_cost_usd=COALESCE((SELECT SUM(e.total_cost_usd) FROM agent_team_tasks x "
+        "JOIN execution_runs e ON e.id=x.child_run_id WHERE x.team_run_id=?),0) "
+        "WHERE tenant_id=? AND id=?",
+        (execution_status, run_id, run_id, run_id, tenant_id, supervisor_run_id),
     )
     record_event(db, tenant_id=tenant_id, user_id=user_id, action="team.run.completed",
                  resource_type="agent_team_run", resource_id=run_id,
@@ -337,7 +413,8 @@ def _finish_task(db, run_id: str, task_key: str, status: str, *, child_run_id: s
 
 def load_team_run(db, tenant_id: str, run_id: str) -> dict[str, Any]:
     run = db.execute(
-        "SELECT id,team_id,knowledge_base_id,objective,status,supervisor_run_id,final_answer,error,"
+        "SELECT id,team_id,knowledge_base_id,project_id,task_id,repository_id,workspace_id,"
+        "objective,status,supervisor_run_id,final_answer,error,"
         "created_by,started_at,completed_at FROM agent_team_runs WHERE id=? AND tenant_id=?",
         (run_id, tenant_id),
     ).fetchone()

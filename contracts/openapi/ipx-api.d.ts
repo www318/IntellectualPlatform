@@ -673,6 +673,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agent/runs/{run_id}/files-scope-audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Agent Run Files Scope Audit */
+        get: operations["get_agent_run_files_scope_audit_api_agent_runs__run_id__files_scope_audit_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agent/runs/{run_id}/question": {
         parameters: {
             query?: never;
@@ -1672,6 +1689,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/change-reviews/sessions/{session_id}/conflict-resolutions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Conflict Human Reviews
+         * @description 待人工处理的冲突裁决（确定性 Resolver 判定为 NEEDS_HUMAN 的记录）。
+         */
+        get: operations["list_conflict_human_reviews_api_change_reviews_sessions__session_id__conflict_resolutions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/conflict-resolutions/{resolution_id}/human-decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Conflict Human Decision
+         * @description 对 NEEDS_HUMAN 冲突裁决追加人工动作，并立即重新执行确定性验证。
+         *
+         *     人工动作只追加 ``change_review_human_decisions``（带 resolution_id），
+         *     不改写 Reviewer 的 PROPOSED 行；验证结果由 Validator 独立决定。
+         */
+        post: operations["apply_conflict_human_decision_api_change_reviews_sessions__session_id__conflict_resolutions__resolution_id__human_decisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/conflict-resolutions/{resolution_id}/human-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Conflict Human Review Packet
+         * @description 冲突复核包：成员建议、冻结证据、关联 Decision 历史一次给全。
+         */
+        get: operations["conflict_human_review_packet_api_change_reviews_sessions__session_id__conflict_resolutions__resolution_id__human_review_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/change-reviews/sessions/{session_id}/conflicts": {
         parameters: {
             query?: never;
@@ -1923,6 +2003,273 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/change-reviews/sessions/{session_id}/delivery-apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Delivery Apply
+         * @description Apply 历史（追加式）。
+         */
+        get: operations["list_delivery_apply_api_change_reviews_sessions__session_id__delivery_apply_get"];
+        put?: never;
+        /**
+         * Execute Delivery Apply
+         * @description 受控 Apply：校验授权 → 重新评估门禁 → 比对计划 → 设备逐文件写入。
+         *
+         *     失败时返回 409，并在 ``detail`` 里携带最新 Apply 记录，便于重试。
+         *     不执行 git commit / CI。
+         */
+        post: operations["execute_delivery_apply_api_change_reviews_sessions__session_id__delivery_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/delivery-apply/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Build Delivery Apply Plan
+         * @description 生成只读 Apply 计划：设备只读探测 + 服务端模拟 hunk 匹配。
+         *
+         *     不会写入任何文件；``planHash`` 是后续执行时的确认凭证。
+         */
+        post: operations["build_delivery_apply_plan_api_change_reviews_sessions__session_id__delivery_apply_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/delivery-audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Delivery Audit
+         * @description 交付审计：完整时间线 + 一致性校验 + 可恢复动作。
+         */
+        get: operations["get_delivery_audit_api_change_reviews_sessions__session_id__delivery_audit_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/delivery-ci": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Delivery Ci
+         * @description 本地受控校验门禁：逐文件比对 HEAD 内容 SHA-256 与 Apply 计划。
+         *
+         *     结果写入追加式 CI 记录；merge 必须引用 result='verified' 的记录。
+         */
+        post: operations["run_delivery_ci_api_change_reviews_sessions__session_id__delivery_ci_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/delivery-cleanup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Execute Delivery Cleanup
+         * @description 移除 Worktree 目录并尝试安全删除分支；分支未合并时保留并记为 partial。
+         */
+        post: operations["execute_delivery_cleanup_api_change_reviews_sessions__session_id__delivery_cleanup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/delivery-commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Execute Delivery Commit
+         * @description 受控 Commit：把一条已成功的 Apply 提交为 Worktree commit。
+         *
+         *     设备端逐路径过 files_scope 并校验 expected_head；提交成功后回写
+         *     worktree base_commit。不 push 远端。
+         */
+        post: operations["execute_delivery_commit_api_change_reviews_sessions__session_id__delivery_commit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/delivery-commits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Delivery Commits
+         * @description Commit / CI / Merge 历史（追加式）。
+         */
+        get: operations["list_delivery_commits_api_change_reviews_sessions__session_id__delivery_commits_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/delivery-gate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Session Delivery Gate
+         * @description 交付门禁：阻断项 + 当前授权 + 当前用户可执行动作。
+         *
+         *     确定性评估，不调用模型；``fingerprint`` 会随任何审查状态变化而改变。
+         */
+        get: operations["session_delivery_gate_api_change_reviews_sessions__session_id__delivery_gate_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/delivery-gate/authorizations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Delivery Authorizations
+         * @description 交付授权历史（追加式）。最新一条即当前授权。
+         */
+        get: operations["list_delivery_authorizations_api_change_reviews_sessions__session_id__delivery_gate_authorizations_get"];
+        put?: never;
+        /**
+         * Authorize Session Delivery
+         * @description 人工放行 / 豁免 / 拒绝交付。
+         *
+         *     - APPROVE：门禁无阻断项时成立；
+         *     - WAIVE：逐项列出可豁免的阻断项，并给出理由；
+         *     - REJECT：随时可追加，撤销此前的放行意图。
+         */
+        post: operations["authorize_session_delivery_api_change_reviews_sessions__session_id__delivery_gate_authorizations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/delivery-merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Execute Delivery Merge
+         * @description 受控 Merge：目标分支由请求显式指定，设备端复核后 --no-ff 合并。
+         *
+         *     前置条件：commit 已提交且 CI 校验 verified；冲突时设备端自动 abort，
+         *     服务端以 409 留痕。不 push 远端。
+         */
+        post: operations["execute_delivery_merge_api_change_reviews_sessions__session_id__delivery_merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/delivery-recover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Execute Delivery Recovery
+         * @description 统一恢复入口：回滚未提交的 Apply、还原单文件、或重跑 CI。
+         */
+        post: operations["execute_delivery_recovery_api_change_reviews_sessions__session_id__delivery_recover_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/change-reviews/sessions/{session_id}/delivery-recovery-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Delivery Recovery Plan
+         * @description 只读恢复建议：可撤销的 Apply、可重跑的 CI、可重试的 Merge 与清理。
+         */
+        get: operations["get_delivery_recovery_plan_api_change_reviews_sessions__session_id__delivery_recovery_plan_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/change-reviews/sessions/{session_id}/diff": {
         parameters: {
             query?: never;
@@ -2046,9 +2393,10 @@ export interface paths {
         };
         /**
          * Session Human Decisions
-         * @description 人工审核队列：需要人工处理的决策 + 已存在的追加式人工裁决。
+         * @description 人工审核队列：待人工处理的决策 + 审核任务 + 已成立的追加式裁决。
          *
-         *     只读。正式提交人工裁决的写入端点尚未提供，返回的 `canSubmit` 恒为 false，
+         *     `canSubmit=true` 表示当前用户可直接对已有 assignment 提交裁决；
+         *     `canCreateAssignment=true` 表示该 Decision 需要先创建审核任务。
          *     UI 不得把 Finding 级 feedback 当成人工裁决。
          */
         get: operations["session_human_decisions_api_change_reviews_sessions__session_id__human_decisions_get"];
@@ -2412,6 +2760,8 @@ export interface paths {
          *     每一类都标注来源，并说明因预算被省略的条数，便于排查「模型为什么没看到
          *     某条规范」，而不是只能从生成的答案反推。``bill`` 给出按模型估算的
          *     token 用量与预算，``why`` 给出每条的命中理由。
+         *
+         *     ``project_id`` 只影响项目级经验（E2E-06-04）：不传时不会注入任何项目经验。
          */
         get: operations["get_context_bundle_api_context_bundle_get"];
         put?: never;
@@ -6014,6 +6364,99 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/repository": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Project Repository */
+        get: operations["get_project_repository_api_projects__project_id__repository_get"];
+        /** Bind Project Repository */
+        put: operations["bind_project_repository_api_projects__project_id__repository_put"];
+        post?: never;
+        /** Unbind Project Repository */
+        delete: operations["unbind_project_repository_api_projects__project_id__repository_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/workspaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Project Workspaces */
+        get: operations["list_project_workspaces_api_projects__project_id__workspaces_get"];
+        put?: never;
+        /** Bind Project Workspace */
+        post: operations["bind_project_workspace_api_projects__project_id__workspaces_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/workspaces/{workspace_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Unbind Project Workspace */
+        delete: operations["unbind_project_workspace_api_projects__project_id__workspaces__workspace_id__delete"];
+        options?: never;
+        head?: never;
+        /** Verify Project Workspace */
+        patch: operations["verify_project_workspace_api_projects__project_id__workspaces__workspace_id__patch"];
+        trace?: never;
+    };
+    "/api/projects/{project_id}/worktrees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Project Worktrees */
+        get: operations["list_project_worktrees_api_projects__project_id__worktrees_get"];
+        put?: never;
+        /** Bind Project Worktree */
+        post: operations["bind_project_worktree_api_projects__project_id__worktrees_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/worktrees/{worktree_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Unbind Unused Project Worktree
+         * @description Remove only an unused ready binding; execution history remains immutable.
+         */
+        delete: operations["unbind_unused_project_worktree_api_projects__project_id__worktrees__worktree_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/push/devices": {
         parameters: {
             query?: never;
@@ -6708,6 +7151,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/team-runs/{run_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Team Run */
+        post: operations["cancel_team_run_api_team_runs__run_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/teams": {
         parameters: {
             query?: never;
@@ -6738,6 +7198,26 @@ export interface paths {
         post?: never;
         /** Delete Team */
         delete: operations["delete_team_api_teams__team_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/teams/{team_id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan Team
+         * @description Preview the existing Team planner output without creating a run.
+         */
+        post: operations["plan_team_api_teams__team_id__plan_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -7568,6 +8048,21 @@ export interface components {
             /** System Prompt */
             system_prompt?: string | null;
         };
+        /** AgentWorktreeBindRequest */
+        AgentWorktreeBindRequest: {
+            /** Base Commit */
+            base_commit: string;
+            /** Branch */
+            branch: string;
+            /** Device Id */
+            device_id: string;
+            /** Path */
+            path: string;
+            /** Task Id */
+            task_id: string;
+            /** Workspace Id */
+            workspace_id: string;
+        };
         /** AliasCreateRequest */
         AliasCreateRequest: {
             /** Alias */
@@ -7637,6 +8132,10 @@ export interface components {
          * @description ``execute_analysis_batch``（``**result`` 由 Reviewer 执行层给出）。
          */
         AnalysisBatchExecuted: {
+            /** Autovalidation */
+            autoValidation?: {
+                [key: string]: unknown;
+            } | null;
             /** Decisionids */
             decisionIds?: string[] | null;
             /** Decisionrunid */
@@ -7711,6 +8210,8 @@ export interface components {
             id: string;
             /** Reason */
             reason: string;
+            /** Resolutionid */
+            resolutionId: string | null;
             /** Sequence */
             sequence: number;
             /** Verdict */
@@ -8086,6 +8587,125 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** ConflictHumanDecisionRequest */
+        ConflictHumanDecisionRequest: {
+            /** Action */
+            action: string;
+            /** Decisionid */
+            decisionId: string;
+            /**
+             * Newdecision
+             * @default
+             */
+            newDecision: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
+        /**
+         * ConflictHumanDecisionResponse
+         * @description ``conflict_resolution.human_review.apply_human_review`` + 自动验证。
+         */
+        ConflictHumanDecisionResponse: {
+            /** Action */
+            action: string;
+            /** Autovalidation */
+            autoValidation?: {
+                [key: string]: unknown;
+            } | null;
+            /** Createdat */
+            createdAt: string;
+            /** Decisionid */
+            decisionId: string;
+            /** Decisionrunid */
+            decisionRunId: string;
+            /** Humandecisionid */
+            humanDecisionId: string;
+            /** Newdecision */
+            newDecision: string;
+            /** Previousdecision */
+            previousDecision: string;
+            /** Reason */
+            reason: string;
+            /** Resolutionid */
+            resolutionId: string;
+        };
+        /**
+         * ConflictHumanReviewMember
+         * @description 冲突复核包的成员建议（``load_resolution_members`` + decisionId）。
+         */
+        ConflictHumanReviewMember: {
+            /** Decisionid */
+            decisionId: string;
+            /** Findingid */
+            findingId: string;
+            /** Id */
+            id: string;
+            /** Reason */
+            reason: string;
+            /** Suggestedseverity */
+            suggestedSeverity: string | null;
+            /** Suggestedverdict */
+            suggestedVerdict: string | null;
+        };
+        /**
+         * ConflictHumanReviewPacket
+         * @description ``conflict_resolution.human_review.human_review_packet``。
+         */
+        ConflictHumanReviewPacket: {
+            /** Canonicalfindingid */
+            canonicalFindingId: string | null;
+            /** Conflictgroupid */
+            conflictGroupId: string;
+            /** Conflicttype */
+            conflictType: string;
+            /** Createdat */
+            createdAt: string;
+            /** Decisionhistories */
+            decisionHistories: unknown[];
+            /** Decisionrunid */
+            decisionRunId: string;
+            /** Evidencesnapshot */
+            evidenceSnapshot: unknown[];
+            /** Id */
+            id: string;
+            /** Members */
+            members: components["schemas"]["ConflictHumanReviewMember"][];
+            /** Rationale */
+            rationale: string;
+            /** Requesthash */
+            requestHash: string;
+            /** Resolution */
+            resolution: string;
+            /** Resolverversion */
+            resolverVersion: string;
+            /** Sessionid */
+            sessionId: string;
+            /** Status */
+            status: string;
+        };
+        /** ConflictHumanReviewQueue */
+        ConflictHumanReviewQueue: {
+            /** Items */
+            items: components["schemas"]["ConflictHumanReviewQueueItem"][];
+            /** Sessionid */
+            sessionId: string;
+        };
+        /** ConflictHumanReviewQueueItem */
+        ConflictHumanReviewQueueItem: {
+            /** Conflictgroupid */
+            conflictGroupId: string;
+            /** Conflicttype */
+            conflictType: string;
+            /** Decisionrunid */
+            decisionRunId: string;
+            /** Rationale */
+            rationale: string;
+            /** Resolutionid */
+            resolutionId: string;
+        };
         /** ConflictMemberDecision */
         ConflictMemberDecision: {
             /** Confidence */
@@ -8223,6 +8843,10 @@ export interface components {
          * @description ``resolve_batch_conflicts``（``**result`` 由 resolver 给出）。
          */
         ConflictResolutionRun: {
+            /** Autovalidation */
+            autoValidation?: {
+                [key: string]: unknown;
+            } | null;
             /** Decisionrunid */
             decisionRunId: string;
             /** Needshuman */
@@ -8581,6 +9205,638 @@ export interface components {
         DeleteDigestResponse: {
             /** Deleted */
             deleted: boolean;
+        };
+        /**
+         * DeliveryApplyFileResult
+         * @description ``delivery.repository.apply_file_row``：逐文件结果。
+         */
+        DeliveryApplyFileResult: {
+            /** Aftersha256 */
+            afterSha256: string;
+            /** Backup */
+            backup: string;
+            /** Beforesha256 */
+            beforeSha256: string;
+            /** Changekind */
+            changeKind: string;
+            /** Error */
+            error: string;
+            /** Path */
+            path: string;
+            /** Status */
+            status: string;
+        };
+        /** DeliveryApplyHistory */
+        DeliveryApplyHistory: {
+            /** Items */
+            items: components["schemas"]["DeliveryApplyRecord"][];
+            /** Sessionid */
+            sessionId: string;
+        };
+        /**
+         * DeliveryApplyPlan
+         * @description ``delivery.apply.build_plan``：只读计划（设备未写入任何文件）。
+         */
+        DeliveryApplyPlan: {
+            /** Deviceid */
+            deviceId: string;
+            /** Digestid */
+            digestId: string;
+            /** Errors */
+            errors: {
+                [key: string]: unknown;
+            }[];
+            /** Evaluatedat */
+            evaluatedAt: string;
+            /** Files */
+            files: components["schemas"]["DeliveryApplyPlanFile"][];
+            /** Planhash */
+            planHash: string;
+            /** Ready */
+            ready: boolean;
+            /** Sessionid */
+            sessionId: string;
+            /** Summary */
+            summary: {
+                [key: string]: unknown;
+            };
+            /** Worktreeid */
+            worktreeId: string;
+            /** Worktreestatus */
+            worktreeStatus: string;
+        };
+        /**
+         * DeliveryApplyPlanFile
+         * @description ``delivery.apply._plan_file``：单个文件的计划行。
+         */
+        DeliveryApplyPlanFile: {
+            /** Additions */
+            additions: number;
+            /** Aftersha256 */
+            afterSha256: string;
+            /** Beforesha256 */
+            beforeSha256: string;
+            /** Changekind */
+            changeKind: string;
+            /** Conflictcode */
+            conflictCode: string | null;
+            /** Deletions */
+            deletions: number;
+            /** Hunks */
+            hunks: number;
+            /** Path */
+            path: string;
+            /** Reason */
+            reason: string;
+            /** State */
+            state: string;
+        };
+        /** DeliveryApplyPlanRequest */
+        DeliveryApplyPlanRequest: {
+            /** Worktreeid */
+            worktreeId: string;
+        };
+        /**
+         * DeliveryApplyRecord
+         * @description ``delivery.repository.apply_row``：追加式 Apply 记录。
+         */
+        DeliveryApplyRecord: {
+            /** Actoruserid */
+            actorUserId: string;
+            /** Alreadyappliedcount */
+            alreadyAppliedCount: number;
+            /** Appliedcount */
+            appliedCount: number;
+            /** Authorizationid */
+            authorizationId: string;
+            /** Completedat */
+            completedAt: string | null;
+            /** Createdat */
+            createdAt: string;
+            /** Deviceid */
+            deviceId: string;
+            /** Digestid */
+            digestId: string;
+            /** Error */
+            error: string;
+            /** Failedcount */
+            failedCount: number;
+            /** Filecount */
+            fileCount: number;
+            /** Gatefingerprint */
+            gateFingerprint: string;
+            /** Id */
+            id: string;
+            /** Plan */
+            plan: {
+                [key: string]: unknown;
+            };
+            /** Planhash */
+            planHash: string;
+            /** Requesthash */
+            requestHash: string;
+            /** Requestid */
+            requestId: string | null;
+            /** Sessionid */
+            sessionId: string;
+            /** Status */
+            status: string;
+            /** Worktreeid */
+            worktreeId: string;
+        };
+        /**
+         * DeliveryApplyRequest
+         * @description ``delivery.apply.execute``：计划确认 + 授权校验。
+         */
+        DeliveryApplyRequest: {
+            /** Authorizationid */
+            authorizationId: string;
+            /** Planhash */
+            planHash: string;
+            /** Worktreeid */
+            worktreeId: string;
+        };
+        /** DeliveryApplyResponse */
+        DeliveryApplyResponse: {
+            apply: components["schemas"]["DeliveryApplyRecord"];
+            /** Files */
+            files: components["schemas"]["DeliveryApplyFileResult"][];
+            /** Reused */
+            reused: boolean;
+        };
+        /**
+         * DeliveryAudit
+         * @description ``delivery.recovery.audit``：完整交付审计视图。
+         */
+        DeliveryAudit: {
+            /** Consistency */
+            consistency: components["schemas"]["DeliveryConsistencyCheck"][];
+            /** Consistent */
+            consistent: boolean;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Digestid */
+            digestId: string;
+            /** Gate */
+            gate: {
+                [key: string]: unknown;
+            };
+            /** Recoverable */
+            recoverable: components["schemas"]["DeliveryRecoverableAction"][];
+            /** Sessionid */
+            sessionId: string;
+            /** Steps */
+            steps: components["schemas"]["DeliveryAuditStep"][];
+            /** Worktree */
+            worktree: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * DeliveryAuditStep
+         * @description 交付时间线的一个节点（授权 / Apply / Commit / CI / Merge / 恢复 / 清理）。
+         */
+        DeliveryAuditStep: {
+            /** At */
+            at: string;
+            /** Record */
+            record: {
+                [key: string]: unknown;
+            };
+            /** Stage */
+            stage: string;
+            /** Status */
+            status: string;
+        };
+        /** DeliveryAuthorizationHistory */
+        DeliveryAuthorizationHistory: {
+            current: components["schemas"]["DeliveryAuthorizationRecord"] | null;
+            /** Deliverygranted */
+            deliveryGranted: boolean;
+            /** Gatefingerprint */
+            gateFingerprint: string;
+            /** Items */
+            items: components["schemas"]["DeliveryAuthorizationRecord"][];
+            /** Sessionid */
+            sessionId: string;
+        };
+        /**
+         * DeliveryAuthorizationRecord
+         * @description ``delivery.repository.authorization_row``。
+         */
+        DeliveryAuthorizationRecord: {
+            /** Action */
+            action: string;
+            /** Actoruserid */
+            actorUserId: string;
+            /** Createdat */
+            createdAt: string;
+            /** Decisionrunid */
+            decisionRunId: string | null;
+            /** Digestid */
+            digestId: string;
+            /** Gatefingerprint */
+            gateFingerprint: string;
+            /** Id */
+            id: string;
+            /** Reason */
+            reason: string;
+            /** Requesthash */
+            requestHash: string;
+            /** Requestid */
+            requestId: string | null;
+            /** Sessionid */
+            sessionId: string;
+            /** Waivedblockers */
+            waivedBlockers: string[];
+        };
+        /** DeliveryAuthorizationRequest */
+        DeliveryAuthorizationRequest: {
+            /** Action */
+            action: string;
+            /** Expectedfingerprint */
+            expectedFingerprint?: string | null;
+            /** Reason */
+            reason: string;
+            /** Waivedblockers */
+            waivedBlockers?: string[];
+        };
+        /** DeliveryAuthorizationResponse */
+        DeliveryAuthorizationResponse: {
+            authorization: components["schemas"]["DeliveryAuthorizationRecord"];
+            /** Gate */
+            gate: {
+                [key: string]: unknown;
+            };
+            /** Reused */
+            reused: boolean;
+        };
+        /** DeliveryCiBody */
+        DeliveryCiBody: {
+            /** Commitid */
+            commitId: string;
+        };
+        /** DeliveryCiCheck */
+        DeliveryCiCheck: {
+            /** Actualsha256 */
+            actualSha256: string;
+            /** Error */
+            error: string;
+            /** Expectedsha256 */
+            expectedSha256: string;
+            /** Ok */
+            ok: boolean;
+            /** Path */
+            path: string;
+        };
+        /**
+         * DeliveryCiRecord
+         * @description ``delivery.run_ci``：本地受控校验记录（merge 门禁）。
+         */
+        DeliveryCiRecord: {
+            /** Actoruserid */
+            actorUserId: string;
+            /** Checks */
+            checks: components["schemas"]["DeliveryCiCheck"][];
+            /** Commitid */
+            commitId: string;
+            /** Createdat */
+            createdAt: string;
+            /** Deviceid */
+            deviceId: string;
+            /** Error */
+            error: string;
+            /** Id */
+            id: string;
+            /** Requesthash */
+            requestHash: string;
+            /** Requestid */
+            requestId: string | null;
+            /** Result */
+            result: string;
+            /** Sessionid */
+            sessionId: string;
+            /** Worktreeid */
+            worktreeId: string;
+        };
+        /** DeliveryCiResponse */
+        DeliveryCiResponse: {
+            ci: components["schemas"]["DeliveryCiRecord"];
+            /** Reused */
+            reused: boolean;
+        };
+        /**
+         * DeliveryCleanupRecord
+         * @description ``delivery.repository.cleanup_row``：追加式清理记录。
+         */
+        DeliveryCleanupRecord: {
+            /** Actoruserid */
+            actorUserId: string;
+            /** Branch */
+            branch: string;
+            /** Brancherror */
+            branchError: string;
+            /** Branchremoved */
+            branchRemoved: boolean;
+            /** Createdat */
+            createdAt: string;
+            /** Deviceid */
+            deviceId: string;
+            /** Error */
+            error: string;
+            /** Id */
+            id: string;
+            /** Pathremoved */
+            pathRemoved: boolean;
+            /** Requesthash */
+            requestHash: string;
+            /** Requestid */
+            requestId: string | null;
+            /** Sessionid */
+            sessionId: string;
+            /** Status */
+            status: string;
+            /** Worktreeid */
+            worktreeId: string;
+        };
+        /** DeliveryCleanupRequest */
+        DeliveryCleanupRequest: {
+            /** Worktreeid */
+            worktreeId: string;
+        };
+        /** DeliveryCleanupResponse */
+        DeliveryCleanupResponse: {
+            cleanup: components["schemas"]["DeliveryCleanupRecord"];
+            /** Reused */
+            reused: boolean;
+        };
+        /** DeliveryCommitBody */
+        DeliveryCommitBody: {
+            /** Applyid */
+            applyId: string;
+            /** Message */
+            message: string;
+        };
+        /** DeliveryCommitHistory */
+        DeliveryCommitHistory: {
+            /** Items */
+            items: {
+                [key: string]: unknown;
+            }[];
+            /** Sessionid */
+            sessionId: string;
+        };
+        /**
+         * DeliveryCommitRecord
+         * @description ``delivery.commit``：追加式 Worktree Commit 记录。
+         */
+        DeliveryCommitRecord: {
+            /** Actoruserid */
+            actorUserId: string;
+            /** Applyid */
+            applyId: string;
+            /** Authorizationid */
+            authorizationId: string;
+            /** Branch */
+            branch: string;
+            /** Commithash */
+            commitHash: string;
+            /** Createdat */
+            createdAt: string;
+            /** Deviceid */
+            deviceId: string;
+            /** Digestid */
+            digestId: string;
+            /** Filecount */
+            fileCount: number;
+            /** Gatefingerprint */
+            gateFingerprint: string;
+            /** Id */
+            id: string;
+            /** Message */
+            message: string;
+            /** Parenthead */
+            parentHead: string;
+            /** Requesthash */
+            requestHash: string;
+            /** Requestid */
+            requestId: string | null;
+            /** Sessionid */
+            sessionId: string;
+            /** Status */
+            status: string;
+            /** Worktreeid */
+            worktreeId: string;
+        };
+        /** DeliveryCommitResponse */
+        DeliveryCommitResponse: {
+            commit: components["schemas"]["DeliveryCommitRecord"];
+            /** Reused */
+            reused: boolean;
+        };
+        /**
+         * DeliveryConsistencyCheck
+         * @description 服务端记录之间的一致性校验（用于发现断链，而不是只看单步成功）。
+         */
+        DeliveryConsistencyCheck: {
+            /** Code */
+            code: string;
+            /** Detail */
+            detail: string;
+            /** Ok */
+            ok: boolean;
+        };
+        /** DeliveryGateBlocker */
+        DeliveryGateBlocker: {
+            /** Code */
+            code: string;
+            /** Count */
+            count: number;
+            /** Detail */
+            detail: string;
+            /** Items */
+            items: string[];
+            /** Waivable */
+            waivable: boolean;
+        };
+        /**
+         * DeliveryGateView
+         * @description ``delivery.service.gate_view``：门禁 + 当前授权 + 可执行动作。
+         */
+        DeliveryGateView: {
+            /** Agentstatuses */
+            agentStatuses: {
+                [key: string]: unknown;
+            }[];
+            /** Allowedactions */
+            allowedActions: string[];
+            authorization: components["schemas"]["DeliveryAuthorizationRecord"] | null;
+            /** Blockers */
+            blockers: components["schemas"]["DeliveryGateBlocker"][];
+            /** Canauthorize */
+            canAuthorize: boolean;
+            /** Decisionrunid */
+            decisionRunId: string | null;
+            /** Deliverygranted */
+            deliveryGranted: boolean;
+            /** Digestid */
+            digestId: string;
+            /** Evaluatedat */
+            evaluatedAt: string;
+            /** Fingerprint */
+            fingerprint: string;
+            /** Openassignmentcount */
+            openAssignmentCount: number;
+            /** Ready */
+            ready: boolean;
+            /** Sessionid */
+            sessionId: string;
+            /** Summary */
+            summary: {
+                [key: string]: unknown;
+            };
+        };
+        /** DeliveryMergeBody */
+        DeliveryMergeBody: {
+            /** Commitid */
+            commitId: string;
+            /** Message */
+            message: string;
+            /** Targetbranch */
+            targetBranch: string;
+        };
+        /**
+         * DeliveryMergeRecord
+         * @description ``delivery.execute_merge``：追加式 Merge 记录。
+         */
+        DeliveryMergeRecord: {
+            /** Actoruserid */
+            actorUserId: string;
+            /** Branch */
+            branch: string;
+            /** Cirunid */
+            ciRunId: string;
+            /** Commitid */
+            commitId: string;
+            /** Createdat */
+            createdAt: string;
+            /** Deviceid */
+            deviceId: string;
+            /** Headafter */
+            headAfter: string;
+            /** Id */
+            id: string;
+            /** Mergedcommit */
+            mergedCommit: string;
+            /** Message */
+            message: string;
+            /** Requesthash */
+            requestHash: string;
+            /** Requestid */
+            requestId: string | null;
+            /** Sessionid */
+            sessionId: string;
+            /** Status */
+            status: string;
+            /** Targetbranch */
+            targetBranch: string;
+            /** Worktreeid */
+            worktreeId: string;
+        };
+        /** DeliveryMergeResponse */
+        DeliveryMergeResponse: {
+            merge: components["schemas"]["DeliveryMergeRecord"];
+            /** Reused */
+            reused: boolean;
+        };
+        /** DeliveryRecoverableAction */
+        DeliveryRecoverableAction: {
+            /** Action */
+            action: string;
+            /** Applyid */
+            applyId?: string | null;
+            /** Commitid */
+            commitId?: string | null;
+            /** Reason */
+            reason: string;
+            /** Worktreeid */
+            worktreeId?: string | null;
+        };
+        /** DeliveryRecoveryPlan */
+        DeliveryRecoveryPlan: {
+            /** Actions */
+            actions: components["schemas"]["DeliveryRecoverableAction"][];
+            /** Consistent */
+            consistent: boolean;
+            /** Sessionid */
+            sessionId: string;
+            /** Worktree */
+            worktree: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * DeliveryRecoveryRecord
+         * @description ``delivery.repository.recovery_row``：追加式恢复记录。
+         */
+        DeliveryRecoveryRecord: {
+            /** Actoruserid */
+            actorUserId: string;
+            /** Applyid */
+            applyId: string;
+            /** Createdat */
+            createdAt: string;
+            /** Deviceid */
+            deviceId: string;
+            /** Error */
+            error: string;
+            /** Files */
+            files: {
+                [key: string]: unknown;
+            }[];
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Requesthash */
+            requestHash: string;
+            /** Requestid */
+            requestId: string | null;
+            /** Sessionid */
+            sessionId: string;
+            /** Status */
+            status: string;
+            /** Worktreeid */
+            worktreeId: string;
+        };
+        /**
+         * DeliveryRecoveryRequest
+         * @description ``delivery.recovery`` 的统一恢复入口。
+         *
+         *     - ``ROLLBACK_APPLY``：撤销尚未 commit 的 Apply（需要 applyId）
+         *     - ``RESTORE_FILE``：还原单个文件（需要 applyId + path）
+         *     - ``RETRY_CI``：重跑同一 commit 的校验（需要 commitId）
+         */
+        DeliveryRecoveryRequest: {
+            /** Action */
+            action: string;
+            /** Applyid */
+            applyId?: string | null;
+            /** Commitid */
+            commitId?: string | null;
+            /** Path */
+            path?: string | null;
+        };
+        /** DeliveryRecoveryResponse */
+        DeliveryRecoveryResponse: {
+            /** Action */
+            action: string;
+            ci?: components["schemas"]["DeliveryCiRecord"] | null;
+            recovery?: components["schemas"]["DeliveryRecoveryRecord"] | null;
+            /** Reused */
+            reused: boolean;
         };
         /** DeviceCapabilitiesRequest */
         DeviceCapabilitiesRequest: {
@@ -9217,6 +10473,8 @@ export interface components {
             previousDecision: string | null;
             /** Reason */
             reason: string;
+            /** Resolutionid */
+            resolutionId: string | null;
             /** Sequence */
             sequence: number;
             /** Verdict */
@@ -9224,6 +10482,8 @@ export interface components {
         };
         /** HumanReviewQueue */
         HumanReviewQueue: {
+            /** Cancreateassignment */
+            canCreateAssignment: boolean;
             /** Cansubmit */
             canSubmit: boolean;
             /** Items */
@@ -9233,9 +10493,14 @@ export interface components {
         };
         /**
          * HumanReviewQueueItem
-         * @description ``session_human_decisions`` 的列表项（只读旧队列）。
+         * @description 人工审核队列条目：Decision + 可选审核任务 + 已成立裁决。
          */
         HumanReviewQueueItem: {
+            assignment: components["schemas"]["QueueAssignment"] | null;
+            /** Cancreateassignment */
+            canCreateAssignment: boolean;
+            /** Cansubmit */
+            canSubmit: boolean;
             /** Confidence */
             confidence: number | null;
             /** Createdat */
@@ -9944,6 +11209,61 @@ export interface components {
             user_id: string;
         };
         /**
+         * ProjectRepositoryBindRequest
+         * @description 绑定项目的代码仓库身份；本地路径属于设备 Workspace，不在这里。
+         */
+        ProjectRepositoryBindRequest: {
+            /**
+             * Default Branch
+             * @default main
+             */
+            default_branch: string;
+            /**
+             * Provider
+             * @default local_git
+             * @constant
+             */
+            provider: "local_git";
+            /** Repository Identity */
+            repository_identity: string;
+            /** Repository Url */
+            repository_url?: string | null;
+        };
+        /**
+         * ProjectWorkspaceBindRequest
+         * @description 绑定某台设备上经过 Tauri 授权的本地 Git 工作区。
+         */
+        ProjectWorkspaceBindRequest: {
+            /** Branch */
+            branch?: string | null;
+            /** Device Id */
+            device_id: string;
+            /** Git Root */
+            git_root: string;
+            /** Local Path */
+            local_path: string;
+            /**
+             * Status
+             * @default active
+             * @enum {string}
+             */
+            status: "active" | "missing" | "dirty" | "error";
+        };
+        /**
+         * ProjectWorkspaceUpdateRequest
+         * @description 重新校验后回写状态；所有字段可选，未提供的保持原值。
+         */
+        ProjectWorkspaceUpdateRequest: {
+            /** Branch */
+            branch?: string | null;
+            /** Git Root */
+            git_root?: string | null;
+            /** Local Path */
+            local_path?: string | null;
+            /** Status */
+            status?: ("active" | "missing" | "dirty" | "error") | null;
+        };
+        /**
          * ProposedDecision
          * @description ``reviewer_persistence.get_proposed_decisions`` 元素。
          */
@@ -10006,6 +11326,8 @@ export interface components {
             context?: components["schemas"]["ChatContextRequest"] | null;
             /** Conversation Id */
             conversation_id?: string | null;
+            /** Device Id */
+            device_id?: string | null;
             /**
              * Limit
              * @default 5
@@ -10023,9 +11345,31 @@ export interface components {
             project_id?: string | null;
             /** Question */
             question: string;
+            /** Repository Id */
+            repository_id?: string | null;
             skill_selection?: components["schemas"]["SkillSelectionRequest"];
             /** Task Id */
             task_id?: string | null;
+            /** Workspace Id */
+            workspace_id?: string | null;
+            /** Worktree Id */
+            worktree_id?: string | null;
+        };
+        /**
+         * QueueAssignment
+         * @description 队列里可直接提交的审核任务摘要（``human_review.service.queue``）。
+         */
+        QueueAssignment: {
+            /** Assigneduserid */
+            assignedUserId: string | null;
+            /** Cansubmit */
+            canSubmit: boolean;
+            /** Id */
+            id: string;
+            /** Status */
+            status: string;
+            /** Version */
+            version: number;
         };
         /**
          * ReconcileBody
@@ -11156,6 +12500,10 @@ export interface components {
             description: string;
             /** Due At */
             due_at?: string | null;
+            /** Files Scope */
+            files_scope?: {
+                [key: string]: unknown;
+            } | null;
             /** Parent Task Id */
             parent_task_id?: string | null;
             /**
@@ -11246,6 +12594,10 @@ export interface components {
             description?: string | null;
             /** Due At */
             due_at?: string | null;
+            /** Files Scope */
+            files_scope?: {
+                [key: string]: unknown;
+            } | null;
             /** Parent Task Id */
             parent_task_id?: string | null;
             /** Priority */
@@ -11290,8 +12642,17 @@ export interface components {
             /** Supervisor Agent Id */
             supervisor_agent_id?: string | null;
         };
+        /** TeamPlanRequest */
+        TeamPlanRequest: {
+            /** Max Tasks */
+            max_tasks?: number | null;
+            /** Objective */
+            objective: string;
+        };
         /** TeamRunRequest */
         TeamRunRequest: {
+            /** Device Id */
+            device_id?: string | null;
             /** Knowledge Base Id */
             knowledge_base_id: string;
             /** Max Parallel */
@@ -11300,6 +12661,22 @@ export interface components {
             max_tasks?: number | null;
             /** Objective */
             objective: string;
+            /** Planned Tasks */
+            planned_tasks?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Project Id */
+            project_id?: string | null;
+            /** Repository Id */
+            repository_id?: string | null;
+            /** Run Id */
+            run_id?: string | null;
+            /** Task Id */
+            task_id?: string | null;
+            /** Workspace Id */
+            workspace_id?: string | null;
+            /** Worktree Ids */
+            worktree_ids?: string[];
         };
         /**
          * TemplateRequest
@@ -12900,6 +14277,39 @@ export interface operations {
                 run_id: string;
                 snapshot_id: string;
                 item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_agent_run_files_scope_audit_api_agent_runs__run_id__files_scope_audit_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                run_id: string;
             };
             cookie?: never;
         };
@@ -15027,6 +16437,111 @@ export interface operations {
             };
         };
     };
+    list_conflict_human_reviews_api_change_reviews_sessions__session_id__conflict_resolutions_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictHumanReviewQueue"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_conflict_human_decision_api_change_reviews_sessions__session_id__conflict_resolutions__resolution_id__human_decisions_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+                resolution_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConflictHumanDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictHumanDecisionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    conflict_human_review_packet_api_change_reviews_sessions__session_id__conflict_resolutions__resolution_id__human_review_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+                resolution_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictHumanReviewPacket"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     session_conflicts_api_change_reviews_sessions__session_id__conflicts_get: {
         parameters: {
             query?: never;
@@ -15498,6 +17013,500 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ValidateDecisionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_delivery_apply_api_change_reviews_sessions__session_id__delivery_apply_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryApplyHistory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    execute_delivery_apply_api_change_reviews_sessions__session_id__delivery_apply_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryApplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryApplyResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    build_delivery_apply_plan_api_change_reviews_sessions__session_id__delivery_apply_plan_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryApplyPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryApplyPlan"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_delivery_audit_api_change_reviews_sessions__session_id__delivery_audit_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryAudit"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_delivery_ci_api_change_reviews_sessions__session_id__delivery_ci_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryCiBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryCiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    execute_delivery_cleanup_api_change_reviews_sessions__session_id__delivery_cleanup_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryCleanupRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryCleanupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    execute_delivery_commit_api_change_reviews_sessions__session_id__delivery_commit_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryCommitBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryCommitResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_delivery_commits_api_change_reviews_sessions__session_id__delivery_commits_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryCommitHistory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    session_delivery_gate_api_change_reviews_sessions__session_id__delivery_gate_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryGateView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_delivery_authorizations_api_change_reviews_sessions__session_id__delivery_gate_authorizations_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryAuthorizationHistory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    authorize_session_delivery_api_change_reviews_sessions__session_id__delivery_gate_authorizations_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryAuthorizationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryAuthorizationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    execute_delivery_merge_api_change_reviews_sessions__session_id__delivery_merge_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryMergeBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryMergeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    execute_delivery_recovery_api_change_reviews_sessions__session_id__delivery_recover_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryRecoveryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryRecoveryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_delivery_recovery_plan_api_change_reviews_sessions__session_id__delivery_recovery_plan_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryRecoveryPlan"];
                 };
             };
             /** @description Validation Error */
@@ -16468,6 +18477,7 @@ export interface operations {
             query?: {
                 question?: string;
                 agent_id?: string | null;
+                project_id?: string | null;
                 model?: string | null;
             };
             header?: {
@@ -24499,6 +26509,351 @@ export interface operations {
             };
         };
     };
+    get_project_repository_api_projects__project_id__repository_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bind_project_repository_api_projects__project_id__repository_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectRepositoryBindRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unbind_project_repository_api_projects__project_id__repository_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_project_workspaces_api_projects__project_id__workspaces_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bind_project_workspace_api_projects__project_id__workspaces_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectWorkspaceBindRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unbind_project_workspace_api_projects__project_id__workspaces__workspace_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verify_project_workspace_api_projects__project_id__workspaces__workspace_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectWorkspaceUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_project_worktrees_api_projects__project_id__worktrees_get: {
+        parameters: {
+            query?: {
+                task_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bind_project_worktree_api_projects__project_id__worktrees_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentWorktreeBindRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unbind_unused_project_worktree_api_projects__project_id__worktrees__worktree_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                project_id: string;
+                worktree_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     register_device_api_push_devices_post: {
         parameters: {
             query?: never;
@@ -26016,6 +28371,39 @@ export interface operations {
             };
         };
     };
+    cancel_team_run_api_team_runs__run_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_teams_api_teams_get: {
         parameters: {
             query?: never;
@@ -26101,6 +28489,43 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    plan_team_api_teams__team_id__plan_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
             };
             /** @description Validation Error */
             422: {

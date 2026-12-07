@@ -85,6 +85,7 @@ pub enum ServerFrame {
         arguments: Value,
         deadline_ms: Option<u64>,
         route: Option<InvokeRoute>,
+        execution_context: Option<Value>,
     },
     CatalogOk {
         revision: u64,
@@ -141,6 +142,7 @@ impl ServerFrame {
                 arguments: value.get("arguments").cloned().unwrap_or_else(|| json!({})),
                 deadline_ms: value.get("deadline_ms").and_then(Value::as_u64),
                 route: parse_route(value.get("route")),
+                execution_context: value.get("execution_context").cloned(),
             },
             CATALOG_OK => Self::CatalogOk {
                 revision: value.get("revision").and_then(Value::as_u64).unwrap_or(0),
@@ -376,12 +378,14 @@ mod tests {
                 arguments,
                 deadline_ms,
                 route,
+                execution_context,
             } => {
                 assert_eq!(request_id, "r1");
                 assert_eq!(tool, "local_list_dir");
                 assert_eq!(arguments, json!({}));
                 assert_eq!(deadline_ms, None);
                 assert!(route.is_none());
+                assert!(execution_context.is_none());
             }
             other => panic!("unexpected frame: {other:?}"),
         }

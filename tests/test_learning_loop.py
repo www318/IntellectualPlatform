@@ -113,7 +113,10 @@ def test_rejected_candidate_does_not_publish():
         )
         assert rejected.status_code == 200
         assert rejected.json()["status"] == "rejected"
-        assert client.get("/api/skills", headers=_headers(account)).json()["skills"] == []
+        assert [
+            item for item in client.get("/api/skills", headers=_headers(account)).json()["skills"]
+            if item["source"] == "learned"
+        ] == []
 
 
 def test_candidate_requires_a_completed_run_with_steps():

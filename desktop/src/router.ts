@@ -35,6 +35,7 @@ export type ViewName =
   | "activity"
   | "memory"
   | "memory-internals"
+  | "context-lens"
   | "graph"
   | "datasources"
   | "intelligence"
@@ -45,6 +46,7 @@ export type ViewName =
   | "a2a"
   | "integrations"
   | "settings"
+  | "enterprise-overview"
   | "policies"
   | "audit"
   | "templates"
@@ -58,6 +60,7 @@ export type ViewName =
   | "change-review-decision"
   | "change-review-conflicts"
   | "change-review-human-review"
+  | "change-review-delivery"
   | "change-review-trace"
   | "change-review-report"
   | "change-review-dashboard";
@@ -99,6 +102,7 @@ const APP_SLUGS: Record<string, ViewName> = {
   activity: "activity",
   memory: "memory",
   "memory-internals": "memory-internals",
+  "context-lens": "context-lens",
   graph: "graph",
   datasources: "datasources",
   intelligence: "intelligence",
@@ -109,6 +113,7 @@ const APP_SLUGS: Record<string, ViewName> = {
   a2a: "a2a",
   integrations: "integrations",
   settings: "settings",
+  "enterprise-overview": "enterprise-overview",
   policies: "policies",
   audit: "audit",
   templates: "templates",
@@ -122,6 +127,7 @@ const APP_SLUGS: Record<string, ViewName> = {
   "change-review-decision": "change-review-decision",
   "change-review-conflicts": "change-review-conflicts",
   "change-review-human-review": "change-review-human-review",
+  "change-review-delivery": "change-review-delivery",
   "change-review-trace": "change-review-trace",
   "change-review-report": "change-review-report",
   "change-review-dashboard": "change-review-dashboard",
@@ -199,6 +205,7 @@ const ID_VIEWS: ReadonlySet<ViewName> = new Set<ViewName>([
   "change-review-decision",
   "change-review-conflicts",
   "change-review-human-review",
+  "change-review-delivery",
   "change-review-trace",
   "change-review-report",
 ]);

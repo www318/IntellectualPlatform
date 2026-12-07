@@ -476,7 +476,7 @@ export function SettingsPage({
               <div className="cx-admin-card" key={candidate.id}>
                 <strong>{candidate.name}</strong>
                 <small>
-                  score {candidate.score.toFixed(2)} · {candidate.agent_name || "无 Agent"} · run {shortId(candidate.run_id)}
+                  score {candidate.score.toFixed(2)} · {candidate.agent_name || "无 Agent"} · run {shortId(candidate.run_id ?? "")}
                 </small>
                 <small>{candidate.description}</small>
                 <div className="cx-admin-actions">

@@ -376,6 +376,7 @@ def append_human_decision(
     action: str,
     new_decision: str = "",
     reason: str = "",
+    resolution_id: str | None = None,
 ) -> HumanDecision:
     """追加人工裁决；从不改写已有 Decision 行。"""
     if action not in HUMAN_ACTIONS:
@@ -389,8 +390,9 @@ def append_human_decision(
     human_id = str(uuid.uuid4())
     row = db.execute(
         "INSERT INTO change_review_human_decisions("
-        "id,tenant_id,decision_id,actor_user_id,action,previous_decision,new_decision,reason"
-        ") VALUES(?,?,?,?,?,?,?,?) RETURNING *",
+        "id,tenant_id,decision_id,actor_user_id,action,previous_decision,new_decision,"
+        "reason,resolution_id"
+        ") VALUES(?,?,?,?,?,?,?,?,?) RETURNING *",
         (
             human_id,
             tenant_id,
@@ -400,6 +402,7 @@ def append_human_decision(
             current["decision"],
             new_decision,
             reason[:2000],
+            resolution_id,
         ),
     ).fetchone()
     return HumanDecision(
@@ -411,6 +414,7 @@ def append_human_decision(
         previous_decision=row["previous_decision"] or "",
         new_decision=row["new_decision"] or "",
         reason=row["reason"] or "",
+        resolution_id=str(row["resolution_id"]) if row["resolution_id"] else None,
         created_at=_stamp(row["created_at"]),
     )
 

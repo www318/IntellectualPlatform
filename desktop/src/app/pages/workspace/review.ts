@@ -129,10 +129,11 @@ export function isSensitivePath(path: string): boolean {
 
 /** 文件路径 + 状态签名；用于发现 Git 列表变化。 */
 export function gitFilesSignature(files: GitFile[]): string {
+  // 分隔符不能是 NUL：签名会随 Digest 持久化到 Postgres text 字段。
   return files
     .map(
       (file) =>
-        `${file.path}\u0000${file.status}\u0000${file.index}${file.worktree}${
+        `${file.path}\u001f${file.status}\u001f${file.index}${file.worktree}${
           file.staged ? "s" : ""
         }${file.untracked ? "u" : ""}`,
     )

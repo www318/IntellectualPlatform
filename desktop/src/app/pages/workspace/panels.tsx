@@ -1,4 +1,4 @@
-import { Fragment, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { Fragment, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 
 import type {
   ChangeDigestDetail,
@@ -408,7 +408,6 @@ export function GitPanel(props: GitPanelProps) {
     toolBody = (
       <WorktreesBody
         worktrees={props.worktrees}
-        root={props.info.root}
         pathDraft={props.worktreePath}
         branchDraft={props.worktreeBranch}
         busy={props.worktreeBusy}
@@ -1392,6 +1391,7 @@ export interface TerminalPanelProps {
 
 export function TerminalPanel(props: TerminalPanelProps) {
   const activeTab = props.tabs.find((tab) => tab.id === props.activeId) ?? null;
+  const [view, setView] = useState<"terminal" | "runs">("terminal");
 
   function moveTabFocus(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
@@ -1420,10 +1420,14 @@ export function TerminalPanel(props: TerminalPanelProps) {
           aria-selected={tab.id === props.activeId}
           tabIndex={tab.id === props.activeId ? 0 : -1}
           data-term-tab={tab.id}
-          onClick={() => props.onSelectTab(tab.id)}
+          onClick={() => {
+            setView("terminal");
+            props.onSelectTab(tab.id);
+          }}
           onKeyDown={(event) => {
             if (event.key !== "Enter" && event.key !== " ") return;
             event.preventDefault();
+            setView("terminal");
             props.onSelectTab(tab.id);
           }}
         >
@@ -1453,8 +1457,36 @@ export function TerminalPanel(props: TerminalPanelProps) {
     <div className="ws-term-tabs" />
   );
 
+  const runBody = (
+    <div className="ws-agentlog" role="list">
+      {props.runs.length === 0 ? (
+        <EmptyState
+          title="暂无 Agent 日志"
+          description="从对话发起任务，或在终端标签关联 Agent Run 后，这里会显示真实执行记录。"
+        />
+      ) : (
+        props.runs.map((run) => (
+          <button
+            key={run.id}
+            className="ws-agentlog-row"
+            type="button"
+            role="listitem"
+            title={`打开 Run ${run.id}`}
+            onClick={() => props.onOpenRun(run.id)}
+          >
+            <span className="ws-agentlog-dot" aria-hidden="true" />
+            <span className="ws-agentlog-question">{run.question || run.id}</span>
+            <span className="ws-agentlog-status">{run.status}</span>
+          </button>
+        ))
+      )}
+    </div>
+  );
+
   const body =
-    props.error && props.tabs.length === 0 ? (
+    view === "runs" ? (
+      runBody
+    ) : props.error && props.tabs.length === 0 ? (
       <div className="ws-terminal-state">
         <ErrorState title="终端启动失败" message={props.error} retry={props.onNew} retryLabel="重试" />
       </div>
@@ -1488,6 +1520,24 @@ export function TerminalPanel(props: TerminalPanelProps) {
         onPointerDown={props.onResizeStart}
       />
       <div className="ws-term-bar">
+        <div className="ws-term-views" role="group" aria-label="底部面板视图">
+          <button
+            className={view === "terminal" ? "on" : ""}
+            type="button"
+            aria-pressed={view === "terminal"}
+            onClick={() => setView("terminal")}
+          >
+            终端
+          </button>
+          <button
+            className={view === "runs" ? "on" : ""}
+            type="button"
+            aria-pressed={view === "runs"}
+            onClick={() => setView("runs")}
+          >
+            Agent 日志
+          </button>
+        </div>
         {tabs}
         <div className="ws-term-actions">
           {activeTab ? (

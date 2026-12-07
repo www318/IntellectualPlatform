@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError } from "@ipx/ui-contract";
 
 import type { RunEventItem, TeamBoard, TeamRunSummary, TeamTask } from "../../types";
 import { fmtTime, statusMeta } from "../../ui";
@@ -8,6 +9,7 @@ import type { RunEventEnvelope as Envelope } from "../realtime/run-events";
 import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
 import { goBack, useNavigate } from "../router";
 import { Button, EmptyState, ErrorState, Insight, PageHead, StatsRow } from "../ui";
+import { CreateTeamRunDialog } from "./CreateTeamRunDialog";
 
 function toItem(envelope: Envelope, sequence: number): RunEventItem {
   return {
@@ -112,6 +114,7 @@ function TaskCard({
         {task.agent_name || "未指派"}
         {duration ? ` · ${duration}` : ""}
       </div>
+      {task.worktree ? <div className="board-card-meta">{task.worktree.branch} · Worktree {task.worktree.status} · Device {task.worktree.device_id.slice(0, 8)}</div> : null}
       {task.error ? <div className="board-card-error">{task.error.slice(0, 120)}</div> : null}
       {!task.error && task.result_summary ? (
         <div className="board-card-summary">{task.result_summary.slice(0, 100)}</div>
@@ -175,22 +178,31 @@ export function TeamsPage() {
   const [replay, setReplay] = useState<TeamReplayState>({ index: 0, playing: false, speed: 1 });
   const [taskFilter, setTaskFilter] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [boardPoll, setBoardPoll] = useState(0);
+  const [createOpen, setCreateOpen] = useState(false);
 
   const runEvents = useRealtimeEvents<RunEventItem, Envelope>(
     selectedRunId
       ? {
-          key: `${selectedRunId}:${reloadKey}`,
+          key: selectedRunId,
           open: (after, signal) => openRunEventStream(selectedRunId, after, signal),
           interpret: (envelope, cursor) => {
             const next = cursor + 1;
+            const eventType = envelope.event_type ?? "";
             return {
               item: toItem(envelope, next),
-              cursor: next,
-              terminal: envelope.event_type === "done",
+              cursor: typeof envelope.aggregate_version === "number" ? envelope.aggregate_version : next,
+              terminal: eventType.startsWith("execution.team.succeeded")
+                || eventType.startsWith("execution.team.failed")
+                || eventType.startsWith("execution.team.cancelled"),
             };
           },
           keyOf: (item) => item.event_id,
-          reconnect: false,
+          reconnect: true,
+          shouldRetry: (cause) => {
+            const status = (cause as { status?: unknown } | null)?.status;
+            return status === 404 || typeof status !== "number" || status === 408 || status === 429 || status >= 500;
+          },
         }
       : null,
   );
@@ -248,16 +260,22 @@ export function TeamsPage() {
     client
       .request<TeamBoard>(`/team-runs/${encodeURIComponent(selectedRunId)}/board`)
       .then((payload) => {
-        if (live) setBoard(payload);
+        if (live) { setBoard(payload); setError(null); }
       })
       .catch((cause: unknown) => {
-        if (live) setError(cause instanceof Error ? cause.message : String(cause));
+        if (live && !(cause instanceof ApiError && cause.status === 404)) setError(cause instanceof Error ? cause.message : String(cause));
       });
 
     return () => {
       live = false;
     };
-  }, [selectedRunId, reloadKey]);
+  }, [selectedRunId, reloadKey, boardPoll]);
+
+  useEffect(() => {
+    if (!selectedRunId || (board && ["completed", "partial", "failed", "cancelled"].includes(board.run.status))) return;
+    const timer = window.setInterval(() => setBoardPoll((value) => value + 1), 2500);
+    return () => window.clearInterval(timer);
+  }, [selectedRunId, board?.run.status]);
 
   // 播放：只依赖 playing/speed，推进时读 ref，避免闭包拿到旧 index。
   useEffect(() => {
@@ -298,6 +316,16 @@ export function TeamsPage() {
     setTaskFilter((current) => (current === taskKey ? null : taskKey));
   }
 
+  async function cancelSelectedRun() {
+    if (!selectedRunId || !window.confirm("取消该 Team Run？正在执行的 Agent 会收到取消信号，尚未启动的任务将停止。")) return;
+    try {
+      await client.request(`/team-runs/${encodeURIComponent(selectedRunId)}/cancel`, { method: "POST" });
+      setBoardPoll((value) => value + 1);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }
+
   const current = events[replay.index] ?? null;
   const currentTask = current ? String((current.payload as Record<string, unknown>).task_key ?? "") : "";
   const activeTask = taskFilter ?? currentTask;
@@ -310,6 +338,7 @@ export function TeamsPage() {
         meta={<span className="admin-scope"><i></i>租户级</span>}
         actions={<>
           <Button onClick={() => goBack("more")}>← 返回</Button>
+          <Button variant="primary" onClick={() => setCreateOpen(true)}>创建开发运行</Button>
           <Button onClick={() => setReloadKey((key) => key + 1)}>刷新</Button>
         </>}
       />
@@ -339,7 +368,7 @@ export function TeamsPage() {
           tone={board.stats.failed > 0 ? "warn" : "ok"}
         />
       ) : (
-        <Insight text="从左侧选择一个 Team Run 查看看板与回放；没有运行记录时先到 Web 端发起一次团队运行。" />
+        <Insight text="从左侧选择 Team Run 查看执行看板与事件回放，也可以在 Desktop 中规划并启动受控开发运行。" />
       )}
 
       <div className="team-layout">
@@ -348,7 +377,7 @@ export function TeamsPage() {
           {loading && runs.length === 0 ? (
             <div className="muted-box">正在读取团队运行…</div>
           ) : runs.length === 0 ? (
-            <EmptyState title="还没有 Team Run" description="在 Web 端「团队」中发起一次运行后，这里会出现记录" />
+            <EmptyState title="还没有 Team Run" description="创建开发运行后，Team DAG、Worktree 和事件会显示在这里" />
           ) : (
             <div className="team-runs">
               {runs.map((run) => (
@@ -369,11 +398,20 @@ export function TeamsPage() {
               <section className="panel team-board-panel">
                 <div className="panel-head">
                   <h2>{board.run.team_name || "Agent Team"}</h2>
-                  <span className="more">
-                    {board.run.status} · {fmtTime(board.run.created_at)}
-                  </span>
+                  <div className="team-board-actions">
+                    <span className="more">
+                      {board.run.status} · {board.run.total_tokens.toLocaleString()} tokens · ${board.run.total_cost_usd.toFixed(4)} · {fmtTime(board.run.created_at)}
+                    </span>
+                    {board.run.supervisor_run_id ? <Button size="sm" onClick={() => navigate("agent-command-center", board.run.supervisor_run_id)}>打开指挥中心</Button> : null}
+                    {["running", "pending", "queued"].includes(board.run.status.toLowerCase()) ? <Button size="sm" onClick={() => void cancelSelectedRun()}>取消运行</Button> : null}
+                  </div>
                 </div>
                 <div className="panel-body team-board-sub">{board.run.objective}</div>
+                {board.run.files_scope ? <div className="team-scope-readonly">
+                  <strong>Files Scope</strong>
+                  <span>{board.run.files_scope.allowed_paths?.join(", ") || "无允许路径"}</span>
+                  <small>Read {board.run.files_scope.read_permissions ? "on" : "off"} · Write {board.run.files_scope.write_permissions ? "on" : "off"} · Delete {board.run.files_scope.delete_permissions ? "on" : "off"}</small>
+                </div> : null}
                 <div className="board">
                   {COLUMNS.map((column) => (
                     <div key={column.key} className="board-col" data-column={column.key}>
@@ -484,6 +522,13 @@ export function TeamsPage() {
       </div>
 
       <p className="table-foot">Team 事件写入 run_events（execution.team.*）；事件缺失不会阻断团队执行。</p>
+      <CreateTeamRunDialog
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onRun={(runId) => { setCreateOpen(false); setSelectedRunId(runId); setBoard(null); setBoardPoll((value) => value + 1); }}
+        onError={(message) => setError(message)}
+        onRefresh={() => { setReloadKey((key) => key + 1); setBoardPoll((value) => value + 1); }}
+      />
     </section>
   );
 }

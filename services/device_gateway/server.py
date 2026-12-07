@@ -260,6 +260,7 @@ class InvokeBody(BaseModel):
     device_id: str | None = None
     #: 设备目录路由；有值时该工具只在指定设备的本地 MCP 服务里执行。
     route: dict | None = None
+    execution_context: dict | None = None
 
 
 def _require_internal(token: str) -> None:
@@ -284,7 +285,7 @@ async def _dispatch(body: InvokeBody, session: DeviceSession | None,
             raise DeviceUnavailable(f"no online device with id {body.device_id}")
         result = await registry.invoke(
             body.tenant_id, body.tool, body.arguments, body.timeout_ms,
-            session=session, route=body.route,
+            session=session, route=body.route, execution_context=body.execution_context,
         )
         status = "ok"
         return {"result": result, "device_id": device_id}

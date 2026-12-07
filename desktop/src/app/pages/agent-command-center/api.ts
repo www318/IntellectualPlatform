@@ -7,9 +7,11 @@
 
 import { client } from "../../api";
 import { openRunEventStream } from "../../realtime/run-events";
+import type { TeamBoard, TeamRunSummary } from "../../../types";
 import type {
   AgentNode,
   AgentTree,
+  FilesScopeAuditEntry,
   RunDetail,
   RunMetrics,
   TimelineEntry,
@@ -223,26 +225,75 @@ export async function fetchRunCost(
 /**
  * Inspector 的一次性指标读取。
  *
- * 三个数据源各自失败都不应拖垮整块面板：成功的字段照常展示，失败的项目在
+ * 四个数据源各自失败都不应拖垮整块面板：成功的字段照常展示，失败的项目在
  * `error` 里说明，UI 对 null 显示「未提供」。
  */
 export async function fetchRunMetrics(runId: string, signal: AbortSignal): Promise<RunMetrics> {
-  const [detail, events, cost] = await Promise.allSettled([
+  const [detail, events, cost, audit] = await Promise.allSettled([
     fetchRunDetail(runId, { signal }),
     fetchRunEventSummary(runId, { signal }),
     fetchRunCost(runId, { signal }),
+    fetchRunFilesScopeAudit(runId, signal),
   ]);
   const problems: string[] = [];
   if (detail.status === "rejected") problems.push("运行详情");
   if (events.status === "rejected") problems.push("Token");
   if (cost.status === "rejected") problems.push("成本");
+  if (audit.status === "rejected") problems.push("文件访问");
   return {
     detail: detail.status === "fulfilled" ? detail.value : null,
     tokens: events.status === "fulfilled" ? events.value.tokens : null,
     eventCount: events.status === "fulfilled" ? events.value.eventCount : null,
     costUsd: cost.status === "fulfilled" ? cost.value : null,
+    filesAudit: audit.status === "fulfilled" ? audit.value : [],
     error: problems.length ? `部分指标不可用：${problems.join("、")}` : null,
   };
+}
+
+/** `/agent/runs/{id}/files-scope-audit` 的只读文件访问记录。 */
+export function fetchRunFilesScopeAudit(
+  runId: string,
+  signal?: AbortSignal,
+): Promise<FilesScopeAuditEntry[]> {
+  return client.request<FilesScopeAuditEntry[]>(
+    `/agent/runs/${encodeURIComponent(runId)}/files-scope-audit`,
+    { signal },
+  );
+}
+
+/**
+ * 根运行对应的 Team Run 看板。
+ *
+ * 先按 `supervisor_run_id` 精确查询，再校验返回的看板确实指向同一个根运行：
+ * 旧服务端会忽略未知查询参数，如果不校验就可能把别的 Team Run 当成当前任务。
+ * 没有关联 Team Run 时返回 null，由 UI 显示「未提供」而不是编造。
+ */
+export async function fetchTeamBoardForSupervisor(
+  supervisorRunId: string,
+  options: RequestOptions = {},
+): Promise<TeamBoard | null> {
+  const rows = await client.request<TeamRunSummary[]>(
+    `/team-runs?limit=1&supervisor_run_id=${encodeURIComponent(supervisorRunId)}`,
+    { signal: options.signal },
+  );
+  const teamRun = (rows ?? [])[0];
+  if (!teamRun) return null;
+  const board = await client.request<TeamBoard>(
+    `/team-runs/${encodeURIComponent(teamRun.id)}/board`,
+    { signal: options.signal },
+  );
+  if (board?.run?.supervisor_run_id !== supervisorRunId) return null;
+  return board;
+}
+
+/** 取消 Team Run；后端状态机负责级联子运行，前端只发一次真实请求。 */
+export function cancelTeamRun(teamRunId: string): Promise<unknown> {
+  return client.request(`/team-runs/${encodeURIComponent(teamRunId)}/cancel`, { method: "POST" });
+}
+
+/** 取消单个 Agent 根运行。 */
+export function cancelAgentRun(runId: string): Promise<unknown> {
+  return client.request(`/agent/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" });
 }
 
 /** 事件流断开后的快照补齐；返回 terminal 表示该运行已经结束。 */

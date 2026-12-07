@@ -223,15 +223,17 @@ def create_skill(
             manifest_json,
         ),
     )
-    db.execute(
-        "INSERT INTO skill_versions(id,tenant_id,skill_id,version,name,description,content,enabled,"
-        "scope,owner_user_id,agent_id,department_id,status,source,change_note,created_by) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'imported',?,?)",
-        (
-            str(uuid.uuid4()), tenant_id, skill_id, int(parsed["version"]), parsed["name"],
-            description, parsed["body"], enabled, scope, owner_user_id, agent_id,
-            department_id, status, note, actor_id,
-        ),
+    from services.skill_learning import versioning
+
+    versioning.snapshot(
+        db, tenant_id,
+        {
+            "id": skill_id, "version": int(parsed["version"]), "name": parsed["name"],
+            "description": description, "content": parsed["body"], "enabled": enabled,
+            "scope": scope, "owner_user_id": owner_user_id, "agent_id": agent_id,
+            "department_id": department_id, "status": status, "source": "imported",
+        },
+        change_note=note, actor_id=actor_id,
     )
     return {
         "id": skill_id,

@@ -44,17 +44,27 @@ class Skill:
     owner_user_id: str | None = None
     agent_id: str | None = None
     department_id: str | None = None
+    project_id: str | None = None
+    required_tools: tuple[str, ...] = ()
 
 
-def load_skills(db, tenant_id: str, user_id: str | None = None, agent_id: str | None = None) -> list[Skill]:
+def load_skills(
+    db,
+    tenant_id: str,
+    user_id: str | None = None,
+    agent_id: str | None = None,
+    project_id: str | None = None,
+) -> list[Skill]:
     """Published skills visible to one actor.
 
     Scope is resolved before ranking: enterprise/public are tenant-wide,
-    personal needs the owner, agent needs the calling Agent, and department
-    needs the user to belong to that department. Ordering is stable by name.
+    personal needs the owner, agent needs the calling Agent, department needs
+    the user to belong to that department, and project needs the same project.
+    Ordering is stable by name.
     """
     rows = db.execute(
-        "SELECT id,name,description,content,scope,status,version,owner_user_id,agent_id,department_id "
+        "SELECT id,name,description,content,scope,status,version,owner_user_id,agent_id,"
+        "department_id,project_id "
         "FROM skill_definitions WHERE tenant_id=? AND enabled=TRUE AND status='published' "
         "ORDER BY name LIMIT ?",
         (tenant_id, MAX_SKILLS),
@@ -81,6 +91,10 @@ def load_skills(db, tenant_id: str, user_id: str | None = None, agent_id: str | 
             allowed = bool(
                 user_id and row["department_id"] and str(row["department_id"]) in department_ids
             )
+        elif scope == "project":
+            allowed = bool(
+                project_id and row["project_id"] and str(row["project_id"]) == str(project_id)
+            )
         else:
             allowed = False
         if not allowed:
@@ -97,6 +111,7 @@ def load_skills(db, tenant_id: str, user_id: str | None = None, agent_id: str | 
                 owner_user_id=str(row["owner_user_id"]) if row["owner_user_id"] else None,
                 agent_id=str(row["agent_id"]) if row["agent_id"] else None,
                 department_id=str(row["department_id"]) if row["department_id"] else None,
+                project_id=str(row["project_id"]) if row["project_id"] else None,
             )
         )
     return visible

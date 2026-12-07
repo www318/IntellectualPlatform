@@ -17,10 +17,19 @@ import { useWorkspaceFiles } from "./useWorkspaceFiles";
 
 const api = vi.mocked(workspaceApi);
 
+const storage = new Map<string, string>();
+vi.stubGlobal("localStorage", {
+  getItem: (key: string) => storage.get(key) ?? null,
+  setItem: (key: string, value: string) => void storage.set(key, value),
+  removeItem: (key: string) => void storage.delete(key),
+  clear: () => storage.clear(),
+});
+
 const ROOT = "/Users/me/project";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  storage.clear();
   api.open.mockResolvedValue({
     root: ROOT,
     name: "project",
@@ -113,6 +122,22 @@ describe("useWorkspaceFiles", () => {
     expect(api.list).toHaveBeenCalledTimes(4);
     expect(api.list).toHaveBeenCalledWith(ROOT);
     expect(api.list).toHaveBeenCalledWith(`${ROOT}/src`);
+  });
+
+  it("同步 Change Review 使用的工作区根路径，关闭时清除", async () => {
+    const { result } = renderHook(() => useWorkspaceFiles());
+
+    await act(async () => {
+      await result.current.open(ROOT);
+    });
+    expect(storage.get("ipx.workspace.root")).toBe(ROOT);
+    expect(storage.get("ipx.desktop.workspace.root")).toBe(ROOT);
+
+    await act(async () => {
+      await result.current.close();
+    });
+    expect(storage.get("ipx.workspace.root")).toBeUndefined();
+    expect(storage.get("ipx.desktop.workspace.root")).toBeUndefined();
   });
 
   it("打开目录失败时记录错误且不写入 info", async () => {

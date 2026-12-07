@@ -1,38 +1,29 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { LAYOUT_PRESETS } from "../../workspace/layout/presets";
-import { navItemFor, workspaceForView, workspaceMenuItems } from "../../modes";
+import { navItemFor, workspaceForView } from "../../modes";
 import type { ViewName } from "../../router";
-import { DEFAULT_SHELL_INSPECTOR_WIDTH } from "../pages/workspace-prefs";
+import { resolvedTheme, setThemeChoice, type ResolvedTheme } from "../../theme";
+import { LAYOUT_PRESETS } from "../../workspace/layout/presets";
 import { Popover } from "../ui";
 import { CommandPalette } from "./CommandPalette";
-import { InspectorPanel } from "./InspectorPanel";
 import { Sidebar } from "./Sidebar";
 import { ServiceStatus } from "./ServiceStatus";
+import { WorkspaceRail } from "./WorkspaceRail";
 import { tabScrollDelta } from "./tab-scroll";
 import { useShellLayout } from "./useShellLayout";
 
 /**
- * 外壳。
+ * 外壳（UX-23）。
  *
- * DOM 结构与 `index.html` 的静态骨架逐节点对齐（.window / .titlebar /
- * .sidebar / .app-body / .main / .statusbar），因此 `style.css` 与 `herdr.css`
- * 里现成的栅格、颜色、间距、拖拽区全部原样生效。
+ * 结构从「侧栏 + 主区 + 常驻 Inspector」收敛成：
+ *   1. 60px 工作区 Rail：只切换五个一级工作区；
+ *   2. 252px Sidebar：当前工作区的完整二级页面分组；
+ *   3. 主区：标签栏 + 页面内容；
+ *   4. 顶部命令入口（⌘K）与主题切换。
  *
- * B3-07-03 起，外壳承担四件事：
- *   1. 五个工作区入口（Sidebar）；
- *   2. 标签栏与布局预设（main-tabs，受 Layout Schema 驱动）；
- *   3. 全局命令面板（⌘K / Ctrl+K）；
- *   4. 右侧上下文面板（显隐与宽度持久化）。
+ * 全局布局 Inspector 已移除：它原本只承载布局恢复、宽度与快捷键，这些操作
+ * 现在留在标签栏的「布局」菜单里，把右侧空间还给页面自己的详情面板。
  */
-/**
- * 页面自带右侧详情面板的视图。
- *
- * 这些页面再把全局「布局面板」展开，会与页面 Inspector 同时挤压中央画布；
- * 因此全局面板在这里只保留用户的偏好，不实际占用栅格。
- */
-const PAGE_OWNED_INSPECTOR = new Set<ViewName>(["agent-command-center"]);
-
 export function Shell({
   view,
   id,
@@ -46,17 +37,25 @@ export function Shell({
 }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<HTMLButtonElement | null>(null);
-  const [pageAnchor, setPageAnchor] = useState<HTMLButtonElement | null>(null);
+  const [theme, setTheme] = useState<ResolvedTheme>(() => resolvedTheme());
   const tabsTrackRef = useRef<HTMLDivElement | null>(null);
   const layout = useShellLayout(view, id, onNavigate);
   const workspace = workspaceForView(view);
-  const pageOwnsInspector = PAGE_OWNED_INSPECTOR.has(view);
-  const shellInspectorVisible = layout.inspectorVisible && !pageOwnsInspector;
 
   useEffect(() => {
     const open = () => setPaletteOpen(true);
     window.addEventListener("ipx:open-command-palette", open);
     return () => window.removeEventListener("ipx:open-command-palette", open);
+  }, []);
+
+  // 主题可能在账号菜单里被切换；跟随 data-theme 变化同步顶部按钮。
+  useEffect(() => {
+    const observer = new MutationObserver(() => setTheme(resolvedTheme()));
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+    return () => observer.disconnect();
   }, []);
 
   // 标签超出可用宽度时，把当前活动标签滚入可视区（窄窗口下不再被右端按钮裁切）。
@@ -86,25 +85,9 @@ export function Shell({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  function beginInspectorResize(event: ReactPointerEvent<HTMLButtonElement>) {
-    event.preventDefault();
-    const startX = event.clientX;
-    const startWidth = layout.inspectorWidth;
-    document.body.classList.add("layout-resizing");
-    const onMove = (move: PointerEvent) => {
-      layout.setInspectorWidth(startWidth + (startX - move.clientX));
-    };
-    const onUp = () => {
-      document.body.classList.remove("layout-resizing");
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
+  function toggleTheme() {
+    setThemeChoice(theme === "dark" ? "light" : "dark");
   }
-
-  const bar = <Sidebar current={view} onNavigate={(next) => layout.openTab(next)} />;
-  const appBodyStyle = { "--inspector-width": `${layout.inspectorWidth}px` } as CSSProperties;
 
   return (
     <div className="window" id="window">
@@ -114,41 +97,67 @@ export function Shell({
             <img className="titlebar-brand-logo" src="/horse-logo.png" alt="" />
           </span>
           <strong>Pegasus</strong>
+          <span className="brand-sep" aria-hidden="true">/</span>
+          <button
+            className="ws-chip"
+            type="button"
+            title={workspace?.summary ?? "IntellectualPlatform"}
+            onClick={() => layout.openTab(workspace?.home ?? "agent-board")}
+          >
+            <span className="dot" aria-hidden="true" />
+            <span>{workspace?.label ?? "IntellectualPlatform"}</span>
+          </button>
         </div>
 
         <div className="titlebar-right">
-          <div className="window-actions">
-            <button
-              className="win-btn"
-              type="button"
-              title={
-                pageOwnsInspector
-                  ? "本页使用自带的 Agent 详情面板"
-                  : layout.inspectorVisible
-                    ? "隐藏布局面板"
-                    : "显示布局面板"
-              }
-              aria-label={pageOwnsInspector ? "本页使用自带的 Agent 详情面板" : "切换布局面板"}
-              aria-pressed={shellInspectorVisible}
-              data-toggle-inspector
-              disabled={pageOwnsInspector}
-              onClick={layout.toggleInspector}
+          <button
+            className="search-trigger"
+            type="button"
+            aria-label="搜索页面与操作，Command K"
+            onClick={() => setPaletteOpen(true)}
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <rect x="3" y="4" width="18" height="16" rx="2" />
-                <path d="M15 4v16" />
+              <circle cx="11" cy="11" r="7" />
+              <path d="m16.5 16.5 4 4" />
+            </svg>
+            <span className="label">搜索页面与操作</span>
+            <kbd>⌘K</kbd>
+          </button>
+          <button
+            className="icon-btn theme-toggle"
+            type="button"
+            title={theme === "dark" ? "切换到浅色主题" : "切换到深色主题"}
+            aria-label={theme === "dark" ? "切换到浅色主题" : "切换到深色主题"}
+            aria-pressed={theme === "dark"}
+            onClick={toggleTheme}
+          >
+            {theme === "dark" ? (
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4" />
               </svg>
-            </button>
-          </div>
+            ) : (
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+                <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" />
+              </svg>
+            )}
+          </button>
         </div>
       </header>
 
-      <div
-        className={`app-body${shellInspectorVisible ? "" : " no-inspector"}`}
-        id="app-body"
-        style={appBodyStyle}
-      >
-        {bar}
+      <div className="app-body" id="app-body">
+        <WorkspaceRail
+          current={workspace?.id ?? null}
+          onSelect={(next) => layout.openTab(next)}
+        />
+        <Sidebar current={view} onNavigate={(next) => layout.openTab(next)} />
         <main className="main" id="main">
           <div className="main-tabs" id="main-tabs" role="tablist" aria-label="工作区标签">
             <div className="main-tabs-track" ref={tabsTrackRef}>
@@ -184,18 +193,7 @@ export function Shell({
             <button
               className="main-tabs-menu"
               type="button"
-              title={`${workspace?.label ?? "工作区"}内的页面`}
-              aria-haspopup="dialog"
-              aria-expanded={pageAnchor !== null}
-              onClick={(event) => setPageAnchor(event.currentTarget)}
-            >
-              {workspace?.short ?? "页面"}
-              <span className="main-tabs-caret" aria-hidden="true">▾</span>
-            </button>
-            <button
-              className="main-tabs-menu"
-              type="button"
-              title="布局预设与面板"
+              title="布局预设"
               aria-haspopup="dialog"
               aria-expanded={menuAnchor !== null}
               onClick={(event) => setMenuAnchor(event.currentTarget)}
@@ -206,32 +204,6 @@ export function Shell({
 
           {children}
         </main>
-
-        <button
-          className="resize-handle"
-          type="button"
-          data-resize="inspector"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="调整上下文面板宽度"
-          aria-valuenow={layout.inspectorWidth}
-          title="拖动调整上下文面板宽度"
-          onPointerDown={beginInspectorResize}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowLeft") layout.setInspectorWidth(layout.inspectorWidth + 16);
-            if (event.key === "ArrowRight") layout.setInspectorWidth(layout.inspectorWidth - 16);
-          }}
-        />
-
-        {shellInspectorVisible ? (
-          <InspectorPanel
-            onClose={() => layout.setInspectorVisible(false)}
-            onReset={layout.reset}
-            onResetWidth={() => layout.setInspectorWidth(DEFAULT_SHELL_INSPECTOR_WIDTH)}
-          />
-        ) : (
-          <aside className="inspector" id="inspector" aria-hidden="true" />
-        )}
       </div>
 
       <footer className="statusbar">
@@ -241,32 +213,6 @@ export function Shell({
           {workspace?.label ?? "未归属工作区"}
         </span>
       </footer>
-
-      <Popover
-        open={pageAnchor !== null}
-        anchor={pageAnchor}
-        onClose={() => setPageAnchor(null)}
-        className="layout-menu"
-        placement="bottom"
-      >
-        <div className="layout-menu-head">{workspace?.label ?? "工作区页面"}</div>
-        {workspace
-          ? workspaceMenuItems(workspace).map((item) => (
-              <button
-                key={item.view}
-                className={`layout-menu-item${view === item.view ? " active" : ""}`}
-                type="button"
-                onClick={() => {
-                  layout.openTab(item.view);
-                  setPageAnchor(null);
-                }}
-              >
-                <span>{item.label}</span>
-                {item.availability === "planned" ? <small>规划中</small> : null}
-              </button>
-            ))
-          : null}
-      </Popover>
 
       <Popover
         open={menuAnchor !== null}
@@ -294,18 +240,6 @@ export function Shell({
         <button
           className="layout-menu-item"
           type="button"
-          disabled={pageOwnsInspector}
-          onClick={() => {
-            layout.toggleInspector();
-            setMenuAnchor(null);
-          }}
-        >
-          <span>{shellInspectorVisible ? "隐藏布局面板" : "显示布局面板"}</span>
-          <small>{pageOwnsInspector ? "本页使用自带详情面板" : "布局与快捷键"}</small>
-        </button>
-        <button
-          className="layout-menu-item"
-          type="button"
           onClick={() => {
             layout.reset();
             setMenuAnchor(null);
@@ -314,6 +248,12 @@ export function Shell({
           <span>重置布局</span>
           <small>仅保留当前页</small>
         </button>
+        <div className="layout-menu-sep" />
+        <div className="layout-menu-head">快捷键</div>
+        <div className="layout-menu-item" role="presentation">
+          <span>打开命令面板</span>
+          <small><kbd>⌘K</kbd></small>
+        </div>
       </Popover>
 
       <CommandPalette
@@ -321,7 +261,6 @@ export function Shell({
         onClose={() => setPaletteOpen(false)}
         onOpenView={layout.openTab}
         onApplyPreset={layout.applyPreset}
-        onToggleInspector={layout.toggleInspector}
         onResetLayout={layout.reset}
       />
     </div>

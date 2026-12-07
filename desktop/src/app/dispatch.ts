@@ -16,6 +16,7 @@ import { CollaborationsPage } from "./pages/CollaborationsPage";
 import { CostsPage } from "./pages/CostsPage";
 import { DatasourcesPage } from "./pages/DatasourcesPage";
 import { DevicesPage } from "./pages/DevicesPage";
+import { EnterpriseOverviewPage } from "./pages/EnterpriseOverviewPage";
 import { EvaluationsPage } from "./pages/EvaluationsPage";
 import { ExperimentsPage } from "./pages/ExperimentsPage";
 import { FirstSessionPage } from "./pages/FirstSessionPage";
@@ -55,9 +56,11 @@ import { ChangeReviewSessionPage } from "./ChangeReviewSessionPage";
 import { ChangeReviewsPage } from "./ChangeReviewsPage";
 import { ChangeReviewConflictsPage } from "./ChangeReviewConflictsPage";
 import { ChangeReviewHumanReviewPage } from "./ChangeReviewHumanReviewPage";
+import { ChangeReviewDeliveryPage } from "./ChangeReviewDeliveryPage";
 import { ChangeReviewTracePage } from "./ChangeReviewTracePage";
 import { ChangeReviewDashboardPage } from "./ChangeReviewDashboardPage";
 import { KnowledgeGraphPage } from "./knowledge-graph/KnowledgeGraphPage";
+import { AgentLensPage } from "./pages/AgentLensPage";
 
 type PageFactory = (id: string | null) => ReactNode;
 
@@ -93,6 +96,7 @@ const PAGE_REGISTRY: Record<ViewName, PageFactory> = {
   activity: () => createElement(ActivityPage),
   memory: () => createElement(MemoryPage),
   "memory-internals": () => createElement(MemoryInternalsPage),
+  "context-lens": () => createElement(AgentLensPage),
   graph: () => createElement(KnowledgeGraphPage),
   datasources: () => createElement(DatasourcesPage),
   intelligence: () => createElement(IntelligencePage),
@@ -103,6 +107,7 @@ const PAGE_REGISTRY: Record<ViewName, PageFactory> = {
   a2a: () => createElement(A2APage),
   integrations: () => createElement(IntegrationsPage),
   settings: () => createElement(SettingsPage),
+  "enterprise-overview": () => createElement(EnterpriseOverviewPage),
   policies: () => createElement(PoliciesPage),
   audit: () => createElement(AuditPage),
   templates: () => createElement(TemplatesPage),
@@ -118,6 +123,7 @@ const PAGE_REGISTRY: Record<ViewName, PageFactory> = {
   "change-review-decision": (id) => createElement(ChangeReviewDecisionPage, { routeId: id }),
   "change-review-conflicts": (id) => createElement(ChangeReviewConflictsPage, { sessionId: id }),
   "change-review-human-review": (id) => createElement(ChangeReviewHumanReviewPage, { sessionId: id }),
+  "change-review-delivery": (id) => createElement(ChangeReviewDeliveryPage, { sessionId: id }),
   "change-review-trace": (id) => createElement(ChangeReviewTracePage, { sessionId: id }),
   "change-review-report": (id) => createElement(ChangeReviewReportPage, { sessionId: id }),
   "change-review-dashboard": () => createElement(ChangeReviewDashboardPage),

@@ -1,8 +1,10 @@
 import { Fragment, type MouseEvent as ReactMouseEvent } from "react";
 
-import type { FsEntry } from "../../../../workspace";
+import { useState, type ReactNode } from "react";
+
+import type { FsEntry, GitFile, GitWorktree } from "../../../../workspace";
 import { EmptyState, LoadingState } from "../../../ui";
-import { SidePanelHead } from "./shared";
+import { GitChip, SidePanelHead } from "./shared";
 
 export interface FilePanelProps {
   root: string;
@@ -13,7 +15,13 @@ export interface FilePanelProps {
   renamePath: string | null;
   renameDraft: string;
   changed: number;
+  branch?: string | null;
+  worktrees?: GitWorktree[] | null;
+  worktreeError?: string | null;
+  changes?: GitFile[];
   onSelectTab(tab: "files" | "git"): void;
+  onOpenChangedFile?(path: string): void;
+  onSwitchWorktree?(path: string): void;
   onCreateDraftChange(value: string): void;
   onRenameDraftChange(value: string): void;
   onSubmitCreate(): void;
@@ -162,6 +170,87 @@ export function FileCreateBar({ panel }: { panel: FilePanelProps }) {
   );
 }
 
+function SideSection({
+  title,
+  count,
+  defaultOpen = true,
+  children,
+}: {
+  title: string;
+  count?: number;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <section className={`ws-side-section${open ? " open" : ""}`}>
+      <button
+        className="ws-side-section-head"
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <svg className="ws-side-caret" width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
+          <path d="m3.5 2 3 3-3 3" />
+        </svg>
+        <span>{title}</span>
+        {typeof count === "number" ? <span className="ws-side-section-count">{count}</span> : null}
+      </button>
+      {open ? <div className="ws-side-section-body">{children}</div> : null}
+    </section>
+  );
+}
+
+function WorktreeRow({
+  worktree,
+  current,
+  onSwitch,
+}: {
+  worktree: GitWorktree;
+  current: boolean;
+  onSwitch?: (path: string) => void;
+}) {
+  const name = worktree.path.split(/[\\/]/).filter(Boolean).pop() ?? worktree.path;
+  return (
+    <button
+      className={`ws-wt-row${current ? " active" : ""}`}
+      type="button"
+      title={`${worktree.path}${worktree.head ? `\n${worktree.head.slice(0, 10)}` : ""}`}
+      disabled={current || !onSwitch}
+      onClick={() => onSwitch?.(worktree.path)}
+    >
+      <span className={`ws-wt-dot${current ? " on" : ""}`} aria-hidden="true" />
+      <span className="ws-wt-branch">
+        {worktree.detached ? "Detached HEAD" : worktree.branch}
+      </span>
+      <span className="ws-wt-path">{name}</span>
+      {worktree.locked ? (
+        <svg className="ws-wt-lock" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-label="已锁定">
+          <rect x="5" y="10" width="14" height="10" rx="2" />
+          <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+        </svg>
+      ) : null}
+    </button>
+  );
+}
+
+function ChangeRow({ file, onOpen }: { file: GitFile; onOpen?: (path: string) => void }) {
+  const name = file.path.split("/").pop() || file.path;
+  const dir = file.path.slice(0, Math.max(0, file.path.length - name.length)).replace(/\/$/, "");
+  return (
+    <button
+      className="ws-change-row"
+      type="button"
+      title={file.path}
+      onClick={() => onOpen?.(file.path)}
+    >
+      <GitChip status={file.status} />
+      <span className="ws-change-name">{name}</span>
+      {dir ? <span className="ws-change-dir">{dir}</span> : null}
+    </button>
+  );
+}
+
 export function FilePanel(props: FilePanelProps) {
   const rooted = props.tree[props.root];
   const rows = rooted
@@ -178,6 +267,10 @@ export function FilePanel(props: FilePanelProps) {
         onSelectTab={props.onSelectTab}
         onClosePanel={props.onClosePanel}
       />
+      <div className="ws-explorer-branch" title={props.branch ? `当前分支 ${props.branch}` : "未检测到 Git 分支"}>
+        <span className="ws-explorer-branch-dot" aria-hidden="true" />
+        <span>{props.branch ?? "未检测到 Git 分支"}</span>
+      </div>
       <div className="ws-file-panel-list">
         {props.creating ? <FileCreateBar panel={props} /> : null}
         {!rooted ? (
@@ -190,6 +283,41 @@ export function FilePanel(props: FilePanelProps) {
         ) : (
           rows
         )}
+        {props.worktrees !== undefined || props.worktreeError ? (
+          <SideSection title="WORKTREES" count={props.worktrees?.length ?? 0}>
+            {props.worktreeError ? (
+              <p className="ws-side-note danger">{props.worktreeError}</p>
+            ) : props.worktrees === null ? (
+              <p className="ws-side-note">正在读取 Worktree…</p>
+            ) : props.worktrees && props.worktrees.length > 0 ? (
+              props.worktrees.map((worktree) => (
+                <WorktreeRow
+                  key={worktree.path}
+                  worktree={worktree}
+                  current={worktree.is_current}
+                  onSwitch={props.onSwitchWorktree}
+                />
+              ))
+            ) : (
+              <p className="ws-side-note">没有额外 Worktree。可在“更改”页创建。</p>
+            )}
+          </SideSection>
+        ) : null}
+        {props.changes !== undefined ? (
+          <SideSection title="CHANGES" count={props.changes.length}>
+            {props.changes.length === 0 ? (
+              <p className="ws-side-note">工作区没有未提交的变更。</p>
+            ) : (
+              props.changes.map((file) => (
+                <ChangeRow
+                  key={`${file.path}:${file.status}`}
+                  file={file}
+                  onOpen={props.onOpenChangedFile}
+                />
+              ))
+            )}
+          </SideSection>
+        ) : null}
       </div>
       <button
         className="ws-file-resize"

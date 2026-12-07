@@ -238,6 +238,7 @@ class HumanDecisionRecord(ContractModel):
     reason: str
     verdict: str | None
     assignmentId: str | None
+    resolutionId: str | None
     createdAt: str
 
 
@@ -388,6 +389,7 @@ class AnalysisBatchExecuted(ContractModel):
     executionId: str | None = None
     decisionIds: list[str] | None = None
     error: str | None = None
+    autoValidation: dict[str, Any] | None = None
     decisions: list[ProposedDecision]
 
 
@@ -399,6 +401,7 @@ class ConflictResolutionRun(ContractModel):
     resolutions: list[Any]
     needsHuman: int | None
     reused: int | None
+    autoValidation: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -526,6 +529,7 @@ class AssignmentHumanDecision(ContractModel):
     id: str
     decisionId: str
     assignmentId: str | None
+    resolutionId: str | None
     actorUserId: str
     verdict: str
     reason: str
@@ -650,8 +654,18 @@ class ReviewHistoryResponse(ContractModel):
     audit: list[ReviewAuditEntry]
 
 
+class QueueAssignment(ContractModel):
+    """队列里可直接提交的审核任务摘要（``human_review.service.queue``）。"""
+
+    id: str
+    status: str
+    version: int
+    assignedUserId: str | None
+    canSubmit: bool
+
+
 class HumanReviewQueueItem(ContractModel):
-    """``session_human_decisions`` 的列表项（只读旧队列）。"""
+    """人工审核队列条目：Decision + 可选审核任务 + 已成立裁决。"""
 
     decisionId: str
     sequence: int
@@ -666,12 +680,437 @@ class HumanReviewQueueItem(ContractModel):
     endLine: int | None
     createdAt: str
     humanDecisions: list[HumanDecisionRecord]
+    assignment: QueueAssignment | None
+    canSubmit: bool
+    canCreateAssignment: bool
 
 
 class HumanReviewQueue(ContractModel):
     sessionId: str
     canSubmit: bool
+    canCreateAssignment: bool
     items: list[HumanReviewQueueItem]
+
+
+class ConflictHumanReviewMember(ContractModel):
+    """冲突复核包的成员建议（``load_resolution_members`` + decisionId）。"""
+
+    id: str
+    findingId: str
+    suggestedVerdict: str | None
+    suggestedSeverity: str | None
+    reason: str
+    decisionId: str
+
+
+class ConflictHumanReviewPacket(ContractModel):
+    """``conflict_resolution.human_review.human_review_packet``。"""
+
+    id: str
+    sessionId: str
+    decisionRunId: str
+    conflictGroupId: str
+    conflictType: str
+    resolution: str
+    status: str
+    canonicalFindingId: str | None
+    rationale: str
+    evidenceSnapshot: list[Any]
+    resolverVersion: str
+    requestHash: str
+    createdAt: str
+    members: list[ConflictHumanReviewMember]
+    decisionHistories: list[Any]
+
+
+class ConflictHumanReviewQueueItem(ContractModel):
+    resolutionId: str
+    decisionRunId: str
+    conflictGroupId: str
+    conflictType: str
+    rationale: str
+
+
+class ConflictHumanReviewQueue(ContractModel):
+    sessionId: str
+    items: list[ConflictHumanReviewQueueItem]
+
+
+class ConflictHumanDecisionResponse(ContractModel):
+    """``conflict_resolution.human_review.apply_human_review`` + 自动验证。"""
+
+    humanDecisionId: str
+    decisionId: str
+    resolutionId: str
+    decisionRunId: str
+    action: str
+    previousDecision: str
+    newDecision: str
+    reason: str
+    createdAt: str
+    autoValidation: dict[str, Any] | None = None
+
+
+class DeliveryGateBlocker(ContractModel):
+    code: str
+    waivable: bool
+    count: int
+    items: list[str]
+    detail: str
+
+
+class DeliveryAuthorizationRecord(ContractModel):
+    """``delivery.repository.authorization_row``。"""
+
+    id: str
+    sessionId: str
+    digestId: str
+    decisionRunId: str | None
+    action: str
+    gateFingerprint: str
+    waivedBlockers: list[str]
+    reason: str
+    actorUserId: str
+    requestId: str | None
+    requestHash: str
+    createdAt: str
+
+
+class DeliveryGateView(ContractModel):
+    """``delivery.service.gate_view``：门禁 + 当前授权 + 可执行动作。"""
+
+    sessionId: str
+    digestId: str
+    decisionRunId: str | None
+    ready: bool
+    fingerprint: str
+    summary: dict[str, Any]
+    blockers: list[DeliveryGateBlocker]
+    evaluatedAt: str
+    agentStatuses: list[dict[str, Any]]
+    openAssignmentCount: int
+    authorization: DeliveryAuthorizationRecord | None
+    deliveryGranted: bool
+    canAuthorize: bool
+    allowedActions: list[str]
+
+
+class DeliveryAuthorizationResponse(ContractModel):
+    authorization: DeliveryAuthorizationRecord
+    gate: dict[str, Any]
+    reused: bool
+
+
+class DeliveryAuthorizationHistory(ContractModel):
+    sessionId: str
+    gateFingerprint: str
+    deliveryGranted: bool
+    current: DeliveryAuthorizationRecord | None
+    items: list[DeliveryAuthorizationRecord]
+
+
+class DeliveryApplyPlanFile(ContractModel):
+    """``delivery.apply._plan_file``：单个文件的计划行。"""
+
+    path: str
+    changeKind: str
+    state: str
+    conflictCode: str | None
+    reason: str
+    beforeSha256: str
+    afterSha256: str
+    hunks: int
+    additions: int
+    deletions: int
+
+
+class DeliveryApplyPlan(ContractModel):
+    """``delivery.apply.build_plan``：只读计划（设备未写入任何文件）。"""
+
+    sessionId: str
+    digestId: str
+    worktreeId: str
+    deviceId: str
+    worktreeStatus: str
+    planHash: str
+    ready: bool
+    summary: dict[str, Any]
+    errors: list[dict[str, Any]]
+    files: list[DeliveryApplyPlanFile]
+    evaluatedAt: str
+
+
+class DeliveryApplyRecord(ContractModel):
+    """``delivery.repository.apply_row``：追加式 Apply 记录。"""
+
+    id: str
+    sessionId: str
+    digestId: str
+    authorizationId: str
+    gateFingerprint: str
+    worktreeId: str
+    deviceId: str
+    planHash: str
+    status: str
+    fileCount: int
+    appliedCount: int
+    alreadyAppliedCount: int
+    failedCount: int
+    error: str
+    actorUserId: str
+    requestId: str | None
+    requestHash: str
+    createdAt: str
+    completedAt: str | None
+    plan: dict[str, Any]
+
+
+class DeliveryApplyFileResult(ContractModel):
+    """``delivery.repository.apply_file_row``：逐文件结果。"""
+
+    path: str
+    changeKind: str
+    status: str
+    beforeSha256: str
+    afterSha256: str
+    backup: str
+    error: str
+
+
+class DeliveryApplyRequest(ContractModel):
+    """``delivery.apply.execute``：计划确认 + 授权校验。"""
+
+    authorizationId: str
+    worktreeId: str
+    planHash: str
+
+
+class DeliveryApplyResponse(ContractModel):
+    apply: DeliveryApplyRecord
+    files: list[DeliveryApplyFileResult]
+    reused: bool
+
+
+class DeliveryApplyHistory(ContractModel):
+    sessionId: str
+    items: list[DeliveryApplyRecord]
+
+
+class DeliveryCommitRecord(ContractModel):
+    """``delivery.commit``：追加式 Worktree Commit 记录。"""
+
+    id: str
+    sessionId: str
+    digestId: str
+    applyId: str
+    authorizationId: str
+    gateFingerprint: str
+    worktreeId: str
+    deviceId: str
+    branch: str
+    parentHead: str
+    commitHash: str
+    message: str
+    fileCount: int
+    status: str
+    actorUserId: str
+    requestId: str | None
+    requestHash: str
+    createdAt: str
+
+
+class DeliveryCommitRequest(ContractModel):
+    applyId: str
+    message: str
+
+
+class DeliveryCommitResponse(ContractModel):
+    commit: DeliveryCommitRecord
+    reused: bool
+
+
+class DeliveryCiCheck(ContractModel):
+    path: str
+    expectedSha256: str
+    actualSha256: str
+    ok: bool
+    error: str
+
+
+class DeliveryCiRecord(ContractModel):
+    """``delivery.run_ci``：本地受控校验记录（merge 门禁）。"""
+
+    id: str
+    sessionId: str
+    commitId: str
+    worktreeId: str
+    deviceId: str
+    result: str
+    checks: list[DeliveryCiCheck]
+    error: str
+    actorUserId: str
+    requestId: str | None
+    requestHash: str
+    createdAt: str
+
+
+class DeliveryCiRequest(ContractModel):
+    commitId: str
+
+
+class DeliveryCiResponse(ContractModel):
+    ci: DeliveryCiRecord
+    reused: bool
+
+
+class DeliveryMergeRecord(ContractModel):
+    """``delivery.execute_merge``：追加式 Merge 记录。"""
+
+    id: str
+    sessionId: str
+    commitId: str
+    ciRunId: str
+    worktreeId: str
+    deviceId: str
+    targetBranch: str
+    branch: str
+    mergedCommit: str
+    headAfter: str
+    message: str
+    status: str
+    actorUserId: str
+    requestId: str | None
+    requestHash: str
+    createdAt: str
+
+
+class DeliveryMergeRequest(ContractModel):
+    commitId: str
+    targetBranch: str
+    message: str
+
+
+class DeliveryMergeResponse(ContractModel):
+    merge: DeliveryMergeRecord
+    reused: bool
+
+
+class DeliveryCommitHistory(ContractModel):
+    sessionId: str
+    items: list[dict[str, Any]]
+
+
+class DeliveryAuditStep(ContractModel):
+    """交付时间线的一个节点（授权 / Apply / Commit / CI / Merge / 恢复 / 清理）。"""
+
+    stage: str
+    at: str
+    status: str
+    record: dict[str, Any]
+
+
+class DeliveryConsistencyCheck(ContractModel):
+    """服务端记录之间的一致性校验（用于发现断链，而不是只看单步成功）。"""
+
+    code: str
+    ok: bool
+    detail: str
+
+
+class DeliveryRecoverableAction(ContractModel):
+    action: str
+    reason: str
+    applyId: str | None = None
+    commitId: str | None = None
+    worktreeId: str | None = None
+
+
+class DeliveryAudit(ContractModel):
+    """``delivery.recovery.audit``：完整交付审计视图。"""
+
+    sessionId: str
+    digestId: str
+    gate: dict[str, Any]
+    worktree: dict[str, Any] | None
+    counts: dict[str, int]
+    steps: list[DeliveryAuditStep]
+    consistency: list[DeliveryConsistencyCheck]
+    consistent: bool
+    recoverable: list[DeliveryRecoverableAction]
+
+
+class DeliveryRecoveryPlan(ContractModel):
+    sessionId: str
+    consistent: bool
+    worktree: dict[str, Any] | None
+    actions: list[DeliveryRecoverableAction]
+
+
+class DeliveryRecoveryRecord(ContractModel):
+    """``delivery.repository.recovery_row``：追加式恢复记录。"""
+
+    id: str
+    sessionId: str
+    worktreeId: str
+    deviceId: str
+    kind: str
+    applyId: str
+    status: str
+    files: list[dict[str, Any]]
+    error: str
+    actorUserId: str
+    requestId: str | None
+    requestHash: str
+    createdAt: str
+
+
+class DeliveryRecoveryRequest(ContractModel):
+    """``delivery.recovery`` 的统一恢复入口。
+
+    - ``ROLLBACK_APPLY``：撤销尚未 commit 的 Apply（需要 applyId）
+    - ``RESTORE_FILE``：还原单个文件（需要 applyId + path）
+    - ``RETRY_CI``：重跑同一 commit 的校验（需要 commitId）
+    """
+
+    action: str
+    applyId: str | None = None
+    commitId: str | None = None
+    path: str | None = None
+
+
+class DeliveryRecoveryResponse(ContractModel):
+    action: str
+    recovery: DeliveryRecoveryRecord | None = None
+    ci: DeliveryCiRecord | None = None
+    reused: bool
+
+
+class DeliveryCleanupRecord(ContractModel):
+    """``delivery.repository.cleanup_row``：追加式清理记录。"""
+
+    id: str
+    sessionId: str
+    worktreeId: str
+    deviceId: str
+    branch: str
+    pathRemoved: bool
+    branchRemoved: bool
+    branchError: str
+    status: str
+    error: str
+    actorUserId: str
+    requestId: str | None
+    requestHash: str
+    createdAt: str
+
+
+class DeliveryCleanupRequest(ContractModel):
+    worktreeId: str
+
+
+class DeliveryCleanupResponse(ContractModel):
+    cleanup: DeliveryCleanupRecord
+    reused: bool
 
 
 # --------------------------------------------------------------------------- #

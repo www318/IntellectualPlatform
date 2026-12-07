@@ -99,6 +99,7 @@ class HumanDecision:
     previous_decision: str = ""
     new_decision: str = ""
     reason: str = ""
+    resolution_id: str | None = None
     created_at: str = ""
 
 

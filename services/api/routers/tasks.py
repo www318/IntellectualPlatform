@@ -7,6 +7,7 @@ Python auth ``users`` table (the single identity authority).
 from __future__ import annotations
 
 import uuid
+import json
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -21,6 +22,7 @@ from services.api.routers.models import (
     TaskUpdateRequest,
 )
 from services.api.security import current_user
+from services.agent_runtime.files_scope import FilesScopeError, normalize_scope
 
 router = APIRouter()
 
@@ -49,6 +51,7 @@ def _task(row) -> dict:
         "created_by": row["created_by"],
         "created_at": _iso(row["created_at"]),
         "updated_at": _iso(row["updated_at"]),
+        "files_scope": row["files_scope"] if "files_scope" in row.keys() else None,
     }
 
 
@@ -177,13 +180,18 @@ def create_task(body: TaskCreateRequest, auth=Depends(current_user), db=Depends(
         if not user:
             raise HTTPException(404, "Assigned user not found")
     task_id = str(uuid.uuid4())
+    try:
+        files_scope = normalize_scope(body.files_scope) if body.files_scope is not None else None
+    except FilesScopeError as error:
+        raise HTTPException(422, str(error)) from error
     db.execute(
         "INSERT INTO tasks"
-        "(id,tenant_id,project_id,parent_task_id,title,description,priority,assigned_user_id,due_at,created_by) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?)",
+        "(id,tenant_id,project_id,parent_task_id,title,description,priority,assigned_user_id,due_at,created_by,files_scope) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?::jsonb)",
         (
             task_id, auth["tenant"], body.project_id, body.parent_task_id,
             body.title, body.description, body.priority, body.assigned_user_id, body.due_at, auth["sub"],
+            json.dumps(files_scope) if files_scope is not None else None,
         ),
     )
     audit(db, auth, "task.create", "task", task_id, {"project_id": body.project_id, "title": body.title})
@@ -228,11 +236,20 @@ def update_task(task_id: str, body: TaskUpdateRequest, auth=Depends(current_user
     if not row:
         raise HTTPException(404, "Task not found")
     provided = body.model_dump(exclude_unset=True)
+    if "files_scope" in provided:
+        try:
+            scope = provided["files_scope"]
+            provided["files_scope"] = json.dumps(normalize_scope(scope)) if scope is not None else None
+        except FilesScopeError as error:
+            raise HTTPException(422, str(error)) from error
     assignments, values = [], []
     for field in ("title", "description", "status", "priority", "assigned_user_id", "parent_task_id", "due_at"):
         if field in provided:
             assignments.append(f"{field}=?")
             values.append(provided[field])
+    if "files_scope" in provided:
+        assignments.append("files_scope=?::jsonb")
+        values.append(provided["files_scope"])
     if assignments:
         values.extend([task_id, auth["tenant"]])
         db.execute(

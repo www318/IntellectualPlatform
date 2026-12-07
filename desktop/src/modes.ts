@@ -162,6 +162,12 @@ export const WORKSPACES: readonly WorkspaceDef[] = [
         ],
       },
       {
+        label: "Agent Lens",
+        items: [
+          { view: "context-lens", label: "Agent Lens", icon: ICONS.timeline, desc: "本轮实际注入的上下文、预算与省略项" },
+        ],
+      },
+      {
         label: "检索与情报",
         items: [
           { view: "intelligence", label: "每日情报", icon: ICONS.intelligence, desc: "主题订阅与每日情报" },
@@ -197,6 +203,7 @@ export const WORKSPACES: readonly WorkspaceDef[] = [
           { view: "change-review-decision", label: "裁决详情", icon: ICONS.evaluation, desc: "单条裁决的依据与结论", detail: true },
           { view: "change-review-conflicts", label: "审查冲突", icon: ICONS.evaluation, desc: "Reviewer 之间的意见冲突", detail: true },
           { view: "change-review-human-review", label: "人工复核", icon: ICONS.evaluation, desc: "需要人工确认的审查项", detail: true },
+          { view: "change-review-delivery", label: "受控交付", icon: ICONS.artifact, desc: "门禁、授权、Apply、Commit 与本地校验", detail: true },
           { view: "change-review-trace", label: "Reviewer Trace", icon: ICONS.timeline, desc: "Reviewer 的推理与工具轨迹", detail: true },
           { view: "change-review-report", label: "审查报告", icon: ICONS.artifact, desc: "审查结论与证据报告", detail: true },
           { view: "change-review-dashboard", label: "审查仪表盘", icon: ICONS.monitor, desc: "审查效率与质量指标", detail: true },
@@ -259,6 +266,7 @@ export const WORKSPACES: readonly WorkspaceDef[] = [
       {
         label: "组织与权限",
         items: [
+          { view: "enterprise-overview", label: "企业总览", icon: ICONS.overview, desc: "组织、成员、预算与审计的统一入口" },
           { view: "settings", label: "系统设置", icon: ICONS.settings, desc: "租户、模型与系统参数" },
           { view: "policies", label: "策略与安全", icon: ICONS.policy, desc: "权限、安全与数据边界" },
           { view: "templates", label: "模板管理", icon: ICONS.template, desc: "任务与交付模板" },

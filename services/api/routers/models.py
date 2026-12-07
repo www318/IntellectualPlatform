@@ -90,6 +90,43 @@ class ProjectCreateRequest(BaseModel):
     description: str = Field(default="", max_length=1000)
 
 
+class ProjectRepositoryBindRequest(BaseModel):
+    """绑定项目的代码仓库身份；本地路径属于设备 Workspace，不在这里。"""
+
+    provider: Literal["local_git"] = "local_git"
+    repository_url: str | None = Field(default=None, max_length=2048)
+    repository_identity: str = Field(min_length=1, max_length=512)
+    default_branch: str = Field(default="main", min_length=1, max_length=200)
+
+
+class ProjectWorkspaceBindRequest(BaseModel):
+    """绑定某台设备上经过 Tauri 授权的本地 Git 工作区。"""
+
+    device_id: str = Field(min_length=1, max_length=128)
+    local_path: str = Field(min_length=1, max_length=4096)
+    git_root: str = Field(min_length=1, max_length=4096)
+    branch: str | None = Field(default=None, max_length=200)
+    status: Literal["active", "missing", "dirty", "error"] = "active"
+
+
+class ProjectWorkspaceUpdateRequest(BaseModel):
+    """重新校验后回写状态；所有字段可选，未提供的保持原值。"""
+
+    local_path: str | None = Field(default=None, max_length=4096)
+    git_root: str | None = Field(default=None, max_length=4096)
+    branch: str | None = Field(default=None, max_length=200)
+    status: Literal["active", "missing", "dirty", "error"] | None = None
+
+
+class AgentWorktreeBindRequest(BaseModel):
+    workspace_id: str
+    task_id: str
+    device_id: str = Field(min_length=36, max_length=36)
+    path: str = Field(min_length=1, max_length=4096)
+    branch: str = Field(min_length=1, max_length=200)
+    base_commit: str = Field(min_length=40, max_length=64, pattern=r"^[0-9a-fA-F]{40,64}$")
+
+
 class ModelProviderRequest(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     kind: str = Field(default="openai-compatible", min_length=2, max_length=32)
@@ -337,6 +374,10 @@ class QueryRequest(BaseModel):
     agent_id: str | None = None
     project_id: str | None = None
     task_id: str | None = None
+    repository_id: str | None = None
+    workspace_id: str | None = None
+    device_id: str | None = Field(default=None, max_length=64)
+    worktree_id: str | None = Field(default=None, max_length=64)
     permission_mode: Literal["default", "auto", "read_only"] = "default"
     model_profile_id: str | None = Field(default=None, max_length=64)
     """Which Model Profile answers this turn.
@@ -460,9 +501,22 @@ class TeamRunRequest(BaseModel):
     objective: str = Field(min_length=2, max_length=2000)
     max_tasks: int | None = Field(default=None, ge=1, le=12)
     max_parallel: int | None = Field(default=None, ge=1, le=4)
+    project_id: str | None = None
+    task_id: str | None = None
+    repository_id: str | None = None
+    workspace_id: str | None = None
+    device_id: str | None = Field(default=None, max_length=64)
+    worktree_ids: list[str] = Field(default_factory=list, max_length=12)
+    planned_tasks: list[dict] | None = Field(default=None, max_length=12)
+    run_id: str | None = Field(default=None, max_length=64)
 
 
-SkillScope = Literal["personal", "agent", "department", "enterprise", "public"]
+class TeamPlanRequest(BaseModel):
+    objective: str = Field(min_length=2, max_length=2000)
+    max_tasks: int | None = Field(default=None, ge=1, le=12)
+
+
+SkillScope = Literal["personal", "agent", "department", "enterprise", "public", "project"]
 SkillStatus = Literal["draft", "published", "archived"]
 
 
@@ -476,6 +530,7 @@ class SkillCreateRequest(BaseModel):
     owner_user_id: str | None = None
     agent_id: str | None = None
     department_id: str | None = None
+    project_id: str | None = None
     change_note: str = Field(default="", max_length=500)
 
     @field_validator("name", "content")
@@ -497,6 +552,7 @@ class SkillUpdateRequest(BaseModel):
     owner_user_id: str | None = None
     agent_id: str | None = None
     department_id: str | None = None
+    project_id: str | None = None
     change_note: str = Field(default="", max_length=500)
 
     @field_validator("name", "content")
@@ -585,10 +641,29 @@ class LearningCandidateRequest(BaseModel):
     run_id: str = Field(min_length=8, max_length=64)
 
 
+class LearningSourceRequest(BaseModel):
+    """候选来源关联；project_id 只用于一致性校验，以服务端解析为准。"""
+
+    source_type: Literal["run", "team_run", "delivery", "experience_session"]
+    source_id: str = Field(min_length=8, max_length=64)
+    project_id: str | None = None
+    evidence_ref: str = Field(default="", max_length=200)
+    contribution: str = Field(default="", max_length=200)
+
+
+class SkillExtractionRequest(BaseModel):
+    """从 experience_events 规则提取技能候选；不读原始内容。"""
+
+    project_id: str | None = None
+    limit: int = Field(default=1000, ge=1, le=5000)
+
+
 class LearningDecisionRequest(BaseModel):
-    decision: Literal["approved", "rejected"]
+    decision: Literal[
+        "approved", "rejected", "publish", "reject", "request_changes"
+    ]
     reason: str = Field(default="", max_length=500)
-    scope: Literal["agent", "enterprise"] | None = None
+    scope: Literal["agent", "enterprise", "project"] | None = None
 
 
 class MemoryCreateRequest(BaseModel):
@@ -891,6 +966,7 @@ class TaskCreateRequest(BaseModel):
     priority: Literal["low", "medium", "high", "critical"] = "medium"
     assigned_user_id: str | None = None
     due_at: datetime | None = None
+    files_scope: dict | None = None
 
     @field_validator("title")
     @classmethod
@@ -909,6 +985,7 @@ class TaskUpdateRequest(BaseModel):
     assigned_user_id: str | None = None
     parent_task_id: str | None = None
     due_at: datetime | None = None
+    files_scope: dict | None = None
 
 
 class TaskDependencyRequest(BaseModel):

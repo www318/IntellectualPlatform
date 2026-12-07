@@ -96,8 +96,19 @@ def test_team_run_executes_tasks_in_restricted_child_runs(monkeypatch):
             "name": "单人团队", "member_ids": [agent_id], "max_tasks": 2,
         }).json()
 
+        preview = client.post(f"/api/teams/{team['id']}/plan", headers=_headers(account), json={
+            "objective": "总结团队知识库里的制度要点", "max_tasks": 2,
+        })
+        assert preview.status_code == 200, preview.text
+        planned_tasks = preview.json()["tasks"]
+        assert planned_tasks[0]["agent_id"] == agent_id
+        assert planned_tasks[0]["depends_on"] == []
+        import uuid
+        run_id = str(uuid.uuid4())
+
         started = client.post(f"/api/teams/{team['id']}/runs", headers=_headers(account), json={
             "knowledge_base_id": kb_id, "objective": "总结团队知识库里的制度要点",
+            "planned_tasks": planned_tasks, "run_id": run_id,
         })
         assert started.status_code == 201, started.text
         run = started.json()
@@ -107,6 +118,14 @@ def test_team_run_executes_tasks_in_restricted_child_runs(monkeypatch):
         assert task["status"] == "SUCCEEDED", task
         assert task["child_run_id"]
         assert run["final_answer"]
+        assert client.post(f"/api/team-runs/{run['id']}/cancel", headers=_headers(account)).status_code == 409
+
+        retry = client.post(f"/api/teams/{team['id']}/runs", headers=_headers(account), json={
+            "knowledge_base_id": kb_id, "objective": "总结团队知识库里的制度要点",
+            "planned_tasks": planned_tasks, "run_id": run_id,
+        })
+        assert retry.status_code == 201, retry.text
+        assert retry.json()["id"] == run_id
 
         db = database.connect(tenant_id)
         try:
@@ -127,7 +146,102 @@ def test_team_run_executes_tasks_in_restricted_child_runs(monkeypatch):
         detail = client.get(f"/api/team-runs/{run['id']}", headers=_headers(account))
         assert detail.status_code == 200
         assert detail.json()["tasks"][0]["task_key"] == "t1"
+        board = client.get(f"/api/team-runs/{run['id']}/board", headers=_headers(account))
+        assert board.status_code == 200, board.text
+        supervisor_id = board.json()["run"]["supervisor_run_id"]
+        assert supervisor_id == run["supervisor_run_id"]
+        tree = client.get(f"/api/runs/{supervisor_id}/tree", headers=_headers(account))
+        assert tree.status_code == 200, tree.text
+        assert any(node["run_id"] == task["child_run_id"] for node in tree.json()["runs"])
+        assert board.json()["run"]["total_tokens"] >= 0
+        assert board.json()["tasks"][0]["worktree"] is None
 
         recent = client.get("/api/team-runs", headers=_headers(account))
         assert recent.status_code == 200
         assert recent.json()[0]["task_count"] == 1
+
+        # 指挥中心按 supervisor run 精确反查；过滤必须只命中关联的 Team Run。
+        filtered = client.get(
+            f"/api/team-runs?supervisor_run_id={run['supervisor_run_id']}", headers=_headers(account)
+        )
+        assert filtered.status_code == 200
+        assert [row["id"] for row in filtered.json()] == [run["id"]]
+        missing = client.get(
+            "/api/team-runs?supervisor_run_id=00000000-0000-0000-0000-000000000000",
+            headers=_headers(account),
+        )
+        assert missing.status_code == 200
+        assert missing.json() == []
+
+
+def test_team_cancel_signals_running_children_and_marks_pending_tasks_cancelled():
+    from fastapi.testclient import TestClient
+    import uuid
+
+    from conftest import register_account
+    from services.api.execution_events import ensure_execution_run
+    from services.api.main import app
+
+    account = register_account("Team Cancel Tenant")
+    tenant_id = account["user"]["tenant_id"]
+    with TestClient(app) as client:
+        kb_id = _create_kb(client, account)
+        agent_id = client.get("/api/agents", headers=_headers(account)).json()[0]["id"]
+        team_id = client.post("/api/teams", headers=_headers(account), json={
+            "name": "取消验证团队", "member_ids": [agent_id],
+        }).json()["id"]
+        run_id, supervisor_id, child_id = (str(uuid.uuid4()) for _ in range(3))
+        db = database.connect(tenant_id)
+        try:
+            version = db.execute(
+                "SELECT id FROM agent_versions WHERE tenant_id=? AND agent_id=? ORDER BY version DESC LIMIT 1",
+                (tenant_id, agent_id),
+            ).fetchone()
+            if version is None:
+                version = db.execute(
+                    "INSERT INTO agent_versions(tenant_id,agent_id,version,name) VALUES(?,?,1,'取消路径测试') RETURNING id",
+                    (tenant_id, agent_id),
+                ).fetchone()
+            version_id = version["id"]
+            db.execute(
+                "INSERT INTO agent_team_runs(id,tenant_id,team_id,knowledge_base_id,objective,status,"
+                "supervisor_run_id,created_by) VALUES(?,?,?,?,?,'RUNNING',?,?)",
+                (run_id, tenant_id, team_id, kb_id, "测试取消", supervisor_id, account["user"]["id"]),
+            )
+            db.execute(
+                "INSERT INTO agent_runs(id,tenant_id,user_id,agent_id,knowledge_base_id,question,status,"
+                "sandbox_profile,parent_run_id) VALUES(?,?,?,?,?,?,'running','restricted',NULL)",
+                (supervisor_id, tenant_id, account["user"]["id"], agent_id, kb_id, "测试取消"),
+            )
+            db.execute(
+                "INSERT INTO agent_runs(id,tenant_id,user_id,agent_id,knowledge_base_id,question,status,"
+                "sandbox_profile,parent_run_id,agent_version_id) VALUES(?,?,?,?,?,?,'running','restricted',?,?)",
+                (child_id, tenant_id, account["user"]["id"], agent_id, kb_id, "运行中的子任务", supervisor_id, version_id),
+            )
+            ensure_execution_run(db, tenant_id, run_id, created_by=account["user"]["id"], kind="team")
+            ensure_execution_run(db, tenant_id, child_id, created_by=account["user"]["id"])
+            db.execute(
+                "INSERT INTO agent_team_tasks(id,tenant_id,team_run_id,task_key,title,instruction,agent_id,"
+                "depends_on,status,child_run_id) VALUES(?,?,?,?,?,?,?,?::jsonb,'RUNNING',?)",
+                (str(uuid.uuid4()), tenant_id, run_id, "t1", "子任务", "正在执行", agent_id, "[]", child_id),
+            )
+            db.execute(
+                "INSERT INTO agent_team_tasks(id,tenant_id,team_run_id,task_key,title,instruction,agent_id,"
+                "depends_on,status) VALUES(?,?,?,?,?,?,?,?::jsonb,'PENDING')",
+                (str(uuid.uuid4()), tenant_id, run_id, "t2", "等待任务", "尚未开始", agent_id, "[]"),
+            )
+            db.commit()
+        finally:
+            db.close()
+
+        cancelled = client.post(f"/api/team-runs/{run_id}/cancel", headers=_headers(account))
+        assert cancelled.status_code == 200, cancelled.text
+        db = database.connect(tenant_id)
+        try:
+            assert db.execute("SELECT status FROM agent_runs WHERE id=?", (child_id,)).fetchone()["status"] == "cancelled"
+            assert db.execute("SELECT status FROM execution_runs WHERE id=?", (child_id,)).fetchone()["status"] == "cancelled"
+            assert db.execute("SELECT status FROM agent_team_runs WHERE id=?", (run_id,)).fetchone()["status"] == "cancelled"
+            statuses = {row["status"] for row in db.execute("SELECT status FROM agent_team_tasks WHERE team_run_id=?", (run_id,)).fetchall()}
+            assert statuses == {"CANCELLED"}
+        finally:
+            db.close()

@@ -1854,6 +1854,8 @@ export function ChatPanel({
     { value: NO_KB, label: "不使用知识库", title: "不启用知识库检索" },
     ...bases.map((base) => ({ value: base.id, label: base.name, title: base.description ?? base.name })),
   ];
+  const contextLabels = assistantLabels();
+  const activeFileName = activePath ? activePath.split("/").filter(Boolean).pop() ?? activePath : null;
 
   return (
     <section className="ws-chat chat-main ws-chat-body" data-panel="workspace-chat">
@@ -2082,6 +2084,40 @@ export function ChatPanel({
             )}
           </div>
         ) : null}
+      </div>
+
+      <div className="chat-contextbar" aria-label="对话上下文">
+        <span className="chat-ctx" title={workspaceRoot ? `项目根目录 ${workspaceRoot}` : "还没有打开项目"}>
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
+            <path d="M3 7h7l2 2h9v10H3z" />
+          </svg>
+          {workspaceName ?? "未打开项目"}
+        </span>
+        {gitBranch ? (
+          <span className="chat-ctx" title={`当前分支 ${gitBranch}`}>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
+              <circle cx="6" cy="6" r="2" />
+              <circle cx="6" cy="18" r="2" />
+              <circle cx="18" cy="12" r="2" />
+              <path d="M6 8v8M8 6h4a6 6 0 0 1 6 6" />
+            </svg>
+            {gitBranch}
+          </span>
+        ) : null}
+        {activeFileName ? (
+          <span className="chat-ctx" title={activePath ?? undefined}>
+            {activeFileName}
+            {dirty ? <span className="chat-ctx-dirty" title="有未保存的修改" /> : null}
+          </span>
+        ) : null}
+        <span className="chat-ctx-spacer" />
+        <span
+          className="chat-ctx chat-ctx-model"
+          title={`Agent：${contextLabels.agentLabel}；模型：${contextLabels.modelLabel || "自动选择"}`}
+        >
+          {contextLabels.agentLabel}
+          {contextLabels.modelLabel ? ` · ${contextLabels.modelLabel}` : null}
+        </span>
       </div>
 
       {tab === "context" ? (

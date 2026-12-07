@@ -4,6 +4,7 @@ import type { KnowledgeBase, KnowledgeDocument, KnowledgeQueryResult } from "../
 import { documentStatusMeta, fmtBytes, fmtTime } from "../../ui";
 import { client } from "../api";
 import { Button, EmptyState, ErrorState, Input, LoadingState, PageHead } from "../ui";
+import { ContextWorkspaceNav } from "../ContextWorkspaceNav";
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -34,6 +35,11 @@ export function KnowledgePage() {
   const [result, setResult] = useState<KnowledgeQueryResult | null>(null);
   const [queryError, setQueryError] = useState<string | null>(null);
   const [elapsedMs, setElapsedMs] = useState<number | null>(null);
+  const [docDetail, setDocDetail] = useState<Record<string, unknown> | null>(null);
+  const [docDetailLoading, setDocDetailLoading] = useState(false);
+  const [docDetailError, setDocDetailError] = useState<string | null>(null);
+  const [docNotice, setDocNotice] = useState("");
+  const [docBusy, setDocBusy] = useState(false);
   const startedAt = useRef(0);
 
   const loadDocuments = useCallback(async (id: string, alive: () => boolean = () => true) => {
@@ -87,6 +93,129 @@ export function KnowledgePage() {
       live = false;
     };
   }, [kbId, loadDocuments]);
+
+  useEffect(() => {
+    if (!selectedDocId) {
+      setDocDetail(null);
+      setDocDetailError(null);
+      return;
+    }
+    let live = true;
+    setDocDetailLoading(true);
+    setDocDetailError(null);
+    setDocNotice("");
+    client
+      .request<Record<string, unknown>>(`/documents/${encodeURIComponent(selectedDocId)}`)
+      .then((payload) => {
+        if (live) setDocDetail(payload);
+      })
+      .catch((cause) => {
+        if (live) {
+          setDocDetail(null);
+          setDocDetailError(messageOf(cause));
+        }
+      })
+      .finally(() => {
+        if (live) setDocDetailLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [selectedDocId]);
+
+  async function reindexSelected() {
+    if (!selectedDocId || docBusy) return;
+    setDocBusy(true);
+    setDocNotice("");
+    try {
+      const result = await client.request<{ status?: string }>(
+        `/documents/${encodeURIComponent(selectedDocId)}/reindex`,
+        { method: "POST" },
+      );
+      setDocNotice(`已提交重新索引：${result.status ?? "queued"}`);
+      await loadDocuments(kbId);
+    } catch (cause) {
+      setDocNotice(`重新索引失败：${messageOf(cause)}`);
+    } finally {
+      setDocBusy(false);
+    }
+  }
+
+  function docDetailBlock() {
+    if (!selectedDocId) return null;
+    const detail = docDetail;
+    return (
+      <section className="panel knowledge-doc-detail">
+        <div className="panel-head">
+          <h2>选中文档</h2>
+          <span className="more">
+            <button type="button" className="link-btn" onClick={() => setSelectedDocId(null)}>
+              关闭
+            </button>
+          </span>
+        </div>
+        {docDetailError ? (
+          <div className="panel-body">
+            <ErrorState message={docDetailError} retry={() => setSelectedDocId(selectedDocId)} />
+          </div>
+        ) : docDetailLoading ? (
+          <div className="panel-body">
+            <LoadingState label="正在读取文档详情" rows={3} />
+          </div>
+        ) : !detail ? (
+          <div className="panel-body">
+            <EmptyState title="没有文档详情" description="服务端没有返回该文档记录。" />
+          </div>
+        ) : (
+          <div className="panel-body">
+            <dl className="cw-doc-kv">
+              <dt>文件</dt>
+              <dd>{String(detail.filename ?? "—")}</dd>
+              <dt>状态</dt>
+              <dd>{documentStatusChip(String(detail.status ?? ""))}</dd>
+              <dt>媒体类型</dt>
+              <dd>{String(detail.media_type ?? "—")}</dd>
+              <dt>大小</dt>
+              <dd>{fmtBytes(Number(detail.byte_size) || 0)}</dd>
+              <dt>版本</dt>
+              <dd>v{Number(detail.version) || 0}</dd>
+              <dt>分块</dt>
+              <dd>{detail.chunk_count == null ? "—" : String(detail.chunk_count)}</dd>
+              <dt>校验和</dt>
+              <dd>
+                <code>{String(detail.checksum ?? "—")}</code>
+              </dd>
+              <dt>创建时间</dt>
+              <dd>{detail.created_at ? fmtTime(String(detail.created_at)) : "—"}</dd>
+              {detail.index_error ? (
+                <>
+                  <dt>索引错误</dt>
+                  <dd className="cw-error">{String(detail.index_error)}</dd>
+                </>
+              ) : null}
+              <dt>ACL</dt>
+              <dd>需要管理员权限，本页不自动读取；未展示不代表无限制。</dd>
+            </dl>
+            {detail.metadata && typeof detail.metadata === "object" ? (
+              <details className="cw-doc-meta">
+                <summary>文档元数据</summary>
+                <pre>{JSON.stringify(detail.metadata, null, 2)}</pre>
+              </details>
+            ) : null}
+            <div className="ep-form-actions">
+              <Button onClick={() => void reindexSelected()} disabled={docBusy}>
+                {docBusy ? "提交中…" : "重新索引"}
+              </Button>
+              <span className="cw-note-inline">
+                重建索引会走真实文档管道；失败原因以服务端返回为准。
+              </span>
+            </div>
+            {docNotice ? <p className="cw-notice">{docNotice}</p> : null}
+          </div>
+        )}
+      </section>
+    );
+  }
 
   async function search() {
     if (!kbId || querying) return;
@@ -257,6 +386,8 @@ export function KnowledgePage() {
         </>}
       />
 
+      <ContextWorkspaceNav active="knowledge" />
+
       {kbs.length === 0 ? (
         <section className="panel">
           <div className="panel-body">
@@ -330,7 +461,9 @@ export function KnowledgePage() {
               {docTable()}
             </section>
 
-            <p className="table-foot">文档按当前账号的 ACL 过滤 · 索引失败的文档可在右侧面板重新索引</p>
+            {docDetailBlock()}
+
+            <p className="table-foot">文档按当前账号的 ACL 过滤 · 索引失败的文档可在选中文档面板重新索引</p>
           </div>
         </div>
       )}

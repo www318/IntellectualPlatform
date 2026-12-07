@@ -18,7 +18,6 @@ interface PaletteCommand {
 const ICONS = {
   search: `<circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/>`,
   layout: `<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/>`,
-  panel: `<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>`,
   reset: `<path d="M4 4v6h6"/><path d="M4.5 13a8 8 0 1 0 2-8.5L4 10"/>`,
 } as const;
 
@@ -36,7 +35,6 @@ export interface CommandPaletteProps {
   onClose(): void;
   onOpenView(view: ViewName): void;
   onApplyPreset(id: PresetId): void;
-  onToggleInspector(): void;
   onResetLayout(): void;
 }
 
@@ -46,7 +44,6 @@ export function CommandPalette({
   onClose,
   onOpenView,
   onApplyPreset,
-  onToggleInspector,
   onResetLayout,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
@@ -90,15 +87,6 @@ export function CommandPalette({
       ...views,
       ...presets,
       {
-        id: "layout:toggle-inspector",
-        label: "切换上下文面板",
-        description: "显示或隐藏右侧 Inspector",
-        group: "布局",
-        icon: ICONS.panel,
-        keywords: "inspector 面板 上下文 toggle",
-        run: onToggleInspector,
-      },
-      {
         id: "layout:reset",
         label: "重置工作空间布局",
         description: "恢复为只包含当前页面的默认布局",
@@ -108,7 +96,7 @@ export function CommandPalette({
         run: onResetLayout,
       },
     ];
-  }, [onOpenView, onApplyPreset, onToggleInspector, onResetLayout]);
+  }, [onOpenView, onApplyPreset, onResetLayout]);
 
   const results = useMemo(() => {
     const normalized = query.trim().toLowerCase();

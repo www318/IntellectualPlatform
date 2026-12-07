@@ -19,6 +19,7 @@ from services.api.database import get_db
 from services.api.entity_resolution import discover_alias_pairs
 from services.api.routers.common import audit, require_admin
 from services.api.security import current_user
+from services.experience import candidates as experience_candidates
 
 router = APIRouter()
 
@@ -26,6 +27,12 @@ router = APIRouter()
 class CandidateDecisionRequest(BaseModel):
     approve: bool
     note: str = Field(default="", max_length=500)
+
+
+class ExperienceExtractionRequest(BaseModel):
+    """从 experience_events 规则提取经验候选；只读结构化证据，不调用模型。"""
+
+    limit: int = Field(default=500, ge=1, le=5000)
 
 
 class ConflictResolutionRequest(BaseModel):
@@ -169,6 +176,22 @@ def list_memory_candidates(
     return memory_governance.list_memory_candidates(
         db, auth["tenant"], user_id=user_id, status=status, limit=limit,
     )
+
+
+@router.post("/api/context/candidates/extract")
+def extract_experience_candidates(
+    body: ExperienceExtractionRequest,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """从真实执行证据规则提取经验候选；重复调用幂等。"""
+    require_admin(db, auth)
+    counts = experience_candidates.extract_and_persist(
+        db, auth["tenant"], limit=body.limit,
+    )
+    audit(db, auth, "context.candidate.extract", "memory_candidate", "extract", counts)
+    db.commit()
+    return counts
 
 
 @router.post("/api/context/candidates/memories/{candidate_id}/decision")

@@ -25,12 +25,40 @@ from services.api.change_review_contracts import (
     ConflictArbitration,
     ConflictDetailResponse,
     ConflictGroupRecord,
+    ConflictHumanDecisionResponse,
+    ConflictHumanReviewPacket,
+    ConflictHumanReviewQueue,
     ConflictResolutionRun,
     CreateSessionResponse,
     DecisionDetailResponse,
     DecisionRecord,
     DecisionRunRecord,
     DecisionValidationHistoryResponse,
+    DeliveryAuthorizationHistory,
+    DeliveryAuthorizationResponse,
+    DeliveryApplyHistory,
+    DeliveryApplyPlan,
+    DeliveryApplyRecord,
+    DeliveryApplyRequest,
+    DeliveryApplyResponse,
+    DeliveryApplyFileResult,
+    DeliveryCommitHistory,
+    DeliveryCommitRecord,
+    DeliveryCommitRequest,
+    DeliveryCommitResponse,
+    DeliveryAudit,
+    DeliveryCleanupRequest,
+    DeliveryCleanupResponse,
+    DeliveryRecoveryPlan,
+    DeliveryRecoveryRequest,
+    DeliveryRecoveryResponse,
+    DeliveryCiRecord,
+    DeliveryCiRequest,
+    DeliveryCiResponse,
+    DeliveryMergeRecord,
+    DeliveryMergeRequest,
+    DeliveryMergeResponse,
+    DeliveryGateView,
     FeedbackResponse,
     FindingRecord,
     FindingSnapshotRecord,
@@ -56,10 +84,18 @@ from services.api.routers.common import audit
 from services.api.security import current_user
 from services.change_review.analysis_batch import (
     AnalysisBatchError,
+    auto_validate_decision_run,
     create_analysis_batch,
     execute_analysis_batch,
     resolve_batch_conflicts,
 )
+from services.change_review.conflict_resolution import human_review as conflict_human_review
+from services.change_review.delivery import service as delivery_service
+from services.change_review.delivery import apply as delivery_apply
+from services.change_review.delivery import commit as delivery_commit
+from services.change_review.delivery import recovery as delivery_recovery
+from services.change_review.delivery import exceptions as delivery_apply_exceptions
+from services.change_review.delivery.exceptions import DeliveryError
 from services.change_review.conflict.persistence import load_groups as load_conflict_groups
 from services.change_review.conflict_arbiter import (
     ConflictArbitrationError,
@@ -148,6 +184,53 @@ class VerdictRequest(BaseModel):
 class WithdrawRequest(BaseModel):
     expected_version: int = Field(ge=1, alias="expectedVersion")
     reason: str = Field(default="", max_length=500)
+
+    model_config = {"populate_by_name": True}
+
+
+class ConflictHumanDecisionRequest(BaseModel):
+    decision_id: str = Field(min_length=1, max_length=64, alias="decisionId")
+    action: str = Field(min_length=1, max_length=24)
+    new_decision: str = Field(default="", max_length=32, alias="newDecision")
+    reason: str = Field(default="", max_length=2000)
+
+    model_config = {"populate_by_name": True}
+
+
+class DeliveryAuthorizationRequest(BaseModel):
+    action: str = Field(min_length=1, max_length=16)
+    reason: str = Field(min_length=1, max_length=2000)
+    expected_fingerprint: str | None = Field(
+        default=None, max_length=64, alias="expectedFingerprint"
+    )
+    waived_blockers: list[str] = Field(default_factory=list, alias="waivedBlockers")
+
+    model_config = {"populate_by_name": True}
+
+
+class DeliveryApplyPlanRequest(BaseModel):
+    worktree_id: str = Field(min_length=1, max_length=64, alias="worktreeId")
+
+    model_config = {"populate_by_name": True}
+
+
+class DeliveryCommitBody(BaseModel):
+    apply_id: str = Field(min_length=1, max_length=64, alias="applyId")
+    message: str = Field(min_length=1, max_length=2000)
+
+    model_config = {"populate_by_name": True}
+
+
+class DeliveryCiBody(BaseModel):
+    commit_id: str = Field(min_length=1, max_length=64, alias="commitId")
+
+    model_config = {"populate_by_name": True}
+
+
+class DeliveryMergeBody(BaseModel):
+    commit_id: str = Field(min_length=1, max_length=64, alias="commitId")
+    target_branch: str = Field(min_length=1, max_length=200, alias="targetBranch")
+    message: str = Field(min_length=1, max_length=2000)
 
     model_config = {"populate_by_name": True}
 
@@ -428,7 +511,11 @@ def execute_session_decision_run(
         "change_review.analysis_batch_executed",
         "change_review_decision_run",
         decision_run_id,
-        {"session_id": session_id, "status": result.get("status")},
+        {
+            "session_id": session_id,
+            "status": result.get("status"),
+            "auto_validation": result.get("autoValidation"),
+        },
     )
     db.commit()
     return result
@@ -462,11 +549,666 @@ def resolve_session_decision_run_conflicts(
         "change_review.conflicts_resolved",
         "change_review_decision_run",
         decision_run_id,
-        {"session_id": session_id, "needs_human": result.get("needsHuman")},
+        {
+            "session_id": session_id,
+            "needs_human": result.get("needsHuman"),
+            "auto_validation": result.get("autoValidation"),
+        },
     )
     db.commit()
     return result
 
+
+
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/conflict-resolutions",
+    responses={200: {"model": ConflictHumanReviewQueue}},
+)
+def list_conflict_human_reviews(
+    session_id: str,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """待人工处理的冲突裁决（确定性 Resolver 判定为 NEEDS_HUMAN 的记录）。"""
+    _load_session(db, auth["tenant"], session_id)
+    return {
+        "sessionId": session_id,
+        "items": conflict_human_review.human_review_queue(db, auth["tenant"], session_id),
+    }
+
+
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/conflict-resolutions/{resolution_id}/human-review",
+    responses={200: {"model": ConflictHumanReviewPacket}},
+)
+def conflict_human_review_packet(
+    session_id: str,
+    resolution_id: str,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """冲突复核包：成员建议、冻结证据、关联 Decision 历史一次给全。"""
+    _load_session(db, auth["tenant"], session_id)
+    try:
+        return conflict_human_review.human_review_packet(
+            db, auth["tenant"], resolution_id, session_id=session_id
+        )
+    except conflict_human_review.HumanReviewError as error:
+        raise HTTPException(404, str(error)) from None
+
+
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/conflict-resolutions/{resolution_id}/human-decisions",
+    responses={200: {"model": ConflictHumanDecisionResponse}},
+)
+def apply_conflict_human_decision(
+    session_id: str,
+    resolution_id: str,
+    body: ConflictHumanDecisionRequest,
+    request: Request,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """对 NEEDS_HUMAN 冲突裁决追加人工动作，并立即重新执行确定性验证。
+
+    人工动作只追加 ``change_review_human_decisions``（带 resolution_id），
+    不改写 Reviewer 的 PROPOSED 行；验证结果由 Validator 独立决定。
+    """
+    session = _load_session(db, auth["tenant"], session_id)
+    try:
+        result = conflict_human_review.apply_human_review(
+            db,
+            auth["tenant"],
+            resolution_id,
+            decision_id=body.decision_id,
+            actor_user_id=auth["sub"],
+            action=body.action,
+            new_decision=body.new_decision,
+            reason=body.reason,
+            session_id=session_id,
+        )
+    except conflict_human_review.HumanReviewError as error:
+        db.rollback()
+        raise HTTPException(400, str(error)) from None
+    db.commit()
+
+    validation = auto_validate_decision_run(
+        db,
+        tenant_id=auth["tenant"],
+        session_id=session_id,
+        decision_run_id=result["decisionRunId"],
+        root_run_id=str(session.get("root_run_id") or ""),
+    )
+    audit(
+        db,
+        auth,
+        "change_review.conflict_human_decision",
+        "change_review_conflict_resolution",
+        resolution_id,
+        {
+            "session_id": session_id,
+            "decision_id": body.decision_id,
+            "action": body.action,
+            "new_decision": body.new_decision,
+            "validation_status": validation.get("status"),
+            "request_id": request.headers.get("X-Request-Id"),
+        },
+    )
+    db.commit()
+    return {**result, "autoValidation": validation}
+
+
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/delivery-gate",
+    responses={200: {"model": DeliveryGateView}},
+)
+def session_delivery_gate(
+    session_id: str,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """交付门禁：阻断项 + 当前授权 + 当前用户可执行动作。
+
+    确定性评估，不调用模型；``fingerprint`` 会随任何审查状态变化而改变。
+    """
+    _load_session(db, auth["tenant"], session_id)
+    return delivery_service.gate_view(
+        db,
+        tenant_id=auth["tenant"],
+        session_id=session_id,
+        user_id=auth["sub"],
+    )
+
+
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/delivery-gate/authorizations",
+    responses={200: {"model": DeliveryAuthorizationHistory}},
+)
+def list_delivery_authorizations(
+    session_id: str,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """交付授权历史（追加式）。最新一条即当前授权。"""
+    _load_session(db, auth["tenant"], session_id)
+    return delivery_service.authorization_history(
+        db, tenant_id=auth["tenant"], session_id=session_id
+    )
+
+
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/delivery-gate/authorizations",
+    responses={200: {"model": DeliveryAuthorizationResponse}},
+)
+def authorize_session_delivery(
+    session_id: str,
+    body: DeliveryAuthorizationRequest,
+    request: Request,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """人工放行 / 豁免 / 拒绝交付。
+
+    - APPROVE：门禁无阻断项时成立；
+    - WAIVE：逐项列出可豁免的阻断项，并给出理由；
+    - REJECT：随时可追加，撤销此前的放行意图。
+    """
+    _load_session(db, auth["tenant"], session_id)
+    try:
+        result = delivery_service.authorize(
+            db,
+            tenant_id=auth["tenant"],
+            session_id=session_id,
+            actor_user_id=auth["sub"],
+            action=body.action,
+            reason=body.reason,
+            expected_fingerprint=body.expected_fingerprint,
+            waived_blockers=body.waived_blockers,
+            request_id=request.headers.get("X-Request-Id"),
+        )
+    except DeliveryError as error:
+        db.rollback()
+        detail: Any = str(error)
+        if error.latest is not None:
+            detail = {"message": str(error), "latest": error.latest}
+        raise HTTPException(error.status_code, detail) from None
+    if not result.get("reused"):
+        record = result["authorization"]
+        audit(
+            db,
+            auth,
+            f"change_review.delivery_{record['action'].lower()}",
+            "change_review_delivery_authorization",
+            record["id"],
+            {
+                "session_id": session_id,
+                "gate_fingerprint": record["gateFingerprint"],
+                "waived_blockers": record["waivedBlockers"],
+            },
+        )
+        db.commit()
+    return result
+
+
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/delivery-apply/plan",
+    responses={200: {"model": DeliveryApplyPlan}},
+)
+def build_delivery_apply_plan(
+    session_id: str,
+    body: DeliveryApplyPlanRequest,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """生成只读 Apply 计划：设备只读探测 + 服务端模拟 hunk 匹配。
+
+    不会写入任何文件；``planHash`` 是后续执行时的确认凭证。
+    """
+    try:
+        return delivery_apply.build_plan(
+            db,
+            tenant_id=auth["tenant"],
+            session_id=session_id,
+            worktree_id=body.worktree_id,
+            user_id=auth["sub"],
+        )
+    except delivery_apply_exceptions.ApplyTargetInvalid as error:
+        db.rollback()
+        raise HTTPException(error.status_code, str(error)) from None
+    except DeliveryError as error:
+        db.rollback()
+        raise HTTPException(error.status_code, str(error)) from None
+
+
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/delivery-apply",
+    responses={200: {"model": DeliveryApplyHistory}},
+)
+def list_delivery_apply(
+    session_id: str,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """Apply 历史（追加式）。"""
+    try:
+        return delivery_apply.history(
+            db, tenant_id=auth["tenant"], session_id=session_id
+        )
+    except DeliveryError as error:
+        db.rollback()
+        raise HTTPException(error.status_code, str(error)) from None
+
+
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/delivery-apply",
+    responses={200: {"model": DeliveryApplyResponse}},
+)
+def execute_delivery_apply(
+    session_id: str,
+    body: DeliveryApplyRequest,
+    request: Request,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """受控 Apply：校验授权 → 重新评估门禁 → 比对计划 → 设备逐文件写入。
+
+    失败时返回 409，并在 ``detail`` 里携带最新 Apply 记录，便于重试。
+    不执行 git commit / CI。
+    """
+    try:
+        result = delivery_apply.execute(
+            db,
+            tenant_id=auth["tenant"],
+            session_id=session_id,
+            actor_user_id=auth["sub"],
+            authorization_id=body.authorizationId,
+            worktree_id=body.worktreeId,
+            plan_hash=body.planHash,
+            request_id=request.headers.get("X-Request-Id"),
+        )
+    except delivery_apply_exceptions.ApplyFailed as error:
+        db.rollback()
+        detail: Any = str(error)
+        if error.latest is not None:
+            detail = {"message": str(error), "latest": error.latest}
+        raise HTTPException(error.status_code, detail) from None
+    except DeliveryError as error:
+        db.rollback()
+        detail = str(error)
+        if error.latest is not None:
+            detail = {"message": str(error), "latest": error.latest}
+        raise HTTPException(error.status_code, detail) from None
+    apply_row = result["apply"]
+    if not result.get("reused"):
+        audit(
+            db,
+            auth,
+            "change_review.delivery_apply_executed",
+            "change_review_delivery_apply",
+            apply_row["id"],
+            {
+                "session_id": session_id,
+                "authorization_id": apply_row["authorizationId"],
+                "worktree_id": apply_row["worktreeId"],
+                "plan_hash": apply_row["planHash"],
+                "status": apply_row["status"],
+                "applied_count": apply_row["appliedCount"],
+                "already_applied_count": apply_row["alreadyAppliedCount"],
+                "failed_count": apply_row["failedCount"],
+            },
+        )
+        db.commit()
+    return result
+
+
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/delivery-commit",
+    responses={200: {"model": DeliveryCommitResponse}},
+)
+def execute_delivery_commit(
+    session_id: str,
+    body: DeliveryCommitBody,
+    request: Request,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """受控 Commit：把一条已成功的 Apply 提交为 Worktree commit。
+
+    设备端逐路径过 files_scope 并校验 expected_head；提交成功后回写
+    worktree base_commit。不 push 远端。
+    """
+    try:
+        result = delivery_commit.execute_commit(
+            db,
+            tenant_id=auth["tenant"],
+            session_id=session_id,
+            actor_user_id=auth["sub"],
+            apply_id=body.apply_id,
+            message=body.message,
+            request_id=request.headers.get("X-Request-Id"),
+        )
+    except DeliveryError as error:
+        db.rollback()
+        detail: Any = str(error)
+        if error.latest is not None:
+            detail = {"message": str(error), "latest": error.latest}
+        raise HTTPException(error.status_code, detail) from None
+    if not result.get("reused"):
+        record = result["commit"]
+        audit(
+            db,
+            auth,
+            "change_review.delivery_commit",
+            "change_review_delivery_commit",
+            record["id"],
+            {
+                "session_id": session_id,
+                "apply_id": record["applyId"],
+                "worktree_id": record["worktreeId"],
+                "commit_hash": record["commitHash"],
+                "branch": record["branch"],
+                "file_count": record["fileCount"],
+            },
+        )
+        db.commit()
+    return result
+
+
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/delivery-ci",
+    responses={200: {"model": DeliveryCiResponse}},
+)
+def run_delivery_ci(
+    session_id: str,
+    body: DeliveryCiBody,
+    request: Request,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """本地受控校验门禁：逐文件比对 HEAD 内容 SHA-256 与 Apply 计划。
+
+    结果写入追加式 CI 记录；merge 必须引用 result='verified' 的记录。
+    """
+    try:
+        result = delivery_commit.run_ci(
+            db,
+            tenant_id=auth["tenant"],
+            session_id=session_id,
+            actor_user_id=auth["sub"],
+            commit_id=body.commit_id,
+            request_id=request.headers.get("X-Request-Id"),
+            idempotency_key=request.headers.get("Idempotency-Key"),
+        )
+    except DeliveryError as error:
+        db.rollback()
+        detail = str(error)
+        if error.latest is not None:
+            detail = {"message": str(error), "latest": error.latest}
+        raise HTTPException(error.status_code, detail) from None
+    if not result.get("reused"):
+        record = result["ci"]
+        audit(
+            db,
+            auth,
+            "change_review.delivery_ci",
+            "change_review_delivery_ci_run",
+            record["id"],
+            {
+                "session_id": session_id,
+                "commit_id": record["commitId"],
+                "result": record["result"],
+                "checks": len(record["checks"]),
+            },
+        )
+        db.commit()
+    return result
+
+
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/delivery-merge",
+    responses={200: {"model": DeliveryMergeResponse}},
+)
+def execute_delivery_merge(
+    session_id: str,
+    body: DeliveryMergeBody,
+    request: Request,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """受控 Merge：目标分支由请求显式指定，设备端复核后 --no-ff 合并。
+
+    前置条件：commit 已提交且 CI 校验 verified；冲突时设备端自动 abort，
+    服务端以 409 留痕。不 push 远端。
+    """
+    try:
+        result = delivery_commit.execute_merge(
+            db,
+            tenant_id=auth["tenant"],
+            session_id=session_id,
+            actor_user_id=auth["sub"],
+            commit_id=body.commit_id,
+            target_branch=body.target_branch,
+            message=body.message,
+            request_id=request.headers.get("X-Request-Id"),
+        )
+    except DeliveryError as error:
+        db.rollback()
+        detail = str(error)
+        if error.latest is not None:
+            detail = {"message": str(error), "latest": error.latest}
+        raise HTTPException(error.status_code, detail) from None
+    if not result.get("reused"):
+        record = result["merge"]
+        audit(
+            db,
+            auth,
+            "change_review.delivery_merge",
+            "change_review_delivery_merge",
+            record["id"],
+            {
+                "session_id": session_id,
+                "commit_id": record["commitId"],
+                "target_branch": record["targetBranch"],
+                "head_after": record["headAfter"],
+            },
+        )
+        db.commit()
+    return result
+
+
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/delivery-commits",
+    responses={200: {"model": DeliveryCommitHistory}},
+)
+def list_delivery_commits(
+    session_id: str,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """Commit / CI / Merge 历史（追加式）。"""
+    try:
+        return delivery_commit.history(db, tenant_id=auth["tenant"], session_id=session_id)
+    except DeliveryError as error:
+        db.rollback()
+        raise HTTPException(error.status_code, str(error)) from None
+
+
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/delivery-audit",
+    responses={200: {"model": DeliveryAudit}},
+)
+def get_delivery_audit(
+    session_id: str,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """交付审计：完整时间线 + 一致性校验 + 可恢复动作。"""
+    try:
+        return delivery_recovery.audit(
+            db, tenant_id=auth["tenant"], session_id=session_id
+        )
+    except DeliveryError as error:
+        db.rollback()
+        raise HTTPException(error.status_code, str(error)) from None
+
+
+@router.get(
+    "/api/change-reviews/sessions/{session_id}/delivery-recovery-plan",
+    responses={200: {"model": DeliveryRecoveryPlan}},
+)
+def get_delivery_recovery_plan(
+    session_id: str,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """只读恢复建议：可撤销的 Apply、可重跑的 CI、可重试的 Merge 与清理。"""
+    try:
+        return delivery_recovery.recovery_plan(
+            db, tenant_id=auth["tenant"], session_id=session_id
+        )
+    except DeliveryError as error:
+        db.rollback()
+        raise HTTPException(error.status_code, str(error)) from None
+
+
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/delivery-recover",
+    responses={200: {"model": DeliveryRecoveryResponse}},
+)
+def execute_delivery_recovery(
+    session_id: str,
+    body: DeliveryRecoveryRequest,
+    request: Request,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """统一恢复入口：回滚未提交的 Apply、还原单文件、或重跑 CI。"""
+    action = (body.action or "").strip().upper()
+    if action not in ("ROLLBACK_APPLY", "RESTORE_FILE", "RETRY_CI"):
+        raise HTTPException(422, "action 必须是 ROLLBACK_APPLY / RESTORE_FILE / RETRY_CI")
+    if action in ("ROLLBACK_APPLY", "RESTORE_FILE") and not (body.applyId or "").strip():
+        raise HTTPException(422, "该动作需要 applyId")
+    if action == "RESTORE_FILE" and not (body.path or "").strip():
+        raise HTTPException(422, "RESTORE_FILE 需要 path")
+    if action == "RETRY_CI" and not (body.commitId or "").strip():
+        raise HTTPException(422, "RETRY_CI 需要 commitId")
+    request_id = request.headers.get("X-Request-Id")
+    try:
+        if action == "RETRY_CI":
+            result = delivery_recovery.retry_ci(
+                db,
+                tenant_id=auth["tenant"],
+                session_id=session_id,
+                actor_user_id=auth["sub"],
+                commit_id=body.commitId,
+                request_id=request_id,
+            )
+            payload = {
+                "action": action,
+                "recovery": None,
+                "ci": result["ci"],
+                "reused": result["reused"],
+            }
+            resource_id = result["ci"]["id"]
+            resource_type = "change_review_delivery_ci_run"
+        else:
+            if action == "ROLLBACK_APPLY":
+                result = delivery_recovery.rollback_apply(
+                    db,
+                    tenant_id=auth["tenant"],
+                    session_id=session_id,
+                    actor_user_id=auth["sub"],
+                    apply_id=body.applyId,
+                    request_id=request_id,
+                )
+            else:
+                result = delivery_recovery.restore_file(
+                    db,
+                    tenant_id=auth["tenant"],
+                    session_id=session_id,
+                    actor_user_id=auth["sub"],
+                    apply_id=body.applyId,
+                    path=body.path,
+                    request_id=request_id,
+                )
+            payload = {
+                "action": action,
+                "recovery": result["recovery"],
+                "ci": None,
+                "reused": result["reused"],
+            }
+            resource_id = result["recovery"]["id"]
+            resource_type = "change_review_delivery_recovery"
+    except DeliveryError as error:
+        db.rollback()
+        detail = str(error)
+        if error.latest is not None:
+            detail = {"message": str(error), "latest": error.latest}
+        raise HTTPException(error.status_code, detail) from None
+    if not payload["reused"]:
+        audit(
+            db,
+            auth,
+            f"change_review.delivery_{action.lower()}",
+            resource_type,
+            resource_id,
+            {
+                "session_id": session_id,
+                "apply_id": body.applyId,
+                "commit_id": body.commitId,
+                "path": body.path,
+            },
+        )
+        db.commit()
+    return payload
+
+
+@router.post(
+    "/api/change-reviews/sessions/{session_id}/delivery-cleanup",
+    responses={200: {"model": DeliveryCleanupResponse}},
+)
+def execute_delivery_cleanup(
+    session_id: str,
+    body: DeliveryCleanupRequest,
+    request: Request,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """移除 Worktree 目录并尝试安全删除分支；分支未合并时保留并记为 partial。"""
+    try:
+        result = delivery_recovery.cleanup_worktree(
+            db,
+            tenant_id=auth["tenant"],
+            session_id=session_id,
+            actor_user_id=auth["sub"],
+            worktree_id=body.worktreeId,
+            request_id=request.headers.get("X-Request-Id"),
+        )
+    except DeliveryError as error:
+        db.rollback()
+        detail = str(error)
+        if error.latest is not None:
+            detail = {"message": str(error), "latest": error.latest}
+        raise HTTPException(error.status_code, detail) from None
+    if not result.get("reused"):
+        record = result["cleanup"]
+        audit(
+            db,
+            auth,
+            "change_review.delivery_cleanup",
+            "change_review_delivery_cleanup",
+            record["id"],
+            {
+                "session_id": session_id,
+                "worktree_id": record["worktreeId"],
+                "branch": record["branch"],
+                "path_removed": record["pathRemoved"],
+                "branch_removed": record["branchRemoved"],
+                "status": record["status"],
+            },
+        )
+        db.commit()
+    return result
 
 
 @router.get(
@@ -731,7 +1473,7 @@ def decision_detail(
     ]
     humans = db.execute(
         "SELECT id,sequence,actor_user_id,action,previous_decision,new_decision,reason,"
-        "verdict,assignment_id,created_at "
+        "verdict,assignment_id,resolution_id,created_at "
         "FROM change_review_human_decisions WHERE tenant_id=? AND decision_id=? ORDER BY sequence",
         (auth["tenant"], decision_id),
     ).fetchall()
@@ -791,6 +1533,7 @@ def decision_detail(
             "previousDecision": item["previous_decision"], "newDecision": item["new_decision"],
             "reason": item["reason"], "verdict": item["verdict"],
             "assignmentId": str(item["assignment_id"]) if item["assignment_id"] else None,
+            "resolutionId": str(item["resolution_id"]) if item["resolution_id"] else None,
             "createdAt": _stamp(item["created_at"]),
         } for item in humans],
         "validationHistory": validation_history,
@@ -1423,71 +2166,19 @@ def session_human_decisions(
     auth=Depends(current_user),
     db=Depends(get_db),
 ):
-    """人工审核队列：需要人工处理的决策 + 已存在的追加式人工裁决。
+    """人工审核队列：待人工处理的决策 + 审核任务 + 已成立的追加式裁决。
 
-    只读。正式提交人工裁决的写入端点尚未提供，返回的 `canSubmit` 恒为 false，
+    `canSubmit=true` 表示当前用户可直接对已有 assignment 提交裁决；
+    `canCreateAssignment=true` 表示该 Decision 需要先创建审核任务。
     UI 不得把 Finding 级 feedback 当成人工裁决。
     """
     _load_session(db, auth["tenant"], session_id)
-    decision_rows = db.execute(
-        "SELECT d.id,d.sequence,d.finding_id,d.decision,d.severity,d.confidence,d.stage,"
-        "d.created_at,f.title,f.file_path,f.start_line,f.end_line "
-        "FROM change_review_decisions d "
-        "JOIN change_review_findings f "
-        "  ON f.tenant_id=d.tenant_id AND f.id=d.finding_id "
-        "WHERE d.tenant_id=? AND d.session_id=? ORDER BY d.sequence",
-        (auth["tenant"], session_id),
-    ).fetchall()
-    human_rows = db.execute(
-        "SELECT id,decision_id,sequence,actor_user_id,action,previous_decision,"
-        "new_decision,reason,verdict,assignment_id,created_at FROM change_review_human_decisions "
-        "WHERE tenant_id=? AND decision_id IN ("
-        "  SELECT id FROM change_review_decisions WHERE tenant_id=? AND session_id=?"
-        ") ORDER BY sequence",
-        (auth["tenant"], auth["tenant"], session_id),
-    ).fetchall()
-    by_decision: dict[str, list[dict[str, Any]]] = {}
-    for row in human_rows:
-        by_decision.setdefault(str(row["decision_id"]), []).append(
-            {
-                "id": str(row["id"]),
-                "sequence": int(row["sequence"] or 0),
-                "actorUserId": str(row["actor_user_id"]),
-                "action": row["action"],
-                "previousDecision": row["previous_decision"],
-                "newDecision": row["new_decision"],
-                "reason": row["reason"],
-                "verdict": row["verdict"],
-                "assignmentId": str(row["assignment_id"]) if row["assignment_id"] else None,
-                "createdAt": _stamp(row["created_at"]),
-            }
-        )
-    items = []
-    for row in decision_rows:
-        decision_id = str(row["id"])
-        history = by_decision.get(decision_id, [])
-        if row["decision"] != "NEEDS_HUMAN" and not history:
-            continue
-        items.append(
-            {
-                "decisionId": decision_id,
-                "sequence": int(row["sequence"] or 0),
-                "verdict": row["decision"],
-                "severity": row["severity"],
-                "confidence": float(row["confidence"])
-                if row["confidence"] is not None
-                else None,
-                "stage": row["stage"],
-                "findingId": str(row["finding_id"]),
-                "findingTitle": row["title"],
-                "filePath": row["file_path"],
-                "startLine": row["start_line"],
-                "endLine": row["end_line"],
-                "createdAt": _stamp(row["created_at"]),
-                "humanDecisions": history,
-            }
-        )
-    return {"sessionId": session_id, "canSubmit": False, "items": items}
+    return human_review_service.queue(
+        db,
+        tenant_id=auth["tenant"],
+        session_id=session_id,
+        user_id=auth["sub"],
+    )
 
 
 def _review_failure(error: HumanReviewError) -> None:

@@ -45,6 +45,7 @@ router = APIRouter()
 def get_context_bundle(
     question: str = Query(default="", max_length=2000),
     agent_id: str | None = Query(default=None, max_length=64),
+    project_id: str | None = Query(default=None, max_length=64),
     model: str | None = Query(default=None, max_length=80),
     auth=Depends(current_user),
     db=Depends(get_db),
@@ -54,11 +55,14 @@ def get_context_bundle(
     每一类都标注来源，并说明因预算被省略的条数，便于排查「模型为什么没看到
     某条规范」，而不是只能从生成的答案反推。``bill`` 给出按模型估算的
     token 用量与预算，``why`` 给出每条的命中理由。
+
+    ``project_id`` 只影响项目级经验（E2E-06-04）：不传时不会注入任何项目经验。
     """
     from services.context_engine.bundle import build_context
 
     return build_context(
-        db, auth["tenant"], question, auth.get("sub"), agent_id, model=model,
+        db, auth["tenant"], question, auth.get("sub"), agent_id,
+        project_id=project_id, model=model,
     ).to_dict()
 
 

@@ -5,8 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { WorkspaceToolbar, type WorkspaceToolbarProps } from "./WorkspaceToolbar";
 import { SidePanelHead } from "./panels/shared";
-import { TerminalPanel, type TerminalPanelProps } from "./panels";
+import { TerminalPanel, WorktreesBody, type TerminalPanelProps } from "./panels";
 import { BROWSER_IDLE, TERMINAL_IDLE } from "./pane-state";
+import type { GitWorktree } from "../../../workspace";
 
 afterEach(cleanup);
 
@@ -143,5 +144,68 @@ describe("TerminalPanel", () => {
     expect(screen.getByText("没有打开的终端")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "新建终端" }));
     expect(onNew).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("WorktreesBody", () => {
+  const worktree = (overrides: Partial<GitWorktree> = {}): GitWorktree => ({
+    path: "/repo",
+    branch: "main",
+    head: "0123456",
+    locked: false,
+    is_main: false,
+    is_current: false,
+    detached: false,
+    managed: false,
+    ...overrides,
+  });
+
+  function renderWorktrees(worktrees: GitWorktree[]) {
+    return render(
+      <WorktreesBody
+        worktrees={worktrees}
+        pathDraft=""
+        branchDraft=""
+        busy={false}
+        removing={null}
+        onPathChange={vi.fn()}
+        onBranchChange={vi.fn()}
+        onCreate={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+  }
+
+  it("主工作树身份与长分支名分开渲染，不随分支名截断而消失", () => {
+    const branch = "codex/e2e-04b-desktop-orchestration-very-long-branch-name";
+    const { container } = renderWorktrees([
+      worktree({ path: "/repo", branch, is_main: true, is_current: true }),
+      worktree({ path: "/repo-review", branch: "review" }),
+    ]);
+    const rows = container.querySelectorAll(".ws-tag-row");
+    const roles = rows[0].querySelector(".ws-worktree-roles");
+    const name = rows[0].querySelector(".ws-worktree-branch");
+    expect(roles?.textContent).toBe("主工作树 · 当前工作树");
+    expect(name?.textContent).toBe(branch);
+    expect(roles?.contains(name!)).toBe(false);
+  });
+
+  it("主工作树不提供移除，其他工作树可移除", () => {
+    renderWorktrees([
+      worktree({ path: "/repo", is_main: true }),
+      worktree({ path: "/repo-review", branch: "review", is_current: true }),
+    ]);
+    const buttons = screen.getAllByRole("button", { name: "移除" });
+    expect(buttons).toHaveLength(1);
+  });
+
+  it("detached 工作树保留独立身份标签", () => {
+    const { container } = renderWorktrees([
+      worktree({ path: "/repo", is_main: true }),
+      worktree({ path: "/repo-review", branch: "(detached)", detached: true }),
+    ]);
+    const rows = container.querySelectorAll(".ws-tag-row");
+    expect(rows[1].querySelector(".ws-worktree-roles")?.textContent).toBe("Detached HEAD");
+    expect(rows[1].querySelector(".ws-worktree-branch")?.textContent).toBe("（分离 HEAD）");
   });
 });

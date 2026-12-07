@@ -59,6 +59,9 @@ from services.api.agent_versions import diff_versions, ensure_agent_version, rol
 from services.api.database import get_db, is_integrity_error
 from services.api.document_acl import visible_document_ids
 from services.api.execution_events import append_run_event, ensure_execution_run
+from services.api.project_context import (
+    resolve_project_run_context, resolve_run_worktree, resolve_task_project_id,
+)
 from services.api.routers.common import audit, db_datetime, is_admin, owned_kb, require_admin
 from services.api.routers.models import (
     AgentCreateRequest,
@@ -2067,6 +2070,28 @@ def _run_hook_registry(db, auth, run_id: str) -> HookRegistry:
     return registry
 
 
+def _injected_context_extras(bundle) -> list[dict[str, Any]]:
+    """E2E-06-04：把实际注入的规范/经验逐条转成快照条目。
+
+    ``item_ref`` 用 convention id，回答"这次运行用了哪几条经验"。
+    没有 ref 的条目（记忆、事实、技能）仍由分区计数表示，保持原快照体积。
+    """
+    from services.context_engine.bundle import estimate_tokens
+
+    return [
+        {
+            "id": item.ref,
+            "kind": "experience" if item.section == "experience" else "convention",
+            "label": item.source,
+            "status": "included",
+            "reason_code": "",
+            "estimated_tokens": estimate_tokens(item.text),
+        }
+        for item in getattr(bundle, "items", ())
+        if getattr(item, "ref", "")
+    ]
+
+
 async def execute_agent_run(
     kb_id: str | None,
     body: QueryRequest,
@@ -2086,6 +2111,8 @@ async def execute_agent_run(
     resume_approval_id: str | None = None,
     resume_owner: str | None = None,
     lease_generation: int | None = None,
+    run_id_override: str | None = None,
+    inherited_files_scope: dict | None = None,
 ):
     """Run one Agent turn.
 
@@ -2107,7 +2134,7 @@ async def execute_agent_run(
     Events are persisted to ``run_events`` before they reach ``on_event``, so
     a dropped stream never drops the execution record.
     """
-    run_id = existing_run_id or str(uuid.uuid4())
+    run_id = existing_run_id or run_id_override or str(uuid.uuid4())
     requested_mode = str(getattr(body, "permission_mode", "default") or "default").strip().lower()
     if requested_mode not in {"default", "auto", "read_only"}:
         raise HTTPException(422, "Unknown permission mode")
@@ -2188,6 +2215,9 @@ async def execute_agent_run(
             await on_event(event)
         await renew_lease()
 
+    # 先占位：snapshot_call 在模型循环里引用 bundle，构建发生在规划之后。
+    bundle: Any = None
+
     async def snapshot_call(
         messages: list[dict[str, Any]],
         *,
@@ -2216,7 +2246,9 @@ async def execute_agent_run(
         limits = resolve_model_limits(model)
         measured = measure_messages(messages)
         budget = available_input_budget(limits, question_tokens=0)
-        items = build_items(context_bill, attachments)
+        # E2E-06-04：把实际注入的规范/经验逐条记进快照（item_ref = convention id），
+        # 这样"这次用了哪几条经验"可以从快照直接回答，而不是只看分区计数。
+        items = build_items(context_bill, attachments, extras=_injected_context_extras(bundle))
         snapshot = build_snapshot(
             items=items,
             model=model,
@@ -2299,6 +2331,8 @@ async def execute_agent_run(
             question=existing["question"], conversation_id=existing["conversation_id"],
             agent_id=existing["agent_id"], permission_mode=mode,
             model_profile_id=requested_model_profile_id,
+            project_id=existing["project_id"], task_id=existing["task_id"],
+            device_id=existing["device_id"], worktree_id=existing["worktree_id"],
         )
     resume_count = int(existing["resume_count"] or 0) if existing is not None else 0
     if resume and existing is not None:
@@ -2418,10 +2452,17 @@ async def execute_agent_run(
     if mode == "read_only":
         # 只读模式只收紧权限：低风险上限 + 排除需审批工具，不触碰租户边界。
         policy = normalize_policy(policy["allowed_tools"], "LOW", True)
+    worktree_scoped = bool(getattr(body, "worktree_id", None))
     bound_tools = filter_tools(
         load_bound_tools(db, auth["tenant"], agent_id),
         policy["allowed_tools"], policy["max_risk_level"], policy["exclude_approval_required"],
         disallowed_tools,
+        # Worktree-scoped runs get the two file writers at HIGH risk: the
+        # server-owned Files Scope authorizes every path and records the
+        # decision, while shell/computer/browser HIGH tools stay filtered out.
+        allow_high_risk_names=(
+            {"local_write_file", "local_apply_patch"} if worktree_scoped else ()
+        ),
     )
     # 互联网工具常驻注册，但未启用时不让规划器看见：否则模型会规划出必然
     # 失败的一步，用户只看到「工具报错」而不是「功能未开启」。
@@ -2436,8 +2477,9 @@ async def execute_agent_run(
     if coding_request:
         if mode == "read_only":
             raise HTTPException(409, "这是代码修改任务，但当前权限模式为只读。请切换到默认审批或自动执行后重试。")
-        if str(agent_row["name"]) != "Workspace Coder":
-            raise HTTPException(409, "这是代码修改任务。请将 Agent 切换为 Workspace Coder；当前选择的 Agent 不负责写入本机项目文件。")
+        # 不按 Agent 名称放行：团队成员可以是用户自建的 Backend / Test Agent，
+        # 强制回退到内置 Workspace Coder 会让多 Agent 开发无法成立。以实际绑定的
+        # 本机代码读写工具为准，缺任一工具仍在下面拒绝。
         # The conversation is attached to the user's desktop project. Do not
         # expose the server-side Agent workspace writers for this request.
         local_coding_tools = LOCAL_READ_TOOL_NAMES | EDIT_TOOL_NAMES | {"local_run_command", "ask_user"}
@@ -2448,7 +2490,7 @@ async def execute_agent_run(
         if missing_local_tools:
             raise HTTPException(
                 409,
-                "Workspace Coder 当前没有完整的本机代码读写能力。请确认桌面设备在线，并在本地设备授权 "
+                "当前 Agent 没有完整的本机代码读写能力。请确认桌面设备在线，并在该 Agent 的工具绑定中启用 "
                 "local_list_dir、local_read_file、local_write_file、local_apply_patch；"
                 "写入和补丁操作仍会按权限模式进入审批。缺少：" + ", ".join(missing_local_tools),
             )
@@ -2457,7 +2499,9 @@ async def execute_agent_run(
         # 用户点名了工具：规划器只看得到它，避免“先列目录再读文件”把真正要跑的
         # 那一步挤成依赖失败的跳过项。
         bound_tools = [tool for tool in bound_tools if tool.get("name") in explicit_tools]
-    elif _is_local_file_request(body.question):
+    elif not coding_request and _is_local_file_request(body.question):
+        # 只读文件请求收窄到读取工具；编码任务已经在上面确认过写能力，
+        # 不能再被这里降级成只读，否则规划器永远看不到 local_write_file。
         available_local_reads = {tool.get("name") for tool in bound_tools} & LOCAL_READ_TOOL_NAMES
         if not available_local_reads:
             raise HTTPException(
@@ -2558,23 +2602,60 @@ async def execute_agent_run(
         ) from None
     attachment_block = render_attachment_block(chat_attachments)
     project_id = str(getattr(body, "project_id", "") or "").strip() or None
-    if project_id:
+    task_id = str(getattr(body, "task_id", "") or "").strip() or None
+    if existing:
+        project_id = project_id or (str(existing["project_id"]) if existing["project_id"] else None)
+        task_id = task_id or (str(existing["task_id"]) if existing["task_id"] else None)
+    requested_device_id = str(getattr(body, "device_id", "") or "").strip() or None
+    requested_worktree_id = str(getattr(body, "worktree_id", "") or "").strip() or None
+    if existing:
+        requested_device_id = requested_device_id or (str(existing["device_id"]) if existing["device_id"] else None)
+        requested_worktree_id = requested_worktree_id or (str(existing["worktree_id"]) if existing["worktree_id"] else None)
+    run_worktree = resolve_run_worktree(
+        db, auth["tenant"], requested_worktree_id, project_id=project_id,
+        task_id=task_id, device_id=requested_device_id,
+        repository_id=getattr(body, "repository_id", None),
+        workspace_id=getattr(body, "workspace_id", None),
+        requested_run_id=run_id if existing else None,
+    )
+    if run_worktree:
+        project_id = run_worktree["project_id"]
+        task_id = run_worktree["task_id"]
+        if requested_device_id and requested_device_id != run_worktree["device_id"]:
+            raise HTTPException(422, "Worktree belongs to a different device")
+        requested_device_id = run_worktree["device_id"]
+    project_id = resolve_task_project_id(db, auth["tenant"], task_id, project_id)
+    repository_id = None
+    workspace_id = None
+    if run_worktree:
+        repository_id = run_worktree["repository_id"]
+        workspace_id = run_worktree["workspace_id"]
+    elif not project_id and (getattr(body, "repository_id", None) or getattr(body, "workspace_id", None)):
+        raise HTTPException(422, "Repository or workspace requires a project")
+    elif project_id:
         project = db.execute(
             "SELECT id FROM projects WHERE id=? AND tenant_id=?",
             (project_id, auth["tenant"]),
         ).fetchone()
         if not project:
             raise HTTPException(404, "Project not found")
-    task_id = str(getattr(body, "task_id", "") or "").strip() or None
-    if task_id:
-        task = db.execute(
-            "SELECT id, project_id FROM tasks WHERE id=? AND tenant_id=?",
-            (task_id, auth["tenant"]),
-        ).fetchone()
-        if not task:
-            raise HTTPException(404, "Task not found")
-        if project_id and str(task["project_id"]) != project_id:
-            raise HTTPException(422, "Task belongs to a different project")
+        repository_id, workspace_id = resolve_project_run_context(
+            db, auth["tenant"], project_id,
+            getattr(body, "repository_id", None), getattr(body, "workspace_id", None),
+            requested_device_id,
+        )
+    if run_worktree and external_harness:
+        raise HTTPException(409, "External Harnesses cannot execute with a local Worktree file scope")
+    run_files_scope = run_worktree["files_scope"] if run_worktree else None
+    if run_worktree and inherited_files_scope is not None:
+        from services.agent_runtime.files_scope import narrow_scope
+        run_files_scope = narrow_scope(inherited_files_scope, run_files_scope)
+    execution_context = {
+        **(run_worktree or {}),
+        "files_scope": run_files_scope,
+        "requires_worktree": bool(project_id or task_id),
+        "task_id": task_id,
+    }
     run_status = "queued" if queue_only else "running"
     snapshot = None if existing else run_snapshot(db, auth["tenant"], agent_id, auth["sub"])
     if snapshot is not None:
@@ -2598,8 +2679,9 @@ async def execute_agent_run(
             "INSERT INTO agent_runs(id,tenant_id,user_id,agent_id,knowledge_base_id,conversation_id,"
             "question,status,allowed_tools,max_risk_level,parent_run_id,root_run_id,delegation_step_id,"
             "delegation_depth,sandbox_profile,"
-            "project_id,agent_version_id,definition_snapshot,permission_mode,schedule_id) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "project_id,agent_version_id,definition_snapshot,permission_mode,schedule_id,"
+            "task_id,device_id,worktree_id,files_scope) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb)",
             (
                 run_id, auth["tenant"], auth["sub"], agent_id, kb_id, conversation_id,
                 body.question, run_status,
@@ -2609,8 +2691,18 @@ async def execute_agent_run(
                 snapshot["agent_version_id"] if snapshot else None,
                 json.dumps(snapshot["definition_snapshot"], ensure_ascii=False, default=str) if snapshot else "{}",
                 mode, schedule_id,
+                task_id, requested_device_id, run_worktree["id"] if run_worktree else None,
+                json.dumps(run_files_scope) if run_files_scope is not None else None,
             ),
         )
+        if run_worktree:
+            reserved = db.execute(
+                "UPDATE agent_worktrees SET status='reserved',assigned_run_id=?,updated_at=now() "
+                "WHERE tenant_id=? AND id=? AND status='ready' AND assigned_run_id IS NULL",
+                (run_id, auth["tenant"], run_worktree["id"]),
+            ).rowcount
+            if reserved != 1:
+                raise HTTPException(409, "Worktree has already been assigned")
         db.execute(
             "INSERT INTO agent_messages(id,tenant_id,conversation_id,run_id,role,content,sequence_no) "
             "VALUES(?,?,?,?,'user',?,COALESCE((SELECT MAX(sequence_no)+1 FROM agent_messages WHERE conversation_id=?),1))",
@@ -2618,8 +2710,14 @@ async def execute_agent_run(
         )
     else:
         db.execute(
-            "UPDATE agent_runs SET status='running',error='',project_id=COALESCE(project_id,?),updated_at=CURRENT_TIMESTAMP WHERE id=?",
-            (project_id, run_id),
+            "UPDATE agent_runs SET status='running',error='',project_id=COALESCE(project_id,?),"
+            "task_id=COALESCE(task_id,?),device_id=COALESCE(device_id,?),"
+            "worktree_id=COALESCE(worktree_id,?),files_scope=COALESCE(?::jsonb,files_scope),"
+            "updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?",
+            (project_id, task_id, requested_device_id,
+             run_worktree["id"] if run_worktree else None,
+             json.dumps(run_files_scope) if run_files_scope is not None else None,
+             run_id, auth["tenant"]),
         )
         if resume:
             db.execute(
@@ -2636,7 +2734,15 @@ async def execute_agent_run(
         db, auth["tenant"], run_id,
         status=run_status, created_by=auth["sub"], project_id=project_id,
         task_id=task_id, schedule_id=schedule_id, permission_mode=mode,
+        repository_id=repository_id, workspace_id=workspace_id,
+        worktree_id=run_worktree["id"] if run_worktree else None,
     )
+    if run_worktree:
+        db.execute(
+            "UPDATE agent_worktrees SET status=?,updated_at=now() "
+            "WHERE tenant_id=? AND id=? AND assigned_run_id=? AND status IN ('reserved','running')",
+            ("reserved" if queue_only else "running", auth["tenant"], run_worktree["id"], run_id),
+        )
     db.execute("UPDATE agent_conversations SET updated_at=CURRENT_TIMESTAMP WHERE id=?", (conversation_id,))
     if resume:
         # 一次运行可能有多条审批记录；恢复审计带 approval_id，事后排查不会把
@@ -2683,7 +2789,7 @@ async def execute_agent_run(
     }
     capability_snapshot = resolve_capabilities(
         db, auth["tenant"], auth["sub"], agent_id=agent_id,
-        question=body.question, selection=skill_selection,
+        question=body.question, selection=skill_selection, project_id=project_id,
     )
     # G21：run 启动时把能力解析固化成不可变快照，供事后追溯
     # “这次 Run 用的哪个技能版本、为什么某个工具不可用”。
@@ -2701,6 +2807,8 @@ async def execute_agent_run(
     # 而用户只能从最终答案里发现「模型不知道我们的约定」。
     bundle = build_context(
         db, auth["tenant"], body.question, auth["sub"], agent_id,
+        # E2E-06-04：项目级经验只注入到该项目的运行。
+        project_id=project_id,
         skill_selection=skill_selection,
         # Use the exact resolved list (including pinned version bodies) that
         # was written to the run capability snapshot above.
@@ -3408,9 +3516,56 @@ async def execute_agent_run(
                 parent_run_id, delegation_depth, delegation_step_id,
                 root_run_id, on_event,
             ):
-                return await execute_agent_run(
+                child_worktree_id = None
+                child_task_id = execution_context.get("task_id")
+                child_device_id = execution_context.get("device_id")
+                parent_worktree_id = execution_context.get("worktree_id")
+                if parent_worktree_id and child_task_id and existing_run_id:
+                    assigned = child_db.execute(
+                        "SELECT worktree_id FROM agent_runs WHERE tenant_id=? AND id=?",
+                        (auth["tenant"], existing_run_id),
+                    ).fetchone()
+                    if assigned and assigned["worktree_id"]:
+                        child_worktree_id = str(assigned["worktree_id"])
+                    else:
+                        candidate = child_db.execute(
+                            "SELECT id FROM agent_worktrees WHERE tenant_id=? AND project_id=? "
+                            "AND task_id=? AND device_id=? AND status='ready' AND id<>? "
+                            "ORDER BY created_at,id LIMIT 1",
+                            (auth["tenant"], execution_context.get("project_id"), child_task_id,
+                             child_device_id, parent_worktree_id),
+                        ).fetchone()
+                        if candidate:
+                            claimed = child_db.execute(
+                                "UPDATE agent_worktrees SET status='reserved',assigned_run_id=?,updated_at=now() "
+                                "WHERE tenant_id=? AND id=? AND status='ready' AND assigned_run_id IS NULL",
+                                (existing_run_id, auth["tenant"], candidate["id"]),
+                            ).rowcount
+                            if claimed == 1:
+                                child_worktree_id = str(candidate["id"])
+                                child_db.commit()
+                child_body = QueryRequest(
+                    question=question, agent_id=agent_id,
+                    project_id=execution_context.get("project_id") if child_task_id else None,
+                    task_id=child_task_id,
+                    device_id=child_device_id if child_worktree_id else None,
+                    worktree_id=child_worktree_id,
+                )
+                if child_task_id:
+                    child_db.execute(
+                        "UPDATE agent_runs SET project_id=COALESCE(project_id,?),"
+                        "task_id=COALESCE(task_id,?),device_id=COALESCE(device_id,?),"
+                        "worktree_id=COALESCE(worktree_id,?),updated_at=CURRENT_TIMESTAMP "
+                        "WHERE tenant_id=? AND id=?",
+                        (execution_context.get("project_id"), child_task_id,
+                         child_device_id if child_worktree_id else None, child_worktree_id,
+                         auth["tenant"], existing_run_id),
+                    )
+                    child_db.commit()
+                try:
+                    return await execute_agent_run(
                     kb,
-                    QueryRequest(question=question, agent_id=agent_id),
+                    child_body,
                     auth, child_db,
                     existing_run_id=existing_run_id,
                     tool_policy=tool_policy,
@@ -3420,7 +3575,17 @@ async def execute_agent_run(
                     root_run_id=root_run_id,
                     sandbox_profile="restricted",
                     on_event=on_event,
-                )
+                    inherited_files_scope=execution_context.get("files_scope"),
+                    )
+                except BaseException:
+                    if child_worktree_id:
+                        child_db.execute(
+                            "UPDATE agent_worktrees SET status='ready',assigned_run_id=NULL,updated_at=now() "
+                            "WHERE tenant_id=? AND id=? AND assigned_run_id=? AND status='reserved'",
+                            (auth["tenant"], child_worktree_id, existing_run_id),
+                        )
+                        child_db.commit()
+                    raise
 
             try:
                 outcome = await execute_delegation(
@@ -3468,6 +3633,7 @@ async def execute_agent_run(
                     delegate_handler=delegate_handler,
                     hooks=assembly.hooks,
                     call_counter=tool_budget,
+                    execution_context=execution_context,
                 )
                 durable = durable_executor(step_db, auth["tenant"], run_id, delegate)
                 # 工具调用期间没有事件边界：用心跳把“主循环还活着”持续告诉看门狗。
@@ -4979,6 +5145,25 @@ def get_agent_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
         item["changed_files"] = changed if isinstance(changed, list) else []
         rendered_steps.append(item)
     return {**dict(run), "steps": rendered_steps}
+
+
+@router.get("/api/agent/runs/{run_id}/files-scope-audit")
+def get_agent_run_files_scope_audit(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    run = db.execute(
+        "SELECT id,user_id FROM agent_runs WHERE id=? AND tenant_id=?",
+        (run_id, auth["tenant"]),
+    ).fetchone()
+    if not run:
+        raise HTTPException(404, "Agent run not found")
+    if str(run["user_id"]) != str(auth["sub"]) and not is_admin(db, auth):
+        raise HTTPException(404, "Agent run not found")
+    rows = db.execute(
+        "SELECT agent_run_id,task_id,worktree_id,device_id,operation,normalized_path,"
+        "decision,rejection_reason,created_at FROM file_scope_audit "
+        "WHERE tenant_id=? AND agent_run_id=? ORDER BY created_at,id",
+        (auth["tenant"], run_id),
+    ).fetchall()
+    return [dict(row) for row in rows]
 
 
 @router.get("/api/agent/runs")

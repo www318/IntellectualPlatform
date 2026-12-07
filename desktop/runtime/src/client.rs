@@ -5,6 +5,7 @@
 //! 抖动，重试只会把同一个错误刷进日志。
 
 use std::path::PathBuf;
+use std::process::Command as StdCommand;
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
@@ -431,7 +432,7 @@ async fn session(
                             }
                         };
                         match frame {
-                            ServerFrame::Invoke { request_id, tool, arguments, deadline_ms, route } => {
+                            ServerFrame::Invoke { request_id, tool, arguments, deadline_ms, route, execution_context } => {
                                 let budget = Duration::from_millis(
                                     deadline_ms.unwrap_or(30_000).clamp(1_000, MAX_INVOKE_DEADLINE_MS),
                                 );
@@ -439,7 +440,7 @@ async fn session(
                                     handle_invoke(
                                         workspace, &tool, &arguments, &config.limits,
                                         config.browser_sender.as_ref(), config,
-                                        route.as_ref(), catalog_revision, budget,
+                                        route.as_ref(), execution_context.as_ref(), catalog_revision, budget,
                                     ).await;
                                 let frame = match &outcome {
                                     Ok(value) => {
@@ -585,6 +586,7 @@ async fn handle_invoke(
     browser_sender: Option<&mpsc::UnboundedSender<BrowserRequest>>,
     config: &DeviceConfig,
     route: Option<&protocol::InvokeRoute>,
+    execution_context: Option<&Value>,
     catalog_revision: u64,
     budget: Duration,
 ) -> (Result<Value, String>, u64) {
@@ -612,12 +614,98 @@ async fn handle_invoke(
         }
     } else {
         // 文件 IO 走阻塞池；受控命令由 `execute_async` 异步等待超时。
-        tools::execute_async(workspace, tool, arguments, limits)
+        let invocation_workspace = match execution_context {
+            Some(context) => match validate_execution_context(config, context) {
+                Ok(root) => root,
+                Err(error) => return (
+                    Err(format!("files_scope_denied: {error}")),
+                    started.elapsed().as_millis() as u64,
+                ),
+            },
+            None => workspace.clone(),
+        };
+        tools::execute_async_scoped(&invocation_workspace, tool, arguments, limits, execution_context)
             .await
             .map_err(|error| error.to_string())
     };
     let elapsed_ms = started.elapsed().as_millis() as u64;
     (outcome, elapsed_ms)
+}
+
+/// Worktree context originates from a tenant-validated server row and arrives
+/// over this device's authenticated gateway session. Revalidate the path and
+/// Git registration on every invocation before using it as a file root.
+fn validate_execution_context(config: &DeviceConfig, context: &Value) -> Result<Workspace, String> {
+    let device_id = context.get("device_id").and_then(Value::as_str).unwrap_or_default();
+    if device_id != config.device_id {
+        return Err("worktree device identity mismatch".into());
+    }
+    let path = context.get("path").and_then(Value::as_str).ok_or("worktree path missing")?;
+    let git_root = context.get("git_root").and_then(Value::as_str).ok_or("Git root missing")?;
+    let expected_branch = context.get("branch").and_then(Value::as_str).ok_or("worktree branch missing")?;
+    let expected_commit = context.get("base_commit").and_then(Value::as_str).ok_or("worktree base commit missing")?;
+    let expected_identity = context.get("repository_identity").and_then(Value::as_str).ok_or("repository identity missing")?;
+    let worktree = Workspace::open(path).map_err(|_| "worktree path is not an accessible directory")?;
+    let canonical_root = std::fs::canonicalize(git_root).map_err(|_| "configured Git root is unavailable")?;
+    let git_text = |at: &str, args: &[&str]| -> Result<String, String> {
+        let output = StdCommand::new("git").arg("-C").arg(at).args(args).output()
+            .map_err(|_| "Git validation could not start")?;
+        if !output.status.success() { return Err("Git Worktree validation failed".into()); }
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    };
+    let top = git_text(path, &["rev-parse", "--show-toplevel"])?;
+    let canonical_top = std::fs::canonicalize(top).map_err(|_| "Git Worktree root is unavailable")?;
+    if canonical_top != worktree.root() { return Err("Git Worktree root changed".into()); }
+    let common = git_text(path, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+    let expected_common = git_text(git_root, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+    let common = std::fs::canonicalize(common).map_err(|_| "Git common directory is unavailable")?;
+    let expected_common = std::fs::canonicalize(expected_common).map_err(|_| "configured Git common directory is unavailable")?;
+    if common != expected_common {
+        return Err("worktree does not belong to the bound Repository".into());
+    }
+    let branch = git_text(path, &["branch", "--show-current"])?;
+    let head = git_text(path, &["rev-parse", "HEAD"])?;
+    if branch != expected_branch || !head.eq_ignore_ascii_case(expected_commit) {
+        return Err("Worktree branch or base commit changed".into());
+    }
+    let remote = git_text(git_root, &["config", "--get", "remote.origin.url"]).ok();
+    if let Some(remote) = remote {
+        let identity = repository_identity(&remote).ok_or("repository remote is invalid")?;
+        if identity != expected_identity { return Err("repository identity changed".into()); }
+    } else {
+        let expected_local = local_repository_identity(&canonical_root);
+        if expected_identity != expected_local {
+            return Err("device-local repository identity changed".into());
+        }
+    }
+    Ok(worktree)
+}
+
+fn local_repository_identity(root: &std::path::Path) -> String {
+    // FNV-1a is an identity checksum, not a security primitive. The device
+    // binding is authenticated separately; local repositories are explicitly
+    // device-local and never inferred across machines.
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in root.to_string_lossy().as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("local:{hash:016x}")
+}
+
+fn repository_identity(remote: &str) -> Option<String> {
+    let remote = remote.trim();
+    let (host, path) = if let Some((_, rest)) = remote.split_once("://") {
+        let authority = rest.split('/').next()?;
+        let host = authority.rsplit('@').next()?.to_lowercase();
+        let path = rest.get(authority.len()..)?.trim_start_matches('/');
+        (host, path)
+    } else {
+        let (authority, path) = remote.rsplit_once(':')?;
+        (authority.rsplit('@').next()?.to_lowercase(), path)
+    };
+    let path = path.split(['?', '#']).next()?.trim_matches('/').trim_end_matches(".git");
+    if host.is_empty() || path.is_empty() { None } else { Some(format!("{host}/{path}")) }
 }
 
 /// 目录工具：先校验路由属于本机且 revision 未过期，再交给本地 MCP 管理器。
@@ -680,6 +768,52 @@ mod tests {
         assert_eq!(backoff_seconds(3), 4);
         assert_eq!(backoff_seconds(5), 16);
         assert_eq!(backoff_seconds(9), 30);
+    }
+
+    #[test]
+    fn validates_a_bound_local_git_worktree_and_device_identity() {
+        use std::fs;
+
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("repo");
+        fs::create_dir(&root).unwrap();
+        let git = |at: &std::path::Path, args: &[&str]| {
+            let output = StdCommand::new("git").arg("-C").arg(at).args(args).output().unwrap();
+            assert!(output.status.success(), "git {:?}: {}", args, String::from_utf8_lossy(&output.stderr));
+            String::from_utf8_lossy(&output.stdout).trim().to_string()
+        };
+        let init = StdCommand::new("git").arg("init").arg(&root).output().unwrap();
+        assert!(init.status.success());
+        git(&root, &["checkout", "-b", "main"]);
+        git(&root, &["config", "user.email", "ipx-test@example.test"]);
+        git(&root, &["config", "user.name", "IPX Test"]);
+        fs::write(root.join("README.md"), "base").unwrap();
+        git(&root, &["add", "README.md"]);
+        git(&root, &["commit", "-m", "base"]);
+        let worktree_path = temp.path().join("repo-task");
+        let path_arg = worktree_path.to_string_lossy().to_string();
+        git(&root, &["worktree", "add", "-b", "task/one", &path_arg]);
+        let commit = git(&worktree_path, &["rev-parse", "HEAD"]);
+        let canonical_root = root.canonicalize().unwrap();
+        let context = serde_json::json!({
+            "device_id":"device-1", "path":worktree_path,
+            "git_root":root, "branch":"task/one", "base_commit":commit,
+            "repository_identity":local_repository_identity(&canonical_root),
+            "files_scope":{"allowed_paths":["README.md"],"denied_paths":[],
+                "read_permissions":true,"write_permissions":true,"delete_permissions":false}
+        });
+        let config = DeviceConfig::new(
+            "ws://example.test/device/ws", "tenant", "device-1", "token", &root,
+            vec![], "test",
+        );
+        let workspace = validate_execution_context(&config, &context).unwrap();
+        assert_eq!(workspace.root(), worktree_path.canonicalize().unwrap());
+
+        let other_device = DeviceConfig::new(
+            "ws://example.test/device/ws", "tenant", "device-2", "token", &root,
+            vec![], "test",
+        );
+        assert!(validate_execution_context(&other_device, &context).is_err());
     }
 
     fn catalog_route(revision: u64) -> protocol::InvokeRoute {

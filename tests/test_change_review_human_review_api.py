@@ -6,7 +6,17 @@ import uuid
 
 from fastapi.testclient import TestClient
 
-from fixtures.change_review import new_tenant, scenario_normal, tenant_db
+from fixtures.change_review import (
+    create_conflict,
+    create_decision,
+    create_finding,
+    create_resolution,
+    create_run,
+    create_session,
+    new_tenant,
+    scenario_normal,
+    tenant_db,
+)
 from services.api import database
 from services.api.main import app
 from services.change_review.human_review import service as review_service
@@ -335,6 +345,171 @@ def test_idempotent_replay_returns_original_result():
         assert count["n"] == 1
     finally:
         check.close()
+
+
+def test_queue_exposes_real_assignment_and_submit_permission():
+    """队列必须给出可提交的 assignment；审批后 canSubmit 立即回落。"""
+    account = new_tenant("Review Queue")
+    tenant_id = account["user"]["tenant_id"]
+    db = tenant_db(tenant_id)
+    try:
+        session_id, _ = create_session(db, tenant_id)
+        run_id = create_run(db, tenant_id, session_id)
+        finding_id = create_finding(db, tenant_id, session_id)
+        decision_id = create_decision(
+            db, tenant_id, session_id, run_id, finding_id, verdict="NEEDS_HUMAN"
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    with TestClient(app) as client:
+        queue = client.get(
+            f"/api/change-reviews/sessions/{session_id}/human-decisions",
+            headers=_headers(account),
+        ).json()
+        assert queue["canSubmit"] is False
+        assert queue["canCreateAssignment"] is True
+        item = next(row for row in queue["items"] if row["decisionId"] == decision_id)
+        assert item["assignment"] is None
+        assert item["canCreateAssignment"] is True
+
+        assignment = _assignment(client, account, session_id, decision_id).json()
+        queue = client.get(
+            f"/api/change-reviews/sessions/{session_id}/human-decisions",
+            headers=_headers(account),
+        ).json()
+        assert queue["canSubmit"] is True
+        item = next(row for row in queue["items"] if row["decisionId"] == decision_id)
+        assert item["assignment"]["id"] == assignment["id"]
+        assert item["assignment"]["version"] == 1
+        assert item["canSubmit"] is True
+        assert item["canCreateAssignment"] is False
+
+        submitted = _submit(
+            client,
+            account,
+            session_id,
+            assignment["id"],
+            reason="Evidence is enough for a human decision.",
+        )
+        assert submitted.status_code == 200, submitted.text
+        assert submitted.json()["validation"]["status"] == "COMPLETED"
+
+        queue = client.get(
+            f"/api/change-reviews/sessions/{session_id}/human-decisions",
+            headers=_headers(account),
+        ).json()
+        item = next(row for row in queue["items"] if row["decisionId"] == decision_id)
+        assert item["humanDecisions"][-1]["verdict"] == "ACCEPT"
+        assert item["humanDecisions"][-1]["resolutionId"] is None
+        assert item["assignment"] is None
+        assert item["canSubmit"] is False
+        assert queue["canSubmit"] is False
+
+
+def test_conflict_human_review_packet_apply_and_validation():
+    """NEEDS_HUMAN 冲突裁决：复核包 -> 人工动作 -> 自动验证 -> 门禁收敛。"""
+    account = new_tenant("Review Conflict")
+    tenant_id = account["user"]["tenant_id"]
+    db = tenant_db(tenant_id)
+    try:
+        session_id, _ = create_session(db, tenant_id)
+        run_id = create_run(db, tenant_id, session_id)
+        high = create_finding(db, tenant_id, session_id, severity="HIGH")
+        low = create_finding(
+            db, tenant_id, session_id, severity="LOW", title="Minor auth overhead"
+        )
+        high_decision = create_decision(
+            db, tenant_id, session_id, run_id, high, verdict="NEEDS_HUMAN"
+        )
+        create_decision(db, tenant_id, session_id, run_id, low, verdict="NEEDS_HUMAN")
+        group_id = create_conflict(db, tenant_id, session_id, [high, low])
+        resolution_id = create_resolution(
+            db,
+            tenant_id,
+            session_id,
+            run_id,
+            group_id,
+            resolution="needs_human",
+            status="NEEDS_HUMAN",
+            members=[
+                {"finding_id": high, "suggested_verdict": "CONFIRMED", "reason": "token"},
+                {"finding_id": low, "suggested_verdict": "REJECTED", "reason": "overhead"},
+            ],
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    with TestClient(app) as client:
+        queue = client.get(
+            f"/api/change-reviews/sessions/{session_id}/conflict-resolutions",
+            headers=_headers(account),
+        ).json()
+        assert [item["resolutionId"] for item in queue["items"]] == [resolution_id]
+
+        before = client.get(
+            f"/api/change-reviews/sessions/{session_id}/delivery-gate",
+            headers=_headers(account),
+        ).json()
+        codes = {item["code"] for item in before["blockers"]}
+        assert "CONFLICTS_NEEDS_HUMAN" in codes
+        assert "NEEDS_HUMAN_DECISIONS" in codes
+
+        packet = client.get(
+            f"/api/change-reviews/sessions/{session_id}/conflict-resolutions/"
+            f"{resolution_id}/human-review",
+            headers=_headers(account),
+        ).json()
+        assert packet["status"] == "NEEDS_HUMAN"
+        assert len(packet["members"]) == 2
+        member_decisions = {item["findingId"]: item["decisionId"] for item in packet["members"]}
+        assert member_decisions[high] == high_decision
+
+        bad = client.post(
+            f"/api/change-reviews/sessions/{session_id}/conflict-resolutions/"
+            f"{resolution_id}/human-decisions",
+            headers=_headers(account),
+            json={
+                "decisionId": str(uuid.uuid4()),
+                "action": "OVERRIDE",
+                "newDecision": "CONFIRMED",
+                "reason": "tampered",
+            },
+        )
+        assert bad.status_code == 400
+
+        applied = client.post(
+            f"/api/change-reviews/sessions/{session_id}/conflict-resolutions/"
+            f"{resolution_id}/human-decisions",
+            headers=_headers(account),
+            json={
+                "decisionId": high_decision,
+                "action": "OVERRIDE",
+                "newDecision": "CONFIRMED",
+                "reason": "Severity HIGH is correct; token is not verified.",
+            },
+        )
+        assert applied.status_code == 200, applied.text
+        body = applied.json()
+        assert body["resolutionId"] == resolution_id
+        assert body["decisionRunId"] == run_id
+        assert body["autoValidation"]["status"] == "COMPLETED"
+
+        detail = client.get(
+            f"/api/change-reviews/sessions/{session_id}/decisions/{high_decision}",
+            headers=_headers(account),
+        ).json()
+        assert detail["humanDecisions"][-1]["resolutionId"] == resolution_id
+
+        after = client.get(
+            f"/api/change-reviews/sessions/{session_id}/delivery-gate",
+            headers=_headers(account),
+        ).json()
+        codes = {item["code"] for item in after["blockers"]}
+        assert "CONFLICTS_NEEDS_HUMAN" not in codes
+        assert "NEEDS_HUMAN_DECISIONS" in codes
 
 
 def test_assigned_to_other_user_is_forbidden_and_admin_can_override():

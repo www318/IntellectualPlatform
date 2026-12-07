@@ -9,6 +9,7 @@ export type ChangeReviewSessionTab =
   | "decisions"
   | "conflicts"
   | "human-review"
+  | "delivery"
   | "trace"
   | "report";
 
@@ -21,6 +22,7 @@ const SESSION_TABS: ReadonlyArray<{
   { key: "decisions", label: "决策", view: "change-review-decisions" },
   { key: "conflicts", label: "冲突", view: "change-review-conflicts" },
   { key: "human-review", label: "人工审核", view: "change-review-human-review" },
+  { key: "delivery", label: "交付", view: "change-review-delivery" },
   { key: "trace", label: "执行轨迹", view: "change-review-trace" },
   { key: "report", label: "审查报告", view: "change-review-report" },
 ];

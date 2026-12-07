@@ -63,3 +63,21 @@ def test_plan_is_truncated_to_budget_and_falls_back_without_a_model(monkeypatch)
         MEMBERS, 3,
     )
     assert [task["task_key"] for task in tasks] == ["t0", "t1", "t2"]
+
+
+def test_team_worktree_count_must_match_planned_children(monkeypatch):
+    import asyncio
+
+    monkeypatch.setenv("IPX_PLANNER_MODE", "off")
+
+    class NoWrites:
+        def execute(self, *_args, **_kwargs):
+            raise AssertionError("invalid Worktree assignment must fail before persistence")
+
+    with pytest.raises(team_runtime.TeamPlanError, match="独立 Worktree"):
+        asyncio.run(team_runtime.execute_team_run(
+            NoWrites(), tenant_id="tenant", user_id="user",
+            team={"id": "team", "max_tasks": 2, "max_parallel": 1},
+            knowledge_base_id="kb", objective="split work", members=MEMBERS,
+            worktrees=[{"id": "worktree-1"}, {"id": "worktree-2"}],
+        ))

@@ -33,6 +33,7 @@ REASON_MESSAGES = {
     "risk_exceeds_policy": "工具风险等级超过本次会话允许的上限",
     "context_budget_truncated": "正文超过上下文预算，已截断",
     "invalid_selection": "技能选择参数无效",
+    "missing_tools": "技能声明的必需工具不在当前 Agent 工具策略内",
 }
 
 SKILL_MODES = {"auto", "explicit", "off"}
@@ -180,7 +181,10 @@ def _visible_departments(db, tenant_id: str, user_id: str | None) -> set[str]:
     }
 
 
-def _scope_allowed(row, user_id: str | None, agent_id: str | None, departments: set[str]) -> bool:
+def _scope_allowed(
+    row, user_id: str | None, agent_id: str | None, departments: set[str],
+    project_id: str | None = None,
+) -> bool:
     scope = str(row["scope"] or "enterprise")
     if scope in {"enterprise", "public"}:
         return True
@@ -190,10 +194,34 @@ def _scope_allowed(row, user_id: str | None, agent_id: str | None, departments: 
         return bool(agent_id and row["agent_id"] and str(row["agent_id"]) == str(agent_id))
     if scope == "department":
         return bool(user_id and row["department_id"] and str(row["department_id"]) in departments)
+    if scope == "project":
+        return bool(project_id and row["project_id"] and str(row["project_id"]) == str(project_id))
     return False
 
 
-def _skill_item(row, *, available: bool, reasons: list[dict[str, str]], body: str) -> dict[str, Any]:
+def _manifest_tools(row) -> list[str]:
+    """技能声明的必需工具；只用于兼容性过滤，永不授予权限。"""
+    raw = row["manifest_json"] if "manifest_json" in row.keys() else None
+    if not raw:
+        return []
+    try:
+        document = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(document, dict):
+        return []
+    value = document.get("required_tools") or document.get("tools") or []
+    if isinstance(value, str):
+        value = value.split(",")
+    if not isinstance(value, (list, tuple, set)):
+        return []
+    return sorted({str(item).strip() for item in value if str(item).strip()})
+
+
+def _skill_item(
+    row, *, available: bool, reasons: list[dict[str, str]], body: str,
+    required_tools: list[str] | None = None,
+) -> dict[str, Any]:
     return {
         "id": str(row["id"]),
         "kind": "skill",
@@ -210,6 +238,7 @@ def _skill_item(row, *, available: bool, reasons: list[dict[str, str]], body: st
         "status_detail": str(row["status"] or "published"),
         "content_digest": _digest(str(row["content"] or "")),
         "truncated": len(body or "") < len(str(row["content"] or "")),
+        "required_tools": required_tools or [],
     }
 
 
@@ -294,6 +323,7 @@ def resolve_skills(
     agent_id: str | None = None,
     question: str = "",
     selection: dict[str, Any] | None = None,
+    project_id: str | None = None,
 ) -> dict[str, Any]:
     """解析技能可见性、选择模式与上下文预算，返回可解释的快照。"""
     selection = selection or {}
@@ -328,7 +358,8 @@ def resolve_skills(
     global_enabled = skill_service.enabled()
     departments = _visible_departments(db, tenant_id, user_id)
     rows = db.execute(
-        "SELECT id,name,description,content,enabled,version,scope,status,owner_user_id,agent_id,department_id "
+        "SELECT id,name,description,content,enabled,version,scope,project_id,manifest_json,"
+        "status,owner_user_id,agent_id,department_id "
         "FROM skill_definitions WHERE tenant_id=? ORDER BY name LIMIT 500",
         (tenant_id,),
     ).fetchall()
@@ -338,7 +369,7 @@ def resolve_skills(
     selectable: dict[str, Any] = {}
     for row in rows:
         reasons: list[dict[str, str]] = []
-        allowed = _scope_allowed(row, user_id, agent_id, departments)
+        allowed = _scope_allowed(row, user_id, agent_id, departments, project_id)
         if not allowed:
             reasons.append(_reason("scope_denied"))
         if not bool(row["enabled"]):
@@ -355,7 +386,10 @@ def resolve_skills(
         if len(body) < len(content):
             reasons.append(_reason("context_budget_truncated"))
         available = not reasons
-        item = _skill_item(row, available=available, reasons=reasons, body=body)
+        item = _skill_item(
+            row, available=available, reasons=reasons, body=body,
+            required_tools=_manifest_tools(row),
+        )
         items[str(row["id"])] = item
         if available:
             selectable[str(row["id"])] = row
@@ -427,6 +461,7 @@ def resolve_skills(
             "truncated": len(content) > skill_service.MAX_BODY_CHARS,
             "scope": str(row["scope"] or "enterprise"),
             "pinned": pinned is not None,
+            "required_tools": _manifest_tools(row),
         })
 
     return {
@@ -488,6 +523,38 @@ def snapshot_payload(capability: dict[str, Any], *, harness: str = "") -> dict[s
     }
 
 
+def _apply_tool_compatibility(skills: dict[str, Any], tools: list[dict[str, Any]]) -> None:
+    """技能声明的必需工具缺失时阻断该技能；技能永不反向授予工具。"""
+    usable = {
+        str(tool.get("name"))
+        for tool in tools
+        if str(tool.get("status")) in {"available", "requires_approval"}
+    }
+    blocked: set[str] = set()
+    for item in skills.get("items") or []:
+        if item.get("kind") != "skill":
+            continue
+        required = [str(tool) for tool in item.get("required_tools") or []]
+        missing = [tool for tool in required if tool not in usable]
+        if not missing:
+            continue
+        blocked.add(str(item.get("id")))
+        if not any(reason.get("code") == "missing_tools" for reason in item.get("reasons") or []):
+            item.setdefault("reasons", []).append(_reason(
+                "missing_tools", f"缺少必需工具：{'、'.join(missing)}",
+            ))
+        if item.get("status") != "unavailable":
+            item["status"] = "unavailable"
+    if blocked:
+        skills["selected"] = [
+            skill_id for skill_id in skills.get("selected") or [] if skill_id not in blocked
+        ]
+        skills["selected_skills"] = [
+            skill for skill in skills.get("selected_skills") or []
+            if str(skill.get("id")) not in blocked
+        ]
+
+
 def resolve_capabilities(
     db,
     tenant_id: str,
@@ -497,13 +564,15 @@ def resolve_capabilities(
     question: str = "",
     selection: dict[str, Any] | None = None,
     max_risk: str = "CRITICAL",
+    project_id: str | None = None,
 ) -> dict[str, Any]:
     """技能 + 工具的完整能力快照，供目录接口与运行开始事件复用。"""
     skills = resolve_skills(
         db, tenant_id, user_id=user_id, agent_id=agent_id,
-        question=question, selection=selection,
+        question=question, selection=selection, project_id=project_id,
     )
     tools = resolve_tools(db, tenant_id, agent_id=agent_id, max_risk=max_risk)
+    _apply_tool_compatibility(skills, tools)
     entries = list(skills["items"]) + tools
     summary = {
         "available": sum(1 for item in entries if item["status"] == "available"),

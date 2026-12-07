@@ -703,6 +703,53 @@
         "title": "AgentUpdateRequest",
         "type": "object"
       },
+      "AgentWorktreeBindRequest": {
+        "properties": {
+          "base_commit": {
+            "maxLength": 64,
+            "minLength": 40,
+            "pattern": "^[0-9a-fA-F]{40,64}$",
+            "title": "Base Commit",
+            "type": "string"
+          },
+          "branch": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Branch",
+            "type": "string"
+          },
+          "device_id": {
+            "maxLength": 36,
+            "minLength": 36,
+            "title": "Device Id",
+            "type": "string"
+          },
+          "path": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "workspace_id": {
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "task_id",
+          "device_id",
+          "path",
+          "branch",
+          "base_commit"
+        ],
+        "title": "AgentWorktreeBindRequest",
+        "type": "object"
+      },
       "AliasCreateRequest": {
         "properties": {
           "alias": {
@@ -871,6 +918,18 @@
       "AnalysisBatchExecuted": {
         "description": "``execute_analysis_batch``（``**result`` 由 Reviewer 执行层给出）。",
         "properties": {
+          "autoValidation": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Autovalidation"
+          },
           "decisionIds": {
             "anyOf": [
               {
@@ -1120,6 +1179,17 @@
             "title": "Reason",
             "type": "string"
           },
+          "resolutionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolutionid"
+          },
           "sequence": {
             "title": "Sequence",
             "type": "integer"
@@ -1133,6 +1203,7 @@
           "id",
           "decisionId",
           "assignmentId",
+          "resolutionId",
           "actorUserId",
           "verdict",
           "reason",
@@ -2075,6 +2146,309 @@
         "title": "ConflictGroupRecord",
         "type": "object"
       },
+      "ConflictHumanDecisionRequest": {
+        "properties": {
+          "action": {
+            "maxLength": 24,
+            "minLength": 1,
+            "title": "Action",
+            "type": "string"
+          },
+          "decisionId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Decisionid",
+            "type": "string"
+          },
+          "newDecision": {
+            "default": "",
+            "maxLength": 32,
+            "title": "Newdecision",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decisionId",
+          "action"
+        ],
+        "title": "ConflictHumanDecisionRequest",
+        "type": "object"
+      },
+      "ConflictHumanDecisionResponse": {
+        "description": "``conflict_resolution.human_review.apply_human_review`` + 自动验证。",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "autoValidation": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Autovalidation"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "decisionId": {
+            "title": "Decisionid",
+            "type": "string"
+          },
+          "decisionRunId": {
+            "title": "Decisionrunid",
+            "type": "string"
+          },
+          "humanDecisionId": {
+            "title": "Humandecisionid",
+            "type": "string"
+          },
+          "newDecision": {
+            "title": "Newdecision",
+            "type": "string"
+          },
+          "previousDecision": {
+            "title": "Previousdecision",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "resolutionId": {
+            "title": "Resolutionid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "humanDecisionId",
+          "decisionId",
+          "resolutionId",
+          "decisionRunId",
+          "action",
+          "previousDecision",
+          "newDecision",
+          "reason",
+          "createdAt"
+        ],
+        "title": "ConflictHumanDecisionResponse",
+        "type": "object"
+      },
+      "ConflictHumanReviewMember": {
+        "description": "冲突复核包的成员建议（``load_resolution_members`` + decisionId）。",
+        "properties": {
+          "decisionId": {
+            "title": "Decisionid",
+            "type": "string"
+          },
+          "findingId": {
+            "title": "Findingid",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "suggestedSeverity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestedseverity"
+          },
+          "suggestedVerdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestedverdict"
+          }
+        },
+        "required": [
+          "id",
+          "findingId",
+          "suggestedVerdict",
+          "suggestedSeverity",
+          "reason",
+          "decisionId"
+        ],
+        "title": "ConflictHumanReviewMember",
+        "type": "object"
+      },
+      "ConflictHumanReviewPacket": {
+        "description": "``conflict_resolution.human_review.human_review_packet``。",
+        "properties": {
+          "canonicalFindingId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonicalfindingid"
+          },
+          "conflictGroupId": {
+            "title": "Conflictgroupid",
+            "type": "string"
+          },
+          "conflictType": {
+            "title": "Conflicttype",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "decisionHistories": {
+            "items": {},
+            "title": "Decisionhistories",
+            "type": "array"
+          },
+          "decisionRunId": {
+            "title": "Decisionrunid",
+            "type": "string"
+          },
+          "evidenceSnapshot": {
+            "items": {},
+            "title": "Evidencesnapshot",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/ConflictHumanReviewMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "rationale": {
+            "title": "Rationale",
+            "type": "string"
+          },
+          "requestHash": {
+            "title": "Requesthash",
+            "type": "string"
+          },
+          "resolution": {
+            "title": "Resolution",
+            "type": "string"
+          },
+          "resolverVersion": {
+            "title": "Resolverversion",
+            "type": "string"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "decisionRunId",
+          "conflictGroupId",
+          "conflictType",
+          "resolution",
+          "status",
+          "canonicalFindingId",
+          "rationale",
+          "evidenceSnapshot",
+          "resolverVersion",
+          "requestHash",
+          "createdAt",
+          "members",
+          "decisionHistories"
+        ],
+        "title": "ConflictHumanReviewPacket",
+        "type": "object"
+      },
+      "ConflictHumanReviewQueue": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConflictHumanReviewQueueItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "items"
+        ],
+        "title": "ConflictHumanReviewQueue",
+        "type": "object"
+      },
+      "ConflictHumanReviewQueueItem": {
+        "properties": {
+          "conflictGroupId": {
+            "title": "Conflictgroupid",
+            "type": "string"
+          },
+          "conflictType": {
+            "title": "Conflicttype",
+            "type": "string"
+          },
+          "decisionRunId": {
+            "title": "Decisionrunid",
+            "type": "string"
+          },
+          "rationale": {
+            "title": "Rationale",
+            "type": "string"
+          },
+          "resolutionId": {
+            "title": "Resolutionid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resolutionId",
+          "decisionRunId",
+          "conflictGroupId",
+          "conflictType",
+          "rationale"
+        ],
+        "title": "ConflictHumanReviewQueueItem",
+        "type": "object"
+      },
       "ConflictMemberDecision": {
         "properties": {
           "confidence": {
@@ -2448,6 +2822,18 @@
       "ConflictResolutionRun": {
         "description": "``resolve_batch_conflicts``（``**result`` 由 resolver 给出）。",
         "properties": {
+          "autoValidation": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Autovalidation"
+          },
           "decisionRunId": {
             "title": "Decisionrunid",
             "type": "string"
@@ -3532,6 +3918,1686 @@
         "title": "DeleteDigestResponse",
         "type": "object"
       },
+      "DeliveryApplyFileResult": {
+        "description": "``delivery.repository.apply_file_row``：逐文件结果。",
+        "properties": {
+          "afterSha256": {
+            "title": "Aftersha256",
+            "type": "string"
+          },
+          "backup": {
+            "title": "Backup",
+            "type": "string"
+          },
+          "beforeSha256": {
+            "title": "Beforesha256",
+            "type": "string"
+          },
+          "changeKind": {
+            "title": "Changekind",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "changeKind",
+          "status",
+          "beforeSha256",
+          "afterSha256",
+          "backup",
+          "error"
+        ],
+        "title": "DeliveryApplyFileResult",
+        "type": "object"
+      },
+      "DeliveryApplyHistory": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryApplyRecord"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "items"
+        ],
+        "title": "DeliveryApplyHistory",
+        "type": "object"
+      },
+      "DeliveryApplyPlan": {
+        "description": "``delivery.apply.build_plan``：只读计划（设备未写入任何文件）。",
+        "properties": {
+          "deviceId": {
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "digestId": {
+            "title": "Digestid",
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "evaluatedAt": {
+            "title": "Evaluatedat",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryApplyPlanFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "planHash": {
+            "title": "Planhash",
+            "type": "string"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "summary": {
+            "additionalProperties": true,
+            "title": "Summary",
+            "type": "object"
+          },
+          "worktreeId": {
+            "title": "Worktreeid",
+            "type": "string"
+          },
+          "worktreeStatus": {
+            "title": "Worktreestatus",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "digestId",
+          "worktreeId",
+          "deviceId",
+          "worktreeStatus",
+          "planHash",
+          "ready",
+          "summary",
+          "errors",
+          "files",
+          "evaluatedAt"
+        ],
+        "title": "DeliveryApplyPlan",
+        "type": "object"
+      },
+      "DeliveryApplyPlanFile": {
+        "description": "``delivery.apply._plan_file``：单个文件的计划行。",
+        "properties": {
+          "additions": {
+            "title": "Additions",
+            "type": "integer"
+          },
+          "afterSha256": {
+            "title": "Aftersha256",
+            "type": "string"
+          },
+          "beforeSha256": {
+            "title": "Beforesha256",
+            "type": "string"
+          },
+          "changeKind": {
+            "title": "Changekind",
+            "type": "string"
+          },
+          "conflictCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflictcode"
+          },
+          "deletions": {
+            "title": "Deletions",
+            "type": "integer"
+          },
+          "hunks": {
+            "title": "Hunks",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "changeKind",
+          "state",
+          "conflictCode",
+          "reason",
+          "beforeSha256",
+          "afterSha256",
+          "hunks",
+          "additions",
+          "deletions"
+        ],
+        "title": "DeliveryApplyPlanFile",
+        "type": "object"
+      },
+      "DeliveryApplyPlanRequest": {
+        "properties": {
+          "worktreeId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Worktreeid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "worktreeId"
+        ],
+        "title": "DeliveryApplyPlanRequest",
+        "type": "object"
+      },
+      "DeliveryApplyRecord": {
+        "description": "``delivery.repository.apply_row``：追加式 Apply 记录。",
+        "properties": {
+          "actorUserId": {
+            "title": "Actoruserid",
+            "type": "string"
+          },
+          "alreadyAppliedCount": {
+            "title": "Alreadyappliedcount",
+            "type": "integer"
+          },
+          "appliedCount": {
+            "title": "Appliedcount",
+            "type": "integer"
+          },
+          "authorizationId": {
+            "title": "Authorizationid",
+            "type": "string"
+          },
+          "completedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completedat"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "deviceId": {
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "digestId": {
+            "title": "Digestid",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "failedCount": {
+            "title": "Failedcount",
+            "type": "integer"
+          },
+          "fileCount": {
+            "title": "Filecount",
+            "type": "integer"
+          },
+          "gateFingerprint": {
+            "title": "Gatefingerprint",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "plan": {
+            "additionalProperties": true,
+            "title": "Plan",
+            "type": "object"
+          },
+          "planHash": {
+            "title": "Planhash",
+            "type": "string"
+          },
+          "requestHash": {
+            "title": "Requesthash",
+            "type": "string"
+          },
+          "requestId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requestid"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "worktreeId": {
+            "title": "Worktreeid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "digestId",
+          "authorizationId",
+          "gateFingerprint",
+          "worktreeId",
+          "deviceId",
+          "planHash",
+          "status",
+          "fileCount",
+          "appliedCount",
+          "alreadyAppliedCount",
+          "failedCount",
+          "error",
+          "actorUserId",
+          "requestId",
+          "requestHash",
+          "createdAt",
+          "completedAt",
+          "plan"
+        ],
+        "title": "DeliveryApplyRecord",
+        "type": "object"
+      },
+      "DeliveryApplyRequest": {
+        "description": "``delivery.apply.execute``：计划确认 + 授权校验。",
+        "properties": {
+          "authorizationId": {
+            "title": "Authorizationid",
+            "type": "string"
+          },
+          "planHash": {
+            "title": "Planhash",
+            "type": "string"
+          },
+          "worktreeId": {
+            "title": "Worktreeid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorizationId",
+          "worktreeId",
+          "planHash"
+        ],
+        "title": "DeliveryApplyRequest",
+        "type": "object"
+      },
+      "DeliveryApplyResponse": {
+        "properties": {
+          "apply": {
+            "$ref": "#/components/schemas/DeliveryApplyRecord"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryApplyFileResult"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "reused": {
+            "title": "Reused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "apply",
+          "files",
+          "reused"
+        ],
+        "title": "DeliveryApplyResponse",
+        "type": "object"
+      },
+      "DeliveryAudit": {
+        "description": "``delivery.recovery.audit``：完整交付审计视图。",
+        "properties": {
+          "consistency": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryConsistencyCheck"
+            },
+            "title": "Consistency",
+            "type": "array"
+          },
+          "consistent": {
+            "title": "Consistent",
+            "type": "boolean"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "digestId": {
+            "title": "Digestid",
+            "type": "string"
+          },
+          "gate": {
+            "additionalProperties": true,
+            "title": "Gate",
+            "type": "object"
+          },
+          "recoverable": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryRecoverableAction"
+            },
+            "title": "Recoverable",
+            "type": "array"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryAuditStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "worktree": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worktree"
+          }
+        },
+        "required": [
+          "sessionId",
+          "digestId",
+          "gate",
+          "worktree",
+          "counts",
+          "steps",
+          "consistency",
+          "consistent",
+          "recoverable"
+        ],
+        "title": "DeliveryAudit",
+        "type": "object"
+      },
+      "DeliveryAuditStep": {
+        "description": "交付时间线的一个节点（授权 / Apply / Commit / CI / Merge / 恢复 / 清理）。",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "record": {
+            "additionalProperties": true,
+            "title": "Record",
+            "type": "object"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "at",
+          "status",
+          "record"
+        ],
+        "title": "DeliveryAuditStep",
+        "type": "object"
+      },
+      "DeliveryAuthorizationHistory": {
+        "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryAuthorizationRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deliveryGranted": {
+            "title": "Deliverygranted",
+            "type": "boolean"
+          },
+          "gateFingerprint": {
+            "title": "Gatefingerprint",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryAuthorizationRecord"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "gateFingerprint",
+          "deliveryGranted",
+          "current",
+          "items"
+        ],
+        "title": "DeliveryAuthorizationHistory",
+        "type": "object"
+      },
+      "DeliveryAuthorizationRecord": {
+        "description": "``delivery.repository.authorization_row``。",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actorUserId": {
+            "title": "Actoruserid",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "decisionRunId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisionrunid"
+          },
+          "digestId": {
+            "title": "Digestid",
+            "type": "string"
+          },
+          "gateFingerprint": {
+            "title": "Gatefingerprint",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "requestHash": {
+            "title": "Requesthash",
+            "type": "string"
+          },
+          "requestId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requestid"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "waivedBlockers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Waivedblockers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "digestId",
+          "decisionRunId",
+          "action",
+          "gateFingerprint",
+          "waivedBlockers",
+          "reason",
+          "actorUserId",
+          "requestId",
+          "requestHash",
+          "createdAt"
+        ],
+        "title": "DeliveryAuthorizationRecord",
+        "type": "object"
+      },
+      "DeliveryAuthorizationRequest": {
+        "properties": {
+          "action": {
+            "maxLength": 16,
+            "minLength": 1,
+            "title": "Action",
+            "type": "string"
+          },
+          "expectedFingerprint": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expectedfingerprint"
+          },
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "waivedBlockers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Waivedblockers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "action",
+          "reason"
+        ],
+        "title": "DeliveryAuthorizationRequest",
+        "type": "object"
+      },
+      "DeliveryAuthorizationResponse": {
+        "properties": {
+          "authorization": {
+            "$ref": "#/components/schemas/DeliveryAuthorizationRecord"
+          },
+          "gate": {
+            "additionalProperties": true,
+            "title": "Gate",
+            "type": "object"
+          },
+          "reused": {
+            "title": "Reused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "authorization",
+          "gate",
+          "reused"
+        ],
+        "title": "DeliveryAuthorizationResponse",
+        "type": "object"
+      },
+      "DeliveryCiBody": {
+        "properties": {
+          "commitId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Commitid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "commitId"
+        ],
+        "title": "DeliveryCiBody",
+        "type": "object"
+      },
+      "DeliveryCiCheck": {
+        "properties": {
+          "actualSha256": {
+            "title": "Actualsha256",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "expectedSha256": {
+            "title": "Expectedsha256",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "expectedSha256",
+          "actualSha256",
+          "ok",
+          "error"
+        ],
+        "title": "DeliveryCiCheck",
+        "type": "object"
+      },
+      "DeliveryCiRecord": {
+        "description": "``delivery.run_ci``：本地受控校验记录（merge 门禁）。",
+        "properties": {
+          "actorUserId": {
+            "title": "Actoruserid",
+            "type": "string"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryCiCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "commitId": {
+            "title": "Commitid",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "deviceId": {
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "requestHash": {
+            "title": "Requesthash",
+            "type": "string"
+          },
+          "requestId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requestid"
+          },
+          "result": {
+            "title": "Result",
+            "type": "string"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "worktreeId": {
+            "title": "Worktreeid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "commitId",
+          "worktreeId",
+          "deviceId",
+          "result",
+          "checks",
+          "error",
+          "actorUserId",
+          "requestId",
+          "requestHash",
+          "createdAt"
+        ],
+        "title": "DeliveryCiRecord",
+        "type": "object"
+      },
+      "DeliveryCiResponse": {
+        "properties": {
+          "ci": {
+            "$ref": "#/components/schemas/DeliveryCiRecord"
+          },
+          "reused": {
+            "title": "Reused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ci",
+          "reused"
+        ],
+        "title": "DeliveryCiResponse",
+        "type": "object"
+      },
+      "DeliveryCleanupRecord": {
+        "description": "``delivery.repository.cleanup_row``：追加式清理记录。",
+        "properties": {
+          "actorUserId": {
+            "title": "Actoruserid",
+            "type": "string"
+          },
+          "branch": {
+            "title": "Branch",
+            "type": "string"
+          },
+          "branchError": {
+            "title": "Brancherror",
+            "type": "string"
+          },
+          "branchRemoved": {
+            "title": "Branchremoved",
+            "type": "boolean"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "deviceId": {
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "pathRemoved": {
+            "title": "Pathremoved",
+            "type": "boolean"
+          },
+          "requestHash": {
+            "title": "Requesthash",
+            "type": "string"
+          },
+          "requestId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requestid"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "worktreeId": {
+            "title": "Worktreeid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "worktreeId",
+          "deviceId",
+          "branch",
+          "pathRemoved",
+          "branchRemoved",
+          "branchError",
+          "status",
+          "error",
+          "actorUserId",
+          "requestId",
+          "requestHash",
+          "createdAt"
+        ],
+        "title": "DeliveryCleanupRecord",
+        "type": "object"
+      },
+      "DeliveryCleanupRequest": {
+        "properties": {
+          "worktreeId": {
+            "title": "Worktreeid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "worktreeId"
+        ],
+        "title": "DeliveryCleanupRequest",
+        "type": "object"
+      },
+      "DeliveryCleanupResponse": {
+        "properties": {
+          "cleanup": {
+            "$ref": "#/components/schemas/DeliveryCleanupRecord"
+          },
+          "reused": {
+            "title": "Reused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cleanup",
+          "reused"
+        ],
+        "title": "DeliveryCleanupResponse",
+        "type": "object"
+      },
+      "DeliveryCommitBody": {
+        "properties": {
+          "applyId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Applyid",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "applyId",
+          "message"
+        ],
+        "title": "DeliveryCommitBody",
+        "type": "object"
+      },
+      "DeliveryCommitHistory": {
+        "properties": {
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "items"
+        ],
+        "title": "DeliveryCommitHistory",
+        "type": "object"
+      },
+      "DeliveryCommitRecord": {
+        "description": "``delivery.commit``：追加式 Worktree Commit 记录。",
+        "properties": {
+          "actorUserId": {
+            "title": "Actoruserid",
+            "type": "string"
+          },
+          "applyId": {
+            "title": "Applyid",
+            "type": "string"
+          },
+          "authorizationId": {
+            "title": "Authorizationid",
+            "type": "string"
+          },
+          "branch": {
+            "title": "Branch",
+            "type": "string"
+          },
+          "commitHash": {
+            "title": "Commithash",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "deviceId": {
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "digestId": {
+            "title": "Digestid",
+            "type": "string"
+          },
+          "fileCount": {
+            "title": "Filecount",
+            "type": "integer"
+          },
+          "gateFingerprint": {
+            "title": "Gatefingerprint",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "parentHead": {
+            "title": "Parenthead",
+            "type": "string"
+          },
+          "requestHash": {
+            "title": "Requesthash",
+            "type": "string"
+          },
+          "requestId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requestid"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "worktreeId": {
+            "title": "Worktreeid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "digestId",
+          "applyId",
+          "authorizationId",
+          "gateFingerprint",
+          "worktreeId",
+          "deviceId",
+          "branch",
+          "parentHead",
+          "commitHash",
+          "message",
+          "fileCount",
+          "status",
+          "actorUserId",
+          "requestId",
+          "requestHash",
+          "createdAt"
+        ],
+        "title": "DeliveryCommitRecord",
+        "type": "object"
+      },
+      "DeliveryCommitResponse": {
+        "properties": {
+          "commit": {
+            "$ref": "#/components/schemas/DeliveryCommitRecord"
+          },
+          "reused": {
+            "title": "Reused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "commit",
+          "reused"
+        ],
+        "title": "DeliveryCommitResponse",
+        "type": "object"
+      },
+      "DeliveryConsistencyCheck": {
+        "description": "服务端记录之间的一致性校验（用于发现断链，而不是只看单步成功）。",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "ok",
+          "detail"
+        ],
+        "title": "DeliveryConsistencyCheck",
+        "type": "object"
+      },
+      "DeliveryGateBlocker": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "waivable": {
+            "title": "Waivable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "waivable",
+          "count",
+          "items",
+          "detail"
+        ],
+        "title": "DeliveryGateBlocker",
+        "type": "object"
+      },
+      "DeliveryGateView": {
+        "description": "``delivery.service.gate_view``：门禁 + 当前授权 + 可执行动作。",
+        "properties": {
+          "agentStatuses": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Agentstatuses",
+            "type": "array"
+          },
+          "allowedActions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowedactions",
+            "type": "array"
+          },
+          "authorization": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryAuthorizationRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blockers": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryGateBlocker"
+            },
+            "title": "Blockers",
+            "type": "array"
+          },
+          "canAuthorize": {
+            "title": "Canauthorize",
+            "type": "boolean"
+          },
+          "decisionRunId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisionrunid"
+          },
+          "deliveryGranted": {
+            "title": "Deliverygranted",
+            "type": "boolean"
+          },
+          "digestId": {
+            "title": "Digestid",
+            "type": "string"
+          },
+          "evaluatedAt": {
+            "title": "Evaluatedat",
+            "type": "string"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "openAssignmentCount": {
+            "title": "Openassignmentcount",
+            "type": "integer"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "summary": {
+            "additionalProperties": true,
+            "title": "Summary",
+            "type": "object"
+          }
+        },
+        "required": [
+          "sessionId",
+          "digestId",
+          "decisionRunId",
+          "ready",
+          "fingerprint",
+          "summary",
+          "blockers",
+          "evaluatedAt",
+          "agentStatuses",
+          "openAssignmentCount",
+          "authorization",
+          "deliveryGranted",
+          "canAuthorize",
+          "allowedActions"
+        ],
+        "title": "DeliveryGateView",
+        "type": "object"
+      },
+      "DeliveryMergeBody": {
+        "properties": {
+          "commitId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Commitid",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "targetBranch": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Targetbranch",
+            "type": "string"
+          }
+        },
+        "required": [
+          "commitId",
+          "targetBranch",
+          "message"
+        ],
+        "title": "DeliveryMergeBody",
+        "type": "object"
+      },
+      "DeliveryMergeRecord": {
+        "description": "``delivery.execute_merge``：追加式 Merge 记录。",
+        "properties": {
+          "actorUserId": {
+            "title": "Actoruserid",
+            "type": "string"
+          },
+          "branch": {
+            "title": "Branch",
+            "type": "string"
+          },
+          "ciRunId": {
+            "title": "Cirunid",
+            "type": "string"
+          },
+          "commitId": {
+            "title": "Commitid",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "deviceId": {
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "headAfter": {
+            "title": "Headafter",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mergedCommit": {
+            "title": "Mergedcommit",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "requestHash": {
+            "title": "Requesthash",
+            "type": "string"
+          },
+          "requestId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requestid"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "targetBranch": {
+            "title": "Targetbranch",
+            "type": "string"
+          },
+          "worktreeId": {
+            "title": "Worktreeid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "commitId",
+          "ciRunId",
+          "worktreeId",
+          "deviceId",
+          "targetBranch",
+          "branch",
+          "mergedCommit",
+          "headAfter",
+          "message",
+          "status",
+          "actorUserId",
+          "requestId",
+          "requestHash",
+          "createdAt"
+        ],
+        "title": "DeliveryMergeRecord",
+        "type": "object"
+      },
+      "DeliveryMergeResponse": {
+        "properties": {
+          "merge": {
+            "$ref": "#/components/schemas/DeliveryMergeRecord"
+          },
+          "reused": {
+            "title": "Reused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "merge",
+          "reused"
+        ],
+        "title": "DeliveryMergeResponse",
+        "type": "object"
+      },
+      "DeliveryRecoverableAction": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "applyId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applyid"
+          },
+          "commitId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commitid"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "worktreeId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worktreeid"
+          }
+        },
+        "required": [
+          "action",
+          "reason"
+        ],
+        "title": "DeliveryRecoverableAction",
+        "type": "object"
+      },
+      "DeliveryRecoveryPlan": {
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryRecoverableAction"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "consistent": {
+            "title": "Consistent",
+            "type": "boolean"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "worktree": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worktree"
+          }
+        },
+        "required": [
+          "sessionId",
+          "consistent",
+          "worktree",
+          "actions"
+        ],
+        "title": "DeliveryRecoveryPlan",
+        "type": "object"
+      },
+      "DeliveryRecoveryRecord": {
+        "description": "``delivery.repository.recovery_row``：追加式恢复记录。",
+        "properties": {
+          "actorUserId": {
+            "title": "Actoruserid",
+            "type": "string"
+          },
+          "applyId": {
+            "title": "Applyid",
+            "type": "string"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "deviceId": {
+            "title": "Deviceid",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "requestHash": {
+            "title": "Requesthash",
+            "type": "string"
+          },
+          "requestId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requestid"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "worktreeId": {
+            "title": "Worktreeid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sessionId",
+          "worktreeId",
+          "deviceId",
+          "kind",
+          "applyId",
+          "status",
+          "files",
+          "error",
+          "actorUserId",
+          "requestId",
+          "requestHash",
+          "createdAt"
+        ],
+        "title": "DeliveryRecoveryRecord",
+        "type": "object"
+      },
+      "DeliveryRecoveryRequest": {
+        "description": "``delivery.recovery`` 的统一恢复入口。\n\n- ``ROLLBACK_APPLY``：撤销尚未 commit 的 Apply（需要 applyId）\n- ``RESTORE_FILE``：还原单个文件（需要 applyId + path）\n- ``RETRY_CI``：重跑同一 commit 的校验（需要 commitId）",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "applyId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applyid"
+          },
+          "commitId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commitid"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "DeliveryRecoveryRequest",
+        "type": "object"
+      },
+      "DeliveryRecoveryResponse": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "ci": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryCiRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recovery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryRecoveryRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reused": {
+            "title": "Reused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action",
+          "reused"
+        ],
+        "title": "DeliveryRecoveryResponse",
+        "type": "object"
+      },
       "DeviceCapabilitiesRequest": {
         "properties": {
           "capabilities": {
@@ -4236,6 +6302,20 @@
           "action"
         ],
         "title": "EvidenceReviewRequest",
+        "type": "object"
+      },
+      "ExperienceExtractionRequest": {
+        "description": "从 experience_events 规则提取经验候选；只读结构化证据，不调用模型。",
+        "properties": {
+          "limit": {
+            "default": 500,
+            "maximum": 5000.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "ExperienceExtractionRequest",
         "type": "object"
       },
       "FeedbackRequest": {
@@ -5125,6 +7205,17 @@
             "title": "Reason",
             "type": "string"
           },
+          "resolutionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolutionid"
+          },
           "sequence": {
             "title": "Sequence",
             "type": "integer"
@@ -5151,6 +7242,7 @@
           "reason",
           "verdict",
           "assignmentId",
+          "resolutionId",
           "createdAt"
         ],
         "title": "HumanDecisionRecord",
@@ -5158,6 +7250,10 @@
       },
       "HumanReviewQueue": {
         "properties": {
+          "canCreateAssignment": {
+            "title": "Cancreateassignment",
+            "type": "boolean"
+          },
           "canSubmit": {
             "title": "Cansubmit",
             "type": "boolean"
@@ -5177,14 +7273,33 @@
         "required": [
           "sessionId",
           "canSubmit",
+          "canCreateAssignment",
           "items"
         ],
         "title": "HumanReviewQueue",
         "type": "object"
       },
       "HumanReviewQueueItem": {
-        "description": "``session_human_decisions`` 的列表项（只读旧队列）。",
+        "description": "人工审核队列条目：Decision + 可选审核任务 + 已成立裁决。",
         "properties": {
+          "assignment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QueueAssignment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "canCreateAssignment": {
+            "title": "Cancreateassignment",
+            "type": "boolean"
+          },
+          "canSubmit": {
+            "title": "Cansubmit",
+            "type": "boolean"
+          },
           "confidence": {
             "anyOf": [
               {
@@ -5289,7 +7404,10 @@
           "startLine",
           "endLine",
           "createdAt",
-          "humanDecisions"
+          "humanDecisions",
+          "assignment",
+          "canSubmit",
+          "canCreateAssignment"
         ],
         "title": "HumanReviewQueueItem",
         "type": "object"
@@ -5480,7 +7598,10 @@
           "decision": {
             "enum": [
               "approved",
-              "rejected"
+              "rejected",
+              "publish",
+              "reject",
+              "request_changes"
             ],
             "title": "Decision",
             "type": "string"
@@ -5496,7 +7617,8 @@
               {
                 "enum": [
                   "agent",
-                  "enterprise"
+                  "enterprise",
+                  "project"
                 ],
                 "type": "string"
               },
@@ -5511,6 +7633,56 @@
           "decision"
         ],
         "title": "LearningDecisionRequest",
+        "type": "object"
+      },
+      "LearningSourceRequest": {
+        "description": "候选来源关联；project_id 只用于一致性校验，以服务端解析为准。",
+        "properties": {
+          "contribution": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Contribution",
+            "type": "string"
+          },
+          "evidence_ref": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Evidence Ref",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "source_id": {
+            "maxLength": 64,
+            "minLength": 8,
+            "title": "Source Id",
+            "type": "string"
+          },
+          "source_type": {
+            "enum": [
+              "run",
+              "team_run",
+              "delivery",
+              "experience_session"
+            ],
+            "title": "Source Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_type",
+          "source_id"
+        ],
+        "title": "LearningSourceRequest",
         "type": "object"
       },
       "LoginRequest": {
@@ -6847,6 +9019,160 @@
         "title": "ProjectMemberRequest",
         "type": "object"
       },
+      "ProjectRepositoryBindRequest": {
+        "description": "绑定项目的代码仓库身份；本地路径属于设备 Workspace，不在这里。",
+        "properties": {
+          "default_branch": {
+            "default": "main",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Default Branch",
+            "type": "string"
+          },
+          "provider": {
+            "const": "local_git",
+            "default": "local_git",
+            "title": "Provider",
+            "type": "string"
+          },
+          "repository_identity": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Repository Identity",
+            "type": "string"
+          },
+          "repository_url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repository Url"
+          }
+        },
+        "required": [
+          "repository_identity"
+        ],
+        "title": "ProjectRepositoryBindRequest",
+        "type": "object"
+      },
+      "ProjectWorkspaceBindRequest": {
+        "description": "绑定某台设备上经过 Tauri 授权的本地 Git 工作区。",
+        "properties": {
+          "branch": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "device_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Device Id",
+            "type": "string"
+          },
+          "git_root": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Git Root",
+            "type": "string"
+          },
+          "local_path": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Local Path",
+            "type": "string"
+          },
+          "status": {
+            "default": "active",
+            "enum": [
+              "active",
+              "missing",
+              "dirty",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_id",
+          "local_path",
+          "git_root"
+        ],
+        "title": "ProjectWorkspaceBindRequest",
+        "type": "object"
+      },
+      "ProjectWorkspaceUpdateRequest": {
+        "description": "重新校验后回写状态；所有字段可选，未提供的保持原值。",
+        "properties": {
+          "branch": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "git_root": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Git Root"
+          },
+          "local_path": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Path"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "active",
+                  "missing",
+                  "dirty",
+                  "error"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "title": "ProjectWorkspaceUpdateRequest",
+        "type": "object"
+      },
       "ProposedDecision": {
         "description": "``reviewer_persistence.get_proposed_decisions`` 元素。",
         "properties": {
@@ -7056,6 +9382,18 @@
             ],
             "title": "Conversation Id"
           },
+          "device_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Id"
+          },
           "limit": {
             "default": 5,
             "maximum": 20.0,
@@ -7102,6 +9440,17 @@
             "title": "Question",
             "type": "string"
           },
+          "repository_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repository Id"
+          },
           "skill_selection": {
             "$ref": "#/components/schemas/SkillSelectionRequest"
           },
@@ -7115,12 +9464,76 @@
               }
             ],
             "title": "Task Id"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          },
+          "worktree_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worktree Id"
           }
         },
         "required": [
           "question"
         ],
         "title": "QueryRequest",
+        "type": "object"
+      },
+      "QueueAssignment": {
+        "description": "队列里可直接提交的审核任务摘要（``human_review.service.queue``）。",
+        "properties": {
+          "assignedUserId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigneduserid"
+          },
+          "canSubmit": {
+            "title": "Cansubmit",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "version",
+          "assignedUserId",
+          "canSubmit"
+        ],
+        "title": "QueueAssignment",
         "type": "object"
       },
       "ReconcileBody": {
@@ -9745,6 +12158,17 @@
             ],
             "title": "Owner User Id"
           },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
           "scope": {
             "default": "enterprise",
             "enum": [
@@ -9752,7 +12176,8 @@
               "agent",
               "department",
               "enterprise",
-              "public"
+              "public",
+              "project"
             ],
             "title": "Scope",
             "type": "string"
@@ -9773,6 +12198,31 @@
           "content"
         ],
         "title": "SkillCreateRequest",
+        "type": "object"
+      },
+      "SkillExtractionRequest": {
+        "description": "从 experience_events 规则提取技能候选；不读原始内容。",
+        "properties": {
+          "limit": {
+            "default": 1000,
+            "maximum": 5000.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          }
+        },
+        "title": "SkillExtractionRequest",
         "type": "object"
       },
       "SkillImportRequest": {
@@ -9877,7 +12327,8 @@
               "agent",
               "department",
               "enterprise",
-              "public"
+              "public",
+              "project"
             ],
             "title": "Scope",
             "type": "string"
@@ -10082,6 +12533,17 @@
             ],
             "title": "Owner User Id"
           },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
           "scope": {
             "anyOf": [
               {
@@ -10090,7 +12552,8 @@
                   "agent",
                   "department",
                   "enterprise",
-                  "public"
+                  "public",
+                  "project"
                 ],
                 "type": "string"
               },
@@ -10303,6 +12766,18 @@
               }
             ],
             "title": "Due At"
+          },
+          "files_scope": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files Scope"
           },
           "parent_task_id": {
             "anyOf": [
@@ -10542,6 +13017,18 @@
             ],
             "title": "Due At"
           },
+          "files_scope": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files Scope"
+          },
           "parent_task_id": {
             "anyOf": [
               {
@@ -10673,8 +13160,48 @@
         "title": "TeamCreateRequest",
         "type": "object"
       },
+      "TeamPlanRequest": {
+        "properties": {
+          "max_tasks": {
+            "anyOf": [
+              {
+                "maximum": 12.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Tasks"
+          },
+          "objective": {
+            "maxLength": 2000,
+            "minLength": 2,
+            "title": "Objective",
+            "type": "string"
+          }
+        },
+        "required": [
+          "objective"
+        ],
+        "title": "TeamPlanRequest",
+        "type": "object"
+      },
       "TeamRunRequest": {
         "properties": {
+          "device_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Id"
+          },
           "knowledge_base_id": {
             "title": "Knowledge Base Id",
             "type": "string"
@@ -10710,6 +13237,86 @@
             "minLength": 2,
             "title": "Objective",
             "type": "string"
+          },
+          "planned_tasks": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "maxItems": 12,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Tasks"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "repository_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repository Id"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          },
+          "worktree_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Worktree Ids",
+            "type": "array"
           }
         },
         "required": [
@@ -13752,6 +16359,59 @@
           }
         },
         "summary": "Get Context Snapshot Item"
+      }
+    },
+    "/api/agent/runs/{run_id}/files-scope-audit": {
+      "get": {
+        "operationId": "get_agent_run_files_scope_audit_api_agent_runs__run_id__files_scope_audit_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Agent Run Files Scope Audit"
       }
     },
     "/api/agent/runs/{run_id}/question": {
@@ -17192,6 +19852,202 @@
         "summary": "Session Agents"
       }
     },
+    "/api/change-reviews/sessions/{session_id}/conflict-resolutions": {
+      "get": {
+        "description": "待人工处理的冲突裁决（确定性 Resolver 判定为 NEEDS_HUMAN 的记录）。",
+        "operationId": "list_conflict_human_reviews_api_change_reviews_sessions__session_id__conflict_resolutions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictHumanReviewQueue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Conflict Human Reviews"
+      }
+    },
+    "/api/change-reviews/sessions/{session_id}/conflict-resolutions/{resolution_id}/human-decisions": {
+      "post": {
+        "description": "对 NEEDS_HUMAN 冲突裁决追加人工动作，并立即重新执行确定性验证。\n\n人工动作只追加 ``change_review_human_decisions``（带 resolution_id），\n不改写 Reviewer 的 PROPOSED 行；验证结果由 Validator 独立决定。",
+        "operationId": "apply_conflict_human_decision_api_change_reviews_sessions__session_id__conflict_resolutions__resolution_id__human_decisions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "resolution_id",
+            "required": true,
+            "schema": {
+              "title": "Resolution Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConflictHumanDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictHumanDecisionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Conflict Human Decision"
+      }
+    },
+    "/api/change-reviews/sessions/{session_id}/conflict-resolutions/{resolution_id}/human-review": {
+      "get": {
+        "description": "冲突复核包：成员建议、冻结证据、关联 Decision 历史一次给全。",
+        "operationId": "conflict_human_review_packet_api_change_reviews_sessions__session_id__conflict_resolutions__resolution_id__human_review_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "resolution_id",
+            "required": true,
+            "schema": {
+              "title": "Resolution Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictHumanReviewPacket"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Conflict Human Review Packet"
+      }
+    },
     "/api/change-reviews/sessions/{session_id}/conflicts": {
       "get": {
         "description": "会话内冲突分组，按 (conflict_type, created_at) 升序。\n\n返回数组以保持既有契约；`status` / `limit` / `offset` 为可选查询参数。",
@@ -18105,6 +20961,866 @@
         "summary": "Validate Decision"
       }
     },
+    "/api/change-reviews/sessions/{session_id}/delivery-apply": {
+      "get": {
+        "description": "Apply 历史（追加式）。",
+        "operationId": "list_delivery_apply_api_change_reviews_sessions__session_id__delivery_apply_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryApplyHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Delivery Apply"
+      },
+      "post": {
+        "description": "受控 Apply：校验授权 → 重新评估门禁 → 比对计划 → 设备逐文件写入。\n\n失败时返回 409，并在 ``detail`` 里携带最新 Apply 记录，便于重试。\n不执行 git commit / CI。",
+        "operationId": "execute_delivery_apply_api_change_reviews_sessions__session_id__delivery_apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryApplyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Execute Delivery Apply"
+      }
+    },
+    "/api/change-reviews/sessions/{session_id}/delivery-apply/plan": {
+      "post": {
+        "description": "生成只读 Apply 计划：设备只读探测 + 服务端模拟 hunk 匹配。\n\n不会写入任何文件；``planHash`` 是后续执行时的确认凭证。",
+        "operationId": "build_delivery_apply_plan_api_change_reviews_sessions__session_id__delivery_apply_plan_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryApplyPlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryApplyPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Build Delivery Apply Plan"
+      }
+    },
+    "/api/change-reviews/sessions/{session_id}/delivery-audit": {
+      "get": {
+        "description": "交付审计：完整时间线 + 一致性校验 + 可恢复动作。",
+        "operationId": "get_delivery_audit_api_change_reviews_sessions__session_id__delivery_audit_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryAudit"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Delivery Audit"
+      }
+    },
+    "/api/change-reviews/sessions/{session_id}/delivery-ci": {
+      "post": {
+        "description": "本地受控校验门禁：逐文件比对 HEAD 内容 SHA-256 与 Apply 计划。\n\n结果写入追加式 CI 记录；merge 必须引用 result='verified' 的记录。",
+        "operationId": "run_delivery_ci_api_change_reviews_sessions__session_id__delivery_ci_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryCiBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryCiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Delivery Ci"
+      }
+    },
+    "/api/change-reviews/sessions/{session_id}/delivery-cleanup": {
+      "post": {
+        "description": "移除 Worktree 目录并尝试安全删除分支；分支未合并时保留并记为 partial。",
+        "operationId": "execute_delivery_cleanup_api_change_reviews_sessions__session_id__delivery_cleanup_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryCleanupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryCleanupResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Execute Delivery Cleanup"
+      }
+    },
+    "/api/change-reviews/sessions/{session_id}/delivery-commit": {
+      "post": {
+        "description": "受控 Commit：把一条已成功的 Apply 提交为 Worktree commit。\n\n设备端逐路径过 files_scope 并校验 expected_head；提交成功后回写\nworktree base_commit。不 push 远端。",
+        "operationId": "execute_delivery_commit_api_change_reviews_sessions__session_id__delivery_commit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryCommitBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryCommitResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Execute Delivery Commit"
+      }
+    },
+    "/api/change-reviews/sessions/{session_id}/delivery-commits": {
+      "get": {
+        "description": "Commit / CI / Merge 历史（追加式）。",
+        "operationId": "list_delivery_commits_api_change_reviews_sessions__session_id__delivery_commits_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryCommitHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Delivery Commits"
+      }
+    },
+    "/api/change-reviews/sessions/{session_id}/delivery-gate": {
+      "get": {
+        "description": "交付门禁：阻断项 + 当前授权 + 当前用户可执行动作。\n\n确定性评估，不调用模型；``fingerprint`` 会随任何审查状态变化而改变。",
+        "operationId": "session_delivery_gate_api_change_reviews_sessions__session_id__delivery_gate_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryGateView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Session Delivery Gate"
+      }
+    },
+    "/api/change-reviews/sessions/{session_id}/delivery-gate/authorizations": {
+      "get": {
+        "description": "交付授权历史（追加式）。最新一条即当前授权。",
+        "operationId": "list_delivery_authorizations_api_change_reviews_sessions__session_id__delivery_gate_authorizations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryAuthorizationHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Delivery Authorizations"
+      },
+      "post": {
+        "description": "人工放行 / 豁免 / 拒绝交付。\n\n- APPROVE：门禁无阻断项时成立；\n- WAIVE：逐项列出可豁免的阻断项，并给出理由；\n- REJECT：随时可追加，撤销此前的放行意图。",
+        "operationId": "authorize_session_delivery_api_change_reviews_sessions__session_id__delivery_gate_authorizations_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryAuthorizationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryAuthorizationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Authorize Session Delivery"
+      }
+    },
+    "/api/change-reviews/sessions/{session_id}/delivery-merge": {
+      "post": {
+        "description": "受控 Merge：目标分支由请求显式指定，设备端复核后 --no-ff 合并。\n\n前置条件：commit 已提交且 CI 校验 verified；冲突时设备端自动 abort，\n服务端以 409 留痕。不 push 远端。",
+        "operationId": "execute_delivery_merge_api_change_reviews_sessions__session_id__delivery_merge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryMergeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryMergeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Execute Delivery Merge"
+      }
+    },
+    "/api/change-reviews/sessions/{session_id}/delivery-recover": {
+      "post": {
+        "description": "统一恢复入口：回滚未提交的 Apply、还原单文件、或重跑 CI。",
+        "operationId": "execute_delivery_recovery_api_change_reviews_sessions__session_id__delivery_recover_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryRecoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryRecoveryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Execute Delivery Recovery"
+      }
+    },
+    "/api/change-reviews/sessions/{session_id}/delivery-recovery-plan": {
+      "get": {
+        "description": "只读恢复建议：可撤销的 Apply、可重跑的 CI、可重试的 Merge 与清理。",
+        "operationId": "get_delivery_recovery_plan_api_change_reviews_sessions__session_id__delivery_recovery_plan_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryRecoveryPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Delivery Recovery Plan"
+      }
+    },
     "/api/change-reviews/sessions/{session_id}/diff": {
       "get": {
         "description": "该会话变更的只读 Diff（来自冻结的 digest），供 Diff Viewer 使用。",
@@ -18501,7 +22217,7 @@
     },
     "/api/change-reviews/sessions/{session_id}/human-decisions": {
       "get": {
-        "description": "人工审核队列：需要人工处理的决策 + 已存在的追加式人工裁决。\n\n只读。正式提交人工裁决的写入端点尚未提供，返回的 `canSubmit` 恒为 false，\nUI 不得把 Finding 级 feedback 当成人工裁决。",
+        "description": "人工审核队列：待人工处理的决策 + 审核任务 + 已成立的追加式裁决。\n\n`canSubmit=true` 表示当前用户可直接对已有 assignment 提交裁决；\n`canCreateAssignment=true` 表示该 Decision 需要先创建审核任务。\nUI 不得把 Finding 级 feedback 当成人工裁决。",
         "operationId": "session_human_decisions_api_change_reviews_sessions__session_id__human_decisions_get",
         "parameters": [
           {
@@ -19815,7 +23531,7 @@
     },
     "/api/context/bundle": {
       "get": {
-        "description": "任务开始时的上下文快照：规范、经验、偏好、事实与技能。\n\n每一类都标注来源，并说明因预算被省略的条数，便于排查「模型为什么没看到\n某条规范」，而不是只能从生成的答案反推。``bill`` 给出按模型估算的\ntoken 用量与预算，``why`` 给出每条的命中理由。",
+        "description": "任务开始时的上下文快照：规范、经验、偏好、事实与技能。\n\n每一类都标注来源，并说明因预算被省略的条数，便于排查「模型为什么没看到\n某条规范」，而不是只能从生成的答案反推。``bill`` 给出按模型估算的\ntoken 用量与预算，``why`` 给出每条的命中理由。\n\n``project_id`` 只影响项目级经验（E2E-06-04）：不传时不会注入任何项目经验。",
         "operationId": "get_context_bundle_api_context_bundle_get",
         "parameters": [
           {
@@ -19844,6 +23560,23 @@
                 }
               ],
               "title": "Agent Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
             }
           },
           {
@@ -19901,6 +23634,61 @@
           }
         },
         "summary": "Get Context Bundle"
+      }
+    },
+    "/api/context/candidates/extract": {
+      "post": {
+        "description": "从真实执行证据规则提取经验候选；重复调用幂等。",
+        "operationId": "extract_experience_candidates_api_context_candidates_extract_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExperienceExtractionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Extract Experience Candidates"
       }
     },
     "/api/context/candidates/facts": {
@@ -29647,6 +33435,22 @@
           },
           {
             "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -29747,6 +33551,61 @@
           }
         },
         "summary": "Create Candidate"
+      }
+    },
+    "/api/learning/candidates/extract": {
+      "post": {
+        "description": "从真实交付事件规则提取候选；重复调用幂等。",
+        "operationId": "extract_candidates_api_learning_candidates_extract_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillExtractionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Extract Candidates"
       }
     },
     "/api/learning/candidates/{candidate_id}": {
@@ -29916,6 +33775,121 @@
           }
         },
         "summary": "Evaluate Candidate"
+      }
+    },
+    "/api/learning/candidates/{candidate_id}/sources": {
+      "get": {
+        "operationId": "list_candidate_sources_api_learning_candidates__candidate_id__sources_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "candidate_id",
+            "required": true,
+            "schema": {
+              "title": "Candidate Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Candidate Sources"
+      },
+      "post": {
+        "description": "追加候选来源；重复关联幂等，跨租户/跨项目拒绝。",
+        "operationId": "add_candidate_source_api_learning_candidates__candidate_id__sources_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "candidate_id",
+            "required": true,
+            "schema": {
+              "title": "Candidate Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningSourceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Candidate Source"
       }
     },
     "/api/mcp": {
@@ -34017,6 +37991,595 @@
         "summary": "Remove Project Member"
       }
     },
+    "/api/projects/{project_id}/repository": {
+      "delete": {
+        "operationId": "unbind_project_repository_api_projects__project_id__repository_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unbind Project Repository"
+      },
+      "get": {
+        "operationId": "get_project_repository_api_projects__project_id__repository_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Project Repository"
+      },
+      "put": {
+        "operationId": "bind_project_repository_api_projects__project_id__repository_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectRepositoryBindRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bind Project Repository"
+      }
+    },
+    "/api/projects/{project_id}/workspaces": {
+      "get": {
+        "operationId": "list_project_workspaces_api_projects__project_id__workspaces_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Project Workspaces"
+      },
+      "post": {
+        "operationId": "bind_project_workspace_api_projects__project_id__workspaces_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectWorkspaceBindRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bind Project Workspace"
+      }
+    },
+    "/api/projects/{project_id}/workspaces/{workspace_id}": {
+      "delete": {
+        "operationId": "unbind_project_workspace_api_projects__project_id__workspaces__workspace_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unbind Project Workspace"
+      },
+      "patch": {
+        "operationId": "verify_project_workspace_api_projects__project_id__workspaces__workspace_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectWorkspaceUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify Project Workspace"
+      }
+    },
+    "/api/projects/{project_id}/worktrees": {
+      "get": {
+        "operationId": "list_project_worktrees_api_projects__project_id__worktrees_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "task_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Project Worktrees"
+      },
+      "post": {
+        "operationId": "bind_project_worktree_api_projects__project_id__worktrees_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentWorktreeBindRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bind Project Worktree"
+      }
+    },
+    "/api/projects/{project_id}/worktrees/{worktree_id}": {
+      "delete": {
+        "description": "Remove only an unused ready binding; execution history remains immutable.",
+        "operationId": "unbind_unused_project_worktree_api_projects__project_id__worktrees__worktree_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "worktree_id",
+            "required": true,
+            "schema": {
+              "title": "Worktree Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unbind Unused Project Worktree"
+      }
+    },
     "/api/push/devices": {
       "delete": {
         "operationId": "unregister_device_api_push_devices_delete",
@@ -34818,6 +39381,232 @@
         "summary": "Create Skill"
       }
     },
+    "/api/skills/effectiveness": {
+      "get": {
+        "description": "观察性指标：技能曝光后的 Run 结果，不作因果归因。",
+        "operationId": "skill_effectiveness_api_skills_effectiveness_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "agent_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Agent Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "skill_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Skill Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit_runs",
+            "required": false,
+            "schema": {
+              "default": 5000,
+              "title": "Limit Runs",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Skill Effectiveness"
+      }
+    },
+    "/api/skills/effectiveness/runs": {
+      "get": {
+        "description": "Run 级追溯：某次运行曝光了哪个技能版本。",
+        "operationId": "skill_effectiveness_runs_api_skills_effectiveness_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "agent_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Agent Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "skill_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Skill Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Skill Effectiveness Runs"
+      }
+    },
     "/api/skills/export": {
       "get": {
         "description": "Portable JSON export of the current head of every skill.",
@@ -35359,6 +40148,203 @@
           }
         },
         "summary": "List Skill Versions"
+      }
+    },
+    "/api/skills/{skill_id}/versions/{version}": {
+      "get": {
+        "operationId": "get_skill_version_api_skills__skill_id__versions__version__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "title": "Skill Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Skill Version"
+      }
+    },
+    "/api/skills/{skill_id}/versions/{version}/evaluate": {
+      "post": {
+        "description": "复验一个不可变版本；追加验证记录，不回写版本。",
+        "operationId": "evaluate_skill_version_api_skills__skill_id__versions__version__evaluate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "title": "Skill Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Evaluate Skill Version"
+      }
+    },
+    "/api/skills/{skill_id}/versions/{version}/evaluations": {
+      "get": {
+        "operationId": "list_skill_version_evaluations_api_skills__skill_id__versions__version__evaluations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "title": "Skill Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Skill Version Evaluations"
       }
     },
     "/api/task-control/preview": {
@@ -36563,6 +41549,22 @@
             }
           },
           {
+            "in": "query",
+            "name": "supervisor_run_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Supervisor Run Id"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -36709,6 +41711,59 @@
         "summary": "Get Team Board"
       }
     },
+    "/api/team-runs/{run_id}/cancel": {
+      "post": {
+        "operationId": "cancel_team_run_api_team_runs__run_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Team Run"
+      }
+    },
     "/api/teams": {
       "get": {
         "operationId": "list_teams_api_teams_get",
@@ -36851,6 +41906,70 @@
           }
         },
         "summary": "Delete Team"
+      }
+    },
+    "/api/teams/{team_id}/plan": {
+      "post": {
+        "description": "Preview the existing Team planner output without creating a run.",
+        "operationId": "plan_team_api_teams__team_id__plan_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "team_id",
+            "required": true,
+            "schema": {
+              "title": "Team Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamPlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Plan Team"
       }
     },
     "/api/teams/{team_id}/runs": {

@@ -32,6 +32,14 @@ pub const LOCAL_WRITE_FILE: &str = "local_write_file";
 pub const LOCAL_APPLY_PATCH: &str = "local_apply_patch";
 pub const LOCAL_RUN_COMMAND: &str = "local_run_command";
 pub const LOCAL_SEARCH_FILES: &str = "local_search_files";
+/// E2E-05d：受控交付专用 git 工具。只在服务端校验过的 Worktree 上下文里可用，
+/// 参数一律走 git 参数数组，不经过 shell。
+pub const LOCAL_GIT_COMMIT: &str = "local_git_commit";
+pub const LOCAL_GIT_MERGE: &str = "local_git_merge";
+/// E2E-05e：交付失败恢复与清理。删除与备份还原同样只在 Worktree 上下文可用。
+pub const LOCAL_DELETE_FILE: &str = "local_delete_file";
+pub const LOCAL_RESTORE_BACKUP: &str = "local_restore_backup";
+pub const LOCAL_GIT_CLEANUP: &str = "local_git_cleanup";
 
 /// 命令文本的硬上限，避免把超大脚本塞进一帧。
 const MAX_COMMAND_BYTES: usize = 8 * 1024;
@@ -56,6 +64,11 @@ pub fn capabilities() -> Vec<&'static str> {
         LOCAL_WRITE_FILE,
         LOCAL_APPLY_PATCH,
         LOCAL_RUN_COMMAND,
+        LOCAL_GIT_COMMIT,
+        LOCAL_GIT_MERGE,
+        LOCAL_DELETE_FILE,
+        LOCAL_RESTORE_BACKUP,
+        LOCAL_GIT_CLEANUP,
     ];
     names.extend(computer_use::capabilities());
     names
@@ -136,12 +149,87 @@ pub fn execute(
     arguments: &Value,
     limits: &Limits,
 ) -> Result<Value, ToolError> {
+    execute_scoped(workspace, tool, arguments, limits, None)
+}
+
+pub fn execute_scoped(
+    workspace: &Workspace,
+    tool: &str,
+    arguments: &Value,
+    limits: &Limits,
+    scope: Option<&Value>,
+) -> Result<Value, ToolError> {
+    if let Some(scope) = scope {
+        if computer_use::is_computer_tool(tool) {
+            return Err(ToolError::Internal(
+                "files_scope_denied: computer-use tools are disabled for scoped Worktree runs".into(),
+            ));
+        }
+        if tool == LOCAL_RUN_COMMAND {
+            return Err(ToolError::Internal(
+                "files_scope_denied: Shell commands are disabled for scoped Worktree runs".into(),
+            ));
+        }
+        let operation = match tool {
+            LOCAL_READ_FILE => Some("read"),
+            LOCAL_LIST_DIR | LOCAL_SEARCH_FILES => Some("list"),
+            LOCAL_WRITE_FILE | LOCAL_APPLY_PATCH | LOCAL_RESTORE_BACKUP => Some("write"),
+            LOCAL_DELETE_FILE => Some("delete"),
+            _ => None,
+        };
+        if let Some(operation) = operation {
+            let requested = arguments.get("path").and_then(Value::as_str).unwrap_or(".");
+            let normalized = crate::files_scope::authorize(scope, requested, operation)
+                .map_err(|reason| ToolError::Internal(format!(
+                    "files_scope_denied: {requested}: {reason}"
+                )))?;
+            let mut output = match tool {
+                LOCAL_READ_FILE => read_file(workspace, arguments, limits),
+                LOCAL_LIST_DIR => list_dir(workspace, arguments, limits),
+                LOCAL_SEARCH_FILES => search_files(workspace, arguments, limits),
+                LOCAL_WRITE_FILE => write_file(workspace, arguments, limits),
+                LOCAL_APPLY_PATCH => apply_patch(workspace, arguments, limits),
+                LOCAL_RESTORE_BACKUP => restore_backup(workspace, arguments),
+                LOCAL_DELETE_FILE => delete_file(workspace, arguments, limits),
+                _ => unreachable!(),
+            }.map_err(|error| match error {
+                ToolError::Workspace(WorkspaceError::Outside(path)
+                    | WorkspaceError::NotRelative(path)) => ToolError::Internal(format!(
+                        "files_scope_denied: {path}: path resolves outside the bound Worktree"
+                    )),
+                other => other,
+            })?;
+            if tool == LOCAL_LIST_DIR {
+                if let Some(entries) = output.get("entries").and_then(Value::as_array).cloned() {
+                    let visible: Vec<Value> = entries.into_iter().filter(|entry| {
+                        let name = entry.get("name").and_then(Value::as_str).unwrap_or_default();
+                        let candidate = if normalized == "." { name.to_string() }
+                            else { format!("{normalized}/{name}") };
+                        let is_dir = entry.get("kind").and_then(Value::as_str) == Some("dir");
+                        crate::files_scope::authorize(scope, &candidate, if is_dir { "list" } else { "read" }).is_ok()
+                    }).collect();
+                    output["entries"] = Value::Array(visible);
+                }
+            } else if tool == LOCAL_SEARCH_FILES {
+                if let Some(results) = output.get("results").and_then(Value::as_array).cloned() {
+                    let visible: Vec<Value> = results.into_iter().filter(|entry| {
+                        entry.get("path").and_then(Value::as_str)
+                            .is_some_and(|path| crate::files_scope::authorize(scope, path, "read").is_ok())
+                    }).collect();
+                    output["results"] = Value::Array(visible);
+                }
+            }
+            return Ok(output);
+        }
+    }
     match tool {
         LOCAL_READ_FILE => read_file(workspace, arguments, limits),
         LOCAL_LIST_DIR => list_dir(workspace, arguments, limits),
         LOCAL_SEARCH_FILES => search_files(workspace, arguments, limits),
         LOCAL_WRITE_FILE => write_file(workspace, arguments, limits),
         LOCAL_APPLY_PATCH => apply_patch(workspace, arguments, limits),
+        LOCAL_RESTORE_BACKUP => restore_backup(workspace, arguments),
+        LOCAL_DELETE_FILE => delete_file(workspace, arguments, limits),
         _ if computer_use::is_computer_tool(tool) => computer_use::execute(tool, arguments),
         other => Err(ToolError::UnsupportedTool(other.to_string())),
     }
@@ -154,7 +242,46 @@ pub async fn execute_async(
     arguments: &Value,
     limits: &Limits,
 ) -> Result<Value, ToolError> {
+    execute_async_scoped(workspace, tool, arguments, limits, None).await
+}
+
+pub async fn execute_async_scoped(
+    workspace: &Workspace,
+    tool: &str,
+    arguments: &Value,
+    limits: &Limits,
+    context: Option<&Value>,
+) -> Result<Value, ToolError> {
+    let scope = context.and_then(|value| value.get("files_scope"));
+    if matches!(tool, LOCAL_GIT_COMMIT | LOCAL_GIT_MERGE | LOCAL_GIT_CLEANUP) {
+        // 交付 git 工具只在服务端校验过的 Worktree 上下文里可用；无上下文的
+        // 普通设备调用一律拒绝，避免变成任意外壳。
+        let context = match context {
+            Some(value) => value.clone(),
+            None => {
+                return Err(ToolError::Internal(
+                    "files_scope_denied: git delivery tools require a validated Worktree context"
+                        .into(),
+                ))
+            }
+        };
+        let owned_tool = tool.to_string();
+        let owned_arguments = arguments.clone();
+        let owned_workspace = workspace.clone();
+        return tokio::task::spawn_blocking(move || match owned_tool.as_str() {
+            LOCAL_GIT_COMMIT => git_commit(&owned_workspace, &context, &owned_arguments),
+            LOCAL_GIT_MERGE => git_merge(&context, &owned_arguments),
+            _ => git_cleanup(&context, &owned_arguments),
+        })
+        .await
+        .map_err(|error| ToolError::Internal(error.to_string()))?;
+    }
     if tool == LOCAL_RUN_COMMAND {
+        if scope.is_some() {
+            return Err(ToolError::Internal(
+                "files_scope_denied: Shell commands are disabled for scoped Worktree runs".into(),
+            ));
+        }
         return run_command(workspace, arguments, limits).await;
     }
     if computer_use::is_computer_tool(tool) {
@@ -168,9 +295,341 @@ pub async fn execute_async(
     let tool = tool.to_string();
     let arguments = arguments.clone();
     let limits = *limits;
-    tokio::task::spawn_blocking(move || execute(&workspace, &tool, &arguments, &limits))
+    let scope = scope.cloned();
+    tokio::task::spawn_blocking(move || execute_scoped(&workspace, &tool, &arguments, &limits, scope.as_ref()))
         .await
         .map_err(|error| ToolError::Internal(error.to_string()))?
+}
+
+/// 校验服务端传来的 commit id：必须是 40 位十六进制，避免被当成任意 rev 语法。
+fn normalized_commit_id(value: &Value, field: &str) -> Result<String, ToolError> {
+    let raw = value
+        .get(field)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| ToolError::InvalidArgument(format!("{field} is required")))?;
+    let lowered = raw.to_ascii_lowercase();
+    if lowered.len() != 40 || !lowered.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(ToolError::InvalidArgument(format!(
+            "{field} must be a 40-hex commit id"
+        )));
+    }
+    Ok(lowered)
+}
+
+/// 提交说明约束：非空、不以 `-` 开头（避免被当成 flag）、长度有限。
+fn normalized_message(value: &Value) -> Result<String, ToolError> {
+    let raw = value
+        .get("message")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| ToolError::InvalidArgument("message is required".into()))?;
+    if raw.starts_with('-') || raw.len() > 2000 {
+        return Err(ToolError::InvalidArgument("message is invalid".into()));
+    }
+    Ok(raw.to_string())
+}
+
+/// 分支名约束：与 Worktree 绑定时的规则一致，拒绝 `..`、`.git`、`HEAD` 与 flag。
+fn normalized_branch(value: &Value, field: &str) -> Result<String, ToolError> {
+    let raw = value
+        .get(field)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| ToolError::InvalidArgument(format!("{field} is required")))?;
+    if raw == "HEAD"
+        || raw.starts_with('-')
+        || raw.len() > 200
+        || raw.split('/').any(|part| part == ".." || part == ".git")
+        || !raw
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'))
+    {
+        return Err(ToolError::InvalidArgument(format!("{field} is invalid")));
+    }
+    Ok(raw.to_string())
+}
+
+fn run_git(dir: &std::path::Path, args: &[&str]) -> Result<String, ToolError> {
+    let output = std::process::Command::new("git")
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .map_err(|_| ToolError::Internal("git could not start".into()))?;
+    if !output.status.success() {
+        return Err(ToolError::Internal(format!(
+            "git {} failed: {}",
+            args.first().copied().unwrap_or("?"),
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+/// E2E-05d：把交付 Apply 写入的文件提交为一个 commit。
+///
+/// 服务端只允许提交 Apply 计划里的路径；这里再逐路径过一次 files_scope 写检查，
+/// 并拒绝 `.git`。`expected_head` 必须等于当前 HEAD，防止提交到别人推进过的
+/// 分支上。已有暂存内容会被拒绝，避免把无关改动混进交付提交。
+fn git_commit(
+    workspace: &Workspace,
+    context: &Value,
+    arguments: &Value,
+) -> Result<Value, ToolError> {
+    let scope = context
+        .get("files_scope")
+        .ok_or_else(|| ToolError::Internal("worktree context has no files_scope".into()))?;
+    let message = normalized_message(arguments)?;
+    let expected_head = normalized_commit_id(arguments, "expected_head")?;
+    let paths = arguments
+        .get("paths")
+        .and_then(Value::as_array)
+        .ok_or_else(|| ToolError::InvalidArgument("paths must be an array".into()))?;
+    if paths.is_empty() || paths.len() > 200 {
+        return Err(ToolError::InvalidArgument(
+            "paths must contain 1..200 entries".into(),
+        ));
+    }
+    let mut normalized_paths: Vec<String> = Vec::with_capacity(paths.len());
+    for value in paths {
+        let requested = value
+            .as_str()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .ok_or_else(|| {
+                ToolError::InvalidArgument("paths entries must be non-empty strings".into())
+            })?;
+        let normalized = crate::files_scope::authorize(scope, requested, "write").map_err(
+            |reason| {
+                ToolError::Internal(format!("files_scope_denied: {requested}: {reason}"))
+            },
+        )?;
+        if normalized.split('/').any(|part| part == ".git") {
+            return Err(ToolError::InvalidArgument(format!(
+                "{requested}: .git paths are not allowed"
+            )));
+        }
+        normalized_paths.push(normalized);
+    }
+
+    let parent = run_git(workspace.root(), &["rev-parse", "HEAD"])?;
+    if !parent.eq_ignore_ascii_case(&expected_head) {
+        return Err(ToolError::Internal(format!(
+            "worktree HEAD changed: expected {expected_head}, got {parent}"
+        )));
+    }
+    let staged = run_git(workspace.root(), &["diff", "--cached", "--name-only"])?;
+    if !staged.is_empty() {
+        return Err(ToolError::Internal(
+            "pre-existing staged changes; refusing to mix them into a delivery commit".into(),
+        ));
+    }
+    let mut add_args: Vec<&str> = vec!["add", "--"];
+    add_args.extend(normalized_paths.iter().map(String::as_str));
+    run_git(workspace.root(), &add_args)?;
+    run_git(workspace.root(), &["commit", "-m", &message])?;
+    let head = run_git(workspace.root(), &["rev-parse", "HEAD"])?;
+    let branch = run_git(workspace.root(), &["rev-parse", "--abbrev-ref", "HEAD"])?;
+    Ok(json!({
+        "commit": head,
+        "parent": parent,
+        "branch": branch,
+        "files": normalized_paths.len(),
+        "message": message,
+    }))
+}
+
+/// E2E-05d：把 Worktree 分支合并回主 checkout（git_root）。
+///
+/// 目标 checkout 必须干净（无已跟踪文件改动）且当前分支等于服务端指定的
+/// target_branch；Worktree 分支 HEAD 必须等于服务端记录的 commit id。合并
+/// 冲突时立即 `git merge --abort` 恢复干净状态，把 stderr 返回给服务端留痕。
+fn git_merge(context: &Value, arguments: &Value) -> Result<Value, ToolError> {
+    let git_root = context
+        .get("git_root")
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| ToolError::Internal("worktree context has no git_root".into()))?;
+    let branch = context
+        .get("branch")
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| ToolError::Internal("worktree context has no branch".into()))?;
+    let target_branch = normalized_branch(arguments, "target_branch")?;
+    let expected_head = normalized_commit_id(arguments, "expected_head")?;
+    let message = normalized_message(arguments)?;
+    let root = std::path::PathBuf::from(git_root);
+    if !root.is_dir() {
+        return Err(ToolError::Internal(
+            "configured git root is unavailable".into(),
+        ));
+    }
+
+    let dirty = run_git(&root, &["status", "--porcelain", "--untracked-files=no"])?;
+    if !dirty.is_empty() {
+        return Err(ToolError::Internal(
+            "target checkout has uncommitted changes; merge refused".into(),
+        ));
+    }
+    let current = run_git(&root, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+    if current != target_branch {
+        return Err(ToolError::Internal(format!(
+            "target checkout is on '{current}', not '{target_branch}'"
+        )));
+    }
+    let verify_ref = format!("{branch}^{{commit}}");
+    let branch_head = run_git(&root, &["rev-parse", "--verify", &verify_ref])?;
+    if !branch_head.eq_ignore_ascii_case(&expected_head) {
+        return Err(ToolError::Internal(format!(
+            "worktree branch head changed: expected {expected_head}, got {branch_head}"
+        )));
+    }
+    let output = std::process::Command::new("git")
+        .current_dir(&root)
+        .args(["merge", "--no-ff", branch, "-m", &message])
+        .output()
+        .map_err(|_| ToolError::Internal("git could not start".into()))?;
+    if !output.status.success() {
+        // 合并失败必须立刻恢复干净 checkout，不能把冲突状态留在用户工作区。
+        let _ = std::process::Command::new("git")
+            .current_dir(&root)
+            .args(["merge", "--abort"])
+            .output();
+        return Err(ToolError::Internal(format!(
+            "merge failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    let head = run_git(&root, &["rev-parse", "HEAD"])?;
+    Ok(json!({
+        "head": head,
+        "targetBranch": target_branch,
+        "branch": branch,
+        "mergedCommit": branch_head,
+        "message": message,
+    }))
+}
+
+/// E2E-05e：把一份备份还原到目标文件（撤销一次受控 Apply 的修改）。
+/// 权限已在 `execute_scoped` 里按 `write` 校验；备份 token 由 `backup_path`
+/// 限定为单一文件名，不能读取其他路径。
+fn restore_backup(workspace: &Workspace, arguments: &Value) -> Result<Value, ToolError> {
+    let target = arguments
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .ok_or(ToolError::MissingPath)?;
+    let token = arguments
+        .get("backup")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| ToolError::InvalidArgument("backup is required".into()))?;
+    revert_file(workspace, token, target)
+}
+
+/// E2E-05e：删除受控 Apply 新增的文件。删除前尽量留一份备份，
+/// 让误删仍可通过 backup token 还原。
+fn delete_file(
+    workspace: &Workspace,
+    arguments: &Value,
+    limits: &Limits,
+) -> Result<Value, ToolError> {
+    let requested = arguments
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .ok_or(ToolError::MissingPath)?;
+    let path = workspace.resolve(requested)?;
+    let metadata = fs::metadata(&path).map_err(|source| io_error(&path, source))?;
+    if !metadata.is_file() {
+        return Err(ToolError::NotAFile(requested.to_string()));
+    }
+    let bytes = metadata.len();
+    let backup = backup_existing(workspace, &path, requested, limits)?;
+    fs::remove_file(&path).map_err(|source| io_error(&path, source))?;
+    Ok(json!({
+        "path": workspace.display_path(&path),
+        "bytes": bytes,
+        "backup": backup,
+        "deleted": true,
+    }))
+}
+
+/// E2E-05e：移除一个已交付的 Worktree 目录，并尝试安全删除其分支。
+///
+/// 只允许移除在主仓库注册过、且不等于主 checkout 自身的 worktree；分支用
+/// `git branch -d`（未合并会失败），失败不视为整体失败，而是返回原因，
+/// 避免为了“清理干净”而丢数据。
+fn git_cleanup(context: &Value, arguments: &Value) -> Result<Value, ToolError> {
+    let git_root = context
+        .get("git_root")
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| ToolError::Internal("worktree context has no git_root".into()))?;
+    let path = context
+        .get("path")
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| ToolError::Internal("worktree context has no path".into()))?;
+    let branch = context
+        .get("branch")
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| ToolError::Internal("worktree context has no branch".into()))?;
+    let expected_branch = normalized_branch(arguments, "expected_branch")?;
+    if expected_branch != branch {
+        return Err(ToolError::Internal(format!(
+            "worktree branch changed: expected {expected_branch}, got {branch}"
+        )));
+    }
+    let root = std::path::PathBuf::from(git_root);
+    if !root.is_dir() {
+        return Err(ToolError::Internal(
+            "configured git root is unavailable".into(),
+        ));
+    }
+    let target = std::fs::canonicalize(path).unwrap_or_else(|_| std::path::PathBuf::from(path));
+    let canonical_root = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+    if target == canonical_root {
+        return Err(ToolError::Internal(
+            "refusing to remove the main checkout".into(),
+        ));
+    }
+    let listed = run_git(&root, &["worktree", "list", "--porcelain"])?;
+    let registered = listed.lines().any(|line| {
+        line.strip_prefix("worktree ")
+            .map(|item| {
+                std::fs::canonicalize(item)
+                    .map(|resolved| resolved == target)
+                    .unwrap_or(false)
+            })
+            .unwrap_or(false)
+    });
+    if !registered {
+        return Err(ToolError::Internal(
+            "worktree is not registered in the repository".into(),
+        ));
+    }
+    run_git(&root, &["worktree", "remove", "--force", path])?;
+    let mut branch_removed = false;
+    let mut branch_error = String::new();
+    match run_git(&root, &["branch", "-d", branch]) {
+        Ok(_) => branch_removed = true,
+        Err(error) => branch_error = error.to_string(),
+    }
+    Ok(json!({
+        "removed": !target.exists(),
+        "path": path,
+        "branch": branch,
+        "branchRemoved": branch_removed,
+        "branchError": branch_error,
+    }))
 }
 
 fn read_file(
@@ -1450,6 +1909,27 @@ mod tests {
     }
 
     #[test]
+    fn scoped_execution_denies_out_of_scope_writes_and_shell() {
+        let (_dir, workspace) = setup();
+        let scope = json!({
+            "allowed_paths": ["src/**"], "denied_paths": [],
+            "read_permissions": true, "write_permissions": true,
+            "delete_permissions": false
+        });
+        let denied = execute_scoped(
+            &workspace, LOCAL_WRITE_FILE, &json!({"path":"notes.md","content":"changed"}),
+            &Limits::default(), Some(&scope),
+        ).unwrap_err();
+        assert!(denied.to_string().contains("files_scope_denied"));
+        let shell = execute_scoped(
+            &workspace, LOCAL_RUN_COMMAND, &json!({"command":"touch notes.md"}),
+            &Limits::default(), Some(&scope),
+        ).unwrap_err();
+        assert!(shell.to_string().contains("files_scope_denied"));
+        assert_eq!(fs::read_to_string(workspace.root().join("notes.md")).unwrap(), "# 周报\n完成度 80%");
+    }
+
+    #[test]
     fn reads_a_text_file() {
         let (_dir, workspace) = setup();
         let result = execute(
@@ -1907,7 +2387,7 @@ mod tests {
         assert!(matches!(
             execute(
                 &workspace,
-                "local_delete_file",
+                "local_chmod_file",
                 &json!({}),
                 &Limits::default()
             )
@@ -1920,7 +2400,7 @@ mod tests {
     fn declares_read_write_and_opt_in_command_capabilities() {
         let names = capabilities();
         assert_eq!(
-            &names[..6],
+            &names[..11],
             &[
                 LOCAL_READ_FILE,
                 LOCAL_LIST_DIR,
@@ -1928,12 +2408,92 @@ mod tests {
                 LOCAL_WRITE_FILE,
                 LOCAL_APPLY_PATCH,
                 LOCAL_RUN_COMMAND,
+                LOCAL_GIT_COMMIT,
+                LOCAL_GIT_MERGE,
+                LOCAL_DELETE_FILE,
+                LOCAL_RESTORE_BACKUP,
+                LOCAL_GIT_CLEANUP,
             ]
         );
         #[cfg(not(target_os = "macos"))]
-        assert_eq!(names.len(), 6);
+        assert_eq!(names.len(), 11);
         #[cfg(target_os = "macos")]
-        assert_eq!(names.len(), 13);
+        assert_eq!(names.len(), 18);
+    }
+
+    #[test]
+    fn git_tools_require_a_worktree_context() {
+        let (_dir, workspace) = setup();
+        let error = tokio::runtime::Runtime::new()
+            .expect("runtime")
+            .block_on(execute_async_scoped(
+                &workspace,
+                LOCAL_GIT_COMMIT,
+                &json!({"message": "x", "expected_head": &"0".repeat(40), "paths": ["a.txt"]}),
+                &Limits::default(),
+                None,
+            ))
+            .unwrap_err();
+        assert!(error.to_string().contains("require a validated Worktree context"));
+    }
+
+    #[test]
+    fn delete_requires_the_delete_permission() {
+        let (_dir, workspace) = setup();
+        let scope = json!({
+            "allowed_paths": ["**"],
+            "denied_paths": [],
+            "read_permissions": true,
+            "write_permissions": true,
+            "delete_permissions": false,
+        });
+        std::fs::write(workspace.root().join("note.txt"), "hello").expect("write");
+        let error = execute_scoped(
+            &workspace,
+            LOCAL_DELETE_FILE,
+            &json!({"path": "note.txt"}),
+            &Limits::default(),
+            Some(&scope),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("delete permission is not granted"));
+        assert!(workspace.root().join("note.txt").exists());
+    }
+
+    #[test]
+    fn delete_keeps_a_backup_that_can_be_restored() {
+        let (_dir, workspace) = setup();
+        let scope = json!({
+            "allowed_paths": ["**"],
+            "denied_paths": [],
+            "read_permissions": true,
+            "write_permissions": true,
+            "delete_permissions": true,
+        });
+        std::fs::write(workspace.root().join("note.txt"), "hello").expect("write");
+        let removed = execute_scoped(
+            &workspace,
+            LOCAL_DELETE_FILE,
+            &json!({"path": "note.txt"}),
+            &Limits::default(),
+            Some(&scope),
+        )
+        .expect("delete");
+        assert_eq!(removed["deleted"], json!(true));
+        assert!(!workspace.root().join("note.txt").exists());
+        let token = removed["backup"].as_str().expect("backup token");
+        execute_scoped(
+            &workspace,
+            LOCAL_RESTORE_BACKUP,
+            &json!({"path": "note.txt", "backup": token}),
+            &Limits::default(),
+            Some(&scope),
+        )
+        .expect("restore");
+        assert_eq!(
+            std::fs::read_to_string(workspace.root().join("note.txt")).expect("read"),
+            "hello"
+        );
     }
 
     #[tokio::test]

@@ -399,7 +399,6 @@ export function TagsBody({
 
 export function WorktreesBody({
   worktrees,
-  root,
   pathDraft,
   branchDraft,
   busy,
@@ -410,7 +409,6 @@ export function WorktreesBody({
   onRemove,
 }: {
   worktrees: GitWorktree[];
-  root: string;
   pathDraft: string;
   branchDraft: string;
   busy: boolean;
@@ -441,16 +439,34 @@ export function WorktreesBody({
       </div>
       {worktrees.length ? (
         worktrees.map((worktree) => {
-          const main = worktree.path === root;
+          const main = worktree.is_main;
+          const roles = [
+            main ? "主工作树" : null,
+            worktree.is_current ? "当前工作树" : null,
+            worktree.detached ? "Detached HEAD" : null,
+            worktree.managed ? "IPX 管理" : null,
+          ].filter((role): role is string => Boolean(role));
           return (
             <div
               key={worktree.path}
               className={`ws-tag-row${removing === worktree.path ? " busy" : ""}`}
             >
-              <div className="ws-stash-main static" title={worktree.path}>
-                <span className="ws-tag-name">
-                  {worktree.branch || "（分离 HEAD）"}
-                  {main ? " · 主工作树" : ""}
+              <div
+                className="ws-stash-main static"
+                title={`${worktree.detached ? "（分离 HEAD）" : worktree.branch}\n${worktree.path}`}
+              >
+                <span className="ws-tag-name worktree">
+                  {roles.length ? (
+                    <span className="ws-worktree-roles">{roles.join(" · ")}</span>
+                  ) : null}
+                  {roles.length ? (
+                    <span className="ws-worktree-sep" aria-hidden="true">
+                      ·
+                    </span>
+                  ) : null}
+                  <span className="ws-worktree-branch">
+                    {worktree.detached ? "（分离 HEAD）" : worktree.branch}
+                  </span>
                 </span>
                 <span className="ws-tag-meta">
                   {worktree.path}
@@ -475,7 +491,8 @@ export function WorktreesBody({
       )}
       <p className="ws-hint">
         目录必须是绝对路径且位于仓库父目录内，创建时会同时新建分支。主工作树不能移除；
-        有未提交改动或已锁定的工作树会被拒绝。
+        有未提交改动或已锁定的工作树会被拒绝。移除工作树默认保留分支，仅 IPX 创建且已合并的
+        分支可在确认后删除，未合并分支会保留。
       </p>
     </>
   );

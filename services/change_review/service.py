@@ -22,6 +22,7 @@ from services.change_review.evidence import validate_finding
 from services.change_review.finding_versions import append_version, record_initial_version
 from services.change_review.planner import plan_tasks
 from services.change_review.schemas import Finding, SEVERITY_ORDER, canonical_key, parse_findings
+from services.experience import publisher
 from services.model_gateway.client import ChatClient
 from services.model_gateway.usage import record_usage
 
@@ -557,6 +558,27 @@ def execute_review(
         "summary=?, estimated_cost_usd=?, completed_at=now() WHERE tenant_id=? AND id=?",
         (status, len(reviewed_files), len(canonical), summary, total_cost, tenant_id, session_id),
     )
+    # E2E-06-01a：终态证据与业务行同事务提交；发布失败不影响审查结果。
+    publisher.emit(
+        db,
+        tenant_id=tenant_id,
+        source_type="change_review_session",
+        source_id=session_id,
+        event="review.completed" if status != "failed" else "review.failed",
+        summary={
+            "status": status,
+            "strategy": strategy,
+            "files": len(reviewed_files),
+            "findings": len(canonical),
+            "severity": summary.get("severity_counts", {}),
+            "evidence": summary.get("evidence_counts", {}),
+            "conflicts": (summary.get("conflictGroups") or {}).get("total", 0),
+            "skipped_roles": [item.get("role", "") for item in summary.get("skipped") or []],
+            "agent_count": len(agents),
+        },
+        session_id=session_id,
+        actor_user_id=created_by,
+    )
     db.commit()
     if status != "failed":
         append_run_event(
@@ -595,6 +617,16 @@ def mark_review_failed(
         "summary=jsonb_set(COALESCE(summary,'{}'::jsonb), '{error}', to_jsonb(?::text), true), "
         "completed_at=now() WHERE tenant_id=? AND id=? AND status='running'",
         (str(error)[:1000], tenant_id, session_id),
+    )
+    # E2E-06-01a：执行失败同样是经验来源；只记录错误摘要，不记录堆栈。
+    publisher.emit(
+        db,
+        tenant_id=tenant_id,
+        source_type="change_review_session",
+        source_id=session_id,
+        event="review.failed",
+        summary={"status": "failed", "error": str(error)[:300]},
+        session_id=session_id,
     )
     db.commit()
     root_run_id = str(row["root_run_id"] or "")
