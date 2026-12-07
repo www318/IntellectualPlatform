@@ -184,7 +184,12 @@ def test_tenant_context_hides_another_tenants_rows(tenant):
 
 
 def test_initialize_rejects_a_database_without_migrations(monkeypatch):
-    monkeypatch.setenv("IPX_DATABASE_URL", "postgresql://ipx:change-this-local-password@127.0.0.1:55432/postgres")
+    from conftest import TEST_DATABASE_URL
+
+    # 使用测试集群自身的地址，而不是硬编码端口：CI 与本地映射不同，
+    # 但「没有迁移记录的库必须拒绝」这条契约与端口无关。
+    admin_url = TEST_DATABASE_URL.rsplit("/", 1)[0] + "/postgres"
+    monkeypatch.setenv("IPX_DATABASE_URL", admin_url)
     with pytest.raises(RuntimeError):
         database.initialize()
 
