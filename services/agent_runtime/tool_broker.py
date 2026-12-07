@@ -39,7 +39,7 @@ MAX_RESPONSE_BYTES = 256 * 1024
 MAX_EXECUTION_MS = 120_000
 
 #: The only non-writing tools the broker may dispatch.
-READ_ONLY_TOOL_ALLOWLIST = frozenset({"workspace_read", "workspace_list"})
+READ_ONLY_TOOL_ALLOWLIST = frozenset({"workspace_read", "workspace_list", "knowledge_search"})
 
 #: The only writing tool HARNESS-06 exposes. It always pauses for a human
 #: decision and is validated against the Run's Files Scope before approval.
@@ -66,6 +66,9 @@ class BrokerRunContext:
     allowed_tools: frozenset[str] = frozenset()
     permission_mode: str = "default"
     requires_worktree: bool = False
+    #: Server-owned knowledge base of this Run. The Harness may echo it but can
+    #: never widen or switch it; the broker overwrites the argument.
+    knowledge_base_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -185,7 +188,8 @@ class HarnessToolBroker:
                 "本次 Run 未建立经确认的 OS 隔离，工具代理拒绝执行",
             ))
 
-        decision = self._authorize(request)
+        arguments = self._server_arguments(request)
+        decision = self._authorize(request, arguments)
         if not decision.allowed:
             return respond("denied", error=ToolError(decision.code, decision.reason[:1000]))
 
@@ -193,7 +197,7 @@ class HarnessToolBroker:
             request_id=request.request_id,
             step_id=harness_step_id(self.context.run_id, request.request_id),
             tool_name=request.tool_name,
-            arguments=dict(request.arguments),
+            arguments=arguments,
         )
         if decision.approval_required:
             if self._approval_gate is None:
@@ -260,7 +264,21 @@ class HarnessToolBroker:
     # ------------------------------------------------------------------
     # Authorization
 
-    def _authorize(self, request: ToolRequest) -> BrokerDecision:
+    def _server_arguments(self, request: ToolRequest) -> dict[str, Any]:
+        """Overlay server-owned values the Harness is not allowed to choose.
+
+        ``knowledge_search`` is bound to the Run's knowledge base. A missing
+        value is filled in; a conflicting value is preserved so ``_authorize``
+        can deny it instead of silently widening the scope.
+        """
+        arguments = dict(request.arguments)
+        if request.tool_name == "knowledge_search" and self.context.knowledge_base_id:
+            requested = str(arguments.get("knowledge_base_id") or "")
+            if not requested:
+                arguments["knowledge_base_id"] = self.context.knowledge_base_id
+        return arguments
+
+    def _authorize(self, request: ToolRequest, arguments: dict[str, Any]) -> BrokerDecision:
         name = request.tool_name
         is_write = name in WRITE_TOOL_ALLOWLIST
         if is_write:
@@ -280,7 +298,7 @@ class HarnessToolBroker:
             if scope is not None:
                 from services.agent_runtime.files_scope import authorize
 
-                scope_decision = authorize(scope, str(request.arguments.get("path") or ""), "write")
+                scope_decision = authorize(scope, str(arguments.get("path") or ""), "write")
                 if not scope_decision.allowed:
                     return BrokerDecision(
                         False, "tool_proxy.files_scope_denied",
@@ -291,6 +309,18 @@ class HarnessToolBroker:
                 False, "tool_proxy.tool_not_allowed",
                 f"工具 {name} 不在 HARNESS-06 允许的只读或写白名单内",
             )
+        if name == "knowledge_search":
+            if not self.context.knowledge_base_id:
+                return BrokerDecision(
+                    False, "tool_proxy.tool_not_found",
+                    "knowledge_search 需要一个已绑定到本次 Run 的知识库",
+                )
+            requested = str(arguments.get("knowledge_base_id") or "")
+            if requested != self.context.knowledge_base_id:
+                return BrokerDecision(
+                    False, "tool_proxy.policy_denied",
+                    "knowledge_search 的知识库必须与本次 Run 的绑定一致",
+                )
         if self.context.allowed_tools and name not in self.context.allowed_tools:
             return BrokerDecision(
                 False, "tool_proxy.tool_not_bound",
@@ -318,7 +348,7 @@ class HarnessToolBroker:
         schema = definition.input_schema
         if schema:
             errors = sorted(
-                Draft202012Validator(schema).iter_errors(request.arguments),
+                Draft202012Validator(schema).iter_errors(arguments),
                 key=lambda item: list(item.path),
             )
             if errors:

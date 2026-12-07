@@ -4625,6 +4625,7 @@ async def _execute_external_run(
         allowed_tools=allowed_tools,
         permission_mode=mode,
         requires_worktree=bool((execution_context or {}).get("requires_worktree")),
+        knowledge_base_id=kb_id or "",
     )
 
     def _resolve_harness_tool(name: str) -> ToolDefinitionSnapshot | None:
@@ -4656,10 +4657,36 @@ async def _execute_external_run(
             tool_id=str(row["id"]),
         )
 
-    def _workspace_builtin(tool_name: str, arguments: dict[str, Any], db=None) -> Any:
+    async def _workspace_builtin(tool_name: str, arguments: dict[str, Any], db=None) -> Any:
         from services.workspace import store as workspace_store
 
         db = db or _workspace_db
+        if tool_name == "knowledge_search":
+            if not kb_id:
+                raise TransientToolError(
+                    "knowledge_search requires a knowledge base bound to this Run",
+                    "not_found",
+                )
+            if str(arguments.get("knowledge_base_id") or "") != str(kb_id):
+                raise TransientToolError(
+                    "knowledge_search cannot switch to another knowledge base",
+                    "policy_denied",
+                )
+            query = str(arguments.get("query") or "").strip()
+            if not query:
+                raise TransientToolError("knowledge_search requires a query", "policy_denied")
+            try:
+                limit = int(arguments.get("limit") or 5)
+            except (TypeError, ValueError):
+                limit = 5
+            # Retrieval + grounded answer is synchronous and may call a model;
+            # keep it off the event loop. The connection is dedicated to this
+            # proxied step, so the worker thread never races the executor.
+            return await asyncio.to_thread(
+                knowledge_rag_answer,
+                db, auth["tenant"], kb_id, query, max(1, min(limit, 20)),
+                auth["sub"], agent_id, run_id,
+            )
         current = workspace_store.ensure_workspace(
             db, auth["tenant"], auth["sub"], agent_id, run_id=run_id,
         )

@@ -36,9 +36,13 @@ Harness --tool_request--> Broker --(写工具)--> HarnessApprovalGate
 Harness <--tool_response-- Broker <--make_executor（带 approval grant）
 ```
 
-本阶段只开放一个写工具：
+本阶段开放的工具：
 
-- `workspace_write`（LOW risk，builtin，写入 Agent 自己的 Workspace）
+- 写：`workspace_write`（LOW risk，builtin，写入 Agent 自己的 Workspace）
+- 读：`workspace_read`、`workspace_list`、`knowledge_search`
+
+`knowledge_search` 的知识库由服务端从本次 Run 的 `kb_id` 注入，Harness 只能
+查询该知识库，不能自带或切换 `knowledge_base_id`。
 
 不开放 Shell、MCP、Browser、A2A，也不开放设备侧 `local_write_file` /
 `local_apply_patch`。`controlled_tool_execution` 仍为 **false**。
@@ -98,7 +102,11 @@ Broker 对 `workspace_write` 的检查顺序：
    `requires_approval` 而自动放行
 
 读工具仍按 HARNESS-05 白名单；若租户显式绑定 `requires_approval=true`，
-也会进入同一条审批等待门。
+也会进入同一条审批等待门。`knowledge_search` 属于读工具，另外增加两道约束：
+
+1. Run 必须绑定知识库；未绑定直接 `tool_proxy.tool_not_found`；
+2. 请求中的 `knowledge_base_id` 与 Run 绑定不一致时 `tool_proxy.policy_denied`，
+   缺失时由 Broker 注入服务端绑定值，再交给 schema 校验与执行器。
 
 ## 5. 取消、超时与恢复（06-05）
 
@@ -135,7 +143,7 @@ Broker 对 `workspace_write` 的检查顺序：
 - 不为 Worktree 场景提供内置写工具；该场景需要独立的 Worktree 文件适配器；
 - 不做自动审批、自动重试或"审批后批量放行后续步骤"；
 - 不改变原有原生审批语义（非 `harness:` 步骤仍走原路径）；
-- `knowledge_search` 仍未接入 Broker，作为独立小任务处理，不阻塞本阶段。
+- `knowledge_search` 已通过本阶段接入 Broker，但仍只读且受 Run 知识库绑定约束。
 
 ## 8. 验证
 
@@ -145,7 +153,8 @@ Broker 对 `workspace_write` 的检查顺序：
   取消竞态、摘要篡改、跨 Run/步骤/参数复用、决策端点只记录不执行、
   durable 账本重复执行保护。
 - `tests/test_harness_tool_broker.py`：写工具白名单、无审批门拒绝、批准后执行、
-  拒绝/取消不执行、只读模式、Worktree 绑定、Files Scope 越权、重复请求。
+  拒绝/取消不执行、只读模式、Worktree 绑定、Files Scope 越权、重复请求；
+  `knowledge_search` 的知识库注入、切换拒绝与未绑定拒绝。
 
 本地执行：
 

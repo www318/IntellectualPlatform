@@ -66,7 +66,7 @@ def _handle(broker: HarnessToolBroker, request: ToolRequest | None = None,
 
 
 def test_only_read_only_tools_are_allowlisted():
-    assert READ_ONLY_TOOL_ALLOWLIST == {"workspace_read", "workspace_list"}
+    assert READ_ONLY_TOOL_ALLOWLIST == {"workspace_read", "workspace_list", "knowledge_search"}
     assert WRITE_TOOL_ALLOWLIST == {"workspace_write"}
 
 
@@ -379,3 +379,68 @@ def test_identical_request_id_never_opens_a_second_approval():
     assert first.status == "succeeded"
     assert second.error.code == "tool_proxy.duplicate_request"
     assert gate.requested is not None
+
+
+# ---------------------------------------------------------------------------
+# knowledge_search is bound to the Run's knowledge base server-side
+
+_KB_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "knowledge_base_id": {"type": "string"},
+        "query": {"type": "string", "minLength": 2},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 20},
+    },
+    "required": ["knowledge_base_id", "query"],
+    "additionalProperties": False,
+}
+
+
+def _kb_broker(dispatch=None, *, kb_id: str = "kb-1"):
+    async def default_dispatch(call):
+        return {"answer": "ok", "citations": [], "kb": call.arguments["knowledge_base_id"]}
+
+    return HarnessToolBroker(
+        context=BrokerRunContext(
+            tenant_id="tenant-1", user_id="user-1", agent_id="agent-1", run_id="run-1",
+            allowed_tools=frozenset({"knowledge_search"}), knowledge_base_id=kb_id,
+        ),
+        dispatch=dispatch or default_dispatch,
+        resolve_tool=lambda name: ToolDefinitionSnapshot(
+            name="knowledge_search", risk_level="LOW", transport="builtin",
+            input_schema=_KB_SCHEMA, bound=True, tool_id="tool-kb",
+        ),
+        enabled=True,
+    )
+
+
+def test_knowledge_search_uses_the_run_bound_knowledge_base():
+    seen: dict = {}
+
+    async def dispatch(call):
+        seen.update(call.arguments)
+        return {"answer": "ok", "citations": []}
+
+    response = _handle(
+        _kb_broker(dispatch), _request("req-kb", tool="knowledge_search", arguments={"query": "policy"}),
+    )
+    assert response.status == "succeeded"
+    assert seen["knowledge_base_id"] == "kb-1"
+
+
+def test_knowledge_search_cannot_switch_knowledge_base():
+    response = _handle(
+        _kb_broker(), _request("req-kb-2", tool="knowledge_search",
+                               arguments={"knowledge_base_id": "kb-2", "query": "policy"}),
+    )
+    assert response.status == "denied"
+    assert response.error.code == "tool_proxy.policy_denied"
+
+
+def test_knowledge_search_without_a_bound_knowledge_base_is_denied():
+    response = _handle(
+        _kb_broker(kb_id=""), _request("req-kb-3", tool="knowledge_search",
+                                       arguments={"query": "policy"}),
+    )
+    assert response.status == "denied"
+    assert response.error.code == "tool_proxy.tool_not_found"

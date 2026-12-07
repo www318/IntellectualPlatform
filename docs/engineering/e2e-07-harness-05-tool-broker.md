@@ -148,7 +148,7 @@ Broker 的 `_dispatch` 为每次调用：
 
 ## 10. 已知边界
 
-- 首批仅 `workspace_read` / `workspace_list`；`knowledge_search` 仍待接入
+- 首批仅 `workspace_read` / `workspace_list`；`knowledge_search` 在 HARNESS-06 中接入
   （外部 Run 分支目前拿不到 RAG assembly）。
 - 审批、取消恢复、写工具、Shell、MCP、设备工具、浏览器与 A2A 全部拒绝，
   留给 HARNESS-06。
