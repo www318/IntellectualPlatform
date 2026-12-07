@@ -31,7 +31,7 @@
 | 3 | 私有网络访问 | **顶层已验证 / 子资源未通过** | 顶层由 `check_user_target` 按 `allowLocalEgress` 判定（与代理同一套 IP 规则）；子资源仍可直达内网 |
 | 4 | IPv6 绕过 | **顶层已验证 / 子资源未通过** | 顶层覆盖 `::1` / `fc00::` / `fe80::` / `::ffff:x`；实测 `[::1]` 子资源无代理决策 |
 | 5 | 重定向绕过 | **顶层已验证** | 链尾元数据地址未被加载（标签 host 仍为夹具、页面无元数据特征）；链上每一跳都到达夹具。链尾拦截依赖 `on_navigation` 策略（单测覆盖），本机无法从网络侧区分「策略拦截」与「连接失败」 |
-| 6 | 子资源访问 | **未通过（macOS）** | 实测：fetch/XHR/img/script/css/iframe/WebSocket/Service Worker 共 8 个内网请求全部到达内网服务，**代理放行 0 条**；严格策略下仍到达 6 条 |
+| 6 | 子资源访问 | **WKWebView 未通过（应用侧不可关闭）/ Chrome 后端已验证** | BW-12 实测定论：NWProxyConfig 无公开 excludedDomains setter，内部 ivar 写入触发 ObjC 崩溃，WKWebView 本地绕过无法应用侧关闭（见 egress 文档 §7.6）；ChromeDevToolsProvider 经 `--proxyServer` + `<-loopback>` 强制全部子资源过代理，E2E 实测 8 条内网子资源均有代理放行条目、严格策略下代理拒绝 |
 | 7 | 代理绕过 | **已验证（单元）** | `proxy_loopback_target_is_denied`；origin-form 请求直接 400；目标即代理自身被拒绝 |
 | 8 | 多标签竞态 | **已实现未验证（GUI）** | 导航事件归属（Current/Stale/Unknown）+ 时间线 + 一致性告警已实现并单测；真实多 WebView 竞态需 GUI E2E |
 | 9 | 任务中断恢复 | **已验证（单元）** | 恢复六项检查、不确定步骤禁止盲目重放（`executor.rs` / `task_repository.rs` 测试）；E2E 规格已写未执行 |

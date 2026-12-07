@@ -784,6 +784,11 @@ pub fn build_webview(
         });
 
     if let Some(proxy) = egress_proxy {
+        // BW-12 结论（实测）：WKWebView 无法从应用侧关闭本地网络子资源绕过——
+        // NWProxyConfig 无公开 excludedDomains setter，内部 ivar 写入会触发
+        // ObjC 异常崩溃。维持 wry proxy_url（非本地目标仍受代理强制），
+        // Agent 可执行的完整出口强制由 ChromeDevToolsProvider 承担
+        // （--proxyServer + <-loopback>，见 provider_chrome.rs 与 egress 文档 §7.6）。
         if let Ok(url) = Url::parse(&proxy.proxy_url()) {
             builder = builder.proxy_url(url);
         }

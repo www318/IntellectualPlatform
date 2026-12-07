@@ -100,13 +100,23 @@ pub struct McpClient {
 }
 
 impl McpClient {
-    fn spawn() -> Result<Arc<Self>, ProviderError> {
-        let (program, args) = resolve_server_command();
+    /// `egress_port`：IPX 受控出口代理端口。传入后 Chrome 全部流量
+    /// （含子资源、回环目标）强制经该代理——关闭 WKWebView 无法关闭的
+    /// 本地绕过路径（egress 文档 §7.6 结论：Chrome 后端是 macOS 上唯一
+    /// 可由应用侧完整强制的出口执行点）。
+    fn spawn(egress_port: Option<u16>) -> Result<Arc<Self>, ProviderError> {
+        let (program, mut args) = resolve_server_command();
+        args.push("--isolated".to_string());
+        args.push("--no-usage-statistics".to_string());
+        args.push("--no-performance-crux".to_string());
+        if let Some(port) = egress_port {
+            args.push(format!("--proxyServer=http://127.0.0.1:{port}"));
+            // Chrome 默认对回环目标直连；`<-loopback>` 显式取消该例外，
+            // 使 127.0.0.1 / ::1 / localhost 子资源同样经代理并被策略裁决。
+            args.push("--chromeArg=--proxy-bypass-list=<-loopback>".to_string());
+        }
         let mut child = StdCommand::new(&program)
             .args(&args)
-            .arg("--isolated")
-            .arg("--no-usage-statistics")
-            .arg("--no-performance-crux")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             // 服务器横幅与告警只写 stderr，E2E 证据来自协议响应本身。
@@ -280,27 +290,38 @@ impl Drop for McpClient {
     }
 }
 
-/// 单实例服务器进程注册表（桌面应用本身单实例）。
-static CHROME_CLIENT: OnceLock<Mutex<Option<Arc<McpClient>>>> = OnceLock::new();
+/// 单实例服务器进程注册表（桌面应用本身单实例），按出口代理端口区分。
+static CHROME_CLIENT: OnceLock<Mutex<HashMap<String, Arc<McpClient>>>> = OnceLock::new();
 
-fn shared_client() -> Result<Arc<McpClient>, ProviderError> {
-    let mut slot = CHROME_CLIENT
-        .get_or_init(|| Mutex::new(None))
+fn client_key(egress_port: Option<u16>) -> String {
+    match egress_port {
+        Some(port) => format!("egress:{port}"),
+        None => "direct".to_string(),
+    }
+}
+
+fn shared_client(egress_port: Option<u16>) -> Result<Arc<McpClient>, ProviderError> {
+    let registry = CHROME_CLIENT.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut slot = registry
         .lock()
         .map_err(|_| ProviderError::new(ProviderErrorKind::Internal, "注册表不可用"))?;
-    if let Some(client) = slot.as_ref() {
+    let key = client_key(egress_port);
+    if let Some(client) = slot.get(&key) {
         return Ok(Arc::clone(client));
     }
-    let client = McpClient::spawn()?;
-    *slot = Some(Arc::clone(&client));
+    let client = McpClient::spawn(egress_port)?;
+    slot.insert(key, Arc::clone(&client));
     Ok(client)
 }
 
-/// 关闭并释放服务器进程（E2E 收尾与应用退出路径）。
+/// 关闭并释放全部服务器进程（E2E 收尾与应用退出路径）。
 pub fn shutdown_chrome_server() -> bool {
     let mut killed = false;
-    if let Ok(mut slot) = CHROME_CLIENT.get_or_init(|| Mutex::new(None)).lock() {
-        if let Some(client) = slot.take() {
+    if let Ok(mut registry) = CHROME_CLIENT
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+    {
+        for client in registry.drain().map(|(_, client)| client) {
             client.shutdown();
             killed = true;
         }
@@ -516,10 +537,16 @@ pub struct ChromeDevToolsProvider {
 }
 
 impl ChromeDevToolsProvider {
-    /// 异步连接入口：首次调用会同步启动服务器进程（含 npx 冷启动），
+    /// 异步连接入口：读取当前受控出口代理端口（可能为 None，表示代理未启动、
+    /// 如实降级为直连），首次调用会同步启动服务器进程（含 npx 冷启动），
     /// 放到 spawn_blocking 里避免阻塞 tokio 工作线程。
     pub async fn connect(state: BrowserState) -> Result<Self, ProviderError> {
-        let client = tokio::task::spawn_blocking(shared_client)
+        let egress_port = state
+            .manager
+            .lock()
+            .ok()
+            .and_then(|manager| manager.egress.as_ref().map(|proxy| proxy.port));
+        let client = tokio::task::spawn_blocking(move || shared_client(egress_port))
             .await
             .map_err(|_| ProviderError::new(ProviderErrorKind::Internal, "启动任务崩溃"))??;
         Ok(Self { state, client })

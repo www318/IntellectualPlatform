@@ -145,13 +145,31 @@ wry 未暴露可配置项，因此**在当前依赖版本下无法从应用侧�
 **仍然存在的窗口**：策略只解析一次，WebView 建连时会再解析一次（DNS rebinding）；
 子资源完全不受这一层约束。关闭这两点需要代理覆盖本地网络目标或 OS 级网络控制。
 
-### 7.6 未决项（不得标记为完成）
+### 7.6 BW-12 定论：WKWebView 无法从应用侧安全关闭；Chrome 后端已关闭
 
-- 子资源绕过（P0）：是否改用自建 `nw_proxy_config` 并显式清空 `excludedDomains`（依赖私有 API，需绕过 wry 内部数据存储）。
-- 是否增加 `WKContentRuleList` 内容拦截作为字面回环/链路本地 URL 的第二道防线（对 WebSocket / Service Worker 是否生效未验证）。
-- 是否引入 OS 级网络控制（pf / 沙箱）作为「强制全部流量经受控出口」的架构级方案。
-- 顶层导航的 DNS rebinding 窗口（策略解析与 WebView 解析之间）。
-- QUIC / HTTP3 / WebRTC（UDP）行为仍完全未验证。
+2026-12-07 实测（`desktop/e2e-macos`，macOS 26.6.2）：
+
+1. **公开 API 不存在**：`nw_proxy_config_create_http_connect` 返回的真实类为
+   `NWConcrete_nw_proxy_config`，**不响应** `setExcludedDomains:`（`excludedDomains`
+   属于 NetworkExtension 的 `NEProxySettings`，不在 NWProxyConfig 上）。
+   §7.4 中「清空 excludedDomains」的设想在公开 API 层面不成立。
+2. **内部 ivar 路径已证伪**：该类存在 `excluded_domains` ivar，经自定义
+   `WKWebsiteDataStore`（`dataStoreForIdentifier:`，macOS 14+）KVC 写入空数组后，
+   WebKit/Network 在页面加载时抛出 ObjC 异常导致进程崩溃（Rust 无法捕获）。
+   依赖未文档化 ivar 的路线对生产桌面应用不可接受，实验代码已移除。
+   **结论：WKWebView 的本地网络子资源绕过无法在应用侧关闭。**
+3. **Chrome 后端已关闭（生产执行点）**：`ChromeDevToolsProvider` 启动
+   chrome-devtools-mcp 时注入 `--proxyServer=http://127.0.0.1:<egressPort>` 与
+   `--chromeArg=--proxy-bypass-list=<-loopback>`，Chrome 全部流量（含回环子资源）
+   强制经受控出口代理。E2E 实测：`/probe` 页 8 条内网（127.0.0.1:8788）子资源
+   请求全部产生代理放行条目；`allowLocalEgress=false` 时回环目标在代理层被拒。
+4. **Agent P0 路径的处置**：Agent SSRF 外渗路径（子资源读内网 → read_page 带回）
+   在 Chrome 后端下已关闭。任务级 Provider 选择（契约提案 §5）落地前，
+   内置 WKWebView 仍不得标记为生产可用；需要读取不可信页面时应使用 Chrome 后端。
+
+**仍开放的残余项**：QUIC / HTTP3 / WebRTC（UDP）不经 HTTP 代理，未验证；
+顶层导航的 DNS rebinding 窗口（策略解析与 WebView 解析之间）不变；
+OS 级（pf/沙箱）强制仍是长期选项。
 
 ## 8. 与后续阶段的关系
 

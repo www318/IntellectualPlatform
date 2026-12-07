@@ -95,6 +95,43 @@ export default async function chrome(h) {
   await h.bridge("chrome_close", { sessionId: nav.sessionId });
   h.check("会话关闭成功", true);
 
+  // ---- BW-12：出口强制——Chrome 后端关闭 WKWebView 无法关闭的本地绕过 ----
+  await h.setSettings({ allowLocalEgress: true });
+  const markA = Date.now();
+  const probeNav = await h.bridge("chrome_navigate", { url: `${FIXTURE}/probe` });
+  await h.waitFor(
+    () => h.bridge("chrome_snapshot", { sessionId: probeNav.sessionId }),
+    (snap) => snap.text.includes("done:15"),
+    90_000,
+    1000,
+  );
+  const auditA = await h.auditSince(markA);
+  const internalAllows = auditA.filter(
+    (entry) => entry.allowed && String(entry.target).includes(":8788"),
+  );
+  h.check(
+    "Chrome 子资源强制经过出口代理（回环目标不再绕过）",
+    internalAllows.length >= 5,
+    `allow→8788 ${internalAllows.length} 条 / 审计总 ${auditA.length} 条`,
+  );
+  await h.bridge("chrome_close", { sessionId: probeNav.sessionId });
+
+  // 严格策略：回环目标在代理层被拒（顶层即失败，子资源无从谈起）。
+  await h.setSettings({ allowLocalEgress: false });
+  const markB = Date.now();
+  const strict = await h
+    .bridge("chrome_navigate", { url: `${FIXTURE}/probe` })
+    .catch((error) => ({ error: String(error.message || error) }));
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  const auditB = await h.auditSince(markB);
+  const denies = auditB.filter((entry) => !entry.allowed);
+  h.check(
+    "严格策略下回环目标被代理层拒绝",
+    denies.length >= 1,
+    `deny ${denies.length} 条；导航结果=${strict.error ? "失败（预期）" : `session ${strict.sessionId}`}`,
+  );
+  if (strict.sessionId) await h.bridge("chrome_close", { sessionId: strict.sessionId }).catch(() => {});
+
   const down = await h.bridge("chrome_shutdown");
   h.check("服务器进程已回收", down.killed === true, JSON.stringify(down));
 }
