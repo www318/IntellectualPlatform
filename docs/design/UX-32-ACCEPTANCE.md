@@ -124,7 +124,7 @@ Browser E2E 明确不冒充 Tauri 原生验收；Agent Conversation 因原生限
 | 明暗主题切换 | **PASS** | 账号菜单切换浅色/深色均即时生效并持久化；1440×900 与 900×600 均已取证明暗两套（`90/95/96/97-*.png`） |
 | 目录选择器 | **PASS** | 原生目录选择框可打开（`58-folder-dialog.png`）；通过选择框分别打开 `…-ipx-305a9e0c-t1`（`64-open-t1-result.png`）与 `…-ipx-305a9e0c-review`（`65-open-review-result.png`），无 git 分支错误 |
 | 打开已注册 Worktree | **PASS** | 重启应用后自动恢复 review Worktree；代码工作台显示 `IntellectualPlatform-ipx-305a9e0c-review`（`76-restarted-state.png`、`82-after-restart.png`） |
-| 布局持久化 | **PARTIAL** | 重启后工作区、标签、登录态与页面状态恢复（`76/82/118-*.png`）；窗口尺寸、主题与分栏比例未逐项核对 |
+| 布局持久化 | **PASS** | 重启后工作区、标签、登录态、页面状态、明暗主题与文件面板宽度均恢复：文件面板 260→391 CSS px 后重启仍为 391（`127/128-*.png`）。窗口尺寸不持久化：关闭前 1200×700，重启固定为 1440×900（`129/130-*.png`）；当前需求未要求窗口几何持久化，记为行为差异 |
 
 模型用量（`model_usage`，Run `16af6314-11d5-4173-9b78-e48b39a65352`）：
 
@@ -171,13 +171,13 @@ Browser E2E 明确不冒充 Tauri 原生验收；Agent Conversation 因原生限
 
 回归测试：typecheck 通过；Vitest 61 文件 / 419 用例通过；`cargo test --lib` 172 用例通过；`npm run build` 通过。
 
-**未修复的次要问题**：退出登录后，错误 Toast 仍停留在登录页（`116-auth-logged-out.png` 右下角），未随会话清理。
+**已修复的次要问题**：退出登录后，错误 Toast 曾停留在登录页（`116-auth-logged-out.png` 右下角）。现在 `session.clear()` 广播 `ipx:session-cleared` 事件，`ToastProvider` 监听后清空全部通知与计时器；新增单测“会话清除时清空常驻通知”。实机退出登录后登录页无残留提示（`131-logout-no-stale-toast.png`），重新登录正常。
 
 ### 4.6 仍需人工完成
 
 1. 人工确认原生视觉质量与交互手感。
 
-Worktree 创建/清理、身份识别、账号菜单、900×600、明暗主题与原生登录/退出/重启恢复均已通过；Phase 3 仅剩人工视觉确认，整体仍为 **PARTIAL**。
+Worktree 创建/清理、身份识别、账号菜单、900×600、明暗主题、原生登录/退出/重启恢复与布局持久化均已通过；Phase 3 仅剩人工视觉质量与交互手感确认（以及审批中心真实待审批状态），整体仍为 **PARTIAL**。
 
 ## 5. Phase 4–6 — 执行结果与未完成项
 

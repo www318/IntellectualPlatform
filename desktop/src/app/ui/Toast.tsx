@@ -61,6 +61,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setItems((current) => current.filter((item) => item.id !== numeric));
   }, []);
 
+  const clear = useCallback(() => {
+    for (const timer of timers.current.values()) window.clearTimeout(timer);
+    timers.current.clear();
+    setItems([]);
+  }, []);
+
+  // 退出登录或会话失效后，常驻的错误提示不应继续覆盖登录页。
+  useEffect(() => {
+    window.addEventListener("ipx:session-cleared", clear);
+    return () => window.removeEventListener("ipx:session-cleared", clear);
+  }, [clear]);
+
   const toast = useCallback<ToastFn>((options) => {
     const normalized: ToastOptions = typeof options === "string" ? { title: options } : options;
     const id = ++sequence.current;

@@ -5,7 +5,7 @@
  * 覆盖第一批评出的 Button / Input / Select / StateViews / PageHead / Toast：
  * 语义标签、可访问性属性、交互回调与状态渲染。
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { Button } from "./Button";
@@ -236,5 +236,18 @@ describe("Toast", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "触发错误" }));
     expect(screen.getByRole("alert")).toBeTruthy();
+  });
+
+  it("会话清除时清空常驻通知", async () => {
+    render(
+      <ToastProvider>
+        <Harness />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "触发错误" }));
+    expect(screen.getByText("保存失败")).toBeTruthy();
+
+    window.dispatchEvent(new Event("ipx:session-cleared"));
+    await waitFor(() => expect(screen.queryByText("保存失败")).toBeNull());
   });
 });
