@@ -171,9 +171,12 @@ MCP 的 HTTP 一致性测试需要 7 种语言的构建产物，属于「跨语�
 
 | 项目 | 修复前 | 修复后 |
 |------|--------|--------|
-| contracts-and-python | 2134 passed / 20 failed / 84 errors / 11 skipped | 本地全量：2165 passed / 1 skipped / 0 failed / 0 errors |
+| contracts-and-python | 2134 passed / 20 failed / 84 errors / 11 skipped | **2155 passed / 11 skipped / 0 failed / 0 errors**（CI） |
 | mcp-examples | 仅 `scripts/test_mcp_consistency.py` | 追加 `tests/test_mcp_http_services.py`（84 个用例：7 语言 × 12 检查） |
 | 新增安全回归 | — | 外部 Harness 原生工具阻断 1 例 |
+
+本地完整套件（排除 MCP HTTP 文件）为 `2165 passed, 1 skipped`；与 CI 的差异来自
+CI 环境缺少的可选工具导致的跳过（例如本地已构建的原生库）。
 
 ## 6. 安全回归
 
@@ -189,12 +192,14 @@ MCP 的 HTTP 一致性测试需要 7 种语言的构建产物，属于「跨语�
 
 - 失败基线 Run：
   https://github.com/www318/IntellectualPlatform/actions/runs/47757488812
-- 修复后 Run：以本文件所在提交触发的 `IPX CI` 为准（推送后回填 Run URL）。
+- 修复后 Run（12/12 Job 全部通过）：
+  https://github.com/www318/IntellectualPlatform/actions/runs/47769023135
 
 ## 8. 构建时间与资源
 
 - 基线 `contracts-and-python`：17:27（包含 84 个等待超时/启动失败的 ERROR）。
-- 修复后该 Job 不再尝试启动未构建的 MCP 服务，时间应低于基线。
+- 修复后 `contracts-and-python`：9:33（`2155 passed, 11 skipped`）。
+  MCP 测试移入已具备构建产物的 `mcp-examples` Job，不再产生启动失败等待。
 - `mcp-examples` 增加一次 pytest 进程启动，复用同一 Job 已构建的 7 个二进制，
   不引入新的构建产物。
 - 桌面 Job 继续使用 `NODE_OPTIONS=--max-old-space-size=4096` 规避 OOM。
@@ -218,7 +223,8 @@ MCP 的 HTTP 一致性测试需要 7 种语言的构建产物，属于「跨语�
 6. `fix(device-gateway): align executor signature and approval semantics`
 7. `fix(agent): stream knowledge answers and repair approval resume`
    （同一次改动包含流式/接地答案与审批路径缺失的 `redact_json` 导入）
-8. `test(harness): assert external tool calls fail closed`
-9. `fix(sql-adapter): derive admin database from the test URL`
-10. `test(mcp-hub): bind tools on a custom agent`
-11. `docs: record CI full stabilization`
+8. `test(agent): keep deterministic failure semantics with a known read tool`
+9. `test(harness): assert external tool calls fail closed`
+10. `fix(sql-adapter): derive admin database from the test URL`
+11. `test(mcp-hub): bind tools on a custom agent`
+12. `docs: record CI full stabilization`
