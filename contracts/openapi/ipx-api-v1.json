@@ -41549,6 +41549,22 @@
             }
           },
           {
+            "in": "query",
+            "name": "supervisor_run_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Supervisor Run Id"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
