@@ -1403,8 +1403,133 @@ pub async fn execute_agent_tool(
     }
 }
 
-/* ---------------- 任务工作台命令（BW-07 UI 入口） ---------------- */
+/// BRT-04：任务级后端派发入口。`chrome_devtools` 任务的页面动作走
+/// ChromeDevToolsProvider；URL 策略、DNS 预检与错误语义与 WKWebView
+/// 路径共用同一编排（安全不变量不因后端而变）。任务控制类工具
+/// （browser_task_*）与后端无关，始终走默认入口。
+pub async fn execute_agent_tool_with_provider(
+    app: AppHandle,
+    tool: &str,
+    arguments: Value,
+    provider: &str,
+) -> Result<Value, String> {
+    if provider != super::task_tools::CHROME_PROVIDER {
+        return execute_agent_tool(app, tool, arguments).await;
+    }
+    let state = app
+        .try_state::<BrowserState>()
+        .map(|value| value.inner().clone())
+        .ok_or_else(|| "浏览器子系统尚未初始化".to_string())?;
+    if !state
+        .manager
+        .lock()
+        .map(|manager| manager.settings().agent_enabled)
+        .unwrap_or(false)
+    {
+        return Err("Agent 浏览器访问已在设置中关闭".to_string());
+    }
 
+    match tool {
+        "browser_navigate" => {
+            let raw = required_string(&arguments, &["url"])?;
+            let blocked_hosts = state
+                .manager
+                .lock()
+                .map(|manager| manager.store.settings.blocked_hosts.clone())
+                .unwrap_or_default();
+            // 与 WKWebView 路径同一套 Agent 严格策略 + DNS 预检。
+            let url = validate_agent_navigation(raw, &blocked_hosts)
+                .await?
+                .as_str()
+                .to_string();
+            let chrome = super::provider_chrome::ChromeDevToolsProvider::connect(state.clone())
+                .await
+                .map_err(|error| error.message)?;
+            let session_id = match optional_string(&arguments, &["tab_id", "tabId"]) {
+                Some(session_id) => {
+                    chrome
+                        .navigate(session_id, &url)
+                        .await
+                        .map_err(|error| error.message)?;
+                    session_id.to_string()
+                }
+                None => chrome
+                    .create_session(SessionSpec {
+                        actor: Actor::Agent,
+                        initial_url: Some(url.clone()),
+                        persistent_profile: false,
+                    })
+                    .await
+                    .map_err(|error| error.message)?,
+            };
+            Ok(json!({ "status": "navigated", "tabId": session_id, "url": url }))
+        }
+        "browser_read_page" => {
+            let chrome = super::provider_chrome::ChromeDevToolsProvider::connect(state.clone())
+                .await
+                .map_err(|error| error.message)?;
+            let session_id = match optional_string(&arguments, &["tab_id", "tabId"]) {
+                Some(session_id) => session_id.to_string(),
+                None => chrome
+                    .create_session(SessionSpec {
+                        actor: Actor::Agent,
+                        initial_url: None,
+                        persistent_profile: false,
+                    })
+                    .await
+                    .map_err(|error| error.message)?,
+            };
+            let snapshot = chrome
+                .snapshot(&session_id)
+                .await
+                .map_err(|error| error.message)?;
+            serde_json::to_value(snapshot).map_err(|error| error.to_string())
+        }
+        "browser_click" | "browser_fill" => {
+            let session_id = optional_string(&arguments, &["tab_id", "tabId"])
+                .ok_or_else(|| "Chrome 任务缺少会话（请先 navigate）".to_string())?;
+            let snapshot_id = required_string(&arguments, &["snapshot_id", "snapshotId"])?;
+            let ref_id = required_string(&arguments, &["ref", "ref_id", "refId"])?;
+            let approval = optional_string(&arguments, &["approval_id", "approvalId"]);
+            let text = if tool == "browser_fill" {
+                let value = required_string(&arguments, &["text", "value"])?;
+                if value.len() > 4_000 {
+                    return Err("填写内容超过 4000 字节".to_string());
+                }
+                Some(value.to_string())
+            } else {
+                None
+            };
+            let chrome = super::provider_chrome::ChromeDevToolsProvider::connect(state.clone())
+                .await
+                .map_err(|error| error.message)?;
+            chrome
+                .execute(
+                    session_id,
+                    PageAction {
+                        kind: if tool == "browser_fill" {
+                            ActionKind::Fill
+                        } else {
+                            ActionKind::Click
+                        },
+                        target: Some(ElementRef {
+                            ref_id: ref_id.to_string(),
+                            snapshot_id: snapshot_id.to_string(),
+                            generation: None,
+                        }),
+                        url: None,
+                        value: text,
+                        approval_id: approval.map(str::to_string),
+                    },
+                )
+                .await
+                .map_err(|error| error.message)
+        }
+        _ => execute_agent_tool(app, tool, arguments).await,
+    }
+}
+
+/* ---------------- 任务工作台命令（BW-07 UI 入口） ---------------- */
 /// BRT-02：上报当前浏览器后端与能力矩阵，供 UI 展示与工具池过滤。
 #[tauri::command]
 pub fn browser_provider_info(

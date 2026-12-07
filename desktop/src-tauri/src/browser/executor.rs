@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
 
 use super::actions;
-use super::commands::execute_agent_tool;
+use super::commands::execute_agent_tool_with_provider;
 use super::core::{BrowserManager, BrowserState};
 use super::risk;
 use super::snapshot::ELEMENT_TTL_MS;
@@ -92,6 +92,8 @@ struct Job {
     tab_id: Option<String>,
     snapshot_id: Option<String>,
     approval_id: Option<String>,
+    /// BRT-04：任务绑定的后端，页面动作据此派发（运行中不变）。
+    provider: String,
 }
 
 /// 任务状态落盘并广播。调用方必须先结束对 `manager.store` 的借用。
@@ -190,6 +192,7 @@ fn decide_running(manager: &mut BrowserManager, task_id: &str) -> Decision {
                 tab_id,
                 snapshot_id,
                 pending,
+                provider: task.provider.clone(),
             })
         } else if let Some(step) = task.next_pending_step() {
             Some(RunningPlan::NextStep {
@@ -200,6 +203,7 @@ fn decide_running(manager: &mut BrowserManager, task_id: &str) -> Decision {
                 snapshot_id: task.last_snapshot_id.clone(),
                 max_tabs: task.budget.max_tabs,
                 has_tabs: !task.tab_ids.is_empty(),
+                provider: task.provider.clone(),
             })
         } else {
             let settled = task.all_steps_settled();
@@ -236,6 +240,7 @@ fn decide_running(manager: &mut BrowserManager, task_id: &str) -> Decision {
             tab_id,
             snapshot_id,
             pending,
+            provider,
         }) => {
             let Some(pending) = pending else {
                 return Decision::Sleep;
@@ -262,6 +267,7 @@ fn decide_running(manager: &mut BrowserManager, task_id: &str) -> Decision {
                 tab_id,
                 snapshot_id,
                 approval_id: Some(approval_id),
+                provider,
             })
         }
         Some(RunningPlan::NextStep {
@@ -272,6 +278,7 @@ fn decide_running(manager: &mut BrowserManager, task_id: &str) -> Decision {
             snapshot_id,
             max_tabs,
             has_tabs,
+            provider,
         }) => {
             // 副作用步骤先做只读预检（元素、风险、审批），预检不通过不会触达页面。
             if matches!(action.as_str(), "click" | "fill") {
@@ -316,6 +323,7 @@ fn decide_running(manager: &mut BrowserManager, task_id: &str) -> Decision {
                 tab_id,
                 snapshot_id,
                 approval_id: None,
+                provider,
             })
         }
     }
@@ -330,6 +338,7 @@ enum RunningPlan {
         tab_id: Option<String>,
         snapshot_id: Option<String>,
         pending: Option<PendingApproval>,
+        provider: String,
     },
     NextStep {
         sequence: u32,
@@ -339,6 +348,7 @@ enum RunningPlan {
         snapshot_id: Option<String>,
         max_tabs: u32,
         has_tabs: bool,
+        provider: String,
     },
     Settled {
         settled: bool,
@@ -458,7 +468,7 @@ async fn run_job(state: &BrowserState, app: &AppHandle, job: &Job) -> Outcome {
             if let Some(tab_id) = &job.tab_id {
                 args["tab_id"] = json!(tab_id);
             }
-            let (result, uncertain) = call_tool(app, "browser_navigate", args).await;
+            let (result, uncertain) = call_tool(app, "browser_navigate", args, &job.provider).await;
             if let Ok(value) = &result {
                 if let Some(tab_id) = value.get("tabId").and_then(Value::as_str) {
                     wait_for_load(state, tab_id).await;
@@ -471,7 +481,7 @@ async fn run_job(state: &BrowserState, app: &AppHandle, job: &Job) -> Outcome {
             if let Some(tab_id) = &job.tab_id {
                 args["tab_id"] = json!(tab_id);
             }
-            call_tool(app, "browser_read_page", args).await
+            call_tool(app, "browser_read_page", args, &job.provider).await
         }
         "click" | "fill" => {
             let mut args = json!({
@@ -496,7 +506,7 @@ async fn run_job(state: &BrowserState, app: &AppHandle, job: &Job) -> Outcome {
             } else {
                 "browser_click"
             };
-            call_tool(app, tool, args).await
+            call_tool(app, tool, args, &job.provider).await
         }
         "wait" => {
             let ms = job
@@ -518,8 +528,13 @@ async fn run_job(state: &BrowserState, app: &AppHandle, job: &Job) -> Outcome {
     }
 }
 
-async fn call_tool(app: &AppHandle, tool: &str, arguments: Value) -> (Result<Value, String>, bool) {
-    let call = execute_agent_tool(app.clone(), tool, arguments);
+async fn call_tool(
+    app: &AppHandle,
+    tool: &str,
+    arguments: Value,
+    provider: &str,
+) -> (Result<Value, String>, bool) {
+    let call = execute_agent_tool_with_provider(app.clone(), tool, arguments, provider);
     match tokio::time::timeout(Duration::from_millis(STEP_TIMEOUT_MS), call).await {
         Err(_) => (Err(format!("{tool} 执行超时")), true),
         Ok(Err(error)) => {

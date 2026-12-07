@@ -13,8 +13,9 @@ import redirect from "./scenarios/redirect.mjs";
 import subresource from "./scenarios/subresource.mjs";
 import provider from "./scenarios/provider.mjs";
 import chrome from "./scenarios/chrome.mjs";
+import providerChrome from "./scenarios/provider-chrome.mjs";
 
-const SCENARIOS = { ssrf, redirect, subresource, provider, chrome };
+const SCENARIOS = { ssrf, redirect, subresource, provider, chrome, "provider-chrome": providerChrome };
 
 const requested = process.argv.slice(2).filter((arg) => !arg.startsWith("-"));
 const selected = requested.length > 0 ? requested : Object.keys(SCENARIOS);

@@ -18,7 +18,48 @@ use super::task_state::BrowserTaskStatus;
 use super::task_step::StepStatus;
 
 /// 工具契约版本，随结果返回，便于网关侧做 schema 演进。
-pub const TASK_TOOL_SCHEMA_VERSION: &str = "1.0.0";
+/// 1.1.0：`browser_task_create` 新增可选 `provider` 参数（BRT-04 任务级后端选择）。
+pub const TASK_TOOL_SCHEMA_VERSION: &str = "1.1.0";
+
+/// 默认后端：Tauri 原生子 WebView（macOS 为 WKWebView）。
+pub const DEFAULT_PROVIDER: &str = "tauri_webview";
+/// Chrome DevTools MCP 后端（独立 Chrome 实例，出口强制）。
+pub const CHROME_PROVIDER: &str = "chrome_devtools";
+
+/// Chrome 后端可用性轻量检查（不启动进程）：Chrome 二进制存在，且
+/// vendor 固定安装或 npx 至少其一可用。完整健康检查在首次工具调用时由
+/// Provider 连接执行，失败以 BackendUnavailable 错误上抛。
+pub fn chrome_provider_available() -> bool {
+    let chrome =
+        std::path::Path::new("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
+    if !chrome.exists() {
+        return false;
+    }
+    let vendor = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../vendor/chrome-devtools-mcp/node_modules/.bin/chrome-devtools-mcp");
+    if vendor.exists() || std::env::var("IPX_CHROME_DEVTOOLS_MCP_BIN").is_ok() {
+        return true;
+    }
+    // npx 是否存在（PATH 检查，不执行）。
+    std::env::var_os("PATH")
+        .is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join("npx").exists()))
+}
+
+/// 后端参数校验（纯函数，便于单测）：未知值拒绝，chrome 需可用性通过。
+pub fn validate_provider_choice(
+    requested: Option<&str>,
+    chrome_available: bool,
+) -> Result<String, String> {
+    match requested {
+        None | Some(DEFAULT_PROVIDER) => Ok(DEFAULT_PROVIDER.to_string()),
+        Some(CHROME_PROVIDER) if chrome_available => Ok(CHROME_PROVIDER.to_string()),
+        Some(CHROME_PROVIDER) => Err(
+            "Chrome DevTools 后端不可用：需要本机 Chrome 与 chrome-devtools-mcp（make chrome-mcp）"
+                .to_string(),
+        ),
+        Some(other) => Err(format!("不支持的浏览器后端：{other}")),
+    }
+}
 
 pub fn create(state: &BrowserState, arguments: &Value) -> Result<Value, String> {
     let goal = arguments
@@ -58,6 +99,16 @@ pub fn create(state: &BrowserState, arguments: &Value) -> Result<Value, String> 
         }
     };
 
+    // BRT-04：任务级后端选择。创建时确定，运行中不得切换（契约提案 §5）。
+    let provider = validate_provider_choice(
+        arguments
+            .get("provider")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty()),
+        chrome_provider_available(),
+    )?;
+
     let mut manager = state
         .manager
         .lock()
@@ -67,6 +118,7 @@ pub fn create(state: &BrowserState, arguments: &Value) -> Result<Value, String> 
     }
 
     let mut task = BrowserTask::new(goal, &root_run_id, parent_run_id, budget);
+    task.provider = provider;
     task.transition(BrowserTaskStatus::Planning)?;
     let plan = match planner::validate_plan(&task.id, steps, &task.budget) {
         Ok(plan) => plan,
@@ -422,4 +474,45 @@ fn parse_status(raw: &str) -> Option<BrowserTaskStatus> {
         "cancelled" => BrowserTaskStatus::Cancelled,
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn provider_defaults_to_webview() {
+        assert_eq!(
+            validate_provider_choice(None, false).unwrap(),
+            DEFAULT_PROVIDER
+        );
+        assert_eq!(
+            validate_provider_choice(Some("tauri_webview"), true).unwrap(),
+            DEFAULT_PROVIDER
+        );
+    }
+
+    #[test]
+    fn chrome_provider_requires_availability() {
+        assert_eq!(
+            validate_provider_choice(Some("chrome_devtools"), true).unwrap(),
+            CHROME_PROVIDER
+        );
+        let error = validate_provider_choice(Some("chrome_devtools"), false).unwrap_err();
+        assert!(error.contains("不可用"), "{error}");
+    }
+
+    #[test]
+    fn unknown_provider_is_rejected() {
+        let error = validate_provider_choice(Some("firefox"), true).unwrap_err();
+        assert!(error.contains("不支持"), "{error}");
+    }
+
+    #[test]
+    fn task_provider_defaults_and_serializes() {
+        let task = BrowserTask::new("g", "r1", None, TaskBudget::default());
+        assert_eq!(task.provider, DEFAULT_PROVIDER);
+        let summary = task.summary();
+        assert_eq!(summary["provider"], DEFAULT_PROVIDER);
+    }
 }

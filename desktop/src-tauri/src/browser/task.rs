@@ -31,6 +31,10 @@ pub struct BrowserTask {
     pub steps: Vec<BrowserTaskStep>,
     pub budget: TaskBudget,
     pub usage: BudgetUsage,
+    /// BRT-04：任务绑定的浏览器后端（"tauri_webview" | "chrome_devtools"）。
+    /// 创建时确定，运行中不得切换（契约提案 §5）：元素引用、审批令牌与
+    /// 导航代际不允许跨后端漂移。
+    pub provider: String,
 
     /// 任务占用的标签页（通常一个）。
     pub tab_ids: Vec<String>,
@@ -80,6 +84,7 @@ impl BrowserTask {
             steps: Vec::new(),
             budget,
             usage: BudgetUsage::default(),
+            provider: super::task_tools::DEFAULT_PROVIDER.to_string(),
             tab_ids: Vec::new(),
             last_snapshot_id: None,
             last_navigation_id: None,
@@ -182,6 +187,7 @@ impl BrowserTask {
             "totalSteps": self.steps.len(),
             "completedSteps": completed,
             "failedSteps": failed,
+            "provider": self.provider,
             "elapsedMs": self.elapsed_ms(now_ms()),
             "usage": self.usage,
             "budgetSequence": self.budget_sequence,
