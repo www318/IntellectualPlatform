@@ -40,6 +40,7 @@ line-length = 100
 target-version = "py311"
 
 [tool.pytest.ini_options]
+pythonpath = ["."]
 markers = [
     "security: Context Security regression suite (tests/context_security/)",
 ]

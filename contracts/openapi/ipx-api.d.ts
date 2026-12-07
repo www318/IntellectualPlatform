@@ -2772,6 +2772,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/context/candidates/extract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extract Experience Candidates
+         * @description 从真实执行证据规则提取经验候选；重复调用幂等。
+         */
+        post: operations["extract_experience_candidates_api_context_candidates_extract_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/context/candidates/facts": {
         parameters: {
             query?: never;
@@ -5306,6 +5326,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/learning/candidates/extract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extract Candidates
+         * @description 从真实交付事件规则提取候选；重复调用幂等。
+         */
+        post: operations["extract_candidates_api_learning_candidates_extract_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/learning/candidates/{candidate_id}": {
         parameters: {
             query?: never;
@@ -5351,6 +5391,27 @@ export interface paths {
         put?: never;
         /** Evaluate Candidate */
         post: operations["evaluate_candidate_api_learning_candidates__candidate_id__evaluate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learning/candidates/{candidate_id}/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Candidate Sources */
+        get: operations["list_candidate_sources_api_learning_candidates__candidate_id__sources_get"];
+        put?: never;
+        /**
+         * Add Candidate Source
+         * @description 追加候选来源；重复关联幂等，跨租户/跨项目拒绝。
+         */
+        post: operations["add_candidate_source_api_learning_candidates__candidate_id__sources_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6674,6 +6735,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/skills/effectiveness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Skill Effectiveness
+         * @description 观察性指标：技能曝光后的 Run 结果，不作因果归因。
+         */
+        get: operations["skill_effectiveness_api_skills_effectiveness_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/skills/effectiveness/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Skill Effectiveness Runs
+         * @description Run 级追溯：某次运行曝光了哪个技能版本。
+         */
+        get: operations["skill_effectiveness_runs_api_skills_effectiveness_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/skills/export": {
         parameters: {
             query?: never;
@@ -6825,6 +6926,60 @@ export interface paths {
         };
         /** List Skill Versions */
         get: operations["list_skill_versions_api_skills__skill_id__versions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/skills/{skill_id}/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Skill Version */
+        get: operations["get_skill_version_api_skills__skill_id__versions__version__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/skills/{skill_id}/versions/{version}/evaluate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Evaluate Skill Version
+         * @description 复验一个不可变版本；追加验证记录，不回写版本。
+         */
+        post: operations["evaluate_skill_version_api_skills__skill_id__versions__version__evaluate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/skills/{skill_id}/versions/{version}/evaluations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Skill Version Evaluations */
+        get: operations["list_skill_version_evaluations_api_skills__skill_id__versions__version__evaluations_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8231,7 +8386,10 @@ export interface components {
              * @default
              */
             artifact_key: string;
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Media Type
@@ -8251,7 +8409,10 @@ export interface components {
         };
         /** Body_publish_artifact_version_api_artifacts__artifact_id__versions_post */
         Body_publish_artifact_version_api_artifacts__artifact_id__versions_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Media Type
@@ -8271,12 +8432,18 @@ export interface components {
         };
         /** Body_upload_avatar_api_auth_me_avatar_post */
         Body_upload_avatar_api_auth_me_avatar_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_document_api_knowledge_bases__kb_id__documents_post */
         Body_upload_document_api_knowledge_bases__kb_id__documents_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** BudgetRequest */
@@ -10152,6 +10319,17 @@ export interface components {
              */
             reason: string;
         };
+        /**
+         * ExperienceExtractionRequest
+         * @description 从 experience_events 规则提取经验候选；只读结构化证据，不调用模型。
+         */
+        ExperienceExtractionRequest: {
+            /**
+             * Limit
+             * @default 500
+             */
+            limit: number;
+        };
         /** FeedbackRequest */
         FeedbackRequest: {
             /** Decision */
@@ -10600,14 +10778,39 @@ export interface components {
              * Decision
              * @enum {string}
              */
-            decision: "approved" | "rejected";
+            decision: "approved" | "rejected" | "publish" | "reject" | "request_changes";
             /**
              * Reason
              * @default
              */
             reason: string;
             /** Scope */
-            scope?: ("agent" | "enterprise") | null;
+            scope?: ("agent" | "enterprise" | "project") | null;
+        };
+        /**
+         * LearningSourceRequest
+         * @description 候选来源关联；project_id 只用于一致性校验，以服务端解析为准。
+         */
+        LearningSourceRequest: {
+            /**
+             * Contribution
+             * @default
+             */
+            contribution: string;
+            /**
+             * Evidence Ref
+             * @default
+             */
+            evidence_ref: string;
+            /** Project Id */
+            project_id?: string | null;
+            /** Source Id */
+            source_id: string;
+            /**
+             * Source Type
+             * @enum {string}
+             */
+            source_type: "run" | "team_run" | "delivery" | "experience_session";
         };
         /** LoginRequest */
         LoginRequest: {
@@ -12302,18 +12505,33 @@ export interface components {
             name: string;
             /** Owner User Id */
             owner_user_id?: string | null;
+            /** Project Id */
+            project_id?: string | null;
             /**
              * Scope
              * @default enterprise
              * @enum {string}
              */
-            scope: "personal" | "agent" | "department" | "enterprise" | "public";
+            scope: "personal" | "agent" | "department" | "enterprise" | "public" | "project";
             /**
              * Status
              * @default published
              * @enum {string}
              */
             status: "draft" | "published" | "archived";
+        };
+        /**
+         * SkillExtractionRequest
+         * @description 从 experience_events 规则提取技能候选；不读原始内容。
+         */
+        SkillExtractionRequest: {
+            /**
+             * Limit
+             * @default 1000
+             */
+            limit: number;
+            /** Project Id */
+            project_id?: string | null;
         };
         /** SkillImportRequest */
         SkillImportRequest: {
@@ -12355,7 +12573,7 @@ export interface components {
              * @default personal
              * @enum {string}
              */
-            scope: "personal" | "agent" | "department" | "enterprise" | "public";
+            scope: "personal" | "agent" | "department" | "enterprise" | "public" | "project";
             /**
              * Status
              * @default draft
@@ -12429,8 +12647,10 @@ export interface components {
             name?: string | null;
             /** Owner User Id */
             owner_user_id?: string | null;
+            /** Project Id */
+            project_id?: string | null;
             /** Scope */
-            scope?: ("personal" | "agent" | "department" | "enterprise" | "public") | null;
+            scope?: ("personal" | "agent" | "department" | "enterprise" | "public" | "project") | null;
             /** Status */
             status?: ("draft" | "published" | "archived") | null;
         };
@@ -18508,6 +18728,41 @@ export interface operations {
             };
         };
     };
+    extract_experience_candidates_api_context_candidates_extract_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExperienceExtractionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_fact_candidates_api_context_candidates_facts_get: {
         parameters: {
             query?: {
@@ -23873,6 +24128,7 @@ export interface operations {
             query?: {
                 status?: string | null;
                 agent_id?: string | null;
+                project_id?: string | null;
                 limit?: number;
             };
             header?: {
@@ -23920,6 +24176,41 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extract_candidates_api_learning_candidates_extract_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillExtractionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -24023,6 +24314,76 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_candidate_sources_api_learning_candidates__candidate_id__sources_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                candidate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_candidate_source_api_learning_candidates__candidate_id__sources_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                candidate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearningSourceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -27300,6 +27661,80 @@ export interface operations {
             };
         };
     };
+    skill_effectiveness_api_skills_effectiveness_get: {
+        parameters: {
+            query?: {
+                days?: number;
+                project_id?: string | null;
+                agent_id?: string | null;
+                skill_id?: string | null;
+                limit_runs?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    skill_effectiveness_runs_api_skills_effectiveness_runs_get: {
+        parameters: {
+            query?: {
+                days?: number;
+                project_id?: string | null;
+                agent_id?: string | null;
+                skill_id?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     export_skills_api_skills_export_get: {
         parameters: {
             query?: never;
@@ -27617,6 +28052,110 @@ export interface operations {
             };
             path: {
                 skill_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_skill_version_api_skills__skill_id__versions__version__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                skill_id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    evaluate_skill_version_api_skills__skill_id__versions__version__evaluate_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                skill_id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_skill_version_evaluations_api_skills__skill_id__versions__version__evaluations_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                skill_id: string;
+                version: number;
             };
             cookie?: never;
         };
@@ -28276,6 +28815,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                supervisor_run_id?: string | null;
             };
             header?: {
                 authorization?: string | null;
