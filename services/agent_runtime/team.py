@@ -411,6 +411,16 @@ def _finish_task(db, run_id: str, task_key: str, status: str, *, child_run_id: s
     db.commit()
 
 
+def _depends_on(value: Any) -> list:
+    """驱动可能把 jsonb 原样返回为字符串；按字符展开会把 "fix" 拆成单字符。"""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            value = []
+    return list(value or [])
+
+
 def load_team_run(db, tenant_id: str, run_id: str) -> dict[str, Any]:
     run = db.execute(
         "SELECT id,team_id,knowledge_base_id,project_id,task_id,repository_id,workspace_id,"
@@ -425,4 +435,4 @@ def load_team_run(db, tenant_id: str, run_id: str) -> dict[str, Any]:
         "error,started_at,completed_at FROM agent_team_tasks WHERE team_run_id=? ORDER BY task_key",
         (run_id,),
     ).fetchall()
-    return {**dict(run), "tasks": [{**dict(task), "depends_on": list(task["depends_on"])} for task in tasks]}
+    return {**dict(run), "tasks": [{**dict(task), "depends_on": _depends_on(task["depends_on"])} for task in tasks]}

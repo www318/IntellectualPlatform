@@ -852,6 +852,50 @@ def seed_builtin_agents(db, tenant_id: str, user_id: str) -> None:
                     name in preset.approval_tools,
                 ),
             )
+    seed_fix_loop_team(db, tenant_id)
+
+
+def seed_fix_loop_team(db, tenant_id: str) -> None:
+    """BRT-13：补种内置「Browser QA Fix Loop」Team（与 V150 同一语义）。
+
+    成员齐备才建队：修复闭环端点要求 QA 与 Coder 两个成员同时在场。
+    """
+    from services.agent_runtime.presets import BROWSER_QA, WORKSPACE_CODER
+
+    qa = db.execute(
+        "SELECT id FROM agent_definitions WHERE tenant_id=? AND name=?",
+        (tenant_id, BROWSER_QA.name),
+    ).fetchone()
+    coder = db.execute(
+        "SELECT id FROM agent_definitions WHERE tenant_id=? AND name=?",
+        (tenant_id, WORKSPACE_CODER.name),
+    ).fetchone()
+    if qa is None or coder is None:
+        return
+    team_id = str(uuid.uuid4())
+    db.execute(
+        "INSERT INTO agent_teams(id,tenant_id,name,description,supervisor_agent_id,max_parallel,max_tasks) "
+        "VALUES(?,?,?,?,?,1,2) ON CONFLICT (tenant_id,name) DO NOTHING",
+        (
+            team_id, tenant_id, "Browser QA Fix Loop",
+            "Browser QA verdict driven fix loop: Workspace Coder repairs the failed checks "
+            "with per-call approvals, then Browser QA re-verifies in the real browser and "
+            "links the result back to the source run.",
+            qa["id"],
+        ),
+    )
+    row = db.execute(
+        "SELECT id FROM agent_teams WHERE tenant_id=? AND name=?",
+        (tenant_id, "Browser QA Fix Loop"),
+    ).fetchone()
+    for ordinal, (agent_id, role) in enumerate(
+        ((qa["id"], "supervisor"), (coder["id"], "member"))
+    ):
+        db.execute(
+            "INSERT INTO agent_team_members(id,tenant_id,team_id,agent_id,role,ordinal) "
+            "VALUES(?,?,?,?,?,?) ON CONFLICT (team_id,agent_id) DO NOTHING",
+            (str(uuid.uuid4()), tenant_id, row["id"], agent_id, role, ordinal),
+        )
 
 
 def initialize() -> None:

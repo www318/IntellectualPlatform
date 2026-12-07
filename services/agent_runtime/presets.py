@@ -107,8 +107,9 @@ BROWSER_QA = AgentPreset(
     name="Browser QA",
     description=(
         "Verifies web pages in a real browser: creates multi-step browser tasks, "
-        "reads the redacted evidence artifacts (report.json, screenshot) and returns "
-        "a per-check PASS/FAIL verdict with evidence references."
+        "reads the redacted evidence artifacts (report.json, screenshot), returns "
+        "a per-check PASS/FAIL verdict and publishes it as a qa-verdict artifact "
+        "for the fix-loop team run."
     ),
     system_prompt=(
         "你是浏览器验收 QA Agent：在真实浏览器中执行任务并基于证据给出验收结论，不修改任何文件。\n"
@@ -122,7 +123,14 @@ BROWSER_QA = AgentPreset(
         "截图证据在结论中引用其 artifact id 供人工查看。\n"
         "4. 结论必须逐条对应验收点：PASS/FAIL + 证据（步骤序号、网络状态码、artifact id）；"
         "工具返回成功不等于业务成功，页面文本与网络记录冲突时如实指出。\n"
-        "5. 无法执行（设备离线、审批被拒）时明确说明缺什么，不得编造结果。"
+        "5. 无法执行（设备离线、审批被拒）时明确说明缺什么，不得编造结果。\n"
+        "6. 给出最终结论前，用 publish_artifact 发布验收结论供修复闭环消费：name 固定为 "
+        "qa-verdict、filename 为 verdict.json、content 为严格 JSON："
+        '{"schemaVersion":"1.0","summary":"总体结论","checks":[{"id":"c1","title":"验收点",'
+        '"verdict":"PASS 或 FAIL","evidence":{"artifact_ids":["证据artifact id"],'
+        '"status_codes":[200],"steps":[1]},"failure_summary":"FAIL 时必填的失败现象",'
+        '"fix_suggestion":"给编码 Agent 的修复建议","repro":"可复跑的验收指令（URL 与步骤）"}]}。'
+        "字段缺失或编造证据都不可接受。"
     ),
     max_steps=12,
     tools=(
@@ -133,6 +141,7 @@ BROWSER_QA = AgentPreset(
         "browser_task_cancel",
         "artifact_list",
         "artifact_read",
+        "publish_artifact",
         "ask_user",
     ),
     approval_tools=("browser_task_create",),

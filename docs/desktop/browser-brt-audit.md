@@ -80,6 +80,7 @@
 | BRT-04 任务级 Provider 选择 | 已实现（`33959c8`，迁移 V148） | provider-chrome 场景真实公网 3/3 |
 | BRT-08 证据管线 | 已实现（`57fdbc7` + `738d9b7`） | **发布腿真实网关冒烟通过**：一次性测试租户 + 真实 run，Chrome 任务终态后 report.json（脱敏 Network/Console）与 screenshot.png（262KB，PNG 魔数）经 POST /api/artifacts 落库、按 run_id 可查、预签名下载校验完整；测试租户已清理无残留 |
 | BRT-12 Browser QA Agent | 已实现（V149 + presets + artifact 内置工具） | 预设含 QA 角色（chrome_devtools 优先、证据交叉验证、逐条 PASS/FAIL）；artifact_list/artifact_read 接入 builtin 工具面（权限模型与 /api/artifacts 一致）；173 项相关测试通过 |
+| BRT-13 Coding Agent 修复闭环 | 已实现（V150 + `fix_loop.py` + `POST /api/teams/{id}/fix-loops`） | 挂载层选定 Team 协作（委派链 MEDIUM 天花板排除 HIGH 写工具，Team 子 run 保留成员自身审批链）；QA 预设补 publish_artifact + qa-verdict 结论 schema；端点读 verdict→确定性任务图（t1 Coder 修复→t2 QA 回归）→回链源 run（execution.fix_loop.started）。真实网关验证：无 verdict/全 PASS 均 422；FAIL verdict 建队成功，fix 子任务因设备离线如实失败、regression 子 run 拒绝无证据判 PASS；内置 Team 随新租户 seed 自动补种；验证租户已清理 |
 
 ## 备注
 

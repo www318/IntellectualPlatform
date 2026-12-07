@@ -545,6 +545,14 @@ class TeamRunRequest(BaseModel):
     run_id: str | None = Field(default=None, max_length=64)
 
 
+class TeamFixLoopRequest(BaseModel):
+    """BRT-13：从一次 Browser QA run 的 qa-verdict 发起修复闭环 Team run。"""
+
+    qa_run_id: str = Field(min_length=8, max_length=64)
+    knowledge_base_id: str
+    run_id: str | None = Field(default=None, max_length=64)
+
+
 class TeamPlanRequest(BaseModel):
     objective: str = Field(min_length=2, max_length=2000)
     max_tasks: int | None = Field(default=None, ge=1, le=12)

@@ -35,6 +35,8 @@ PERSISTED = {
     "message", "tool_call_started", "tool_call_finished", "usage", "harness_started",
     # Team runs reuse the same event store instead of adding another table.
     "team_started", "team_task_started", "team_task_finished", "team_done",
+    # BRT-13：修复闭环在源 QA run 时间线上的回链事件（只读元数据）。
+    "fix_loop_started",
     # External guidance retrieval is part of the run's explanatory timeline;
     # only metadata is stored, never guide bodies.
     "guidance.trigger", "guidance.search", "guidance.retrieve", "guidance.verify",
@@ -352,6 +354,15 @@ def map_event(
         attributes["failed"] = max(0, int(event.get("failed") or 0))
         if event.get("summary"):
             attributes["summary"] = str(event["summary"])[:1000]
+    elif kind == "fix_loop_started":
+        # BRT-13 回链：源 QA run 已终态，本事件只补充时间线，不改变索引状态。
+        event_type = "execution.fix_loop.started"
+        attributes["team_run_id"] = str(event.get("team_run_id") or "")
+        attributes["team_id"] = str(event.get("team_id") or "")
+        failed_checks = event.get("failed_checks")
+        attributes["failed_checks"] = [
+            str(value)[:64] for value in (failed_checks if isinstance(failed_checks, list) else [])
+        ][:20]
     elif kind.startswith("guidance."):
         # Guidance events carry retrieval metadata only; the caller guarantees
         # no guide body is put on the event.

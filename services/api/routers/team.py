@@ -18,7 +18,9 @@ from services.api.project_context import (
     resolve_project_run_context, resolve_run_worktree, resolve_task_project_id,
 )
 from services.api.routers.common import audit, is_admin, owned_kb, require_admin
-from services.api.routers.models import TeamCreateRequest, TeamPlanRequest, TeamRunRequest
+from services.api.routers.models import (
+    TeamCreateRequest, TeamFixLoopRequest, TeamPlanRequest, TeamRunRequest,
+)
 from services.api.security import current_user
 
 router = APIRouter()
@@ -229,6 +231,119 @@ async def run_team(team_id: str, body: TeamRunRequest,
     )
     audit(db, auth, "team.run", "agent_team_run", str(result["id"]),
           {"team_id": team_id, "tasks": len(result["tasks"]), "project_id": project_id})
+    db.commit()
+    return result
+
+
+@router.post("/api/teams/{team_id}/fix-loops", status_code=201)
+async def run_fix_loop(team_id: str, body: TeamFixLoopRequest,
+                       auth=Depends(current_user), db=Depends(get_db)):
+    """BRT-13：从 QA run 的 qa-verdict 发起确定性修复闭环（Coder 修复 → QA 回归）。
+
+    编排逻辑全部复用 Team 层：任务图由 ``fix_loop`` 从 verdict 生成（不经
+    LLM 分解），子 run 保留成员 Agent 自身的工具绑定与逐次审批链——Coder 的
+    HIGH 写入工具只在用户逐次批准后才执行，闭环不放宽任何审批语义。
+    """
+    from services.agent_runtime import fix_loop
+    from services.agent_runtime.presets import BROWSER_QA, WORKSPACE_CODER
+
+    team = _load_team(db, auth["tenant"], team_id)
+    members = _members(db, auth["tenant"], team_id)
+    qa_member = next((m for m in members if m["name"] == BROWSER_QA.name), None)
+    coder_member = next((m for m in members if m["name"] == WORKSPACE_CODER.name), None)
+    if not qa_member or not coder_member:
+        raise HTTPException(409, "修复闭环团队需要同时包含 Browser QA 与 Workspace Coder 成员")
+    owned_kb(db, auth["tenant"], body.knowledge_base_id)
+
+    qa_run = db.execute(
+        "SELECT id,user_id,question,project_id,task_id FROM agent_runs WHERE id=? AND tenant_id=?",
+        (body.qa_run_id, auth["tenant"]),
+    ).fetchone()
+    if not qa_run:
+        raise HTTPException(404, "QA run 不存在")
+    if str(qa_run["user_id"] or "") != str(auth["sub"]) and not is_admin(db, auth):
+        raise HTTPException(403, "无权消费该 QA run 的验收结论")
+
+    if body.run_id:
+        existing = db.execute(
+            "SELECT id,team_id,created_by FROM agent_team_runs WHERE id=? AND tenant_id=?",
+            (body.run_id, auth["tenant"]),
+        ).fetchone()
+        if existing:
+            if str(existing["created_by"] or "") != str(auth["sub"]):
+                raise HTTPException(403, "Run is not visible to this user")
+            if str(existing["team_id"]) != team_id:
+                raise HTTPException(409, "Idempotency key was already used for another Team Run")
+            return team_runtime.load_team_run(db, auth["tenant"], str(existing["id"]))
+
+    verdict_row = db.execute(
+        "SELECT id FROM artifacts WHERE tenant_id=? AND run_id=? AND artifact_key=? "
+        "AND status='ready' ORDER BY version DESC LIMIT 1",
+        (auth["tenant"], body.qa_run_id, fix_loop.VERDICT_ARTIFACT_KEY),
+    ).fetchone()
+    if not verdict_row:
+        raise HTTPException(422, "该 QA run 尚未发布 qa-verdict 结论产物，无法发起修复闭环")
+    from services.artifacts import tools as artifact_tools
+
+    payload = artifact_tools.run_tool(
+        "artifact_read", {"artifact_id": str(verdict_row["id"])},
+        db=db, tenant_id=auth["tenant"], user_id=auth["sub"], can_read_all=is_admin(db, auth),
+    )
+    if payload.get("truncated"):
+        raise HTTPException(422, "qa-verdict 超出读取上限，无法作为修复闭环输入")
+    try:
+        verdict = fix_loop.parse_verdict(str(payload.get("content") or ""))
+        tasks = fix_loop.build_fix_tasks(
+            verdict,
+            qa_run_id=body.qa_run_id,
+            coder_agent_id=str(coder_member["id"]),
+            qa_agent_id=str(qa_member["id"]),
+        )
+    except fix_loop.FixLoopError as error:
+        raise HTTPException(422, str(error)) from error
+
+    objective = (
+        f"[修复闭环] 源 QA run {body.qa_run_id}："
+        f"{verdict['summary'] or 'Browser QA 验收存在 FAIL 项'}"
+    )[:2000]
+    project_id = str(qa_run["project_id"]) if qa_run["project_id"] else None
+    business_task_id = str(qa_run["task_id"]) if qa_run["task_id"] else None
+    team_run_id = body.run_id or str(uuid.uuid4())
+
+    def emit(event: dict) -> None:
+        append_run_event(auth["tenant"], team_run_id, event, kind="team", created_by=auth["sub"])
+
+    try:
+        result = await team_runtime.execute_team_run(
+            db,
+            tenant_id=auth["tenant"],
+            user_id=auth["sub"],
+            team=dict(team),
+            knowledge_base_id=body.knowledge_base_id,
+            objective=objective,
+            members=members,
+            run_id=team_run_id,
+            project_id=project_id,
+            task_id=business_task_id,
+            planned_tasks=tasks,
+            emit=emit,
+        )
+    except team_runtime.TeamPlanError as error:
+        raise HTTPException(422, str(error)) from error
+    ensure_execution_run(
+        db, auth["tenant"], str(result["id"]), status="running", created_by=auth["sub"],
+        project_id=project_id, task_id=business_task_id, kind="team",
+    )
+    # 回链：源 QA run 的时间线记录闭环发起，run 视图可直接反查修复结果。
+    append_run_event(
+        auth["tenant"], body.qa_run_id,
+        {"type": "fix_loop_started", "team_run_id": str(result["id"]), "team_id": team_id,
+         "failed_checks": [check["id"] for check in verdict["failed"]]},
+        kind="team", created_by=auth["sub"],
+    )
+    audit(db, auth, "team.fix_loop", "agent_team_run", str(result["id"]),
+          {"team_id": team_id, "qa_run_id": body.qa_run_id,
+           "failed_checks": len(verdict["failed"])})
     db.commit()
     return result
 

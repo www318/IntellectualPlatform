@@ -76,6 +76,32 @@ def test_seed_builtin_agents_is_idempotent_and_scopes_tools():
     assert coder["workspace_read"] is False
 
 
+def test_seed_creates_idempotent_fix_loop_team():
+    """BRT-13：新租户补种内置修复闭环 Team（QA supervisor + Coder member）。"""
+    db = _db()
+    database.seed_builtin_agents(db, TENANT, None)
+    database.seed_builtin_agents(db, TENANT, None)
+
+    team = db.execute(
+        "SELECT id,supervisor_agent_id FROM agent_teams WHERE tenant_id=? AND name=?",
+        (TENANT, "Browser QA Fix Loop"),
+    ).fetchone()
+    assert team is not None
+    members = db.execute(
+        "SELECT a.name AS agent, m.role FROM agent_team_members m "
+        "JOIN agent_definitions a ON a.id=m.agent_id "
+        "WHERE m.team_id=? ORDER BY m.ordinal",
+        (team["id"],),
+    ).fetchall()
+    assert [(row["agent"], row["role"]) for row in members] == [
+        ("Browser QA", "supervisor"), ("Workspace Coder", "member"),
+    ]
+    teams = db.execute(
+        "SELECT COUNT(*) AS n FROM agent_teams WHERE tenant_id=?", (TENANT,),
+    ).fetchone()
+    assert int(teams["n"]) == 1
+
+
 def test_builtin_agents_are_read_only_and_duplicable():
     from fastapi.testclient import TestClient
     from services.api.main import app
