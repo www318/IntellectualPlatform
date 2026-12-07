@@ -23,6 +23,7 @@ pub mod e2e_control;
 mod events;
 mod executor;
 mod planner;
+mod provider;
 mod risk;
 mod snapshot;
 mod store;

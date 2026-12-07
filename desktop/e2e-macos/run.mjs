@@ -11,8 +11,9 @@ import { Harness } from "./lib/harness.mjs";
 import ssrf from "./scenarios/ssrf.mjs";
 import redirect from "./scenarios/redirect.mjs";
 import subresource from "./scenarios/subresource.mjs";
+import provider from "./scenarios/provider.mjs";
 
-const SCENARIOS = { ssrf, redirect, subresource };
+const SCENARIOS = { ssrf, redirect, subresource, provider };
 
 const requested = process.argv.slice(2).filter((arg) => !arg.startsWith("-"));
 const selected = requested.length > 0 ? requested : Object.keys(SCENARIOS);

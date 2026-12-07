@@ -645,6 +645,7 @@ pub fn run() {
             browser::browser_egress_log,
             browser::browser_task_budget_snapshot,
             browser::browser_navigation_integrity,
+            browser::browser_provider_info,
             browser::browser_e2e_bridge
         ])
         .run(tauri::generate_context!())

@@ -342,6 +342,20 @@ const fixture = createServer((req, res) => {
     return;
   }
 
+  // BRT-02 契约链路验证页：fill + click 的真实目标（措辞刻意避开风险关键词）。
+  if (path === "/form") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(
+      html(`
+        <h1 id="title">Provider Form</h1>
+        <input id="nonce" placeholder="nonce-value">
+        <button id="apply" onclick="document.getElementById('out').textContent='applied:' + document.getElementById('nonce').value">打标记</button>
+        <div id="out">idle</div>
+      `),
+    );
+    return;
+  }
+
   // 逐跳重定向：/redirect?to=<encoded>，链上每一跳都由出口代理重新校验。
   if (path === "/redirect") {
     const to = url.searchParams.get("to") || "/";

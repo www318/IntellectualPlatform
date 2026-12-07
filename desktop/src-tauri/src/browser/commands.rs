@@ -10,11 +10,15 @@ use tauri::{AppHandle, Manager, State, Url, Window};
 
 use super::actions::{self, ApprovalToken};
 use super::core::{
-    build_webview, eval_raw_async, execute_action, next_tab_id, read_snapshot, BrowserManager,
-    BrowserState, BrowserTab, TabRuntime,
+    build_webview, eval_raw_async, next_tab_id, read_snapshot, BrowserManager, BrowserState,
+    BrowserTab, TabRuntime,
 };
 use super::downloads::reserve_download_path;
 use super::events::Actor;
+use super::provider::{
+    ActionKind, BrowserProvider, ElementRef, PageAction, SessionSpec, TauriWebViewProvider,
+    PROVIDER_CONTRACT_VERSION,
+};
 use super::snapshot::BrowserSnapshot;
 use super::store::{
     is_active_download, new_id, now_ms, AuditEntry, Bookmark, BrowserSettings, DownloadRecord,
@@ -1136,7 +1140,7 @@ fn main_window(app: &AppHandle) -> Result<Window, String> {
         .ok_or_else(|| "主窗口不存在".to_string())
 }
 
-fn ensure_agent_tab(
+pub(crate) fn ensure_agent_tab(
     app: &AppHandle,
     state: &BrowserState,
     url: Option<&str>,
@@ -1158,7 +1162,7 @@ fn ensure_agent_tab(
     })?
 }
 
-fn agent_navigate(
+pub(crate) fn agent_navigate(
     app: &AppHandle,
     state: &BrowserState,
     tab_id: &str,
@@ -1281,23 +1285,46 @@ pub async fn execute_agent_tool(
                 .unwrap_or_default();
             let url = validate_agent_navigation(raw, &blocked_hosts).await?;
             let url = url.as_str().to_string();
+            // BRT-02：页面动作统一经 Provider 契约执行；策略校验保留在本层。
+            let provider = TauriWebViewProvider::new(app.clone(), state.clone());
             let tab_id = match agent_tab_id(&state, &arguments)? {
                 Some(tab_id) => tab_id,
-                None => ensure_agent_tab(&app, &state, Some(&url))?.id,
+                None => provider
+                    .create_session(SessionSpec {
+                        actor: Actor::Agent,
+                        initial_url: Some(url.clone()),
+                        persistent_profile: false,
+                    })
+                    .await
+                    .map_err(|error| error.message)?,
             };
-            let tab = agent_navigate(&app, &state, &tab_id, &url)?;
+            let result = provider
+                .navigate(&tab_id, &url)
+                .await
+                .map_err(|error| error.message)?;
             Ok(json!({
                 "status": "navigated",
-                "tabId": tab.id,
-                "url": tab.url,
+                "tabId": result.tab_id,
+                "url": result.final_url,
             }))
         }
         "browser_read_page" => {
+            let provider = TauriWebViewProvider::new(app.clone(), state.clone());
             let tab_id = match agent_tab_id(&state, &arguments)? {
                 Some(tab_id) => tab_id,
-                None => ensure_agent_tab(&app, &state, None)?.id,
+                None => provider
+                    .create_session(SessionSpec {
+                        actor: Actor::Agent,
+                        initial_url: None,
+                        persistent_profile: false,
+                    })
+                    .await
+                    .map_err(|error| error.message)?,
             };
-            let snapshot = read_snapshot(&state, &tab_id).await?;
+            let snapshot = provider
+                .snapshot(&tab_id)
+                .await
+                .map_err(|error| error.message)?;
             Ok(serde_json::to_value(snapshot).map_err(|error| error.to_string())?)
         }
         "browser_click" => {
@@ -1306,9 +1333,25 @@ pub async fn execute_agent_tool(
             let snapshot_id = required_string(&arguments, &["snapshot_id", "snapshotId"])?;
             let ref_id = required_string(&arguments, &["ref", "ref_id", "refId"])?;
             let approval = optional_string(&arguments, &["approval_id", "approvalId"]);
-            let result =
-                execute_action(&state, &tab_id, snapshot_id, ref_id, "click", "", approval).await?;
-            Ok(result.value)
+            let provider = TauriWebViewProvider::new(app.clone(), state.clone());
+            let result = provider
+                .execute(
+                    &tab_id,
+                    PageAction {
+                        kind: ActionKind::Click,
+                        target: Some(ElementRef {
+                            ref_id: ref_id.to_string(),
+                            snapshot_id: snapshot_id.to_string(),
+                            generation: None,
+                        }),
+                        url: None,
+                        value: None,
+                        approval_id: approval.map(str::to_string),
+                    },
+                )
+                .await
+                .map_err(|error| error.message)?;
+            Ok(result)
         }
         "browser_fill" => {
             let tab_id = agent_tab_id(&state, &arguments)?
@@ -1320,10 +1363,25 @@ pub async fn execute_agent_tool(
                 return Err("填写内容超过 4000 字节".to_string());
             }
             let approval = optional_string(&arguments, &["approval_id", "approvalId"]);
-            let result =
-                execute_action(&state, &tab_id, snapshot_id, ref_id, "fill", text, approval)
-                    .await?;
-            Ok(result.value)
+            let provider = TauriWebViewProvider::new(app.clone(), state.clone());
+            let result = provider
+                .execute(
+                    &tab_id,
+                    PageAction {
+                        kind: ActionKind::Fill,
+                        target: Some(ElementRef {
+                            ref_id: ref_id.to_string(),
+                            snapshot_id: snapshot_id.to_string(),
+                            generation: None,
+                        }),
+                        url: None,
+                        value: Some(text.to_string()),
+                        approval_id: approval.map(str::to_string),
+                    },
+                )
+                .await
+                .map_err(|error| error.message)?;
+            Ok(result)
         }
         "browser_task_create" => {
             let value = super::task_tools::create(&state, &arguments)?;
@@ -1346,6 +1404,20 @@ pub async fn execute_agent_tool(
 }
 
 /* ---------------- 任务工作台命令（BW-07 UI 入口） ---------------- */
+
+/// BRT-02：上报当前浏览器后端与能力矩阵，供 UI 展示与工具池过滤。
+#[tauri::command]
+pub fn browser_provider_info(
+    app: AppHandle,
+    state: State<'_, BrowserState>,
+) -> Result<Value, String> {
+    let provider = TauriWebViewProvider::new(app, state.inner().clone());
+    Ok(json!({
+        "kind": provider.kind(),
+        "contractVersion": PROVIDER_CONTRACT_VERSION,
+        "capabilities": provider.capabilities(),
+    }))
+}
 
 #[tauri::command]
 pub fn browser_tasks(
@@ -1562,6 +1634,7 @@ pub(super) async fn e2e_bridge_impl(
             serde_json::to_value(snapshot).map_err(|error| error.to_string())
         }
         "task_create" => super::task_tools::create(&state, &payload),
+        "task_get" => super::task_tools::get(&state, &payload),
         "task_control" => {
             let verb = required_string(&payload, &["verb"])?.to_string();
             let mut arguments = payload.clone();
