@@ -348,3 +348,5 @@ VERIFIED: no residue
 2. 由你使用 Pegasus 在独立测试仓库完成一次真实开发任务，确认界面是否好用。
 3. 按需清理测试租户 `ux32-auth-test-309a9022`、`/tmp/ipx-ux32-acceptance` 与本地运行时。
 4. 确认后再决定是否合并 Draft PR #1。
+
+2026-12-07 决策：测试租户保留供人工复核；Draft PR #1 暂不合并，分支 `codex/e2e-04b-desktop-orchestration` 与 PR 保持现状。
