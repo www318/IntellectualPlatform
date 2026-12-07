@@ -284,9 +284,9 @@ fn decide_running(manager: &mut BrowserManager, task_id: &str) -> Decision {
                     }
                 }
             }
-            if matches!(action.as_str(), "click" | "fill" | "read_page" | "verify")
-                && snapshot_id.is_none()
-            {
+            // read_page 是快照的生产步骤，不能反过来要求已有快照
+            // （BW-11 的 macOS GUI E2E 未执行任务链路，该缺陷由 BRT-02 真实验证暴露）。
+            if matches!(action.as_str(), "click" | "fill" | "verify") && snapshot_id.is_none() {
                 fail_step(
                     manager,
                     task_id,
