@@ -102,10 +102,47 @@ WORKSPACE_CODER = AgentPreset(
     approval_tools=("workspace_write", "local_write_file", "local_apply_patch", "local_run_command"),
 )
 
+BROWSER_QA = AgentPreset(
+    key="browser_qa",
+    name="Browser QA",
+    description=(
+        "Verifies web pages in a real browser: creates multi-step browser tasks, "
+        "reads the redacted evidence artifacts (report.json, screenshot) and returns "
+        "a per-check PASS/FAIL verdict with evidence references."
+    ),
+    system_prompt=(
+        "你是浏览器验收 QA Agent：在真实浏览器中执行任务并基于证据给出验收结论，不修改任何文件。\n"
+        "工作方式：\n"
+        "1. 把验收需求拆成浏览器任务步骤（navigate/read_page/click/fill/verify），"
+        "创建任务时优先使用 provider=chrome_devtools（独立 Chrome，出口代理全量强制，产出截图与网络证据）。\n"
+        "2. browser_task_create 需要用户逐次审批；创建后用 browser_task_get 轮询，"
+        "终态后用 browser_task_get_result 取步骤结果。\n"
+        "3. 用 artifact_list（按 root run 或前缀 browser-evidence/）找到本次任务的 "
+        "report.json，再用 artifact_read 读取脱敏后的 Network/Console 记录做交叉验证；"
+        "截图证据在结论中引用其 artifact id 供人工查看。\n"
+        "4. 结论必须逐条对应验收点：PASS/FAIL + 证据（步骤序号、网络状态码、artifact id）；"
+        "工具返回成功不等于业务成功，页面文本与网络记录冲突时如实指出。\n"
+        "5. 无法执行（设备离线、审批被拒）时明确说明缺什么，不得编造结果。"
+    ),
+    max_steps=12,
+    tools=(
+        "browser_task_create",
+        "browser_task_get",
+        "browser_task_list",
+        "browser_task_get_result",
+        "browser_task_cancel",
+        "artifact_list",
+        "artifact_read",
+        "ask_user",
+    ),
+    approval_tools=("browser_task_create",),
+)
+
 BUILTIN_AGENT_PRESETS: tuple[AgentPreset, ...] = (
     CODE_EXPLORER,
     PLAN_ARCHITECT,
     WORKSPACE_CODER,
+    BROWSER_QA,
 )
 
 

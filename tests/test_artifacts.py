@@ -27,6 +27,10 @@ def _fake_storage(monkeypatch) -> dict:
         def put_object(self, Bucket, Key, Body, ContentType):  # noqa: N803 - boto3 参数名
             stored[Key] = (Body, ContentType)
 
+        def get_object(self, Bucket, Key):  # noqa: N803 - BRT-12 artifact_read 需要读回
+            body, _ = stored[Key]
+            return {"Body": io.BytesIO(body)}
+
     monkeypatch.setattr(object_storage, "ensure_bucket", lambda: None)
     monkeypatch.setattr(object_storage, "bucket_name", lambda: "test-bucket")
     monkeypatch.setattr(object_storage, "internal_client", lambda: Storage())
@@ -166,3 +170,47 @@ def test_magic_rejects_spoofed_or_truncated_images():
         magic.validate(magic.JPEG, b"\xff\xd8\xff truncated without marker")
     with pytest.raises(magic.ArtifactRejected):
         magic.validate(magic.PNG, b"")
+
+
+def test_agent_artifact_tools_list_read_and_image_metadata(monkeypatch):
+    # BRT-12：Browser QA 的证据读取面。列表、JSON 正文与图片元数据三种行为。
+    _fake_storage(monkeypatch)
+    account = register_account("Artifact Tenant")
+    tenant = account["user"]["tenant_id"]
+    user = account["user"]["id"]
+    evidence = b'{"kind":"browser-task-evidence","network":[{"method":"GET","url":"https://a.test/x","status":200}]}'
+    with TestClient(app) as client:
+        created = _publish(client, account, evidence, filename="report.json",
+                           media_type="application/json", name="browser evidence")
+        assert created.status_code == 201, created.text
+        report_id = created.json()["id"]
+        shot = _publish(client, account, b"\x89PNG\r\n\x1a\n" + b"ihdr-bytes",
+                        filename="screenshot.png", media_type="image/png", name="browser shot")
+        assert shot.status_code == 201, shot.text
+        shot_id = shot.json()["id"]
+
+    from services.api import database
+    from services.artifacts import tools as artifact_tools
+
+    db = database.connect(tenant)
+    try:
+        listing = artifact_tools.run_tool(
+            "artifact_list", {"limit": 10}, db=db, tenant_id=tenant, user_id=user,
+        )
+        ids = {item["id"] for item in listing["artifacts"]}
+        assert {report_id, shot_id} <= ids
+
+        doc = artifact_tools.run_tool(
+            "artifact_read", {"artifact_id": report_id}, db=db, tenant_id=tenant, user_id=user,
+        )
+        assert doc["media_type"] == "application/json"
+        assert "browser-task-evidence" in doc["content"]
+        assert doc["truncated"] is False
+
+        image = artifact_tools.run_tool(
+            "artifact_read", {"artifact_id": shot_id}, db=db, tenant_id=tenant, user_id=user,
+        )
+        assert image["content"] is None
+        assert image["media_type"] == "image/png"
+    finally:
+        db.close()

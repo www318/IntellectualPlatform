@@ -498,32 +498,8 @@ def seed_agent_platform(db, tenant_id: str, user_id: str) -> str:
                                            "text": {"type": "string", "minLength": 1, "maxLength": 4000}},
           "required": ["snapshot_id", "ref", "text"], "additionalProperties": False}, "HIGH"),
         # BW-06：Browser Task Runtime。任务动作最终仍经桌面端 Action Engine 派发，
-        # 网关侧不为任务工具开安全旁路；schema 与 V119 迁移保持一致。
-        ("browser_task_create",
-         "Create a multi-step browser task on the IPX desktop browser. The desktop validates the plan, enforces budgets and routes every page action through the action-safety engine. Steps use actions navigate/read_page/click/fill/wait/verify; click/fill/verify require a preceding read_page. Irreversible operations (payment, account deletion) are rejected. Requires user approval. 创建多步浏览器任务（计划校验+预算强制，逐次审批）",
-         {"type": "object", "properties": {
-             "goal": {"type": "string", "minLength": 1, "maxLength": 2000},
-             "root_run_id": {"type": "string", "minLength": 1, "maxLength": 128},
-             "parent_run_id": {"type": "string", "maxLength": 128},
-             "steps": {"type": "array", "minItems": 1, "maxItems": 100, "items": {
-                 "type": "object", "properties": {
-                     "action": {"type": "string", "enum": ["navigate", "read_page", "click", "fill", "wait", "verify"]},
-                     "input": {"type": "object"}},
-                 "required": ["action"], "additionalProperties": False}},
-             "budget": {"type": "object", "properties": {
-                 "maxSteps": {"type": "integer", "minimum": 1, "maximum": 100},
-                 "maxRuntimeSeconds": {"type": "integer", "minimum": 1, "maximum": 3600},
-                 "maxTabs": {"type": "integer", "minimum": 1, "maximum": 10},
-                 "maxSnapshotBytes": {"type": "integer", "minimum": 1024},
-                 "maxRetriesPerStep": {"type": "integer", "minimum": 0, "maximum": 5},
-                 "approvalWaitSeconds": {"type": "integer", "minimum": 10, "maximum": 3600},
-                 "maxConsecutiveFailures": {"type": "integer", "minimum": 1},
-                 "maxPageReadBytes": {"type": "integer", "minimum": 1024},
-                 "maxDownloadBytes": {"type": "integer", "minimum": 0},
-                 "maxModelTokens": {"type": "integer", "minimum": 0},
-                 "maxCostMicrousd": {"type": "integer", "minimum": 0}},
-                 "additionalProperties": False}},
-          "required": ["goal", "root_run_id", "steps"], "additionalProperties": False}, "MEDIUM"),
+        # 网关侧不为任务工具开安全旁路。browser_task_create 单独按 1.1.0 补种
+        # （provider 参数，见下方与 V148 迁移），其余任务工具 schema 与 V119 一致。
         ("browser_task_get",
          "Get one browser task with its steps, status, budget usage and pending approval. 查询单个浏览器任务",
          {"type": "object", "properties": {"task_id": {"type": "string", "minLength": 1, "maxLength": 128}},
@@ -566,6 +542,74 @@ def seed_agent_platform(db, tenant_id: str, user_id: str) -> str:
             "INSERT INTO tool_definitions(id,tenant_id,name,version,description,input_schema_json,transport,risk_level) "
             "VALUES(?,?,?,'1.0.0',?,?,'device',?) ON CONFLICT (tenant_id,name,version) DO NOTHING",
             (str(uuid.uuid4()), tenant_id, name, description, json.dumps(schema), risk),
+        )
+    # BRT-04：browser_task_create 1.1.0（provider 参数），与 V148 迁移保持一致。
+    create_schema = {
+        "type": "object", "properties": {
+            "goal": {"type": "string", "minLength": 1, "maxLength": 2000},
+            "root_run_id": {"type": "string", "minLength": 1, "maxLength": 128},
+            "parent_run_id": {"type": "string", "maxLength": 128},
+            "provider": {"type": "string", "enum": ["tauri_webview", "chrome_devtools"],
+                         "default": "tauri_webview"},
+            "steps": {"type": "array", "minItems": 1, "maxItems": 100, "items": {
+                "type": "object", "properties": {
+                    "action": {"type": "string", "enum": ["navigate", "read_page", "click", "fill", "wait", "verify"]},
+                    "input": {"type": "object"}},
+                "required": ["action"], "additionalProperties": False}},
+            "budget": {"type": "object", "properties": {
+                "maxSteps": {"type": "integer", "minimum": 1, "maximum": 100},
+                "maxRuntimeSeconds": {"type": "integer", "minimum": 1, "maximum": 3600},
+                "maxTabs": {"type": "integer", "minimum": 1, "maximum": 10},
+                "maxSnapshotBytes": {"type": "integer", "minimum": 1024},
+                "maxRetriesPerStep": {"type": "integer", "minimum": 0, "maximum": 5},
+                "approvalWaitSeconds": {"type": "integer", "minimum": 10, "maximum": 3600},
+                "maxConsecutiveFailures": {"type": "integer", "minimum": 1},
+                "maxPageReadBytes": {"type": "integer", "minimum": 1024},
+                "maxDownloadBytes": {"type": "integer", "minimum": 0},
+                "maxModelTokens": {"type": "integer", "minimum": 0},
+                "maxCostMicrousd": {"type": "integer", "minimum": 0}},
+                "additionalProperties": False}},
+        "required": ["goal", "root_run_id", "steps"], "additionalProperties": False,
+    }
+    db.execute(
+        "INSERT INTO tool_definitions(id,tenant_id,name,version,description,input_schema_json,transport,risk_level) "
+        "VALUES(?,?,?,'1.1.0',?,?,'device','MEDIUM') ON CONFLICT (tenant_id,name,version) DO NOTHING",
+        (
+            str(uuid.uuid4()), tenant_id, "browser_task_create",
+            "Create a multi-step browser task on the IPX desktop browser. The desktop validates the plan, "
+            "enforces budgets and routes every page action through the action-safety engine. Optional provider "
+            "selects the browser backend: tauri_webview (default) or chrome_devtools (isolated Chrome with "
+            "enforced egress proxy and evidence artifacts). Requires user approval. "
+            "创建多步浏览器任务（计划校验+预算强制+后端选择，逐次审批）",
+            json.dumps(create_schema),
+        ),
+    )
+    # BRT-12：证据读取工具（builtin），与 V149 迁移一致；只定义不默认绑定，
+    # 由 Browser QA 预设按职责绑定。
+    for artifact_name, artifact_desc, artifact_schema in (
+        (
+            "artifact_list",
+            "List deliverable artifacts visible to the current user, optionally filtered by run id and "
+            "artifact key prefix (e.g. browser-evidence/). 交付物列表：按 run 或 key 前缀查找证据",
+            {"type": "object", "properties": {
+                "run_id": {"type": "string", "maxLength": 64},
+                "artifact_key_prefix": {"type": "string", "maxLength": 160},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200}},
+             "additionalProperties": False},
+        ),
+        (
+            "artifact_read",
+            "Read the text content of a JSON/Markdown/CSV/HTML artifact (truncated); image artifacts "
+            "return metadata only. 读取文本交付物正文；图片仅返回元数据",
+            {"type": "object", "properties": {
+                "artifact_id": {"type": "string", "minLength": 8, "maxLength": 64}},
+             "required": ["artifact_id"], "additionalProperties": False},
+        ),
+    ):
+        db.execute(
+            "INSERT INTO tool_definitions(id,tenant_id,name,version,description,input_schema_json,transport,risk_level) "
+            "VALUES(?,?,?,'1.0.0',?,?,'builtin','LOW') ON CONFLICT (tenant_id,name,version) DO NOTHING",
+            (str(uuid.uuid4()), tenant_id, artifact_name, artifact_desc, json.dumps(artifact_schema)),
         )
     # Read access is restricted to the device's configured workspace and still
     # requires the device capability grant before it becomes planner-visible.
@@ -634,7 +678,8 @@ def seed_agent_platform(db, tenant_id: str, user_id: str) -> str:
         ("browser_task_get_result", False),
     ):
         browser_tool = db.execute(
-            "SELECT id FROM tool_definitions WHERE tenant_id=? AND name=? AND version='1.0.0'",
+            "SELECT id FROM tool_definitions WHERE tenant_id=? AND name=? AND enabled "
+            "ORDER BY version DESC LIMIT 1",
             (tenant_id, name),
         ).fetchone()
         if browser_tool is None:

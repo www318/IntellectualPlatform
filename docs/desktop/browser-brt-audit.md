@@ -79,6 +79,7 @@
 | BW-12 Chrome 出口强制 | 已实现（`750002e`）；WKWebView 应用侧不可关闭已实测定论 | 8 条内网子资源全部过代理；ivar 路线崩溃证伪 |
 | BRT-04 任务级 Provider 选择 | 已实现（`33959c8`，迁移 V148） | provider-chrome 场景真实公网 3/3 |
 | BRT-08 证据管线 | 已实现（`57fdbc7` + `738d9b7`） | **发布腿真实网关冒烟通过**：一次性测试租户 + 真实 run，Chrome 任务终态后 report.json（脱敏 Network/Console）与 screenshot.png（262KB，PNG 魔数）经 POST /api/artifacts 落库、按 run_id 可查、预签名下载校验完整；测试租户已清理无残留 |
+| BRT-12 Browser QA Agent | 已实现（V149 + presets + artifact 内置工具） | 预设含 QA 角色（chrome_devtools 优先、证据交叉验证、逐条 PASS/FAIL）；artifact_list/artifact_read 接入 builtin 工具面（权限模型与 /api/artifacts 一致）；173 项相关测试通过 |
 
 ## 备注
 

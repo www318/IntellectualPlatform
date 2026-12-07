@@ -126,6 +126,8 @@ BROWSER_TOOL_NAMES = {
 }
 WEB_GUIDANCE_TOOL_NAMES = {"web_guidance_search", "web_guidance_retrieve", "web_guidance_verify"}
 WORKSPACE_TOOL_NAMES = {"workspace_write", "workspace_read", "workspace_list", "publish_artifact"}
+# BRT-12：Browser QA 等角色读取 run 关联证据（browser-evidence/*）的内置工具。
+ARTIFACT_TOOL_NAMES = {"artifact_list", "artifact_read"}
 EDIT_TOOL_NAMES = {"local_write_file", "local_apply_patch"}
 
 
@@ -196,6 +198,8 @@ _TOOL_CAPABILITY_LABELS = {
     "workspace_list": "浏览工作区目录",
     "workspace_write": "写入或修改工作区文件（需要审批）",
     "publish_artifact": "把结果发布为交付物",
+    "artifact_list": "查找本次运行产出的交付物与证据",
+    "artifact_read": "读取文本证据内容做核对",
     "local_read_file": "读取你授权的本机文件",
     "local_list_dir": "浏览你授权的本机目录",
     "local_search_files": "搜索你授权的本机文件",
@@ -3390,6 +3394,16 @@ async def execute_agent_run(
                 return await run_tool(tool_name, tool_arguments)
             if tool_name in WORKSPACE_TOOL_NAMES:
                 return _workspace_tool(tool_name, tool_arguments, db=db)
+            if tool_name in ARTIFACT_TOOL_NAMES:
+                # BRT-12：证据闭环的读取侧。权限模型与 /api/artifacts 完全一致
+                # （租户隔离 + 属主/管理员可见），不新增数据平面。
+                from services.artifacts import tools as artifact_tools
+
+                return artifact_tools.run_tool(
+                    tool_name, tool_arguments,
+                    db=db, tenant_id=auth["tenant"], user_id=auth.get("sub"),
+                    can_read_all=is_admin(db, auth),
+                )
             if tool_name in KG_TOOL_NAMES:
                 from services.knowledge_graph.tools import run_tool as run_kg_tool
 
