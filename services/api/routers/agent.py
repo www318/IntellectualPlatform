@@ -53,6 +53,7 @@ from services.agent_runtime.planner import (
     build_plan, infer_tool_bias, is_self_inquiry, is_small_talk,
 )
 from services.agent_runtime.presets import compose_system_prompt
+from services.agent_runtime.redaction import redact_json
 from services.agent_runtime.tool_selector import extract_command
 from services.api import document_versions
 from services.api.agent_versions import diff_versions, ensure_agent_version, rollback_to_version, run_snapshot
@@ -3048,7 +3049,17 @@ async def execute_agent_run(
             try:
                 check_budget(db, auth["tenant"], run_id=run_id)
                 if use_knowledge:
-                    rag_answer = rag.answer(body.question, body.limit)
+                    # 零计划直答同样要遵守流式契约：用户在 stream 端点上等待的是
+                    # 逐段出现的答案，而不是最后一次性返回。阻塞端点保持原样。
+                    if on_event is not None:
+                        rag_answer = await rag.answer_streaming(
+                            body.question, body.limit,
+                            on_delta=lambda text: emit({
+                                "type": "delta", "run_id": run_id, "text": text,
+                            }),
+                        )
+                    else:
+                        rag_answer = rag.answer(body.question, body.limit)
             except BudgetExceeded as error:
                 # Fail the run with the budget message so the workbench shows why
                 # the answer stopped, instead of a generic model failure.
@@ -4032,9 +4043,56 @@ async def execute_agent_run(
         preferred_result = preferred_answer_result(plan.steps, outcomes)
         final_result = completed[-1].result if completed else None
         answer_text = result_to_answer(preferred_result) if preferred_result is not None else ""
+        # 来自 RAG 插件的答案已经是给用户看的正文；后续针对模型口吻的清洗
+        # （例如去掉“工具不可用”的过时声明）会改动它的空白与段落，导致同一个
+        # 问题在两个知识入口上的回答不再逐字节一致。
+        answer_from_rag = False
         # 引用属于 Run 中成功步骤的证据集合，不能只看最后一个工具的返回值。
         # 同一文档块/URL 只展示一次，失败步骤不贡献引用。
         citations = citations_from_steps(plan.steps, outcomes)
+        # 纯知识检索计划（knowledge_search / kg_*）在没有可用合成模型时，
+        # 工具返回的是证据载荷而不是回答。必须回到 RAG 插件生成同一份
+        # 有引用的答案，与 /query 端点保持契约一致，也不能把原始 JSON
+        # 当成最终回答推到界面。流式端点同时逐段推送答案。
+        knowledge_steps = [
+            step for step, outcome in zip(plan.steps, outcomes)
+            if outcome.status == "completed"
+            and (step.tool == KNOWLEDGE_SEARCH or step.tool.startswith("kg_"))
+        ]
+        knowledge_only = (
+            bool(completed)
+            and len(knowledge_steps) == len(completed)
+            and rag is not None
+            and chat_client is None
+            and not any(
+                isinstance(outcome.result, dict)
+                and str(outcome.result.get("answer") or "").strip()
+                for outcome in completed
+            )
+        )
+        if knowledge_only:
+            try:
+                if on_event is not None:
+                    grounded = await rag.answer_streaming(
+                        body.question, body.limit,
+                        on_delta=lambda text: emit({
+                            "type": "delta", "run_id": run_id, "text": text,
+                        }),
+                    )
+                else:
+                    grounded = rag.answer(body.question, body.limit)
+                grounded_text = str(grounded.get("answer") or "")
+                if grounded_text.strip():
+                    answer_text = grounded_text
+                    answer_from_rag = True
+                    citations = [
+                        item for item in (grounded.get("citations") or [])
+                        if isinstance(item, dict)
+                    ] or citations
+            except Exception:
+                logging.getLogger("ipx.agent").warning(
+                    "knowledge answer fallback failed", exc_info=True,
+                )
         has_multiple_tool_outcomes = len(completed) > 1 or bool(failed)
         denies_executed_tool = bool(completed) and mentions_tool_availability_denial(answer_text)
         # A retrieval plugin already returns a grounded, cited answer. For other
@@ -4202,7 +4260,8 @@ async def execute_agent_run(
         elif verification_summary in {"failed", "mixed"}:
             answer_text = (answer_text + "\n\n验证未通过，结果见执行记录。").strip()
 
-        answer_text = strip_successful_tool_denials(answer_text, executed_tools)
+        if not answer_from_rag:
+            answer_text = strip_successful_tool_denials(answer_text, executed_tools)
         if completed and not answer_text:
             answer_text = "工具已成功执行，但没有返回可整理成回答的文本；请查看下方执行结果和来源。"
         answer_text = strip_citation_markers(answer_text)
