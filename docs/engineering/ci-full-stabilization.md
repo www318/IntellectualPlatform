@@ -193,7 +193,7 @@ CI 环境缺少的可选工具导致的跳过（例如本地已构建的原生�
 - 失败基线 Run：
   https://github.com/www318/IntellectualPlatform/actions/runs/47757488812
 - 修复后 Run（12/12 Job 全部通过）：
-  https://github.com/www318/IntellectualPlatform/actions/runs/47769023135
+  https://github.com/www318/IntellectualPlatform/actions/runs/47771203018
 
 ## 8. 构建时间与资源
 
