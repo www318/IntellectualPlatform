@@ -43,7 +43,9 @@ jobs:
       # 历史不可修改。任何一项不通过都必须在跑测试之前失败。
       - run: python scripts/check_migration_integrity.py
       - run: python -m compileall -q services
-      - run: pytest -q
+      # MCP 参考服务的 HTTP 一致性测试需要各语言构建产物，由 mcp-examples
+      # job 负责；这里排除，避免在没有二进制的环境里产生 FileNotFoundError。
+      - run: pytest -q --ignore=tests/test_mcp_http_services.py
       # 测试已经把库迁移完，这里再对照 flyway_schema_history 检查结构与历史一致。
       - run: python scripts/check_migration_integrity.py --database-url "$IPX_TEST_DATABASE_URL"
   gateway:
@@ -81,6 +83,12 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: make build-mcp-examples
       - run: python scripts/test_mcp_consistency.py
+      # 七种语言的 HTTP 一致性测试必须在构建之后真实执行；缺任何一个二进制
+      # 都会显式失败，而不是被跳过。
+      - run: python -m pytest tests/test_mcp_http_services.py -q
+        env:
+          # 该测试只启动本地服务进程，不需要 PostgreSQL；跳过需要数据库的 session fixture。
+          IPX_UNIT_ONLY: '1'
   native:
     runs-on: ubuntu-latest
     services:
