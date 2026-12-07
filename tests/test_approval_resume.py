@@ -42,12 +42,14 @@ def test_failed_step_keeps_the_same_shape_on_the_resume_path():
 
     async def executor(step, arguments):
         calls.append(step.tool)
-        if step.tool == "fail":
+        if step.tool == "local_read_file":
             raise RuntimeError("boom")
         return {"ok": True}
 
     plan = Plan(question="failures", steps=[
-        PlanStep(step_id="step1", tool="fail", arguments={}, max_attempts=1),
+        # 用已知的只读工具代表“确定失败”：未知工具失败会被保守地记为
+        # uncertain（副作用可能已发生），那属于另一条安全语义。
+        PlanStep(step_id="step1", tool="local_read_file", arguments={}, max_attempts=1),
         PlanStep(step_id="step2", tool="independent", arguments={}),
         PlanStep(
             step_id="step3", tool="dependent",
@@ -61,13 +63,13 @@ def test_failed_step_keeps_the_same_shape_on_the_resume_path():
 
     first = asyncio.run(execute_plan(plan, executor))
     assert [outcome.status for outcome in first] == ["failed", "completed", "completed", "skipped"]
-    assert sorted(calls) == ["dependent", "fail", "independent"]
+    assert sorted(calls) == ["dependent", "independent", "local_read_file"]
 
     calls.clear()
     # 恢复：独立步骤从账本回放，失败步骤（不在账本里）重跑，依赖关系不变。
     resumed = asyncio.run(execute_plan(plan, executor, replayed={"step2": {"ok": True}}))
     assert [outcome.status for outcome in resumed] == ["failed", "completed", "completed", "skipped"]
-    assert sorted(calls) == ["dependent", "fail"]
+    assert sorted(calls) == ["dependent", "local_read_file"]
 
 
 def test_approval_completion_hands_control_back_to_the_run(tmp_path, monkeypatch):
