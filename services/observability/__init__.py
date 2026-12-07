@@ -13,7 +13,7 @@ from .agent import (
     update_span_status,
 )
 from .agent import span as agent_span
-from .otel import extract_context, record_exception, setup_tracing, span, trace_headers
+from .otel import enabled, extract_context, record_exception, setup_tracing, span, trace_headers
 
 __all__ = [
     # Historical OpenTelemetry API.
@@ -22,6 +22,7 @@ __all__ = [
     "record_exception",
     "trace_headers",
     "extract_context",
+    "enabled",
     # Agent trace data and persistence API.
     "AgentTraceContext",
     "new_trace_context",

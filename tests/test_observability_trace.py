@@ -23,9 +23,11 @@ def test_enabled_tracing_injects_and_extracts_trace_context(monkeypatch):
     pytest.importorskip("opentelemetry.sdk")
     from opentelemetry.sdk.trace import TracerProvider
 
+    from services.observability.otel import tracing
+
     provider = TracerProvider()
-    monkeypatch.setattr(observability, "_ENABLED", True)
-    monkeypatch.setattr(observability, "_TRACER", provider.get_tracer("ipx-test"))
+    monkeypatch.setattr(tracing, "_ENABLED", True)
+    monkeypatch.setattr(tracing, "_TRACER", provider.get_tracer("ipx-test"))
 
     with observability.span("ipx.test", {"ipx.tenant_id": "t1"}):
         headers = observability.trace_headers()
