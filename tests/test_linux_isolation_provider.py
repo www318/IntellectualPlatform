@@ -369,27 +369,29 @@ def test_real_cancel_reclaims_detached_children(tmp_path):
             env={"PATH": "/usr/bin:/bin"},
             provider=provider,
         )
+        # The child detaches into its own session and keeps writing a heartbeat
+        # in the private tmpfs. Once the sandbox init exits, the PID namespace
+        # must take the child down: the heartbeat must stop growing.
         handle = await supervisor.spawn([PYTHON, "-c", textwrap.dedent("""
             import os, time
             child = os.fork()
             if child == 0:
                 os.setsid()
-                status = open("/proc/self/status").read()
-                nspid = [line for line in status.splitlines() if line.startswith("NSpid")][0]
-                open("/tmp/child.pid", "w").write(nspid.split(":")[-1].strip())
-                time.sleep(60)
-                os._exit(0)
+                while True:
+                    with open("/tmp/heartbeat", "a") as handle:
+                        handle.write("x")
+                    time.sleep(0.05)
+            time.sleep(0.3)
             print("parent-exit", flush=True)
         """)], limit=2 * 1024 * 1024)
         try:
             await asyncio.wait_for(handle.process.wait(), timeout=10)
-            await asyncio.sleep(0.2)
-            pid_file = os.path.join(handle.prepared.root, "tmp", "child.pid")
-            host_pid = int(open(pid_file).read().strip())
             await supervisor.terminate(handle)
-            await asyncio.sleep(0.2)
-            with pytest.raises(ProcessLookupError):
-                os.kill(host_pid, 0)
+            await asyncio.sleep(0.3)
+            heartbeat = os.path.join(handle.prepared.root, "tmp", "heartbeat")
+            first = os.path.getsize(heartbeat)
+            await asyncio.sleep(0.4)
+            assert os.path.getsize(heartbeat) == first
         finally:
             if handle.process.returncode is None:
                 await supervisor.terminate(handle)
