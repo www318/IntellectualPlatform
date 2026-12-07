@@ -119,7 +119,13 @@ def test_external_mcp_closed_loop(mcp_server, monkeypatch):
         account = register_account(tenant_name="MCP Hub", name="Requester", email="hub@example.test")
         tenant_id = account["user"]["tenant_id"]
         requester = {**headers, "Authorization": f"Bearer {account['access_token']}"}
-        agent = client.get("/api/agents", headers=requester).json()[0]
+        # 内置 Agent 只读，工具绑定必须在租户自建 Agent 上完成。
+        created = client.post(
+            "/api/agents", headers=requester,
+            json={"name": "MCP Hub Agent", "description": ""},
+        )
+        assert created.status_code == 201, created.text
+        agent = created.json()
 
         # 1. Install from a manifest: register + probe + discover + policy.
         installed = client.post("/api/mcp/manifests", headers=requester, json=_manifest(mcp_server["endpoint"]))
