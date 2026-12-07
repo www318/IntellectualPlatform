@@ -16,12 +16,14 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException
 
 from services.agent_runtime.harness import HarnessCapabilities, HarnessUnavailable, adapter_for
+from services.agent_runtime.external import DEFAULT_MAX_OUTPUT_BYTES
 from services.agent_runtime.harness_capabilities import (
     CapabilityContractError,
     adapter_declared_flags,
     harness_capability_view,
     normalize_declared_capabilities,
 )
+from services.agent_runtime.isolation import ISOLATION_MODES
 from services.api.database import get_db, is_integrity_error
 from services.api.routers.common import audit, require_admin
 from services.api.routers.models import (
@@ -208,6 +210,20 @@ def _validate_harness_config(kind: str, config) -> dict:
         if name not in cleaned_env:
             cleaned_env.append(name)
 
+    # Isolation is selected by the server, never by client-supplied sandbox
+    # arguments. The only per-Harness knob is whether isolation is mandatory.
+    execution_isolation = str(config.get("execution_isolation") or "compat").strip().lower()
+    if execution_isolation not in ISOLATION_MODES:
+        raise HTTPException(422, "execution_isolation 只支持 compat 或 required")
+
+    max_output_bytes = config.get("max_output_bytes", DEFAULT_MAX_OUTPUT_BYTES)
+    if (
+        isinstance(max_output_bytes, bool)
+        or not isinstance(max_output_bytes, int)
+        or not 1024 <= max_output_bytes <= 512 * 1024 * 1024
+    ):
+        raise HTTPException(422, "max_output_bytes 必须是 1024-536870912 的整数")
+
     try:
         declared = normalize_declared_capabilities(config.get("declared_capabilities"))
     except CapabilityContractError as error:
@@ -218,6 +234,8 @@ def _validate_harness_config(kind: str, config) -> dict:
         "protocol": protocol,
         "timeout_seconds": timeout,
         "heartbeat_timeout_seconds": heartbeat_timeout,
+        "max_output_bytes": max_output_bytes,
+        "execution_isolation": execution_isolation,
         "env": cleaned_env,
     }
     if declared:

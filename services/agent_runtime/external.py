@@ -23,13 +23,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from services.agent_runtime.isolation import SandboxSupervisor
+from services.agent_runtime.isolation import (
+    SandboxSupervisor,
+    isolation_required,
+    terminate_process_group,
+)
 
 LINE_LIMIT = 2 * 1024 * 1024
 STDERR_LIMIT = 64 * 1024
 MAX_INVALID_LINES = 20
 DEFAULT_TIMEOUT_SECONDS = 600
 DEFAULT_HEARTBEAT_TIMEOUT = 60
+DEFAULT_MAX_OUTPUT_BYTES = 64 * 1024 * 1024
 
 _BASE_ENV = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP", "SHELL", "USER")
 
@@ -230,6 +235,14 @@ def _heartbeat_timeout(config: dict[str, Any]) -> int:
     return value
 
 
+def _max_output_bytes(config: dict[str, Any]) -> int:
+    """Total stdout+stderr budget; flooding terminates the process."""
+    value = config.get("max_output_bytes", DEFAULT_MAX_OUTPUT_BYTES)
+    if isinstance(value, bool) or not isinstance(value, int) or not 1024 <= value <= 512 * 1024 * 1024:
+        return DEFAULT_MAX_OUTPUT_BYTES
+    return value
+
+
 def _environment(config: dict[str, Any], *, run_id: str, tenant_id: str, agent_id: str,
                  permission_mode: str) -> dict[str, str]:
     env = {name: os.environ[name] for name in _BASE_ENV if name in os.environ}
@@ -245,7 +258,30 @@ def _environment(config: dict[str, Any], *, run_id: str, tenant_id: str, agent_i
     return env
 
 
-async def _drain_stderr(stream: asyncio.StreamReader) -> bytes:
+class _OutputBudget:
+    """Shared stdout+stderr byte budget for one run."""
+
+    def __init__(self, limit: int):
+        self.limit = max(0, int(limit))
+        self.used = 0
+        self.exceeded = False
+
+    def add(self, size: int) -> bool:
+        self.used += max(0, int(size))
+        if self.limit and self.used > self.limit:
+            self.exceeded = True
+        return self.exceeded
+
+    @property
+    def error(self) -> str:
+        return f"外部 Harness 输出超过 {self.limit} 字节上限，已终止"
+
+
+async def _drain_stderr(
+    stream: asyncio.StreamReader,
+    budget: _OutputBudget | None = None,
+    process: asyncio.subprocess.Process | None = None,
+) -> bytes:
     kept = bytearray()
     while True:
         chunk = await stream.read(4096)
@@ -253,6 +289,8 @@ async def _drain_stderr(stream: asyncio.StreamReader) -> bytes:
             break
         if len(kept) < STDERR_LIMIT:
             kept.extend(chunk[: STDERR_LIMIT - len(kept)])
+        if budget is not None and budget.add(len(chunk)) and process is not None:
+            await terminate_process_group(process)
     return bytes(kept)
 
 
@@ -266,7 +304,11 @@ async def _stderr_text(task: asyncio.Task[bytes] | None) -> str:
     return data.decode("utf-8", "replace").strip()[-2000:]
 
 
-async def _lines(stream: asyncio.StreamReader, heartbeat_timeout: int | None = None):
+async def _lines(
+    stream: asyncio.StreamReader,
+    heartbeat_timeout: int | None = None,
+    budget: _OutputBudget | None = None,
+):
     while True:
         try:
             if heartbeat_timeout:
@@ -283,6 +325,8 @@ async def _lines(stream: asyncio.StreamReader, heartbeat_timeout: int | None = N
             return
         if not line:
             return
+        if budget is not None and budget.add(len(line)):
+            raise ExternalHarnessError(budget.error)
         yield line
 
 
@@ -306,6 +350,7 @@ async def _run_jsonl(
     workspace_dir: str,
     heartbeat_timeout: int | None = None,
     skills_text: str = "",
+    budget: _OutputBudget | None = None,
 ) -> None:
     request = {
         "type": "run",
@@ -328,7 +373,7 @@ async def _run_jsonl(
 
     invalid = 0
     assert process.stdout is not None
-    async for raw in _lines(process.stdout, heartbeat_timeout):
+    async for raw in _lines(process.stdout, heartbeat_timeout, budget):
         payload = _decode_event(raw)
         if payload is None:
             invalid += 1
@@ -387,7 +432,10 @@ async def _send(process: asyncio.subprocess.Process, payload: dict[str, Any]) ->
 
 
 async def _read_message(
-    process: asyncio.subprocess.Process, invalid: list[int], heartbeat_timeout: int | None = None
+    process: asyncio.subprocess.Process,
+    invalid: list[int],
+    heartbeat_timeout: int | None = None,
+    budget: _OutputBudget | None = None,
 ) -> dict[str, Any]:
     assert process.stdout is not None
     while True:
@@ -404,6 +452,8 @@ async def _read_message(
             raise ExternalHarnessError("ACP 输出单行超过 2 MiB") from error
         if not raw:
             raise ExternalHarnessError("ACP 进程在响应前退出")
+        if budget is not None and budget.add(len(raw)):
+            raise ExternalHarnessError(budget.error)
         payload = _decode_event(raw)
         if payload is None:
             invalid[0] += 1
@@ -481,10 +531,11 @@ async def _request(
     params: dict[str, Any],
     invalid: list[int],
     heartbeat_timeout: int | None = None,
+    budget: _OutputBudget | None = None,
 ) -> dict[str, Any]:
     await _send(process, {"jsonrpc": "2.0", "id": message_id, "method": method, "params": params})
     while True:
-        message = await _read_message(process, invalid, heartbeat_timeout)
+        message = await _read_message(process, invalid, heartbeat_timeout, budget)
         if "id" in message and message.get("id") == message_id and "method" not in message:
             error = message.get("error")
             if error:
@@ -511,6 +562,7 @@ async def _run_acp(
     workspace_dir: str,
     heartbeat_timeout: int | None = None,
     skills_text: str = "",
+    budget: _OutputBudget | None = None,
 ) -> None:
     invalid = [0]
     await _request(process, state, 1, "initialize", {
@@ -519,11 +571,11 @@ async def _run_acp(
             "fs": {"readTextFile": False, "writeTextFile": False},
             "terminal": False,
         },
-    }, invalid, heartbeat_timeout)
+    }, invalid, heartbeat_timeout, budget)
     session = await _request(process, state, 2, "session/new", {
         "cwd": workspace_dir,
         "mcpServers": [],
-    }, invalid, heartbeat_timeout)
+    }, invalid, heartbeat_timeout, budget)
     session_id = session.get("sessionId") or session.get("session_id")
     if not session_id:
         raise ExternalHarnessError("ACP session/new 没有返回 sessionId")
@@ -531,7 +583,7 @@ async def _run_acp(
     result = await _request(process, state, 3, "session/prompt", {
         "sessionId": session_id,
         "prompt": [{"type": "text", "text": prompt_text}],
-    }, invalid, heartbeat_timeout)
+    }, invalid, heartbeat_timeout, budget)
     stop_reason = str(result.get("stopReason") or "")
     if stop_reason == "cancelled":
         raise ExternalHarnessError("外部 Harness 取消了本次运行")
@@ -556,6 +608,7 @@ async def run_external_harness(
     protocol = _protocol(config, kind)
     timeout = _timeout(config)
     heartbeat_timeout = _heartbeat_timeout(config)
+    budget = _OutputBudget(_max_output_bytes(config))
     env = _environment(
         config, run_id=run_id, tenant_id=tenant_id, agent_id=agent_id,
         permission_mode=permission_mode,
@@ -567,17 +620,27 @@ async def run_external_harness(
             skills_file.write_text(skills_text, encoding="utf-8")
         except OSError:
             pass
-    # The Sandbox Supervisor owns process creation and teardown. With no
-    # isolation provider it runs in explicit ``unmanaged`` mode; a ready
-    # provider would start the process inside the OS boundary instead.
+    # The Sandbox Supervisor owns process creation and teardown. A ready
+    # provider isolates the process; otherwise the run is explicit
+    # ``unmanaged``. Harnesses marked ``execution_isolation=required`` (or a
+    # deployment with IPX_HARNESS_REQUIRE_ISOLATION) are refused outright when
+    # no provider is ready — never downgraded.
     supervisor = SandboxSupervisor(workspace_dir=workspace_dir, env=env)
+    if isolation_required(config) and not supervisor.isolated:
+        raise ExternalHarnessError(
+            "该 Harness 要求真实执行隔离，但当前没有可用的隔离 Provider："
+            + (supervisor.probe.reason or "未知原因")
+        )
     try:
         handle = await supervisor.spawn(command, limit=LINE_LIMIT)
     except (OSError, ValueError) as error:
         raise ExternalHarnessError(f"无法启动外部 Harness：{error}") from error
     process = handle.process
 
-    stderr_task = asyncio.create_task(_drain_stderr(process.stderr)) if process.stderr else None
+    stderr_task = (
+        asyncio.create_task(_drain_stderr(process.stderr, budget, process))
+        if process.stderr else None
+    )
     state = _RunState(emit)
     try:
         if protocol == "acp":
@@ -585,6 +648,7 @@ async def run_external_harness(
                 _run_acp(
                     process, state, question=question, workspace_dir=workspace_dir,
                     heartbeat_timeout=heartbeat_timeout, skills_text=skills_text,
+                    budget=budget,
                 ),
                 timeout=timeout,
             )
@@ -595,7 +659,7 @@ async def run_external_harness(
                     question=question, run_id=run_id, tenant_id=tenant_id,
                     agent_id=agent_id, permission_mode=permission_mode,
                     workspace_dir=workspace_dir, heartbeat_timeout=heartbeat_timeout,
-                    skills_text=skills_text,
+                    skills_text=skills_text, budget=budget,
                 ),
                 timeout=timeout,
             )
@@ -604,6 +668,8 @@ async def run_external_harness(
             await asyncio.wait_for(process.wait(), timeout=5 if not state.finished else 2)
         except asyncio.TimeoutError:
             pass
+        if budget.exceeded:
+            raise ExternalHarnessError(budget.error)
         if not state.finished and process.returncode not in (0, None):
             detail = await _stderr_text(stderr_task)
             raise ExternalHarnessError(
@@ -613,6 +679,8 @@ async def run_external_harness(
     except asyncio.TimeoutError:
         raise ExternalHarnessError(f"外部 Harness 执行超时（{timeout}s）", timeout=True) from None
     except ExternalHarnessError as error:
+        if budget.exceeded:
+            raise ExternalHarnessError(budget.error, timeout=error.timeout) from None
         detail = await _stderr_text(stderr_task)
         if detail and detail not in str(error):
             raise ExternalHarnessError((str(error) + "\n" + detail)[-2000:], timeout=error.timeout) from error

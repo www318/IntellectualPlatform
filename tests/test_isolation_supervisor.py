@@ -23,6 +23,7 @@ from services.agent_runtime.harness_capabilities import (
 )
 from services.agent_runtime.isolation import (
     ISOLATION_PROVIDER_ENV,
+    REQUIRE_ISOLATION_ENV,
     IsolationLimits,
     IsolationProbe,
     SandboxHandle,
@@ -174,6 +175,19 @@ def test_verified_isolation_is_driven_by_probe(monkeypatch):
     assert verified.isolation_ready is True
     assert verified.verification_source == "server:isolation:fake"
     assert verified.failure_reason == ""
+    # Real isolation still does not authorize the tool proxy (HARNESS-05).
+    declared = DeclaredCapabilities(
+        streaming=True, tools=True,
+        tool_request_proxy=True,
+        tool_proxy_protocols=("ipx-tool-proxy-v1",),
+        approval_wait=True,
+    )
+    effective = resolve_effective_capabilities(
+        kind="external", declared=declared, verified=verified,
+        tenant_policy=_ALLOW_POLICY, run_authorization=_ALLOW_RUN,
+    )
+    assert effective.controlled_tool_execution is False
+    assert effective.approval_wait is False
 
 
 def test_partial_isolation_never_unlocks_the_proxy(monkeypatch):
@@ -333,3 +347,143 @@ def test_external_harness_spawns_through_the_supervisor(tmp_path, monkeypatch):
     ))
     assert result.answer == "ok"
     assert spawned == [[sys.executable, str(script)]]
+
+
+# ---------------------------------------------------------------------------
+# 12-16: HARNESS-03 fail-closed policy and output limits
+
+
+def _harness_script(tmp_path, body: str) -> list[str]:
+    script = tmp_path / "harness.py"
+    script.write_text(body, encoding="utf-8")
+    return [sys.executable, str(script)]
+
+
+def _run_external(config: dict, workspace: str, tmp_path) -> list[dict]:
+    events: list[dict] = []
+
+    async def emit(payload: dict) -> None:
+        events.append(payload)
+
+    asyncio.run(external.run_external_harness(
+        config=config,
+        workspace_dir=workspace,
+        question="q",
+        run_id="run-1",
+        tenant_id="tenant-1",
+        agent_id="agent-1",
+        permission_mode="read-only",
+        emit=emit,
+    ))
+    return events
+
+
+def test_required_isolation_refuses_unmanaged_start(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "services.agent_runtime.isolation.select_isolation_provider",
+        lambda: UnsupportedIsolationProvider(),
+    )
+    spawned: list[int] = []
+
+    async def no_spawn(*args, **kwargs):
+        spawned.append(1)
+
+    monkeypatch.setattr(external.SandboxSupervisor, "spawn", no_spawn)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+
+    with pytest.raises(external.ExternalHarnessError) as excinfo:
+        _run_external(
+            {
+                "command": [sys.executable, "-c", "pass"],
+                "protocol": "ipx-jsonl",
+                "execution_isolation": "required",
+            },
+            str(workspace), tmp_path,
+        )
+    assert "隔离" in str(excinfo.value)
+    assert spawned == []
+
+
+def test_global_switch_forces_required_isolation(tmp_path, monkeypatch):
+    monkeypatch.setenv(REQUIRE_ISOLATION_ENV, "1")
+    monkeypatch.setattr(
+        "services.agent_runtime.isolation.select_isolation_provider",
+        lambda: UnsupportedIsolationProvider(),
+    )
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+
+    with pytest.raises(external.ExternalHarnessError):
+        _run_external(
+            {"command": [sys.executable, "-c", "pass"], "protocol": "ipx-jsonl"},
+            str(workspace), tmp_path,
+        )
+
+
+def test_provider_start_failure_never_downgrades(tmp_path, monkeypatch):
+    provider = _RecordingProvider(fail_spawn=True)
+    monkeypatch.setattr(
+        "services.agent_runtime.isolation.select_isolation_provider",
+        lambda: provider,
+    )
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+
+    with pytest.raises(external.ExternalHarnessError) as excinfo:
+        _run_external(
+            {
+                "command": [sys.executable, "-c", "pass"],
+                "protocol": "ipx-jsonl",
+                "execution_isolation": "required",
+            },
+            str(workspace), tmp_path,
+        )
+    assert "无法启动外部 Harness" in str(excinfo.value)
+
+
+def test_stdout_flood_is_terminated(tmp_path):
+    command = _harness_script(tmp_path, (
+        "import time\n"
+        "while True:\n"
+        "    print('x' * 512, flush=True)\n"
+        "    time.sleep(0.001)\n"
+    ))
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+
+    with pytest.raises(external.ExternalHarnessError) as excinfo:
+        _run_external(
+            {
+                "command": command,
+                "protocol": "ipx-jsonl",
+                "timeout_seconds": 10,
+                "max_output_bytes": 2048,
+            },
+            str(workspace), tmp_path,
+        )
+    assert "输出超过" in str(excinfo.value)
+
+
+def test_stderr_flood_is_terminated(tmp_path):
+    command = _harness_script(tmp_path, (
+        "import sys, time\n"
+        "while True:\n"
+        "    sys.stderr.write('e' * 1024)\n"
+        "    sys.stderr.flush()\n"
+        "    time.sleep(0.001)\n"
+    ))
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+
+    with pytest.raises(external.ExternalHarnessError) as excinfo:
+        _run_external(
+            {
+                "command": command,
+                "protocol": "ipx-jsonl",
+                "timeout_seconds": 10,
+                "max_output_bytes": 2048,
+            },
+            str(workspace), tmp_path,
+        )
+    assert "输出超过" in str(excinfo.value)

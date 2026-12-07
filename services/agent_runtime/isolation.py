@@ -30,11 +30,19 @@ from __future__ import annotations
 import asyncio
 import os
 import signal
+import sys
 from dataclasses import dataclass, field, replace
 from typing import Any, Mapping, Protocol, Sequence, runtime_checkable
 
 #: Environment variable selecting an isolation provider (``auto`` by default).
 ISOLATION_PROVIDER_ENV = "IPX_HARNESS_ISOLATION_PROVIDER"
+#: Global switch forcing every external Harness to require real isolation.
+REQUIRE_ISOLATION_ENV = "IPX_HARNESS_REQUIRE_ISOLATION"
+
+_TRUTHY = frozenset({"1", "true", "yes", "on"})
+
+#: Harness config values for ``execution_isolation``.
+ISOLATION_MODES = ("compat", "required")
 
 TERMINATE_GRACE_SECONDS = 3
 LINE_LIMIT = 2 * 1024 * 1024
@@ -58,9 +66,9 @@ class IsolationLimits:
     """Limits a provider must enforce; never enforced by the unmanaged path."""
 
     cpu_seconds: int = 600
-    memory_mb: int = 1024
-    max_processes: int = 64
-    max_output_bytes: int = LINE_LIMIT
+    memory_mb: int = 2048
+    max_processes: int = 128
+    max_output_bytes: int = 64 * 1024 * 1024
 
     def as_dict(self) -> dict[str, int]:
         return {
@@ -96,6 +104,8 @@ class IsolationProbe:
     process: bool = False
     credentials: bool = False
     resource_limits: bool = False
+    #: ``none`` / ``per_process`` (rlimits) / ``cgroup_tree`` (whole tree).
+    limits_scope: str = "none"
     source: str = "server:isolation_probe"
     reason: str = ""
 
@@ -120,6 +130,7 @@ class IsolationProbe:
             "process": self.process,
             "credentials": self.credentials,
             "resource_limits": self.resource_limits,
+            "limits_scope": self.limits_scope,
             "source": self.source,
             "reason": self.reason,
         }
@@ -222,11 +233,26 @@ _PROVIDER_FACTORIES: dict[str, Any] = {
 }
 
 
+def isolation_required(
+    config: Mapping[str, Any] | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> bool:
+    """Whether this Harness must run inside real isolation.
+
+    ``execution_isolation=required`` is a per-Harness admin decision; the
+    environment switch forces it for every external Harness in a deployment.
+    """
+    env = os.environ if environ is None else environ
+    forced = str(env.get(REQUIRE_ISOLATION_ENV, "")).strip().lower() in _TRUTHY
+    mode = str((config or {}).get("execution_isolation") or "compat").strip().lower()
+    return forced or mode == "required"
+
+
 def select_isolation_provider(requested: str | None = None) -> IsolationProvider:
     """Resolve the configured provider; anything unknown fails closed.
 
-    ``auto`` (the default) means "use the best verified provider"; since none
-    exists yet it resolves to the unsupported provider.
+    ``auto`` (the default) picks the platform provider: on Linux that is
+    bubblewrap, which still has to pass its own probe before it is usable.
     """
     name = (
         requested
@@ -234,8 +260,18 @@ def select_isolation_provider(requested: str | None = None) -> IsolationProvider
         else os.environ.get(ISOLATION_PROVIDER_ENV, "")
     )
     name = (name or "auto").strip().lower()
-    if name in {"", "auto"}:
-        return UnsupportedIsolationProvider()
+    if name in {"", "auto", "bubblewrap"}:
+        if sys.platform.startswith("linux"):
+            from services.agent_runtime.isolation_linux import LinuxBubblewrapProvider
+
+            return LinuxBubblewrapProvider()
+        if name == "bubblewrap":
+            return UnsupportedIsolationProvider(
+                "bubblewrap 只能在 Linux 上提供隔离；当前平台没有已交付的 Provider",
+            )
+        return UnsupportedIsolationProvider(
+            "当前平台没有已交付的 OS 级隔离 Provider（Linux bubblewrap 优先）",
+        )
     factory = _PROVIDER_FACTORIES.get(name)
     if factory is None:
         return UnsupportedIsolationProvider(

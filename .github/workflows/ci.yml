@@ -47,6 +47,13 @@ jobs:
       # 历史不可修改。任何一项不通过都必须在跑测试之前失败。
       - run: python scripts/check_migration_integrity.py
       - run: python -m compileall -q services
+      # HARNESS-03：真实 Linux 沙箱反证必须执行。Ubuntu 24.04 默认通过 AppArmor
+      # 限制非特权 user namespace；这里显式放开，只影响本次一次性 runner。
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap
+      - run: python -m pytest tests/test_linux_isolation_provider.py -q
+        env:
+          IPX_REQUIRE_LINUX_ISOLATION_TESTS: '1'
       # MCP 参考服务的 HTTP 一致性测试需要各语言构建产物，由 mcp-examples
       # job 负责；这里排除，避免在没有二进制的环境里产生 FileNotFoundError。
       - run: pytest -q --ignore=tests/test_mcp_http_services.py
