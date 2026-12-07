@@ -5,7 +5,10 @@ Two wire protocols are supported:
 * ``ipx-jsonl`` — one ``{"type": "run", ...}`` line on stdin, then
   newline-delimited JSON events on stdout (message / tool_call / tool_result /
   usage / final / error). This is the smallest contract an external agent
-  runtime needs to implement.
+  runtime needs to implement. A Harness that declares
+  ``ipx-tool-proxy-v1`` may additionally send ``tool_request`` and receives a
+  structured ``tool_response`` on stdin; HARNESS-04 answers every request
+  ``denied`` until the Controlled Tool Broker (HARNESS-05) exists.
 * ``acp`` — the minimal Agent Client Protocol JSON-RPC sequence
   (initialize → session/new → session/prompt) over newline-delimited JSON.
 
@@ -28,6 +31,13 @@ from services.agent_runtime.isolation import (
     isolation_required,
     terminate_process_group,
 )
+from services.agent_runtime.tool_proxy import (
+    TOOL_PROXY_PROTOCOL,
+    ToolError,
+    ToolProxyContractError,
+    ToolRequest,
+    ToolResponse,
+)
 
 LINE_LIMIT = 2 * 1024 * 1024
 STDERR_LIMIT = 64 * 1024
@@ -35,6 +45,7 @@ MAX_INVALID_LINES = 20
 DEFAULT_TIMEOUT_SECONDS = 600
 DEFAULT_HEARTBEAT_TIMEOUT = 60
 DEFAULT_MAX_OUTPUT_BYTES = 64 * 1024 * 1024
+MAX_TOOL_REQUESTS = 256
 
 _BASE_ENV = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP", "SHELL", "USER")
 
@@ -243,6 +254,24 @@ def _max_output_bytes(config: dict[str, Any]) -> int:
     return value
 
 
+def _tool_proxy_channel(config: dict[str, Any]) -> bool:
+    """Whether this Harness declared the bidirectional tool-proxy channel.
+
+    Keeping stdin open changes the historical one-way JSONL behaviour, so it
+    is only enabled for Harnesses that explicitly declare
+    ``tool_request_proxy`` and the frozen ``ipx-tool-proxy-v1`` protocol.
+    """
+    declared = config.get("declared_capabilities")
+    if not isinstance(declared, dict):
+        return False
+    protocols = declared.get("tool_proxy_protocols")
+    return (
+        declared.get("tool_request_proxy") is True
+        and isinstance(protocols, list)
+        and TOOL_PROXY_PROTOCOL in protocols
+    )
+
+
 def _environment(config: dict[str, Any], *, run_id: str, tenant_id: str, agent_id: str,
                  permission_mode: str) -> dict[str, str]:
     env = {name: os.environ[name] for name in _BASE_ENV if name in os.environ}
@@ -338,6 +367,66 @@ def _decode_event(raw: bytes) -> dict[str, Any] | None:
     return payload if isinstance(payload, dict) else None
 
 
+async def _write_tool_response(
+    process: asyncio.subprocess.Process, response: ToolResponse,
+) -> None:
+    try:
+        assert process.stdin is not None
+        process.stdin.write((
+            json.dumps(response.to_dict(), ensure_ascii=False) + "\n"
+        ).encode("utf-8"))
+        await process.stdin.drain()
+    except (BrokenPipeError, ConnectionResetError) as error:
+        raise ExternalHarnessError(f"无法向外部 Harness 写回工具响应：{error}") from error
+
+
+async def _handle_tool_request(
+    process: asyncio.subprocess.Process,
+    payload: dict[str, Any],
+    seen: set[str],
+) -> None:
+    """Answer one ``tool_request`` without executing anything.
+
+    HARNESS-04 only wires the bidirectional channel. Until the Controlled Tool
+    Broker (HARNESS-05) exists, every request is answered ``denied`` with a
+    structured error. Contract violations (including smuggled identity fields)
+    terminate the Run instead of being answered.
+    """
+    if len(seen) >= MAX_TOOL_REQUESTS:
+        raise ExternalHarnessError(f"单次 Run 的工具请求超过 {MAX_TOOL_REQUESTS} 个")
+    try:
+        request = ToolRequest.from_dict(payload)
+    except ToolProxyContractError as error:
+        raise ExternalHarnessError(
+            f"工具代理请求违反 {TOOL_PROXY_PROTOCOL}：{error}"
+        ) from error
+
+    if request.request_id in seen:
+        response = ToolResponse(
+            request_id=request.request_id,
+            status="denied",
+            error=ToolError("tool_proxy.duplicate_request", "重复的 request_id，未执行"),
+        )
+    elif request.cancelled:
+        response = ToolResponse(
+            request_id=request.request_id,
+            status="cancelled",
+            error=ToolError("tool_proxy.cancelled", "工具请求已取消"),
+            cancelled=True,
+        )
+    else:
+        response = ToolResponse(
+            request_id=request.request_id,
+            status="denied",
+            error=ToolError(
+                "tool_proxy.not_enabled",
+                "受控工具代理尚未启用（HARNESS-05 未交付），请求未执行",
+            ),
+        )
+    seen.add(request.request_id)
+    await _write_tool_response(process, response)
+
+
 async def _run_jsonl(
     process: asyncio.subprocess.Process,
     state: _RunState,
@@ -351,6 +440,7 @@ async def _run_jsonl(
     heartbeat_timeout: int | None = None,
     skills_text: str = "",
     budget: _OutputBudget | None = None,
+    bidirectional: bool = False,
 ) -> None:
     request = {
         "type": "run",
@@ -367,11 +457,13 @@ async def _run_jsonl(
         assert process.stdin is not None
         process.stdin.write((json.dumps(request, ensure_ascii=False) + "\n").encode("utf-8"))
         await process.stdin.drain()
-        process.stdin.close()
+        if not bidirectional:
+            process.stdin.close()
     except (BrokenPipeError, ConnectionResetError) as error:
         raise ExternalHarnessError(f"无法向外部 Harness 写入请求：{error}") from error
 
     invalid = 0
+    seen_tool_requests: set[str] = set()
     assert process.stdout is not None
     async for raw in _lines(process.stdout, heartbeat_timeout, budget):
         payload = _decode_event(raw)
@@ -386,6 +478,12 @@ async def _run_jsonl(
             continue
         if kind == "message":
             await state.message(str(payload.get("text") or ""))
+        elif kind == "tool_request":
+            if not bidirectional:
+                raise ExternalHarnessError(
+                    f"该 Harness 未声明 {TOOL_PROXY_PROTOCOL}，工具请求被拒绝"
+                )
+            await _handle_tool_request(process, payload, seen_tool_requests)
         elif kind == "tool_call":
             await state.tool_started(
                 str(payload.get("call_id") or payload.get("id") or ""),
@@ -609,6 +707,7 @@ async def run_external_harness(
     timeout = _timeout(config)
     heartbeat_timeout = _heartbeat_timeout(config)
     budget = _OutputBudget(_max_output_bytes(config))
+    bidirectional = protocol == "ipx-jsonl" and _tool_proxy_channel(config)
     env = _environment(
         config, run_id=run_id, tenant_id=tenant_id, agent_id=agent_id,
         permission_mode=permission_mode,
@@ -659,7 +758,7 @@ async def run_external_harness(
                     question=question, run_id=run_id, tenant_id=tenant_id,
                     agent_id=agent_id, permission_mode=permission_mode,
                     workspace_dir=workspace_dir, heartbeat_timeout=heartbeat_timeout,
-                    skills_text=skills_text, budget=budget,
+                    skills_text=skills_text, budget=budget, bidirectional=bidirectional,
                 ),
                 timeout=timeout,
             )
@@ -689,6 +788,11 @@ async def run_external_harness(
         if process.returncode is None:
             await supervisor.terminate(handle)
         await supervisor.cleanup(handle)
+        if process.stdin is not None and not process.stdin.is_closing():
+            try:
+                process.stdin.close()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
         if stderr_task is not None:
             if stderr_task.done():
                 try:
