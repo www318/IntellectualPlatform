@@ -174,7 +174,7 @@ def _command_mounts(command: Sequence[str], workspace_dir: str) -> list[str]:
     mounts: list[str] = []
     seen: set[str] = set()
 
-    def consider(path: str) -> None:
+    def consider(path: str, *, mount: bool = True) -> None:
         raw = os.path.abspath(path)
         real = os.path.realpath(path)
         for candidate in (real, raw):
@@ -193,11 +193,14 @@ def _command_mounts(command: Sequence[str], workspace_dir: str) -> list[str]:
                 raise IsolationError(
                     f"命令引用了未授权目录，隔离 Provider 拒绝启动：{path}",
                 )
-        if parent not in seen:
+        if mount and parent not in seen:
             seen.add(parent)
             mounts.extend(["--ro-bind", parent, parent])
 
-    consider(command[0])
+    # A bare command (``npx``, ``node``) is resolved through PATH *inside* the
+    # sandbox; never mount the platform's own cwd for it.
+    if os.path.isabs(command[0]):
+        consider(command[0], mount=os.path.exists(command[0]))
     for argument in command[1:]:
         if not isinstance(argument, str) or not argument.startswith("/"):
             continue

@@ -136,6 +136,10 @@ def test_script_argument_is_mounted_read_only(tmp_path):
     assert len(mounts) == 3
 
 
+def test_bare_command_is_resolved_inside_the_sandbox(tmp_path):
+    assert _command_mounts(["npx", "--version"], str(tmp_path)) == []
+
+
 def test_non_linux_probe_is_unsupported(monkeypatch):
     monkeypatch.setattr(sys, "platform", "darwin")
     probe = LinuxBubblewrapProvider().probe()
