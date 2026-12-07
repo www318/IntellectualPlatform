@@ -15,6 +15,7 @@ import textwrap
 import pytest
 
 from services.agent_runtime import external
+from services.agent_runtime.tool_proxy import ToolResponse
 
 _PROXY_DECLARED = {
     "declared_capabilities": {
@@ -24,7 +25,7 @@ _PROXY_DECLARED = {
 }
 
 
-def _run(tmp_path, source: str, *, config: dict | None = None):
+def _run(tmp_path, source: str, *, config: dict | None = None, tool_handler=None):
     workspace = tmp_path / "workspace"
     workspace.mkdir(exist_ok=True)
     script = tmp_path / "harness.py"
@@ -50,6 +51,7 @@ def _run(tmp_path, source: str, *, config: dict | None = None):
         agent_id="agent-1",
         permission_mode="read-only",
         emit=emit,
+        tool_handler=tool_handler,
     ))
     return result, events
 
@@ -158,6 +160,31 @@ def test_declared_proxy_keeps_stdin_open_for_normal_runs(tmp_path):
         print(json.dumps({"type": "final", "answer": "ok"}), flush=True)
     """)
     assert result.answer == "ok"
+
+
+def test_injected_tool_handler_receives_request(tmp_path):
+    seen: dict = {}
+
+    async def handler(request, isolated: bool):
+        seen["tool"] = request.tool_name
+        seen["isolated"] = isolated
+        return ToolResponse(
+            request_id=request.request_id, status="succeeded",
+            result={"content": "ok"},
+        )
+
+    result, _ = _run(tmp_path, f"""
+        import json, sys
+        json.loads(sys.stdin.readline())
+        print({_request_line(tool_name="workspace_read")!r}, flush=True)
+        response = json.loads(sys.stdin.readline())
+        print(json.dumps({{"type": "final", "answer": json.dumps(response)}}), flush=True)
+    """, tool_handler=handler)
+    answer = json.loads(result.answer)
+    assert answer["status"] == "succeeded"
+    assert answer["result"] == {"content": "ok"}
+    assert seen["tool"] == "workspace_read"
+    assert isinstance(seen["isolated"], bool)
 
 
 def test_tool_request_spam_is_capped(tmp_path):

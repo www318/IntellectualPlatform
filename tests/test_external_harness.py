@@ -1,6 +1,7 @@
 """External Harness execution: ipx-jsonl, ACP and failure semantics."""
 from __future__ import annotations
 
+import json
 import sys
 import textwrap
 
@@ -427,3 +428,44 @@ def test_external_harness_config_is_validated():
         for payload in cases:
             response = client.post("/api/harnesses", headers=headers, json=payload)
             assert response.status_code == 422, (payload["name"], response.text)
+
+
+def test_tool_request_is_denied_end_to_end_by_default(tmp_path):
+    """HARNESS-05 wiring: a real external Run still gets a structured denial
+    unless an administrator enables the broker and the Run is isolated."""
+    from fastapi.testclient import TestClient
+    from services.api.main import app
+
+    script = _script(tmp_path, "fake_proxy.py", """
+        import json, sys
+        json.loads(sys.stdin.readline())
+        print(json.dumps({
+            "type": "tool_request",
+            "protocol": "ipx-tool-proxy-v1",
+            "request_id": "req-1",
+            "tool_name": "workspace_read",
+            "arguments": {"path": "README.md"},
+            "timeout_ms": 5000,
+        }), flush=True)
+        response = json.loads(sys.stdin.readline())
+        print(json.dumps({"type": "final", "answer": json.dumps(response)}), flush=True)
+    """)
+    config = {
+        **_command(script),
+        "declared_capabilities": {
+            "tool_request_proxy": True,
+            "tool_proxy_protocols": ["ipx-tool-proxy-v1"],
+        },
+    }
+    with TestClient(app) as client:
+        account = _account("external-proxy-denied@example.test")
+        headers = _auth(account)
+        harness = _harness(client, headers, name="Fake Proxy", config=config)
+        agent_id = _agent(client, headers, harness["id"])
+        kb_id = _kb(client, headers)
+        response = _run(client, headers, kb_id, agent_id, "proxy hello")
+        assert response.status_code == 200, response.text
+        answer = json.loads(response.json()["answer"])
+        assert answer["status"] == "denied"
+        assert answer["error"]["code"] == "tool_proxy.not_enabled"
+        assert answer["request_id"] == "req-1"

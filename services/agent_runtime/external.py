@@ -384,13 +384,17 @@ async def _handle_tool_request(
     process: asyncio.subprocess.Process,
     payload: dict[str, Any],
     seen: set[str],
+    *,
+    tool_handler: Callable[[ToolRequest, bool], Awaitable[ToolResponse]] | None = None,
+    isolated: bool = False,
 ) -> None:
-    """Answer one ``tool_request`` without executing anything.
+    """Answer one ``tool_request``.
 
-    HARNESS-04 only wires the bidirectional channel. Until the Controlled Tool
-    Broker (HARNESS-05) exists, every request is answered ``denied`` with a
-    structured error. Contract violations (including smuggled identity fields)
-    terminate the Run instead of being answered.
+    HARNESS-04 answers everything ``denied``. HARNESS-05 may inject a broker
+    (only for Harnesses that declared ``ipx-tool-proxy-v1``); the broker
+    repeats the enabled/isolation gates and reuses the existing executor.
+    Contract violations (including smuggled identity fields) terminate the Run
+    instead of being answered.
     """
     if len(seen) >= MAX_TOOL_REQUESTS:
         raise ExternalHarnessError(f"单次 Run 的工具请求超过 {MAX_TOOL_REQUESTS} 个")
@@ -414,6 +418,8 @@ async def _handle_tool_request(
             error=ToolError("tool_proxy.cancelled", "工具请求已取消"),
             cancelled=True,
         )
+    elif tool_handler is not None:
+        response = await tool_handler(request, isolated)
     else:
         response = ToolResponse(
             request_id=request.request_id,
@@ -441,6 +447,8 @@ async def _run_jsonl(
     skills_text: str = "",
     budget: _OutputBudget | None = None,
     bidirectional: bool = False,
+    tool_handler: Callable[[ToolRequest, bool], Awaitable[ToolResponse]] | None = None,
+    isolated: bool = False,
 ) -> None:
     request = {
         "type": "run",
@@ -483,7 +491,10 @@ async def _run_jsonl(
                 raise ExternalHarnessError(
                     f"该 Harness 未声明 {TOOL_PROXY_PROTOCOL}，工具请求被拒绝"
                 )
-            await _handle_tool_request(process, payload, seen_tool_requests)
+            await _handle_tool_request(
+                process, payload, seen_tool_requests,
+                tool_handler=tool_handler, isolated=isolated,
+            )
         elif kind == "tool_call":
             await state.tool_started(
                 str(payload.get("call_id") or payload.get("id") or ""),
@@ -700,6 +711,7 @@ async def run_external_harness(
     permission_mode: str,
     emit: Callable[[dict[str, Any]], Awaitable[None]],
     skills_text: str = "",
+    tool_handler: Callable[[ToolRequest, bool], Awaitable[ToolResponse]] | None = None,
 ) -> ExternalResult:
     """Run one external Harness turn and return its normalized result."""
     command = _command(config)
@@ -759,6 +771,7 @@ async def run_external_harness(
                     agent_id=agent_id, permission_mode=permission_mode,
                     workspace_dir=workspace_dir, heartbeat_timeout=heartbeat_timeout,
                     skills_text=skills_text, budget=budget, bidirectional=bidirectional,
+                    tool_handler=tool_handler, isolated=bool(handle.isolated),
                 ),
                 timeout=timeout,
             )

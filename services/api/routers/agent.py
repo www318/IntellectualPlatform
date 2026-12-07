@@ -2873,6 +2873,8 @@ async def execute_agent_run(
             conversation_id=conversation_id, agent_id=agent_id,
             question=body.question, mode=mode, harness=harness_config, emit=emit,
             skills_text=render_selected(capability_snapshot["skills"]["selected_skills"]),
+            execution_context=execution_context,
+            allowed_tools=frozenset(policy["allowed_tools"]),
         )
     checkpoint = load_checkpoint(db, auth["tenant"], run_id, "planner:0")
     planner = None
@@ -4501,6 +4503,8 @@ async def _execute_external_run(
     harness,
     emit,
     skills_text: str = "",
+    execution_context: dict[str, Any] | None = None,
+    allowed_tools: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """Execute a Run through an external Harness process.
 
@@ -4516,8 +4520,170 @@ async def _execute_external_run(
     workspace = ensure_workspace(db, auth["tenant"], auth["sub"], agent_id, run_id=run_id)
     root = str(workspace_dir(auth["tenant"], workspace["id"]))
     protocol = getattr(harness.adapter, "protocol", "ipx-jsonl")
+
+    from services.agent_runtime.execution import make_executor
+    from services.agent_runtime.harness_capabilities import (
+        global_tool_proxy_kill_switch,
+        verify_capabilities,
+    )
+    from services.agent_runtime.tool_broker import (
+        BrokerRunContext,
+        HarnessToolBroker,
+        ToolDefinitionSnapshot,
+    )
+
+    verified = None
+    broker_enabled = True
+    broker_disabled_reason = ""
+    if os.getenv("IPX_ENABLE_HARNESS_TOOL_BROKER", "").strip().lower() not in {"1", "true", "yes", "on"}:
+        broker_enabled = False
+        broker_disabled_reason = (
+            "管理员未开启外部 Harness 工具代理（IPX_ENABLE_HARNESS_TOOL_BROKER）"
+        )
+    elif global_tool_proxy_kill_switch():
+        broker_enabled = False
+        broker_disabled_reason = "工具代理全局 kill switch 已开启"
+    else:
+        verified = verify_capabilities(harness.kind, harness.config)
+        if not verified.isolation_ready:
+            broker_enabled = False
+            broker_disabled_reason = (
+                "当前平台没有可验证的完整 OS 隔离："
+                + (verified.failure_reason or "隔离能力未通过探测")
+            )
+        elif not bool(getattr(harness, "enabled", True)):
+            broker_enabled = False
+            broker_disabled_reason = "Harness 已被禁用"
+
+    broker_plugins = None
+    if broker_enabled:
+        try:
+            from services.plugin_runtime import load_runtime
+
+            broker_plugins = load_runtime(db, auth["tenant"])
+        except Exception:
+            # A failing plugin runtime must not silently disappear: the broker
+            # stays deny-only instead of dispatching without plugin gates.
+            broker_enabled = False
+            broker_disabled_reason = "插件运行时加载失败，工具代理已停用"
+
+    broker_context = BrokerRunContext(
+        tenant_id=auth["tenant"],
+        user_id=auth["sub"],
+        agent_id=agent_id,
+        run_id=run_id,
+        project_id=str((execution_context or {}).get("project_id") or ""),
+        task_id=str((execution_context or {}).get("task_id") or ""),
+        device_id=str((execution_context or {}).get("device_id") or ""),
+        worktree_id=str((execution_context or {}).get("worktree_id") or ""),
+        files_scope=(execution_context or {}).get("files_scope"),
+        allowed_tools=allowed_tools,
+        permission_mode=mode,
+        requires_worktree=bool((execution_context or {}).get("requires_worktree")),
+    )
+
+    def _resolve_harness_tool(name: str) -> ToolDefinitionSnapshot | None:
+        row = db.execute(
+            "SELECT t.* FROM tool_definitions t WHERE t.tenant_id=? AND t.name=? AND t.enabled=TRUE "
+            "ORDER BY t.created_at DESC",
+            (auth["tenant"], name),
+        ).fetchone()
+        if row is None:
+            return None
+        binding = db.execute(
+            "SELECT b.requires_approval FROM agent_tool_bindings b "
+            "WHERE b.agent_id=? AND b.tenant_id=? AND b.tool_id=? AND b.enabled=TRUE",
+            (agent_id, auth["tenant"], row["id"]),
+        ).fetchone()
+        schema = row["input_schema_json"]
+        if isinstance(schema, str):
+            try:
+                schema = json.loads(schema)
+            except ValueError:
+                schema = None
+        return ToolDefinitionSnapshot(
+            name=str(row["name"]),
+            risk_level=str(row["risk_level"] or ""),
+            transport=str(row["transport"] or ""),
+            input_schema=schema if isinstance(schema, dict) else None,
+            requires_approval=bool(binding["requires_approval"]) if binding else False,
+            bound=binding is not None,
+        )
+
+    def _workspace_builtin(tool_name: str, arguments: dict[str, Any], db=None) -> Any:
+        from services.workspace import store as workspace_store
+
+        db = db or _workspace_db
+        current = workspace_store.ensure_workspace(
+            db, auth["tenant"], auth["sub"], agent_id, run_id=run_id,
+        )
+        if tool_name == "workspace_read":
+            return workspace_store.read_file(
+                db, current, str(arguments.get("path") or ""),
+                max_bytes=arguments.get("max_bytes"),
+            )
+        if tool_name == "workspace_list":
+            return workspace_store.list_files(
+                db, current, str(arguments.get("path") or ""),
+            )
+        raise RuntimeError(f"Tool {tool_name} is not exposed to the external broker")
+
+    _workspace_db = db
+    hmac_secret = secret("IPX_INTERNAL_HMAC_SECRET")
+    broker_identity = {
+        "tenant_id": auth["tenant"], "user_id": auth["sub"], "agent_id": agent_id,
+    }
+
+    async def _dispatch(tool_name: str, arguments: dict[str, Any]) -> Any:
+        from services.agent_runtime.durable import durable_executor
+        from services.api.database import connect
+
+        # Each proxied call gets its own transaction and durable ledger entry,
+        # exactly like a native step. The executor stays the single permission
+        # boundary; the broker is only the adapter in front of it.
+        step_db = connect(str(auth["tenant"]))
+        try:
+            delegate = make_executor(
+                step_db, auth["tenant"], broker_identity, hmac_secret or "", run_id,
+                _workspace_builtin, permission_mode=mode,
+                execution_context=execution_context or {},
+                plugins=broker_plugins,
+                call_counter={"calls": 0},
+            )
+            durable = durable_executor(step_db, auth["tenant"], run_id, delegate)
+            step = PlanStep(
+                step_id=f"harness-{uuid.uuid4().hex}",
+                tool=tool_name,
+                arguments=arguments,
+                timeout_seconds=30.0,
+            )
+            return await durable(step, arguments)
+        finally:
+            step_db.close()
+
+    broker = HarnessToolBroker(
+        context=broker_context,
+        dispatch=_dispatch,
+        resolve_tool=_resolve_harness_tool,
+        enabled=broker_enabled,
+        disabled_reason=broker_disabled_reason or "harness tool broker is disabled",
+    )
+
+    async def tool_handler(request, isolated: bool):
+        audit(db, auth, "tool_proxy.requested", "tool", request.tool_name, {
+            "run_id": run_id, "request_id": request.request_id,
+        })
+        response = await broker.handle_request(request, isolated=isolated)
+        audit(db, auth, f"tool_proxy.{response.status}", "tool", request.tool_name, {
+            "run_id": run_id,
+            "request_id": request.request_id,
+            "code": response.error.code if response.error else "",
+        })
+        return response
+
     runtime = assemble_external_runtime(
         config=harness.config, kind=harness.kind, workspace_dir=root, agent_id=agent_id,
+        tool_handler=tool_handler,
     )
     async def emit_governed(event: dict[str, Any]) -> None:
         kind = str(event.get("type") or "")
@@ -4570,6 +4736,8 @@ async def _execute_external_run(
         db.commit()
         await emit({"type": "error", "run_id": run_id, "detail": detail})
         raise HTTPException(504 if error.timeout else 502, detail) from None
+    finally:
+        broker.close()
 
     for index, step in enumerate(result.steps, start=1):
         payload = step.as_dict()
