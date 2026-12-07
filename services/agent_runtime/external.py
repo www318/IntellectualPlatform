@@ -18,16 +18,16 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import signal
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
+from services.agent_runtime.isolation import SandboxSupervisor
+
 LINE_LIMIT = 2 * 1024 * 1024
 STDERR_LIMIT = 64 * 1024
 MAX_INVALID_LINES = 20
-TERMINATE_GRACE_SECONDS = 3
 DEFAULT_TIMEOUT_SECONDS = 600
 DEFAULT_HEARTBEAT_TIMEOUT = 60
 
@@ -264,36 +264,6 @@ async def _stderr_text(task: asyncio.Task[bytes] | None) -> str:
     except Exception:
         return ""
     return data.decode("utf-8", "replace").strip()[-2000:]
-
-
-async def _terminate(process: asyncio.subprocess.Process) -> None:
-    if process.returncode is not None:
-        return
-    try:
-        if os.name == "posix":
-            os.killpg(os.getpgid(process.pid), signal.SIGTERM)
-        else:
-            process.terminate()
-    except (ProcessLookupError, PermissionError):
-        return
-    try:
-        await asyncio.wait_for(process.wait(), timeout=TERMINATE_GRACE_SECONDS)
-        return
-    except asyncio.TimeoutError:
-        pass
-    except ProcessLookupError:
-        return
-    try:
-        if os.name == "posix":
-            os.killpg(os.getpgid(process.pid), signal.SIGKILL)
-        else:
-            process.kill()
-    except (ProcessLookupError, PermissionError):
-        return
-    try:
-        await asyncio.wait_for(process.wait(), timeout=2)
-    except asyncio.TimeoutError:
-        pass
 
 
 async def _lines(stream: asyncio.StreamReader, heartbeat_timeout: int | None = None):
@@ -597,19 +567,15 @@ async def run_external_harness(
             skills_file.write_text(skills_text, encoding="utf-8")
         except OSError:
             pass
+    # The Sandbox Supervisor owns process creation and teardown. With no
+    # isolation provider it runs in explicit ``unmanaged`` mode; a ready
+    # provider would start the process inside the OS boundary instead.
+    supervisor = SandboxSupervisor(workspace_dir=workspace_dir, env=env)
     try:
-        process = await asyncio.create_subprocess_exec(
-            *command,
-            cwd=workspace_dir,
-            env=env,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            limit=LINE_LIMIT,
-            start_new_session=True,
-        )
+        handle = await supervisor.spawn(command, limit=LINE_LIMIT)
     except (OSError, ValueError) as error:
         raise ExternalHarnessError(f"无法启动外部 Harness：{error}") from error
+    process = handle.process
 
     stderr_task = asyncio.create_task(_drain_stderr(process.stderr)) if process.stderr else None
     state = _RunState(emit)
@@ -653,7 +619,8 @@ async def run_external_harness(
         raise
     finally:
         if process.returncode is None:
-            await _terminate(process)
+            await supervisor.terminate(handle)
+        await supervisor.cleanup(handle)
         if stderr_task is not None:
             if stderr_task.done():
                 try:

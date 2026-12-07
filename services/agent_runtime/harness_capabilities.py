@@ -11,10 +11,11 @@ Three layers, deliberately kept apart:
   declared, verified, tenant policy and Run authorization, additionally gated
   by the Harness enabled flag and the global tool-proxy kill switch.
 
-HARNESS-01 only freezes the contract. Every isolation dimension is reported
-``False`` because no isolation provider exists yet, so
-``controlled_tool_execution`` stays ``False`` and external Harness tool calls
-remain fail-closed.
+HARNESS-01 froze the contract; HARNESS-02 added the execution-isolation
+boundary. Isolation flags are now driven by a Sandbox Supervisor probe, but the
+only bundled provider is ``unsupported``: until a real OS-level provider proves
+every dimension, ``controlled_tool_execution`` stays ``False`` and external
+Harness tool calls remain fail-closed.
 """
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ from services.agent_runtime.harness import (
     SUPPORTED_PROTOCOL_VERSIONS,
     HarnessCapabilities,
 )
+from services.agent_runtime.isolation import probe_isolation
 
 TOOL_PROXY_PROTOCOL_V1 = "ipx-tool-proxy-v1"
 TOOL_PROXY_PROTOCOLS = (TOOL_PROXY_PROTOCOL_V1,)
@@ -284,9 +286,9 @@ def verify_capabilities(
 ) -> VerifiedCapabilities:
     """Probe what the platform can actually verify about this Harness.
 
-    This never trusts the declared payload and never returns ``verified`` for
-    isolation. External Harnesses stay ``unsupported`` because no OS-level
-    sandbox exists yet.
+    This never trusts the declared payload. Isolation comes from the Sandbox
+    Supervisor's provider probe; without a provider that proves all five
+    dimensions the result stays ``unsupported`` with every flag ``False``.
     """
     config = config if isinstance(config, dict) else {}
     normalized = (kind or "native").strip().lower()
@@ -322,12 +324,20 @@ def verify_capabilities(
             failure_reason=f"协议配置无效：{wire}；只支持 ipx-jsonl 或 acp",
         )
 
+    probe = probe_isolation()
+    isolated = probe.ready
     return VerifiedCapabilities(
         adapter_support=True,
         protocol_compatible=True,
-        verification_status="unsupported",
+        filesystem_isolation=probe.filesystem if isolated else False,
+        network_isolation=probe.network if isolated else False,
+        process_isolation=probe.process if isolated else False,
+        resource_limits=probe.resource_limits if isolated else False,
+        credential_isolation=probe.credentials if isolated else False,
+        verification_status="verified" if isolated else "unsupported",
+        verification_source=probe.source,
         verified_at=timestamp,
-        failure_reason="当前部署没有可用的文件/网络/进程隔离实现（HARNESS-02/03 未交付）",
+        failure_reason="" if isolated else (probe.reason or "没有可验证的隔离 Provider"),
     )
 
 
