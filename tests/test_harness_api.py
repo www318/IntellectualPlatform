@@ -206,10 +206,6 @@ def test_external_harness_runs_through_the_harness_api(tmp_path):
         def emit(payload):
             print(json.dumps(payload), flush=True)
 
-        emit({"type": "tool_call", "call_id": "c1", "tool": "read_file",
-              "arguments": {"path": "notes.txt"}})
-        emit({"type": "tool_result", "call_id": "c1", "status": "completed",
-              "result": {"bytes": 5}})
         emit({"type": "usage", "model": "fake-model",
               "prompt_tokens": 13, "completion_tokens": 9})
         emit({"type": "final", "answer": "external answer", "citations": []})
@@ -243,27 +239,21 @@ def test_external_harness_runs_through_the_harness_api(tmp_path):
         body = response.json()
         assert body["answer"] == "external answer"
         assert body["mode"] == "external-harness"
-        assert body["steps"][0]["tool"] == "read_file"
+        # 外部 Harness 的原生工具 fail-closed，成功运行没有工具步骤。
+        assert body["steps"] == []
 
         types = _event_types(_events(client, headers, body["run_id"]))
         for expected in (
             "execution.harness.started",
-            "execution.tool.started",
-            "execution.tool.succeeded",
             "execution.usage.reported",
             "execution.answer.ready",
         ):
             assert expected in types, types
+        assert "execution.tool.started" not in types
         assert types[-1] == "execution.run.succeeded"
 
         db = connect(account["user"]["tenant_id"])
         try:
-            step = db.execute(
-                "SELECT tool_name,status FROM agent_run_steps WHERE run_id=? ORDER BY step_index",
-                (body["run_id"],),
-            ).fetchone()
-            assert step["tool_name"] == "read_file"
-            assert step["status"] == "completed"
             usage = db.execute(
                 "SELECT prompt_tokens,completion_tokens FROM model_usage WHERE run_id=?",
                 (body["run_id"],),

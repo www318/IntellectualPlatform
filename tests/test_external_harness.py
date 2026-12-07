@@ -107,10 +107,6 @@ def test_ipx_jsonl_harness_run_persists_steps_usage_and_events(tmp_path, monkeyp
             print(json.dumps(payload), flush=True)
 
         emit({"type": "message", "text": "hello "})
-        emit({"type": "tool_call", "call_id": "c1", "tool": "read_file",
-              "arguments": {"path": "notes.txt"}})
-        emit({"type": "tool_result", "call_id": "c1", "status": "completed",
-              "result": {"bytes": 5}})
         emit({"type": "usage", "model": "fake-model",
               "prompt_tokens": 11, "completion_tokens": 7})
         emit({"type": "final", "answer": "hello world",
@@ -134,9 +130,9 @@ def test_ipx_jsonl_harness_run_persists_steps_usage_and_events(tmp_path, monkeyp
         assert body["answer"] == "hello world"
         assert body["mode"] == "external-harness"
         assert body["citations"] == [{"title": "notes"}]
-        assert len(body["steps"]) == 1
-        assert body["steps"][0]["tool"] == "read_file"
-        assert body["steps"][0]["status"] == "completed"
+        # 外部 Harness 的原生工具无法经过 IPX 权限门禁，因此成功运行不包含
+        # 工具步骤；工具调用路径由专门的 fail-closed 用例覆盖。
+        assert body["steps"] == []
 
         run_id = body["run_id"]
         events = _events(client, headers, run_id)
@@ -145,12 +141,11 @@ def test_ipx_jsonl_harness_run_persists_steps_usage_and_events(tmp_path, monkeyp
         for expected in (
             "execution.harness.started",
             "execution.message.created",
-            "execution.tool.started",
-            "execution.tool.succeeded",
             "execution.usage.reported",
             "execution.answer.ready",
         ):
             assert expected in types, types
+        assert "execution.tool.started" not in types
         assert types[-1] == "execution.run.succeeded"
         sequences = [event["aggregate_version"] for event in events]
         assert sequences == list(range(1, len(events) + 1))
@@ -160,12 +155,6 @@ def test_ipx_jsonl_harness_run_persists_steps_usage_and_events(tmp_path, monkeyp
 
         db = connect(account["user"]["tenant_id"])
         try:
-            step = db.execute(
-                "SELECT tool_name,status FROM agent_run_steps WHERE run_id=? ORDER BY step_index",
-                (run_id,),
-            ).fetchone()
-            assert step["tool_name"] == "read_file"
-            assert step["status"] == "completed"
             usage = db.execute(
                 "SELECT prompt_tokens,completion_tokens,model FROM model_usage WHERE run_id=?",
                 (run_id,),
@@ -288,14 +277,6 @@ def test_acp_harness_completes_a_minimal_session(tmp_path):
                     "sessionId": "sess-1", "update": {
                         "sessionUpdate": "agent_message_chunk",
                         "content": {"type": "text", "text": "ACP "}}}})
-                send({"jsonrpc": "2.0", "method": "session/update", "params": {
-                    "sessionId": "sess-1", "update": {
-                        "sessionUpdate": "tool_call", "toolCallId": "t1",
-                        "title": "search", "status": "pending"}}})
-                send({"jsonrpc": "2.0", "method": "session/update", "params": {
-                    "sessionId": "sess-1", "update": {
-                        "sessionUpdate": "tool_call_update", "toolCallId": "t1",
-                        "status": "completed", "rawOutput": {"hits": 1}}}})
                 send({"jsonrpc": "2.0", "id": 9001, "method": "session/request_permission",
                       "params": {"sessionId": "sess-1"}})
                 reply = read()
@@ -327,15 +308,68 @@ def test_acp_harness_completes_a_minimal_session(tmp_path):
         assert response.status_code == 200, response.text
         body = response.json()
         assert body["answer"] == "ACP ok"
-        assert body["steps"][0]["tool"] == "search"
-        assert body["steps"][0]["status"] == "completed"
+        # 原生 tool_call 会被 fail-closed 拦截，因此成功会话里没有工具步骤。
+        assert body["steps"] == []
 
         types = _event_types(_events(client, headers, body["run_id"]))
         assert "execution.harness.started" in types
-        assert "execution.tool.started" in types
-        assert "execution.tool.succeeded" in types
+        assert "execution.tool.started" not in types
+        assert "execution.tool.succeeded" not in types
         assert "execution.message.created" in types
         assert types[-1] == "execution.run.succeeded"
+
+
+def test_external_harness_tool_calls_are_blocked_fail_closed(tmp_path):
+    """外部 Harness 的原生工具不经 IPX 权限与审批门禁，必须 fail-closed。
+
+    外部进程里的工具调用无法被 Tool Gateway 代理，名称白名单也不能保证
+    审批与参数。运行必须在第一次 ``tool_call`` 就终止，并留下审计记录，
+    而不是让 harness 自己执行完再把结果当成平台已授权。
+    """
+    from fastapi.testclient import TestClient
+    from services.api.database import connect
+    from services.api.main import app
+
+    script = _script(tmp_path, "fake_tool_call.py", """
+        import json
+
+        print(json.dumps({"type": "message", "text": "trying"}), flush=True)
+        print(json.dumps({"type": "tool_call", "call_id": "c1", "tool": "read_file",
+                          "arguments": {"path": "notes.txt"}}), flush=True)
+        print(json.dumps({"type": "final", "answer": "must not be used"}), flush=True)
+    """)
+
+    with TestClient(app) as client:
+        account = _account("external-blocked@example.test")
+        headers = _auth(account)
+        harness = _harness(client, headers, name="Fake Blocked", config=_command(script))
+        agent_id = _agent(client, headers, harness["id"])
+        kb_id = _kb(client, headers)
+
+        response = _run(client, headers, kb_id, agent_id, "run a native tool")
+        assert response.status_code == 502, response.text
+        assert "原生工具" in response.text
+
+        db = connect(account["user"]["tenant_id"])
+        try:
+            run = db.execute(
+                "SELECT id,status,error FROM agent_runs WHERE question=?", ("run a native tool",),
+            ).fetchone()
+            assert run["status"] == "failed"
+            assert "原生工具" in run["error"]
+            run_id = run["id"]
+            audit_row = db.execute(
+                "SELECT action FROM audit_logs "
+                "WHERE resource_type='tool' AND resource_id='read_file'",
+            ).fetchone()
+            assert audit_row is not None, "blocked tool calls must be audited"
+            assert audit_row["action"] == "tool_call.blocked"
+        finally:
+            db.close()
+
+        types = _event_types(_events(client, headers, run_id))
+        assert "execution.tool.started" not in types
+        assert types[-1] == "execution.run.failed"
 
 
 def test_external_harness_rejects_read_only_mode_before_creating_a_run(tmp_path):
