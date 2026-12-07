@@ -97,7 +97,8 @@ def test_new_version_keeps_the_version_line(monkeypatch):
 @pytest.mark.parametrize("payload,media_type,filename", [
     (b"not really a pdf", "application/pdf", "fake.pdf"),
     (b"<html>hello</html>", "application/pdf", "page.pdf"),
-    (b"\x89PNG\r\n\x1a\n0000", "image/png", "shot.png"),
+    # BRT-08 起 image/png 受支持，拒绝语义改为「伪装」：可执行文件冒充 PNG。
+    (b"MZ\x90\x00 executable", "image/png", "shot.png"),
     (b"plain text", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "doc.docx"),
 ])
 def test_magic_bytes_reject_mismatched_content(monkeypatch, payload, media_type, filename):
@@ -146,3 +147,22 @@ def test_storage_failure_is_reported_not_swallowed(monkeypatch):
         response = _publish(client, account, PDF)
         assert response.status_code == 503
         assert client.get("/api/artifacts", headers=_headers(account)).json() == []
+
+
+def test_magic_accepts_well_formed_images():
+    # BRT-08：浏览器证据截图（PNG/JPEG）必须通过文件头校验。
+    from services.artifacts import magic
+
+    magic.validate(magic.PNG, b"\x89PNG\r\n\x1a\n" + b"ihdr-payload")
+    magic.validate(magic.JPEG, b"\xff\xd8\xff" + b"jpeg-body" + b"\xff\xd9")
+
+
+def test_magic_rejects_spoofed_or_truncated_images():
+    from services.artifacts import magic
+
+    with pytest.raises(magic.ArtifactRejected):
+        magic.validate(magic.PNG, b"MZ\x90\x00 executable disguised")
+    with pytest.raises(magic.ArtifactRejected):
+        magic.validate(magic.JPEG, b"\xff\xd8\xff truncated without marker")
+    with pytest.raises(magic.ArtifactRejected):
+        magic.validate(magic.PNG, b"")

@@ -20,8 +20,12 @@ MARKDOWN = "text/markdown"
 PLAIN = "text/plain"
 CSV = "text/csv"
 JSON = "application/json"
+# BRT-08：浏览器证据截图。图片进入清单必须同样过文件头校验，
+# 防止伪装扩展名的可执行文件借证据通道下发。
+PNG = "image/png"
+JPEG = "image/jpeg"
 
-SUPPORTED = (PDF, DOCX, XLSX, PPTX, HTML, MARKDOWN, PLAIN, CSV, JSON)
+SUPPORTED = (PDF, DOCX, XLSX, PPTX, HTML, MARKDOWN, PLAIN, CSV, JSON, PNG, JPEG)
 
 _EXTENSIONS = {
     ".pdf": PDF,
@@ -35,6 +39,9 @@ _EXTENSIONS = {
     ".txt": PLAIN,
     ".csv": CSV,
     ".json": JSON,
+    ".png": PNG,
+    ".jpg": JPEG,
+    ".jpeg": JPEG,
 }
 
 _OOXML_PREFIX = {DOCX: "word/", XLSX: "xl/", PPTX: "ppt/"}
@@ -98,5 +105,15 @@ def validate(media_type: str, payload: bytes) -> None:
         return
     if media_type in (MARKDOWN, PLAIN, CSV):
         _text(payload)
+        return
+    if media_type == PNG:
+        if not payload.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ArtifactRejected("content is not a PNG image")
+        return
+    if media_type == JPEG:
+        if not payload.startswith(b"\xff\xd8\xff"):
+            raise ArtifactRejected("content is not a JPEG image")
+        if not payload.endswith(b"\xff\xd9"):
+            raise ArtifactRejected("JPEG image is truncated")
         return
     raise ArtifactRejected(f"unsupported artifact media type: {media_type or 'unknown'}")
