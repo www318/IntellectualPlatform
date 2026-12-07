@@ -113,6 +113,10 @@ Broker 对 `workspace_write` 的检查顺序：
 - **终态保护**：外部 Run 的完成 / 失败写入使用
   `WHERE status NOT IN ('cancelled','failed')`，迟到的协议错误不能把已取消的
   Run 改回 completed。
+- **已知边界**：若 API 进程在审批等待期间崩溃且部署没有 Temporal，Run 会停留
+  在 `waiting_approval`；管理员可用取消接口收尾，审批本身 10 分钟后过期。
+  跨进程自动恢复不在本阶段范围。审批等待（默认 240s）也必须短于 Harness
+  的 `timeout_seconds`，否则 Harness 总超时会先终止 Run。
 
 ## 6. Exactly-once 与不确定结果（06-06）
 
