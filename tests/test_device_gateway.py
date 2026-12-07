@@ -519,7 +519,7 @@ def test_agent_executor_sends_device_tools_to_the_gateway(monkeypatch):
     captured: dict = {}
 
     def fake_call(tenant_id, tool_name, arguments, timeout_ms=None, run_id=None,
-                  device_id=None, route=None):
+                  device_id=None, route=None, execution_context=None):
         captured.update(tenant_id=tenant_id, tool=tool_name, arguments=arguments,
                         timeout_ms=timeout_ms, run_id=run_id)
         return {"content": "hi"}
@@ -553,7 +553,7 @@ def test_agent_executor_passes_catalog_route_to_the_gateway(monkeypatch):
     captured: dict = {}
 
     def fake_call(tenant_id, tool_name, arguments, timeout_ms=None, run_id=None,
-                  device_id=None, route=None):
+                  device_id=None, route=None, execution_context=None):
         captured.update(device_id=device_id, route=route)
         return {"ok": True}
 

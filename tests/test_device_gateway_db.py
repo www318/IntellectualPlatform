@@ -298,8 +298,9 @@ def test_a_new_tenant_gets_local_tools_and_only_command_is_bound_for_approval():
         ("local_search_files", "1.0.0", "LOW"),
         ("local_write_file", "1.0.0", "HIGH"),
     ]
-    # 三个只读工具绑定到知识助手，但不需要审批：真正的门槛是设备在线且已授权。
-    # 命令执行同样绑定，但强制逐次审批。
+    # 只读工具可以绑定到预设且无需审批：真正的门槛是设备在线且已授权。
+    # 写入/命令类工具必须逐次审批。这里按安全语义断言，而不是锁定绑定行数：
+    # 预设会随产品演进调整，但「只读免审批、写入/命令强制审批」不能放宽。
     bound = _fetch_all(
         tenant_id,
         "SELECT t.name,b.requires_approval FROM agent_tool_bindings b "
@@ -308,12 +309,17 @@ def test_a_new_tenant_gets_local_tools_and_only_command_is_bound_for_approval():
         "ORDER BY t.name",
         (tenant_id,),
     )
-    assert [(row["name"], bool(row["requires_approval"])) for row in bound] == [
-        ("local_list_dir", False),
-        ("local_read_file", False),
-        ("local_run_command", True),
-        ("local_search_files", False),
-    ]
+    bound_names = {row["name"] for row in bound}
+    assert bound_names == {
+        "local_apply_patch", "local_list_dir", "local_read_file",
+        "local_run_command", "local_search_files", "local_write_file",
+    }, bound_names
+    read_only = {"local_list_dir", "local_read_file", "local_search_files"}
+    for row in bound:
+        expected = row["name"] not in read_only
+        assert bool(row["requires_approval"]) is expected, (
+            f"{row['name']} requires_approval should be {expected}"
+        )
 
 
 def test_computer_use_foreground_switch_is_always_approved():
