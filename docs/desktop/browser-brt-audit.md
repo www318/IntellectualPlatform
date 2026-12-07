@@ -69,6 +69,17 @@
 | 延后 | BRT-14 DevTools Inspector UI | 属新工作台范畴，与「当前阶段不铺开新工作台」约束冲突 |
 | 延后 | BRT-15 Playwright CI 接入、BRT-16 多 Agent 端到端 | 待闭环层稳定后收口 |
 
+## 实施进展（2026-12-07）
+
+| 项 | 状态 | 验证 |
+|----|------|------|
+| BRT-02 契约 + WKWebView 适配 | 已实现（`fbfdad1`） | provider 场景 6/6 |
+| executor read_page 缺陷修复 | 已实现（`4319c79`） | 真实链路暴露并回归 |
+| BRT-03 ChromeDevToolsProvider | 已实现（`7e5a160`） | chrome 场景（真实 Chrome + MCP 子进程） |
+| BW-12 Chrome 出口强制 | 已实现（`750002e`）；WKWebView 应用侧不可关闭已实测定论 | 8 条内网子资源全部过代理；ivar 路线崩溃证伪 |
+| BRT-04 任务级 Provider 选择 | 已实现（`33959c8`，迁移 V148） | provider-chrome 场景真实公网 3/3 |
+| BRT-08 证据管线 | 已实现（`57fdbc7` + `738d9b7`） | **发布腿真实网关冒烟通过**：一次性测试租户 + 真实 run，Chrome 任务终态后 report.json（脱敏 Network/Console）与 screenshot.png（262KB，PNG 魔数）经 POST /api/artifacts 落库、按 run_id 可查、预签名下载校验完整；测试租户已清理无残留 |
+
 ## 备注
 
 - 本审计为静态代码核对 + 既有验收报告结论引用，未重新执行真实浏览器 E2E。
