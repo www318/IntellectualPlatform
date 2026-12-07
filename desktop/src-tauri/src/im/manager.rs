@@ -103,6 +103,11 @@ pub struct AdapterManager {
 pub type SharedManager = Arc<AdapterManager>;
 
 impl AdapterManager {
+    /// BRT-08：浏览器证据发布复用同一网关会话（认证与刷新逻辑单一来源）。
+    pub fn ipx(&self) -> &Arc<IpxClient> {
+        &self.ipx
+    }
+
     pub fn new(_app: AppHandle, store: Arc<ConfigStore>) -> SharedManager {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(120))

@@ -258,6 +258,59 @@ impl IpxClient {
         self.get("/api/auth/me").await
     }
 
+    /// BRT-08：发布交付物证据（multipart POST /api/artifacts）。
+    /// 401 时刷新令牌重试一次，与 send 的语义一致。
+    pub async fn publish_artifact(
+        &self,
+        name: &str,
+        artifact_key: &str,
+        media_type: &str,
+        run_id: &str,
+        bytes: Vec<u8>,
+    ) -> Result<Value, IpxError> {
+        let mut attempt = 0;
+        loop {
+            let origin = self.origin().await;
+            let token = self.token().await;
+            let form = reqwest::multipart::Form::new()
+                .text("name", name.to_string())
+                .text("artifact_key", artifact_key.to_string())
+                .text("media_type", media_type.to_string())
+                .text("run_id", run_id.to_string())
+                .part(
+                    "file",
+                    reqwest::multipart::Part::bytes(bytes.clone()).file_name(name.to_string()),
+                );
+            let response = self
+                .http
+                .post(format!("{}/api/artifacts", origin.trim_end_matches('/')))
+                .header("Authorization", format!("Bearer {token}"))
+                .multipart(form)
+                .send()
+                .await
+                .map_err(|error| IpxError::Transport(error.to_string()))?;
+            if response.status() == StatusCode::UNAUTHORIZED && attempt == 0 {
+                self.refresh().await?;
+                attempt += 1;
+                continue;
+            }
+            let status = response.status();
+            let payload: Value = response
+                .json()
+                .await
+                .map_err(|error| IpxError::Transport(error.to_string()))?;
+            if !status.is_success() {
+                let detail = payload
+                    .get("detail")
+                    .and_then(Value::as_str)
+                    .unwrap_or("artifact publish failed")
+                    .to_string();
+                return Err(IpxError::Api(detail));
+            }
+            return Ok(payload);
+        }
+    }
+
     pub async fn knowledge_bases(&self) -> Result<Vec<KnowledgeBase>, IpxError> {
         self.get("/api/knowledge-bases").await
     }

@@ -126,6 +126,24 @@ async fn run_loop(state: BrowserState, app: AppHandle, task_id: String) {
             }
         }
     }
+    // BRT-08：Chrome 后端任务终态后采集并发布证据（旁路语义，失败不影响任务）。
+    let terminal = state.manager.lock().ok().and_then(|manager| {
+        task_repository::get(&manager.store, &task_id)
+            .filter(|task| {
+                matches!(
+                    task.status,
+                    BrowserTaskStatus::Completed | BrowserTaskStatus::Failed
+                )
+            })
+            .cloned()
+    });
+    if let Some(task) = terminal {
+        let app_for_evidence = app.clone();
+        let state_for_evidence = state.clone();
+        tauri::async_runtime::spawn(async move {
+            super::evidence::publish_for_task(&app_for_evidence, &state_for_evidence, &task).await;
+        });
+    }
     release(&task_id);
 }
 

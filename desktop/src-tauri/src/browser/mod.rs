@@ -17,6 +17,7 @@ mod commands;
 mod core;
 mod downloads;
 mod egress;
+mod evidence;
 // BW-11：调试态回环控制通道。只在调试构建里存在，Release 产物不含本模块。
 #[cfg(debug_assertions)]
 pub mod e2e_control;

@@ -12,6 +12,11 @@
 import { FIXTURE } from "../lib/harness.mjs";
 
 export default async function chrome(h) {
+  // BW-12 后 Chrome 流量同样经出口代理：夹具在回环地址，需先放宽顶层开关
+  // （与 README「顶层导航必须先 allowLocalEgress=true」一致；场景保持自洽，
+  // 不依赖其他场景的执行顺序）。
+  await h.setSettings({ allowLocalEgress: true, agentEnabled: true });
+
   const status = await h.bridge("chrome_status");
   h.check(
     "chrome-devtools-mcp 版本固定为 1.15.0",
@@ -91,6 +96,27 @@ export default async function chrome(h) {
     shot.png === true && Number(shot.bytes) > 1000,
     `bytes=${shot.bytes}`,
   );
+
+  // ---- BRT-08：证据采集（脱敏后的 Network/Console + PNG）----
+  const evidenceNav = await h.bridge("chrome_navigate", { url: `${FIXTURE}/form` });
+  const evidence = await h.bridge("chrome_evidence", { sessionId: evidenceNav.sessionId });
+  const evidenceFormRequest = (evidence.network ?? []).find((entry) => entry.url.endsWith("/form"));
+  h.check(
+    "证据报告含脱敏 Network 条目",
+    evidence.reportBytes > 100 && evidenceFormRequest?.status === 200 && !evidenceFormRequest.url.includes("?"),
+    `report=${evidence.reportBytes}B network=${(evidence.network ?? []).length} 条`,
+  );
+  h.check(
+    "证据含截图字节流（PNG）",
+    Number(evidence.screenshotBytes ?? 0) > 1000,
+    `screenshot=${evidence.screenshotBytes}B`,
+  );
+  h.check(
+    "证据 page.url 去查询串、page 摘要完整",
+    evidence.page?.url === `${FIXTURE}/form` && Number(evidence.page?.elementCount) >= 2,
+    JSON.stringify(evidence.page ?? {}),
+  );
+  await h.bridge("chrome_close", { sessionId: evidenceNav.sessionId });
 
   await h.bridge("chrome_close", { sessionId: nav.sessionId });
   h.check("会话关闭成功", true);

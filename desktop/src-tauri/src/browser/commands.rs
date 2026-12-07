@@ -2003,6 +2003,22 @@ pub(super) async fn e2e_bridge_impl(
         "chrome_shutdown" => {
             Ok(json!({ "killed": super::provider_chrome::shutdown_chrome_server() }))
         }
+        // BRT-08：证据采集验证（不发布——E2E 应用不配置网关）。
+        "chrome_evidence" => {
+            let session_id = required_string(&payload, &["sessionId", "session_id"])?;
+            let bundle = super::evidence::collect_evidence(state.inner(), session_id, None)
+                .await
+                .map_err(|error| error)?;
+            let report: Value =
+                serde_json::from_slice(&bundle.report).map_err(|error| error.to_string())?;
+            Ok(json!({
+                "reportBytes": bundle.report.len(),
+                "screenshotBytes": bundle.screenshot.as_ref().map(Vec::len),
+                "network": report["network"],
+                "console": report["console"],
+                "page": report["page"],
+            }))
+        }
         other => Err(format!("不支持的 E2E 动作：{other}")),
     }
 }
