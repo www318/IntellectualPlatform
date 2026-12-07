@@ -6892,6 +6892,18 @@
             "title": "Config Schema",
             "type": "object"
           },
+          "declared_capabilities": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Declared Capabilities"
+          },
           "default_model_profile_id": {
             "anyOf": [
               {
@@ -7101,6 +7113,18 @@
               }
             ],
             "title": "Config Schema"
+          },
+          "declared_capabilities": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Declared Capabilities"
           },
           "default_model_profile_id": {
             "anyOf": [

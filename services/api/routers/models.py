@@ -180,6 +180,28 @@ class ModelProfileRequest(BaseModel):
         return value
 
 
+#: Fields produced by the server-side capability verifier. A client may never
+#: submit them, and an external Harness may never claim a verified state.
+SERVER_OWNED_CAPABILITY_FIELDS = frozenset({
+    "verified_capabilities",
+    "effective_capabilities",
+    "verification_status",
+    "verification_source",
+    "verified_at",
+    "verification_failure_reason",
+})
+
+
+def _reject_server_owned_capabilities(data):
+    if isinstance(data, dict):
+        found = sorted(SERVER_OWNED_CAPABILITY_FIELDS.intersection(data))
+        if found:
+            raise ValueError(
+                "不得提交服务端生成的能力验证字段: " + ", ".join(found)
+            )
+    return data
+
+
 class HarnessRequest(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     kind: str = Field(default="native", min_length=2, max_length=40)
@@ -187,9 +209,15 @@ class HarnessRequest(BaseModel):
     description: str = Field(default="", max_length=1000)
     default_model_profile_id: str | None = None
     capabilities: list[str] = Field(default_factory=list, max_length=20)
+    declared_capabilities: dict | None = None
     config_schema: dict = Field(default_factory=dict)
     config: dict = Field(default_factory=dict)
     enabled: bool = True
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_verified_state(cls, data):
+        return _reject_server_owned_capabilities(data)
 
     @field_validator("kind")
     @classmethod
@@ -223,9 +251,15 @@ class HarnessUpdateRequest(BaseModel):
     description: str | None = Field(default=None, max_length=1000)
     default_model_profile_id: str | None = None
     capabilities: list[str] | None = Field(default=None, max_length=20)
+    declared_capabilities: dict | None = None
     config_schema: dict | None = None
     config: dict | None = None
     enabled: bool | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_verified_state(cls, data):
+        return _reject_server_owned_capabilities(data)
 
     @field_validator("capabilities")
     @classmethod

@@ -17,6 +17,13 @@ const CAPABILITY_LABEL: Record<string, string> = {
 
 const CAPABILITIES = ["streaming", "tools", "checkpoint", "resume", "approval", "sandbox"];
 
+const VERIFICATION_LABEL: Record<string, string> = {
+  verified: "已通过",
+  unverified: "未验证",
+  unsupported: "不支持",
+  failed: "失败",
+};
+
 function capabilityChip(value: string) {
   return (
     <span className="chip" key={value}>
@@ -215,6 +222,19 @@ export function HarnessesPage() {
           ? "native"
           : "ipx-jsonl";
     const command = Array.isArray(config.command) ? config.command.map(String).join(" ") : "";
+    const declared = harness.declared_capabilities ?? {};
+    const proxyProtocols = Array.isArray(declared.tool_proxy_protocols)
+      ? declared.tool_proxy_protocols.map(String)
+      : [];
+    const verified = harness.verified_capabilities;
+    const effective = harness.effective_capabilities;
+    const isolationReady = verified
+      ? verified.filesystem_isolation &&
+        verified.network_isolation &&
+        verified.process_isolation &&
+        verified.resource_limits &&
+        verified.credential_isolation
+      : false;
     return (
       <div className="admin-block" key={harness.id}>
         <div className="admin-row">
@@ -240,6 +260,43 @@ export function HarnessesPage() {
                 <span className="chip warn">未绑定模型</span>
               )}
               {harness.capabilities.map(capabilityChip)}
+              {proxyProtocols.map((proxyProtocol) => (
+                <span
+                  className="chip"
+                  key={`proxy-${proxyProtocol}`}
+                  title="Harness 声明的工具代理协议；声明不等于授权"
+                >
+                  声明 {proxyProtocol}
+                </span>
+              ))}
+              {verified ? (
+                <span
+                  className={`chip${verified.verification_status === "verified" ? " ok" : " warn"}`}
+                  title={verified.failure_reason || `验证来源 ${verified.verification_source}`}
+                >
+                  验证 {VERIFICATION_LABEL[verified.verification_status] ?? verified.verification_status}
+                </span>
+              ) : null}
+              {verified ? (
+                <span
+                  className={`chip${isolationReady ? " ok" : " warn"}`}
+                  title={
+                    isolationReady
+                      ? "文件 / 网络 / 进程隔离与资源限制已通过验证"
+                      : "当前部署没有 OS 级执行隔离，外部 Harness 工具保持 fail-closed"
+                  }
+                >
+                  隔离 {isolationReady ? "已启用" : "未启用"}
+                </span>
+              ) : null}
+              {effective ? (
+                <span
+                  className={`chip${effective.controlled_tool_execution ? " ok" : " warn"}`}
+                  title={effective.tool_proxy_disabled_reason || "受控工具执行状态"}
+                >
+                  工具代理 {effective.controlled_tool_execution ? "已启用" : "未启用"}
+                </span>
+              ) : null}
             </div>
           </div>
           <div className="admin-row-actions">

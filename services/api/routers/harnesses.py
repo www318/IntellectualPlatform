@@ -16,9 +16,16 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException
 
 from services.agent_runtime.harness import HarnessCapabilities, HarnessUnavailable, adapter_for
+from services.agent_runtime.harness_capabilities import (
+    CapabilityContractError,
+    adapter_declared_flags,
+    harness_capability_view,
+    normalize_declared_capabilities,
+)
 from services.api.database import get_db, is_integrity_error
 from services.api.routers.common import audit, require_admin
 from services.api.routers.models import (
+    SERVER_OWNED_CAPABILITY_FIELDS,
     HarnessRequest,
     HarnessUpdateRequest,
     ModelProfileRequest,
@@ -76,7 +83,23 @@ def _capabilities(db, tenant_id: str, harness_id: str) -> list[str]:
     return [row["capability"] for row in rows]
 
 
+def _capability_view(kind: str, config: dict, legacy: list[str], *, enabled: bool) -> dict:
+    """Declared / verified / effective view; verification is server-only."""
+    adapter_flags: list[str] = []
+    try:
+        adapter_flags = adapter_declared_flags(adapter_for(kind, config))
+    except HarnessUnavailable:
+        adapter_flags = []
+    return harness_capability_view(
+        kind, config, legacy, adapters=adapter_flags, harness_enabled=enabled,
+    )
+
+
 def _harness(db, tenant_id: str, row) -> dict:
+    config = _json(row["config_json"], {})
+    kind = (row["kind"] or "native").strip().lower()
+    capabilities = _capabilities(db, tenant_id, row["id"])
+    view = _capability_view(kind, config, capabilities, enabled=bool(row["enabled"]))
     return {
         "id": row["id"],
         "name": row["name"],
@@ -87,8 +110,12 @@ def _harness(db, tenant_id: str, row) -> dict:
         "default_model_profile_name": row["default_model_profile_name"],
         "enabled": bool(row["enabled"]),
         "config_schema": _json(row["config_schema_json"], {}),
-        "config": _json(row["config_json"], {}),
-        "capabilities": _capabilities(db, tenant_id, row["id"]),
+        "config": config,
+        # Kept for old clients; the three explicit layers are the new contract.
+        "capabilities": capabilities,
+        "declared_capabilities": view["declared"],
+        "verified_capabilities": view["verified"],
+        "effective_capabilities": view["effective"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
@@ -126,6 +153,11 @@ def _validate_harness_config(kind: str, config) -> dict:
         config = {}
     if not isinstance(config, dict):
         raise HTTPException(422, "config must be an object")
+    server_owned = sorted(SERVER_OWNED_CAPABILITY_FIELDS.intersection(config))
+    if server_owned:
+        raise HTTPException(
+            422, "不得提交服务端生成的能力验证字段: " + ", ".join(server_owned)
+        )
     if kind == "native":
         if config:
             raise HTTPException(422, "native Harness 不接受运行配置")
@@ -176,13 +208,21 @@ def _validate_harness_config(kind: str, config) -> dict:
         if name not in cleaned_env:
             cleaned_env.append(name)
 
-    return {
+    try:
+        declared = normalize_declared_capabilities(config.get("declared_capabilities"))
+    except CapabilityContractError as error:
+        raise HTTPException(422, str(error)) from None
+
+    normalized = {
         "command": cleaned_command,
         "protocol": protocol,
         "timeout_seconds": timeout,
         "heartbeat_timeout_seconds": heartbeat_timeout,
         "env": cleaned_env,
     }
+    if declared:
+        normalized["declared_capabilities"] = declared
+    return normalized
 
 
 def _normalize_capabilities(kind: str, requested: list[str] | None, config: dict) -> list[str]:
@@ -296,7 +336,10 @@ def list_harnesses(auth=Depends(current_user), db=Depends(get_db)):
 def create_harness(body: HarnessRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     _ensure_profile(db, auth["tenant"], body.default_model_profile_id)
-    config = _validate_harness_config(body.kind, body.config)
+    config_input = dict(body.config)
+    if body.declared_capabilities is not None:
+        config_input["declared_capabilities"] = body.declared_capabilities
+    config = _validate_harness_config(body.kind, config_input)
     capabilities = _normalize_capabilities(body.kind, body.capabilities, config)
     harness_id = str(uuid.uuid4())
     try:
@@ -339,7 +382,7 @@ def update_harness(
 ):
     require_admin(db, auth)
     row = db.execute(
-        "SELECT id, kind FROM harnesses WHERE id=? AND tenant_id=?",
+        "SELECT id, kind, config_json FROM harnesses WHERE id=? AND tenant_id=?",
         (harness_id, auth["tenant"]),
     ).fetchone()
     if not row:
@@ -348,6 +391,22 @@ def update_harness(
     provided = body.model_dump(exclude_unset=True)
     if "default_model_profile_id" in provided:
         _ensure_profile(db, auth["tenant"], provided["default_model_profile_id"])
+    if "declared_capabilities" in provided:
+        declared_value = provided.pop("declared_capabilities")
+        base_config = provided.get("config")
+        if base_config is None:
+            base_config = _json(row["config_json"], {})
+        if not isinstance(base_config, dict):
+            raise HTTPException(422, "config must be an object")
+        merged = dict(base_config)
+        if declared_value is None:
+            merged.pop("declared_capabilities", None)
+        else:
+            current = merged.get("declared_capabilities")
+            combined = dict(current) if isinstance(current, dict) else {}
+            combined.update(declared_value)
+            merged["declared_capabilities"] = combined
+        provided["config"] = merged
     if "config" in provided:
         if provided["config"] is None:
             provided.pop("config")
@@ -402,15 +461,27 @@ def update_harness(
 def harness_health(harness_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """Probe a Harness's availability and declared capabilities without running it."""
     row = db.execute(
-        "SELECT kind, config_json FROM harnesses WHERE id=? AND tenant_id=?",
+        "SELECT kind, config_json, enabled FROM harnesses WHERE id=? AND tenant_id=?",
         (harness_id, auth["tenant"]),
     ).fetchone()
     if not row:
         raise HTTPException(404, "Harness not found")
     config = _json(row["config_json"], {})
     kind = (row["kind"] or "native").strip().lower()
+    legacy = _capabilities(db, auth["tenant"], harness_id)
     try:
         adapter = adapter_for(kind, config)
-        return adapter.health_check(config)
+        response = adapter.health_check(config)
     except HarnessUnavailable as error:
-        return {"ok": False, "message": str(error), "capabilities": HarnessCapabilities().as_dict()}
+        response = {
+            "ok": False,
+            "message": str(error),
+            "capabilities": HarnessCapabilities().as_dict(),
+        }
+    view = _capability_view(kind, config, legacy, enabled=bool(row["enabled"]))
+    response.update({
+        "declared_capabilities": view["declared"],
+        "verified_capabilities": view["verified"],
+        "effective_capabilities": view["effective"],
+    })
+    return response

@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ipx.dev/contracts/ipx-tool-proxy.v1.json",
+  "title": "IPX Harness Tool Proxy v1",
+  "description": "Frozen request/response contract for ipx-tool-proxy-v1. An external Harness may ask IPX to execute a tool, but identity (tenant/user/agent/run/project/task/device/worktree/files_scope/allowed_tools) always comes from the trusted server context and must never appear in these messages. HARNESS-01 defines the schema only; no gateway is connected yet.",
+  "oneOf": [
+    { "$ref": "#/$defs/tool_request" },
+    { "$ref": "#/$defs/tool_response" }
+  ],
+  "$defs": {
+    "request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "tool_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[A-Za-z0-9._:-]{1,200}$"
+    },
+    "execution_status": {
+      "type": "string",
+      "enum": ["succeeded", "failed", "denied", "cancelled", "timed_out"]
+    },
+    "structured_error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$"
+        },
+        "message": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "retryable": { "type": "boolean" },
+        "details": { "type": "object" }
+      }
+    },
+    "tool_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "protocol", "request_id", "tool_name", "arguments"],
+      "properties": {
+        "type": { "const": "tool_request" },
+        "protocol": { "const": "ipx-tool-proxy-v1" },
+        "request_id": { "$ref": "#/$defs/request_id" },
+        "tool_name": { "$ref": "#/$defs/tool_name" },
+        "arguments": { "type": "object" },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600000,
+          "default": 60000
+        },
+        "cancelled": { "type": "boolean", "default": false }
+      }
+    },
+    "tool_response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "protocol", "request_id", "status"],
+      "properties": {
+        "type": { "const": "tool_response" },
+        "protocol": { "const": "ipx-tool-proxy-v1" },
+        "request_id": { "$ref": "#/$defs/request_id" },
+        "status": { "$ref": "#/$defs/execution_status" },
+        "result": true,
+        "error": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/structured_error" }
+          ]
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600000
+        },
+        "cancelled": { "type": "boolean", "default": false }
+      }
+    }
+  }
+}

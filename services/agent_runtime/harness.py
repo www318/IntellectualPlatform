@@ -24,6 +24,23 @@ from services.model_gateway.planner import planner_for
 
 NATIVE_KIND = "native"
 
+#: Legacy capability names stored in ``harness_capabilities``. They are a
+#: *declaration* only and never authorize execution on their own.
+LEGACY_CAPABILITY_FLAGS = (
+    "streaming",
+    "interrupt",
+    "resume",
+    "tools",
+    "usage_reporting",
+    "approval",
+    "heartbeat",
+    "checkpoint",
+    "sandbox",
+)
+
+#: Protocol versions a Harness may declare support for.
+SUPPORTED_PROTOCOL_VERSIONS = ("ipx-jsonl-v1", "acp-v1", "ipx-tool-proxy-v1")
+
 
 class HarnessUnavailable(RuntimeError):
     """The configured Harness cannot execute in this deployment."""
@@ -43,10 +60,12 @@ class HarnessConfig:
 
 @dataclass(frozen=True)
 class HarnessCapabilities:
-    """What a Harness can actually do; IPX must never pretend otherwise.
+    """What a Harness *declares* it can do; IPX must never pretend otherwise.
 
-    These are the adapter's *default* capabilities. The ``harness_capabilities``
-    table is the runtime authority and may override them per Harness instance.
+    The legacy boolean flags are the adapter's default declaration and may be
+    overridden per Harness by the ``harness_capabilities`` table. The extended
+    fields describe the tool-proxy boundary: they are declarations only and
+    carry no authorization (see :mod:`services.agent_runtime.harness_capabilities`).
     """
 
     streaming: bool = False
@@ -58,19 +77,30 @@ class HarnessCapabilities:
     heartbeat: bool = False
     checkpoint: bool = False
     sandbox: bool = False
+    # Extended declared capabilities for the tool-proxy contract.
+    tool_proxy_protocols: tuple[str, ...] = ()
+    native_tools_disabled: bool = False
+    tool_request_proxy: bool = False
+    tool_result_input: bool = False
+    approval_wait: bool = False
+    supported_protocol_versions: tuple[str, ...] = ()
 
     def as_dict(self) -> dict[str, bool]:
-        return {
-            "streaming": self.streaming,
-            "interrupt": self.interrupt,
-            "resume": self.resume,
-            "tools": self.tools,
-            "usage_reporting": self.usage_reporting,
-            "approval": self.approval,
-            "heartbeat": self.heartbeat,
-            "checkpoint": self.checkpoint,
-            "sandbox": self.sandbox,
-        }
+        """Legacy capability registry view; unchanged for old clients."""
+        return {name: bool(getattr(self, name)) for name in LEGACY_CAPABILITY_FLAGS}
+
+    def declared_dict(self) -> dict[str, Any]:
+        """Full declared capability view, including the extended fields."""
+        declared: dict[str, Any] = self.as_dict()
+        declared.update({
+            "tool_proxy_protocols": list(self.tool_proxy_protocols),
+            "native_tools_disabled": self.native_tools_disabled,
+            "tool_request_proxy": self.tool_request_proxy,
+            "tool_result_input": self.tool_result_input,
+            "approval_wait": self.approval_wait,
+            "supported_protocol_versions": list(self.supported_protocol_versions),
+        })
+        return declared
 
 
 class HarnessAdapter:

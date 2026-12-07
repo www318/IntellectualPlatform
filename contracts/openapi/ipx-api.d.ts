@@ -10540,6 +10540,10 @@ export interface components {
             config_schema?: {
                 [key: string]: unknown;
             };
+            /** Declared Capabilities */
+            declared_capabilities?: {
+                [key: string]: unknown;
+            } | null;
             /** Default Model Profile Id */
             default_model_profile_id?: string | null;
             /**
@@ -10619,6 +10623,10 @@ export interface components {
             } | null;
             /** Config Schema */
             config_schema?: {
+                [key: string]: unknown;
+            } | null;
+            /** Declared Capabilities */
+            declared_capabilities?: {
                 [key: string]: unknown;
             } | null;
             /** Default Model Profile Id */

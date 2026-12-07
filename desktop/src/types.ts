@@ -961,6 +961,31 @@ export interface ModelProfile {
   updated_at: string;
 }
 
+export interface VerifiedHarnessCapabilities {
+  adapter_support: boolean;
+  protocol_compatible: boolean;
+  tool_request_proxy: boolean;
+  tool_result_input: boolean;
+  filesystem_isolation: boolean;
+  network_isolation: boolean;
+  process_isolation: boolean;
+  resource_limits: boolean;
+  credential_isolation: boolean;
+  verification_status: "verified" | "unverified" | "unsupported" | "failed";
+  verification_source: string;
+  verified_at: string;
+  failure_reason: string;
+}
+
+export interface EffectiveHarnessCapabilities {
+  message_streaming: boolean;
+  usage_reporting: boolean;
+  controlled_tool_execution: boolean;
+  approval_wait: boolean;
+  native_tool_execution: boolean;
+  tool_proxy_disabled_reason: string;
+}
+
 export interface Harness {
   id: string;
   name: string;
@@ -973,6 +998,9 @@ export interface Harness {
   config_schema: Record<string, unknown>;
   config: Record<string, unknown>;
   capabilities: string[];
+  declared_capabilities?: Record<string, unknown>;
+  verified_capabilities?: VerifiedHarnessCapabilities;
+  effective_capabilities?: EffectiveHarnessCapabilities;
   created_at: string;
   updated_at: string;
 }
