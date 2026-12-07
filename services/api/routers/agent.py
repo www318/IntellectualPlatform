@@ -20,6 +20,7 @@ from fastapi import APIRouter, BackgroundTasks, Body, Depends, Header, HTTPExcep
 from fastapi.responses import JSONResponse
 
 from services.agent_runtime.approval_gate import is_self_approvable_device_tool, snapshot_digest
+from services.agent_runtime.harness_approval import is_harness_step
 from services.agent_runtime.core import RunState, ToolRegistry
 from services.agent_runtime.device_tools import call_device_tool, online_device_ids
 from services.agent_runtime.durable import (
@@ -1247,6 +1248,11 @@ async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionReque
         raise HTTPException(404, "Approval request not found")
     if approval["status"] != "pending":
         raise HTTPException(409, "Approval has already been resolved")
+    # HARNESS-06: an external Harness is still blocked on this tool_response.
+    # The decision endpoint records the human decision but must not execute the
+    # write or resume the Run: the waiting broker owns that transition, so an
+    # approved step cannot run twice and a cancelled Run cannot be revived.
+    harness_approval = is_harness_step(approval["step_id"])
     # PostgreSQL returns uuid.UUID for these columns while the token identity is
     # text; comparing the raw values would silently disable both guards.
     # 受控命令执行是“同一个人在手机上确认自己电脑上的操作”的产品路径，允许
@@ -1273,7 +1279,7 @@ async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionReque
     if db_datetime(approval["expires_at"]) < datetime.now(UTC):
         db.execute("UPDATE tool_approvals SET status='expired',resolved_by=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?", (auth["sub"], approval_id))
         db.execute("UPDATE tool_executions SET status='expired',completed_at=CURRENT_TIMESTAMP WHERE id=?", (approval["execution_id"],))
-        if approval["run_id"]:
+        if approval["run_id"] and not harness_approval:
             if approval["step_id"]:
                 db.execute(
                     "UPDATE agent_run_steps SET status='failed',error='Approval expired before a decision',completed_at=CURRENT_TIMESTAMP "
@@ -1292,7 +1298,7 @@ async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionReque
                 (approval["run_id"], auth["tenant"]),
             )
         db.commit()
-        if approval["run_id"]:
+        if approval["run_id"] and not harness_approval:
             append_run_event(
                 auth["tenant"], str(approval["run_id"]),
                 {"type": "step_finished", "step_id": str(approval["step_id"] or ""),
@@ -1307,6 +1313,44 @@ async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionReque
                 created_by=auth["sub"],
             )
         raise HTTPException(410, "Approval request has expired")
+    if harness_approval:
+        # Record only the decision. The external Run is blocked inside the
+        # broker, which re-verifies the binding and performs the approved write
+        # exactly once after observing the committed status below.
+        if body.decision == "rejected":
+            changed = db.execute(
+                "UPDATE tool_approvals SET status='rejected',resolved_by=?,reason=?,resolved_at=CURRENT_TIMESTAMP "
+                "WHERE id=? AND tenant_id=? AND status='pending'",
+                (auth["sub"], body.reason, approval_id, auth["tenant"]),
+            ).rowcount
+            if changed != 1:
+                db.rollback()
+                raise HTTPException(409, "Approval has already been resolved")
+            db.execute(
+                "UPDATE tool_executions SET status='rejected',error=?,completed_at=CURRENT_TIMESTAMP "
+                "WHERE id=? AND status='waiting_approval'",
+                (body.reason, approval["execution_id"]),
+            )
+            audit(db, auth, "tool.approval.rejected", "tool_execution", approval["execution_id"],
+                  {"approval_id": approval_id, "reason": body.reason, "source": "external_harness"})
+            db.commit()
+            return {"approval_id": approval_id, "status": "rejected", "pending_execution": False}
+        changed = db.execute(
+            "UPDATE tool_approvals SET status='approved',resolved_by=?,reason=?,resolved_at=CURRENT_TIMESTAMP "
+            "WHERE id=? AND tenant_id=? AND status='pending'",
+            (auth["sub"], body.reason, approval_id, auth["tenant"]),
+        ).rowcount
+        if changed != 1:
+            db.rollback()
+            raise HTTPException(409, "Approval has already been resolved")
+        db.execute(
+            "UPDATE tool_executions SET status='approved' WHERE id=? AND status='waiting_approval'",
+            (approval["execution_id"],),
+        )
+        audit(db, auth, "tool.approval.approved", "tool_execution", approval["execution_id"],
+              {"approval_id": approval_id, "source": "external_harness"})
+        db.commit()
+        return {"approval_id": approval_id, "status": "approved", "pending_execution": True}
     temporal_address = os.getenv("IPX_TEMPORAL_ADDRESS", "").strip()
     if temporal_address:
         try:
@@ -4526,6 +4570,7 @@ async def _execute_external_run(
         global_tool_proxy_kill_switch,
         verify_capabilities,
     )
+    from services.agent_runtime.harness_approval import HarnessApprovalGate
     from services.agent_runtime.tool_broker import (
         BrokerRunContext,
         HarnessToolBroker,
@@ -4608,6 +4653,7 @@ async def _execute_external_run(
             input_schema=schema if isinstance(schema, dict) else None,
             requires_approval=bool(binding["requires_approval"]) if binding else False,
             bound=binding is not None,
+            tool_id=str(row["id"]),
         )
 
     def _workspace_builtin(tool_name: str, arguments: dict[str, Any], db=None) -> Any:
@@ -4626,6 +4672,17 @@ async def _execute_external_run(
             return workspace_store.list_files(
                 db, current, str(arguments.get("path") or ""),
             )
+        if tool_name == "workspace_write":
+            content = arguments.get("content")
+            if not isinstance(content, str):
+                raise RuntimeError("workspace_write requires string content")
+            payload = (base64.b64decode(content, validate=True)
+                       if (arguments.get("encoding") or "utf8") == "base64"
+                       else content.encode("utf-8"))
+            return workspace_store.write_file(
+                db, current, str(arguments.get("path") or ""), payload,
+                append=bool(arguments.get("append")),
+            )
         raise RuntimeError(f"Tool {tool_name} is not exposed to the external broker")
 
     _workspace_db = db
@@ -4634,13 +4691,15 @@ async def _execute_external_run(
         "tenant_id": auth["tenant"], "user_id": auth["sub"], "agent_id": agent_id,
     }
 
-    async def _dispatch(tool_name: str, arguments: dict[str, Any]) -> Any:
+    async def _dispatch(call) -> Any:
         from services.agent_runtime.durable import durable_executor
         from services.api.database import connect
 
         # Each proxied call gets its own transaction and durable ledger entry,
         # exactly like a native step. The executor stays the single permission
-        # boundary; the broker is only the adapter in front of it.
+        # boundary; the broker is only the adapter in front of it. The approved
+        # grant is re-verified by the executor against this exact Run, step,
+        # tool and argument snapshot.
         step_db = connect(str(auth["tenant"]))
         try:
             delegate = make_executor(
@@ -4649,17 +4708,28 @@ async def _execute_external_run(
                 execution_context=execution_context or {},
                 plugins=broker_plugins,
                 call_counter={"calls": 0},
+                approval_grant=(
+                    {"approval_id": call.approval_id, "step_id": call.step_id}
+                    if call.approval_id else None
+                ),
             )
             durable = durable_executor(step_db, auth["tenant"], run_id, delegate)
             step = PlanStep(
-                step_id=f"harness-{uuid.uuid4().hex}",
-                tool=tool_name,
-                arguments=arguments,
+                step_id=call.step_id,
+                tool=call.tool_name,
+                arguments=call.arguments,
                 timeout_seconds=30.0,
             )
-            return await durable(step, arguments)
+            return await durable(step, call.arguments)
         finally:
             step_db.close()
+
+    approval_gate = (
+        HarnessApprovalGate(
+            db, tenant_id=auth["tenant"], identity=broker_identity, run_id=run_id,
+        )
+        if broker_enabled else None
+    )
 
     broker = HarnessToolBroker(
         context=broker_context,
@@ -4667,6 +4737,7 @@ async def _execute_external_run(
         resolve_tool=_resolve_harness_tool,
         enabled=broker_enabled,
         disabled_reason=broker_disabled_reason or "harness tool broker is disabled",
+        approval_gate=approval_gate,
     )
 
     async def tool_handler(request, isolated: bool):
@@ -4729,8 +4800,11 @@ async def _execute_external_run(
         result = await runtime.execute(request, emit_governed)
     except ExternalHarnessError as error:
         detail = str(error)[:1000]
+        # Cancellation wins: a late protocol error cannot turn a cancelled Run
+        # into a failed one, and an approved write cannot revive it.
         db.execute(
-            "UPDATE agent_runs SET status=?,error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            "UPDATE agent_runs SET status=?,error=?,updated_at=CURRENT_TIMESTAMP "
+            "WHERE id=? AND status NOT IN ('cancelled','failed')",
             (RunState.FAILED.value, detail, run_id),
         )
         db.commit()
@@ -4738,6 +4812,21 @@ async def _execute_external_run(
         raise HTTPException(504 if error.timeout else 502, detail) from None
     finally:
         broker.close()
+
+    run_row = db.execute(
+        "SELECT status FROM agent_runs WHERE id=? AND tenant_id=?", (run_id, auth["tenant"]),
+    ).fetchone()
+    if run_row is not None and str(run_row["status"]) == "cancelled":
+        await emit({
+            "type": "done", "run_id": run_id, "conversation_id": conversation_id,
+            "status": "cancelled", "summary": "运行已取消",
+        })
+        return {
+            "run_id": run_id, "conversation_id": conversation_id, "status": "cancelled",
+            "question": question, "answer": "", "citations": [],
+            "plan": {"question": question, "steps": []}, "steps": [], "summary": "运行已取消",
+            "mode": "external-harness",
+        }
 
     for index, step in enumerate(result.steps, start=1):
         payload = step.as_dict()
@@ -4764,7 +4853,8 @@ async def _execute_external_run(
         ),
     )
     db.execute(
-        "UPDATE agent_runs SET status=?,answer=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        "UPDATE agent_runs SET status=?,answer=?,updated_at=CURRENT_TIMESTAMP "
+        "WHERE id=? AND status NOT IN ('cancelled','failed')",
         (RunState.COMPLETED.value, result.answer, run_id),
     )
     audit(db, auth, "agent.run.completed", "agent_run", run_id, {

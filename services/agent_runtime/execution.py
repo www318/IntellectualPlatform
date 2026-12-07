@@ -179,6 +179,7 @@ def make_executor(
     hooks: HookRunner | None = None,
     call_counter: dict[str, int] | None = None,
     execution_context: dict[str, Any] | None = None,
+    approval_grant: dict[str, Any] | None = None,
 ) -> StepExecutor:
     """Build the executor used by the orchestrator.
 
@@ -204,6 +205,10 @@ def make_executor(
     @param hooks kernel extension points; a decision there can only deny, and
         transformers run before the approval gate so the approved arguments
         are the ones that actually execute
+    @param approval_grant HARNESS-06: a human decision already made for this
+        exact Run/step/tool/argument snapshot. It is re-verified here and only
+        skips the *pause*; plugin denies, scope checks and transports are
+        unchanged.
     """
     mode = (permission_mode or "default").strip().lower()
     if mode not in {"default", "auto", "read_only"}:
@@ -261,7 +266,17 @@ def make_executor(
             if isinstance(decided.payload, ToolCallPayload):
                 arguments = dict(decided.payload.arguments)
                 step.arguments = dict(arguments)
-        if needs_approval(row["risk_level"], requires_approval, mode):
+        grant_verified = False
+        if approval_grant is not None:
+            from services.agent_runtime.harness_approval import verify_approval_grant
+
+            grant_verified = verify_approval_grant(
+                db, approval_grant,
+                tenant_id=tenant_id, run_id=run_id or "", step_id=step.step_id,
+                tool_name=step.tool, tool_id=str(row["id"]), identity=identity,
+                arguments=arguments,
+            )
+        if needs_approval(row["risk_level"], requires_approval, mode) and not grant_verified:
             # The approval gate is not bypassable: the run pauses, and the
             # pending approval is recorded so a human can act on it.
             approval_id = open_tool_approval(db, tenant_id, identity, row, arguments, run_id, step.step_id)
@@ -280,7 +295,7 @@ def make_executor(
             if not pre.allowed:
                 reasons = "; ".join(denial.message or denial.plugin_key for denial in pre.denials)
                 raise TransientToolError(f"tool {step.tool} denied by plugin: {reasons}", "plugin_denied")
-            if "human_approval_required" in pre.obligations:
+            if "human_approval_required" in pre.obligations and not grant_verified:
                 approval_id = open_tool_approval(db, tenant_id, identity, row, arguments, run_id, step.step_id)
                 raise TransientToolError(
                     f"tool {step.tool} requires an approved execution grant (plugin)",

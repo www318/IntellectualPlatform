@@ -6,7 +6,7 @@
 >
 > 上游：[e2e-07-harness-04-tool-protocol.md](./e2e-07-harness-04-tool-protocol.md)
 >
-> 后续：HARNESS-06 Approval & Lifecycle
+> 后续：[e2e-07-harness-06-approval-lifecycle.md](./e2e-07-harness-06-approval-lifecycle.md)
 
 ## 1. 目标与结论
 
