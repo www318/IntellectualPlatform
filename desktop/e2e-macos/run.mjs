@@ -15,6 +15,7 @@ import provider from "./scenarios/provider.mjs";
 import chrome from "./scenarios/chrome.mjs";
 import providerChrome from "./scenarios/provider-chrome.mjs";
 import counter from "./scenarios/counter.mjs";
+import delivery from "./scenarios/delivery.mjs";
 
 const SCENARIOS = {
   ssrf,
@@ -24,6 +25,7 @@ const SCENARIOS = {
   chrome,
   "provider-chrome": providerChrome,
   counter,
+  delivery,
 };
 
 const requested = process.argv.slice(2).filter((arg) => !arg.startsWith("-"));

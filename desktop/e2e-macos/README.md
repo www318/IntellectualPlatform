@@ -59,6 +59,14 @@ npm run test:subresource   # BW-11-04 子资源组
 verify 准确失败→修复版全量重跑”（B02）。它不覆盖“从需求写代码→构建→交付”的产品级
 编程闭环；设置 `IPX_E2E_EVIDENCE_DIR=<绝对路径>` 时可另存 B01/B02 的完整任务 JSON。
 
+`node run.mjs delivery` 是更进一步的 B01/B02 样例：脚本在临时目录写入计数器项目源码，
+由真实项目脚本监听随机端口，把缺陷注入到同一份源文件并重启，修复也是对该文件的最小
+改动，随后全量重跑同一份 14 步计划；仍由验收脚本驱动，不是产品内置的自动修复编排器。
+设置 `IPX_E2E_EVIDENCE_DIR=<绝对路径>` 可保存构建摘要、补丁和两轮任务 JSON。若同时传入
+`IPX_API_URL`、`IPX_API_TOKEN`、`IPX_RUN_ID`，三次尝试会通过正式
+`POST /api/runs/{run_id}/deliveries` 写成记录（失败轮和修复轮的 parent 由接口返回的
+attempt id 关联）。
+
 `node restart.mjs` 是 R01 的重启机制子集（不并入 `run.mjs`，因为它要顺序启动两个 Harness）：
 先创建一条只含 `wait` 的 BrowserTask 并在第 1 步在途时退出应用，再用同一 app data 冷启动，
 核对任务从 `running` 恢复到 `completed`、第 1 步 attempts 从 1 到 2，以及恢复过程未发起页面请求。
