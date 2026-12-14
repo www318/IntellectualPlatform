@@ -11293,6 +11293,221 @@
         "title": "DeliveryApplyResponse",
         "type": "object"
       },
+      "DeliveryAttempt": {
+        "additionalProperties": true,
+        "properties": {
+          "attempt_no": {
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Attempt No",
+            "type": "integer"
+          },
+          "build": {
+            "additionalProperties": true,
+            "title": "Build",
+            "type": "object"
+          },
+          "changes": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 500,
+            "title": "Changes",
+            "type": "array"
+          },
+          "checks": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 200,
+            "title": "Checks",
+            "type": "array"
+          },
+          "created_at": {
+            "title": "Created At"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Evidence",
+            "type": "array"
+          },
+          "goal": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Goal",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "parent_attempt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Attempt Id"
+          },
+          "plan": {
+            "additionalProperties": true,
+            "title": "Plan",
+            "type": "object"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Summary",
+            "type": "string"
+          },
+          "unresolved": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Unresolved",
+            "type": "array"
+          }
+        },
+        "required": [
+          "attempt_no",
+          "status",
+          "goal",
+          "id",
+          "run_id",
+          "digest"
+        ],
+        "title": "DeliveryAttempt",
+        "type": "object"
+      },
+      "DeliveryAttemptCreate": {
+        "description": "一次编程交付尝试（修复轮次），由已完成的验证/构建证据汇总而来。\n\n``plan`` 在编程前固定；``build`` 记录构建版本与内容摘要；``checks`` 保留\n每一步的预期、实际与证据位置；``changes`` 只列授权改动的文件。失败尝试\n同样保存，下一轮通过 ``parent_attempt_id`` 指向它，不覆盖旧证据。",
+        "properties": {
+          "attempt_no": {
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Attempt No",
+            "type": "integer"
+          },
+          "build": {
+            "additionalProperties": true,
+            "title": "Build",
+            "type": "object"
+          },
+          "changes": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 500,
+            "title": "Changes",
+            "type": "array"
+          },
+          "checks": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 200,
+            "title": "Checks",
+            "type": "array"
+          },
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Evidence",
+            "type": "array"
+          },
+          "goal": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Goal",
+            "type": "string"
+          },
+          "parent_attempt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Attempt Id"
+          },
+          "plan": {
+            "additionalProperties": true,
+            "title": "Plan",
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Summary",
+            "type": "string"
+          },
+          "unresolved": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Unresolved",
+            "type": "array"
+          }
+        },
+        "required": [
+          "attempt_no",
+          "status",
+          "goal"
+        ],
+        "title": "DeliveryAttemptCreate",
+        "type": "object"
+      },
       "DeliveryAudit": {
         "description": "``delivery.recovery.audit``：完整交付审计视图。",
         "properties": {
@@ -64349,6 +64564,130 @@
           }
         },
         "summary": "List Run Children"
+      }
+    },
+    "/api/runs/{run_id}/deliveries": {
+      "get": {
+        "description": "按 attempt 顺序返回这次运行的编程交付记录（含未通过的轮次）。",
+        "operationId": "list_run_deliveries_api_runs__run_id__deliveries_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DeliveryAttempt"
+                  },
+                  "title": "Response List Run Deliveries Api Runs  Run Id  Deliveries Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Run Deliveries"
+      },
+      "post": {
+        "description": "保存一轮编程交付的不可变证据：计划、构建摘要、检查结果和未通过项。\n\n记录由工作台汇总写入；模型用量与文件审阅继续保存在各自的表里，通过\n``run_id`` 关联。失败轮次不需要覆盖：新轮次用新的 ``attempt_no``，并通过\n``parent_attempt_id`` 指向前一轮。",
+        "operationId": "record_run_delivery_api_runs__run_id__deliveries_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryAttemptCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryAttempt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Run Delivery"
       }
     },
     "/api/runs/{run_id}/events": {

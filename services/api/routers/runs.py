@@ -9,17 +9,19 @@ A dropped connection therefore loses nothing: reconnecting with
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from datetime import UTC, datetime
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Literal
+import uuid
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
-from services.api.database import get_db
-from services.api.routers.common import require_admin
+from services.api.database import get_db, is_integrity_error
+from services.api.routers.common import audit, require_admin
 from services.api.security import current_user
 
 router = APIRouter()
@@ -165,6 +167,66 @@ class ChangeDecisionResult(BaseModel):
 class ChangeSetFileDecisionResult(BaseModel):
     status: str
     change_set: ChangeSet
+
+
+class DeliveryAttemptCreate(BaseModel):
+    """一次编程交付尝试（修复轮次），由已完成的验证/构建证据汇总而来。
+
+    ``plan`` 在编程前固定；``build`` 记录构建版本与内容摘要；``checks`` 保留
+    每一步的预期、实际与证据位置；``changes`` 只列授权改动的文件。失败尝试
+    同样保存，下一轮通过 ``parent_attempt_id`` 指向它，不覆盖旧证据。
+    """
+
+    attempt_no: int = Field(ge=1, le=1000)
+    parent_attempt_id: str | None = None
+    status: Literal["passed", "failed"]
+    goal: str = Field(min_length=1, max_length=2000)
+    summary: str = Field(default="", max_length=4000)
+    plan: dict[str, Any] = Field(default_factory=dict)
+    build: dict[str, Any] = Field(default_factory=dict)
+    changes: list[dict[str, Any]] = Field(default_factory=list, max_length=500)
+    checks: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
+    unresolved: list[str] = Field(default_factory=list, max_length=100)
+    evidence: list[str] = Field(default_factory=list, max_length=100)
+
+
+class DeliveryAttempt(DeliveryAttemptCreate):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    run_id: str
+    digest: str
+    created_by: str | None = None
+    created_at: Any = None
+
+
+def _delivery_from_row(row) -> dict[str, Any]:
+    def parsed(value: Any, fallback: Any):
+        if isinstance(value, str):
+            try:
+                return json.loads(value)
+            except ValueError:
+                return fallback
+        return value if value is not None else fallback
+
+    return {
+        "id": str(row["id"]),
+        "run_id": str(row["run_id"]),
+        "attempt_no": int(row["attempt_no"]),
+        "parent_attempt_id": str(row["parent_attempt_id"]) if row["parent_attempt_id"] else None,
+        "status": row["status"],
+        "goal": row["goal"],
+        "summary": row["summary"] or "",
+        "plan": parsed(row["plan_json"], {}),
+        "build": parsed(row["build_json"], {}),
+        "changes": parsed(row["changes_json"], []),
+        "checks": parsed(row["checks_json"], []),
+        "unresolved": parsed(row["unresolved_json"], []),
+        "evidence": parsed(row["evidence_json"], []),
+        "digest": row["digest"],
+        "created_by": str(row["created_by"]) if row["created_by"] else None,
+        "created_at": row["created_at"],
+    }
 
 
 def _is_admin(db, auth) -> bool:
@@ -636,3 +698,124 @@ def decide_change_set_file(
     _authorized_run(db, auth, run_id)
     decide_file(db, auth["tenant"], file_id, auth["sub"], decision, body.note)
     return {"status": "ok", "change_set": load_change_set(db, auth["tenant"], run_id)}
+
+
+@router.get(
+    "/api/runs/{run_id}/deliveries",
+    response_model=list[DeliveryAttempt],
+    response_model_exclude_unset=True,
+)
+def list_run_deliveries(
+    run_id: str,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """按 attempt 顺序返回这次运行的编程交付记录（含未通过的轮次）。"""
+    _authorized_run(db, auth, run_id)
+    rows = db.execute(
+        "SELECT * FROM run_delivery_attempts WHERE tenant_id=? AND run_id=? "
+        "ORDER BY attempt_no, created_at",
+        (auth["tenant"], run_id),
+    ).fetchall()
+    return [_delivery_from_row(row) for row in rows]
+
+
+@router.post(
+    "/api/runs/{run_id}/deliveries",
+    status_code=201,
+    response_model=DeliveryAttempt,
+    response_model_exclude_unset=True,
+)
+def record_run_delivery(
+    run_id: str,
+    body: DeliveryAttemptCreate,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """保存一轮编程交付的不可变证据：计划、构建摘要、检查结果和未通过项。
+
+    记录由工作台汇总写入；模型用量与文件审阅继续保存在各自的表里，通过
+    ``run_id`` 关联。失败轮次不需要覆盖：新轮次用新的 ``attempt_no``，并通过
+    ``parent_attempt_id`` 指向前一轮。
+    """
+    _authorized_run(db, auth, run_id)
+    encoded = json.dumps(body.model_dump(mode="json"), ensure_ascii=False).encode("utf-8")
+    if len(encoded) > 512 * 1024:
+        raise HTTPException(413, "Delivery evidence is larger than 512 KB")
+
+    if body.parent_attempt_id:
+        parent = db.execute(
+            "SELECT id FROM run_delivery_attempts "
+            "WHERE tenant_id=? AND run_id=? AND id=?",
+            (auth["tenant"], run_id, body.parent_attempt_id),
+        ).fetchone()
+        if not parent:
+            raise HTTPException(422, "parent_attempt_id must reference an attempt of this run")
+
+    existing = db.execute(
+        "SELECT id FROM run_delivery_attempts WHERE tenant_id=? AND run_id=? AND attempt_no=?",
+        (auth["tenant"], run_id, body.attempt_no),
+    ).fetchone()
+    if existing:
+        raise HTTPException(409, f"attempt_no {body.attempt_no} has already been recorded")
+
+    digest_payload = {
+        "run_id": run_id,
+        **body.model_dump(mode="json"),
+    }
+    digest = hashlib.sha256(
+        json.dumps(digest_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
+            "utf-8"
+        )
+    ).hexdigest()
+    attempt_id = str(uuid.uuid4())
+    try:
+        db.execute(
+            "INSERT INTO run_delivery_attempts("
+            "id,tenant_id,run_id,attempt_no,parent_attempt_id,status,goal,summary,"
+            "plan_json,build_json,changes_json,checks_json,unresolved_json,evidence_json,"
+            "digest,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                attempt_id,
+                auth["tenant"],
+                run_id,
+                body.attempt_no,
+                body.parent_attempt_id,
+                body.status,
+                body.goal,
+                body.summary,
+                json.dumps(body.plan, ensure_ascii=False),
+                json.dumps(body.build, ensure_ascii=False),
+                json.dumps(body.changes, ensure_ascii=False),
+                json.dumps(body.checks, ensure_ascii=False),
+                json.dumps(body.unresolved, ensure_ascii=False),
+                json.dumps(body.evidence, ensure_ascii=False),
+                digest,
+                auth["sub"],
+            ),
+        )
+        audit(
+            db,
+            auth,
+            "run.delivery.record",
+            "run_delivery_attempt",
+            attempt_id,
+            {
+                "run_id": run_id,
+                "attempt_no": body.attempt_no,
+                "status": body.status,
+                "digest": digest,
+            },
+        )
+        db.commit()
+    except Exception as error:
+        db.rollback()
+        if is_integrity_error(error):
+            raise HTTPException(409, "This delivery attempt conflicts with an existing record") from None
+        raise
+
+    row = db.execute(
+        "SELECT * FROM run_delivery_attempts WHERE tenant_id=? AND id=?",
+        (auth["tenant"], attempt_id),
+    ).fetchone()
+    return _delivery_from_row(row)

@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 #: against an older schema instead of failing later on a missing column.
 #: ``tests/test_schema_version.py`` asserts it equals the newest migration, so a
 #: new migration fails the suite until this constant is raised with it.
-REQUIRED_SCHEMA_VERSION = 154
+REQUIRED_SCHEMA_VERSION = 155
 
 
 def database_url() -> str:

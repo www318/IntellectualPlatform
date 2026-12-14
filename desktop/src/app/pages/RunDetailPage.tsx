@@ -23,6 +23,7 @@ import { goBack, useNavigate } from "../router";
 import { currentWorkspaceRoot } from "../workspace-root";
 import { RunTree } from "./agent-command-center/RunTree";
 import type { AgentNode } from "./agent-command-center/types";
+import { RunDeliveries } from "./RunDeliveries";
 
 function toItem(envelope: Envelope, fallbackVersion: number): RunEventItem {
   return {
@@ -773,6 +774,8 @@ export function RunDetailPage({ runId }: { runId: string }) {
               </p>
             </div>
           </section>
+
+          <RunDeliveries runId={detail.id} />
 
           {workspaceFiles.length > 0 ? (
             <section className="panel">
