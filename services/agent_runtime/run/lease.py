@@ -19,6 +19,10 @@ from typing import Any, Awaitable, Callable
 from services.agent_runtime.run.helpers import RESUME_HEARTBEAT_SECONDS, RESUME_LEASE
 
 
+class ResumeLeaseLost(RuntimeError):
+    """这次续跑的租约已被看门狗接管：旧执行者必须停止写入。"""
+
+
 class RunLease:
     def __init__(self, *, tenant_id: str, run_id: str, owner: str | None, generation: int):
         self._tenant_id = tenant_id
