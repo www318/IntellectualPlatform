@@ -1,16 +1,33 @@
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 IPX_MOLI_BIN=/usr/local/bin/moli
 ARG PIP_INDEX_URL=https://pypi.org/simple
-ARG MOLI_INSTALLER_URL=https://github.com/lexmount/moli/releases/latest/download/moli-installer.sh
+ARG MOLI_VERSION=1.1.31
 ENV PIP_INDEX_URL=${PIP_INDEX_URL}
 WORKDIR /app
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl libfontconfig1 \
     && rm -rf /var/lib/apt/lists/*
-RUN curl --proto '=https' --tlsv1.2 -fsSL "${MOLI_INSTALLER_URL}" | sh \
-    && install -m 0755 /root/.local/bin/moli /usr/local/bin/moli \
-    && moli --version
+# 固定 release 版本并从官方 release 直接下载对应架构的二进制归档，先校验 SHA-256 再执行；
+# 不执行远端安装脚本，也不跟随 GitHub 的滚动发布重定向。
+RUN set -eux; \
+    case "$(uname -m)" in \
+      aarch64|arm64) moli_arch=aarch64-unknown-linux-gnu; \
+                     moli_sha256=a836509e9428ea9d77bb3b384ccb28b507e9abdac70e29272432fe3f7b25315c ;; \
+      x86_64|amd64)  moli_arch=x86_64-unknown-linux-gnu; \
+                     moli_sha256=53fdb093864b67a645225cedf95f91ffd0243b000984ab80a48ddbdb43828f8b ;; \
+      *) echo 'Unsupported Browser Runtime architecture' >&2; exit 1 ;; \
+    esac; \
+    curl --proto '=https' --tlsv1.2 -fsSL --retry 8 --retry-delay 2 \
+      "https://github.com/lexmount/moli/releases/download/v${MOLI_VERSION}/moli-${moli_arch}.tar.gz" \
+      -o /tmp/moli.tar.gz; \
+    echo "${moli_sha256}  /tmp/moli.tar.gz" | sha256sum -c -; \
+    mkdir -p /tmp/moli; \
+    tar -xzf /tmp/moli.tar.gz -C /tmp/moli --strip-components=1; \
+    test -f /tmp/moli/moli; \
+    install -m 0755 /tmp/moli/moli /usr/local/bin/moli; \
+    rm -rf /tmp/moli /tmp/moli.tar.gz; \
+    moli --version
 
 COPY requirements.txt pyproject.toml ./
 RUN mkdir -p /tmp/ipx-wheelhouse \

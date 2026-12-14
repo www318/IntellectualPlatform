@@ -292,7 +292,7 @@ services:
       retries: 10
     profiles: [core]
   qdrant:
-    image: qdrant/qdrant:latest
+    image: qdrant/qdrant:v1.20.3
     ports: ["127.0.0.1:6333:6333", "127.0.0.1:6334:6334"]
     volumes: ["qdrant-data:/qdrant/storage"]
     healthcheck:
@@ -316,7 +316,7 @@ services:
       retries: 20
     profiles: [search]
   rustfs:
-    image: rustfs/rustfs:latest
+    image: rustfs/rustfs:1.0.7
     command: /data
     environment:
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-ipx-local}
@@ -347,7 +347,7 @@ services:
   # 可选的元搜索引擎。只监听回环地址，且仅在 search profile 下启动；
   # IPX 不依赖它运行，配置 SEARXNG_URL 后才会被 Search Gateway 使用。
   searxng:
-    image: searxng/searxng:latest
+    image: searxng/searxng:2026.12.12-24d2ed53d
     environment:
       SEARXNG_BASE_URL: http://localhost:8088/
       SEARXNG_SECRET: ${SEARXNG_SECRET:-local-searxng-secret-change-me}
@@ -732,20 +732,22 @@ services:
   # WP13 可选集成。镜像较大，默认不启动；按需 `--profile <name>`。
   # ------------------------------------------------------------------
   mineru:
-    image: opendatalab/mineru:latest
+    # 上游未发布公开的 opendatalab/mineru 预构建镜像（4.x 需按官方 Dockerfile 本地构建）；
+    # 这里固定到上游最新稳定版本 4.4.6，实际使用前请确认镜像可拉取或改为本地构建。
+    image: opendatalab/mineru:4.4.6
     environment:
       MINERU_DEVICE_MODE: ${MINERU_DEVICE_MODE:-cpu}
     expose: ["8000"]
     volumes: ["mineru-models:/root/.cache"]
     profiles: [parsing]
   docling:
-    image: ghcr.io/docling-project/docling-serve:latest
+    image: ghcr.io/docling-project/docling-serve:v1.42.0
     environment:
       DOCLING_SERVE_ENABLE_UI: "false"
     expose: ["5001"]
     profiles: [parsing]
   litellm:
-    image: ghcr.io/berriai/litellm:main-latest
+    image: ghcr.io/berriai/litellm:v1.113.4
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     volumes: ["../litellm/config.yaml:/app/config.yaml:ro"]
     environment:
@@ -759,7 +761,7 @@ services:
     ports: ["127.0.0.1:${IPX_LITELLM_PORT:-4000}:4000"]
     profiles: [models]
   n8n:
-    image: docker.n8n.io/n8nio/n8n:latest
+    image: docker.n8n.io/n8nio/n8n:3.5.8
     environment:
       N8N_HOST: ${N8N_HOST:-localhost}
       N8N_PORT: "5678"

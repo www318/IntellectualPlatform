@@ -159,7 +159,7 @@ services:
 
   # ClamAV needs ~1.2 GB of RAM once the signature database is loaded.
   clamav:
-    image: clamav/clamav:stable
+    image: clamav/clamav:1.5.5
     environment:
       CLAMAV_NO_MILTERD: "true"
     volumes: ["clamav-data:/var/lib/clamav"]

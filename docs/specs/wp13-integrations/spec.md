@@ -105,7 +105,7 @@
 - `services/ingestion_worker/pipeline.py`：无需改解析入口（已调用 `extract_payload`）；
   仅在 PDF 页范围解析失败时保持现有降级行为。
 - `deployments/compose/compose.yaml`：新增 profile `parsing` 的 `mineru`
-  （`opendatalab/mineru:latest`）与 `docling`（`ghcr.io/docling-project/docling-serve:latest`），
+  （`opendatalab/mineru:4.4.6`）与 `docling`（`ghcr.io/docling-project/docling-serve:v1.42.0`），
   并把 `IPX_PARSER_*` 注入 `api`/`ingestion-worker`（默认空 = 原生解析）。
 
 验证：`tests/test_parsers.py` 覆盖原生 PDF/TXT、外部解析器启用后接管、
@@ -128,7 +128,7 @@
     `FallbackChatClient`；`reset_chat_client()` 保留。
 - 新增 `deployments/litellm/config.yaml`：`model_list` 从环境变量声明
   `ipx-primary`/`ipx-fallback`，`litellm_settings.drop_params=true`。
-- `deployments/compose/compose.yaml`：新增 `litellm`（`ghcr.io/berriai/litellm:main-latest`，
+- `deployments/compose/compose.yaml`：新增 `litellm`（`ghcr.io/berriai/litellm:v1.113.4`，
   profile `models`），`api`/`mcp-server` 增加 `IPX_LLM_PROVIDER`、`IPX_LITELLM_*`。
 
 验证：`tests/test_model_gateway_client.py` 用 `httpx.MockTransport` 断言：
@@ -184,7 +184,7 @@
 
 - 复用 2.1 的 `WebhookPublisher`；`IPX_OUTBOX_TRANSPORT=webhook` +
   `IPX_N8N_WEBHOOK_URL` 即把 outbox 事件推给 n8n。
-- `deployments/compose/compose.yaml`：新增 `n8n`（`docker.n8n.io/n8nio/n8n:latest`，
+- `deployments/compose/compose.yaml`：新增 `n8n`（`docker.n8n.io/n8nio/n8n:3.5.8`，
   profile `automation`），`outbox-relay` 透传 `IPX_OUTBOX_TRANSPORT`、
   `IPX_N8N_WEBHOOK_URL`。
 - 验证：包含在 `tests/test_eventbus.py`：请求路径/头/JSON 正确；HTTP 500 抛错。
