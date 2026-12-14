@@ -9,9 +9,12 @@
 |---|---|---|
 | 0 安全网 | 已完成（2026-12-14） | `tests/test_agent_run_safety.py`，10 个用例 |
 | 1 整体搬迁 | 已完成（2026-12-14） | `agent.py` 5630 → 2117 行 |
-| 2–13 | 未开始 | |
+| 2 失败处理收敛 | 已完成（2026-12-14） | `services/agent_runtime/run/failures.py` |
+| 3–13 | 未开始 | |
 
 PR 0 的实际覆盖：内部恢复端点（签名、抢占、幂等、终态）、`queue_only` 早退、租约在启动前/运行中被接管（含 `abandoned`）、恢复时重放已完成工具结果、`schedule_id` 与 `inherited_files_scope` 的落库、`read_only` 的工具收紧，以及一个固定场景的行为指纹（事件类型序列、状态流转、每张表写入行数）。
+
+PR 2 的实际落点：`run/failures.py` 的 `fail_run()` 收敛了 `execute.py` 里 10 处"更新 `agent_runs` → 记 `error` 事件 → 抛 `HTTPException`"。差异都在参数里：是否同步 `execution_runs`、事件文本与 HTTP 详情的各自前缀/是否截断、走 `append_run_event` 还是走 `emit` 推流、是否加 `status NOT IN ('cancelled','failed')` 守卫、`raise ... from` 的来源异常。`execute.py` 里已经没有直接写 `status='failed'` 的地方。
 
 PR 1 的实际落点：
 

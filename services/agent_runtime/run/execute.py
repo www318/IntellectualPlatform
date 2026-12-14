@@ -61,6 +61,7 @@ from services.agent_runtime.run.helpers import (
     agent_max_steps, dispatch_approval, load_bound_tools, resolve_run_model,
     stored_model_profile, verify_answer_guidance,
 )
+from services.agent_runtime.run.failures import fail_run
 from services.agent_runtime.tool_selector import extract_command
 from services.api.agent_versions import run_snapshot
 from services.api.execution_events import append_run_event, ensure_execution_run
@@ -348,37 +349,19 @@ async def execute_agent_run(
         # 审批是恢复点，但不是“跳过安全检查”的通行证：结果不确定的副作用调用
         # 必须先由人核对（/tool-executions/{id}/reconcile），不能带着疑问往下跑。
         if uncertain_calls(db, auth["tenant"], run_id):
-            reason = "上一次工具调用的结果不确定，需人工核对后再继续"
-            db.execute(
-                "UPDATE agent_runs SET status='failed',error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
-                (reason, run_id),
+            await fail_run(
+                db, tenant_id=auth["tenant"], run_id=run_id, user_id=auth["sub"], mode=mode,
+                message="上一次工具调用的结果不确定，需人工核对后再继续",
+                http_status=409,
+                update_index=True,
             )
-            db.execute(
-                "UPDATE execution_runs SET status='failed',completed_at=now() WHERE id=?",
-                (run_id,),
-            )
-            db.commit()
-            append_run_event(
-                auth["tenant"], run_id, {"type": "error", "detail": reason},
-                created_by=auth["sub"], permission_mode=mode,
-            )
-            raise HTTPException(409, reason)
         if resume_count >= MAX_RESUME_ROUNDS:
-            reason = "本次运行在审批门上的恢复次数已达上限，请人工核对后重试"
-            db.execute(
-                "UPDATE agent_runs SET status='failed',error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
-                (reason, run_id),
+            await fail_run(
+                db, tenant_id=auth["tenant"], run_id=run_id, user_id=auth["sub"], mode=mode,
+                message="本次运行在审批门上的恢复次数已达上限，请人工核对后重试",
+                http_status=409,
+                update_index=True,
             )
-            db.execute(
-                "UPDATE execution_runs SET status='failed',completed_at=now() WHERE id=?",
-                (run_id,),
-            )
-            db.commit()
-            append_run_event(
-                auth["tenant"], run_id, {"type": "error", "detail": reason},
-                created_by=auth["sub"], permission_mode=mode,
-            )
-            raise HTTPException(409, reason)
     text_only = getattr(body, "text_only", False)
     if text_only and (mode != "read_only" or kb_id or existing_run_id or parent_run_id):
         raise HTTPException(422, "text_only 只支持新的只读普通对话")
@@ -1077,16 +1060,12 @@ async def execute_agent_run(
             except BudgetExceeded as error:
                 # Fail the run with the budget message so the workbench shows why
                 # the answer stopped, instead of a generic model failure.
-                db.execute(
-                    "UPDATE agent_runs SET status=?,error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
-                    (RunState.FAILED.value, str(error)[:1000], run_id),
+                await fail_run(
+                    db, tenant_id=auth["tenant"], run_id=run_id, user_id=auth["sub"], mode=mode,
+                    message=str(error)[:1000],
+                    http_status=402,
+                    http_detail=str(error),
                 )
-                db.commit()
-                append_run_event(
-                    auth["tenant"], run_id, {"type": "error", "detail": str(error)[:1000]},
-                    created_by=auth["sub"], permission_mode=mode,
-                )
-                raise HTTPException(402, str(error)) from None
             except Exception as error:
                 knowledge_error = type(error).__name__
                 logging.getLogger("ipx.agent").warning(
@@ -1172,17 +1151,13 @@ async def execute_agent_run(
                     )
                     mark_snapshot_dispatched(answer_snapshot_id, reply)
                 except Exception as error:
-                    db.execute(
-                        "UPDATE agent_runs SET status=?,error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
-                        (RunState.FAILED.value, str(error)[:1000], run_id),
+                    await fail_run(
+                        db, tenant_id=auth["tenant"], run_id=run_id, user_id=auth["sub"], mode=mode,
+                        message=str(error)[:1000],
+                        http_status=502,
+                        http_detail=f"Model call failed: {error}",
+                        event_detail=f"Model call failed: {error}"[:1000],
                     )
-                    db.commit()
-                    append_run_event(
-                        auth["tenant"], run_id,
-                        {"type": "error", "detail": f"Model call failed: {error}"[:1000]},
-                        created_by=auth["sub"], permission_mode=mode,
-                    )
-                    raise HTTPException(502, f"Model call failed: {error}") from None
                 answer_text = (
                     strip_citation_markers((reply.text or "").strip())
                     or "暂时无法回答这个问题，请稍后再试。"
@@ -1445,17 +1420,13 @@ async def execute_agent_run(
         try:
             plugins = load_runtime(db, auth["tenant"])
         except (PluginValidationError, PluginPermissionError) as error:
-            db.execute(
-                "UPDATE agent_runs SET status=?,error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
-                (RunState.FAILED.value, str(error)[:1000], run_id),
+            await fail_run(
+                db, tenant_id=auth["tenant"], run_id=run_id, user_id=auth["sub"], mode=mode,
+                message=str(error)[:1000],
+                http_status=500,
+                http_detail=f"启用的插件声明非法，本次运行已拒绝：{error}",
+                event_detail=f"启用插件的声明非法：{error}"[:1000],
             )
-            db.commit()
-            append_run_event(
-                auth["tenant"], run_id,
-                {"type": "error", "detail": f"启用插件的声明非法：{error}"[:1000]},
-                created_by=auth["sub"], permission_mode=mode,
-            )
-            raise HTTPException(500, f"启用的插件声明非法，本次运行已拒绝：{error}") from None
         async def question_handler(
             step: PlanStep, arguments: dict[str, Any], db=None,
         ) -> dict[str, Any]:
@@ -2020,14 +1991,13 @@ async def execute_agent_run(
             db.rollback()
             return {"run_id": run_id, "status": "running", "abandoned": True}
         except Exception as error:
-            db.execute("UPDATE agent_runs SET status=?,error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (RunState.FAILED.value, str(error)[:1000], run_id))
-            db.commit()
-            append_run_event(
-                auth["tenant"], run_id,
-                {"type": "error", "detail": str(error)[:1000]},
-                created_by=auth["sub"], permission_mode=mode,
+            await fail_run(
+                db, tenant_id=auth["tenant"], run_id=run_id, user_id=auth["sub"], mode=mode,
+                message=str(error)[:1000],
+                http_status=500,
+                http_detail="Agent run failed",
+                cause=error,
             )
-            raise HTTPException(500, "Agent run failed") from error
 
         # Downstream answer/status handling sees one flattened plan, while each
         # planning round remains separately visible in the persisted event stream.
@@ -2303,10 +2273,16 @@ async def execute_agent_run(
                     else f"联网工具执行失败：{detail}。请稍后重试或换一个信息来源。"
                 )
             else:
-                db.execute("UPDATE agent_runs SET status=?,error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (RunState.FAILED.value, failed[0].error, run_id))
-                db.commit()
-                await emit({"type": "error", "run_id": run_id, "detail": f"Tool execution failed: {failed[0].error}"})
-                raise HTTPException(502, f"Tool execution failed: {failed[0].error}") from None
+                await fail_run(
+                    db, tenant_id=auth["tenant"], run_id=run_id, user_id=auth["sub"], mode=mode,
+                    message=failed[0].error,
+                    http_status=502,
+                    http_detail=f"Tool execution failed: {failed[0].error}",
+                    event_detail=f"Tool execution failed: {failed[0].error}",
+                    via_emit=True,
+                    emit=emit,
+                    event_run_id=True,
+                )
 
         approval_id = next((outcome.approval_id for outcome in outcomes if outcome.approval_id), None)
         question_id = next((outcome.question_id for outcome in outcomes if outcome.question_id), None)
@@ -2319,17 +2295,11 @@ async def execute_agent_run(
                 "This tool needs approval from a second administrator; a run cannot approve its own "
                 "high-risk action. Add another admin to this tenant and retry."
             )
-            db.execute(
-                "UPDATE agent_runs SET status=?,error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
-                (RunState.FAILED.value, reason, run_id),
+            await fail_run(
+                db, tenant_id=auth["tenant"], run_id=run_id, user_id=auth["sub"], mode=mode,
+                message=reason,
+                http_status=409,
             )
-            db.commit()
-            append_run_event(
-                auth["tenant"], run_id,
-                {"type": "error", "detail": reason},
-                created_by=auth["sub"], permission_mode=mode,
-            )
-            raise HTTPException(409, reason) from None
 
         # A code-change request is not complete merely because the model wrote a
         # code block. If it neither wrote a file nor paused for approval/input,
@@ -2346,17 +2316,11 @@ async def execute_agent_run(
             )
         ):
             reason = "编码任务没有成功写入本机工作区文件；本轮只生成了文本，不能标记为已完成。请重试或检查工具执行记录。"
-            db.execute(
-                "UPDATE agent_runs SET status=?,error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
-                (RunState.FAILED.value, reason, run_id),
+            await fail_run(
+                db, tenant_id=auth["tenant"], run_id=run_id, user_id=auth["sub"], mode=mode,
+                message=reason,
+                http_status=409,
             )
-            db.commit()
-            append_run_event(
-                auth["tenant"], run_id,
-                {"type": "error", "detail": reason},
-                created_by=auth["sub"], permission_mode=mode,
-            )
-            raise HTTPException(409, reason) from None
 
         status = RunState.COMPLETED.value
         if cancelled:
@@ -2807,14 +2771,16 @@ async def _execute_external_run(
         detail = str(error)[:1000]
         # Cancellation wins: a late protocol error cannot turn a cancelled Run
         # into a failed one, and an approved write cannot revive it.
-        db.execute(
-            "UPDATE agent_runs SET status=?,error=?,updated_at=CURRENT_TIMESTAMP "
-            "WHERE id=? AND status NOT IN ('cancelled','failed')",
-            (RunState.FAILED.value, detail, run_id),
+        await fail_run(
+            db, tenant_id=auth["tenant"], run_id=run_id, user_id=auth["sub"], mode=mode,
+            message=detail,
+            http_status=504 if error.timeout else 502,
+            http_detail=detail,
+            via_emit=True,
+            emit=emit,
+            event_run_id=True,
+            extra_where="AND status NOT IN ('cancelled','failed')",
         )
-        db.commit()
-        await emit({"type": "error", "run_id": run_id, "detail": detail})
-        raise HTTPException(504 if error.timeout else 502, detail) from None
     finally:
         broker.close()
 
