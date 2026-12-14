@@ -67,6 +67,12 @@ verify 准确失败→修复版全量重跑”（B02）。它不覆盖“从需�
 `POST /api/runs/{run_id}/deliveries` 写成记录（失败轮和修复轮的 parent 由接口返回的
 attempt id 关联）。
 
+`node run.mjs agent-counter` 是第 6 轮新增的真实 Workspace Coder 样例：它不生成 HTML，
+而是用 `IPX_AGENT_WORKTREE=<路径>` 启动真实 Workspace Coder 写入后的 worktree 里的
+`server.mjs`，再在真实 Tauri debug + WKWebView 中跑同一 14 步计数器计划、验证刷新归零，
+并把运行报告写入证据目录；可同时传入 `IPX_RUN_ID` 记下来源 run。它只做启动/验证，
+不创建 run、审批或交付 attempt，也不是产品内置编排。
+
 `node restart.mjs` 是 R01 的重启机制子集（不并入 `run.mjs`，因为它要顺序启动两个 Harness）：
 先创建一条只含 `wait` 的 BrowserTask 并在第 1 步在途时退出应用，再用同一 app data 冷启动，
 核对任务从 `running` 恢复到 `completed`、第 1 步 attempts 从 1 到 2，以及恢复过程未发起页面请求。
