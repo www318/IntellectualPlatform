@@ -230,12 +230,16 @@
 
 .login-screen {
   height: 100vh;
+  overflow: auto;
+  padding: 36px 20px 20px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(min-content, 1fr);
   display: grid;
   place-items: center;
 }
 
 .login-card {
-  width: 360px;
+  width: min(400px, 100%);
   padding: 26px 26px 22px;
   border-radius: 14px;
   border: 1px solid rgba(15, 23, 42, 0.08);
@@ -263,6 +267,28 @@
   margin-bottom: 12px;
 }
 
+.login-password {
+  position: relative;
+}
+
+.field.login-password input {
+  padding-right: 56px;
+}
+
+.login-password button {
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  height: 30px;
+  padding: 0 10px;
+  color: var(--ipx-brand);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.login-password label,
 .field span {
   display: block;
   margin-bottom: 4px;

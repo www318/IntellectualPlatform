@@ -777,3 +777,18 @@
   font-size: var(--ipx-text-11);
 }
 
+
+[data-panel="skills"] > .page-head {
+  flex-wrap: wrap;
+}
+
+[data-panel="skills"] > .page-head .actions {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 1100px) {
+  [data-panel="skills"] > .page-head .actions {
+    margin-left: 0;
+  }
+}

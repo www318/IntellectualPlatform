@@ -225,7 +225,7 @@ function parseSegments(
 ): Route | null {
   const [slug, rawId] = segments;
   if (!slug) return { view: "workspace", id: null };
-  const view = slug === taskSlug ? "task-detail" : table[slug];
+  const view = slug === taskSlug && rawId ? "task-detail" : table[slug];
   if (!view) return null;
   if (rawId && ID_VIEWS.has(view)) return { view, id: decodeId(rawId) };
   return { view, id: null };

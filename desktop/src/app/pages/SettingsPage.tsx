@@ -343,7 +343,7 @@ export function SettingsPage() {
           <Input label="租户" value={user.tenant_id} readOnly />
           <Input label="角色" value={(user.roles ?? []).join(", ") || "member"} readOnly />
         </div>
-        <p className="ep-muted">账户资料与密码修改请在 Web 端完成。</p>
+        <p className="ep-muted">显示名、简介与头像可点击左下角账户菜单修改。</p>
       </Panel>
     ) : (
       <div className="panel-body">

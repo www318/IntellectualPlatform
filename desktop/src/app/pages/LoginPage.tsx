@@ -8,12 +8,18 @@ export function LoginPage() {
   const [slug, setSlug] = useState(readTenantSlug);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
+    if (!slug.trim()) {
+      setLocalError("请输入租户标识");
+      return;
+    }
+    setShowPassword(false);
     setBusy(true);
     setLocalError(null);
     try {
@@ -29,13 +35,7 @@ export function LoginPage() {
     <div className="login-screen">
       <form className="login-card" onSubmit={onSubmit} autoComplete="on">
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-              <path d="M5 4h3v16H5z" fill="#fff" />
-              <circle cx="15.5" cy="8" r="3" fill="#fff" opacity=".9" />
-              <path d="M12 14c2.2 0 4 1.6 4 4h-3.2c0-1-.4-1.6-1.3-1.6-1 0-1.5.6-1.5 1.6H7c0-2.4 2-4 5-4Z" fill="#fff" opacity=".65" />
-            </svg>
-          </span>
+          <img src="/horse-logo.png" width="36" height="36" alt="" />
           <div className="brand-text">
             <strong>Pegasus</strong>
             <small>Desktop</small>
@@ -43,7 +43,7 @@ export function LoginPage() {
         </div>
 
         <h1>登录工作空间</h1>
-        <p className="login-hint">使用与 IPX Web 相同的租户标识、邮箱和密码。令牌只保存在本机。</p>
+        <p className="login-hint">使用 IPX Web 账号登录，登录凭证仅保存在本机。</p>
 
         <label className="field">
           <span>租户标识</span>
@@ -51,14 +51,17 @@ export function LoginPage() {
             required
             spellCheck={false}
             placeholder="acme"
+            autoCapitalize="none"
+            autoComplete="organization"
             value={slug}
-            onChange={(event) => setSlug(event.target.value)}
+            onChange={(event) => { setLocalError(null); setSlug(event.target.value); }}
           />
         </label>
         <label className="field">
           <span>邮箱</span>
           <input
             type="email"
+            autoComplete="username"
             required
             spellCheck={false}
             placeholder="you@company.com"
@@ -66,15 +69,21 @@ export function LoginPage() {
             onChange={(event) => setEmail(event.target.value)}
           />
         </label>
-        <label className="field">
-          <span>密码</span>
+        <div className="field login-password">
+          <label htmlFor="login-password">密码</label>
           <input
-            type="password"
+            id="login-password"
+            autoComplete="current-password"
+            type={showPassword ? "text" : "password"}
             required
             value={password}
             onChange={(event) => setPassword(event.target.value)}
           />
-        </label>
+          <button type="button" disabled={busy} onClick={() => setShowPassword(!showPassword)}
+            aria-label={showPassword ? "隐藏密码" : "显示密码"}>
+            {showPassword ? "隐藏" : "显示"}
+          </button>
+        </div>
 
         {(localError ?? error) && (
           <p className="login-error" role="alert">

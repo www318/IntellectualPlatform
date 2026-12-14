@@ -146,16 +146,23 @@ export function HarnessesPage() {
           toast("配置必须是 JSON 对象", "warn");
           return;
         }
+        const kind = text("kind") || "native";
+        // native Harness 由内置执行循环驱动，服务端不接受任何运行配置；
+        // 外部 Harness 才需要 command 列表。
+        if (kind !== "native" && config === null) {
+          toast("外部 Harness 需要填写运行配置 JSON", "warn");
+          return;
+        }
         await client.request("/harnesses", {
           method: "POST",
           body: {
             name,
-            kind: text("kind") || "native",
+            kind,
             version: text("version") || "1",
             description: text("description"),
             default_model_profile_id: text("default_model_profile_id") || null,
             capabilities: data.getAll("capability").map(String),
-            config: config ?? {},
+            config: kind === "native" ? {} : config,
           },
         });
         setFormOpen(false);

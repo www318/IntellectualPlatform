@@ -956,7 +956,23 @@ export function EditorPanel(props: EditorPanelProps) {
               </>
             ) : null}
           </div>
-          <div className="ws-editor-actions">{actions}</div>
+          <div className="ws-editor-actions">
+            {!stashMode && !diffMode && props.file && !props.file.binary && !props.fileLoading && !props.fileError && (
+              <div className="ws-file-commands" role="group" aria-label="编辑文件">
+                {([["selectAll", "全选", "全选"], ["undo", "撤销", "↶"], ["redo", "重做", "↷"]] as const)
+                  .map(([command, label, icon]) => (
+                    <button key={command} type="button" className="btn sm" aria-label={label} title={label}
+                      onClick={async () => {
+                        const host = props.monacoHostRef.current;
+                        if (host) (await import("../../../editor")).runFileCommand(host, command);
+                      }}>
+                      {icon}
+                    </button>
+                  ))}
+              </div>
+            )}
+            {actions}
+          </div>
         </div>
       </div>
       <div className="ws-editor-body">{body}</div>

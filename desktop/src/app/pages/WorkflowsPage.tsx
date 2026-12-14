@@ -193,7 +193,8 @@ export function WorkflowsPage() {
       });
       await client.request(`/v1/workflows/${encodeURIComponent(created.id)}/versions`, {
         method: "POST",
-        body: { definition },
+        // 后端 publish_workflow 接收的就是定义对象本身，不是 {definition} 包装。
+        body: definition,
       });
       setForm(null);
       setSelectedId(created.id);
@@ -220,7 +221,7 @@ export function WorkflowsPage() {
     try {
       const version = await client.request<{ version: number }>(
         `/v1/workflows/${encodeURIComponent(workflowId)}/versions`,
-        { method: "POST", body: { definition } },
+        { method: "POST", body: definition },
       );
       setForm(null);
       toast(`已发布 v${version.version}`, "ok");
@@ -262,6 +263,10 @@ export function WorkflowsPage() {
   const selected = workflows.find((workflow) => workflow.id === selectedId) ?? null;
   const totalRuns = workflows.reduce((sum, workflow) => sum + workflow.run_count, 0);
   const published = workflows.filter((workflow) => workflow.active_version > 0).length;
+  const failedRunIds = new Set(
+    runs.filter((item) => item.status === "FAILED" || item.status === "DISPATCH_FAILED").map((item) => item.id),
+  );
+  if (run && (run.status === "FAILED" || run.status === "DISPATCH_FAILED")) failedRunIds.add(run.id);
 
   function refreshAll() {
     void loadList();
@@ -368,6 +373,11 @@ export function WorkflowsPage() {
         <Insight text="还没有工作流：以 JSON 定义创建后会自动发布 v1，再选版本发起运行。" />
       ) : run && isWorkflowActive(run.status) ? (
         <Insight text={`运行 ${run.id.slice(0, 8)} 仍在执行，页面每 1.5 秒刷新一次，终态后自动停止。`} />
+      ) : failedRunIds.size > 0 ? (
+        <Insight
+          tone="warn"
+          text={`${published} 个工作流已发布，累计 ${totalRuns} 次运行；当前工作流有 ${failedRunIds.size} 次运行失败，请检查执行器连接后重试。`}
+        />
       ) : (
         <Insight text={`${published} 个工作流已发布，累计 ${totalRuns} 次运行；运行实例按启动时的版本执行。`} tone="ok" />
       )}

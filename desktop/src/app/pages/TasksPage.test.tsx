@@ -54,3 +54,15 @@ describe("TasksPage 分页", () => {
     expect(screen.getByText(/共 25 条 · 第 2\/2 页/)).toBeTruthy();
   });
 });
+
+it("运行中、排队中和待审批分别显示与状态一致的任务", async () => {
+  const states = ["running", "queued", "waiting_approval"];
+  request.mockResolvedValue(states.map((status, i) => ({ ...run(i), status })));
+  render(<TasksPage />);
+  await screen.findByText("任务 0");
+  for (const [index, name] of ["运行中", "排队中", "待审批"].entries()) {
+    fireEvent.click(screen.getByRole("tab", { name }));
+    expect(screen.getByText(`任务 ${index}`)).toBeTruthy();
+    expect(screen.getAllByText(/^任务 \d+$/)).toHaveLength(1);
+  }
+});

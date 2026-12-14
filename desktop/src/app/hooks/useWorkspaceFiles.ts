@@ -213,7 +213,12 @@ export function useWorkspaceFiles() {
     }
     if (!saved) return null;
     const next = await open(saved);
-    if (!next) forgetRoot();
+    if (!next) {
+      // 上次的目录已经不在了：清掉记录并收起这次静默恢复产生的原始错误，
+      // 让页面回到干净的"打开目录"空状态，而不是一启动就甩一条系统路径报错。
+      forgetRoot();
+      setError(null);
+    }
     return next;
   }, [open]);
 

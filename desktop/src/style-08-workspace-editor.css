@@ -451,11 +451,22 @@
   opacity: 0.55;
 }
 
+.ws-file-commands {
+  display: flex;
+  gap: 2px;
+}
+
+.ws-file-commands .btn {
+  padding: 0 6px;
+  min-width: 26px;
+}
+
 .ws-editor-actions {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: none;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
 }
 
 .ws-diff-stats {

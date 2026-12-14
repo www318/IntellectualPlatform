@@ -1,7 +1,7 @@
 /* UX-29 企业管理共用样式：只放 aw-*，不覆盖 enterprise.css 既有规则。 */
 
 .aw-nav {
-  margin: 0;
+  margin: 0 0 var(--ipx-space-3);
 }
 
 .aw-grid-2 {

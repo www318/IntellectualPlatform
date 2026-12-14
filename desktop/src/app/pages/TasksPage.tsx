@@ -18,17 +18,10 @@ const FILTERS = [
   { key: "all", label: "全部" },
   { key: "running", label: "运行中" },
   { key: "queued", label: "排队中" },
+  { key: "waiting_approval", label: "待审批" },
   { key: "completed", label: "已完成" },
   { key: "failed", label: "失败" },
 ];
-
-const ACTIVE = new Set(["queued", "running", "waiting_approval"]);
-
-function match(run: AgentRunSummary, filter: string): boolean {
-  if (filter === "all") return true;
-  if (filter === "running") return ACTIVE.has(run.status);
-  return run.status === filter;
-}
 
 function StatusChip({ status }: { status: string }) {
   const { label, tone } = statusMeta(status);
@@ -129,7 +122,7 @@ export function TasksPage() {
   const queued = runs.filter((run) => run.status === "queued").length;
   const completed = runs.filter((run) => run.status === "completed").length;
   const failed = runs.filter((run) => run.status === "failed").length;
-  const visible = runs.filter((run) => match(run, filter));
+  const visible = runs.filter((run) => filter === "all" || run.status === filter);
   const paged = useLocalPagination(visible, 20);
   const taskPaged = useLocalPagination(controlRows, 10);
 

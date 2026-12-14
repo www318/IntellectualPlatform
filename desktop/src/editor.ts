@@ -120,6 +120,8 @@ const cursorListeners = new Set<CursorListener>();
 /** 订阅真实光标位置；切换到 Diff / 补丁视图时回调 null，避免状态栏展示过期位置。 */
 export function onEditorCursorChange(listener: CursorListener): () => void {
   cursorListeners.add(listener);
+  const current = editor?.getPosition();
+  listener(current ? { line: current.lineNumber, column: current.column } : null);
   return () => {
     cursorListeners.delete(listener);
   };
@@ -127,6 +129,15 @@ export function onEditorCursorChange(listener: CursorListener): () => void {
 
 function emitCursor(position: EditorPosition | null): void {
   for (const listener of cursorListeners) listener(position);
+}
+
+export function runFileCommand(host: HTMLElement, command: "selectAll" | "undo" | "redo") {
+  const instance = editor;
+  const model = instance?.getModel();
+  if (!instance || !model || instance.getContainerDomNode() !== host) return;
+  instance.focus();
+  if (command === "selectAll") instance.setSelection(model.getFullModelRange());
+  else instance.trigger("keyboard", command, null);
 }
 
 export function mountEditor(
@@ -147,6 +158,19 @@ export function mountEditor(
     editor.restoreViewState(lastViewState);
   }
   lastViewPath = path;
+  // WKWebView 的系统编辑菜单可能只改变隐藏输入框选区。将文件操作交给 Monaco。
+  const instance = editor;
+  const handleShortcut = (event: KeyboardEvent) => {
+    if (!event.metaKey || event.altKey || event.ctrlKey || event.isComposing ||
+        !instance.hasTextFocus()) return;
+    const key = event.key.toLowerCase();
+    if (key !== "z" && !(key === "a" && !event.shiftKey)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    runFileCommand(host, key === "a" ? "selectAll" : event.shiftKey ? "redo" : "undo");
+  };
+  host.addEventListener("keydown", handleShortcut, true);
+  instance.onDidDispose(() => host.removeEventListener("keydown", handleShortcut, true));
   editor.onDidChangeModelContent(() => {
     const current = editor?.getValue();
     if (current !== undefined) onChange(current);
