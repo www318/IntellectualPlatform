@@ -1,0 +1,90 @@
+# Redis 7（基线：compose 的 redis:7-alpine；这里收紧补丁版本为 7.4-alpine）。
+# 用作限流/会话/短期缓存（IPX_REDIS_URL）。AOF 持久化到 PVC。
+# 官方镜像默认以 root 入口脚本切到内置 redis 用户（uid 999）；这里直接以
+# uid/gid 999 启动并关闭权限提升，入口脚本检测到非 root 会跳过 gosu，直接运行 redis-server。
+# 注意：未启用 requirepass（与 compose 一致），依赖集群网络边界；见 README 遗留问题。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ipx-redis-data
+  namespace: ipx
+  labels: { app: ipx-redis, app.kubernetes.io/part-of: ipx }
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: ipx
+  labels: { app: ipx-redis, app.kubernetes.io/part-of: ipx }
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: { app: ipx-redis }
+  template:
+    metadata:
+      labels: { app: ipx-redis }
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: redis
+          image: redis:7.4-alpine
+          imagePullPolicy: IfNotPresent
+          command:
+            - redis-server
+            - --appendonly
+            - "yes"
+            - --dir
+            - /data
+          ports:
+            - { containerPort: 6379, name: redis }
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 5
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: ipx-redis-data }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: ipx
+  labels: { app: ipx-redis, app.kubernetes.io/part-of: ipx }
+spec:
+  selector: { app: ipx-redis }
+  ports:
+    - { name: redis, port: 6379, targetPort: redis }

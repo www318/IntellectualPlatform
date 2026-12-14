@@ -1,3 +1,6 @@
+# IPX Kubernetes 最小可部署单元：命名空间与非敏感运行时配置。
+# 部署顺序、前置 Secret 与镜像构建方式见同目录 README.md。
+# 校验：make k8s-validate（scripts/validate_k8s.py）。
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -5,27 +8,47 @@ metadata:
   labels:
     app.kubernetes.io/part-of: ipx
 ---
-# Non-secret runtime configuration. Anything marked REPLACE must be adjusted
-# per environment; secrets live in 01-config.yaml's Secret.
+# 非敏感运行时配置，由 API / MCP Server / Identity 等通过 envFrom 或显式引用注入。
+# 所有密钥（数据库口令、JWT、HMAC、LLM API Key 等）都不在这里，见
+# examples/ipx-secrets.example.yaml。清单里出现的每个 *.ipx.svc.cluster.local
+# 主机名都由同目录某个 Service 提供，ConfigMap 的引用由 make k8s-validate 校验。
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: ipx-config
   namespace: ipx
+  labels:
+    app.kubernetes.io/part-of: ipx
 data:
   IPX_ENV: "prod"
   IPX_STRICT_SECRETS: "true"
   IPX_RATE_LIMIT_PER_MINUTE: "120"
+  # 异步摄取依赖 RabbitMQ；没有 RabbitMQ 的环境请改成 sync。
   IPX_INGESTION_MODE: "async"
   IPX_VECTOR_BACKEND: "qdrant"
   IPX_QDRANT_URL: "http://qdrant.ipx.svc.cluster.local:6333"
-  IPX_QDRANT_COLLECTION: "ipx_chunks_1024"
+  # vector_store 实际使用的集合名是 "<IPX_QDRANT_COLLECTION>_<IPX_EMBEDDING_DIM>"：
+  # 基础名 ipx_chunks + 1024 维 => ipx_chunks_1024（与既有部署/文档一致）。
+  # 不要把后缀写进 IPX_QDRANT_COLLECTION，否则会变成 ipx_chunks_1024_1024。
+  IPX_QDRANT_COLLECTION: "ipx_chunks"
+  IPX_EMBEDDING_PROVIDER: "hash"
+  IPX_EMBEDDING_DIM: "1024"
   IPX_ANSWER_MODE: "auto"
   IPX_PLANNER_MODE: "auto"
+  # 与 02-api.yaml / 17-mcp-server.yaml 的 volumeMounts 保持一致。
+  IPX_WORKSPACE_ROOT: "/var/lib/ipx/workspaces"
+  IPX_PLUGIN_DATA_DIR: "/app/data/plugins"
+  # API 把登录/鉴权请求转发给 identity；不设置会回落到 127.0.0.1:8081。
+  IPX_IDENTITY_URL: "http://identity.ipx.svc.cluster.local:8081"
   IPX_OTEL_ENABLED: "true"
   IPX_OTEL_ENDPOINT: "http://otel-collector.ipx.svc.cluster.local:4318/v1/traces"
+  # 上传文件强制病毒扫描：ClamAV 不可用时拒绝上传，而不是静默放行。
+  # ClamAV 官方镜像只有 linux/amd64，见 14-clamav.yaml 的 nodeSelector。
   IPX_VIRUS_SCAN_MODE: "required"
   IPX_CLAMAV_HOST: "clamav.ipx.svc.cluster.local"
-  RABBITMQ_URL: "amqp://ipx:REPLACE@rabbitmq.ipx.svc.cluster.local:5672/"
-  IPX_MCP_SERVER_URL: "http://mcp-server.ipx.svc.cluster.local:8104"
+  IPX_CLAMAV_PORT: "3310"
+  # MCP endpoint 必须带 /mcp 路径（与 compose 的 IPX_MCP_SERVER_URL 一致）。
+  IPX_MCP_SERVER_URL: "http://mcp-server.ipx.svc.cluster.local:8104/mcp"
+  # MCP Server 的 Host 白名单；API 通过集群内 DNS 访问，必须包含完整 FQDN。
+  IPX_MCP_ALLOWED_HOSTS: "mcp-server.ipx.svc.cluster.local:8104,mcp-server:8104"
   IPX_REDIS_URL: "redis://redis.ipx.svc.cluster.local:6379/0"

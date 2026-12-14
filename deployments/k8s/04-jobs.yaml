@@ -1,64 +1,116 @@
-# Flyway migrations, run once before a rollout (and by the upgrade procedure).
+# 一次性/定时任务：数据库结构迁移与每夜逻辑备份。
+#
+# 迁移 Job 的使用方式：
+#   kubectl delete job ipx-migrate -n ipx --ignore-not-found
+#   kubectl apply -f deployments/k8s/04-jobs.yaml
+#   kubectl wait --for=condition=complete job/ipx-migrate -n ipx --timeout=10m
+# Job 带 ttlSecondsAfterFinished，重复 apply 一个已完成的同名 Job 不会重新运行；
+# 所以升级时先删除再 apply（见 README“迁移与升级”）。迁移完成后再滚动 API。
+---
+# 备份落盘卷。30Gi 按 14 天保留 + 数据库规模估算后调整；使用默认 StorageClass，
+# 集群没有默认 StorageClass 时需显式设置 storageClassName。
+# 该卷只在本集群内，属于本地快照而非异地灾备，见 README 遗留问题。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ipx-backups
+  namespace: ipx
+  labels: { app.kubernetes.io/part-of: ipx }
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 30Gi
+---
+# Flyway 迁移：连接 postgres 的超级用户 ipx（DDL 与 RLS 策略需要），
+# SQL 来自由 deployments/postgres/migrations 生成的 ipx-migrations ConfigMap
+# （20-migrations-configmap.yaml，由 scripts/sync_k8s_migrations.py 生成）。
+# 凭据通过 FLYWAY_* 环境变量传入，不放在 args 里，避免 $(VAR) 在无 shell 的
+# 镜像入口下不展开。
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: ipx-migrate
   namespace: ipx
+  labels: { app: ipx-migrate, app.kubernetes.io/part-of: ipx }
 spec:
   backoffLimit: 3
   ttlSecondsAfterFinished: 86400
   template:
+    metadata:
+      labels: { app: ipx-migrate }
     spec:
       restartPolicy: Never
       securityContext:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: flyway
-          image: flyway/flyway:10-alpine
+          image: flyway/flyway:10.20-alpine
+          imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
             capabilities: { drop: ["ALL"] }
-          args:
-            - -url=jdbc:postgresql://postgres.ipx.svc.cluster.local:5432/ipx
-            - -user=ipx
-            - -password=$(POSTGRES_PASSWORD)
-            - -locations=filesystem:/flyway/sql
-            - -baselineOnMigrate=true
-            - -connectRetries=10
-            - migrate
+          args: ["migrate"]
           env:
-            - name: POSTGRES_PASSWORD
+            - name: FLYWAY_URL
+              value: "jdbc:postgresql://postgres.ipx.svc.cluster.local:5432/ipx"
+            - name: FLYWAY_USER
+              value: "ipx"
+            - name: FLYWAY_PASSWORD
               valueFrom:
                 secretKeyRef: { name: ipx-secrets, key: POSTGRES_PASSWORD }
+            - name: FLYWAY_LOCATIONS
+              value: "filesystem:/flyway/sql"
+            - name: FLYWAY_BASELINE_ON_MIGRATE
+              value: "true"
+            - name: FLYWAY_CONNECT_RETRIES
+              value: "10"
           volumeMounts:
-            - { name: sql, mountPath: /flyway/sql }
+            - { name: sql, mountPath: /flyway/sql, readOnly: true }
           resources:
             requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 512Mi }
       volumes:
         - name: sql
           configMap: { name: ipx-migrations }
 ---
-# Nightly logical backup into a PVC; the checksum is what makes a restore safe.
+# 每夜逻辑备份：pg_dump -Fc + sha256 + 14 天保留。
+# 连接使用超级用户 ipx 而不是 IPX_DATABASE_URL 里的 ipx_app：业务表都启用了
+# FORCE ROW LEVEL SECURITY，非 BYPASSRLS 角色做 pg_dump 会因 row_security=off
+# 失败或漏数据。POSTGRES_PASSWORD 来自 ipx-secrets。
+# 容器以 postgres 镜像内置的 uid/gid 70 运行（与官方镜像和 postgres:17-alpine
+# 实测一致），配合 fsGroup=70 写入 PVC；不再需要 root。
 apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: ipx-backup
   namespace: ipx
+  labels: { app: ipx-backup, app.kubernetes.io/part-of: ipx }
 spec:
   schedule: "0 2 * * *"
+  timeZone: "Etc/UTC"
   concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
+      backoffLimit: 2
       template:
+        metadata:
+          labels: { app: ipx-backup }
         spec:
           restartPolicy: OnFailure
           securityContext:
+            runAsNonRoot: true
+            runAsUser: 70
+            runAsGroup: 70
+            fsGroup: 70
             seccompProfile: { type: RuntimeDefault }
           containers:
             - name: pgdump
-              image: postgres:16-alpine
+              image: postgres:17-alpine
+              imagePullPolicy: IfNotPresent
               securityContext:
                 allowPrivilegeEscalation: false
                 capabilities: { drop: ["ALL"] }
@@ -66,17 +118,34 @@ spec:
                 - sh
                 - -c
                 - |
-                  set -e
+                  set -euo pipefail
                   STAMP=$(date -u +%Y%m%dT%H%M%SZ)
-                  pg_dump -Fc --no-owner -d "$IPX_DATABASE_URL" > "/backups/ipx-$STAMP.dump"
-                  sha256sum "/backups/ipx-$STAMP.dump" > "/backups/ipx-$STAMP.dump.sha256"
-                  find /backups -name 'ipx-*.dump*' -mtime +14 -delete
-              envFrom:
-                - secretRef: { name: ipx-secrets }
+                  OUT="/backups/ipx-$STAMP.dump"
+                  TMP="$OUT.partial"
+                  # 先写临时文件，校验归档可读后再原子改名；失败时清理半成品。
+                  trap 'rm -f "$TMP"' EXIT
+                  pg_dump -Fc --no-owner -f "$TMP"
+                  pg_restore --list "$TMP" > /dev/null
+                  mv "$TMP" "$OUT"
+                  sha256sum "$OUT" > "$OUT.sha256"
+                  find /backups -maxdepth 1 -type f -name 'ipx-*.dump*' -mtime +14 -delete
+              env:
+                - name: PGHOST
+                  value: "postgres.ipx.svc.cluster.local"
+                - name: PGPORT
+                  value: "5432"
+                - name: PGUSER
+                  value: "ipx"
+                - name: PGDATABASE
+                  value: "ipx"
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef: { name: ipx-secrets, key: POSTGRES_PASSWORD }
               volumeMounts:
                 - { name: backups, mountPath: /backups }
               resources:
                 requests: { cpu: 100m, memory: 256Mi }
+                limits: { cpu: 500m, memory: 512Mi }
           volumes:
             - name: backups
               persistentVolumeClaim: { claimName: ipx-backups }

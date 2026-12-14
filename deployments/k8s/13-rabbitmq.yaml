@@ -1,0 +1,100 @@
+# RabbitMQ 4.1（基线：compose 的 rabbitmq:4-management-alpine，这里固定到
+# 4.1-management-alpine）。异步摄取（IPX_INGESTION_MODE=async）与 outbox/
+# worker 队列依赖它；生产环境若启用 ingestion-worker 等组件也连这里。
+# 官方镜像入口脚本以 root 启动后会 chown 数据目录并 su-exec 到内置 rabbitmq
+# 用户（uid 100 / gid 101）；这里直接以该用户启动并 fsGroup=101，入口脚本检测到
+# 非 root 会跳过 chown/su-exec，无需 root capability（已用真实镜像验证可启动）。
+# 单副本 + RWO PVC；集群化/仲裁队列属于后续工作（见 README 遗留问题）。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ipx-rabbitmq-data
+  namespace: ipx
+  labels: { app: ipx-rabbitmq, app.kubernetes.io/part-of: ipx }
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rabbitmq
+  namespace: ipx
+  labels: { app: ipx-rabbitmq, app.kubernetes.io/part-of: ipx }
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: { app: ipx-rabbitmq }
+  template:
+    metadata:
+      labels: { app: ipx-rabbitmq }
+    spec:
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        fsGroup: 101
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:4.1-management-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { containerPort: 5672, name: amqp }
+            - { containerPort: 15672, name: management }
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              value: "ipx"
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom:
+                secretKeyRef: { name: ipx-secrets, key: RABBITMQ_PASSWORD }
+            # 单节点固定节点名：Deployment 的 Pod 名每次重建都会变，默认
+            # rabbit@<pod-name> 会让 mnesia 目录与旧节点名不匹配而丢队列/定义。
+            # rabbit@localhost 在 Pod 内可解析，PVC 上的 mnesia 状态跨重建保留；
+            # 不要用这个值做多节点集群（需要 StatefulSet + 稳定 DNS，见 README）。
+            - name: RABBITMQ_NODENAME
+              value: "rabbit@localhost"
+          readinessProbe:
+            exec:
+              command: ["rabbitmq-diagnostics", "-q", "ping"]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            exec:
+              command: ["rabbitmq-diagnostics", "-q", "ping"]
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { cpu: "2", memory: 2Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/rabbitmq }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: ipx-rabbitmq-data }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq
+  namespace: ipx
+  labels: { app: ipx-rabbitmq, app.kubernetes.io/part-of: ipx }
+spec:
+  selector: { app: ipx-rabbitmq }
+  ports:
+    - { name: amqp, port: 5672, targetPort: amqp }
+    - { name: management, port: 15672, targetPort: management }

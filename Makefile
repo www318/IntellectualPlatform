@@ -93,9 +93,21 @@ prod-down:
 	docker compose --env-file .env -f deployments/compose/compose.yaml -f deployments/compose/compose.prod.yaml \
 		--profile core --profile observability down
 
+# 校验 deployments/k8s 的最小自洽清单集（不需要 docker / kubectl / kubeconform）。
+#  1) 迁移 ConfigMap 与 deployments/postgres/migrations 的生成器漂移检查；
+#  2) scripts/validate_k8s.py：严格 YAML、镜像固定、compose 版本基线、ConfigMap/Secret/
+#     PVC/Service/DNS 引用、探针/资源/安全上下文、备份与迁移契约、内联文件防漂移；
+#  3) 若本机装有 kubeconform 则追加一次严格 schema 校验（可选，不强制；没有会打印提示）。
+# 只做静态校验，不连接集群、不 apply；部署步骤见 deployments/k8s/README.md。
 k8s-validate:
-	docker run --rm -v "$$PWD/deployments/k8s:/manifests:ro" ghcr.io/yannh/kubeconform:latest \
-		-strict -summary /manifests
+	python3 scripts/sync_k8s_migrations.py --check
+	python3 scripts/validate_k8s.py
+	@if command -v kubeconform >/dev/null 2>&1; then \
+		echo "kubeconform: running optional strict schema validation"; \
+		kubeconform -strict -summary deployments/k8s; \
+	else \
+		echo "note: kubeconform not installed; skipped optional Kubernetes schema validation (python checks passed)"; \
+	fi
 
 doctor:
 	./scripts/doctor.sh

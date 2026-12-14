@@ -1,0 +1,97 @@
+# 身份服务（Spring Boot 3 / Java 17，镜像 ipx/identity-java:0.1.0）。
+#
+# 无状态：JWT 自包含 + 会话/租户数据在 Postgres，因此跑 2 副本滚动更新。
+# 数据库迁移：identity 镜像的 classpath:db/migration 与 deployments/postgres/migrations
+# 逐字节一致（由 make k8s-validate 校验）；Flyway 默认开启，作为 ipx-migrate Job 之外的
+# 兜底：即使 Job 未先完成，identity 启动时也会迁移到最新版本（Flyway 自带 advisory lock，
+# 并发启动只会有一个执行；仍建议按 README 先等 postgres 就绪并跑完 Job）。
+# 数据库账号是非超级用户 ipx_app（RLS 生效的前提），密码必须与 Secret 里
+# IPX_DATABASE_URL 中的密码一致：本文件用 IPX_DB_APP_PASSWORD。
+# 根文件系统只读，仅 /tmp 挂 emptyDir（Tomcat 工作目录与 JVM 临时文件写在 java.io.tmpdir）。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: identity
+  namespace: ipx
+  labels: { app: ipx-identity, app.kubernetes.io/part-of: ipx }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: { app: ipx-identity }
+  template:
+    metadata:
+      labels: { app: ipx-identity }
+    spec:
+      terminationGracePeriodSeconds: 40
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: identity
+          image: ipx/identity-java:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { containerPort: 8081, name: http }
+          env:
+            - name: DATABASE_URL
+              value: jdbc:postgresql://postgres.ipx.svc.cluster.local:5432/ipx
+            - name: DATABASE_USER
+              value: ipx_app
+            - name: DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: ipx-secrets, key: IPX_DB_APP_PASSWORD }
+            - name: IPX_JWT_SECRET
+              valueFrom:
+                secretKeyRef: { name: ipx-secrets, key: IPX_JWT_SECRET }
+            - name: IPX_INTERNAL_HMAC_SECRET
+              valueFrom:
+                secretKeyRef: { name: ipx-secrets, key: IPX_INTERNAL_HMAC_SECRET }
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 4
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { cpu: "1", memory: 2Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: identity
+  namespace: ipx
+  labels: { app: ipx-identity, app.kubernetes.io/part-of: ipx }
+spec:
+  selector: { app: ipx-identity }
+  ports:
+    - { name: http, port: 8081, targetPort: http }

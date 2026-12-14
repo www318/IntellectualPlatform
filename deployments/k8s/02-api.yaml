@@ -1,9 +1,12 @@
+# API 无状态副本。数据库结构由 04-jobs.yaml 的 ipx-migrate Job 迁移；
+# 不要在这里放“占位” initContainer：readiness 会检查 flyway_schema_history
+# 的版本（V152），迁移未完成时副本保持 NotReady、不会接流量。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: api
   namespace: ipx
-  labels: { app: ipx-api }
+  labels: { app: ipx-api, app.kubernetes.io/part-of: ipx }
 spec:
   replicas: 2
   revisionHistoryLimit: 3
@@ -16,20 +19,18 @@ spec:
     metadata:
       labels: { app: ipx-api }
     spec:
+      # 终止时给进行中的请求留时间，与 edge 的 proxy_read_timeout / API 优雅退出配合。
+      terminationGracePeriodSeconds: 30
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
+        runAsGroup: 10001
         fsGroup: 10001
         seccompProfile: { type: RuntimeDefault }
-      # Migrations must run before any replica starts serving.
-      initContainers:
-        - name: migrate
-          image: ipx/identity-java:REPLACE_TAG
-          command: ["sh", "-c", "echo 'migrations are run by the ipx-migrate Job; this waits for schema V023'"]
-          resources: { requests: { cpu: 10m, memory: 32Mi } }
       containers:
         - name: api
-          image: ipx/api:REPLACE_TAG
+          image: ipx/api:0.1.0
+          imagePullPolicy: IfNotPresent
           ports:
             - { containerPort: 8000, name: http }
           envFrom:
@@ -58,6 +59,8 @@ spec:
             - { name: workspaces, mountPath: /var/lib/ipx/workspaces }
             - { name: tmp, mountPath: /tmp }
       volumes:
+        # 注意：工作区是每个 Pod 独立的 emptyDir，多副本之间不共享。
+        # 需要跨副本/跨 API 与 MCP Server 共享工作区时改用 RWX PVC（见 README 遗留问题）。
         - name: data
           emptyDir: {}
         - name: workspaces
@@ -70,18 +73,20 @@ kind: Service
 metadata:
   name: api
   namespace: ipx
+  labels: { app.kubernetes.io/part-of: ipx }
 spec:
   selector: { app: ipx-api }
   ports:
     - { name: http, port: 8000, targetPort: http }
 ---
-# Requires metrics-server. Scales on CPU; add a custom metric for queue depth
-# once the adapter is in place.
+# 需要 metrics-server 才有 CPU 指标；没有安装时 HPA 不会扩容，但不会阻塞 Deployment。
+# 队列深度等自定义指标需要额外的 adapter，后续再接。
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
   name: api
   namespace: ipx
+  labels: { app.kubernetes.io/part-of: ipx }
 spec:
   scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: api }
   minReplicas: 2

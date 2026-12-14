@@ -1,0 +1,87 @@
+# MCP Server（Starlette，镜像 ipx/mcp-server:0.1.0，监听 8104）。
+#
+# 每个 MCP 请求都校验 IPX_INTERNAL_HMAC_SECRET，启动时缺密钥直接退出；该密钥与
+# IPX_DATABASE_URL 都在 Secret ipx-secrets 里，通过 envFrom 注入；其余非敏感项来自
+# ipx-config（IPX_MCP_SERVER_URL / IPX_MCP_ALLOWED_HOSTS / Qdrant / embedding / workspace）。
+# 无状态：会话数据在 Postgres，向量在 Qdrant，可跑 2 副本；但 /var/lib/ipx/workspaces
+# 是本地 emptyDir，不跨副本共享（与 API 的 workspace 同理，见 README 遗留问题）。
+# 镜像内用户 mcp uid=10001；根文件系统只读，/app/data、workspaces、/tmp 挂 emptyDir。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-server
+  namespace: ipx
+  labels: { app: ipx-mcp-server, app.kubernetes.io/part-of: ipx }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: { app: ipx-mcp-server }
+  template:
+    metadata:
+      labels: { app: ipx-mcp-server }
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: mcp-server
+          image: ipx/mcp-server:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { containerPort: 8104, name: http }
+          envFrom:
+            - configMapRef: { name: ipx-config }
+            - secretRef: { name: ipx-secrets }
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 4
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: data, mountPath: /app/data }
+            - { name: workspaces, mountPath: /var/lib/ipx/workspaces }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: workspaces
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp-server
+  namespace: ipx
+  labels: { app: ipx-mcp-server, app.kubernetes.io/part-of: ipx }
+spec:
+  selector: { app: ipx-mcp-server }
+  ports:
+    - { name: http, port: 8104, targetPort: http }

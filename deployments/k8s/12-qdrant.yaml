@@ -1,0 +1,85 @@
+# Qdrant 向量库（版本与 compose 基线 deployments/compose/compose.yaml 的
+# qdrant/qdrant:v1.20.3 对齐；升级前先读 release notes 并备份/快照 collection）。
+# 单副本 + Recreate：RWO PVC 不能被新旧 Pod 同时挂载。
+# 集合由 API 首次写入时按 IPX_QDRANT_COLLECTION + IPX_EMBEDDING_DIM 自动创建，
+# 即 ipx_chunks_1024；已有 256 维旧数据时不会自动迁移，需重建/重嵌入。
+# 官方镜像以 root 运行并在 /qdrant/storage 写数据；这里保留镜像默认 uid（不设
+# runAsNonRoot），关闭权限提升并丢弃全部 capability。实测 /readyz 正常。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ipx-qdrant-data
+  namespace: ipx
+  labels: { app: ipx-qdrant, app.kubernetes.io/part-of: ipx }
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qdrant
+  namespace: ipx
+  labels: { app: ipx-qdrant, app.kubernetes.io/part-of: ipx }
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: { app: ipx-qdrant }
+  template:
+    metadata:
+      labels: { app: ipx-qdrant }
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: qdrant
+          image: qdrant/qdrant:v1.20.3
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { containerPort: 6333, name: http }
+            - { containerPort: 6334, name: grpc }
+          env:
+            # 显式固定存储路径，与 volumeMounts 对齐（镜像默认值也是 /qdrant/storage）。
+            - name: QDRANT__STORAGE__STORAGE_PATH
+              value: "/qdrant/storage"
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          livenessProbe:
+            httpGet: { path: /livez, port: http }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 5
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { cpu: "2", memory: 2Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: data, mountPath: /qdrant/storage }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: ipx-qdrant-data }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: qdrant
+  namespace: ipx
+  labels: { app: ipx-qdrant, app.kubernetes.io/part-of: ipx }
+spec:
+  selector: { app: ipx-qdrant }
+  ports:
+    - { name: http, port: 6333, targetPort: http }
+    - { name: grpc, port: 6334, targetPort: grpc }

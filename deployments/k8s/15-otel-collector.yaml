@@ -1,0 +1,129 @@
+# OpenTelemetry Collector（基线：compose 的 otel/opentelemetry-collector-contrib:0.111.0，
+# 配置来自 deployments/observability/otel-collector.yaml，这里内嵌同一份内容并由
+# make k8s-validate 逐字节比对，避免两处漂移）。
+#
+# 注意：仓库里的 collector 配置导出器是 debug（本地开发用的落盘到 stdout sink）；
+# 生产要接 Tempo/Jaeger/APM 时同时更新 deployments/observability/otel-collector.yaml
+# 与这里的 ConfigMap（或改为独立 ConfigMap/对外 OTLP 网关）。见 README 遗留问题。
+# 镜像默认以 uid 10001 运行；配置只读挂载，根文件系统只读 + /tmp emptyDir。
+# 配置未启用 health_check 扩展，所以用 4318 的 TCP 探针判断进程存活。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ipx-otel-collector-config
+  namespace: ipx
+  labels: { app: ipx-otel-collector, app.kubernetes.io/part-of: ipx }
+data:
+  # 与 deployments/observability/otel-collector.yaml 一致（逐字节比对）。
+  config.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          http:
+            endpoint: 0.0.0.0:4318
+          grpc:
+            endpoint: 0.0.0.0:4317
+
+    processors:
+      batch:
+        timeout: 5s
+      # Keep cardinality bounded: tenant ids and tool names are wanted, raw paths are not.
+      attributes/scrub:
+        actions:
+          - key: http.target
+            action: delete
+
+    exporters:
+      # Local development sink: spans land in `docker logs ipx-otel-collector-1`.
+      # Swap for otlphttp (Tempo/Jaeger/APM) in production by editing this file.
+      debug:
+        verbosity: detailed
+
+    service:
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [batch, attributes/scrub]
+          exporters: [debug]
+        # 指标与 trace 共用 OTLP 接收端；应用侧目前仍由 Prometheus 抓取
+        # /metrics，这条管道用于接收 SDK 主动上报的指标，避免日后新增 exporter
+        # 时再改动 collector 结构。
+        metrics:
+          receivers: [otlp]
+          processors: [batch]
+          exporters: [debug]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otel-collector
+  namespace: ipx
+  labels: { app: ipx-otel-collector, app.kubernetes.io/part-of: ipx }
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: { app: ipx-otel-collector }
+  template:
+    metadata:
+      labels: { app: ipx-otel-collector }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: otel-collector
+          image: otel/opentelemetry-collector-contrib:0.111.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { containerPort: 4317, name: otlp-grpc }
+            - { containerPort: 4318, name: otlp-http }
+          readinessProbe:
+            tcpSocket: { port: otlp-http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket: { port: otlp-http }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 5
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: config, mountPath: /etc/otelcol-contrib/config.yaml, subPath: config.yaml, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: config
+          configMap:
+            name: ipx-otel-collector-config
+            items:
+              - key: config.yaml
+                path: config.yaml
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: otel-collector
+  namespace: ipx
+  labels: { app: ipx-otel-collector, app.kubernetes.io/part-of: ipx }
+spec:
+  selector: { app: ipx-otel-collector }
+  ports:
+    - { name: otlp-grpc, port: 4317, targetPort: otlp-grpc }
+    - { name: otlp-http, port: 4318, targetPort: otlp-http }

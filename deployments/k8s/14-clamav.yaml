@@ -1,0 +1,93 @@
+# ClamAV 病毒扫描（IPX_CLAMAV_HOST / IPX_VIRUS_SCAN_MODE=required）。
+#
+# 平台限制：官方 clamav/clamav 镜像目前只有 linux/amd64（1.4.7 / 1.5.5 均已核实），
+# 因此这里用 nodeSelector 固定到 amd64 节点；默认清单面向“至少有一个 amd64 节点”的集群。
+# 若集群只有 arm64（非开箱支持，需要自行调整清单与 scripts/validate_k8s.py 的固定期望）：
+#   1) 把 00-namespace.yaml 里 IPX_VIRUS_SCAN_MODE 改为 auto，并确保 IPX_CLAMAV_HOST 留空；
+#   2) 不要 apply 本文件（或删除 clamav Deployment/Service/PVC）。
+# 否则 API 会保持启动，但上传接口会按“扫描必需但扫描器不可用”拒绝请求。
+#
+# 安全上下文：官方镜像的 /init 以 root 运行，负责 chown /var/lib/clamav、改写
+# /etc/clamav/*.conf 并以 clamav 用户拉起 freshclam/clamd；因此不能设
+# runAsNonRoot / readOnlyRootFilesystem / drop ALL，否则入口脚本无法初始化。
+# 这里只关闭 allowPrivilegeEscalation 并启用 RuntimeDefault seccomp。
+# 首次启动会下载病毒库（几百 MB），startupProbe 给足 10 分钟；数据库目录落在 PVC。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ipx-clamav-db
+  namespace: ipx
+  labels: { app: ipx-clamav, app.kubernetes.io/part-of: ipx }
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: clamav
+  namespace: ipx
+  labels: { app: ipx-clamav, app.kubernetes.io/part-of: ipx }
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: { app: ipx-clamav }
+  template:
+    metadata:
+      labels: { app: ipx-clamav }
+    spec:
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: clamav
+          image: clamav/clamav:1.4.7
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { containerPort: 3310, name: clamd }
+          startupProbe:
+            exec:
+              command: ["clamdcheck.sh"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["clamdcheck.sh"]
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            exec:
+              command: ["clamdcheck.sh"]
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { cpu: "2", memory: 2Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - { name: db, mountPath: /var/lib/clamav }
+      volumes:
+        - name: db
+          persistentVolumeClaim: { claimName: ipx-clamav-db }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: clamav
+  namespace: ipx
+  labels: { app: ipx-clamav, app.kubernetes.io/part-of: ipx }
+spec:
+  selector: { app: ipx-clamav }
+  ports:
+    - { name: clamd, port: 3310, targetPort: clamd }
