@@ -15,7 +15,7 @@
 - **真实验证**：Compose core 用新镜像重建后启动，edge 健康检查 200；库已到 V152，三张表 `relrowsecurity/relforcerowsecurity=t`、`internal_request_nonces` 按设计为 f；ipx_app 对四张表的授权齐全；内部恢复端点未签名 403、签名后 404（签名已通过）。`scripts/e2e_smoke.py --load 30 --concurrency 5` 通过：连接器→摄取→Qdrant→检索→LLM 回答带引用，30 次查询 0 错误，p95 1.5s。
 - **测试基线**：去掉 `no_proxy` 里的 `[::1]` 后全量 pytest **2350 passed / 8 skipped / 0 failed**；此前记录的 6 failed / 43 errors 全是 httpx 0.28.1 解析该值失败导致的环境问题（详见 `docs/quality/known-test-failures.md`）。
 - **响应模型**：全量 JSON 响应已具名。前两批为 costs、runs、projects、tasks、harnesses、knowledge、skills、mcp、context、auth、devices、memory_governance、workflow、task_control、artifacts、traces、capabilities、agent、knowledge_graph、memory_knowledge 二十个 router 共 255 个端点补 `response_model`；本批为 data_sources、learning、collaboration、autonomy、plugins、plugin_marketplace、layout_gallery、a2a、a2a_identity、a2a_trust、guidance、team、workspace、oauth、feishu、memory、model_providers、delegation、evaluation、phone、templates、tool_contracts、code_review、inbox、push、intelligence 等 27 个 router 及 main 的 185 个端点补齐。OpenAPI 到 733 个 schema、503 个 operation 中 500 个有具名响应（其余 3 个为非 JSON：`/`、`/metrics`、`/data-sources`），TS 类型已重新生成。
-- **未完成**：P2 中的环状依赖、前端超大文件、k8s 清单、镜像版本、运行时播种去重、测试盲区仍待处理。
+- **P2 收尾**：`packages → services` 反向引用清零并新增分层检查（`scripts/check_import_layers.py` + CI）；前端超大文件全部拆分（desktop ChatPanel/WorkspacePage/style/herdr、web PhoneConsole）；k8s 清单补齐为 13 文件/35 对象并接入 `make k8s-validate` + CI 的 k8s-validate job；镜像全部固定 tag、browser-runtime 安装脚本改固定 URL + SHA-256；运行时播种收敛为 V153 的 `ipx_seed_agent_platform` 单一事实源（`REQUIRED_SCHEMA_VERSION=153`）；补齐 auth/feishu/traces/templates/push/circuit_breaker/versioning 测试与 `run_id_override` 安全网用例。P2-10（本地密钥轮换与 37 个 worktree 清理）属环境运维，待人工处理。
 
 ## 统一任务控制面与图表 Skill 产品化（2026-12-02）
 

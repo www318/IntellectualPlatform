@@ -2,7 +2,7 @@
 
 > 取证日期：2026-12-14。基线：main `4cbb83b` + 102 项未提交改动。
 > 方法：静态审阅。标注"已核实"的条目经过直接读代码或运行脚本确认；其余是静态审阅结论，落地前请按"验收"栏复核。
-> 状态：P0 与 P1 全部实现（2026-12-14）；P2-5、P2-6、P2-7 已实现，其余 P2 未开始。已实现项下方的"实现"栏记录实际改动与未做的部分。
+> 状态：P0 与 P1 全部实现（2026-12-14）；P2-1 至 P2-9 已实现（P2-10 为环境运维项，待人工处理）。已实现项下方的"实现"栏记录实际改动与未做的部分。
 
 ## 优先级
 
@@ -172,8 +172,14 @@
 
 ### P2-1 services 环状依赖与同名目录
 
-- **现状**：api↔agent_runtime（70/19 处引用）、api↔change_review（22/14）、knowledge_graph、team、plugin_platform、ingestion_worker 都有双向引用。`packages/` 有 3 处反向引用 `services/`：`packages/connector_hub/connectors/web/connector.py:23`、`packages/connector_hub/scheduler.py:15`、`packages/plugin_spec/adapters.py:16`。`services/` 与 `packages/` 下 connector_hub、context_engine、plugin_runtime 同名。
+- **现状**：api↔agent_runtime、api↔change_review、knowledge_graph、team、plugin_platform、ingestion_worker 都有双向引用。`packages/` 有 3 处反向引用 `services/`：`packages/connector_hub/connectors/web/connector.py:23`、`packages/connector_hub/scheduler.py:15`、`packages/plugin_spec/adapters.py:16`。`services/` 与 `packages/` 下 connector_hub、context_engine、plugin_runtime 同名。
 - **修复**：把被两侧共用的代码下沉到 packages；加 import-linter 契约到 CI；同名目录择一改名。
+- **实现**（2026-12-14，详见 `docs/engineering/dependency-layers.md`）：
+  - `packages/` 的 3 处反向引用全部消除：浏览器抓取契约与安全校验下沉为 `packages/browser_contract`（`connector_hub/connectors/web/{connector,models,normalizer}.py` 改依赖它，`connector.py` 的 fetcher 改为构造注入）；Harness 契约与版本下沉为 `packages/harness_contracts`（`packages/plugin_spec/adapters.py` 改依赖它）；`packages/connector_hub/scheduler.py` 是运行时编排，移到 `services/connector_hub/scheduler.py`。`services/browser_runtime/{schemas,security}.py`、`services/web_search/security.py`、`services/harness_kernel/{contracts,versioning}.py` 保留为兼容 re-export；`services/connector_hub/browser_fetcher.py` 实现 `WebFetcher`，`services/connector_hub/service.py::_registry()` 延迟注入，抓取仍走 Browser Runtime。新增测试断言干净子进程导入所有 `packages.*` 后 `sys.modules` 无 `services`。
+  - 分层契约：环境无 `import-linter` 且未引入新依赖，改为 `pyproject.toml` 的 `[tool.ipx.import_layers]` + 零依赖 `scripts/check_import_layers.py`（AST 静态分析，等价 `forbidden`/`layers` 语义，接入 `import-linter` 时可直接迁移）。规则：`packages` 不得导入 `services`/`web`/`desktop`/`cli`/`scripts`/`tests`；`services` 不得导入 `web`/`desktop`/`cli`/`scripts`/`tests`；`services` 分三层 `foundation`(9 包，同层禁止互引) → `core`(23 包，当前 SCC，仅存量循环豁免同层互引) → `edge`(4 包，同层禁止互引)；共享模块 `services.metrics`、`services.text_terms` 不得依赖任何服务包；新增服务包未归层直接失败。本地实际运行通过（551 文件 / 3940 条 import / 0 违规）。CI 已接线：`contracts-and-python` job 的 `compileall` 后运行 `python scripts/check_import_layers.py`。
+  - 同名目录：`packages/context_engine` 已改名为 `packages/fact_extraction`（其内容实为规则/LLM 事实抽取与评估，区别于 `services/context_engine` 的上下文装配），已同步 5 处生产/脚本导入、3 个测试与 1 处文档引用；`connector_hub`、`plugin_runtime` 因影响面大（分别约 17/12 个导入方，且是"SDK/引擎 vs 运行时"的有意分层）本次不改名，建议独立 PR 改 `packages/connector_hub`→`connector_sdk`、`packages/plugin_runtime`→`plugin_engine`（保留旧路径 shim 并检查部署引用）。
+  - 6 组循环**未消除**（不在本次范围），统一口径（每条 import 语句计 1，含函数内延迟导入，不含 tests/scripts）现状为 `api→X` / `X→api`（语句/文件）：agent_runtime 46/18 vs 39/15；change_review 22/1 vs 14/14（反向仅 database、execution_events，建议最先拆）；knowledge_graph 6/2 vs 16/8；team 9/6 vs 12/2；plugin_platform 5/2 vs 12/6；ingestion_worker 1/1 vs 17/5。拆分顺序与每组反向依赖的具体 `api.*` 模块、其他直接双向边见文档 §3。`core` 的 `allow_same_layer=true` 是显式存量豁免，拆出共享层后应缩小 `core` 并收紧为 `false`。
+  - 验证：`python3 -m compileall -q services packages scripts` 通过；`python3 scripts/check_import_layers.py` 通过 0 违规；`tests/test_import_layers.py` 19 passed；受影响回归（插件、浏览器、web search、connector hub、context facts、harness）163 passed。未 `git add`/`commit`/`push`。
 
 ### P2-2 超大前端文件
 
@@ -186,16 +192,19 @@
 | `web/src/phone/PhoneConsole.tsx` | 1713 |
 
 - **修复**：按功能拆分组件，样式按组件拆分；`PhoneConsole` 与 mobile 功能重叠，评估是否合并。
+- **实现**：`ChatPanel.tsx` 2936→123 行（拆为 Header/Thread/Composer、`useChatPanel*` hooks 与 `chat-panel-utils`）；`WorkspacePage.tsx` 2441→145 行（拆为 `WorkspacePageView`、`WorkspaceMainView`、`workspace-page-model/shared` 与 6 个 `useWorkspace*` hooks）；`style.css` 8683→18 行 `@import` + `style-01..15.css`；`herdr.css` 8360→21 行 `@import` + `herdr-01..18.css`（拼接字节等价，通过样式守卫）；`PhoneConsole.tsx` 1713→118 行（拆为 `usePhoneConsole`、`PhoneHomeView`、`PhoneRunView`、`phone-components/icons/utils`）。desktop typecheck/test/build 通过（425 tests）；web typecheck/test 通过（15 tests）。
 
 ### P2-3 k8s 清单
 
 - **现状**：`deployments/k8s` 只有 5 个文件；`00-namespace.yaml:21-31` 的 ConfigMap 引用 qdrant、rabbitmq、redis、mcp-server、clamav、otel 等没有清单的服务；备份 CronJob 用 postgres:16 客户端而基线是 17；PVC 与 `ipx-migrations` ConfigMap 未定义；不在 CI。
 - **修复**：补齐或删除。`make k8s-validate` 进 CI。
+- **实现**：补齐核心链路清单（`10-postgres`、`11-redis`、`12-qdrant`、`13-rabbitmq`、`14-clamav`、`15-otel-collector`、`16-identity`、`17-mcp-server`、`20-migrations-configmap` 与 `examples/ipx-secrets.example.yaml`、`README.md`）；API 去掉假迁移 initContainer，迁移 Job 改用 `flyway/flyway:10.20-alpine`，备份 CronJob 改用 `postgres:17-alpine` 并加 PVC/校验/保留策略；新增 `scripts/sync_k8s_migrations.py`（`--check` 防漂移）与 `scripts/validate_k8s.py`（35 objects / 964 checks）；`Makefile` 的 `k8s-validate` 不再依赖 docker；CI 新增 `k8s-validate` job（含固定版 kubeconform）。未在真实集群 apply，worker/连接器/可选后端不在清单内（README 已说明）。
 
 ### P2-4 镜像版本与安装脚本
 
 - **现状**：6 个镜像用 `latest`（qdrant、rustfs、searxng、mineru、docling-serve、n8n）；`deployments/docker/browser-runtime.Dockerfile:11` 用 `curl | sh` 拉 latest 安装脚本且无校验。
 - **修复**：固定版本；安装脚本改为固定 URL 加校验和。
+- **实现**：compose 固定 qdrant `v1.20.3`、rustfs `1.0.7`、searxng `2026.12.12-24d2ed53d`、mineru `4.4.6`、docling-serve `v1.42.0`、litellm `v1.113.4`、n8n `3.5.8`，prod clamav `1.5.5`；`browser-runtime.Dockerfile` 去掉 `curl | sh`，改用固定 `MOLI_VERSION=1.1.31` 下载 + 分架构 SHA-256 校验；规格文档同步。注：MinerU 官方镜像不公开，需本地构建（compose 已注释说明）。
 
 ### P2-5 内部恢复端点的租户由调用方自报
 
@@ -224,6 +233,12 @@
 ### P2-8 运行时播种与迁移重复
 
 - `services/api/database.py:171` 的 `seed_agent_platform` 有 641 行，与 Flyway V041、V043、V091 的种子重复。择一保留。
+- **实现**：单一事实源收敛到迁移 `V153__seed_agent_platform_single_source.sql` 的 `ipx_seed_agent_platform(p_tenant_id, p_user_id)`（`SECURITY DEFINER` + `SET search_path=public` + `row_security=off`，与 V152 相同写法；`REVOKE PUBLIC` 后仅 `GRANT EXECUTE` 给 `ipx_app`，表级 DML 授权与 RLS 保持 V152 现状）。
+  - 迁移执行时租户尚不存在，因此新租户的完整默认平台（Knowledge Assistant、52 个工具定义及 `input_schema_json`、41 条 Knowledge Assistant 绑定、`web-engineering-guidance` 技能与 v1）以参数化函数定义在迁移里，由注册路径调用；Python 侧不再保存任何种子常量。
+  - `database.py::seed_agent_platform` 收缩为约 20 行的调用包装，只调用上述函数，随后仍由 Python 负责 `seed_builtin_agents` 与 Browser QA Fix Loop 团队（本次范围外，保持不变）。`WEB_GUIDANCE_SKILL_*` 常量随旧 body 一并删除。
+  - 语义为「已有 Knowledge Assistant 即纯 no-op」：重复调用无副作用，也不覆盖管理员对工具/绑定/技能字段的修改，或把管理员删除的绑定重新补回；旧租户升级后无需重跑种子（其默认数据由历史迁移 V041/V043/V064/V065/V070/V071/V091/V148/V149 等补种，V153 不重新写入）。所有插入带 `ON CONFLICT DO NOTHING`，并用按租户的 advisory xact lock 串行化并发播种。
+  - 参数守卫：函数只接受当前租户上下文中的租户/用户；`app.tenant_id` 与参数不一致、或 `ipx_app` 会话缺少租户上下文时拒绝；超级用户的无上下文调用（测试夹具）沿用旧行为。`REQUIRED_SCHEMA_VERSION` 同步为 153。
+  - 验证：新库全量迁移 + seed 与改造前逐表/逐字段快照一致；旧库（V152 + 旧种子）只应用 V153 后不产生重复/覆盖；重复调用幂等；`tests/test_seed_agent_platform_single_source.py` 覆盖上述语义。详见该测试文件与提交说明。
 
 ### P2-9 测试盲区
 
@@ -231,6 +246,7 @@
 - `services/agent_runtime/circuit_breaker.py` 零引用；`services/harness_kernel/versioning.py` 无引用。
 - 内部恢复端点、`queue_only`、租约丢失、`schedule_id`、`run_id_override`、`inherited_files_scope` 没有直接测试。
 - 至少补 P0 各项对应的回归测试。
+- **实现**：新增 7 个测试文件（`test_auth_api.py` 9、`test_feishu_api.py` 2、`test_traces_api.py` 2、`test_templates_api.py` 1、`test_push_api.py` 2、`test_circuit_breaker.py` 5、`test_versioning.py` 5），`test_agent_run_safety.py` 补 `run_id_override` 用例；路由启发式覆盖 348/510→376/510，目标 5 组 29 条路由全部命中。回查确认 `circuit_breaker.py` 被 `mcp_gateway.py` 使用、`versioning.py` 被 `harness_kernel` 使用，均非死代码，保留并补测。
 
 ### P2-10 本地密钥与 worktree
 
