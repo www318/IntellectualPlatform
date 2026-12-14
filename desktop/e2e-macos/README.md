@@ -54,6 +54,11 @@ npm run test:redirect      # BW-11-02 重定向组
 npm run test:subresource   # BW-11-04 子资源组
 ```
 
+`node run.mjs counter` 是 P1 的浏览器执行层机制验收：在真实 Tauri debug + WKWebView 中
+用 BrowserTask 契约执行 14 步计数器计划（B01），并用 `?broken=minus` 复现“减号失效→
+verify 准确失败→修复版全量重跑”（B02）。它不覆盖“从需求写代码→构建→交付”的产品级
+编程闭环；设置 `IPX_E2E_EVIDENCE_DIR=<绝对路径>` 时可另存 B01/B02 的完整任务 JSON。
+
 退出码：任何断言失败或场景异常中止时为 1。报告与应用日志写在系统临时目录（路径打印在末尾），
 加 `--clean` 可在结束后清理。
 

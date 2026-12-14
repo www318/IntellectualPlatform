@@ -356,6 +356,35 @@ const fixture = createServer((req, res) => {
     return;
   }
 
+  // P1 本地计数器验收夹具。?broken=minus 只用于 B02 的首轮失败用例：
+  // 减号按钮仍在页面上，但点击不会改变数值，断言必须明确失败而不是被跳过。
+  if (path === "/counter") {
+    const brokenMinus = url.searchParams.get("broken") === "minus";
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(
+      html(`
+        <h1 id="title">Counter</h1>
+        <div id="count" aria-live="polite">计数：0</div>
+        <button id="plus">＋</button>
+        <button id="minus">－</button>
+        <button id="reset">重置</button>
+        <script>
+          let n = 0;
+          const out = document.getElementById('count');
+          const render = () => { out.textContent = '计数：' + n; };
+          document.getElementById('plus').addEventListener('click', () => { n += 1; render(); });
+          document.getElementById('minus').addEventListener('click', () => {
+            if (${brokenMinus ? "true" : "false"}) return;
+            n -= 1;
+            render();
+          });
+          document.getElementById('reset').addEventListener('click', () => { n = 0; render(); });
+        </script>
+      `),
+    );
+    return;
+  }
+
   // 逐跳重定向：/redirect?to=<encoded>，链上每一跳都由出口代理重新校验。
   if (path === "/redirect") {
     const to = url.searchParams.get("to") || "/";

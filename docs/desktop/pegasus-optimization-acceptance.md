@@ -1,4 +1,4 @@
-# Pegasus 优化方案验收记录（P0 调用控制 + 桌面可靠性 + B03 冲突回滚）
+# Pegasus 优化方案验收记录（P0 调用控制 + 桌面可靠性 + P1 机制子集）
 
 日期：2026-12-15
 
@@ -8,7 +8,7 @@
 
 责任人：lead（本轮 P0 实现与验证）
 
-本记录只覆盖本轮实际执行并有证据的条目。P1 中只有 B03 的冲突回滚机制完成验证（见 §2、§6）；B01、B02 与 P2 R01 未执行。
+本记录只覆盖本轮实际执行并有证据的条目。P1 中 B03 的冲突回滚机制已完成验证（§2、§6）；B01/B02 的产品级编程交付闭环仍未建立，本轮补了真实 BrowserTask/WKWebView 执行层子集（§7），不据此把 B01/B02 记为通过；P2 R01 未执行。
 
 ## 1. 环境与数据
 
@@ -33,8 +33,8 @@
 | U01 | 通过 | 900×600 窗口，light/dark 两主题：Skills 页与任务中心；点击所有筛选、键盘 ArrowRight 切换筛选。 | Skills 21 个按钮均在窗口内（无 overflow），`scrollWidth=900`；筛选状态与行数 correct（2/2/0/0），键盘选中正确。任务 6 个 tab 全在视口内（最右 right=595），无溢出；全部 14 条聚合正确：运行中 1、已完成 10、失败 2、排队中 0、待审批 0；各筛选行状态正确、空态正确、无 console/page error。 | `build/desktop/qa/u01-skills-light.png`、`u01-skills-dark.png`、`u01-tasks-light.png`、`u01-tasks-dark.png`；`/tmp/desktop-u01.log`；lead |
 | U02 | 通过（范围：快捷键 + 工具栏；未串行验证原生 macOS 菜单入口） | 临时工作区文件字节 `第一行中文\n\n第三行 abc\n`；在真实 Monaco 中：⌘A 全选 → 剪贴板文本一致 → ⌘V 替换 → ⌘S 保存 → ⌘Z 撤销 → ⌘S → ⇧⌘Z 重做 → ⌘S；再用工具栏“全选/撤销/重做”重复替换并每步校验磁盘。另打开 ⌘P 文件搜索框，⌘A 只选中搜索词，编辑/撤销搜索框，⌘S 后磁盘不变。 | 所有磁盘断言逐字节符合预期（中文、空行、末尾换行保留）；撤销恢复原始内容、重做恢复替换内容；搜索框作用域正确、撤销搜索不触碰文件；`ERRORS 0`。 | `build/desktop/qa/u02-editor-after.png`；`/tmp/desktop-u02.log`；`desktop/src/app/pages/workspace/chat/...` 对应 editor 既有测试与 `npm run test`；lead |
 | U03 | 通过 | 浏览器级 route 注入 SSE：`run` → `planner` → `delta` → `done completed`，随后迟到 `planner(step_id=p-late)` 与 `step_started(s-late)`。 | 完成后 1.5s 页面仍显示“已完成回答”和“已完成”，文本中不出现“正在规划”，终态不被覆盖；`ERRORS 0`。相关单测覆盖“完成后迟到事件不能改回 streaming”。 | `build/desktop/qa/u03-late-planner.png`；`/tmp/desktop-u03.log`；`desktop/src/app/pages/workspace/chat/ProcessTimeline.test.tsx`；lead |
-| B01 | 未执行 | 计划样例：隔离本地计数器（0→+→+→2→-→1→reset→0，刷新 0）。 | 本轮未建立从需求→规划→修改→启动→浏览器断言→交付的产品级闭环，也没有计数器样例产物；不能用人工写的页面冒充该闭环。 | 缺口：现有 browser runtime 只在 Tauri 内、ux31 租户无已配对 device，未发现交付任务/构建摘要实现；lead |
-| B02 | 未执行 | 人为令减号失效 → 首轮应准确失败 → 自动修复（至多 2 轮）→ 全量重跑。 | 未运行；前置 B01 与自动修复/尝试编号记录尚不成立。 | 同上；lead |
+| B01 | 阻塞（仅执行层子集通过） | 计划样例：隔离本地计数器（0→+→+→2→-→1→reset→0，刷新 0）。本轮在真实 Tauri debug 构建的 BrowserTask 契约执行层跑完 14 步计划，页面先由夹具提供，未经过“从需求写代码→启动项目→交付”的产品级闭环。 | `e2e-b01` 任务 completed，14/14 步；真实 WKWebView 页面数值按计划为 0→1→2→1→0；重新加载后仍为 0。另有单元级冲突回滚见 B03。 | `build/desktop/qa/p1/ipx-p1-counter-e2e.log`、`counter-report.json`、`b01-observation.json`；§7；lead |
+| B02 | 阻塞（仅执行层子集通过） | 人为令减号失效 → 首轮应准确失败 → 修复后全量重跑。本轮用 `?broken=minus` 使页面减号失效，再手动切到 `?fixed=1`，没有自动修复 Agent、尝试编号和自动补丁流程。 | 首轮 `e2e-b02-attempt-1` 任务 failed：第 11 步 verify 连续三次失败“结果验证失败：页面内容不包含「计数：1」”，`连续失败达到 3 次，任务中止`，页面停在 2；修复版 `e2e-b02-attempt-2` 同一份 14 步计划全量重跑 completed，结束为 0。两轮任务 id 与完整步骤 JSON 已保留。 | `build/desktop/qa/p1/b02-attempts.json`、`counter-report.json`；§7；lead |
 | B03 | 通过（机制级：冲突检出 + 三方差异 + 本机撤销接线；未在 B02 自动修复进程内复验） | 本地 `write_file`/`delete_file` 写入（sidecar 记录 after_sha256），手工改写/重建当前文件后调用 `revert_file_checked`；浏览器级以 `revert_local_file` 返回 conflict 的 Tauri mock 驱动 `RunDetailPage` 的“撤销”与“全部撤销”。 | Rust：冲突时返回 `status=conflict`（含 before/agent/current 三版），不写盘、人工内容保留，`revert_file` 报 Conflict，错误目标 InvalidArgument 拒绝；成功匹配才回滚。UI：点击撤销/全部撤销弹出“回滚已暂停”，列出“① 原始→② Agent 后 / ②→③ 当前（手工）”，不 POST 决策、仍保留待决与撤销按钮；全流程 revert 调用 2 次、POST 0 次。 | `desktop/runtime/src/tools.rs` 3 个新测试；`desktop/src/file-history.ts`；`desktop/src/app/pages/RunDetailPage.tsx`；`build/desktop/qa/b03-conflict.png`；`/tmp/desktop-b03-ui.log`；lead |
 | R01 | 未执行 | 退出应用重开，核对项目/任务恢复、无重复请求、可追溯产物与构建摘要。 | 本轮未对最终构建做 R01 全流程复核；构建产物摘要/版本追溯尚未实现，不沿用历史重启结论。 | 缺口：缺交付产物与构建摘要记录；lead |
 
@@ -43,7 +43,7 @@
 
 ## 3. 当前未完成的边界
 
-- B01、B02 没有产品级“编程交付/自动修复尝试”实现，本轮只做了缺口核对，未伪造通过证据。B03 只完成冲突回滚机制验证（§6），尚未在完整的自动修复进程内复验。
+- B01、B02 没有产品级“编程交付/自动修复尝试”实现；本轮只完成了真实执行层的机制验证（§7），不把该子集当作完整通过证据。B03 只完成冲突回滚机制验证（§6），尚未在完整的自动修复进程内复验。
 - R01 的“可追溯产物与每次构建内容摘要”不存在，未执行。
 - U02 的原生 macOS 编辑菜单入口没有单独执行；本轮验证的是捕获键盘事件与工具栏命令，二者均逐字节正确。
 - 真实供应商路径（DeepSeek）不在本轮 M01–M04 证据里；模拟供应商通过后仍需按计划单独授权再做真实供应商复验。
@@ -64,6 +64,7 @@
 | B03 Rust：`cd desktop/runtime && cargo test --offline` | 通过：90 passed；另 `cd desktop/src-tauri && cargo test --offline` 194 passed | 新增 3 个冲突测试（§6） |
 | B03 前端：`cd desktop && npm run typecheck` / `npm run test` | 通过；64 文件 / 448 passed | 新增/修改文件类型通过；重新跑全量 vitest |
 | B03 浏览器 UI：`/tmp/desktop-b03-ui.mjs` | `B03_UI_OK true`（revert 调用 2 次、决策 POST 0 次；真实 404 资源噪声 3 条） | 日志 `/tmp/desktop-b03-ui.log`；截图 `build/desktop/qa/b03-conflict.png` |
+| B01/B02 真实 macOS E2E：`cd desktop/e2e-macos && node run.mjs counter` | 15 条断言 / 15 通过，0 失败，1 条观察项；debug 构建（commit ef59cb6 + 夹具/场景改动，构建于 00:32，sha256 `c60b7d00…5e201dfb`） | 真实 Tauri debug + WKWebView + 回环控制通道；报告与日志 `build/desktop/qa/p1/`，详情 §7 |
 
 ## 5. 已知风险与后续
 
@@ -71,7 +72,7 @@
 - 本轮只实现 P0；P1 需要补“建工作区 / 构建产物 / 尝试编号 / 冲突回滚”的完整链路，当前不应开启“自动修复/自动回滚”的对外承诺。
 - 原生 macOS 编辑菜单入口、全屏最小窗口的原生滚动、以及跨平台（Windows/Linux）行为未覆盖。
 
-证据文件：`build/desktop/qa/p0/` 保存了脚本、日志与 `pytest-full-p0.log` 副本；截图在 `build/desktop/qa/`。两份目录都被 `.gitignore` 忽略，以本报告的测试名及源码提交为准可复跑。
+证据文件：`build/desktop/qa/p0/` 保存了脚本、日志与 `pytest-full-p0.log` 副本；B01/B02 E2E 证据在 `build/desktop/qa/p1/`；截图在 `build/desktop/qa/`。这些构建产物目录被 `.gitignore` 忽略，以本报告的测试名及源码提交为准可复跑。
 
 ## 6. B03 冲突回滚机制补充验证（2026-12-15）
 
@@ -80,3 +81,13 @@
 - **UI**：`desktop/src/file-history.ts` 新增三方差异对话框（`role=dialog`，“回滚已暂停”）；`RunDetailPage` 的单个“撤销”与“全部撤销”都先调用本机 `revertLocalWrite(workspace,path,backup)`，冲突时弹三方差异并**不**提交拒绝结论；全部撤销逐文件还原、每成功一个才记录 rejected，遇到冲突就停止，避免“界面已撤销、磁盘仍为新”的假状态。
 - **验证**：`desktop/runtime` → 90 passed（新用例 `reverting_refuses_to_overwrite_edits_made_after_the_agent_write`、`restoring_a_deleted_file_refuses_when_it_was_recreated_by_hand`、`a_backup_token_cannot_be_applied_to_a_different_target`）；`desktop/src-tauri` → 194 passed；desktop `typecheck` 通过、vitest **64 文件 / 448 passed**。浏览器级（Vite + Tauri mock）：`B03_UI_OK true`，冲突对话框含三段值（80%、100%、90% 手工），两个撤销入口各调 revert 1 次，决策 POST 0 次；证据 `/tmp/desktop-b03-ui.log`、`build/desktop/qa/b03-conflict.png`。
 - **边界**：B03 未在 B02 的自动失败修复/重建进程中串行执行；Rust 测试走真实文件与备份，浏览器 UI 的 `revert_local_file` 为明确标注的 mock（真实 Tauri 命令只是薄封装 `revert_file_checked`，其逻辑由 Rust 测试覆盖）。未涉及 `workspace/store.py` 与 Git checkpoint 的整树恢复工具，它们仍不承诺冲突检测。
+
+## 7. B01/B02 浏览器执行层补充验证（2026-12-15，机制子集）
+
+- **范围声明**：这不是计划中“从需求→规划→改代码→启动→浏览器验证→修复→交付”的产品级验收。夹具页是预先写好的本地计数器，不含源代码修改、项目构建、自动修复 Agent、attempt 编号或交付物摘要；因此 B01/B02 在 §2 仍记为“阻塞（仅执行层子集通过）”，不得据此标为通过。
+- **环境与构建**：macOS 26.6.2 (25G83) arm64；`desktop/e2e-macos` 的 debug Tauri 构建（独立 identifier `ai.ipx.desktop.e2e`；构建于 2026-12-15 00:32，源码 HEAD `ef59cb6` + 本轮 `desktop/e2e/...` 改动，`ipx-desktop` sha256 `c60b7d0035b38dfbe31840b85581aecd9564ad351e3d5f75e836bcea5e201dfb`）。由 `desktop/e2e-macos` 回环控制通道驱动真实 Tauri + 真实 WKWebView + 真实受控出口代理；不采信任务自述，断言读取页面真实快照文本。
+- **新增夹具与场景**：`desktop/e2e/fixtures/server.mjs` 新增 `/counter`（`?broken=minus` 使减号点击不改变计数）；`desktop/e2e-macos/scenarios/counter.mjs` 在 `run.mjs` 注册。计划 14 步：`read_page → verify 0 → click + → read_page → verify 1 → click + → read_page → verify 2 → click - → read_page → verify 1 → click reset → read_page → verify 0`。
+- **B01 实际结果**：`e2e-b01`，task id `bt_1797265993285_21`，status `completed`，`completedSteps 14 / failedSteps 0 / totalSteps 14`；页面真实文本按顺序到达 0→1→2→1→0；结束后 `userNavigate('/counter?reloaded=1')` 重新加载仍为“计数：0”。完整 `final`、`detail`、页面文本在 `build/desktop/qa/p1/b01-observation.json`。
+- **B02 实际结果**：首轮 `e2e-b02-attempt-1`，task id `bt_1797265995985_46`，status `failed`，error `连续失败达到 3 次，任务中止`；`completedSteps 10 / failedSteps 1 / totalSteps 14`，第 11 步 verify `attempts=3`，last error `结果验证失败：页面内容不包含「计数：1」`，第 12–14 步 pending；页面真实文本停在“计数：2”。修复版 `e2e-b02-attempt-2`，task id `bt_1797265997890_64`，同一份 14 步计划 `completed`、14/14、0 failed，页面为 0；两次 `detail.task` 与页面文本在 `build/desktop/qa/p1/b02-attempts.json`。所谓“修复”是切换到正确的 `/counter?fixed=1` 页面，没有自动补丁流程。
+- **证据入口**：命令 `cd desktop/e2e-macos && IPX_E2E_EVIDENCE_DIR=<repo>/build/desktop/qa/p1 node run.mjs counter`，stdout 日志 `build/desktop/qa/p1/ipx-p1-counter-e2e.log`，报告 `counter-report.json`（15/15 通过），应用日志 `counter-app.log`。脚本与夹具改动已提交；报告、应用日志与 attempt JSON 位于被 `.gitignore` 忽略的 `build/desktop/qa/p1/`。
+- **未覆盖**：UI 的人手点击、真实浏览器标签切换与窗口管理、项目脚本启动与端口识别、自动修复轮次/预算、产物版本与摘要、R01 重启恢复。以上均仍待产品级实现或下一轮验证。
