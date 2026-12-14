@@ -49,9 +49,11 @@ class JsonClient:
     def __init__(self, text: str) -> None:
         self.text = text
         self.calls = 0
+        self.max_tokens: list[int | None] = []
 
     def complete(self, messages, **kwargs):
         self.calls += 1
+        self.max_tokens.append(kwargs.get("max_tokens"))
         assert "可用工具" in messages[-1]["content"]
         return ChatResult(text=self.text, model=self.model, prompt_tokens=40, completion_tokens=20, latency_ms=7)
 
@@ -87,6 +89,29 @@ def test_llm_plan_is_used_and_usage_is_recorded(tmp_path, monkeypatch):
     assert plan.steps[0].arguments["__schema__"]["required"] == ["customer_id"]
     row = db.execute("SELECT purpose,status,prompt_tokens,completion_tokens FROM model_usage").fetchone()
     assert dict(row) == {"purpose": "planner", "status": "ok", "prompt_tokens": 40, "completion_tokens": 20}
+    assert client.max_tokens == [700]
+
+
+def test_planner_token_budget_can_hold_a_complete_file(tmp_path, monkeypatch):
+    db = _db(tmp_path, monkeypatch)
+    monkeypatch.setenv("IPX_PLANNER_MODE", "auto")
+    monkeypatch.setenv("IPX_PLANNER_MAX_TOKENS", "2000")
+    client = JsonClient('{"steps": []}')
+
+    make_llm_planner(db, TENANT, client=client)("写一个计数器", _tools())
+
+    assert client.max_tokens == [2000]
+
+
+def test_planner_token_budget_is_bounded(monkeypatch):
+    from services.model_gateway import planner as planner_module
+
+    monkeypatch.setenv("IPX_PLANNER_MAX_TOKENS", "not-a-number")
+    assert planner_module.planner_max_tokens() == planner_module.DEFAULT_PLANNER_MAX_TOKENS
+    monkeypatch.setenv("IPX_PLANNER_MAX_TOKENS", "999999")
+    assert planner_module.planner_max_tokens() == planner_module.PLANNER_MAX_TOKENS_LIMIT
+    monkeypatch.setenv("IPX_PLANNER_MAX_TOKENS", "10")
+    assert planner_module.planner_max_tokens() == 256
 
 
 def test_hallucinated_tools_are_dropped(tmp_path, monkeypatch):

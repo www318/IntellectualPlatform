@@ -1,8 +1,7 @@
 """运行上下文装配阶段（拆分方案 PR 7）。
 
 原 `execute_agent_run` 中“显式记忆 → 能力/技能解析与固化 → 上下文 bundle
-→ 账单与装配事件”这一段。异步的原因是事件要走 `emit` 先落库再推流；
-数据库写入仍在调用方事务内。
+→ 账单与装配事件”这一段。异步的原因是事件要走 `emit` 先落库再推流。
 """
 from __future__ import annotations
 
@@ -66,6 +65,13 @@ async def prepare_bundle(
             run_id, auth["tenant"],
         ),
     )
+    # Do not keep this row lock open for the whole run. RunLease renews its
+    # lease on a short-lived second connection; an uncommitted UPDATE here
+    # makes that renewal wait on this transaction, while the main loop waits
+    # on the renewal at the next event or step boundary (a self-deadlock).
+    # The capability snapshot is an independent, durable fact, so commit it
+    # before the bundle continues emitting events and before any tool starts.
+    db.commit()
     # 规划阶段就要看到规范、偏好与事实：否则规划器会规划出违反企业规范的步骤，
     # 而用户只能从最终答案里发现「模型不知道我们的约定」。
     bundle = build_context(

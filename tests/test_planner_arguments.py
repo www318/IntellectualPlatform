@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from services.agent_runtime.orchestrator import Plan, PlanStep, resolve_arguments
-from services.agent_runtime.planner import build_plan
+from services.agent_runtime.planner import _build_steps, build_plan
 
 PATH_SCHEMA = {
     "type": "object",
@@ -151,3 +151,101 @@ def test_optional_blank_argument_is_kept_as_is():
     # path 不是必需参数：空串是工具自己的"根目录"语义，不能被悄悄清掉。
     resolved = resolve_arguments(search, {})
     assert resolved == {"path": "", "query": "desktop"}
+
+
+WRITE_TOOLS = [
+    {
+        "name": "local_write_file",
+        "enabled": True,
+        "description": "写入工作区文件",
+        "input_schema": {
+            "type": "object",
+            "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
+            "required": ["path", "content"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "local_apply_patch",
+        "enabled": True,
+        "description": "修改工作区文件",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "edits": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {"old": {"type": "string"}, "new": {"type": "string"}},
+                        "required": ["old", "new"],
+                    },
+                },
+            },
+            "required": ["path", "edits"],
+            "additionalProperties": False,
+        },
+    },
+]
+
+
+def test_write_without_content_is_dropped_even_when_it_depends_on_a_read():
+    plan = build_plan(
+        "读取桌面项目文件并修改说明",
+        WRITE_TOOLS + LOCAL_TOOLS,
+        _planner([
+            {"step_id": "step1", "tool": "local_read_file", "arguments": {"path": "public/index.html"}},
+            {"step_id": "step2", "tool": "local_write_file", "arguments": {"path": "public/index.html"},
+             "depends_on": ["step1"]},
+        ]),
+    )
+
+    assert [step.tool for step in plan.steps] == ["local_read_file"]
+
+
+def test_patch_without_edits_is_dropped_even_when_it_depends_on_a_read():
+    plan = build_plan(
+        "读取桌面项目文件并修改说明",
+        WRITE_TOOLS + LOCAL_TOOLS,
+        _planner([
+            {"step_id": "step1", "tool": "local_read_file", "arguments": {"path": "public/index.html"}},
+            {"step_id": "step2", "tool": "local_apply_patch", "arguments": {"path": "public/index.html"},
+             "depends_on": ["step1"]},
+        ]),
+    )
+
+    assert [step.tool for step in plan.steps] == ["local_read_file"]
+
+
+def test_explicit_write_content_and_edits_are_kept():
+    plan = build_plan(
+        "读取桌面项目文件并修改说明",
+        WRITE_TOOLS + LOCAL_TOOLS,
+        _planner([
+            {"step_id": "step1", "tool": "local_read_file", "arguments": {"path": "public/index.html"}},
+            {"step_id": "step2", "tool": "local_write_file",
+             "arguments": {"path": "public/index.html", "content": "<h1>新</h1>"},
+             "depends_on": ["step1"]},
+            {"step_id": "step3", "tool": "local_apply_patch",
+             "arguments": {"path": "public/index.html", "edits": [{"old": "a", "new": "b"}]},
+             "depends_on": ["step2"]},
+        ]),
+    )
+
+    assert [step.tool for step in plan.steps] == ["local_read_file", "local_write_file", "local_apply_patch"]
+
+
+def test_non_strict_fallback_still_drops_write_steps_without_the_change():
+    by_name = {tool["name"]: tool for tool in WRITE_TOOLS + LOCAL_TOOLS}
+    steps = _build_steps(
+        [
+            {"step_id": "step1", "tool": "local_write_file",
+             "arguments": {"path": "public/index.html"}},
+            {"step_id": "step2", "tool": "local_read_file",
+             "arguments": {"path": "public/index.html"}, "depends_on": ["step1"]},
+        ],
+        by_name,
+        strict=False,
+    )
+
+    assert steps == []

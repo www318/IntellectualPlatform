@@ -30,6 +30,27 @@ from services.model_gateway.usage import record_usage
 
 logger = logging.getLogger("ipx.model_gateway.planner")
 
+DEFAULT_PLANNER_MAX_TOKENS = 700
+PLANNER_MAX_TOKENS_LIMIT = 4096
+
+
+def planner_max_tokens() -> int:
+    """Output budget for one planner response.
+
+    A coding plan can legitimately carry a complete file body (for example a
+    local_write_file ``content`` argument). Capping every plan at 700 tokens
+    truncates that JSON mid-string, turning a valid plan into an invalid one
+    and sending the run to the deterministic fallback instead of the write.
+    Deployments may raise the cap, bounded so one planning call cannot become
+    an unbounded model request.
+    """
+    raw = os.getenv("IPX_PLANNER_MAX_TOKENS", str(DEFAULT_PLANNER_MAX_TOKENS)).strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return DEFAULT_PLANNER_MAX_TOKENS
+    return max(256, min(value, PLANNER_MAX_TOKENS_LIMIT))
+
 
 class PlannerSteps(list[dict[str, Any]]):
     """List-compatible planner output carrying the decision behind the list.
@@ -211,7 +232,9 @@ def make_llm_planner(
 
             with span("ipx.llm.planner", {"ipx.tenant_id": tenant_id, "ipx.model": getattr(chat, "model", "")}) as current:
                 with call_purpose("planner"):
-                    result = chat.complete(messages, temperature=0.0, max_tokens=700)
+                    result = chat.complete(
+                        messages, temperature=0.0, max_tokens=planner_max_tokens(),
+                    )
                 if current is not None:
                     current.set_attribute("ipx.prompt_tokens", result.prompt_tokens)
                     current.set_attribute("ipx.completion_tokens", result.completion_tokens)

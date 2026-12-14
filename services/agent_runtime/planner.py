@@ -223,11 +223,38 @@ def _can_execute(tool: dict[str, Any], arguments: dict[str, Any], depends_on: li
     unresolved ``{{step.field}}`` reference is only a value when the step
     really depends on that step.
     """
+    if not _has_concrete_write_arguments(tool, arguments):
+        return False
     for name in _required_of(tool):
         value = arguments.get(name, "")
         if name not in arguments or (isinstance(value, str) and not value.strip()):
             return bool(depends_on)
         if is_placeholder(value) and not depends_on:
+            return False
+    return True
+
+
+def _has_concrete_write_arguments(tool: dict[str, Any], arguments: dict[str, Any]) -> bool:
+    """Whether a write step carries the change itself, not just a target path.
+
+    ``content`` and ``edits`` cannot be filled from an earlier read result by
+    field name. Letting them through on the strength of a dependency produces
+    an approval whose execution can only fail (``edits is required``) or,
+    worse, a write that copies the old ``content`` back unchanged. Drop the
+    step; the loop can plan again with the observations from completed reads.
+
+    This applies to deterministic fallback steps too (``strict=False``):
+    generated arguments are not automatically executable arguments.
+    """
+    concrete: dict[str, tuple[str, ...]] = {
+        "local_write_file": ("content",),
+        "local_apply_patch": ("edits",),
+    }
+    for name in concrete.get(_tool_name(tool), ()):
+        value = arguments.get(name)
+        if value is None or (isinstance(value, str) and (not value.strip() or is_placeholder(value))):
+            return False
+        if isinstance(value, (list, dict)) and not value:
             return False
     return True
 
@@ -260,22 +287,25 @@ def _build_steps(
             dropped.add(step_id)
             continue
         arguments = sanitize_arguments(tool, raw_arguments)
+        if not _has_concrete_write_arguments(tool, arguments):
+            dropped.add(step_id)
+            continue
         if strict and not _can_execute(tool, arguments, depends_on):
             dropped.add(step_id)
             continue
         prepared.append((step_id, str(name), arguments, depends_on, item))
 
-    if strict:
-        # 依赖被丢弃的步骤同样跑不了：迭代传播，直到不再变化，避免留下半截计划。
-        changed = True
-        while changed:
-            changed = False
-            for step_id, _name, _arguments, depends_on, _item in prepared:
-                if step_id in dropped:
-                    continue
-                if any(dependency in dropped for dependency in depends_on):
-                    dropped.add(step_id)
-                    changed = True
+    # 依赖被丢弃的步骤同样跑不了：迭代传播，直到不再变化，避免留下半截计划。
+    # 这也适用于确定性回退计划：它们不经过 strict 校验，但仍不能带着悬空依赖执行。
+    changed = True
+    while changed:
+        changed = False
+        for step_id, _name, _arguments, depends_on, _item in prepared:
+            if step_id in dropped:
+                continue
+            if any(dependency in dropped for dependency in depends_on):
+                dropped.add(step_id)
+                changed = True
 
     for step_id, name, arguments, depends_on, item in prepared:
         if step_id in dropped:
