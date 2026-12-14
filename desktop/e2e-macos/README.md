@@ -59,6 +59,11 @@ npm run test:subresource   # BW-11-04 子资源组
 verify 准确失败→修复版全量重跑”（B02）。它不覆盖“从需求写代码→构建→交付”的产品级
 编程闭环；设置 `IPX_E2E_EVIDENCE_DIR=<绝对路径>` 时可另存 B01/B02 的完整任务 JSON。
 
+`node restart.mjs` 是 R01 的重启机制子集（不并入 `run.mjs`，因为它要顺序启动两个 Harness）：
+先创建一条只含 `wait` 的 BrowserTask 并在第 1 步在途时退出应用，再用同一 app data 冷启动，
+核对任务从 `running` 恢复到 `completed`、第 1 步 attempts 从 1 到 2，以及恢复过程未发起页面请求。
+它不覆盖产品项目/代码产物或构建摘要 UI；build（源码 commit + debug 二进制 sha256）只写入证据 JSON。
+
 退出码：任何断言失败或场景异常中止时为 1。报告与应用日志写在系统临时目录（路径打印在末尾），
 加 `--clean` 可在结束后清理。
 
