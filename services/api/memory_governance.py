@@ -153,7 +153,7 @@ def propose_llm_candidates(
     与规则通道共享 ``dedupe_hash`` 幂等键：同一断言两条通道都产生时只留
     一条候选，``extractor`` 记为后到者，审批晋升仍是一条事实。
     """
-    from packages.context_engine.llm_extractor import extract_facts_llm
+    from packages.fact_extraction.llm_extractor import extract_facts_llm
 
     candidates = extract_facts_llm(content, client, default_from=default_from)
     if not candidates:
@@ -182,7 +182,7 @@ def ingest_run_as_episode(
     ``ContextEngine.ingest`` 维护内存双时态回放（provenance 可查）；持久化侧
     事实进候选审批流——规则通道与 LLM 通道（若开启）都只产 pending 候选。
     """
-    from packages.context_engine.extractor import extract_facts
+    from packages.fact_extraction.extractor import extract_facts
     from services.context_engine.service import ContextEngine, Episode
 
     occurred = occurred_at or datetime.now(UTC)
