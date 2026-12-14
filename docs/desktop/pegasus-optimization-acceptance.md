@@ -8,7 +8,7 @@
 
 责任人：lead（本轮 P0 实现与验证）
 
-本记录只覆盖本轮实际执行并有证据的条目。P1 中 B03 的冲突回滚机制已完成验证（§2、§6）；B01/B02 的产品级编程交付闭环仍未建立，本轮补了真实 BrowserTask/WKWebView 执行层子集（§7），不据此把 B01/B02 记为通过；P2 R01 未执行。
+本记录只覆盖本轮实际执行并有证据的条目。P1 中 B03 的冲突回滚机制已完成验证（§2、§6）；B01/B02 的产品级编程交付闭环仍未建立，本轮补了真实 BrowserTask/WKWebView 执行层子集（§7），不据此把 B01/B02 记为通过；P2 R01 补了真实应用退出重开的恢复机制子集（§8），项目/产物/构建摘要 UI 仍缺，不能记为通过。
 
 ## 1. 环境与数据
 
@@ -36,7 +36,7 @@
 | B01 | 阻塞（仅执行层子集通过） | 计划样例：隔离本地计数器（0→+→+→2→-→1→reset→0，刷新 0）。本轮在真实 Tauri debug 构建的 BrowserTask 契约执行层跑完 14 步计划，页面先由夹具提供，未经过“从需求写代码→启动项目→交付”的产品级闭环。 | `e2e-b01` 任务 completed，14/14 步；真实 WKWebView 页面数值按计划为 0→1→2→1→0；重新加载后仍为 0。另有单元级冲突回滚见 B03。 | `build/desktop/qa/p1/ipx-p1-counter-e2e.log`、`counter-report.json`、`b01-observation.json`；§7；lead |
 | B02 | 阻塞（仅执行层子集通过） | 人为令减号失效 → 首轮应准确失败 → 修复后全量重跑。本轮用 `?broken=minus` 使页面减号失效，再手动切到 `?fixed=1`，没有自动修复 Agent、尝试编号和自动补丁流程。 | 首轮 `e2e-b02-attempt-1` 任务 failed：第 11 步 verify 连续三次失败“结果验证失败：页面内容不包含「计数：1」”，`连续失败达到 3 次，任务中止`，页面停在 2；修复版 `e2e-b02-attempt-2` 同一份 14 步计划全量重跑 completed，结束为 0。两轮任务 id 与完整步骤 JSON 已保留。 | `build/desktop/qa/p1/b02-attempts.json`、`counter-report.json`；§7；lead |
 | B03 | 通过（机制级：冲突检出 + 三方差异 + 本机撤销接线；未在 B02 自动修复进程内复验） | 本地 `write_file`/`delete_file` 写入（sidecar 记录 after_sha256），手工改写/重建当前文件后调用 `revert_file_checked`；浏览器级以 `revert_local_file` 返回 conflict 的 Tauri mock 驱动 `RunDetailPage` 的“撤销”与“全部撤销”。 | Rust：冲突时返回 `status=conflict`（含 before/agent/current 三版），不写盘、人工内容保留，`revert_file` 报 Conflict，错误目标 InvalidArgument 拒绝；成功匹配才回滚。UI：点击撤销/全部撤销弹出“回滚已暂停”，列出“① 原始→② Agent 后 / ②→③ 当前（手工）”，不 POST 决策、仍保留待决与撤销按钮；全流程 revert 调用 2 次、POST 0 次。 | `desktop/runtime/src/tools.rs` 3 个新测试；`desktop/src/file-history.ts`；`desktop/src/app/pages/RunDetailPage.tsx`；`build/desktop/qa/b03-conflict.png`；`/tmp/desktop-b03-ui.log`；lead |
-| R01 | 未执行 | 退出应用重开，核对项目/任务恢复、无重复请求、可追溯产物与构建摘要。 | 本轮未对最终构建做 R01 全流程复核；构建产物摘要/版本追溯尚未实现，不沿用历史重启结论。 | 缺口：缺交付产物与构建摘要记录；lead |
+| R01 | 阻塞（仅重启恢复机制子集通过） | 真实 debug 应用打开 `/counter?r01=before`，创建仅含 3 个 `wait` 的 BrowserTask，在第 1 步 running、attempts=1 时退出应用，再用同一 app data 冷启动；另把 debug 二进制 sha256/源码 commit 写入证据。 | 任务 `bt_1797266310797_24` 重启前 running（23 条任务记录），重启后仍存在、历史记录仍 23 条且无复制；自动续跑到 completed 3/3，第 1 步 attempts 从 1→2；恢复过程新夹具请求 0；标签 URL 记录恢复；10/10 断言通过。没有产品项目/代码产物/构建摘要 UI，未完成完整 R01。 | `desktop/e2e-macos/restart.mjs`；`build/desktop/qa/p1/r01-restart.json`、`ipx-r01-restart.log`；§8；lead |
 
 补充：M01–M04 的本轮对象是隔离租户内的本地模拟供应商；真实 DeepSeek 供应商只做过此前的普通对话验证，未纳入本轮调用控制验收。P0-A 的关键安全断言（越权外发为零）由 `tests/test_model_call_control.py`
 的用量、并发、重复 request_key、purpose 白名单、过期、fallback 测试共同覆盖；本轮全量回归结果见 §4。
@@ -44,7 +44,7 @@
 ## 3. 当前未完成的边界
 
 - B01、B02 没有产品级“编程交付/自动修复尝试”实现；本轮只完成了真实执行层的机制验证（§7），不把该子集当作完整通过证据。B03 只完成冲突回滚机制验证（§6），尚未在完整的自动修复进程内复验。
-- R01 的“可追溯产物与每次构建内容摘要”不存在，未执行。
+- R01 只验证真实调试应用退出重开后的 BrowserTask/BrowserStore 恢复（wait、attempts、无页面请求、build sha 写入证据）；产品项目恢复、可追溯产物与构建摘要 UI 不存在，未达到完整预期。
 - U02 的原生 macOS 编辑菜单入口没有单独执行；本轮验证的是捕获键盘事件与工具栏命令，二者均逐字节正确。
 - 真实供应商路径（DeepSeek）不在本轮 M01–M04 证据里；模拟供应商通过后仍需按计划单独授权再做真实供应商复验。
 - 浏览器级 UI 脚本注入 Tauri 命令 mock；原生 Tauri 的 P0 新 UI 在刷新后构建中启动并看到“本轮模型调用授权”入口，但最终 00:09 构建完成时 macOS 会话已锁屏，未再做原生窗口点击复核，最终交互证据为浏览器级。
@@ -65,11 +65,12 @@
 | B03 前端：`cd desktop && npm run typecheck` / `npm run test` | 通过；64 文件 / 448 passed | 新增/修改文件类型通过；重新跑全量 vitest |
 | B03 浏览器 UI：`/tmp/desktop-b03-ui.mjs` | `B03_UI_OK true`（revert 调用 2 次、决策 POST 0 次；真实 404 资源噪声 3 条） | 日志 `/tmp/desktop-b03-ui.log`；截图 `build/desktop/qa/b03-conflict.png` |
 | B01/B02 真实 macOS E2E：`cd desktop/e2e-macos && node run.mjs counter` | 15 条断言 / 15 通过，0 失败，1 条观察项；debug 构建（commit ef59cb6 + 夹具/场景改动，构建于 00:32，sha256 `c60b7d00…5e201dfb`） | 真实 Tauri debug + WKWebView + 回环控制通道；报告与日志 `build/desktop/qa/p1/`，详情 §7 |
+| R01 真实重启：`IPX_E2E_EVIDENCE_DIR=<repo>/build/desktop/qa/p1 node desktop/e2e-macos/restart.mjs` | 10 条断言 / 10 通过，0 失败，3 条观察项；debug 二进制 sha256 `c60b7d00…5e201dfb`，运行 sourceCommit `761155d`（干净工作树） | 两个真实 Harness 顺序启动；证据 `build/desktop/qa/p1/r01-restart.json`、`ipx-r01-restart.log`，详情 §8 |
 
 ## 5. 已知风险与后续
 
 - 真实供应商和真实 UI 回归仍需单独授权后再做一轮（本报告的 M01–M04 是模拟供应商/受控断流）。
-- 本轮只实现 P0；P1 需要补“建工作区 / 构建产物 / 尝试编号 / 冲突回滚”的完整链路，当前不应开启“自动修复/自动回滚”的对外承诺。
+- P0 已实现；P1/P2 只完成机制子集，仍缺“建工作区 / 构建产物 / 尝试编号 / 完整自动修复与交付 / 用户可见构建摘要”的完整链路，当前不应开启“自动修复/自动回滚”的对外承诺。
 - 原生 macOS 编辑菜单入口、全屏最小窗口的原生滚动、以及跨平台（Windows/Linux）行为未覆盖。
 
 证据文件：`build/desktop/qa/p0/` 保存了脚本、日志与 `pytest-full-p0.log` 副本；B01/B02 E2E 证据在 `build/desktop/qa/p1/`；截图在 `build/desktop/qa/`。这些构建产物目录被 `.gitignore` 忽略，以本报告的测试名及源码提交为准可复跑。
@@ -90,4 +91,13 @@
 - **B01 实际结果**：`e2e-b01`，task id `bt_1797265993285_21`，status `completed`，`completedSteps 14 / failedSteps 0 / totalSteps 14`；页面真实文本按顺序到达 0→1→2→1→0；结束后 `userNavigate('/counter?reloaded=1')` 重新加载仍为“计数：0”。完整 `final`、`detail`、页面文本在 `build/desktop/qa/p1/b01-observation.json`。
 - **B02 实际结果**：首轮 `e2e-b02-attempt-1`，task id `bt_1797265995985_46`，status `failed`，error `连续失败达到 3 次，任务中止`；`completedSteps 10 / failedSteps 1 / totalSteps 14`，第 11 步 verify `attempts=3`，last error `结果验证失败：页面内容不包含「计数：1」`，第 12–14 步 pending；页面真实文本停在“计数：2”。修复版 `e2e-b02-attempt-2`，task id `bt_1797265997890_64`，同一份 14 步计划 `completed`、14/14、0 failed，页面为 0；两次 `detail.task` 与页面文本在 `build/desktop/qa/p1/b02-attempts.json`。所谓“修复”是切换到正确的 `/counter?fixed=1` 页面，没有自动补丁流程。
 - **证据入口**：命令 `cd desktop/e2e-macos && IPX_E2E_EVIDENCE_DIR=<repo>/build/desktop/qa/p1 node run.mjs counter`，stdout 日志 `build/desktop/qa/p1/ipx-p1-counter-e2e.log`，报告 `counter-report.json`（15/15 通过），应用日志 `counter-app.log`。脚本与夹具改动已提交；报告、应用日志与 attempt JSON 位于被 `.gitignore` 忽略的 `build/desktop/qa/p1/`。
-- **未覆盖**：UI 的人手点击、真实浏览器标签切换与窗口管理、项目脚本启动与端口识别、自动修复轮次/预算、产物版本与摘要、R01 重启恢复。以上均仍待产品级实现或下一轮验证。
+- **未覆盖**：UI 的人手点击、真实浏览器标签切换与窗口管理、项目脚本启动与端口识别、自动修复轮次/预算、产物版本与摘要。R01 不在本场景中，另见 §8。
+
+## 8. R01 重启恢复机制子集（2026-12-15，机制级）
+
+- **范围声明**：只测试桌面 BrowserTask/BrowserStore 在真实应用退出重开后的恢复行为，使用 debug Tauri 构建与本地夹具；不覆盖“产品项目、代码产物、可追溯交付物、每次构建内容摘要 UI”的完整 R01。因此 §2 仍记“阻塞（仅重启恢复机制子集通过）”。
+- **方法**：新增 `desktop/e2e-macos/restart.mjs`，顺序创建两个真实 Harness（不是 bridge 的 `simulate_interrupt`）。第一次 `setSettings` → 打开 `/counter?r01=before` → 创建 task `bt_1797266310797_24`（root `e2e-r01-restart`，3 个 `wait`：12000/500/500ms）→ 等 task running 且第 1 步 running attempts=1 → 用 SIGTERM 退出 app+fixture；第二次新建 Harness 冷启动同一 app data。
+- **实际结果**：重启前 task running、第 1 步 running attempts=1、任务记录 23 条、标签 `/counter?r01=before`；重启后任务仍存在（status running），任务记录仍 23 条（无复制），标签 URL 记录恢复；随后自动续跑到 completed 3/3，第 1 步 attempts=2、其余为 1；新夹具 fixtureLog 请求为 0（恢复过程未发起页面请求）；抽查历史 B01 任务仍可读。断言 10/10（通过 10、失败 0，3 条观察项）。
+- **build 摘要**：`r01-restart.json` 记录 `kind=debug`、app `desktop/src-tauri/target/debug/ipx-desktop`、sha256 `c60b7d0035b38dfbe31840b85581aecd9564ad351e3d5f75e836bcea5e201dfb`、bytes 74269936、builtAt `2026-12-14T16:32:51Z`（本地 00:32:51）、运行 sourceCommit `761155d58145e334ddafefb64b79c95c1d815269`、worktree 空。该字段只是验收证据里的构建摘要，不是产品 UI 可查的交付产物构建记录。
+- **证据入口**：`build/desktop/qa/p1/r01-restart.json`、`build/desktop/qa/p1/ipx-r01-restart.log`；运行命令 `IPX_E2E_EVIDENCE_DIR=<repo>/build/desktop/qa/p1 node desktop/e2e-macos/restart.mjs`。
+- **未覆盖**：产品项目/代码产物与构建摘要 UI；运行中 click/fill 等副作用步骤中断后的 uncertain→人工确认分支、pending approval 失效分支（本轮只测了无副作用 wait 的安全重放）；真实 DeepSeek 与自动交付链路。
