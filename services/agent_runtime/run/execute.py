@@ -22,16 +22,13 @@ from fastapi import HTTPException
 from services.agent_runtime.core import RunState
 from services.agent_runtime.durable import (
     canonical_json,
-    durable_executor,
     load_checkpoint,
-    load_resumed_results,
     save_checkpoint,
     uncertain_calls,
 )
 from services.agent_runtime.execution import (
     cited_step_results,
     citations_from_steps,
-    make_executor,
     mentions_tool_availability_denial,
     preferred_answer_result,
     result_to_answer,
@@ -843,45 +840,39 @@ async def execute_agent_run(
 
         from services.api.database import connect
 
+        from services.agent_runtime.run.executor import (
+            make_resumed_plan_runner,
+            make_step_executor,
+        )
+
         tool_budget = {"calls": 0}
-
-        async def isolated_step_executor(step: PlanStep, arguments: dict[str, Any]):
-            """Give each parallel step an independent PostgreSQL transaction."""
-            # 占位符到这一步才变成真实路径，工具与参数的匹配要在这里再核一次。
-            _redirect_file_tool(step, arguments, {str(tool.get("name")) for tool in bound_tools})
-            step_db = connect(str(auth["tenant"]))
-            try:
-                delegate = make_executor(
-                    step_db, auth["tenant"], identity, hmac_secret, run_id,
-                    streaming_builtin_handler if on_event is not None else builtin_handler,
-                    permission_mode=mode,
-                    plugins=plugins,
-                    question_handler=question_handler,
-                    delegate_handler=delegate_handler,
-                    hooks=assembly.hooks,
-                    call_counter=tool_budget,
-                    execution_context=execution_context,
-                )
-                durable = durable_executor(step_db, auth["tenant"], run_id, delegate)
-                # 工具调用期间没有事件边界：用心跳把“主循环还活着”持续告诉看门狗。
-                executor = lease.wrap(durable)
-                return await executor(step, arguments)
-            finally:
-                # Closing rolls back only this step's uncommitted SQL. Durable
-                # claims and completed tool records commit at their own boundaries.
-                step_db.close()
-
+        isolated_step_executor = make_step_executor(
+            db=db,
+            auth=auth,
+            identity=identity,
+            hmac_secret=hmac_secret,
+            run_id=run_id,
+            bound_tools=bound_tools,
+            builtin_handler=builtin_handler,
+            streaming_builtin_handler=streaming_builtin_handler,
+            on_event=on_event,
+            mode=mode,
+            plugins=plugins,
+            question_handler=question_handler,
+            delegate_handler=delegate_handler,
+            hooks=assembly.hooks,
+            tool_budget=tool_budget,
+            execution_context=execution_context,
+            lease=lease,
+        )
         bindings.executor = isolated_step_executor
-        # 续跑：已完成的步骤直接从账本回放，不再调用工具（否则批准过的那一步会
-        # 再次触发审批，幂等账本也会把重复派发拦成 UNCERTAIN）。
-        replayed = load_resumed_results(db, auth["tenant"], run_id) if resume else {}
-        if replayed:
-            async def _resumed_plan_runner(plan_to_run, step_executor, **kwargs):
-                return await execute_plan(plan_to_run, step_executor, replayed=replayed, **kwargs)
-
-            bindings.run_plan = _resumed_plan_runner
-        else:
-            bindings.run_plan = execute_plan
+        bindings.run_plan = make_resumed_plan_runner(
+            db=db,
+            auth=auth,
+            run_id=run_id,
+            resume=resume,
+            execute_plan_fn=execute_plan,
+        )
         all_steps: list[PlanStep] = []
         all_outcomes = []
         current_plan = plan
