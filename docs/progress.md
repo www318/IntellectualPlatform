@@ -12,8 +12,10 @@
 - **稳定性**：`database.connect()` 接入 psycopg_pool（每 DSN 一池、归还清 `app.tenant_id` 与 ROLE、`SELECT 1` 探活、connect_timeout）；async 处理器里的同步阻塞分两组卸载（纯同步改 `def`、混合段用线程池整体包裹），限流中间件与租约看门狗移出事件循环。
 - **客户端与门禁**：web 接入 `@ipx/ui-contract` 传输（30 秒默认超时、单一并发 401 刷新、SSE），25 个同步耗时方法放宽到 10 分钟；web 加 vitest 并进 CI；desktop vitest（425 例）与 `cargo test`（194 例）进 CI；新增 `scripts/doc_facts.py --check`；conftest 的重复 fixture 防护改用公开 API，并拒绝 DROP 名字不含 test 的库。
 - **执行内核**：`execute_agent_run` 与外部 Harness 桥整体搬进 `services/agent_runtime/run/`（`agent.py` 5630 → 2117 行），`agent.py` 保留同名门面；拆分方案 PR 0–PR 5 已完成：安全网 `tests/test_agent_run_safety.py`（10 个用例，含行为指纹）、失败处理收敛到 `failures.fail_run()`、租约/事件/步骤引用外提（`lease.py`、`events.py`、`refs.py`）、沙箱/策略/工具可见性链外提（`setup.py`）、零计划直答外提（`direct_answer.py`）。PR 6–13 未开始。
-- **验证**：全量 pytest **2293 passed / 6 failed / 43 errors**（失败与报错集合与改动前基线完全一致，均为本机 a2a 用例的 httpx URL 解析与既有失败）；unit 375、web 15、desktop 425；契约校验、OpenAPI 快照与 TS 类型、compileall、doc_facts、compose 开发/生产配置全部通过。
-- **未完成**：V151（前序工作）与 V152 尚未纳入 Git，迁移完整性检查因此报 4 项"未纳入 Git"；P2 中的环状依赖、前端超大文件、k8s 清单、镜像版本、运行时播种去重、测试盲区仍待处理。
+- **真实验证**：Compose core 用新镜像重建后启动，edge 健康检查 200；库已到 V152，三张表 `relrowsecurity/relforcerowsecurity=t`、`internal_request_nonces` 按设计为 f；ipx_app 对四张表的授权齐全；内部恢复端点未签名 403、签名后 404（签名已通过）。`scripts/e2e_smoke.py --load 30 --concurrency 5` 通过：连接器→摄取→Qdrant→检索→LLM 回答带引用，30 次查询 0 错误，p95 1.5s。
+- **测试基线**：去掉 `no_proxy` 里的 `[::1]` 后全量 pytest **2350 passed / 8 skipped / 0 failed**；此前记录的 6 failed / 43 errors 全是 httpx 0.28.1 解析该值失败导致的环境问题（详见 `docs/quality/known-test-failures.md`）。
+- **响应模型**：costs、runs 两个 router 的 17 个端点补了 `response_model`（`ModelPrice`、`Budget`、`CostEntry`、`CostIntegrity`、`RunView`、`RunEventEnvelope`、`RunTree`、`ChangeSet` 等），OpenAPI 到 307 个 schema，TS 类型已重新生成；其余约 390 个 operation 仍是空 schema。
+- **未完成**：P2 中的环状依赖、前端超大文件、k8s 清单、镜像版本、运行时播种去重、测试盲区仍待处理。
 
 ## 统一任务控制面与图表 Skill 产品化（2026-12-02）
 

@@ -11,11 +11,11 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, datetime
-from typing import AsyncIterator
+from typing import Any, AsyncIterator
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
 
 from services.api.database import get_db
@@ -27,6 +27,144 @@ router = APIRouter()
 TERMINAL = {"succeeded", "failed", "cancelled"}
 HEARTBEAT_SECONDS = 15.0
 POLL_SECONDS = 0.5
+
+
+# --- response models -------------------------------------------------------
+# Handlers used to return plain dicts, which FastAPI documents as an empty
+# schema. Declaring the shape publishes it in the OpenAPI snapshot and the
+# generated TypeScript client. Timestamps stay ``Any`` because they are
+# datetimes or ISO strings depending on the view; ``extra="allow"`` plus
+# ``response_model_exclude_unset`` keeps the wire format unchanged.
+
+
+class PendingQuestion(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    step_id: str | None = None
+    question: str
+    options: list[Any] = []
+    created_at: Any = None
+
+
+class RunView(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    kind: str
+    status: str
+    permission_mode: str | None = None
+    project_id: str | None = None
+    parent_run_id: str | None = None
+    trace_id: str | None = None
+    created_by: str | None = None
+    created_at: Any = None
+    started_at: Any = None
+    completed_at: Any = None
+    next_sequence: int
+    total_prompt_tokens: int
+    total_completion_tokens: int
+    total_cost_usd: float
+    # Detail-only fields (GET /api/runs/{run_id}).
+    question: str | None = None
+    answer: str | None = None
+    error: str | None = None
+    agent_id: str | None = None
+    knowledge_base_id: str | None = None
+    conversation_id: str | None = None
+    approval_count: int | None = None
+    resume_count: int | None = None
+    updated_at: Any = None
+    model: str | None = None
+    model_profile_name: str | None = None
+    model_provider_name: str | None = None
+    pending_question: PendingQuestion | None = None
+    pending_approval_id: str | None = None
+    citations: list[Any] | None = None
+
+
+class RunEventEnvelope(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    event_id: Any
+    event_type: str
+    tenant_id: str
+    source: str
+    aggregate_id: str
+    aggregate_version: int
+    occurred_at: Any
+    payload: dict[str, Any]
+
+
+class RunEventsPage(BaseModel):
+    run_id: str
+    status: str
+    events: list[RunEventEnvelope]
+    next_after: int | None = None
+    terminal: bool
+
+
+class RunTreeItem(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    run_id: str
+    parent_run_id: str | None = None
+    root_run_id: str | None = None
+    delegation_step_id: str | None = None
+    child_sequence: int
+    delegation_depth: int
+    agent_id: str | None = None
+    agent_name: str | None = None
+    status: str
+    sandbox_profile: str | None = None
+    question: str | None = None
+    answer: str | None = None
+    error: str | None = None
+    created_at: Any = None
+    updated_at: Any = None
+    children: list["RunTreeItem"] = []
+
+
+class RunTree(BaseModel):
+    root_run_id: str
+    runs: list[RunTreeItem]
+    count: int
+
+
+class ChangeSetFile(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    path: str
+    created: bool
+    bytes: int
+    backup: str
+    undo_basis: str
+    decision: str | None = None
+    note: str
+    decided_at: str | None = None
+
+
+class ChangeSet(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str | None = None
+    run_id: str
+    status: str
+    created_at: str | None = None
+    decided_at: str | None = None
+    files: list[ChangeSetFile]
+
+
+class ChangeDecisionResult(BaseModel):
+    status: str
+    decision: str
+    change_set: ChangeSet
+
+
+class ChangeSetFileDecisionResult(BaseModel):
+    status: str
+    change_set: ChangeSet
 
 
 def _is_admin(db, auth) -> bool:
@@ -105,7 +243,7 @@ def _sse_frame(event: dict) -> str:
     )
 
 
-@router.get("/api/runs")
+@router.get("/api/runs", response_model=list[RunView], response_model_exclude_unset=True)
 def list_runs(
     limit: int = Query(default=50, ge=1, le=200),
     kind: str | None = Query(default=None, max_length=24),
@@ -133,7 +271,7 @@ def list_runs(
     return [_run_view(row) for row in rows]
 
 
-@router.get("/api/runs/{run_id}")
+@router.get("/api/runs/{run_id}", response_model=RunView, response_model_exclude_unset=True)
 def get_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
     row = _authorized_run(db, auth, run_id)
     view = _run_view(row)
@@ -242,7 +380,7 @@ def _child_view(row) -> dict:
     }
 
 
-@router.get("/api/runs/{run_id}/children")
+@router.get("/api/runs/{run_id}/children", response_model=list[RunTreeItem], response_model_exclude_unset=True)
 def list_run_children(
     run_id: str,
     limit: int = Query(default=100, ge=1, le=500),
@@ -269,7 +407,7 @@ def list_run_children(
     return [_child_view(row) for row in rows]
 
 
-@router.get("/api/runs/{run_id}/tree")
+@router.get("/api/runs/{run_id}/tree", response_model=RunTree, response_model_exclude_unset=True)
 def get_run_tree(
     run_id: str,
     limit: int = Query(default=200, ge=1, le=1000),
@@ -375,7 +513,7 @@ class ChangeDecisionRequest(BaseModel):
     note: str = ""
 
 
-@router.get("/api/runs/{run_id}/changes")
+@router.get("/api/runs/{run_id}/changes", response_model=ChangeSet, response_model_exclude_unset=True)
 def get_run_changes(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """这一轮 Agent 写过的文件与人工审阅结论。"""
     _authorized_run(db, auth, run_id)
@@ -384,7 +522,11 @@ def get_run_changes(run_id: str, auth=Depends(current_user), db=Depends(get_db))
     return load_change_set(db, auth["tenant"], run_id)
 
 
-@router.post("/api/runs/{run_id}/changes/decision")
+@router.post(
+    "/api/runs/{run_id}/changes/decision",
+    response_model=ChangeDecisionResult,
+    response_model_exclude_unset=True,
+)
 def decide_run_changes(
     run_id: str,
     body: ChangeDecisionRequest,
@@ -407,7 +549,11 @@ def decide_run_changes(
     }
 
 
-@router.post("/api/change-set-files/{file_id}/decision")
+@router.post(
+    "/api/change-set-files/{file_id}/decision",
+    response_model=ChangeSetFileDecisionResult,
+    response_model_exclude_unset=True,
+)
 def decide_change_set_file(
     file_id: str,
     body: ChangeDecisionRequest,

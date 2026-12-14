@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict
 
 from services.api.database import get_db, is_integrity_error
 from services.api.routers.common import audit, db_datetime, require_admin
@@ -18,6 +20,111 @@ from services.api.security import current_user
 from services.model_gateway.budget import budget_states
 
 router = APIRouter()
+
+
+# --- response models -------------------------------------------------------
+# FastAPI's default for a handler returning a plain dict is an empty schema,
+# so the TypeScript client generated from the OpenAPI snapshot gets no type.
+# extra="allow" + response_model_exclude_unset keeps the wire format exactly as
+# before (keys appear only when the handler produced them) while publishing the
+# fields below.
+
+
+class ModelPrice(BaseModel):
+    """One price version (the shape of ``_price()``)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    provider: str
+    model: str
+    price_version: int
+    currency: str
+    input_price_per_million: float
+    output_price_per_million: float
+    cached_input_price_per_million: float
+    cache_write_price_per_million: float
+    effective_from: str | None = None
+    effective_to: str | None = None
+    created_at: str | None = None
+
+
+class Budget(BaseModel):
+    """A budget with its derived spend state (absent until one exists)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    project_id: str | None = None
+    budget_type: str
+    limit_amount: float
+    currency: str
+    period: str
+    warning_threshold: float
+    status: str
+    policy: Any = None
+    created_at: str | None = None
+    updated_at: str | None = None
+    spent: float | None = None
+    ratio: float | None = None
+    state: str | None = None
+
+
+class CostEntry(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    execution_id: str | None = None
+    agent_run_id: str | None = None
+    usage_record_id: str | None = None
+    price_id: str | None = None
+    cost_type: str
+    quantity: float
+    unit_price: float
+    amount: float
+    currency: str
+    calculation_status: str
+    created_at: str | None = None
+
+
+class MissingPrice(BaseModel):
+    provider: str
+    model: str
+    calls: int
+
+
+class CostIntegrity(BaseModel):
+    days: int
+    state: str
+    complete: bool
+    usage_calls: int
+    usage_priced: int
+    usage_unpriced: int
+    pricing_errors: int
+    usage_unmetered: int
+    cost_entries: int
+    amount_total: float
+    amount_estimated: float
+    amount_actual: float
+    missing_prices: list[MissingPrice]
+
+
+class CostSummaryItem(BaseModel):
+    key: str
+    amount: float
+    entries: int
+
+
+class ToolCostItem(BaseModel):
+    tool: str
+    calls: int
+    amount_usd: float
+    unpriced_calls: int
+
+
+class ToolCostRecorded(BaseModel):
+    execution_id: str
+    amount_usd: float
 
 
 def _iso(value) -> str | None:
@@ -63,7 +170,7 @@ def _budget(row) -> dict:
     }
 
 
-@router.get("/api/model-prices")
+@router.get("/api/model-prices", response_model=list[ModelPrice], response_model_exclude_unset=True)
 def list_model_prices(auth=Depends(current_user), db=Depends(get_db)):
     rows = db.execute(
         "SELECT * FROM model_prices WHERE tenant_id=? ORDER BY provider, model, price_version DESC",
@@ -72,7 +179,7 @@ def list_model_prices(auth=Depends(current_user), db=Depends(get_db)):
     return [_price(row) for row in rows]
 
 
-@router.post("/api/model-prices", status_code=201)
+@router.post("/api/model-prices", status_code=201, response_model=ModelPrice, response_model_exclude_unset=True)
 def create_model_price(body: ModelPriceRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     price_id = str(uuid.uuid4())
@@ -106,7 +213,7 @@ def create_model_price(body: ModelPriceRequest, auth=Depends(current_user), db=D
     return _price(row)
 
 
-@router.get("/api/budgets")
+@router.get("/api/budgets", response_model=list[Budget], response_model_exclude_unset=True)
 def list_budgets(auth=Depends(current_user), db=Depends(get_db)):
     """Budgets with their derived spend and state.
 
@@ -137,7 +244,7 @@ def _budget_with_state(db, tenant_id: str, row) -> dict:
     return item
 
 
-@router.post("/api/budgets", status_code=201)
+@router.post("/api/budgets", status_code=201, response_model=Budget, response_model_exclude_unset=True)
 def create_budget(body: BudgetRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     if body.project_id:
@@ -165,7 +272,7 @@ def create_budget(body: BudgetRequest, auth=Depends(current_user), db=Depends(ge
     return _budget_with_state(db, auth["tenant"], row)
 
 
-@router.patch("/api/budgets/{budget_id}")
+@router.patch("/api/budgets/{budget_id}", response_model=Budget, response_model_exclude_unset=True)
 def update_budget(budget_id: str, body: BudgetUpdateRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     row = db.execute(
@@ -192,7 +299,7 @@ def update_budget(budget_id: str, body: BudgetUpdateRequest, auth=Depends(curren
     return _budget_with_state(db, auth["tenant"], row)
 
 
-@router.get("/api/costs")
+@router.get("/api/costs", response_model=list[CostEntry], response_model_exclude_unset=True)
 def list_costs(
     execution_id: str | None = Query(default=None),
     project_id: str | None = Query(default=None),
@@ -235,7 +342,7 @@ def list_costs(
     ]
 
 
-@router.get("/api/costs/integrity")
+@router.get("/api/costs/integrity", response_model=CostIntegrity, response_model_exclude_unset=True)
 def cost_integrity(
     days: int = Query(default=7, ge=1, le=90),
     auth=Depends(current_user),
@@ -304,7 +411,7 @@ def cost_integrity(
     }
 
 
-@router.get("/api/costs/summary")
+@router.get("/api/costs/summary", response_model=list[CostSummaryItem], response_model_exclude_unset=True)
 def cost_summary(
     group_by: str = Query(default="project", pattern="^(project|model|execution)$"),
     auth=Depends(current_user),
@@ -339,7 +446,7 @@ def cost_summary(
     ]
 
 
-@router.get("/api/costs/tools")
+@router.get("/api/costs/tools", response_model=list[ToolCostItem], response_model_exclude_unset=True)
 def tool_cost_summary(
     auth=Depends(current_user),
     db=Depends(get_db),
@@ -366,7 +473,7 @@ def tool_cost_summary(
     ]
 
 
-@router.post("/api/costs/tools/{execution_id}")
+@router.post("/api/costs/tools/{execution_id}", response_model=ToolCostRecorded, response_model_exclude_unset=True)
 def record_tool_cost(
     execution_id: str,
     body: dict,

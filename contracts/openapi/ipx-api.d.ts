@@ -8459,6 +8459,42 @@ export interface components {
             /** File */
             file: string;
         };
+        /**
+         * Budget
+         * @description A budget with its derived spend state (absent until one exists).
+         */
+        Budget: {
+            /** Budget Type */
+            budget_type: string;
+            /** Created At */
+            created_at?: string | null;
+            /** Currency */
+            currency: string;
+            /** Id */
+            id: string;
+            /** Limit Amount */
+            limit_amount: number;
+            /** Period */
+            period: string;
+            /** Policy */
+            policy?: unknown;
+            /** Project Id */
+            project_id?: string | null;
+            /** Ratio */
+            ratio?: number | null;
+            /** Spent */
+            spent?: number | null;
+            /** State */
+            state?: string | null;
+            /** Status */
+            status: string;
+            /** Updated At */
+            updated_at?: string | null;
+            /** Warning Threshold */
+            warning_threshold: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** BudgetRequest */
         BudgetRequest: {
             /**
@@ -8541,6 +8577,14 @@ export interface components {
              */
             note: string;
         };
+        /** ChangeDecisionResult */
+        ChangeDecisionResult: {
+            change_set: components["schemas"]["ChangeSet"];
+            /** Decision */
+            decision: string;
+            /** Status */
+            status: string;
+        };
         /**
          * ChangeReviewDigest
          * @description ``change_review_digest``（租户级只读汇总）。
@@ -8561,6 +8605,52 @@ export interface components {
             runningSessions: number;
             /** Sessions */
             sessions: number;
+        };
+        /** ChangeSet */
+        ChangeSet: {
+            /** Created At */
+            created_at?: string | null;
+            /** Decided At */
+            decided_at?: string | null;
+            /** Files */
+            files: components["schemas"]["ChangeSetFile"][];
+            /** Id */
+            id?: string | null;
+            /** Run Id */
+            run_id: string;
+            /** Status */
+            status: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ChangeSetFile */
+        ChangeSetFile: {
+            /** Backup */
+            backup: string;
+            /** Bytes */
+            bytes: number;
+            /** Created */
+            created: boolean;
+            /** Decided At */
+            decided_at?: string | null;
+            /** Decision */
+            decision?: string | null;
+            /** Id */
+            id: string;
+            /** Note */
+            note: string;
+            /** Path */
+            path: string;
+            /** Undo Basis */
+            undo_basis: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ChangeSetFileDecisionResult */
+        ChangeSetFileDecisionResult: {
+            change_set: components["schemas"]["ChangeSet"];
+            /** Status */
+            status: string;
         };
         /**
          * ChatContextAttachmentRequest
@@ -9144,6 +9234,73 @@ export interface components {
              * @default 30
              */
             timeout_seconds: number;
+        };
+        /** CostEntry */
+        CostEntry: {
+            /** Agent Run Id */
+            agent_run_id?: string | null;
+            /** Amount */
+            amount: number;
+            /** Calculation Status */
+            calculation_status: string;
+            /** Cost Type */
+            cost_type: string;
+            /** Created At */
+            created_at?: string | null;
+            /** Currency */
+            currency: string;
+            /** Execution Id */
+            execution_id?: string | null;
+            /** Id */
+            id: string;
+            /** Price Id */
+            price_id?: string | null;
+            /** Quantity */
+            quantity: number;
+            /** Unit Price */
+            unit_price: number;
+            /** Usage Record Id */
+            usage_record_id?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** CostIntegrity */
+        CostIntegrity: {
+            /** Amount Actual */
+            amount_actual: number;
+            /** Amount Estimated */
+            amount_estimated: number;
+            /** Amount Total */
+            amount_total: number;
+            /** Complete */
+            complete: boolean;
+            /** Cost Entries */
+            cost_entries: number;
+            /** Days */
+            days: number;
+            /** Missing Prices */
+            missing_prices: components["schemas"]["MissingPrice"][];
+            /** Pricing Errors */
+            pricing_errors: number;
+            /** State */
+            state: string;
+            /** Usage Calls */
+            usage_calls: number;
+            /** Usage Priced */
+            usage_priced: number;
+            /** Usage Unmetered */
+            usage_unmetered: number;
+            /** Usage Unpriced */
+            usage_unpriced: number;
+        };
+        /** CostSummaryItem */
+        CostSummaryItem: {
+            /** Amount */
+            amount: number;
+            /** Entries */
+            entries: number;
+            /** Key */
+            key: string;
         };
         /** CoverageBatchRow */
         CoverageBatchRow: {
@@ -11052,6 +11209,47 @@ export interface components {
             /** Target Entity Id */
             target_entity_id: string;
         };
+        /** MissingPrice */
+        MissingPrice: {
+            /** Calls */
+            calls: number;
+            /** Model */
+            model: string;
+            /** Provider */
+            provider: string;
+        };
+        /**
+         * ModelPrice
+         * @description One price version (the shape of ``_price()``).
+         */
+        ModelPrice: {
+            /** Cache Write Price Per Million */
+            cache_write_price_per_million: number;
+            /** Cached Input Price Per Million */
+            cached_input_price_per_million: number;
+            /** Created At */
+            created_at?: string | null;
+            /** Currency */
+            currency: string;
+            /** Effective From */
+            effective_from?: string | null;
+            /** Effective To */
+            effective_to?: string | null;
+            /** Id */
+            id: string;
+            /** Input Price Per Million */
+            input_price_per_million: number;
+            /** Model */
+            model: string;
+            /** Output Price Per Million */
+            output_price_per_million: number;
+            /** Price Version */
+            price_version: number;
+            /** Provider */
+            provider: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** ModelPriceRequest */
         ModelPriceRequest: {
             /**
@@ -11216,6 +11414,24 @@ export interface components {
         PairingRedeemRequest: {
             /** Code */
             code: string;
+        };
+        /** PendingQuestion */
+        PendingQuestion: {
+            /** Created At */
+            created_at?: unknown;
+            /** Id */
+            id: string;
+            /**
+             * Options
+             * @default []
+             */
+            options: unknown[];
+            /** Question */
+            question: string;
+            /** Step Id */
+            step_id?: string | null;
+        } & {
+            [key: string]: unknown;
         };
         /** PhoneInvokeRequest */
         PhoneInvokeRequest: {
@@ -12338,6 +12554,119 @@ export interface components {
                 [key: string]: number;
             } | null;
         };
+        /** RunTree */
+        RunTree: {
+            /** Count */
+            count: number;
+            /** Root Run Id */
+            root_run_id: string;
+            /** Runs */
+            runs: components["schemas"]["RunTreeItem"][];
+        };
+        /** RunTreeItem */
+        RunTreeItem: {
+            /** Agent Id */
+            agent_id?: string | null;
+            /** Agent Name */
+            agent_name?: string | null;
+            /** Answer */
+            answer?: string | null;
+            /** Child Sequence */
+            child_sequence: number;
+            /**
+             * Children
+             * @default []
+             */
+            children: components["schemas"]["RunTreeItem"][];
+            /** Created At */
+            created_at?: unknown;
+            /** Delegation Depth */
+            delegation_depth: number;
+            /** Delegation Step Id */
+            delegation_step_id?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Parent Run Id */
+            parent_run_id?: string | null;
+            /** Question */
+            question?: string | null;
+            /** Root Run Id */
+            root_run_id?: string | null;
+            /** Run Id */
+            run_id: string;
+            /** Sandbox Profile */
+            sandbox_profile?: string | null;
+            /** Status */
+            status: string;
+            /** Updated At */
+            updated_at?: unknown;
+        } & {
+            [key: string]: unknown;
+        };
+        /** RunView */
+        RunView: {
+            /** Agent Id */
+            agent_id?: string | null;
+            /** Answer */
+            answer?: string | null;
+            /** Approval Count */
+            approval_count?: number | null;
+            /** Citations */
+            citations?: unknown[] | null;
+            /** Completed At */
+            completed_at?: unknown;
+            /** Conversation Id */
+            conversation_id?: string | null;
+            /** Created At */
+            created_at?: unknown;
+            /** Created By */
+            created_by?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Knowledge Base Id */
+            knowledge_base_id?: string | null;
+            /** Model */
+            model?: string | null;
+            /** Model Profile Name */
+            model_profile_name?: string | null;
+            /** Model Provider Name */
+            model_provider_name?: string | null;
+            /** Next Sequence */
+            next_sequence: number;
+            /** Parent Run Id */
+            parent_run_id?: string | null;
+            /** Pending Approval Id */
+            pending_approval_id?: string | null;
+            pending_question?: components["schemas"]["PendingQuestion"] | null;
+            /** Permission Mode */
+            permission_mode?: string | null;
+            /** Project Id */
+            project_id?: string | null;
+            /** Question */
+            question?: string | null;
+            /** Resume Count */
+            resume_count?: number | null;
+            /** Started At */
+            started_at?: unknown;
+            /** Status */
+            status: string;
+            /** Total Completion Tokens */
+            total_completion_tokens: number;
+            /** Total Cost Usd */
+            total_cost_usd: number;
+            /** Total Prompt Tokens */
+            total_prompt_tokens: number;
+            /** Trace Id */
+            trace_id?: string | null;
+            /** Updated At */
+            updated_at?: unknown;
+        } & {
+            [key: string]: unknown;
+        };
         /** SampleBody */
         SampleBody: {
             /**
@@ -12970,6 +13299,24 @@ export interface components {
              * @default
              */
             reason: string;
+        };
+        /** ToolCostItem */
+        ToolCostItem: {
+            /** Amount Usd */
+            amount_usd: number;
+            /** Calls */
+            calls: number;
+            /** Tool */
+            tool: string;
+            /** Unpriced Calls */
+            unpriced_calls: number;
+        };
+        /** ToolCostRecorded */
+        ToolCostRecorded: {
+            /** Amount Usd */
+            amount_usd: number;
+            /** Execution Id */
+            execution_id: string;
         };
         /**
          * ToolReconciliationRequest
@@ -16107,7 +16454,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Budget"][];
                 };
             };
             /** @description Validation Error */
@@ -16142,7 +16489,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Budget"];
                 };
             };
             /** @description Validation Error */
@@ -16179,7 +16526,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Budget"];
                 };
             };
             /** @description Validation Error */
@@ -18360,7 +18707,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ChangeSetFileDecisionResult"];
                 };
             };
             /** @description Validation Error */
@@ -19453,7 +19800,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CostEntry"][];
                 };
             };
             /** @description Validation Error */
@@ -19486,7 +19833,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CostIntegrity"];
                 };
             };
             /** @description Validation Error */
@@ -19519,7 +19866,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CostSummaryItem"][];
                 };
             };
             /** @description Validation Error */
@@ -19550,7 +19897,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ToolCostItem"][];
                 };
             };
             /** @description Validation Error */
@@ -19589,7 +19936,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ToolCostRecorded"];
                 };
             };
             /** @description Validation Error */
@@ -25060,7 +25407,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ModelPrice"][];
                 };
             };
             /** @description Validation Error */
@@ -25095,7 +25442,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ModelPrice"];
                 };
             };
             /** @description Validation Error */
@@ -27343,7 +27690,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RunView"][];
                 };
             };
             /** @description Validation Error */
@@ -27376,7 +27723,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RunView"];
                 };
             };
             /** @description Validation Error */
@@ -27442,7 +27789,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ChangeSet"];
                 };
             };
             /** @description Validation Error */
@@ -27479,7 +27826,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ChangeDecisionResult"];
                 };
             };
             /** @description Validation Error */
@@ -27514,7 +27861,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RunTreeItem"][];
                 };
             };
             /** @description Validation Error */
@@ -27620,7 +27967,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RunTree"];
                 };
             };
             /** @description Validation Error */

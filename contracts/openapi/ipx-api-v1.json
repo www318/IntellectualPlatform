@@ -1331,6 +1331,120 @@
         "title": "Body_upload_document_api_knowledge_bases__kb_id__documents_post",
         "type": "object"
       },
+      "Budget": {
+        "additionalProperties": true,
+        "description": "A budget with its derived spend state (absent until one exists).",
+        "properties": {
+          "budget_type": {
+            "title": "Budget Type",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "limit_amount": {
+            "title": "Limit Amount",
+            "type": "number"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "policy": {
+            "title": "Policy"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ratio"
+          },
+          "spent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spent"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "warning_threshold": {
+            "title": "Warning Threshold",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "budget_type",
+          "limit_amount",
+          "currency",
+          "period",
+          "warning_threshold",
+          "status"
+        ],
+        "title": "Budget",
+        "type": "object"
+      },
       "BudgetRequest": {
         "properties": {
           "budget_type": {
@@ -1545,6 +1659,28 @@
         "title": "ChangeDecisionRequest",
         "type": "object"
       },
+      "ChangeDecisionResult": {
+        "properties": {
+          "change_set": {
+            "$ref": "#/components/schemas/ChangeSet"
+          },
+          "decision": {
+            "title": "Decision",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "decision",
+          "change_set"
+        ],
+        "title": "ChangeDecisionResult",
+        "type": "object"
+      },
       "ChangeReviewDigest": {
         "description": "``change_review_digest``（租户级只读汇总）。",
         "properties": {
@@ -1594,6 +1730,149 @@
           "recentSessions"
         ],
         "title": "ChangeReviewDigest",
+        "type": "object"
+      },
+      "ChangeSet": {
+        "additionalProperties": true,
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ChangeSetFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "status",
+          "files"
+        ],
+        "title": "ChangeSet",
+        "type": "object"
+      },
+      "ChangeSetFile": {
+        "additionalProperties": true,
+        "properties": {
+          "backup": {
+            "title": "Backup",
+            "type": "string"
+          },
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "created": {
+            "title": "Created",
+            "type": "boolean"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "undo_basis": {
+            "title": "Undo Basis",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "created",
+          "bytes",
+          "backup",
+          "undo_basis",
+          "note"
+        ],
+        "title": "ChangeSetFile",
+        "type": "object"
+      },
+      "ChangeSetFileDecisionResult": {
+        "properties": {
+          "change_set": {
+            "$ref": "#/components/schemas/ChangeSet"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "change_set"
+        ],
+        "title": "ChangeSetFileDecisionResult",
         "type": "object"
       },
       "ChatContextAttachmentRequest": {
@@ -3155,6 +3434,204 @@
           "input_schema"
         ],
         "title": "ContractBody",
+        "type": "object"
+      },
+      "CostEntry": {
+        "additionalProperties": true,
+        "properties": {
+          "agent_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Run Id"
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "number"
+          },
+          "calculation_status": {
+            "title": "Calculation Status",
+            "type": "string"
+          },
+          "cost_type": {
+            "title": "Cost Type",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "execution_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "price_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Id"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "number"
+          },
+          "unit_price": {
+            "title": "Unit Price",
+            "type": "number"
+          },
+          "usage_record_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usage Record Id"
+          }
+        },
+        "required": [
+          "id",
+          "cost_type",
+          "quantity",
+          "unit_price",
+          "amount",
+          "currency",
+          "calculation_status"
+        ],
+        "title": "CostEntry",
+        "type": "object"
+      },
+      "CostIntegrity": {
+        "properties": {
+          "amount_actual": {
+            "title": "Amount Actual",
+            "type": "number"
+          },
+          "amount_estimated": {
+            "title": "Amount Estimated",
+            "type": "number"
+          },
+          "amount_total": {
+            "title": "Amount Total",
+            "type": "number"
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "cost_entries": {
+            "title": "Cost Entries",
+            "type": "integer"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "missing_prices": {
+            "items": {
+              "$ref": "#/components/schemas/MissingPrice"
+            },
+            "title": "Missing Prices",
+            "type": "array"
+          },
+          "pricing_errors": {
+            "title": "Pricing Errors",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "usage_calls": {
+            "title": "Usage Calls",
+            "type": "integer"
+          },
+          "usage_priced": {
+            "title": "Usage Priced",
+            "type": "integer"
+          },
+          "usage_unmetered": {
+            "title": "Usage Unmetered",
+            "type": "integer"
+          },
+          "usage_unpriced": {
+            "title": "Usage Unpriced",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "state",
+          "complete",
+          "usage_calls",
+          "usage_priced",
+          "usage_unpriced",
+          "pricing_errors",
+          "usage_unmetered",
+          "cost_entries",
+          "amount_total",
+          "amount_estimated",
+          "amount_actual",
+          "missing_prices"
+        ],
+        "title": "CostIntegrity",
+        "type": "object"
+      },
+      "CostSummaryItem": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "number"
+          },
+          "entries": {
+            "title": "Entries",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "amount",
+          "entries"
+        ],
+        "title": "CostSummaryItem",
         "type": "object"
       },
       "CoverageBatchRow": {
@@ -8226,6 +8703,117 @@
         "title": "MergeRequest",
         "type": "object"
       },
+      "MissingPrice": {
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "model",
+          "calls"
+        ],
+        "title": "MissingPrice",
+        "type": "object"
+      },
+      "ModelPrice": {
+        "additionalProperties": true,
+        "description": "One price version (the shape of ``_price()``).",
+        "properties": {
+          "cache_write_price_per_million": {
+            "title": "Cache Write Price Per Million",
+            "type": "number"
+          },
+          "cached_input_price_per_million": {
+            "title": "Cached Input Price Per Million",
+            "type": "number"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "effective_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective From"
+          },
+          "effective_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective To"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "input_price_per_million": {
+            "title": "Input Price Per Million",
+            "type": "number"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_price_per_million": {
+            "title": "Output Price Per Million",
+            "type": "number"
+          },
+          "price_version": {
+            "title": "Price Version",
+            "type": "integer"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "model",
+          "price_version",
+          "currency",
+          "input_price_per_million",
+          "output_price_per_million",
+          "cached_input_price_per_million",
+          "cache_write_price_per_million"
+        ],
+        "title": "ModelPrice",
+        "type": "object"
+      },
       "ModelPriceRequest": {
         "properties": {
           "cache_write_price_per_million": {
@@ -8553,6 +9141,45 @@
           "code"
         ],
         "title": "PairingRedeemRequest",
+        "type": "object"
+      },
+      "PendingQuestion": {
+        "additionalProperties": true,
+        "properties": {
+          "created_at": {
+            "title": "Created At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "options": {
+            "default": [],
+            "items": {},
+            "title": "Options",
+            "type": "array"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          }
+        },
+        "required": [
+          "id",
+          "question"
+        ],
+        "title": "PendingQuestion",
         "type": "object"
       },
       "PhoneInvokeRequest": {
@@ -11727,6 +12354,439 @@
         "title": "RunBody",
         "type": "object"
       },
+      "RunTree": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "root_run_id": {
+            "title": "Root Run Id",
+            "type": "string"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/RunTreeItem"
+            },
+            "title": "Runs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "root_run_id",
+          "runs",
+          "count"
+        ],
+        "title": "RunTree",
+        "type": "object"
+      },
+      "RunTreeItem": {
+        "additionalProperties": true,
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "agent_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Name"
+          },
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "child_sequence": {
+            "title": "Child Sequence",
+            "type": "integer"
+          },
+          "children": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RunTreeItem"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "created_at": {
+            "title": "Created At"
+          },
+          "delegation_depth": {
+            "title": "Delegation Depth",
+            "type": "integer"
+          },
+          "delegation_step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delegation Step Id"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "parent_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Run Id"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          },
+          "root_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Root Run Id"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sandbox_profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sandbox Profile"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "run_id",
+          "child_sequence",
+          "delegation_depth",
+          "status"
+        ],
+        "title": "RunTreeItem",
+        "type": "object"
+      },
+      "RunView": {
+        "additionalProperties": true,
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "approval_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Count"
+          },
+          "citations": {
+            "anyOf": [
+              {
+                "items": {},
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Citations"
+          },
+          "completed_at": {
+            "title": "Completed At"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "created_at": {
+            "title": "Created At"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "knowledge_base_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Knowledge Base Id"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "model_profile_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Profile Name"
+          },
+          "model_provider_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Provider Name"
+          },
+          "next_sequence": {
+            "title": "Next Sequence",
+            "type": "integer"
+          },
+          "parent_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Run Id"
+          },
+          "pending_approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Approval Id"
+          },
+          "pending_question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendingQuestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "permission_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permission Mode"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          },
+          "resume_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resume Count"
+          },
+          "started_at": {
+            "title": "Started At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "total_completion_tokens": {
+            "title": "Total Completion Tokens",
+            "type": "integer"
+          },
+          "total_cost_usd": {
+            "title": "Total Cost Usd",
+            "type": "number"
+          },
+          "total_prompt_tokens": {
+            "title": "Total Prompt Tokens",
+            "type": "integer"
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Id"
+          },
+          "updated_at": {
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "next_sequence",
+          "total_prompt_tokens",
+          "total_completion_tokens",
+          "total_cost_usd"
+        ],
+        "title": "RunView",
+        "type": "object"
+      },
       "SampleBody": {
         "properties": {
           "actual_tool": {
@@ -13451,6 +14511,52 @@
           "decision"
         ],
         "title": "ToolApprovalDecisionRequest",
+        "type": "object"
+      },
+      "ToolCostItem": {
+        "properties": {
+          "amount_usd": {
+            "title": "Amount Usd",
+            "type": "number"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "unpriced_calls": {
+            "title": "Unpriced Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tool",
+          "calls",
+          "amount_usd",
+          "unpriced_calls"
+        ],
+        "title": "ToolCostItem",
+        "type": "object"
+      },
+      "ToolCostRecorded": {
+        "properties": {
+          "amount_usd": {
+            "title": "Amount Usd",
+            "type": "number"
+          },
+          "execution_id": {
+            "title": "Execution Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "execution_id",
+          "amount_usd"
+        ],
+        "title": "ToolCostRecorded",
         "type": "object"
       },
       "ToolReconciliationRequest": {
@@ -18935,7 +20041,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Budget"
+                  },
+                  "title": "Response List Budgets Api Budgets Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -18987,7 +20099,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Budget"
+                }
               }
             },
             "description": "Successful Response"
@@ -19050,7 +20164,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Budget"
+                }
               }
             },
             "description": "Successful Response"
@@ -22951,7 +24067,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSetFileDecisionResult"
+                }
               }
             },
             "description": "Successful Response"
@@ -24970,7 +26088,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CostEntry"
+                  },
+                  "title": "Response List Costs Api Costs Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -25027,7 +26151,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CostIntegrity"
+                }
               }
             },
             "description": "Successful Response"
@@ -25083,7 +26209,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CostSummaryItem"
+                  },
+                  "title": "Response Cost Summary Api Costs Summary Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -25128,7 +26260,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ToolCostItem"
+                  },
+                  "title": "Response Tool Cost Summary Api Costs Tools Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -25194,7 +26332,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ToolCostRecorded"
+                }
               }
             },
             "description": "Successful Response"
@@ -34973,7 +36113,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ModelPrice"
+                  },
+                  "title": "Response List Model Prices Api Model Prices Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -35025,7 +36171,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ModelPrice"
+                }
               }
             },
             "description": "Successful Response"
@@ -38815,7 +39963,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RunView"
+                  },
+                  "title": "Response List Runs Api Runs Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -38868,7 +40022,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/RunView"
+                }
               }
             },
             "description": "Successful Response"
@@ -38976,7 +40132,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
               }
             },
             "description": "Successful Response"
@@ -39040,7 +40198,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeDecisionResult"
+                }
               }
             },
             "description": "Successful Response"
@@ -39106,7 +40266,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RunTreeItem"
+                  },
+                  "title": "Response List Run Children Api Runs  Run Id  Children Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -39328,7 +40494,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/RunTree"
+                }
               }
             },
             "description": "Successful Response"
