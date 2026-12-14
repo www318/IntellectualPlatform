@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict
 
 from services.agent_runtime.capabilities import resolve_capabilities
 from services.api.database import get_db
@@ -11,6 +13,117 @@ from services.api.routers.models import CapabilityResolveRequest
 from services.api.security import current_user
 
 router = APIRouter()
+
+
+# --- response models -------------------------------------------------------
+# Shapes follow services/agent_runtime/capabilities.py (``resolve_capabilities`` /
+# ``_skill_item`` / ``_tool_item`` / ``snapshot_payload``). ``extra="allow"`` and
+# ``response_model_exclude_unset=True`` keep the wire format identical.
+
+
+class CapabilityReason(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    code: str
+    message: str
+
+
+class SkillCapabilityItem(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    kind: str
+    name: str
+    description: str
+    source: str
+    location: str
+    status: str
+    reasons: list[CapabilityReason] = []
+    requires_approval: bool
+    version: int
+    scope: str | None = None
+    enabled: bool | None = None
+    status_detail: str | None = None
+    content_digest: str | None = None
+    truncated: bool | None = None
+    required_tools: list[str] | None = None
+
+
+class SelectedSkill(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    description: str
+    version: int
+    content_digest: str
+    body: str
+    truncated: bool
+    scope: str
+    pinned: bool
+    required_tools: list[str] = []
+
+
+class SkillSelectionSnapshot(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    enabled: bool
+    mode: str
+    limit: int
+    items: list[SkillCapabilityItem] = []
+    selected: list[str] = []
+    selected_skills: list[SelectedSkill] = []
+    reasons: list[CapabilityReason] = []
+
+
+class ToolCapabilityItem(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    kind: str
+    name: str
+    description: str
+    source: str
+    location: str
+    status: str
+    reasons: list[CapabilityReason] = []
+    requires_approval: bool
+    version: str
+    enabled: bool
+    risk_level: str
+    transport: str
+    server_id: str | None = None
+    remote_name: str
+    endpoint_url: str
+    binding_count: int
+    input_schema: dict[str, Any] = {}
+
+
+class CapabilitySummary(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    available: int
+    requires_approval: int
+    unavailable: int
+    skills_selected: int
+
+
+class CapabilitySnapshot(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    skills: SkillSelectionSnapshot
+    tools: list[ToolCapabilityItem] = []
+    summary: CapabilitySummary
+    generated_at: str
+
+
+class RunCapabilitySnapshot(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    run_id: str
+    agent_id: str | None = None
+    created_at: Any = None
+    capabilities: Any = None
 
 
 def _ensure_agent(db, tenant_id: str, agent_id: str | None) -> None:
@@ -24,7 +137,7 @@ def _ensure_agent(db, tenant_id: str, agent_id: str | None) -> None:
         raise HTTPException(404, "Agent not found")
 
 
-@router.get("/api/capabilities")
+@router.get("/api/capabilities", response_model=CapabilitySnapshot, response_model_exclude_unset=True)
 def list_capabilities(
     agent_id: str | None = Query(default=None),
     auth=Depends(current_user),
@@ -35,7 +148,7 @@ def list_capabilities(
     return resolve_capabilities(db, auth["tenant"], auth["sub"], agent_id=agent_id)
 
 
-@router.post("/api/capabilities/resolve")
+@router.post("/api/capabilities/resolve", response_model=CapabilitySnapshot, response_model_exclude_unset=True)
 def resolve_capability_snapshot(
     body: CapabilityResolveRequest,
     auth=Depends(current_user),
@@ -53,7 +166,7 @@ def resolve_capability_snapshot(
     )
 
 
-@router.get("/api/runs/{run_id}/capabilities")
+@router.get("/api/runs/{run_id}/capabilities", response_model=RunCapabilitySnapshot, response_model_exclude_unset=True)
 def run_capability_snapshot(
     run_id: str,
     auth=Depends(current_user),

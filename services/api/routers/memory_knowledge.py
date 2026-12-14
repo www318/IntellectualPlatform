@@ -6,6 +6,7 @@ Memory 读取一律校验所有者，映射不得扩大任何一侧的访问权�
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -86,6 +87,276 @@ class MemoryProvenanceReasonRequest(BaseModel):
     reason: str = Field(default="", max_length=500)
 
 
+# --- response models -------------------------------------------------------
+# Handlers return plain dicts (or dataclass ``as_dict()`` views), which FastAPI
+# documents as an empty schema. Declaring the shape publishes it in the
+# OpenAPI snapshot. ``extra="allow"`` plus ``response_model_exclude_unset``
+# keeps the wire format unchanged; timestamps stay ``Any`` because the list
+# endpoints return raw row datetimes while write/detail endpoints return ISO
+# strings.
+
+
+class MappingCandidateView(BaseModel):
+    """One Memory -> Entity match candidate (``MappingCandidate.as_dict()``)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    entity_id: str
+    name: str
+    entity_type: str
+    status: str
+    link_type: str
+    match_basis: str
+    matched_value: str
+    confidence: float
+    ambiguous: bool = False
+    redirected_from: str | None = None
+
+
+class MappingCandidateList(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    memory_id: str
+    items: list[MappingCandidateView]
+
+
+class LinkEntityBrief(BaseModel):
+    """Joined entity summary attached to a mapping view."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    entity_type: str
+    status: str
+
+
+class LinkMemoryBrief(BaseModel):
+    """Joined memory summary; ``content`` is only present when included."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    kind: str
+    status: str
+    content: str = ""
+
+
+class MemoryLinkView(BaseModel):
+    """``memory_entity_links`` row, optionally enriched with its endpoints."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    tenant_id: str
+    memory_id: str
+    entity_id: str
+    link_type: str
+    confidence: float
+    status: str
+    match_basis: str
+    matched_value: str
+    evidence_ref: str | None = None
+    created_by: str | None = None
+    created_at: Any = None
+    updated_at: Any = None
+    superseded_by: str | None = None
+    entity: LinkEntityBrief | None = None
+    memory: LinkMemoryBrief | None = None
+
+
+class MemoryLinkList(BaseModel):
+    """Memory-scoped or entity-scoped mapping list (filtered after ACL)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    items: list[MemoryLinkView]
+    total: int
+
+
+class MemoryLinkPage(BaseModel):
+    """Governance listing page of mappings."""
+
+    model_config = ConfigDict(extra="allow")
+
+    items: list[MemoryLinkView]
+    total: int
+    limit: int
+    offset: int
+
+
+class MemoryLinkCandidatesCreated(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    items: list[MemoryLinkView]
+    created: int
+
+
+class MemoryProvenanceRecord(BaseModel):
+    """``memory_provenance`` row (``MemoryProvenance.as_dict()``)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    tenant_id: str
+    memory_id: str
+    source_type: str
+    source_id: str
+    source_version: int | None = None
+    relation_type: str
+    extraction_method: str
+    extraction_run_id: str | None = None
+    excerpt: str = ""
+    status: str
+    created_by: str | None = None
+    created_at: Any = None
+    updated_at: Any = None
+    superseded_by: str | None = None
+
+
+class MemoryProvenanceView(MemoryProvenanceRecord):
+    """Provenance row with re-checked source visibility metadata."""
+
+    model_config = ConfigDict(extra="allow")
+
+    source_exists: bool
+    accessible: bool
+    valid: bool
+    source_label: str = ""
+
+
+class EntityMemoryProvenanceView(MemoryProvenanceView):
+    """Entity-side provenance row; adds the owning memory's kind."""
+
+    model_config = ConfigDict(extra="allow")
+
+    memory_kind: str
+
+
+class MemoryProvenanceList(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    memory_id: str
+    items: list[MemoryProvenanceView]
+    total: int
+
+
+class EntityProvenanceList(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    entity_id: str
+    items: list[EntityMemoryProvenanceView]
+    total: int
+
+
+class TemporalCitation(BaseModel):
+    """Document citation attached to a temporal fact item."""
+
+    model_config = ConfigDict(extra="allow")
+
+    document_id: str
+    filename: str = ""
+
+
+class TemporalItemView(BaseModel):
+    """Unified temporal entry (Memory / Fact / Relation projection)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    kind: str
+    id: str
+    status: str
+    content: str = ""
+    subject_id: str | None = None
+    object_id: str | None = None
+    predicate: str = ""
+    confidence: float | None = None
+    owner_id: str | None = None
+    valid_from: Any = None
+    valid_to: Any = None
+    tx_from: Any = None
+    tx_to: Any = None
+    access_scope: str = ""
+    temporal_source: str = ""
+    history_complete: bool = True
+    citations: list[TemporalCitation] = []
+    superseded_by: str | None = None
+    # History endpoints annotate effective/current state; other views omit them.
+    effective: bool | None = None
+    is_current: bool | None = None
+
+
+class TemporalQueryWindow(BaseModel):
+    """Echo of the effective real-world / system-known query instants."""
+
+    model_config = ConfigDict(extra="allow")
+
+    valid_at: Any = None
+    known_at: Any = None
+    entity_id: str | None = None
+
+
+class TemporalCounts(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    facts: int
+    memories: int
+    relations: int
+
+
+class TemporalCompleteness(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    facts: bool
+    memories: bool
+    relations: bool
+
+
+class TemporalQueryResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    query: TemporalQueryWindow
+    semantics: str
+    items: list[TemporalItemView]
+    counts: TemporalCounts
+    history_complete: TemporalCompleteness
+
+
+class MemoryHistoryResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    memory_id: str
+    owner_id: str
+    semantics: str
+    items: list[TemporalItemView]
+    total: int
+
+
+class EntityHistoryResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    entity_id: str
+    semantics: str
+    facts: list[TemporalItemView]
+    relations: list[TemporalItemView]
+    memories: list[TemporalItemView]
+    history_complete: TemporalCompleteness
+
+
+class TemporalDiffResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    entity_id: str
+    start_time: Any = None
+    end_time: Any = None
+    known_at_start: Any = None
+    known_at_end: Any = None
+    semantics: str
+    added: list[TemporalItemView]
+    removed: list[TemporalItemView]
+    unchanged: int
+
+
 def _http(error: Exception) -> HTTPException:
     if isinstance(error, ProvenanceAccessDeniedError):
         return HTTPException(403, str(error))
@@ -122,7 +393,11 @@ def _link_view(link: dict, entity: dict | None, memory: dict | None, *, include_
     return view
 
 
-@router.get("/api/knowledge-graph/memory-links/candidates")
+@router.get(
+    "/api/knowledge-graph/memory-links/candidates",
+    response_model=MappingCandidateList,
+    response_model_exclude_unset=True,
+)
 def list_mapping_candidates(
     memory_id: str = Query(min_length=8, max_length=64),
     limit: int = Query(default=10, ge=1, le=50),
@@ -142,7 +417,12 @@ def list_mapping_candidates(
     return {"memory_id": memory_id, "items": [item.as_dict() for item in candidates]}
 
 
-@router.post("/api/knowledge-graph/memory-links/candidates", status_code=201)
+@router.post(
+    "/api/knowledge-graph/memory-links/candidates",
+    status_code=201,
+    response_model=MemoryLinkCandidatesCreated,
+    response_model_exclude_unset=True,
+)
 def create_mapping_candidates(
     body: MemoryLinkCandidatesRequest,
     auth=Depends(current_user),
@@ -162,7 +442,11 @@ def create_mapping_candidates(
     return {"items": [link.as_dict() for link in links], "created": len(links)}
 
 
-@router.get("/api/knowledge-graph/memory-links")
+@router.get(
+    "/api/knowledge-graph/memory-links",
+    response_model=MemoryLinkPage,
+    response_model_exclude_unset=True,
+)
 def list_memory_links(
     status: str | None = Query(default=None),
     memory_id: str | None = Query(default=None),
@@ -197,7 +481,11 @@ def list_memory_links(
     return page
 
 
-@router.get("/api/knowledge-graph/memory-links/{link_id}")
+@router.get(
+    "/api/knowledge-graph/memory-links/{link_id}",
+    response_model=MemoryLinkView,
+    response_model_exclude_unset=True,
+)
 def get_memory_link(link_id: str, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     try:
@@ -212,7 +500,12 @@ def get_memory_link(link_id: str, auth=Depends(current_user), db=Depends(get_db)
     )
 
 
-@router.post("/api/knowledge-graph/memory-links", status_code=201)
+@router.post(
+    "/api/knowledge-graph/memory-links",
+    status_code=201,
+    response_model=MemoryLinkView,
+    response_model_exclude_unset=True,
+)
 def create_memory_link(
     body: MemoryLinkCreateRequest,
     auth=Depends(current_user),
@@ -256,7 +549,11 @@ def _transition(link_id: str, body: MemoryLinkReasonRequest, action: str, auth, 
     return link.as_dict()
 
 
-@router.post("/api/knowledge-graph/memory-links/{link_id}/confirm")
+@router.post(
+    "/api/knowledge-graph/memory-links/{link_id}/confirm",
+    response_model=MemoryLinkView,
+    response_model_exclude_unset=True,
+)
 def confirm_memory_link(
     link_id: str,
     body: MemoryLinkReasonRequest,
@@ -266,7 +563,11 @@ def confirm_memory_link(
     return _transition(link_id, body, "confirm", auth, db)
 
 
-@router.post("/api/knowledge-graph/memory-links/{link_id}/reject")
+@router.post(
+    "/api/knowledge-graph/memory-links/{link_id}/reject",
+    response_model=MemoryLinkView,
+    response_model_exclude_unset=True,
+)
 def reject_memory_link(
     link_id: str,
     body: MemoryLinkReasonRequest,
@@ -276,7 +577,11 @@ def reject_memory_link(
     return _transition(link_id, body, "reject", auth, db)
 
 
-@router.post("/api/knowledge-graph/memory-links/{link_id}/revoke")
+@router.post(
+    "/api/knowledge-graph/memory-links/{link_id}/revoke",
+    response_model=MemoryLinkView,
+    response_model_exclude_unset=True,
+)
 def revoke_memory_link(
     link_id: str,
     body: MemoryLinkReasonRequest,
@@ -286,7 +591,11 @@ def revoke_memory_link(
     return _transition(link_id, body, "revoke", auth, db)
 
 
-@router.get("/api/memories/{memory_id}/entities")
+@router.get(
+    "/api/memories/{memory_id}/entities",
+    response_model=MemoryLinkList,
+    response_model_exclude_unset=True,
+)
 def list_memory_entities(
     memory_id: str,
     auth=Depends(current_user),
@@ -314,7 +623,11 @@ def list_memory_entities(
     return {"items": items, "total": len(items)}
 
 
-@router.get("/api/knowledge-graph/entities/{entity_id}/memories")
+@router.get(
+    "/api/knowledge-graph/entities/{entity_id}/memories",
+    response_model=MemoryLinkList,
+    response_model_exclude_unset=True,
+)
 def list_entity_memories(
     entity_id: str,
     auth=Depends(current_user),
@@ -346,7 +659,12 @@ def list_entity_memories(
 # ---------------------------------------------------------------- KG-13-03 Provenance
 
 
-@router.post("/api/knowledge-graph/memory-provenance", status_code=201)
+@router.post(
+    "/api/knowledge-graph/memory-provenance",
+    status_code=201,
+    response_model=MemoryProvenanceRecord,
+    response_model_exclude_unset=True,
+)
 def create_memory_provenance(
     body: MemoryProvenanceCreateRequest,
     auth=Depends(current_user),
@@ -369,7 +687,11 @@ def create_memory_provenance(
     return provenance.as_dict()
 
 
-@router.post("/api/knowledge-graph/memory-provenance/{provenance_id}/revoke")
+@router.post(
+    "/api/knowledge-graph/memory-provenance/{provenance_id}/revoke",
+    response_model=MemoryProvenanceRecord,
+    response_model_exclude_unset=True,
+)
 def revoke_memory_provenance(
     provenance_id: str,
     body: MemoryProvenanceReasonRequest,
@@ -389,7 +711,11 @@ def revoke_memory_provenance(
     return provenance.as_dict()
 
 
-@router.get("/api/memories/{memory_id}/provenance")
+@router.get(
+    "/api/memories/{memory_id}/provenance",
+    response_model=MemoryProvenanceList,
+    response_model_exclude_unset=True,
+)
 def list_memory_provenance(
     memory_id: str,
     auth=Depends(current_user),
@@ -405,7 +731,11 @@ def list_memory_provenance(
         raise _http(error) from error
 
 
-@router.get("/api/knowledge-graph/entities/{entity_id}/provenance")
+@router.get(
+    "/api/knowledge-graph/entities/{entity_id}/provenance",
+    response_model=EntityProvenanceList,
+    response_model_exclude_unset=True,
+)
 def list_entity_provenance(
     entity_id: str,
     auth=Depends(current_user),
@@ -428,7 +758,11 @@ def list_entity_provenance(
 # ---------------------------------------------------------------- KG-13-04 Temporal
 
 
-@router.get("/api/knowledge-graph/temporal/query")
+@router.get(
+    "/api/knowledge-graph/temporal/query",
+    response_model=TemporalQueryResult,
+    response_model_exclude_unset=True,
+)
 def temporal_query(
     valid_at: datetime | None = Query(default=None),
     known_at: datetime | None = Query(default=None),
@@ -448,7 +782,11 @@ def temporal_query(
         raise _http(error) from error
 
 
-@router.get("/api/memories/{memory_id}/history")
+@router.get(
+    "/api/memories/{memory_id}/history",
+    response_model=MemoryHistoryResult,
+    response_model_exclude_unset=True,
+)
 def memory_history(
     memory_id: str,
     auth=Depends(current_user),
@@ -463,7 +801,11 @@ def memory_history(
         raise _http(error) from error
 
 
-@router.get("/api/knowledge-graph/entities/{entity_id}/history")
+@router.get(
+    "/api/knowledge-graph/entities/{entity_id}/history",
+    response_model=EntityHistoryResult,
+    response_model_exclude_unset=True,
+)
 def entity_history(
     entity_id: str,
     limit: int = Query(default=100, ge=1, le=200),
@@ -480,7 +822,11 @@ def entity_history(
         raise _http(error) from error
 
 
-@router.get("/api/knowledge-graph/entities/{entity_id}/temporal-diff")
+@router.get(
+    "/api/knowledge-graph/entities/{entity_id}/temporal-diff",
+    response_model=TemporalDiffResult,
+    response_model_exclude_unset=True,
+)
 def entity_temporal_diff(
     entity_id: str,
     start_time: datetime = Query(),

@@ -18,6 +18,7 @@ from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
 
 from services.agent_runtime.harness import HarnessUnavailable, resolve_harness
@@ -42,6 +43,204 @@ TERMINAL = {"succeeded", "failed", "cancelled"}
 AGENT_TERMINAL = {"completed", "failed", "cancelled", "dispatch_failed", "budget_exceeded", "partial"}
 POLL_SECONDS = 0.5
 PREVIEW_ANSWER_CHARS = 240
+
+
+# --- response models -------------------------------------------------------
+# See services/api/routers/runs.py for the convention: ``extra="allow"`` plus
+# ``response_model_exclude_unset=True`` keeps the wire format unchanged while
+# publishing a named schema. Timestamps stay ``Any``; ``_task_view`` builds a
+# dict whose optional keys depend on ``detail``, so those fields default to
+# None and are omitted again by exclude_unset when absent.
+
+
+class TaskCapability(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    supported: bool
+    states: list[str] = []
+    reason: str | None = None
+
+
+class TaskActions(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    pause: TaskCapability
+    resume: TaskCapability
+    cancel: TaskCapability
+    input: TaskCapability
+    wait: TaskCapability
+
+
+class TaskUsage(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    prompt_tokens: int
+    completion_tokens: int
+    cost_usd: float
+
+
+class AgentTaskInfo(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    agent_id: str | None = None
+    agent_name: str = ""
+    question: str = ""
+    answer: str = ""
+    error: str = ""
+    status: str = ""
+    public_status: Any = None
+    schedule_id: str | None = None
+
+
+class PendingTaskQuestion(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    step_id: str | None = None
+    question: str
+    options: list[Any] = []
+    created_at: Any = None
+
+
+class TaskChild(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    kind: str
+    status: str
+    created_at: Any = None
+
+
+class TaskArtifact(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    version: int = 1
+    media_type: str | None = None
+
+
+class TaskView(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    kind: str
+    status: str
+    project_id: str | None = None
+    parent_run_id: str | None = None
+    trace_id: str = ""
+    created_by: str | None = None
+    created_at: Any = None
+    started_at: Any = None
+    completed_at: Any = None
+    next_sequence: int = 0
+    permission_mode: str = "default"
+    usage: TaskUsage
+    actions: TaskActions
+    # list (non-detail) agent summary fields
+    answer_preview: str | None = None
+    question_preview: str | None = None
+    agent_status: str | None = None
+    schedule_id: str | None = None
+    # detail fields
+    agent: AgentTaskInfo | None = None
+    pending_question: PendingTaskQuestion | None = None
+    pending_approval_id: str | None = None
+    children: list[TaskChild] | None = None
+    artifacts: list[TaskArtifact] | None = None
+
+
+class TaskEventsPage(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    task_id: str
+    status: str
+    events: list[runs.RunEventEnvelope]
+    next_after: int | None = None
+    terminal: bool
+    sse_url: str
+
+
+class TaskCancelResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    task_id: str
+    status: str
+    unchanged: bool
+
+
+class TaskInputResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    task_id: str
+    question_id: str
+    status: str
+
+
+class TaskWaitResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    task: TaskView
+    terminal: bool
+    timed_out: bool
+
+
+class TaskPreviewAgent(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+
+
+class TaskPreviewHarness(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str | None = None
+    name: str
+    kind: str
+    protocol: str = ""
+
+
+class TaskPreviewWorkspace(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str | None = None
+    path: str | None = None
+    will_create: bool
+
+
+class TaskPreviewTool(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    name: str
+    risk_level: str | None = None
+    requires_approval: bool
+
+
+class TaskPreviewBudget(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    run_limit_usd: float | None = None
+    month_spend_usd: float = 0
+    month_limit_usd: float | None = None
+
+
+class TaskPreview(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    kind: str
+    question: str
+    agent: TaskPreviewAgent
+    harness: TaskPreviewHarness
+    permission_mode: str = "default"
+    project_id: str | None = None
+    workspace: TaskPreviewWorkspace
+    tools: list[TaskPreviewTool] = []
+    budget: TaskPreviewBudget
+    estimated_steps: int | None = None
+    warnings: list[str] = []
+    actions: TaskActions
 
 
 def _iso(value: Any) -> Any:
@@ -255,7 +454,7 @@ def _require_agent(db, tenant_id: str, task_id: str, row):
     return detail
 
 
-@router.post("/api/task-control/preview")
+@router.post("/api/task-control/preview", response_model=TaskPreview, response_model_exclude_unset=True)
 def preview_task(body: TaskPreviewRequest, auth=Depends(current_user), db=Depends(get_db)):
     """展示即将运行的 Agent、Harness、权限、工作区与预算；不创建任何记录。"""
     if body.kind not in CONTROL_KINDS:
@@ -351,7 +550,7 @@ def preview_task(body: TaskPreviewRequest, auth=Depends(current_user), db=Depend
     }
 
 
-@router.post("/api/task-control/tasks", status_code=201)
+@router.post("/api/task-control/tasks", status_code=201, response_model=agent_routes.AgentRunResult | TaskView, response_model_exclude_unset=True)
 async def create_task(body: AgentRunRequest, auth=Depends(current_user), db=Depends(get_db)):
     """创建 Agent 任务；其他 kind 由各自现有入口创建。"""
     result = await agent_routes.create_agent_run(body, auth, db)
@@ -367,7 +566,7 @@ async def create_task(body: AgentRunRequest, auth=Depends(current_user), db=Depe
     return _task_view(db, auth, row, detail=True)
 
 
-@router.get("/api/task-control/tasks")
+@router.get("/api/task-control/tasks", response_model=list[TaskView], response_model_exclude_unset=True)
 def list_tasks(
     limit: int = Query(default=50, ge=1, le=200),
     kind: str | None = Query(default=None, max_length=24),
@@ -428,13 +627,13 @@ def list_tasks(
     return [_task_view(db, auth, row) for row in rows]
 
 
-@router.get("/api/task-control/tasks/{task_id}")
+@router.get("/api/task-control/tasks/{task_id}", response_model=TaskView, response_model_exclude_unset=True)
 def get_task(task_id: str, auth=Depends(current_user), db=Depends(get_db)):
     row = runs._authorized_run(db, auth, task_id)
     return _task_view(db, auth, row, detail=True)
 
 
-@router.get("/api/task-control/tasks/{task_id}/events")
+@router.get("/api/task-control/tasks/{task_id}/events", response_model=TaskEventsPage, response_model_exclude_unset=True)
 def get_task_events(
     task_id: str,
     after: int = Query(default=0, ge=0),
@@ -543,7 +742,7 @@ def resume_task(
     })
 
 
-@router.post("/api/task-control/tasks/{task_id}/cancel")
+@router.post("/api/task-control/tasks/{task_id}/cancel", response_model=TaskCancelResult, response_model_exclude_unset=True)
 def cancel_task(task_id: str, auth=Depends(current_user), db=Depends(get_db)):
     row = runs._authorized_run(db, auth, task_id)
     detail = _require_agent(db, auth["tenant"], task_id, row)
@@ -562,7 +761,7 @@ def cancel_task(task_id: str, auth=Depends(current_user), db=Depends(get_db)):
     }
 
 
-@router.post("/api/task-control/tasks/{task_id}/input")
+@router.post("/api/task-control/tasks/{task_id}/input", response_model=TaskInputResult, response_model_exclude_unset=True)
 def input_task(
     task_id: str,
     body: TaskInputRequest,
@@ -602,7 +801,7 @@ def input_task(
     }
 
 
-@router.post("/api/task-control/tasks/{task_id}/wait")
+@router.post("/api/task-control/tasks/{task_id}/wait", response_model=TaskWaitResult, response_model_exclude_unset=True)
 async def wait_task(
     task_id: str,
     body: TaskWaitRequest,

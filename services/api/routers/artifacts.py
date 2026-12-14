@@ -5,7 +5,10 @@ URL 并记录审计事件，API 进程不代理文件流。
 """
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
 
 from services.api.database import get_db
@@ -38,7 +41,70 @@ async def _payload(file: UploadFile) -> bytes:
     return payload
 
 
-@router.get("/api/artifacts")
+# --- response models -------------------------------------------------------
+# See services/api/routers/runs.py for the convention: ``extra="allow"`` plus
+# ``response_model_exclude_unset=True`` keeps the wire format unchanged while
+# publishing a named schema. Shapes come from services/artifacts/store.py
+# (``view`` / ``detail`` / ``download``).
+
+
+class ArtifactView(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    artifact_key: str
+    name: str
+    filename: str
+    media_type: str
+    size_bytes: int
+    sha256: str
+    version: int
+    parent_id: str | None = None
+    status: str
+    workspace_id: str | None = None
+    agent_id: str | None = None
+    run_id: str | None = None
+    created_by: str | None = None
+    created_at: Any = None
+    metadata: dict[str, Any] = {}
+
+
+class ArtifactEvent(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    event: str
+    actor_user_id: str | None = None
+    detail: dict[str, Any] = {}
+    created_at: Any = None
+
+
+class ArtifactVersionRef(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    version: int
+    sha256: str
+    created_at: Any = None
+
+
+class ArtifactDetail(ArtifactView):
+    events: list[ArtifactEvent] = []
+    versions: list[ArtifactVersionRef] = []
+
+
+class ArtifactDownload(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    artifact_id: str
+    version: int
+    filename: str
+    media_type: str
+    sha256: str
+    download_url: str
+    expires_in: int
+
+
+@router.get("/api/artifacts", response_model=list[ArtifactView], response_model_exclude_unset=True)
 def list_artifacts(artifact_key: str = Query(default="", max_length=160),
                    run_id: str = Query(default="", max_length=64),
                    limit: int = Query(default=100, ge=1, le=500),
@@ -47,7 +113,7 @@ def list_artifacts(artifact_key: str = Query(default="", max_length=160),
                                 artifact_key=artifact_key, run_id=run_id, limit=limit)
 
 
-@router.get("/api/artifacts/{artifact_id}")
+@router.get("/api/artifacts/{artifact_id}", response_model=ArtifactDetail, response_model_exclude_unset=True)
 def artifact_detail(artifact_id: str, auth=Depends(current_user), db=Depends(get_db)):
     try:
         return store.detail(db, auth["tenant"], auth["sub"], artifact_id, can_read_all=is_admin(db, auth))
@@ -55,7 +121,7 @@ def artifact_detail(artifact_id: str, auth=Depends(current_user), db=Depends(get
         raise _fail(error) from error
 
 
-@router.get("/api/artifacts/{artifact_id}/download")
+@router.get("/api/artifacts/{artifact_id}/download", response_model=ArtifactDownload, response_model_exclude_unset=True)
 def download_artifact(artifact_id: str, inline: bool = Query(default=False),
                       auth=Depends(current_user), db=Depends(get_db)):
     try:
@@ -68,7 +134,7 @@ def download_artifact(artifact_id: str, inline: bool = Query(default=False),
     return result
 
 
-@router.post("/api/artifacts", status_code=201)
+@router.post("/api/artifacts", status_code=201, response_model=ArtifactView, response_model_exclude_unset=True)
 async def publish_artifact(file: UploadFile = File(...), name: str = Form(default=""),
                            artifact_key: str = Form(default=""), media_type: str = Form(default=""),
                            run_id: str = Form(default=""),
@@ -100,7 +166,7 @@ async def publish_artifact(file: UploadFile = File(...), name: str = Form(defaul
     return await run_in_threadpool(_publish)
 
 
-@router.post("/api/artifacts/{artifact_id}/versions", status_code=201)
+@router.post("/api/artifacts/{artifact_id}/versions", status_code=201, response_model=ArtifactView, response_model_exclude_unset=True)
 async def publish_artifact_version(artifact_id: str, file: UploadFile = File(...),
                                    name: str = Form(default=""), media_type: str = Form(default=""),
                                    run_id: str = Form(default=""),

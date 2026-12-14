@@ -8,11 +8,11 @@ tenant_id 仅作绑定校验，不参与授权。
 """
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from services.api import memory_governance
@@ -127,10 +127,139 @@ def _signed_context(
     )
 
 
+
+
+# --- response models -------------------------------------------------------
+# See services/api/routers/runs.py for the convention: ``extra="allow"`` plus
+# ``response_model_exclude_unset=True`` keeps the wire format unchanged while
+# publishing a named schema. Timestamps stay ``Any``; rows are converted with
+# ``_view_candidate`` which stringifies identifier columns.
+
+
+class FactCandidate(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    tenant_id: str
+    subject: str
+    predicate: str
+    object: str
+    valid_from: Any = None
+    valid_to: Any = None
+    confidence: float
+    extractor: str
+    model: str = ""
+    source_document_id: str | None = None
+    source_conversation_id: str | None = None
+    source_run_id: str | None = None
+    quote: str = ""
+    dedupe_hash: str
+    status: str
+    decided_by: str | None = None
+    decided_at: Any = None
+    decision_note: str = ""
+    promoted_fact_id: str | None = None
+    created_at: Any = None
+
+
+class MemoryCandidate(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    tenant_id: str
+    user_id: str | None = None
+    agent_id: str | None = None
+    conversation_id: str | None = None
+    run_id: str | None = None
+    kind: str
+    content: str
+    content_hash: str
+    confidence: float
+    extractor: str
+    model: str = ""
+    dedupe_hash: str
+    status: str
+    decided_by: str | None = None
+    decided_at: Any = None
+    decision_note: str = ""
+    promoted_memory_id: str | None = None
+    created_at: Any = None
+    project_id: str | None = None
+    source_session_id: str | None = None
+    scope: str = "user"
+
+
+class FactConflict(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    tenant_id: str
+    fact_a_id: str | None = None
+    fact_b_id: str | None = None
+    conflict_key: str = ""
+    conflict_type: str = "value"
+    status: str
+    resolution: str = ""
+    resolved_by: str | None = None
+    resolved_at: Any = None
+    note: str = ""
+    created_at: Any = None
+    # Present only in the list endpoint (joined entity names).
+    subject_a: str | None = None
+    subject_b: str | None = None
+    object_a: str | None = None
+    object_b: str | None = None
+
+
+class CandidateExtractionCounts(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    events: int
+    lessons: int
+    inserted: int
+    duplicates: int
+    skipped_no_owner: int
+
+
+class ConflictDetectionResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    opened: int
+
+
+class AliasSuggestion(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    alias: str
+    alias_entity_id: str
+    entity_id: str
+    entity_name: str
+
+
+class AliasAccepted(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    alias: str
+    entity_id: str
+
+
+class FactsExtractionResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    written: int
+
+
+class ExtractionEnqueueResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    queued: bool
+    event_type: str
+
+
 # ------------------------------------------------------------- 候选审批
 
 
-@router.get("/api/context/candidates/facts")
+@router.get("/api/context/candidates/facts", response_model=list[FactCandidate], response_model_exclude_unset=True)
 def list_fact_candidates(
     status: str = Query(default="pending", pattern="^(pending|approved|rejected)$"),
     limit: int = Query(default=50, ge=1, le=200),
@@ -141,7 +270,7 @@ def list_fact_candidates(
     return memory_governance.list_fact_candidates(db, auth["tenant"], status=status, limit=limit)
 
 
-@router.post("/api/context/candidates/facts/{candidate_id}/decision")
+@router.post("/api/context/candidates/facts/{candidate_id}/decision", response_model=FactCandidate, response_model_exclude_unset=True)
 def decide_fact_candidate(
     candidate_id: str,
     body: CandidateDecisionRequest,
@@ -165,7 +294,7 @@ def decide_fact_candidate(
     return result
 
 
-@router.get("/api/context/candidates/memories")
+@router.get("/api/context/candidates/memories", response_model=list[MemoryCandidate], response_model_exclude_unset=True)
 def list_memory_candidates(
     status: str = Query(default="pending", pattern="^(pending|approved|rejected)$"),
     user_id: str | None = None,
@@ -179,7 +308,7 @@ def list_memory_candidates(
     )
 
 
-@router.post("/api/context/candidates/extract")
+@router.post("/api/context/candidates/extract", response_model=CandidateExtractionCounts, response_model_exclude_unset=True)
 def extract_experience_candidates(
     body: ExperienceExtractionRequest,
     auth=Depends(current_user),
@@ -195,7 +324,7 @@ def extract_experience_candidates(
     return counts
 
 
-@router.post("/api/context/candidates/memories/{candidate_id}/decision")
+@router.post("/api/context/candidates/memories/{candidate_id}/decision", response_model=MemoryCandidate, response_model_exclude_unset=True)
 def decide_memory_candidate(
     candidate_id: str,
     body: CandidateDecisionRequest,
@@ -222,7 +351,7 @@ def decide_memory_candidate(
 # ------------------------------------------------------------- 冲突裁决
 
 
-@router.get("/api/context/conflicts")
+@router.get("/api/context/conflicts", response_model=list[FactConflict], response_model_exclude_unset=True)
 def list_conflicts(
     status: str = Query(default="open", pattern="^(open|resolved|ignored)$"),
     limit: int = Query(default=50, ge=1, le=200),
@@ -233,14 +362,14 @@ def list_conflicts(
     return memory_governance.list_fact_conflicts(db, auth["tenant"], status=status, limit=limit)
 
 
-@router.post("/api/context/conflicts/detect")
+@router.post("/api/context/conflicts/detect", response_model=ConflictDetectionResult, response_model_exclude_unset=True)
 def detect_conflicts(auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     opened = memory_governance.detect_fact_conflicts(db, auth["tenant"])
     return {"opened": opened}
 
 
-@router.post("/api/context/conflicts/{conflict_id}/dispute")
+@router.post("/api/context/conflicts/{conflict_id}/dispute", response_model=FactConflict, response_model_exclude_unset=True)
 def dispute_conflict(conflict_id: str, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     try:
@@ -254,7 +383,7 @@ def dispute_conflict(conflict_id: str, auth=Depends(current_user), db=Depends(ge
     return result
 
 
-@router.post("/api/context/conflicts/{conflict_id}/resolution")
+@router.post("/api/context/conflicts/{conflict_id}/resolution", response_model=FactConflict, response_model_exclude_unset=True)
 def resolve_conflict(
     conflict_id: str,
     body: ConflictResolutionRequest,
@@ -281,7 +410,7 @@ def resolve_conflict(
 # ------------------------------------------------------------- 别名建议
 
 
-@router.get("/api/context/entities/alias-suggestions")
+@router.get("/api/context/entities/alias-suggestions", response_model=list[AliasSuggestion], response_model_exclude_unset=True)
 def alias_suggestions(
     limit: int = Query(default=20, ge=1, le=100),
     auth=Depends(current_user),
@@ -291,7 +420,7 @@ def alias_suggestions(
     return discover_alias_pairs(db, auth["tenant"], limit=limit)
 
 
-@router.post("/api/context/entities/alias-suggestions", status_code=201)
+@router.post("/api/context/entities/alias-suggestions", status_code=201, response_model=AliasAccepted, response_model_exclude_unset=True)
 def accept_alias_suggestion(
     body: AliasSuggestionRequest,
     auth=Depends(current_user),
@@ -314,7 +443,7 @@ def accept_alias_suggestion(
 # ------------------------------------------------------------- internal 管理面
 
 
-@router.post("/internal/context/facts/extract")
+@router.post("/internal/context/facts/extract", response_model=FactsExtractionResult, response_model_exclude_unset=True)
 async def internal_extract_facts(body: InternalExtractRequest, request: Request):
     """服务间触发规则抽取（文档/事件流水线的补跑入口）。"""
     raw_body = await request.body()
@@ -347,7 +476,7 @@ async def internal_extract_facts(body: InternalExtractRequest, request: Request)
     return await run_in_threadpool(_extract)
 
 
-@router.post("/internal/context/extractions", status_code=202)
+@router.post("/internal/context/extractions", status_code=202, response_model=ExtractionEnqueueResult, response_model_exclude_unset=True)
 async def internal_enqueue_extraction(body: InternalEnqueueRequest, request: Request):
     """服务间登记抽取任务（outbox 可靠管道）。"""
     raw_body = await request.body()

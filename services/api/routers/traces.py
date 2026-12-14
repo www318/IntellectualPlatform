@@ -8,8 +8,10 @@ business keys, so lookups are always scoped by tenant + trace.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict
 
 from services.api.database import get_db
 from services.api.security import current_user
@@ -40,6 +42,43 @@ def _trace(row) -> dict:
     }
 
 
+# --- response models -------------------------------------------------------
+
+
+class TraceView(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    execution_id: str
+    trace_id: str
+    root_span_id: str | None = None
+    status: str
+    started_at: str | None = None
+    completed_at: str | None = None
+    created_at: str | None = None
+
+
+class SpanView(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    trace_id: str
+    span_id: str
+    parent_span_id: str | None = None
+    run_id: str | None = None
+    span_type: str
+    name: str
+    status: str
+    attributes: Any = None
+    started_at: str | None = None
+    ended_at: str | None = None
+    created_at: str | None = None
+
+
+class TraceDetail(TraceView):
+    spans: list[SpanView] = []
+
+
 def _span(row) -> dict:
     return {
         "id": row["id"],
@@ -57,7 +96,7 @@ def _span(row) -> dict:
     }
 
 
-@router.get("/api/runs/{run_id}/traces")
+@router.get("/api/runs/{run_id}/traces", response_model=list[TraceView], response_model_exclude_unset=True)
 def list_run_traces(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
     run = db.execute(
         "SELECT id FROM execution_runs WHERE id=? AND tenant_id=?", (run_id, auth["tenant"])
@@ -71,7 +110,7 @@ def list_run_traces(run_id: str, auth=Depends(current_user), db=Depends(get_db))
     return [_trace(row) for row in rows]
 
 
-@router.get("/api/traces/{trace_id}")
+@router.get("/api/traces/{trace_id}", response_model=TraceDetail, response_model_exclude_unset=True)
 def get_trace(trace_id: str, auth=Depends(current_user), db=Depends(get_db)):
     row = db.execute(
         "SELECT * FROM traces WHERE tenant_id=? AND trace_id=?", (auth["tenant"], trace_id)
@@ -87,7 +126,7 @@ def get_trace(trace_id: str, auth=Depends(current_user), db=Depends(get_db)):
     return view
 
 
-@router.get("/api/traces/{trace_id}/spans")
+@router.get("/api/traces/{trace_id}/spans", response_model=list[SpanView], response_model_exclude_unset=True)
 def list_trace_spans(trace_id: str, auth=Depends(current_user), db=Depends(get_db)):
     trace = db.execute(
         "SELECT 1 FROM traces WHERE tenant_id=? AND trace_id=?", (auth["tenant"], trace_id)

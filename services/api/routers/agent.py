@@ -14,6 +14,7 @@ from typing import Any, Awaitable, Callable  # noqa: F401 - execute_agent_run �
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from services.agent_runtime.approval_gate import is_self_approvable_device_tool, snapshot_digest
@@ -79,7 +80,636 @@ router = APIRouter()
 ACTIVE_RUN_STATUSES = {"queued", "running", "waiting_approval", "waiting_input", "in_progress"}
 
 
-@router.get("/api/agent/tools")
+# --- response models -------------------------------------------------------
+# See costs.py for the pattern: extra="allow" plus response_model_exclude_unset
+# keeps the wire format compatible while publishing the shape. Fields whose
+# runtime type depends on the driver (timestamps, JSONB columns returned as
+# text by the PostgreSQL wrapper) are typed Any.
+
+
+class AgentBuiltinToolAnnotations(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    readOnlyHint: bool
+    destructiveHint: bool
+
+
+class AgentBuiltinTool(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    name: str
+    description: str
+    inputSchema: dict[str, Any]
+    annotations: AgentBuiltinToolAnnotations
+
+
+class AgentBuiltinToolsResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    tools: list[AgentBuiltinTool]
+
+
+class AgentToolRegistryEntry(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    version: str
+    description: str
+    input_schema_json: Any = None
+    input_schema: dict[str, Any] = Field(default_factory=dict)
+    transport: str
+    server_id: str | None = None
+    enabled: bool
+    risk_level: str
+    created_at: Any = None
+
+
+class AgentSummary(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    description: str | None = None
+    status: str
+    max_steps: int
+    is_builtin: bool
+    created_at: Any = None
+
+
+class AgentConfig(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    description: str | None = None
+    max_steps: int
+    status: str
+    harness_id: str | None = None
+    harness_name: str | None = None
+    model_profile_id: str | None = None
+    model_profile_name: str | None = None
+    system_prompt: str | None = None
+    is_builtin: bool
+    agent_version_id: str | None = None
+    agent_version: int
+    version_created_at: Any = None
+
+
+class AgentVersionRef(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    version: int
+
+
+class AgentVersionDiffChange(BaseModel):
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    field: str
+    from_: Any = Field(alias="from")
+    to: Any = None
+
+
+class AgentVersionDiff(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    version_a: AgentVersionRef
+    version_b: AgentVersionRef
+    changed_fields: list[str]
+    changes: list[AgentVersionDiffChange]
+
+
+class AgentVersion(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    version: int
+    name: str
+    description: str | None = None
+    system_prompt: str | None = None
+    harness_id: str | None = None
+    model_profile_id: str | None = None
+    tool_ids: list[Any] = Field(default_factory=list)
+    policy: dict[str, Any] = Field(default_factory=dict)
+    created_at: Any = None
+
+
+class AgentVersionReleased(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    agent_id: str
+    agent_version_id: str
+    version: int
+    environment: str
+    release_status: str
+
+
+class AgentVersionRollback(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    agent_id: str
+    restored_from_version_id: str
+    new_version: int
+    new_version_id: str
+
+
+class AgentDirectoryEntry(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    description: str | None = None
+    status: str
+    max_steps: int
+    is_builtin: bool
+    created_at: Any = None
+    tool_count: int
+    skill_count: int
+    schedule_count: int
+    run_count: int
+    last_run_status: str | None = None
+    last_run_at: Any = None
+    tools: list[str] = Field(default_factory=list)
+
+
+class AgentCreated(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    status: str
+    tools: list[str] = Field(default_factory=list)
+    agent_version_id: str | None = None
+    version: int
+
+
+class AgentDefinitionTool(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    version: str
+    requires_approval: bool
+
+
+class AgentDefinitionConfig(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    agent_id: str
+    name: str
+    description: str | None = None
+    max_steps: int
+    system_prompt: str
+    harness_id: str | None = None
+    model_profile_id: str | None = None
+    tools: list[AgentDefinitionTool] = Field(default_factory=list)
+    policy: dict[str, Any] = Field(default_factory=dict)
+
+
+class AgentUpdated(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    agent_version_id: str | None = None
+    version: int
+    config: AgentDefinitionConfig | None = None
+
+
+class AgentToolBindingResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    agent_id: str
+    tool_id: str
+    enabled: bool
+    requires_approval: bool
+    agent_version_id: str | None = None
+    version: int
+
+
+class AgentDuplicated(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    source_agent_id: str
+    agent_version_id: str | None = None
+    version: int
+
+
+class AgentTenantTool(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    tool_id: str
+    name: str
+    version: str
+    description: str | None = None
+    input_schema: dict[str, Any] = Field(default_factory=dict)
+    risk_level: str
+    transport: str
+    remote_name: str
+    endpoint_url: str | None = None
+    enabled: bool
+    binding_count: int
+
+
+class AgentSkillBinding(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    skill_id: str
+    name: str
+    description: str
+    version: int
+    head_version: int
+    enabled: bool
+
+
+class AgentSkillBound(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    agent_id: str
+    skill_id: str
+    version: int
+    enabled: bool
+
+
+class AgentTool(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    tool_id: str
+    name: str
+    version: str
+    description: str | None = None
+    input_schema: dict[str, Any] = Field(default_factory=dict)
+    risk_level: str
+    transport: str
+    remote_name: str
+    endpoint_url: str | None = None
+    enabled: bool
+    requires_approval: bool
+
+
+class ToolExecutionRecord(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    agent_id: str | None = None
+    run_id: str | None = None
+    requested_by: str | None = None
+    tool_name: str
+    tool_version: str
+    endpoint_url: str
+    status: str
+    arguments_json: Any = None
+    result_json: Any = None
+    error: str
+    duration_ms: int
+    created_at: Any = None
+    completed_at: Any = None
+    transport: str | None = None
+    risk_level: str | None = None
+    arguments: Any = None
+    result: Any = None
+
+
+class AgentWorkspaceWriteDiff(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    path: str
+    diff: str
+    added: int
+    removed: int
+    created: bool
+    truncated: bool
+    binary: bool
+
+
+class AgentToolApproval(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    execution_id: str
+    run_id: str | None = None
+    agent_id: str | None = None
+    requested_by: str
+    resolved_by: str | None = None
+    approver_user_id: str | None = None
+    status: str
+    reason: str
+    expires_at: Any = None
+    created_at: Any = None
+    resolved_at: Any = None
+    tool_name: str
+    arguments_json: Any = None
+    execution_status: str
+    execution_result: Any = None
+    execution_error: str | None = None
+    execution_completed_at: Any = None
+    risk_level: str | None = None
+    transport: str | None = None
+    requested_email: str | None = None
+    resolved_email: str | None = None
+    approver_email: str | None = None
+    feishu_origin: bool
+    feishu_notified_at: Any = None
+    arguments: Any = None
+
+
+class AgentToolApprovalDecision(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    approval_id: str
+    status: str
+    pending_execution: bool | None = None
+    workflow_id: str | None = None
+    result: Any = None
+
+
+class ModelUsageItem(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    purpose: str
+    model: str
+    calls: int
+    prompt_tokens: int
+    completion_tokens: int
+    latency_ms: int
+    ok_calls: int
+
+
+class ModelUsageReport(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    days: int
+    total_calls: int
+    total_prompt_tokens: int
+    total_completion_tokens: int
+    items: list[ModelUsageItem]
+
+
+class AgentRunPlanStep(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    step_id: str
+    tool: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    depends_on: list[str] = Field(default_factory=list)
+    description: str = ""
+
+
+class AgentRunPlan(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    question: str
+    steps: list[AgentRunPlanStep] = Field(default_factory=list)
+
+
+class AgentRunResultStep(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    step_id: str
+    tool: str
+    status: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    result: Any = None
+    error: str | None = None
+    duration_ms: int = 0
+    attempts: int | None = None
+    approval_id: str | None = None
+    question_id: str | None = None
+
+
+class AgentRunResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    run_id: str
+    conversation_id: str | None = None
+    status: str
+    question: str | None = None
+    answer: str | None = None
+    citations: list[dict[str, Any]] | None = None
+    plan: AgentRunPlan | None = None
+    steps: list[AgentRunResultStep] | None = None
+    summary: str | None = None
+    mode: str | None = None
+    approval_id: str | None = None
+    question_id: str | None = None
+    question_options: list[Any] | None = None
+    reused: bool | None = None
+    abandoned: bool | None = None
+
+
+class AgentRunStatus(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    run_id: str
+    status: str
+
+
+class AgentToolReconciliation(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    outcome: str
+    note: str | None = None
+    by: str = ""
+    at: Any = None
+
+
+class AgentRunToolExecution(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    tool_call_id: str | None = None
+    tool_name: str
+    status: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    arguments_sha256: str | None = None
+    idempotency_key: str | None = None
+    attempt_count: int = 0
+    error: str = ""
+    result_summary: str = ""
+    reconciliation: AgentToolReconciliation | None = None
+    created_at: Any = None
+    updated_at: Any = None
+
+
+class AgentRunToolExecutions(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    run_id: str
+    executions: list[AgentRunToolExecution]
+    uncertain_count: int
+
+
+class AgentToolReconciliationResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    run_id: str
+    execution_id: str
+    status: str
+    outcome: str
+    uncertain_remaining: int
+
+
+class AgentRunQuestion(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    question: str
+    options: list[Any] = Field(default_factory=list)
+    created_at: Any = None
+
+
+class AgentRunQuestionResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    question: AgentRunQuestion | None = None
+
+
+class AgentQuestionAnswered(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    question_id: str
+    run_id: str
+    status: str
+
+
+class AgentRunStep(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    step_index: int
+    step_id: str | None = None
+    tool_name: str
+    status: str
+    arguments_json: Any = None
+    result_json: Any = None
+    error: str
+    purpose: str | None = None
+    verification_status: str | None = None
+    changed_files: list[Any] = Field(default_factory=list)
+    created_at: Any = None
+    completed_at: Any = None
+    arguments: Any = None
+    result: Any = None
+
+
+class AgentRunRecord(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    tenant_id: str
+    user_id: str | None = None
+    agent_id: str | None = None
+    knowledge_base_id: str | None = None
+    question: str
+    status: str
+    answer: str
+    error: str
+    created_at: Any = None
+    updated_at: Any = None
+    conversation_id: str | None = None
+    allowed_tools: Any = None
+    max_risk_level: str
+    parent_run_id: str | None = None
+    delegation_depth: int
+    sandbox_profile: str
+    project_id: str | None = None
+    agent_version_id: str | None = None
+    definition_snapshot: Any = None
+    permission_mode: str
+    resume_count: int
+    approval_count: int
+    resume_owner: str | None = None
+    resume_lease_expires_at: Any = None
+    lease_generation: int
+    verification_summary: str | None = None
+    schedule_id: str | None = None
+    root_run_id: str | None = None
+    delegation_step_id: str | None = None
+    child_sequence: int
+    capability_snapshot_json: Any = None
+    task_id: str | None = None
+    device_id: str | None = None
+    worktree_id: str | None = None
+    files_scope: Any = None
+
+
+class AgentRunDetail(AgentRunRecord):
+    steps: list[AgentRunStep] = Field(default_factory=list)
+
+
+class AgentRunListItem(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    question: str
+    status: str
+    created_at: Any = None
+    updated_at: Any = None
+    conversation_id: str | None = None
+    agent_id: str | None = None
+    knowledge_base_id: str | None = None
+    permission_mode: str
+    agent_name: str | None = None
+    knowledge_base_name: str | None = None
+    step_count: int
+    model: str | None = None
+    model_profile_name: str | None = None
+    model_provider_name: str | None = None
+
+
+class FileScopeAuditEntry(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    agent_run_id: str | None = None
+    task_id: str | None = None
+    worktree_id: str | None = None
+    device_id: str | None = None
+    operation: str
+    normalized_path: str
+    decision: str
+    rejection_reason: str
+    created_at: Any = None
+
+
+class AgentConversationSummary(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    title: str
+    knowledge_base_id: str | None = None
+    knowledge_base_name: str | None = None
+    created_at: Any = None
+    updated_at: Any = None
+    last_message: str | None = None
+    last_role: str | None = None
+    message_count: int
+
+
+class AgentMessage(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    run_id: str | None = None
+    role: str
+    content: str
+    citations_json: Any = None
+    citations: list[dict[str, Any]] = Field(default_factory=list)
+    created_at: Any = None
+
+
+class AgentConversationDetail(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    knowledge_base_id: str | None = None
+    title: str
+    created_at: Any = None
+    updated_at: Any = None
+    messages: list[AgentMessage] = Field(default_factory=list)
+
+
+@router.get("/api/agent/tools", response_model=AgentBuiltinToolsResponse, response_model_exclude_unset=True)
 def list_builtin_agent_tools(auth=Depends(current_user)):
     registry = ToolRegistry()
     registry.register(
@@ -175,7 +805,7 @@ def list_builtin_agent_tools(auth=Depends(current_user)):
     return {"tools": registry.describe()}
 
 
-@router.get("/api/tool-registry")
+@router.get("/api/tool-registry", response_model=list[AgentToolRegistryEntry], response_model_exclude_unset=True)
 def list_tool_registry(auth=Depends(current_user), db=Depends(get_db)):
     tools = db.execute(
         "SELECT id,name,version,description,input_schema_json,transport,server_id,enabled,risk_level,created_at "
@@ -184,7 +814,7 @@ def list_tool_registry(auth=Depends(current_user), db=Depends(get_db)):
     return [{**dict(tool), "input_schema": json.loads(tool["input_schema_json"])} for tool in tools]
 
 
-@router.get("/api/agents")
+@router.get("/api/agents", response_model=list[AgentSummary], response_model_exclude_unset=True)
 def list_agents(auth=Depends(current_user), db=Depends(get_db)):
     rows = db.execute(
         "SELECT id,name,description,status,max_steps,is_builtin,created_at "
@@ -194,7 +824,7 @@ def list_agents(auth=Depends(current_user), db=Depends(get_db)):
     return [dict(row) for row in rows]
 
 
-@router.get("/api/agents/{agent_id}/config")
+@router.get("/api/agents/{agent_id}/config", response_model=AgentConfig, response_model_exclude_unset=True)
 def get_agent_config(agent_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """Current mutable configuration plus the latest immutable version."""
     row = db.execute(
@@ -231,7 +861,7 @@ def get_agent_config(agent_id: str, auth=Depends(current_user), db=Depends(get_d
     }
 
 
-@router.get("/api/agents/{agent_id}/versions")
+@router.get("/api/agents/{agent_id}/versions", response_model=list[AgentVersion], response_model_exclude_unset=True)
 def list_agent_versions(agent_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """Immutable configuration snapshots, newest first."""
     agent = db.execute(
@@ -268,7 +898,12 @@ def list_agent_versions(agent_id: str, auth=Depends(current_user), db=Depends(ge
     ]
 
 
-@router.post("/api/agents/{agent_id}/versions/{version_id}/release", status_code=201)
+@router.post(
+    "/api/agents/{agent_id}/versions/{version_id}/release",
+    status_code=201,
+    response_model=AgentVersionReleased,
+    response_model_exclude_unset=True,
+)
 def release_agent_version(
     agent_id: str,
     version_id: str,
@@ -306,7 +941,11 @@ def release_agent_version(
     }
 
 
-@router.get("/api/agents/{agent_id}/versions/{version_a}/diff/{version_b}")
+@router.get(
+    "/api/agents/{agent_id}/versions/{version_a}/diff/{version_b}",
+    response_model=AgentVersionDiff,
+    response_model_exclude_unset=True,
+)
 def diff_agent_versions(
     agent_id: str, version_a: str, version_b: str, auth=Depends(current_user), db=Depends(get_db)
 ):
@@ -322,7 +961,12 @@ def diff_agent_versions(
     return diff
 
 
-@router.post("/api/agents/{agent_id}/versions/{version_id}/rollback", status_code=201)
+@router.post(
+    "/api/agents/{agent_id}/versions/{version_id}/rollback",
+    status_code=201,
+    response_model=AgentVersionRollback,
+    response_model_exclude_unset=True,
+)
 def rollback_agent_version(
     agent_id: str, version_id: str, auth=Depends(current_user), db=Depends(get_db)
 ):
@@ -347,7 +991,7 @@ def rollback_agent_version(
     }
 
 
-@router.get("/api/agents/directory")
+@router.get("/api/agents/directory", response_model=list[AgentDirectoryEntry], response_model_exclude_unset=True)
 def agent_directory(auth=Depends(current_user), db=Depends(get_db)):
     """Employee-facing directory: what each Agent can do and when it last ran.
 
@@ -379,7 +1023,7 @@ def agent_directory(auth=Depends(current_user), db=Depends(get_db)):
     return [{**dict(row), "tools": tools.get(str(row["id"]), [])} for row in rows]
 
 
-@router.post("/api/agents", status_code=201)
+@router.post("/api/agents", status_code=201, response_model=AgentCreated, response_model_exclude_unset=True)
 def create_agent(body: AgentCreateRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     tool_ids = body.tool_ids
@@ -410,7 +1054,7 @@ def create_agent(body: AgentCreateRequest, auth=Depends(current_user), db=Depend
     }
 
 
-@router.patch("/api/agents/{agent_id}")
+@router.patch("/api/agents/{agent_id}", response_model=AgentUpdated, response_model_exclude_unset=True)
 def update_agent(
     agent_id: str,
     body: AgentUpdateRequest,
@@ -486,7 +1130,11 @@ def update_agent(
     }
 
 
-@router.put("/api/agents/{agent_id}/tools/{tool_id}")
+@router.put(
+    "/api/agents/{agent_id}/tools/{tool_id}",
+    response_model=AgentToolBindingResult,
+    response_model_exclude_unset=True,
+)
 def bind_agent_tool(agent_id: str, tool_id: str, body: AgentToolBindingRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     agent = db.execute("SELECT id,is_builtin FROM agent_definitions WHERE id=? AND tenant_id=?", (agent_id, auth["tenant"])).fetchone()
@@ -507,7 +1155,12 @@ def bind_agent_tool(agent_id: str, tool_id: str, body: AgentToolBindingRequest, 
     }
 
 
-@router.post("/api/agents/{agent_id}/duplicate", status_code=201)
+@router.post(
+    "/api/agents/{agent_id}/duplicate",
+    status_code=201,
+    response_model=AgentDuplicated,
+    response_model_exclude_unset=True,
+)
 def duplicate_agent(agent_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """Copy an Agent definition into an editable custom Agent.
 
@@ -565,7 +1218,7 @@ def duplicate_agent(agent_id: str, auth=Depends(current_user), db=Depends(get_db
     }
 
 
-@router.get("/api/tools")
+@router.get("/api/tools", response_model=list[AgentTenantTool], response_model_exclude_unset=True)
 def list_tenant_tools(auth=Depends(current_user), db=Depends(get_db)):
     """Every tool registered for this tenant, whether bound to an Agent or not."""
     rows = db.execute(
@@ -587,7 +1240,7 @@ def list_tenant_tools(auth=Depends(current_user), db=Depends(get_db)):
     ]
 
 
-@router.get("/api/agents/{agent_id}/skills")
+@router.get("/api/agents/{agent_id}/skills", response_model=list[AgentSkillBinding], response_model_exclude_unset=True)
 def list_agent_skills(agent_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """绑定到 Agent 的技能清单（G4）：带钉定版本。"""
     rows = db.execute(
@@ -610,7 +1263,11 @@ def list_agent_skills(agent_id: str, auth=Depends(current_user), db=Depends(get_
     ]
 
 
-@router.put("/api/agents/{agent_id}/skills/{skill_id}")
+@router.put(
+    "/api/agents/{agent_id}/skills/{skill_id}",
+    response_model=AgentSkillBound,
+    response_model_exclude_unset=True,
+)
 def bind_agent_skill(agent_id: str, skill_id: str, body: dict, auth=Depends(current_user), db=Depends(get_db)):
     """绑定/更新一个 Agent 技能（version 可钉定历史版本；enabled=false 解绑保留记录）。"""
     require_admin(db, auth)
@@ -654,7 +1311,7 @@ def bind_agent_skill(agent_id: str, skill_id: str, body: dict, auth=Depends(curr
     return {"agent_id": agent_id, "skill_id": skill_id, "version": version, "enabled": enabled}
 
 
-@router.get("/api/agents/{agent_id}/tools")
+@router.get("/api/agents/{agent_id}/tools", response_model=list[AgentTool], response_model_exclude_unset=True)
 def list_agent_tools(agent_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """The tools bound to an Agent, with the schema the Agent may call."""
     rows = db.execute(
@@ -677,7 +1334,7 @@ def list_agent_tools(agent_id: str, auth=Depends(current_user), db=Depends(get_d
     ]
 
 
-@router.get("/api/tool-executions")
+@router.get("/api/tool-executions", response_model=list[ToolExecutionRecord], response_model_exclude_unset=True)
 def list_tool_executions(limit: int = 100, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     limit = min(max(limit, 1), 500)
@@ -757,7 +1414,11 @@ def _workspace_write_diff(
     }
 
 
-@router.get("/api/tool-approvals/{approval_id}/diff")
+@router.get(
+    "/api/tool-approvals/{approval_id}/diff",
+    response_model=AgentWorkspaceWriteDiff,
+    response_model_exclude_unset=True,
+)
 def get_tool_approval_diff(approval_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """Text diff for a pending workspace write, read from the run's workspace.
 
@@ -835,7 +1496,7 @@ def get_tool_approval_diff(approval_id: str, auth=Depends(current_user), db=Depe
     return result
 
 
-@router.get("/api/tool-approvals")
+@router.get("/api/tool-approvals", response_model=list[AgentToolApproval], response_model_exclude_unset=True)
 def list_tool_approvals(auth=Depends(current_user), db=Depends(get_db)):
     """Approval inbox with requester/approver, execution and Feishu delivery state."""
     require_admin(db, auth)
@@ -846,7 +1507,11 @@ def list_tool_approvals(auth=Depends(current_user), db=Depends(get_db)):
     return [_approval_payload(row) for row in rows]
 
 
-@router.get("/api/tool-approvals/{approval_id}")
+@router.get(
+    "/api/tool-approvals/{approval_id}",
+    response_model=AgentToolApproval,
+    response_model_exclude_unset=True,
+)
 def get_tool_approval(approval_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """Single approval for the mobile detail screen; no full inbox scan."""
     require_admin(db, auth)
@@ -859,7 +1524,11 @@ def get_tool_approval(approval_id: str, auth=Depends(current_user), db=Depends(g
     return _approval_payload(row)
 
 
-@router.post("/api/tool-approvals/{approval_id}/decision")
+@router.post(
+    "/api/tool-approvals/{approval_id}/decision",
+    response_model=AgentToolApprovalDecision,
+    response_model_exclude_unset=True,
+)
 async def decide_tool_approval(approval_id: str, body: ToolApprovalDecisionRequest, background_tasks: BackgroundTasks, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     approval = db.execute("SELECT a.*,e.id AS execution_id,e.run_id,e.step_id,e.agent_id,e.tool_id,e.tool_name,e.arguments_json,e.tenant_id AS execution_tenant,t.transport,t.remote_name,t.version,t.input_schema_json,t.name AS tool_definition_name,s.endpoint_url,s.auth_env,s.protocol_version FROM tool_approvals a JOIN tool_executions e ON e.id=a.execution_id LEFT JOIN tool_definitions t ON t.id=e.tool_id LEFT JOIN mcp_servers s ON s.id=t.server_id WHERE a.id=? AND a.tenant_id=?", (approval_id, auth["tenant"])).fetchone()
@@ -1402,7 +2071,7 @@ def _fail_expired_resume(db, tenant_id: str, run_id: str, user_id: str, message:
     )
 
 
-@router.get("/api/model-usage")
+@router.get("/api/model-usage", response_model=ModelUsageReport, response_model_exclude_unset=True)
 def model_usage_report(days: int = 7, auth=Depends(current_user), db=Depends(get_db)):
     """Tenant-scoped LLM spend, grouped by purpose and model.
 
@@ -1496,12 +2165,12 @@ async def execute_agent_run(
     )
 
 
-@router.post("/api/knowledge-bases/{kb_id}/agent")
+@router.post("/api/knowledge-bases/{kb_id}/agent", response_model=AgentRunResult, response_model_exclude_unset=True)
 async def run_agent(kb_id: str, body: QueryRequest, auth=Depends(current_user), db=Depends(get_db)):
     return await execute_agent_run(kb_id, body, auth, db)
 
 
-@router.post("/api/agent/chat")
+@router.post("/api/agent/chat", response_model=AgentRunResult, response_model_exclude_unset=True)
 async def chat_without_knowledge_base(body: QueryRequest, auth=Depends(current_user), db=Depends(get_db)):
     """不绑定知识库的 Agent 对话。
 
@@ -1511,7 +2180,7 @@ async def chat_without_knowledge_base(body: QueryRequest, auth=Depends(current_u
     return await execute_agent_run(None, body, auth, db)
 
 
-@router.post("/api/agent/runs", status_code=201)
+@router.post("/api/agent/runs", status_code=201, response_model=AgentRunResult, response_model_exclude_unset=True)
 async def create_agent_run(body: AgentRunRequest, auth=Depends(current_user), db=Depends(get_db)):
     query = QueryRequest(
         question=body.question, limit=body.limit,
@@ -1548,7 +2217,7 @@ async def create_agent_run(body: AgentRunRequest, auth=Depends(current_user), db
     return queued
 
 
-@router.post("/api/agent/runs/{run_id}/resume")
+@router.post("/api/agent/runs/{run_id}/resume", response_model=AgentRunResult, response_model_exclude_unset=True)
 async def resume_agent_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
     row = db.execute(
         "SELECT knowledge_base_id,question,agent_id,status,allowed_tools,max_risk_level "
@@ -1569,7 +2238,7 @@ async def resume_agent_run(run_id: str, auth=Depends(current_user), db=Depends(g
     )
 
 
-@router.post("/api/agent/runs/{run_id}/cancel")
+@router.post("/api/agent/runs/{run_id}/cancel", response_model=AgentRunStatus, response_model_exclude_unset=True)
 def cancel_agent_run(
     run_id: str,
     auth=Depends(current_user),
@@ -1633,7 +2302,7 @@ def cancel_agent_run(
     return {"run_id": run_id, "status": "cancelled"}
 
 
-@router.post("/api/agent/runs/{run_id}/retry")
+@router.post("/api/agent/runs/{run_id}/retry", response_model=AgentRunStatus, response_model_exclude_unset=True)
 def retry_agent_run(
     run_id: str,
     background_tasks: BackgroundTasks,
@@ -1745,7 +2414,11 @@ def _tool_execution_item(row) -> dict:
     }
 
 
-@router.get("/api/agent/runs/{run_id}/tool-executions")
+@router.get(
+    "/api/agent/runs/{run_id}/tool-executions",
+    response_model=AgentRunToolExecutions,
+    response_model_exclude_unset=True,
+)
 def list_agent_run_tool_executions(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """Execution ledger for one run: what was called, with what, and how it ended.
 
@@ -1770,7 +2443,11 @@ def list_agent_run_tool_executions(run_id: str, auth=Depends(current_user), db=D
     }
 
 
-@router.post("/api/agent/runs/{run_id}/tool-executions/{execution_id}/reconcile")
+@router.post(
+    "/api/agent/runs/{run_id}/tool-executions/{execution_id}/reconcile",
+    response_model=AgentToolReconciliationResult,
+    response_model_exclude_unset=True,
+)
 def reconcile_agent_tool_execution(
     run_id: str,
     execution_id: str,
@@ -1913,7 +2590,11 @@ async def resume_run_in_background(
         db.close()
 
 
-@router.post("/api/agent/questions/{question_id}/answer")
+@router.post(
+    "/api/agent/questions/{question_id}/answer",
+    response_model=AgentQuestionAnswered,
+    response_model_exclude_unset=True,
+)
 def answer_agent_question(
     question_id: str,
     body: AgentQuestionAnswerRequest,
@@ -1985,7 +2666,11 @@ def answer_agent_question(
     return {"question_id": question_id, "run_id": str(row["run_id"]), "status": "answered"}
 
 
-@router.get("/api/agent/runs/{run_id}/question")
+@router.get(
+    "/api/agent/runs/{run_id}/question",
+    response_model=AgentRunQuestionResponse,
+    response_model_exclude_unset=True,
+)
 def get_agent_run_question(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """The pending question a paused run is waiting for.
 
@@ -2017,7 +2702,7 @@ def get_agent_run_question(run_id: str, auth=Depends(current_user), db=Depends(g
     }
 
 
-@router.get("/api/agent/runs/{run_id}")
+@router.get("/api/agent/runs/{run_id}", response_model=AgentRunDetail, response_model_exclude_unset=True)
 def get_agent_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
     run = db.execute("SELECT * FROM agent_runs WHERE id=? AND tenant_id=? AND user_id=?", (run_id, auth["tenant"], auth["sub"])).fetchone()
     if not run:
@@ -2044,7 +2729,11 @@ def get_agent_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
     return {**dict(run), "steps": rendered_steps}
 
 
-@router.get("/api/agent/runs/{run_id}/files-scope-audit")
+@router.get(
+    "/api/agent/runs/{run_id}/files-scope-audit",
+    response_model=list[FileScopeAuditEntry],
+    response_model_exclude_unset=True,
+)
 def get_agent_run_files_scope_audit(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
     run = db.execute(
         "SELECT id,user_id FROM agent_runs WHERE id=? AND tenant_id=?",
@@ -2063,7 +2752,7 @@ def get_agent_run_files_scope_audit(run_id: str, auth=Depends(current_user), db=
     return [dict(row) for row in rows]
 
 
-@router.get("/api/agent/runs")
+@router.get("/api/agent/runs", response_model=list[AgentRunListItem], response_model_exclude_unset=True)
 def list_agent_runs(limit: int = Query(default=20, ge=1, le=100),
                     auth=Depends(current_user), db=Depends(get_db)):
     """The signed-in user's recent runs, newest first.
@@ -2110,7 +2799,11 @@ def list_agent_runs(limit: int = Query(default=20, ge=1, le=100),
     return result
 
 
-@router.get("/api/agent/conversations")
+@router.get(
+    "/api/agent/conversations",
+    response_model=list[AgentConversationSummary],
+    response_model_exclude_unset=True,
+)
 def list_agent_conversations(limit: int = Query(default=20, ge=1, le=100),
                              auth=Depends(current_user), db=Depends(get_db)):
     """Conversation list for the workbench sidebar, with a last-message preview."""
@@ -2127,7 +2820,11 @@ def list_agent_conversations(limit: int = Query(default=20, ge=1, le=100),
     return [dict(row) for row in rows]
 
 
-@router.get("/api/agent/conversations/{conversation_id}")
+@router.get(
+    "/api/agent/conversations/{conversation_id}",
+    response_model=AgentConversationDetail,
+    response_model_exclude_unset=True,
+)
 def get_agent_conversation(conversation_id: str, auth=Depends(current_user), db=Depends(get_db)):
     conversation = db.execute("SELECT id,knowledge_base_id,title,created_at,updated_at FROM agent_conversations WHERE id=? AND tenant_id=? AND user_id=?", (conversation_id, auth["tenant"], auth["sub"])).fetchone()
     if not conversation:

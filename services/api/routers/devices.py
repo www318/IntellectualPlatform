@@ -12,9 +12,10 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime
-from typing import Iterator
+from typing import Any, Iterator
 
 from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel, ConfigDict
 
 from services.agent_runtime import device_catalog
 from services.agent_runtime.device_tools import disconnect_device, online_device_ids
@@ -36,6 +37,132 @@ DEVICE_STATUSES = {"active", "pending", "revoked"}
 
 #: 与 ``device_requests.status`` 的 CHECK 约束一致，用于查询过滤与报错文案。
 REQUEST_STATUSES = {"pending", "ok", "failed", "timeout", "offline"}
+
+
+# --- response models -------------------------------------------------------
+# See services/api/routers/runs.py for the convention: ``extra="allow"`` plus
+# ``response_model_exclude_unset=True`` keeps the wire format unchanged while
+# publishing a named schema. JSONB columns come back as JSON text through the
+# connection layer, so schema-like fields stay ``Any``.
+
+
+class DeviceView(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    platform: str
+    status: str
+    workspace: str | None = None
+    capabilities: list[str] = []
+    online: bool | None = None
+    last_seen_at: Any = None
+    created_at: Any = None
+
+
+class DeviceRegistered(DeviceView):
+    token: str
+
+
+class DeviceUpdated(DeviceView):
+    disconnected: bool | None = None
+
+
+class DeviceListResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    devices: list[DeviceView]
+    gateway: str
+
+
+class DeviceStatusResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    status: str
+    disconnected: bool | None = None
+
+
+class DevicePurged(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    deleted: bool
+    disconnected: bool
+
+
+class DeviceToken(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    device_id: str
+    token: str
+
+
+class DeviceCapabilities(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    capabilities: list[str]
+    disconnected: bool
+    reconnect_required: bool
+
+
+class DeviceToolCatalogItem(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    tool_id: str
+    name: str
+    local_service_id: str
+    remote_name: str
+    display_name: str
+    revision: int
+    schema_digest: str
+    input_schema: Any = None
+    risk_level: str
+    enabled: bool
+
+
+class DeviceToolCatalog(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    revision: int
+    published_at: Any = None
+    tools: list[DeviceToolCatalogItem]
+    device_id: str
+    device_name: str
+
+
+class DeviceToolCatalogPublish(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    revision: int
+    added: list[str]
+    updated: list[str]
+    unchanged: list[str]
+    removed: list[str]
+    tool_count: int
+
+
+class DeviceRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    tool_name: str
+    status: str
+    arguments: dict[str, Any]
+    result_bytes: int | None = None
+    error: str | None = None
+    run_id: str | None = None
+    created_at: Any = None
+    completed_at: Any = None
+    duration_ms: int | None = None
+
+
+class DeviceRequestList(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    device_id: str
+    requests: list[DeviceRequest]
 
 
 def _device(db, tenant_id: str, device_id: str):
@@ -128,7 +255,7 @@ def device_identity(
         db.close()
 
 
-@router.post("/api/devices/{device_id}/tool-catalog")
+@router.post("/api/devices/{device_id}/tool-catalog", response_model=DeviceToolCatalogPublish, response_model_exclude_unset=True)
 def publish_device_tool_catalog(
     device_id: str,
     body: DeviceCatalogRequest,
@@ -155,7 +282,7 @@ def publish_device_tool_catalog(
     return result
 
 
-@router.get("/api/devices/{device_id}/tool-catalog")
+@router.get("/api/devices/{device_id}/tool-catalog", response_model=DeviceToolCatalog, response_model_exclude_unset=True)
 def get_device_tool_catalog(
     device_id: str,
     auth=Depends(current_user),
@@ -181,7 +308,7 @@ def _describe(row, capabilities: list[str], online: bool | None) -> dict:
     }
 
 
-@router.post("/api/devices", status_code=201)
+@router.post("/api/devices", status_code=201, response_model=DeviceRegistered, response_model_exclude_unset=True)
 def register_device(body: DeviceCreateRequest, auth=Depends(current_user), db=Depends(get_db)):
     """注册本机设备，产生一条待批准的配对请求。
 
@@ -214,7 +341,7 @@ def register_device(body: DeviceCreateRequest, auth=Depends(current_user), db=De
     }
 
 
-@router.post("/api/devices/{device_id}/approve")
+@router.post("/api/devices/{device_id}/approve", response_model=DeviceView, response_model_exclude_unset=True)
 def approve_device_pairing(device_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """批准配对请求：之后设备才能连上网关并执行已授权能力。"""
     require_admin(db, auth)
@@ -237,7 +364,7 @@ def approve_device_pairing(device_id: str, auth=Depends(current_user), db=Depend
     return _describe(_device(db, auth["tenant"], device_id), capabilities, None)
 
 
-@router.post("/api/devices/{device_id}/reject")
+@router.post("/api/devices/{device_id}/reject", response_model=DeviceStatusResult, response_model_exclude_unset=True)
 def reject_device_pairing(device_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """拒绝配对请求：设备转为 revoked，保留行与审计，不在列表里反复出现。"""
     require_admin(db, auth)
@@ -253,7 +380,7 @@ def reject_device_pairing(device_id: str, auth=Depends(current_user), db=Depends
     return {"id": device_id, "status": "revoked"}
 
 
-@router.get("/api/devices")
+@router.get("/api/devices", response_model=DeviceListResponse, response_model_exclude_unset=True)
 def list_devices(auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     rows = db.execute(
@@ -277,7 +404,7 @@ def list_devices(auth=Depends(current_user), db=Depends(get_db)):
     }
 
 
-@router.patch("/api/devices/{device_id}")
+@router.patch("/api/devices/{device_id}", response_model=DeviceUpdated, response_model_exclude_unset=True)
 def update_device(device_id: str, body: DeviceUpdateRequest,
                   auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
@@ -322,7 +449,7 @@ def update_device(device_id: str, body: DeviceUpdateRequest,
     return payload
 
 
-@router.delete("/api/devices/{device_id}")
+@router.delete("/api/devices/{device_id}", response_model=DeviceStatusResult, response_model_exclude_unset=True)
 def revoke_device(device_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """软吊销：保留行与审计历史，之后这条设备再也连不上。"""
     require_admin(db, auth)
@@ -340,7 +467,7 @@ def revoke_device(device_id: str, auth=Depends(current_user), db=Depends(get_db)
     }
 
 
-@router.delete("/api/devices/{device_id}/purge")
+@router.delete("/api/devices/{device_id}/purge", response_model=DevicePurged, response_model_exclude_unset=True)
 def purge_device(device_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """物理删除设备：只允许删除已吊销的设备。
 
@@ -359,7 +486,7 @@ def purge_device(device_id: str, auth=Depends(current_user), db=Depends(get_db))
     return {"id": device_id, "deleted": True, "disconnected": dropped}
 
 
-@router.post("/api/devices/{device_id}/token")
+@router.post("/api/devices/{device_id}/token", response_model=DeviceToken, response_model_exclude_unset=True)
 def issue_device_token(device_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """重新配对：把派生令牌再给一次（重装客户端时用，不需要新建设备）。"""
     require_admin(db, auth)
@@ -373,7 +500,7 @@ def issue_device_token(device_id: str, auth=Depends(current_user), db=Depends(ge
     return {"device_id": device_id, "token": _token(auth["tenant"], device_id)}
 
 
-@router.put("/api/devices/{device_id}/capabilities")
+@router.put("/api/devices/{device_id}/capabilities", response_model=DeviceCapabilities, response_model_exclude_unset=True)
 def set_device_capabilities(device_id: str, body: DeviceCapabilitiesRequest,
                             auth=Depends(current_user), db=Depends(get_db)):
     """用完整集合覆盖授权：集合里没有的工具会被真正收回，而不是留一条 granted=false。"""
@@ -416,7 +543,7 @@ def _arguments(raw) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-@router.get("/api/devices/{device_id}/requests")
+@router.get("/api/devices/{device_id}/requests", response_model=DeviceRequestList, response_model_exclude_unset=True)
 def list_device_requests(device_id: str, limit: int = 50, status: str | None = None,
                          auth=Depends(current_user), db=Depends(get_db)):
     """这台设备最近的下发审计：谁调了什么、成功与否、错误原因、耗时。

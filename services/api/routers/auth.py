@@ -10,8 +10,11 @@ import logging
 import io
 import uuid
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
+from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
 
 from services.api import identity, object_storage
@@ -34,6 +37,99 @@ router = APIRouter()
 MAX_AVATAR_BYTES = 2 * 1024 * 1024
 
 
+# --- response models -------------------------------------------------------
+# See services/api/routers/runs.py for the convention: ``extra="allow"`` plus
+# ``response_model_exclude_unset=True`` keeps the wire format unchanged while
+# publishing a named schema. Timestamps stay ``Any`` (datetime or ISO string),
+# and jsonb columns are loaded as JSON text, so ``details`` is ``Any`` too.
+
+
+class AuthUser(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str | None = None
+    tenant_id: str | None = None
+    email: str | None = None
+    name: str | None = None
+
+
+class AuthSession(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    access_token: str
+    refresh_token: str
+    token_type: str
+    expires_in: int | None = None
+    user: AuthUser
+    tenant_slug: str | None = None
+
+
+class PairingCode(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    code: str
+    expires_at: Any = None
+    expires_in: int | None = None
+
+
+class UserProfile(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    tenant_id: str
+    email: str
+    display_name: str
+    bio: str | None = None
+    profile_updated_at: Any = None
+    avatar_url: str | None = None
+    roles: list[str] = []
+
+
+class Organization(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    tenant_id: str
+    name: str
+    created_at: Any = None
+    department_count: int | None = None
+
+
+class OrganizationCreated(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+
+
+class Department(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    organization_id: str
+
+
+class TenantUser(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    email: str
+    display_name: str
+
+
+class AuditLog(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    user_id: str | None = None
+    action: str
+    resource_type: str
+    resource_id: str
+    details: Any = None
+    created_at: Any = None
+
+
 def _forward(call):
     try:
         return call()
@@ -41,7 +137,7 @@ def _forward(call):
         raise HTTPException(error.status_code, error.detail) from None
 
 
-@router.post("/api/auth/register", status_code=201)
+@router.post("/api/auth/register", status_code=201, response_model=AuthSession, response_model_exclude_unset=True)
 def register(body: RegisterRequest, db=Depends(get_db)):
     session = _forward(lambda: identity.register(body.tenant_name, body.name, body.email, body.password))
     tenant_id, user_id = session["user"]["tenant_id"], session["user"]["id"]
@@ -58,14 +154,14 @@ def register(body: RegisterRequest, db=Depends(get_db)):
     return session
 
 
-@router.post("/api/auth/login")
+@router.post("/api/auth/login", response_model=AuthSession, response_model_exclude_unset=True)
 def login(body: LoginRequest):
     if not body.tenant_slug:
         raise HTTPException(422, "tenant_slug is required")
     return _forward(lambda: identity.login(body.tenant_slug, body.email, body.password))
 
 
-@router.post("/api/auth/refresh")
+@router.post("/api/auth/refresh", response_model=AuthSession, response_model_exclude_unset=True)
 def refresh(body: RefreshRequest):
     return _forward(lambda: identity.refresh(body.refresh_token))
 
@@ -79,7 +175,7 @@ def logout(request: Request, body: LogoutRequest | None = None, auth=Depends(cur
     return Response(status_code=204)
 
 
-@router.post("/api/auth/pairing-codes")
+@router.post("/api/auth/pairing-codes", response_model=PairingCode, response_model_exclude_unset=True)
 def create_pairing_code(request: Request, auth=Depends(current_user)):
     """已登录的桌面端生成一次性手机配对码。"""
     header = request.headers.get("authorization", "")
@@ -87,7 +183,7 @@ def create_pairing_code(request: Request, auth=Depends(current_user)):
     return _forward(lambda: identity.create_pairing_code(token))
 
 
-@router.post("/api/auth/pairing-codes/redeem")
+@router.post("/api/auth/pairing-codes/redeem", response_model=AuthSession, response_model_exclude_unset=True)
 def redeem_pairing_code(body: PairingRedeemRequest):
     """手机扫码后凭配对码换取令牌；接口匿名，码本身即凭证。"""
     return _forward(lambda: identity.redeem_pairing_code(body.code))
@@ -105,12 +201,12 @@ def _profile(db, auth):
     return user
 
 
-@router.get("/api/auth/me")
+@router.get("/api/auth/me", response_model=UserProfile, response_model_exclude_unset=True)
 def me(auth=Depends(current_user), db=Depends(get_db)):
     return _profile(db, auth)
 
 
-@router.patch("/api/auth/me")
+@router.patch("/api/auth/me", response_model=UserProfile, response_model_exclude_unset=True)
 def update_profile(body: ProfileUpdateRequest, auth=Depends(current_user), db=Depends(get_db)):
     if not body.model_fields_set:
         raise HTTPException(422, "No profile fields were provided")
@@ -141,7 +237,7 @@ def _prepare_avatar(data: bytes, declared_type: str | None) -> bytes:
         raise HTTPException(415, "Avatar must be a valid PNG, JPEG or WebP image") from error
 
 
-@router.post("/api/auth/me/avatar")
+@router.post("/api/auth/me/avatar", response_model=UserProfile, response_model_exclude_unset=True)
 async def upload_avatar(file: UploadFile = File(...), auth=Depends(current_user), db=Depends(get_db)):
     user = user_row(db, auth["sub"])
     data = await file.read(MAX_AVATAR_BYTES + 1)
@@ -183,7 +279,7 @@ async def upload_avatar(file: UploadFile = File(...), auth=Depends(current_user)
     return await run_in_threadpool(_store)
 
 
-@router.delete("/api/auth/me/avatar")
+@router.delete("/api/auth/me/avatar", response_model=UserProfile, response_model_exclude_unset=True)
 def delete_avatar(auth=Depends(current_user), db=Depends(get_db)):
     user = user_row(db, auth["sub"])
     if not user["avatar_key"]:
@@ -201,7 +297,7 @@ def delete_avatar(auth=Depends(current_user), db=Depends(get_db)):
     return _profile(db, auth)
 
 
-@router.get("/api/organizations")
+@router.get("/api/organizations", response_model=list[Organization], response_model_exclude_unset=True)
 def list_organizations(auth=Depends(current_user), db=Depends(get_db)):
     return [dict(row) for row in db.execute(
         "SELECT o.*, COUNT(d.id) AS department_count FROM organizations o "
@@ -210,7 +306,7 @@ def list_organizations(auth=Depends(current_user), db=Depends(get_db)):
     ).fetchall()]
 
 
-@router.get("/api/departments")
+@router.get("/api/departments", response_model=list[Department], response_model_exclude_unset=True)
 def list_departments(auth=Depends(current_user), db=Depends(get_db)):
     """Departments available as skill visibility targets."""
     rows = db.execute(
@@ -223,7 +319,7 @@ def list_departments(auth=Depends(current_user), db=Depends(get_db)):
     ]
 
 
-@router.get("/api/users")
+@router.get("/api/users", response_model=list[TenantUser], response_model_exclude_unset=True)
 def list_tenant_users(auth=Depends(current_user), db=Depends(get_db)):
     """Admin-only identity choices for document visibility controls."""
     require_admin(db, auth)
@@ -234,7 +330,7 @@ def list_tenant_users(auth=Depends(current_user), db=Depends(get_db)):
     return [dict(row) for row in rows]
 
 
-@router.post("/api/organizations", status_code=201)
+@router.post("/api/organizations", status_code=201, response_model=OrganizationCreated, response_model_exclude_unset=True)
 def create_organization(body: OrganizationRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     org_id = str(uuid.uuid4())
@@ -253,7 +349,7 @@ def create_organization(body: OrganizationRequest, auth=Depends(current_user), d
     return {"id": org_id, "name": body.name}
 
 
-@router.get("/api/audit-logs")
+@router.get("/api/audit-logs", response_model=list[AuditLog], response_model_exclude_unset=True)
 def list_audit_logs(limit: int = 100, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     limit = max(1, min(limit, 500))
