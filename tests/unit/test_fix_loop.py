@@ -139,3 +139,21 @@ def test_load_team_run_parses_string_jsonb_dependencies():
 
     view = team_runtime.load_team_run(FakeDb(), "tenant", "r1")
     assert view["tasks"][0]["depends_on"] == ["fix"]
+
+
+def test_regression_requires_all_original_checks_and_fresh_evidence():
+    source = fix_loop.parse_verdict(json.dumps(VERDICT))
+    checks = [{"id": key, "verdict": "PASS", "evidence": {"artifact_ids": ["new"]}}
+              for key in ("c1", "c2")]
+
+    def validate(items):
+        return fix_loop.validate_regression(source, json.dumps({"checks": items}))
+
+    assert validate(checks) == ["new"]
+    for invalid in [
+        checks[1:], checks + checks, VERDICT["checks"],
+        [checks[0], dict(checks[1], evidence={})],
+        [checks[0], dict(checks[1], evidence={"artifact_ids": ["art-2"]})],
+    ]:
+        with pytest.raises(fix_loop.FixLoopError):
+            validate(invalid)

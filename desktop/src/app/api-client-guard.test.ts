@@ -41,7 +41,7 @@ describe("API client 收敛守卫", () => {
 
   it("API 基址只在 app/api.ts 中定义", () => {
     const owners = sourceFiles(SRC).filter((file) =>
-      /https?:\/\/(localhost|127\.0\.0\.1):18000/.test(readFileSync(file, "utf8")),
+      /https?:\/\/(localhost|127\.0\.0\.1):(?:18000|18080)/.test(readFileSync(file, "utf8")),
     );
     expect(owners.map((file) => relative(SRC, file))).toEqual(["app/api.ts"]);
   });

@@ -402,6 +402,7 @@ class ChatContextRequest(BaseModel):
 
 
 class QueryRequest(BaseModel):
+    text_only: bool = Field(default=False, description="只生成回答，跳过工具规划，限只读普通对话")
     question: str = Field(min_length=2, max_length=2000)
     limit: int = Field(default=5, ge=1, le=20)
     conversation_id: str | None = Field(default=None, max_length=64)
@@ -550,6 +551,8 @@ class TeamFixLoopRequest(BaseModel):
 
     qa_run_id: str = Field(min_length=8, max_length=64)
     knowledge_base_id: str
+    # Separate writable Worktrees, ordered [Coder, Regression QA].
+    worktree_ids: list[str] = Field(min_length=2, max_length=2)
     run_id: str | None = Field(default=None, max_length=64)
 
 

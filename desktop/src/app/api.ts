@@ -13,7 +13,7 @@ import {
   type TokenStorage,
 } from "@ipx/ui-contract";
 
-export const API_ORIGIN = (import.meta.env.VITE_API_ORIGIN ?? "http://localhost:18000").replace(
+export const API_ORIGIN = (import.meta.env.VITE_API_ORIGIN ?? "http://127.0.0.1:18080").replace(
   /\/+$/,
   "",
 );

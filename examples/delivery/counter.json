@@ -1,0 +1,7 @@
+{
+  "goal": "生成一个中文计数器，显示初始数字 0，点击加一按钮后显示 1。数字使用 #count，按钮使用 #add。",
+  "checks": [
+    {"id":"initial","selector":"#count","text":"0"},
+    {"id":"increment","steps":[{"click":"#add"}],"selector":"#count","text":"1"}
+  ]
+}

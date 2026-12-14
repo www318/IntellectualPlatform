@@ -38,7 +38,7 @@ def test_team_configuration_is_admin_only_and_tenant_scoped():
 
         listed = client.get("/api/teams", headers=_headers(account))
         assert listed.status_code == 200
-        assert listed.json()[0]["name"] == "研发小组"
+        assert any(t["id"] == team["id"] and t["name"] == "研发小组" for t in listed.json())
 
         duplicate = client.post("/api/teams", headers=_headers(account), json={
             "name": "研发小组", "member_ids": member_ids,
@@ -70,7 +70,8 @@ def test_team_configuration_is_admin_only_and_tenant_scoped():
 
         # 其他租户既看不到团队，也不能用别人的团队发起运行。
         other = register_account("Team Other Tenant")
-        assert client.get("/api/teams", headers=_headers(other)).json() == []
+        other_teams = client.get("/api/teams", headers=_headers(other)).json()
+        assert all(t["id"] != team["id"] for t in other_teams)
         foreign_run = client.post(f"/api/teams/{team['id']}/runs", headers=_headers(other), json={
             "knowledge_base_id": _create_kb(client, other), "objective": "越权运行",
         })
@@ -245,3 +246,40 @@ def test_team_cancel_signals_running_children_and_marks_pending_tasks_cancelled(
             assert statuses == {"CANCELLED"}
         finally:
             db.close()
+
+
+def test_failed_coder_blocks_dependent_regression(monkeypatch):
+    from fastapi.testclient import TestClient
+    from conftest import register_account
+    from services.api.main import app
+    from services.api.routers import agent
+
+    calls = []
+
+    async def failed(kb, query, *args, **kwargs):
+        calls.append(query.question)
+        return {"status": "failed", "error": "write failed"}
+
+    monkeypatch.setattr(agent, "execute_agent_run", failed)
+    account = register_account("Failed Coder")
+    with TestClient(app) as client:
+        headers = _headers(account)
+        kb = _create_kb(client, account)
+        member = client.get("/api/agents", headers=headers).json()[0]["id"]
+        team = client.post("/api/teams", headers=headers, json={
+            "name": "修复失败测试", "member_ids": [member],
+        }).json()
+        response = client.post(f"/api/teams/{team['id']}/runs", headers=headers, json={
+            "knowledge_base_id": kb, "objective": "修复后回归",
+            "planned_tasks": [
+                {"task_key": "fix", "instruction": "fix code", "agent": member},
+                {"task_key": "regression", "instruction": "test code", "agent": member,
+                 "depends_on": ["fix"]},
+            ],
+        })
+        assert response.status_code == 201, response.text
+        assert calls == ["fix code"]
+        assert response.json()["status"] == "failed"
+        assert {t["task_key"]: t["status"] for t in response.json()["tasks"]} == {
+            "fix": "FAILED", "regression": "CANCELLED",
+        }

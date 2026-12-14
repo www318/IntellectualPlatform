@@ -31,7 +31,7 @@ class FixLoopError(ValueError):
     """verdict 不可用（非法 JSON、schema 不符、无 FAIL 项）。"""
 
 
-def parse_verdict(content: str) -> dict[str, Any]:
+def parse_verdict(content: str, *, require_failure: bool = True) -> dict[str, Any]:
     """解析 QA verdict 正文并返回 ``{summary, checks, failed}``。
 
     校验是保守的：字段缺失即拒绝，而不是猜默认值——修复工作项的
@@ -68,7 +68,9 @@ def parse_verdict(content: str) -> dict[str, Any]:
             raise FixLoopError(f"FAIL 项 {check_id} 缺少 failure_summary")
         checks.append(entry)
     failed = [check for check in checks if check["verdict"] == "FAIL"]
-    if not failed:
+    if len({check["id"] for check in checks}) != len(checks):
+        raise FixLoopError("验收点 id 重复")
+    if require_failure and not failed:
         raise FixLoopError("verdict 中没有 FAIL 项，无需修复闭环")
     return {
         "summary": str(payload.get("summary") or "")[:1000],
@@ -122,14 +124,16 @@ def build_fix_tasks(
         "做本地验证。不要声称修改了实际未写入的文件。\n"
         "输出：实际改动文件清单、关键差异、本地验证结果。"
     )[:6000]
+    acceptance = "、".join(f"{c['id']} ({c['title']})" for c in verdict["checks"])
     regression_instruction = (
         f"你是回归验证 QA Agent。编码 Agent 已针对源验收 run（{qa_run_id}）的 "
         "FAIL 项完成修复（修复摘要见上方依赖任务摘要）。请重新验证以下验收点：\n"
-        f"{items}\n"
+        f"保留原 id 并重测全部项目：{acceptance}。每项引用本次运行的新浏览器证据。\n"
         "工作方式：为每个验收点创建新的浏览器任务（优先 provider=chrome_devtools，"
         "逐次审批），读取新证据（artifact_list / artifact_read）交叉验证；"
         "完成后用 publish_artifact 发布新的 qa-verdict（name=qa-verdict，"
         "schema 与首次验收一致）。\n"
+        f"失败记录：{items}\n"
         "输出：逐条对比结论（原 FAIL → 现 PASS/FAIL），引用新证据 artifact id；"
         "无法执行时如实说明，不得编造结果。"
     )[:6000]
@@ -149,3 +153,19 @@ def build_fix_tasks(
             "depends_on": ["fix"],
         },
     ]
+
+def validate_regression(source: dict, content: str) -> list[str]:
+    """Only a complete rerun with fresh evidence can close a fix."""
+    current = parse_verdict(content, require_failure=False)
+    if current["failed"]:
+        raise FixLoopError("回归未通过：" + ", ".join(c["id"] for c in current["failed"]))
+    if {c["id"] for c in current["checks"]} != {c["id"] for c in source["checks"]}:
+        raise FixLoopError("回归验收点与源 QA 不一致")
+    previous = {key for check in source["checks"] for key in _artifact_ids(check)}
+    evidence = set()
+    for check in current["checks"]:
+        ids = _artifact_ids(check)
+        if not ids or previous.intersection(ids):
+            raise FixLoopError(f"回归项 {check['id']} 缺少新证据")
+        evidence.update(ids)
+    return sorted(evidence)

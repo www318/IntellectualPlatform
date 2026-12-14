@@ -177,6 +177,7 @@ async def execute_team_run(
     workspace_id: str | None = None,
     worktrees: list[dict] | None = None,
     planned_tasks: list[dict] | None = None,
+    validate_result=None,
     emit=None,
 ) -> dict[str, Any]:
     """跑完一次团队任务并返回团队运行视图。
@@ -254,6 +255,12 @@ async def execute_team_run(
     failures: list[str] = []
 
     async def run_task(task: dict, dependency_summaries: dict[str, str]) -> None:
+        if any(key not in results for key in task["depends_on"]):
+            failures.append(task["task_key"])
+            _finish_task(db, run_id, task["task_key"], "CANCELLED", error="依赖任务未通过")
+            _emit({"type": "team_task_finished", "task_key": task["task_key"],
+                   "title": task["title"], "status": "CANCELLED", "error": "依赖任务未通过"})
+            return
         child_worktree = worktree_by_task.get(task["task_key"])
         instruction = task["instruction"]
         if dependency_summaries:
@@ -298,18 +305,26 @@ async def execute_team_run(
                     delegation_depth=1,
                     sandbox_profile="restricted",
                 )
-            results[task["task_key"]] = result
             task_status = str(result.get("status") or "").lower()
-            if task_status == "cancelled":
-                _finish_task(child_db, run_id, task["task_key"], "CANCELLED",
-                             child_run_id=result.get("run_id"), error="由用户取消")
+            if task_status not in {"completed", "succeeded"}:
+                state = "CANCELLED" if task_status == "cancelled" else "FAILED"
+                message = str(result.get("error") or f"子运行未完成 ({task_status or 'unknown'})")
                 failures.append(task["task_key"])
             else:
-                _finish_task(child_db, run_id, task["task_key"], "SUCCEEDED",
-                             child_run_id=result.get("run_id"), summary=_summary(result))
+                state, message = "SUCCEEDED", ""
+                if validate_result:
+                    try:
+                        validate_result(child_db, task, result)
+                    except ValueError as error:
+                        state, message = "FAILED", str(error)
+                        failures.append(task["task_key"])
+            _finish_task(child_db, run_id, task["task_key"], state,
+                         child_run_id=result.get("run_id"), summary=_summary(result), error=message)
+            if state == "SUCCEEDED":
+                results[task["task_key"]] = result
             _emit({
                 "type": "team_task_finished", "task_key": task["task_key"],
-                "title": task["title"], "status": "CANCELLED" if task_status == "cancelled" else "SUCCEEDED",
+                "title": task["title"], "status": state, "error": message[:1000],
                 "child_run_id": result.get("run_id"),
             })
         except Exception as error:  # 单个任务失败不阻断同层其他任务
@@ -336,7 +351,7 @@ async def execute_team_run(
             status_db.close()
         if cancellation_requested:
             for pending in tasks:
-                if pending["task_key"] not in results:
+                if pending["task_key"] not in results and pending["task_key"] not in failures:
                     _finish_task(db, run_id, pending["task_key"], "CANCELLED", error="由用户取消")
             break
         await asyncio.gather(*(

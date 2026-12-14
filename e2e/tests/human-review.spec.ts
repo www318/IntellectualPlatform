@@ -26,10 +26,10 @@ test("人工审核提交 ACCEPT：人工结论与验证结果分离", async ({ p
   await expect(page.getByText(/已提交：ACCEPT/)).toBeVisible({ timeout: 30_000 });
   // 关键断言：人工裁决成功 ≠ Decision 变为 VALIDATED
   await expect(page.getByText(/人工裁决不等于验证通过/)).toBeVisible();
-  await expect(page.getByText(/任务状态 APPROVED/)).toBeVisible();
-  await expect(page.getByText(/任务状态 VALIDATED/)).toHaveCount(0);
+  await expect(page.getByText(/任务状态 已接受/)).toBeVisible();
+  await expect(page.getByText(/任务状态 (VALIDATED|已验证)/)).toHaveCount(0);
 
-  await expect(page.getByText(/verdict_submitted/)).toBeVisible();
+  await expect(page.getByText(/verdict_submitted.*PENDING → APPROVED/)).toBeVisible();
 });
 
 test("同一 Idempotency-Key 重复提交只产生一条人工裁决", async ({ account, review }) => {

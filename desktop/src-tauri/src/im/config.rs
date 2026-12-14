@@ -116,7 +116,7 @@ fn one() -> u32 {
 }
 
 pub fn default_api_origin() -> String {
-    "http://localhost:18000".to_string()
+    "http://127.0.0.1:18080".to_string()
 }
 
 impl AdaptersConfig {

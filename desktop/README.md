@@ -1,7 +1,7 @@
 # Pegasus
 
 Tauri 2 桌面端 + Rust 本地运行时。界面是独立的 AI 原生工作空间外壳：标题栏内嵌顶部导航 +
-中央工作区 + 右侧上下文面板 + 底部状态栏，登录后直接调用 IPX API（`http://localhost:18000`）。
+中央工作区 + 右侧上下文面板 + 底部状态栏，登录后直接调用 IPX API（`http://127.0.0.1:18080`）。
 
 桌面端**不复用 Web 页面**：`web/` 是管理端，桌面端有自己的页面与交互，
 避免把大量后台导航塞进一个窗口。
@@ -166,8 +166,7 @@ npm install
 npm run tauri dev
 ```
 
-桌面端直接从 `http://localhost:1420` 调 `http://localhost:18000`，因此 API 的
-`IPX_CORS_ORIGINS` 需要包含这个来源（compose 已默认加上）。
+桌面端默认连接 `http://127.0.0.1:18080`。API 的 `IPX_CORS_ORIGINS` 应包含开发环境的 `http://localhost:1420` 和 macOS 应用的 `tauri://localhost`。如使用 Compose，请将入口映射到本机 18080 端口。
 
 `runtime/` 也可以单独构建与测试，不需要 webview：
 

@@ -253,8 +253,14 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--api", default=os.getenv("IPX_API_URL", DEFAULT_API))
     parser.add_argument("--token", default=os.getenv("IPX_API_TOKEN", ""))
     parser.add_argument("--json", action="store_true", help="print raw JSON")
+    if __package__:
+        from . import deliver
+    else:
+        import deliver
+
     commands = parser.add_subparsers(dest="command", required=True)
 
+    deliver.register(commands, _request)
     task = commands.add_parser("task", help="inspect and control execution tasks")
     actions = task.add_subparsers(dest="action", required=True)
 

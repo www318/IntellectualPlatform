@@ -25,7 +25,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "../../..");
 
 const BASE = (process.env.IPX_E2E_BASE ?? "http://localhost:1420").replace(/\/+$/, "");
-const API_BASE = (process.env.IPX_TEST_API_BASE ?? "http://127.0.0.1:18000").replace(/\/+$/, "");
+const API_BASE = (process.env.IPX_TEST_API_BASE ?? "http://127.0.0.1:18080").replace(/\/+$/, "");
 const OUT = path.resolve(ROOT, process.env.IPX_E2E_OUT ?? "docs/design/ux-32/browser");
 const HEADLESS = process.env.IPX_E2E_HEADLESS !== "0";
 
