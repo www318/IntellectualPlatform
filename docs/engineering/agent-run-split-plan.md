@@ -20,7 +20,7 @@
 | 10 多轮规划循环 | 已完成（2026-12-14） | `run/plan_loop.py`（replan、验证候选、重复指纹过滤、恢复限制）；`ResumeLeaseLost` 移入 `lease.py` |
 | 11 答案合成 | 已完成（2026-12-14） | `run/synthesis.py`（知识检索 RAG 兜底、多工具结果合成、JSON 直出重写与降级） |
 | 12 收尾 | 已完成（2026-12-14） | `run/finalize.py`（取消/验证声明/回答清洗、失败与暂停判定、终态与消息落库、审计、记忆/学习、审批派发、answer/done 事件） |
-| 13 | 未开始 | |
+| 13 审批决策端点 | 已完成（2026-12-14） | `POST /api/tool-approvals/{id}/decision` 搬入 `services/approval_workflow/decision.py`；路由保留薄包装，用 `deps` 传入原模块辅助函数以保持 monkeypatch 生效 |
 
 PR 0 的实际覆盖：内部恢复端点（签名、抢占、幂等、终态）、`queue_only` 早退、租约在启动前/运行中被接管（含 `abandoned`）、恢复时重放已完成工具结果、`schedule_id` 与 `inherited_files_scope` 的落库、`read_only` 的工具收紧，以及一个固定场景的行为指纹（事件类型序列、状态流转、每张表写入行数）。
 
