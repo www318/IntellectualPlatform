@@ -60,7 +60,7 @@
 | `npm run tauri build` | 通过（`Pegasus.app` 26.84 MiB、dmg 11.11 MiB，00:09 生成） | 见 `build/desktop/qa/p0/desktop-tauri-build-final2.log` |
 | `python3 scripts/export_openapi.py --check` | 通过 | OpenAPI 路径 414、操作 505 |
 | `python3 scripts/doc_facts.py --check` | 通过（V154） | — |
-| `python3 scripts/check_migration_integrity.py` | 未提交前只报 V154 尚未纳入 Git；提交后复跑 | 迁移两目录逐字节一致 |
+| `python3 scripts/check_migration_integrity.py` | 提交后通过：146 个迁移，双目录一致，版本唯一 | 未提交前只报 V154 尚未纳入 Git，属预期 |
 
 ## 5. 已知风险与后续
 
