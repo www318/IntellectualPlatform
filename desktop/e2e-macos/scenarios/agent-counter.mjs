@@ -8,6 +8,9 @@
  * 运行：
  *   IPX_AGENT_WORKTREE=/private/tmp/ipx-p1-device/worktree-counter-08 \
  *     node run.mjs agent-counter
+ *
+ * B02 注入缺陷后的首轮验证设置 `IPX_AGENT_EXPECT=failed`：同一个 14 步计划
+ * 必须准确停在“减号后仍为计数：2”，并以 failed 结束，而不是被当作验证通过。
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -58,15 +61,23 @@ async function startWorktreeServer(worktree) {
   return { child, port, output };
 }
 
-async function loadCounter(h, url) {
+async function loadCounter(h, url, expectSpecFailed = false) {
   const nav = await h.userNavigate(url);
   await h.waitForSettled(nav.tabId);
+  // `user_navigate` creates the agent tab with CREATE_BOUNDS = 1×1. `panel_show`
+  // before that call has no active tab to resize, so a 1×1 viewport makes the
+  // hit-test in a real click pass/fail for the wrong reasons. Set bounds again
+  // now that the tab exists, before reading elements or running a task.
+  await h.bridge("panel_show", {});
   const probe = await h.bridge("read_page", { tabId: nav.tabId });
   const buttons = probe.elements.filter((item) => item.tagName === "button");
   const text = String(probe.text || "");
   h.check(
-    "Workspace Coder 产物加载为“计数：0”，并找到加/减/重置三个按钮",
-    text.includes("计数：0") && buttons.length === 3,
+    expectSpecFailed
+      ? "第一次修复稿未满足 README：初始文本缺少“计数：0”，仍有加/减/重置三个按钮"
+      : "Workspace Coder 产物加载为“计数：0”，并找到加/减/重置三个按钮",
+    (expectSpecFailed ? !text.includes("计数：0") : text.includes("计数：0")) &&
+      buttons.length === 3,
     `name=${JSON.stringify(buttons.map((item) => item.name))} text=${text.slice(0, 80)}`,
   );
   return { nav, probe, buttons, text };
@@ -74,10 +85,14 @@ async function loadCounter(h, url) {
 
 function planFor(buttons) {
   if (buttons.length !== 3) return [];
-  const find = (label) => buttons.find((item) => String(item.name || "").includes(label));
-  const plus = find("加一") ?? buttons[0];
-  const minus = find("减一") ?? buttons[1];
-  const reset = find("重置") ?? buttons[2];
+  const name = (item) => String(item.name || "").trim();
+  const find = (label) => buttons.find((item) => name(item).includes(label));
+  // A repair may legitimately replace aria-label 加一/减一 with visible +/-
+  // text. Keep the same 14-step assertion plan without assuming DOM order.
+  const plus = find("加一") ?? buttons.find((item) => ["+", "＋"].includes(name(item)));
+  const minus = find("减一") ?? buttons.find((item) => ["-", "−", "－"].includes(name(item)));
+  const reset = find("重置") ?? buttons.find((item) => name(item).includes("重置"));
+  if (!plus || !minus || !reset) return [];
   return [
     { action: "read_page" },
     { action: "verify", input: { contains: "计数：0" } },
@@ -131,17 +146,25 @@ export default async function agentCounter(h) {
   if (!worktree) {
     throw new Error("缺少 IPX_AGENT_WORKTREE：指向真实 Workspace Coder 写入后的 worktree 根目录");
   }
+  const expect = process.env.IPX_AGENT_EXPECT || "passed";
+  if (!["passed", "failed", "spec-failed"].includes(expect)) {
+    throw new Error(`IPX_AGENT_EXPECT 只能是 passed、failed 或 spec-failed，收到 ${expect}`);
+  }
   const htmlPath = join(worktree, "public/index.html");
   const before = statSync(htmlPath);
+  const number = worktree.match(/worktree-counter-(\d+)$/)?.[1];
+  const expectedBytes = Number(process.env.IPX_AGENT_EXPECT_BYTES || (expect === "passed" ? 2353 : 0));
   const build = {
-    version: "workspace-agent-counter-08",
+    version: process.env.IPX_AGENT_BUILD_VERSION || `workspace-agent-counter-${number ?? "unknown"}`,
     sha256: sha256File(htmlPath),
     bytes: before.size,
     path: htmlPath,
   };
   h.check(
-    "Agent 产物是真实写入后的页面（2353 bytes）",
-    before.size === 2353,
+    expectedBytes
+      ? `Agent 产物是真实写入后的页面（${expectedBytes} bytes）`
+      : "Agent 产物是真实写入后的页面（非空）",
+    before.size > 0 && (!expectedBytes || before.size === expectedBytes),
     `bytes=${before.size} sha256=${build.sha256}`,
   );
 
@@ -153,40 +176,109 @@ export default async function agentCounter(h) {
     await h.resetTabs();
     await h.bridge("panel_show", {});
 
-    const initial = await loadCounter(h, `${base}/`);
+    const initial = await loadCounter(h, `${base}/`, expect === "spec-failed");
     const steps = planFor(initial.buttons);
     h.check("计划包含 14 步（读页/断言/加/加/减/重置）", steps.length === 14);
-    const result = await runPlan(h, "e2e-agent-b01", steps);
-    h.check(
-      "BrowserTask 全量完成：14 步，0 失败",
-      result.final?.status === "completed" &&
-        result.final?.completedSteps === 14 &&
-        result.final?.failedSteps === 0,
-      `status=${result.final?.status ?? "-"} completed=${result.final?.completedSteps ?? "-"}/${result.final?.totalSteps ?? "-"} failed=${result.final?.failedSteps ?? "-"}`,
-    );
+    const rootRunId =
+      expect === "failed"
+        ? "e2e-agent-b02-defect"
+        : expect === "spec-failed"
+          ? "e2e-agent-b02-spec-failed"
+          : "e2e-agent-b01";
+    const result = await runPlan(h, rootRunId, steps);
+    const final = result.final;
+    if (expect === "passed") {
+      h.check(
+        "BrowserTask 全量完成：14 步，0 失败",
+        final?.status === "completed" &&
+          final?.completedSteps === 14 &&
+          final?.failedSteps === 0,
+        `status=${final?.status ?? "-"} completed=${final?.completedSteps ?? "-"}/${final?.totalSteps ?? "-"} failed=${final?.failedSteps ?? "-"}`,
+      );
+    } else if (expect === "failed") {
+      const verify = (result.detail?.task?.steps ?? []).find((step) => step.sequence === 11);
+      h.check(
+        "BrowserTask 准确失败：停在第 11 步 verify，10/14 已完成、1 失败",
+        final?.status === "failed" &&
+          final?.completedSteps === 10 &&
+          final?.failedSteps === 1 &&
+          final?.totalSteps === 14 &&
+          verify?.status === "failed" &&
+          String(verify?.lastError ?? "").includes("计数：1"),
+        `status=${final?.status ?? "-"} completed=${final?.completedSteps ?? "-"}/${final?.totalSteps ?? "-"} failed=${final?.failedSteps ?? "-"} step11=${verify?.status ?? "-"} ${verify?.lastError ?? ""}`,
+      );
+      h.check(
+        "失败被保留为未完成而非伪装成功：后续重置步骤尚未执行",
+        (result.detail?.task?.steps ?? []).filter((step) => step.sequence >= 12).every((step) => step.status === "pending"),
+      );
+    } else {
+      const verify = (result.detail?.task?.steps ?? []).find((step) => step.sequence === 2);
+      h.check(
+        "第一次修复稿被规格断言拦下：BrowserTask 停在第 2 步 verify",
+        final?.status === "failed" &&
+          verify?.status === "failed" &&
+          String(verify?.lastError ?? "").includes("计数：0"),
+        `status=${final?.status ?? "-"} step2=${verify?.status ?? "-"} ${verify?.lastError ?? ""}`,
+      );
+      h.check(
+        "规格断言在首步就失败：加/减/重置尚未执行",
+        (result.detail?.task?.steps ?? []).filter((step) => step.sequence >= 3).every((step) => step.status === "pending"),
+      );
+    }
     const afterTask = await h.pageText(initial.nav.tabId);
-    h.check(
-      "任务结束后页面真实文本为“计数：0”",
-      afterTask.includes("计数：0"),
-      afterTask.slice(0, 120),
-    );
+    if (expect === "passed") {
+      h.check(
+        "任务结束后页面真实文本为“计数：0”",
+        afterTask.includes("计数：0"),
+        afterTask.slice(0, 120),
+      );
+    } else if (expect === "failed") {
+      h.check(
+        "减号缺陷在真实页面中可见：任务结束后页面为“计数：2”",
+        afterTask.includes("计数：2"),
+        afterTask.slice(0, 120),
+      );
+    } else {
+      h.check(
+        "第一次修复稿任务结束后的页面仍不含规格文本“计数：0”",
+        !afterTask.includes("计数：0"),
+        afterTask.slice(0, 120),
+      );
+    }
     const refreshed = await h.userNavigate(`${base}/?reload=1`);
     await h.waitForSettled(refreshed.tabId);
     const afterReload = await h.pageText(refreshed.tabId);
-    h.check(
-      "页面重新加载后仍显示“计数：0”",
-      afterReload.includes("计数：0"),
-      afterReload.slice(0, 120),
-    );
+    if (expect === "spec-failed") {
+      h.check(
+        "第一次修复稿重新加载后仍缺少规格文本“计数：0”",
+        !afterReload.includes("计数：0"),
+        afterReload.slice(0, 120),
+      );
+    } else {
+      h.check(
+        "页面重新加载后仍显示“计数：0”",
+        afterReload.includes("计数：0"),
+        afterReload.slice(0, 120),
+      );
+    }
 
-    saveEvidence("agent-counter.json", {
+    saveEvidence(
+      process.env.IPX_AGENT_EVIDENCE ||
+        (expect === "failed"
+          ? "b02-defect.json"
+          : expect === "spec-failed"
+            ? "b02-repair-1-rejected.json"
+            : "agent-counter.json"),
+      {
+      expect,
       build,
       sourceRunId: process.env.IPX_RUN_ID ?? null,
       worktree,
       result,
       pageAfterTask: afterTask,
       pageAfterReload: afterReload,
-    });
+      },
+    );
     h.note(
       "Agent 产物构建摘要",
       `version=${build.version} bytes=${build.bytes} sha256=${build.sha256}`,

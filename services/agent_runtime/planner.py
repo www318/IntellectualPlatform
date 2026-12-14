@@ -250,11 +250,26 @@ def _has_concrete_write_arguments(tool: dict[str, Any], arguments: dict[str, Any
         "local_write_file": ("content",),
         "local_apply_patch": ("edits",),
     }
+
+    def unresolved_placeholder(value: Any) -> bool:
+        if isinstance(value, str):
+            text = value.strip()
+            return is_placeholder(text) or (
+                text.startswith("{") and text.endswith("}") and "step" in text.lower()
+            )
+        if isinstance(value, dict):
+            return any(unresolved_placeholder(item) for item in value.values())
+        if isinstance(value, list):
+            return any(unresolved_placeholder(item) for item in value)
+        return False
+
     for name in concrete.get(_tool_name(tool), ()):
         value = arguments.get(name)
-        if value is None or (isinstance(value, str) and (not value.strip() or is_placeholder(value))):
+        if value is None or (isinstance(value, str) and not value.strip()):
             return False
-        if isinstance(value, (list, dict)) and not value:
+        if unresolved_placeholder(value):
+            return False
+        if isinstance(value, (list, dict)) and (not value or unresolved_placeholder(value)):
             return False
     return True
 

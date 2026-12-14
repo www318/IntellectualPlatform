@@ -25,6 +25,10 @@ function saveEvidence(name, value) {
 async function loadCounter(h, path) {
   const nav = await h.userNavigate(`${FIXTURE}${path}`);
   await h.waitForSettled(nav.tabId);
+  // New agent tabs start at CREATE_BOUNDS 1×1; panel_show before navigation
+  // has no active tab to resize. Give the created tab a real visible rect
+  // before hit-testing elements in a BrowserTask click.
+  await h.bridge("panel_show", {});
   const probe = await h.bridge("read_page", { tabId: nav.tabId });
   const buttons = probe.elements.filter((item) => item.tagName === "button");
   const text = String(probe.text || "");

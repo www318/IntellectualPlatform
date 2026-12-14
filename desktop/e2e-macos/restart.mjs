@@ -137,6 +137,7 @@ try {
   }
   const nav = await h1.userNavigate(`${FIXTURE}/counter?r01=before`);
   await h1.waitForSettled(nav.tabId);
+  await h1.bridge("panel_show", {});
   const pre = await h1.state();
   check(
     "重启前：真实标签页位于 /counter?r01=before",

@@ -249,3 +249,39 @@ def test_non_strict_fallback_still_drops_write_steps_without_the_change():
     )
 
     assert steps == []
+
+
+def test_patch_with_descriptive_placeholder_in_edits_is_dropped():
+    plan = build_plan(
+        "读取桌面项目文件并修改说明",
+        WRITE_TOOLS + LOCAL_TOOLS,
+        _planner([
+            {"step_id": "step1", "tool": "local_read_file", "arguments": {"path": "public/index.html"}},
+            {"step_id": "step2", "tool": "local_apply_patch",
+             "arguments": {
+                 "path": "public/index.html",
+                 "edits": [{"old": "{step1.content 中出错的那一行}", "new": "修正后的代码"}],
+             },
+             "depends_on": ["step1"]},
+        ]),
+    )
+
+    assert [step.tool for step in plan.steps] == ["local_read_file"]
+
+
+def test_write_with_descriptive_placeholder_content_is_dropped():
+    plan = build_plan(
+        "读取桌面项目文件并修改说明",
+        WRITE_TOOLS + LOCAL_TOOLS,
+        _planner([
+            {"step_id": "step1", "tool": "local_read_file", "arguments": {"path": "public/index.html"}},
+            {"step_id": "step2", "tool": "local_write_file",
+             "arguments": {
+                 "path": "public/index.html",
+                 "content": "{由 step1 读取的完整 HTML 原文派生，仅修正减号处理器，保持其余内容}",
+             },
+             "depends_on": ["step1"]},
+        ]),
+    )
+
+    assert [step.tool for step in plan.steps] == ["local_read_file"]
