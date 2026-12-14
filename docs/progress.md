@@ -2,6 +2,18 @@
 
 更新日期：2026-12-14
 
+## 桌面端全功能巡检与修复（2026-12-14）
+
+方法：本地 Compose core（27 个容器，edge `127.0.0.1:18000`，桌面默认 `18080` 用本机转发）加临时租户；Playwright 驱动本机 Chrome 遍历 59 个合法视图（1440/1280/900 宽）并做真实表单/按钮交互，同时通过 dsh 桌面控制在本机 Tauri 窗口（release 与 Vite debug）完成登录、对话和打开本地工作区。全程无 console error / pageerror。
+
+- **工作区聊天 404 `Model profile not found`**：`ipx.desktop.chat.model` 跨租户留在 localStorage，切换租户或停用模型后 `ModelPicker` 因找不到选中项显示 Auto，但仍把失效 id 作为显式模型发送；`resolve_run_model` 因此 404。新增 `explicitModelProfileId()`，仅当自动路由关闭且所选 Profile 仍存在并启用才发送 id；`useChatPanelCore` 在模型目录加载后清掉失效选择并回到自动路由。`chat-panel-utils.test.ts` 补 5 例。修复后真实 Tauri 窗口对话成功（run `355b36a3`）。
+- **工作流创建/发布 422**：`WorkflowsPage` 向 `/v1/workflows/{id}/versions` 发送 `{ definition }`，后端 `publish_workflow` 接收的是定义对象本身，报 `workflow must contain 1..100 nodes`；create 与 publish 均改为直接发送 `definition`。失败/调度失败（`FAILED`/`DISPATCH_FAILED`）运行不再显示绿色“运行良好”，改为提示检查执行器连接。
+- **Harness 创建 422**：native Harness 不允许非空 `config`；表单对 native 发送 `{}`，外部 Harness 缺 `config` 时前端先提示。
+- **工作区/编辑器**：上次目录已不存在时 `restore()` 静默清除 root 与原始路径红错；新增 Monaco 全选/撤销/重做按钮（`runFileCommand`），并捕获 `⌘A`/`⌘Z`/`⇧⌘Z` 规避 WKWebView 原生菜单抢事件；新增光标监听立即回放当前位置。
+- **其他 UI**：登录页品牌马 logo、密码显示切换、租户校验；任务中心把 `waiting_approval` 拆成“待审批”筛选（原“运行中”吞掉 queued/waiting_approval）、补测试；`task` slug 无 id 时回落任务列表而非 404 页；Skills 页头操作在 ≤1100px 可换行（900 宽不溢出）；管理页 `aw-nav` 与下方 Tabs 留间距；账户页说明指向实际可用的账户菜单编辑入口。
+- 验证：`desktop npm run typecheck`、`npm run test`（62 files / **431 passed**）通过；`cargo test --offline` 194 passed；`npm run tauri build` 重建 `Pegasus.app` / dmg 通过。真实原生窗口验证登录、59 视图渲染、知识库检索、工作区打开（文件树/31 变更）、项目/任务/组织/模板/模型供应商与 Profile/Harness/自动化/Skill/记忆/OAuth/工作流创建、记忆删除、工作流发布；`/api/agent/chat/stream` 直连与原生聊天均成功。
+- 环境限制：本地未启动 Temporal，工作流运行调度返回 503（界面正确显示调度失败）；未启动 Elasticsearch，`test_tenant.py` 的 storage propagation 检查不可用；IM 手机配对与外部 A2A 服务未做完整联调。
+
 ## 安全、部署与执行内核加固（2026-12-14）
 
 依据：[修复清单](engineering/remediation-backlog.md)、[execute_agent_run 拆分方案](engineering/agent-run-split-plan.md)。
