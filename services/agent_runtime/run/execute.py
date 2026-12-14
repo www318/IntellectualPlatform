@@ -40,7 +40,6 @@ from services.agent_runtime.execution import (
     strip_successful_tool_denials,
 )
 from services.agent_runtime.harness import NATIVE_KIND, HarnessUnavailable, adapter_for, resolve_harness
-from services.agent_runtime.mcp_client import call_ipx_tool
 from services.agent_runtime.orchestrator import (
     Plan, PlanStep, STATUS_UNCERTAIN, STATUS_WAITING_INPUT, execute_plan,
     TransientToolError, summarize, tool_result_summary,
@@ -49,13 +48,11 @@ from services.agent_runtime.planner import (
     build_plan, infer_tool_bias, is_self_inquiry, is_small_talk,
 )
 from services.agent_runtime.run.helpers import (
-    ARTIFACT_TOOL_NAMES, BROWSER_TOOL_NAMES,
-    MAX_RESUME_ROUNDS, WEB_GUIDANCE_TOOL_NAMES,
-    WEB_TOOL_NAMES, WORKSPACE_TOOL_NAMES,
+    MAX_RESUME_ROUNDS, WEB_TOOL_NAMES,
     _clean_completed_result_for_synthesis,
-    _compare_versions_tool, _ensure_root_listing,
+    _ensure_root_listing,
     _injected_context_extras, _is_code_change_request,
-    _looks_like_tool_payload, _open_question, _question_for_step,
+    _looks_like_tool_payload,
     _redirect_file_tool, _run_hook_registry, _step_review_fields, _stream_completion,
     agent_max_steps, dispatch_approval, resolve_run_model,
     stored_model_profile, verify_answer_guidance,
@@ -72,17 +69,15 @@ from services.api.agent_versions import run_snapshot
 from services.api.project_context import (
     resolve_project_run_context, resolve_run_worktree, resolve_task_project_id,
 )
-from services.api.routers.common import audit, is_admin, owned_kb
+from services.api.routers.common import audit, owned_kb
 from services.api.routers.models import ChatContextRequest, QueryRequest
 from services.api.secrets import secret
 from services.harness_kernel import HarnessEngine, RunRequest
-from services.harness_plugins.agent_native import is_plain_greeting
 from services.harness_plugins.assembly import assemble_run_plugins
 from services.harness_plugins.rag_knowledge import (
     KNOWLEDGE_SEARCH,
     answer as knowledge_rag_answer,
 )
-from services.knowledge_graph.tools import KG_TOOL_NAMES
 from services.model_gateway.budget import check_budget
 from services.model_gateway.client import get_chat_client, profile_client
 
@@ -791,158 +786,21 @@ async def execute_agent_run(
         identity = {"tenant_id": auth["tenant"], "user_id": auth["sub"], "agent_id": agent_id}
         mcp_endpoint = os.getenv("IPX_MCP_SERVER_URL", "").strip()
 
-        def _workspace_tool(tool_name: str, tool_arguments: dict, db=None) -> dict:
-            """工作区与交付物：本地目录 + 对象存储，不经过 MCP。"""
-            from services.artifacts import magic as artifact_magic
-            from services.artifacts import store as artifact_store
-            from services.workspace import store as workspace_store
+        from services.agent_runtime.run.tool_handlers import make_builtin_handlers
 
-            db = db or run_db
-            workspace = workspace_store.ensure_workspace(db, auth["tenant"], auth["sub"], agent_id, run_id=run_id)
-            if tool_name == "workspace_write":
-                content = tool_arguments.get("content")
-                if not isinstance(content, str):
-                    raise RuntimeError("workspace_write requires string content")
-                payload = (base64.b64decode(content, validate=True)
-                           if (tool_arguments.get("encoding") or "utf8") == "base64"
-                           else content.encode("utf-8"))
-                return workspace_store.write_file(db, workspace, str(tool_arguments.get("path") or ""), payload,
-                                                  append=bool(tool_arguments.get("append")))
-            if tool_name == "workspace_read":
-                return workspace_store.read_file(db, workspace, str(tool_arguments.get("path") or ""),
-                                                 max_bytes=tool_arguments.get("max_bytes"))
-            if tool_name == "workspace_list":
-                return workspace_store.list_files(db, workspace, str(tool_arguments.get("path") or ""))
-            # publish_artifact：内容可以来自工作区文件，也可以是模型直接给出的正文。
-            title = str(tool_arguments.get("name") or "").strip()
-            relative = str(tool_arguments.get("path") or "").strip()
-            inline = tool_arguments.get("content")
-            if relative:
-                stored = workspace_store.read_file(db, workspace, relative, max_bytes=artifact_store.max_bytes())
-                if stored["truncated"]:
-                    raise RuntimeError("workspace file exceeds the artifact size limit")
-                payload = (base64.b64decode(stored["content"]) if stored["encoding"] == "base64"
-                           else stored["content"].encode("utf-8"))
-                filename = os.path.basename(relative) or f"{title or 'artifact'}.txt"
-                media_type = artifact_magic.media_type_for_filename(filename, tool_arguments.get("media_type") or "")
-            elif isinstance(inline, str):
-                payload = inline.encode("utf-8")
-                filename = str(tool_arguments.get("filename") or f"{title or 'artifact'}.md")
-                media_type = artifact_magic.media_type_for_filename(filename, tool_arguments.get("media_type") or "")
-            else:
-                raise RuntimeError("publish_artifact requires either path or content")
-            return artifact_store.publish(
-                db, auth["tenant"], auth["sub"], name=title, filename=filename, media_type=media_type,
-                payload=payload, agent_id=agent_id, workspace_id=str(workspace["id"]), run_id=run_id,
-            )
-
-        run_db = db
-        # 单次 run 的 guidance 工具状态：retrieve 次数由这里共享，上限 3 次。
-        guidance_tool_state: dict[str, int] = {"retrieve_count": 0}
-
-        async def builtin_handler(tool_name: str, tool_arguments: dict, db=None):
-            """内置工具：知识检索、文档版本对比、互联网检索、Web 规范与工作区/交付物。"""
-            db = db or run_db
-            if tool_name in WEB_GUIDANCE_TOOL_NAMES:
-                from services.guidance import tools as guidance_tools
-
-                return await guidance_tools.run_tool(
-                    tool_name, tool_arguments,
-                    db=db, tenant_id=auth["tenant"], run_id=run_id, emit=emit,
-                    state=guidance_tool_state,
-                )
-            if tool_name in BROWSER_TOOL_NAMES:
-                from services.agent_runtime.tools.browser.run_tool import run_tool as browser_run_tool
-
-                return await browser_run_tool(
-                    tool_name, tool_arguments,
-                    db=db, tenant_id=auth["tenant"], user_id=auth.get("sub"),
-                )
-            if tool_name in WEB_TOOL_NAMES:
-                from services.web_search.tools import run_tool
-
-                return await run_tool(tool_name, tool_arguments)
-            if tool_name in WORKSPACE_TOOL_NAMES:
-                return _workspace_tool(tool_name, tool_arguments, db=db)
-            if tool_name in ARTIFACT_TOOL_NAMES:
-                # BRT-12：证据闭环的读取侧。权限模型与 /api/artifacts 完全一致
-                # （租户隔离 + 属主/管理员可见），不新增数据平面。
-                from services.artifacts import tools as artifact_tools
-
-                return artifact_tools.run_tool(
-                    tool_name, tool_arguments,
-                    db=db, tenant_id=auth["tenant"], user_id=auth.get("sub"),
-                    can_read_all=is_admin(db, auth),
-                )
-            if tool_name in KG_TOOL_NAMES:
-                from services.knowledge_graph.tools import run_tool as run_kg_tool
-
-                return run_kg_tool(
-                    tool_name, tool_arguments,
-                    db=db, tenant_id=auth["tenant"], user_id=auth.get("sub"),
-                    knowledge_base_id=rag.kb_id if rag else None,
-                )
-            if tool_name == "compare_versions":
-                if rag is None:
-                    raise RuntimeError("compare_versions requires a knowledge base")
-                try:
-                    return _compare_versions_tool(db, auth, rag.kb_id, tool_arguments)
-                except ValueError as error:
-                    # Document/version mismatch is deterministic; retrying it
-                    # cannot improve the arguments and only delays the answer.
-                    raise TransientToolError(str(error), "not_found") from error
-            if tool_name != KNOWLEDGE_SEARCH:
-                raise RuntimeError(f"Tool {tool_name} has no builtin implementation")
-            if rag is None:
-                raise RuntimeError("knowledge_search requires a knowledge base")
-            current_question = str(tool_arguments.get("question") or body.question)
-            retrieval_context = [item["content"] for item in conversation_history if item["role"] == "user"][-2:]
-            retrieval_query = "\n".join([*retrieval_context, current_question])
-            if mcp_endpoint:
-                if not hmac_secret:
-                    raise RuntimeError("IPX_INTERNAL_HMAC_SECRET is required when MCP is enabled")
-                payload = await call_ipx_tool(mcp_endpoint, auth["tenant"], auth["sub"], agent_id, hmac_secret, KNOWLEDGE_SEARCH, {
-                    "agent_id": agent_id, "knowledge_base_id": rag.kb_id,
-                    "query": retrieval_query, "limit": body.limit,
-                })
-                return {"answer": payload["answer"], "citations": payload["citations"]}
-            return rag.answer(
-                current_question, body.limit, retrieval_query=retrieval_query, db=db,
-            )
-
-        async def streaming_builtin_handler(tool_name: str, tool_arguments: dict, db=None):
-            """The same builtin tools, but the answer arrives while it is written.
-
-            Only the knowledge search streams: it is the one tool whose result is
-            a long piece of prose the user is waiting to read. Everything else
-            keeps the blocking behaviour.
-            """
-            if tool_name != KNOWLEDGE_SEARCH:
-                return await builtin_handler(tool_name, tool_arguments, db=db)
-            db = db or run_db
-            if rag is None:
-                raise RuntimeError("knowledge_search requires a knowledge base")
-            current_question = str(tool_arguments.get("question") or body.question)
-            retrieval_context = [item["content"] for item in conversation_history if item["role"] == "user"][-2:]
-            retrieval_query = "\n".join([*retrieval_context, current_question])
-            if mcp_endpoint:
-                if not hmac_secret:
-                    raise RuntimeError("IPX_INTERNAL_HMAC_SECRET is required when MCP is enabled")
-                payload = await call_ipx_tool(
-                    mcp_endpoint, auth["tenant"], auth["sub"], agent_id, hmac_secret, KNOWLEDGE_SEARCH,
-                    {
-                        "agent_id": agent_id, "knowledge_base_id": rag.kb_id,
-                        "query": retrieval_query, "limit": body.limit,
-                    },
-                    on_progress=lambda text: emit({"type": "delta", "run_id": run_id, "text": text}),
-                )
-                return {"answer": payload["answer"], "citations": payload["citations"]}
-            return await rag.answer_streaming(
-                current_question, body.limit, retrieval_query=retrieval_query,
-                on_delta=lambda text: emit({"type": "delta", "run_id": run_id, "text": text}),
-                db=db,
-            )
-
+        builtin_handler, streaming_builtin_handler = make_builtin_handlers(
+            default_db=db,
+            auth=auth,
+            agent_id=agent_id,
+            run_id=run_id,
+            question=body.question,
+            limit=body.limit,
+            emit=emit,
+            rag=rag,
+            conversation_history=conversation_history,
+            hmac_secret=hmac_secret,
+            mcp_endpoint=mcp_endpoint,
+        )
         # Plugin L1：加载本租户启用的声明式插件。加载是 fail-closed 的——任何一条
         # 启用插件的声明非法都会让 run 失败，而不是静默跳过它的 deny hook。
         from packages.plugin_runtime import PluginPermissionError, PluginValidationError
@@ -958,198 +816,30 @@ async def execute_agent_run(
                 http_detail=f"启用的插件声明非法，本次运行已拒绝：{error}",
                 event_detail=f"启用插件的声明非法：{error}"[:1000],
             )
-        async def question_handler(
-            step: PlanStep, arguments: dict[str, Any], db=None,
-        ) -> dict[str, Any]:
-            """Answer an ``ask_user`` step from the recorded question.
+        from services.agent_runtime.run.tool_handlers import make_question_handler
 
-            On the first execution there is no answer yet: the question is
-            persisted and the run pauses. On resume the same step is replayed and
-            this handler returns the stored answer as its tool result.
-            """
-            from services.agent_runtime.orchestrator import TransientToolError
+        question_handler = make_question_handler(
+            default_db=db,
+            auth=auth,
+            run_id=run_id,
+            question=body.question,
+            emit=emit,
+        )
 
-            db = db or run_db
+        from services.agent_runtime.run.delegation_bridge import make_delegate_handler
 
-            # Small talk never needs clarification. LLM planners occasionally ignore
-            # the prompt rule and turn a greeting into ask_user(question="hello"),
-            # which leaves the user's chat parked in waiting_input indefinitely.
-            if is_plain_greeting(body.question):
-                return {
-                    "question": body.question,
-                    "answer": "你好！我是 IPX Agent，可以回答问题或协助你处理项目任务。",
-                    "answered": True,
-                }
-
-            row = _question_for_step(db, auth["tenant"], run_id, step.step_id)
-            created = False
-            question_id = ""
-            question_text = str(arguments.get("question") or "").strip()[:500]
-            options: list[str] = []
-            if row is None:
-                question_id, question_text, options, created = _open_question(
-                    db, auth["tenant"], run_id, step.step_id, arguments,
-                )
-                row = _question_for_step(db, auth["tenant"], run_id, step.step_id)
-            if row is not None:
-                question_id = str(row["id"])
-                question_text = str(row["question"])
-                raw_options = row["options_json"]
-                options = raw_options if isinstance(raw_options, list) else json.loads(raw_options or "[]")
-                if str(row["status"]) == "answered":
-                    return {
-                        "question": question_text,
-                        "answer": str(row["answer"]),
-                        "answered": True,
-                    }
-            if created:
-                try:
-                    from services.api.push import notify_question_created
-
-                    notify_question_created(
-                        db,
-                        tenant_id=auth["tenant"],
-                        user_id=auth["sub"],
-                        run_id=run_id,
-                        question_id=question_id,
-                        question=question_text,
-                    )
-                except Exception:
-                    # A notification must never turn a question into a failed step.
-                    pass
-            await emit({
-                "type": "question",
-                "run_id": run_id,
-                "question_id": question_id,
-                "step_id": step.step_id,
-                "question": question_text,
-                "options": options,
-            })
-            raise TransientToolError(question_text, "question_required", question_id=question_id)
-
-        async def delegate_handler(
-            step: PlanStep, arguments: dict[str, Any], db=None,
-        ) -> dict[str, Any]:
-            """Run one ``delegate_to_agent`` step as a nested, sandboxed Agent run.
-
-            The planner may name any Agent it has heard of; this handler is the
-            place that decides whether that Agent may actually be used. It goes
-            through the same resolver and budget checks as the REST delegation
-            path, then runs the child with a MEDIUM ceiling and no
-            approval-required tools so a child can never launder a privileged
-            action out of its parent.
-            """
-            from services.agent_runtime.delegation import (
-                DelegateStep,
-                DelegationError,
-                execute_delegation,
-            )
-
-            child_db = db or run_db
-            delegate_step = DelegateStep.from_arguments(step.step_id, arguments)
-
-            async def run_child(
-                kb, question, agent_id, *, existing_run_id, tool_policy,
-                parent_run_id, delegation_depth, delegation_step_id,
-                root_run_id, on_event,
-            ):
-                child_worktree_id = None
-                child_task_id = execution_context.get("task_id")
-                child_device_id = execution_context.get("device_id")
-                parent_worktree_id = execution_context.get("worktree_id")
-                if parent_worktree_id and child_task_id and existing_run_id:
-                    assigned = child_db.execute(
-                        "SELECT worktree_id FROM agent_runs WHERE tenant_id=? AND id=?",
-                        (auth["tenant"], existing_run_id),
-                    ).fetchone()
-                    if assigned and assigned["worktree_id"]:
-                        child_worktree_id = str(assigned["worktree_id"])
-                    else:
-                        candidate = child_db.execute(
-                            "SELECT id FROM agent_worktrees WHERE tenant_id=? AND project_id=? "
-                            "AND task_id=? AND device_id=? AND status='ready' AND id<>? "
-                            "ORDER BY created_at,id LIMIT 1",
-                            (auth["tenant"], execution_context.get("project_id"), child_task_id,
-                             child_device_id, parent_worktree_id),
-                        ).fetchone()
-                        if candidate:
-                            claimed = child_db.execute(
-                                "UPDATE agent_worktrees SET status='reserved',assigned_run_id=?,updated_at=now() "
-                                "WHERE tenant_id=? AND id=? AND status='ready' AND assigned_run_id IS NULL",
-                                (existing_run_id, auth["tenant"], candidate["id"]),
-                            ).rowcount
-                            if claimed == 1:
-                                child_worktree_id = str(candidate["id"])
-                                child_db.commit()
-                child_body = QueryRequest(
-                    question=question, agent_id=agent_id,
-                    project_id=execution_context.get("project_id") if child_task_id else None,
-                    task_id=child_task_id,
-                    device_id=child_device_id if child_worktree_id else None,
-                    worktree_id=child_worktree_id,
-                )
-                if child_task_id:
-                    child_db.execute(
-                        "UPDATE agent_runs SET project_id=COALESCE(project_id,?),"
-                        "task_id=COALESCE(task_id,?),device_id=COALESCE(device_id,?),"
-                        "worktree_id=COALESCE(worktree_id,?),updated_at=CURRENT_TIMESTAMP "
-                        "WHERE tenant_id=? AND id=?",
-                        (execution_context.get("project_id"), child_task_id,
-                         child_device_id if child_worktree_id else None, child_worktree_id,
-                         auth["tenant"], existing_run_id),
-                    )
-                    child_db.commit()
-                try:
-                    return await execute_agent_run(
-                    kb,
-                    child_body,
-                    auth, child_db,
-                    existing_run_id=existing_run_id,
-                    tool_policy=tool_policy,
-                    parent_run_id=parent_run_id,
-                    delegation_depth=delegation_depth,
-                    delegation_step_id=delegation_step_id,
-                    root_run_id=root_run_id,
-                    sandbox_profile="restricted",
-                    on_event=on_event,
-                    inherited_files_scope=execution_context.get("files_scope"),
-                    )
-                except BaseException:
-                    if child_worktree_id:
-                        child_db.execute(
-                            "UPDATE agent_worktrees SET status='ready',assigned_run_id=NULL,updated_at=now() "
-                            "WHERE tenant_id=? AND id=? AND assigned_run_id=? AND status='reserved'",
-                            (auth["tenant"], child_worktree_id, existing_run_id),
-                        )
-                        child_db.commit()
-                    raise
-
-            try:
-                outcome = await execute_delegation(
-                    child_db,
-                    tenant_id=auth["tenant"],
-                    user_id=auth["sub"],
-                    auth=auth,
-                    parent_run_id=run_id,
-                    root_run_id=root_run_id or run_id,
-                    parent_agent_id=str(agent_id),
-                    parent_depth=depth,
-                    step=delegate_step,
-                    run_child=run_child,
-                    kb_id=kb_id,
-                    emit=emit,
-                )
-            except DelegationError as refusal:
-                # A refusal is a real answer about authority, not a transient
-                # tool failure: surface it as the step result so the planner can
-                # route around it instead of retrying the same forbidden target.
-                return {
-                    "delegated": False,
-                    "step_id": step.step_id,
-                    "error": str(refusal),
-                    "status": "denied",
-                }
-            return {"delegated": True, **outcome.as_dict()}
+        delegate_handler = make_delegate_handler(
+            default_db=db,
+            auth=auth,
+            agent_id=str(agent_id),
+            parent_run_id=run_id,
+            root_run_id=root_run_id,
+            kb_id=kb_id,
+            depth=depth,
+            execution_context=execution_context,
+            emit=emit,
+            execute_run_fn=execute_agent_run,
+        )
 
         from services.api.database import connect
 
