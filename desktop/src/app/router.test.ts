@@ -22,12 +22,12 @@ describe("resolveRoute", () => {
       id: null,
       unknownPath: null,
     });
-    // `tasks` 是 taskSlug：解析成 task-detail，无 id 时由 dispatch 渲染任务列表。
-    expect(resolveRoute("#/app/tasks")).toEqual({
-      view: "task-detail",
-      id: null,
-      unknownPath: null,
-    });
+    for (const path of ["#/app/tasks", "#/workspace/tasks/", "#/professional/runs"]) {
+      expect(resolveRoute(path)).toEqual({ view: "tasks", id: null, unknownPath: null });
+      expect(resolveRoute(path.replace(/\/$/, "") + "/run-1")).toEqual({
+        view: "task-detail", id: "run-1", unknownPath: null,
+      });
+    }
     expect(resolveRoute("#/app/change-review-session/abc")).toEqual({
       view: "change-review-session",
       id: "abc",
