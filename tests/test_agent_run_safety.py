@@ -820,6 +820,96 @@ def test_schedule_id_is_stored_on_the_run_and_on_the_execution_index(monkeypatch
         db.close()
 
 
+def test_run_id_override_names_the_run_and_wins_only_when_no_existing_run(monkeypatch, tmp_path):
+    """``run_id_override`` 决定新 run 的 id；已有 run 时 ``existing_run_id`` 优先。
+
+    ``run_id = existing_run_id or run_id_override or uuid4()``：新调用方（子任务 /
+    重试）可以指定 id，但恢复旧 run 时不能让 override 把记录写到另一行。
+    """
+    _hermetic_env(monkeypatch, tmp_path)
+    from services.api.main import QueryRequest, execute_agent_run
+
+    account = _account("Run Id Tenant", "run-id-override@example.test")
+    tenant_id, user_id = account["user"]["tenant_id"], account["user"]["id"]
+    auth = {"tenant": tenant_id, "sub": user_id}
+    db = _db(tenant_id)
+    try:
+        kb_id = str(uuid.uuid4())
+        db.execute(
+            "INSERT INTO knowledge_bases(id,tenant_id,name,created_by) VALUES(?,?,'Run Id KB',?)",
+            (kb_id, tenant_id, user_id),
+        )
+        agent_id = _agent_with_tools(
+            db, tenant_id=tenant_id, user_id=user_id, name="Run Id Agent",
+            tools={"knowledge_search": False},
+        )
+        db.commit()
+
+        override = str(uuid.uuid4())
+        result = asyncio.run(execute_agent_run(
+            kb_id, QueryRequest(question=FINGERPRINT_QUESTION, agent_id=agent_id), auth, db,
+            queue_only=True, run_id_override=override,
+        ))
+        assert result["run_id"] == override
+        assert result["status"] == "queued"
+
+        run = db.execute(
+            "SELECT id,user_id,agent_id,question,status,root_run_id,conversation_id "
+            "FROM agent_runs WHERE id=? AND tenant_id=?",
+            (override, tenant_id),
+        ).fetchone()
+        assert run is not None
+        assert (str(run["id"]), run["user_id"], run["agent_id"], run["question"]) == (
+            override, user_id, agent_id, FINGERPRINT_QUESTION,
+        )
+        assert run["status"] == "queued"
+        # 根 run 的 root_run_id 就是自己；conversation 也被指向这个 run。
+        assert str(run["root_run_id"]) == override
+        conversation = db.execute(
+            "SELECT id FROM agent_conversations WHERE tenant_id=? AND id=?",
+            (tenant_id, str(run["conversation_id"])),
+        ).fetchone()
+        assert conversation is not None
+
+        index = db.execute(
+            "SELECT id,kind,status,subject_id,created_by FROM execution_runs "
+            "WHERE id=? AND tenant_id=?",
+            (override, tenant_id),
+        ).fetchone()
+        assert index is not None
+        assert (str(index["id"]), index["kind"], index["status"], str(index["subject_id"]), index["created_by"]) == (
+            override, "agent", "queued", override, user_id,
+        )
+        assert _count(db, "agent_runs", "WHERE tenant_id=? AND agent_id=?", (tenant_id, agent_id)) == 1
+
+        # 第二个普通 run 走自动生成的 id；再带冲突 override 恢复它时，
+        # existing_run_id 获胜，被忽略的 uuid 不会在两张表里留下任何行。
+        plain = asyncio.run(execute_agent_run(
+            kb_id, QueryRequest(question=FINGERPRINT_QUESTION, agent_id=agent_id), auth, db,
+            queue_only=True,
+        ))
+        existing_id = plain["run_id"]
+        assert existing_id != override
+        ignored = str(uuid.uuid4())
+        resumed = asyncio.run(execute_agent_run(
+            kb_id, QueryRequest(question=FINGERPRINT_QUESTION, agent_id=agent_id), auth, db,
+            existing_run_id=existing_id, queue_only=True, run_id_override=ignored,
+        ))
+        assert resumed["run_id"] == existing_id
+        assert db.execute(
+            "SELECT 1 AS present FROM agent_runs WHERE tenant_id=? AND id=?", (tenant_id, ignored),
+        ).fetchone() is None
+        assert db.execute(
+            "SELECT 1 AS present FROM execution_runs WHERE tenant_id=? AND id=?", (tenant_id, ignored),
+        ).fetchone() is None
+        assert _count(db, "agent_runs", "WHERE tenant_id=? AND agent_id=?", (tenant_id, agent_id)) == 2
+        assert _count(
+            db, "execution_runs", "WHERE tenant_id=? AND subject_id IN (?,?)", (tenant_id, override, existing_id),
+        ) == 2
+    finally:
+        db.close()
+
+
 def _worktree(db, *, tenant_id: str, user_id: str) -> dict[str, str]:
     """一条 ready 的 Worktree 及其项目 / 仓库 / 工作区 / 设备 / 任务。"""
     ids = {name: str(uuid.uuid4()) for name in (
