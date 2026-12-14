@@ -101,3 +101,10 @@
 - **build 摘要**：`r01-restart.json` 记录 `kind=debug`、app `desktop/src-tauri/target/debug/ipx-desktop`、sha256 `c60b7d0035b38dfbe31840b85581aecd9564ad351e3d5f75e836bcea5e201dfb`、bytes 74269936、builtAt `2026-12-14T16:32:51Z`（本地 00:32:51）、运行 sourceCommit `761155d58145e334ddafefb64b79c95c1d815269`、worktree 空。该字段只是验收证据里的构建摘要，不是产品 UI 可查的交付产物构建记录。
 - **证据入口**：`build/desktop/qa/p1/r01-restart.json`、`build/desktop/qa/p1/ipx-r01-restart.log`；运行命令 `IPX_E2E_EVIDENCE_DIR=<repo>/build/desktop/qa/p1 node desktop/e2e-macos/restart.mjs`。
 - **未覆盖**：产品项目/代码产物与构建摘要 UI；运行中 click/fill 等副作用步骤中断后的 uncertain→人工确认分支、pending approval 失效分支（本轮只测了无副作用 wait 的安全重放）；真实 DeepSeek 与自动交付链路。
+
+## 9. 阻塞判定（第 3 轮复核）
+
+- **P0、B03 和三项“机制子集”的证据可复现**：P0（M01–M04、U01–U03）及 B03 已通过；B01/B02 的真实 BrowserTask 执行层和 R01 的 BrowserStore 重启恢复也已在同一 debug 构建上复跑。它们都不构成产品级编程交付闭环。
+- **同一阻塞条件在三轮内未变化**：仓库没有“编程任务”实体/编排器把需求、文件修改、启动、浏览器验证、修复 attempt、回归和交付报告串成同一条记录；`services/agent_runtime/fix_loop.py` 只有消费既有 QA verdict 生成修复/回归任务的片段，真实运行仍要求既有 device、worktree 与浏览器证据。桌面 BrowserTask 保存在 Tauri 本机 store，不是服务端可关联到 run 的产品任务；没有 attempt 编号、构建版本/摘要的数据模型或界面。`rg "buildSummary|构建摘要|attempt_id" desktop/src services` 除团队失败策略外没有对应实现，B01/B02/R01 的构建摘要只存在于验收证据 JSON。
+- **为什么不能继续把本轮“通过”**：若强行补齐，需要新增跨运行时（agent run、workspace/文件变更、BrowserTask、artifact）的产品级编程交付编排、attempt/构建摘要存储与 UI，并配置可用 device/worktree 与浏览器证据，然后重新跑 B01–B03、R01；这超出“用现有产品执行验收”的范围，且没有可据以宣布目标完成的产品行为。验收规则禁止把机制子集写成完整通过。
+- **需要的下一步**：产品层面确定/实现“编程任务交付记录”（run_id、attempt_id、browser_task_id、构建版本与内容摘要、变更摘要、测试结果、未通过项、校验值）及 B01/B02 的自动修复编排，再在最终候选包上重跑 B01–B03 与 R01。
