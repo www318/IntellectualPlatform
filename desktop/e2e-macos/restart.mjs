@@ -19,6 +19,10 @@ import { FIXTURE, Harness, ROOT, sleep } from "./lib/harness.mjs";
 const TERMINAL = new Set(["completed", "failed", "cancelled"]);
 const checks = [];
 const startedAt = new Date().toISOString();
+const apiUrl = (process.env.IPX_API_URL || "").replace(/\/$/, "");
+const apiToken = process.env.IPX_API_TOKEN || "";
+const apiRunId = process.env.IPX_RUN_ID || "";
+const checkApi = Boolean(apiUrl && apiToken && apiRunId);
 
 function check(name, pass, detail = "") {
   checks.push({ name, pass: Boolean(pass), detail: String(detail) });
@@ -35,6 +39,25 @@ function saveEvidence(value) {
   if (!dir) return;
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "r01-restart.json"), JSON.stringify(value, null, 2));
+}
+
+async function apiGet(path) {
+  const response = await fetch(`${apiUrl}${path}`, {
+    headers: { Authorization: `Bearer ${apiToken}` },
+  });
+  if (!response.ok) throw new Error(`GET ${path} -> ${response.status}`);
+  return response.json();
+}
+
+function deliveryFingerprint(items) {
+  return items.map((item) => ({
+    id: item.id,
+    attempt_no: item.attempt_no,
+    status: item.status,
+    digest: item.digest,
+    parent_attempt_id: item.parent_attempt_id,
+    build: item.build ? { version: item.build.version, sha256: item.build.sha256 } : null,
+  }));
 }
 
 function buildSummary(appPath) {
@@ -85,6 +108,7 @@ let h1Stopped = false;
 let h2Stopped = false;
 let fatal = "";
 let record = {};
+let projectBefore = null;
 
 try {
   // ---------- 第一阶段：产生一个在途任务，然后退出应用 ----------
@@ -92,6 +116,25 @@ try {
   await h1.setSettings({ allowLocalEgress: true, agentEnabled: true });
   await h1.resetTabs();
   await h1.bridge("panel_show", {});
+  if (checkApi) {
+    const run = await apiGet(`/api/runs/${apiRunId}`);
+    const deliveries = await apiGet(`/api/runs/${apiRunId}/deliveries`);
+    if (!run.project_id) throw new Error("R01 API 对照需要 project_id 非空的 run");
+    const project = await apiGet(`/api/projects/${run.project_id}`);
+    projectBefore = {
+      runStatus: run.status,
+      runProjectId: run.project_id,
+      projectName: project.name,
+      deliveries: deliveryFingerprint(deliveries),
+    };
+    check(
+      "重启前：项目与 run 关联，run 有正式交付记录（3 次）",
+      Boolean(run.project_id) &&
+        projectBefore.deliveries.length === 3 &&
+        projectBefore.deliveries.map((item) => item.attempt_no).join(",") === "1,2,3",
+      `project=${project.name} run=${run.status} attempts=${projectBefore.deliveries.length}`,
+    );
+  }
   const nav = await h1.userNavigate(`${FIXTURE}/counter?r01=before`);
   await h1.waitForSettled(nav.tabId);
   const pre = await h1.state();
@@ -151,6 +194,7 @@ try {
       fixtureRequests: logBefore.requests.length,
     },
   };
+  if (projectBefore) record.api = { runId: apiRunId, before: projectBefore };
 
   // 真实退出应用（SIGTERM），不是 bridge 的 simulate_interrupt。
   await shutdown(h1);
@@ -222,7 +266,35 @@ try {
     "重启后旧任务仍可读取（抽查 B01）",
     (await h2.state()).tasks.some((task) => task.rootRunId === "e2e-b01"),
   );
+  check(
+    "重启后样例交付的失败/修复任务仍在（B02 首轮 failed、全量重跑 completed）",
+    stateAfterStart.tasks.some(
+      (task) => task.rootRunId === "delivery-b02-attempt-1" && task.status === "failed",
+    ) &&
+      stateAfterStart.tasks.some(
+        (task) => task.rootRunId === "delivery-b02-attempt-2" && task.status === "completed",
+      ),
+  );
   record.after.fixtureRequests = logAfter.requests.length;
+  if (checkApi && projectBefore) {
+    const run = await apiGet(`/api/runs/${apiRunId}`);
+    const deliveries = await apiGet(`/api/runs/${apiRunId}/deliveries`);
+    const project = await apiGet(`/api/projects/${run.project_id}`);
+    const after = {
+      runStatus: run.status,
+      runProjectId: run.project_id,
+      projectName: project.name,
+      deliveries: deliveryFingerprint(deliveries),
+    };
+    record.api.after = after;
+    check(
+      "重启后：项目、run 关联、3 次交付记录与构建摘要均未变化，无重复尝试",
+      project.name === projectBefore.projectName &&
+        run.project_id === projectBefore.runProjectId &&
+        JSON.stringify(after.deliveries) === JSON.stringify(projectBefore.deliveries),
+      `project=${project.name} attempts=${after.deliveries.length} versions=${after.deliveries.map((item) => item.build?.version).join(",")}`,
+    );
+  }
 } catch (error) {
   fatal = String(error?.stack || error);
   check("R01 重启场景执行完成", false, fatal.slice(0, 800));

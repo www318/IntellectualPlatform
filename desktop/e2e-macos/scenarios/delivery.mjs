@@ -16,10 +16,19 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const TERMINAL = new Set(["completed", "failed", "cancelled"]);
 const ALLOWED_FILE = "public/index.html";
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+
+function evidencePath(name) {
+  const directory = process.env.IPX_E2E_EVIDENCE_DIR
+    ? resolve(process.env.IPX_E2E_EVIDENCE_DIR)
+    : join(REPO_ROOT, "build/desktop/qa/p1/delivery-sample");
+  return relative(REPO_ROOT, join(directory, name)).split("\\").join("/");
+}
 
 function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
@@ -344,7 +353,7 @@ export default async function delivery(h) {
         { id: "reload", status: afterReload.includes("计数：0") ? "passed" : "failed", expected: "计数：0", actual: afterReload.includes("计数：0") ? "计数：0" : "非 0" },
       ],
       unresolved: pass ? [] : ["B01 任务或刷新后断言未通过"],
-      evidence: ["build/desktop/qa/p1/delivery-sample/delivery-b01.json"],
+      evidence: [evidencePath("delivery-b01.json")],
     });
   } finally {
     await stopServer(serverOne);
@@ -387,7 +396,7 @@ export default async function delivery(h) {
         { id: "sequence-after-failure", status: fail ? "passed" : "failed", expected: "任务 failed 并保留页面现场", actual: afterBroken.includes("计数：2") ? "failed，页面停在计数：2" : "现场不符合预期" },
       ],
       unresolved: fail ? ["减号点击无效：期望计数：1，实际计数：2"] : [],
-      evidence: ["build/desktop/qa/p1/delivery-sample/delivery-b02-attempt-1.json"],
+      evidence: [evidencePath("delivery-b02-attempt-1.json")],
     });
   } finally {
     await stopServer(serverTwo);
@@ -436,7 +445,7 @@ export default async function delivery(h) {
         { id: "full-regression", status: pass ? "passed" : "failed", expected: "同一份 14 步计划全部成功", actual: pass ? "completed 14/14" : "failed" },
       ],
       unresolved: pass ? [] : ["修复后仍有断言失败"],
-      evidence: ["build/desktop/qa/p1/delivery-sample/delivery-b02-attempt-2.json"],
+      evidence: [evidencePath("delivery-b02-attempt-2.json")],
     });
   } finally {
     await stopServer(serverThree);
