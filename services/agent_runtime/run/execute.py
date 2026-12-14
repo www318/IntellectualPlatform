@@ -50,21 +50,22 @@ from services.agent_runtime.planner import (
 )
 from services.agent_runtime.presets import compose_system_prompt
 from services.agent_runtime.run.helpers import (
-    ARTIFACT_TOOL_NAMES, BROWSER_TOOL_NAMES, EDIT_TOOL_NAMES, LOCAL_READ_TOOL_NAMES,
+    ARTIFACT_TOOL_NAMES, BROWSER_TOOL_NAMES,
     MAX_RESUME_ROUNDS, WEB_GUIDANCE_TOOL_NAMES,
     WEB_TOOL_NAMES, WORKSPACE_TOOL_NAMES,
-    _available_device_tools, _capability_brief, _clean_completed_result_for_synthesis,
-    _compare_versions_tool, _ensure_root_listing, _explicit_tool_request,
-    _injected_context_extras, _is_code_change_request, _is_local_file_request,
+    _capability_brief, _clean_completed_result_for_synthesis,
+    _compare_versions_tool, _ensure_root_listing,
+    _injected_context_extras, _is_code_change_request,
     _looks_like_tool_payload, _open_question, _question_for_step,
     _redirect_file_tool, _run_hook_registry, _step_review_fields, _stream_completion,
-    agent_max_steps, dispatch_approval, load_bound_tools, resolve_run_model,
+    agent_max_steps, dispatch_approval, resolve_run_model,
     stored_model_profile, verify_answer_guidance,
 )
 from services.agent_runtime.run.failures import fail_run
 from services.agent_runtime.run.events import make_emit
 from services.agent_runtime.run.lease import RunLease
 from services.agent_runtime.run.refs import has_external_step_reference, rename_step_refs
+from services.agent_runtime.run.setup import resolve_policy, resolve_sandbox, resolve_tools
 from services.agent_runtime.tool_selector import extract_command
 from services.api.agent_versions import run_snapshot
 from services.api.execution_events import ensure_execution_run
@@ -80,7 +81,6 @@ from services.harness_plugins.assembly import assemble_run_plugins
 from services.harness_plugins.rag_knowledge import (
     KNOWLEDGE_SEARCH,
     answer as knowledge_rag_answer,
-    is_knowledge_tool,
 )
 from services.knowledge_graph.tools import KG_TOOL_NAMES
 from services.model_gateway.budget import BudgetExceeded, check_budget
@@ -356,116 +356,15 @@ async def execute_agent_run(
     # Run 作用域装配产生，装配结果同时决定知识类工具是否对规划器可见。
     knowledge_enabled = bool(kb_id)
 
-    from services.agent_runtime.tool_policy import apply_sandbox, filter_tools, normalize_policy
-
-    # A delegated child is always restricted, and a stored run keeps the
-    # profile it was created with. The policy is clamped again here so a
-    # resumed run cannot shed its sandbox.
-    profile = (existing["sandbox_profile"] if existing else sandbox_profile) or "standard"
-    profile = str(profile).strip().lower()
-    if profile not in {"standard", "restricted"}:
-        raise HTTPException(422, "Unknown sandbox profile")
-    depth = int(existing["delegation_depth"]) if existing else int(delegation_depth or 0)
-    if not 0 <= depth <= 4:
-        raise HTTPException(422, "Delegation depth is out of range")
-
-    policy = normalize_policy(
-        (tool_policy or {}).get("allowed_tools")
-        if tool_policy is not None
-        else (existing["allowed_tools"] if existing else []),
-        (tool_policy or {}).get("max_risk_level")
-        if tool_policy is not None
-        else (existing["max_risk_level"] if existing else "CRITICAL"),
-        bool((tool_policy or {}).get("exclude_approval_required")) if tool_policy is not None else False,
-    )
-    policy = apply_sandbox(policy, profile)
-    # 子 run 的禁止清单必须独立保存：只读模式会用 normalize_policy 重建字典。
-    disallowed_tools = policy.get("disallowed_tools") or ()
-    if mode == "read_only":
-        # 只读模式只收紧权限：低风险上限 + 排除需审批工具，不触碰租户边界。
-        policy = normalize_policy(policy["allowed_tools"], "LOW", True)
+    profile, depth = resolve_sandbox(existing, sandbox_profile, delegation_depth)
+    policy, disallowed_tools = resolve_policy(tool_policy, existing, profile, mode)
     worktree_scoped = bool(getattr(body, "worktree_id", None))
-    bound_tools = filter_tools(
-        load_bound_tools(db, auth["tenant"], agent_id),
-        policy["allowed_tools"], policy["max_risk_level"], policy["exclude_approval_required"],
-        disallowed_tools,
-        # Worktree-scoped runs get the two file writers at HIGH risk: the
-        # server-owned Files Scope authorizes every path and records the
-        # decision, while shell/computer/browser HIGH tools stay filtered out.
-        allow_high_risk_names=(
-            {"local_write_file", "local_apply_patch"} if worktree_scoped else ()
-        ),
+    bound_tools = resolve_tools(
+        db, tenant_id=auth["tenant"], agent_id=agent_id, question=body.question,
+        mode=mode, policy=policy, disallowed_tools=disallowed_tools,
+        knowledge_enabled=knowledge_enabled, external_harness=external_harness,
+        text_only=text_only, coding_request=coding_request, worktree_scoped=worktree_scoped,
     )
-    # 互联网工具常驻注册，但未启用时不让规划器看见：否则模型会规划出必然
-    # 失败的一步，用户只看到「工具报错」而不是「功能未开启」。
-    from services.web_search.config import web_search_enabled
-
-    if not web_search_enabled():
-        bound_tools = [tool for tool in bound_tools if tool.get("name") not in WEB_TOOL_NAMES]
-    # 设备工具只有在“在线且已授权该能力”时才让规划器看见。否则模型会规划出
-    # 必然 404 的一步；命令执行尤其不能在没有设备时被选中。
-    bound_tools = [] if text_only else _available_device_tools(db, auth["tenant"], bound_tools)
-    if coding_request:
-        if mode == "read_only":
-            raise HTTPException(409, "这是代码修改任务，但当前权限模式为只读。请切换到默认审批或自动执行后重试。")
-        # 不按 Agent 名称放行：团队成员可以是用户自建的 Backend / Test Agent，
-        # 强制回退到内置 Workspace Coder 会让多 Agent 开发无法成立。以实际绑定的
-        # 本机代码读写工具为准，缺任一工具仍在下面拒绝。
-        # The conversation is attached to the user's desktop project. Do not
-        # expose the server-side Agent workspace writers for this request.
-        local_coding_tools = LOCAL_READ_TOOL_NAMES | EDIT_TOOL_NAMES | {"local_run_command", "ask_user"}
-        bound_tools = [tool for tool in bound_tools if str(tool.get("name")) in local_coding_tools]
-        available_names = {str(tool.get("name")) for tool in bound_tools}
-        required_local_tools = {"local_list_dir", "local_read_file", "local_write_file", "local_apply_patch"}
-        missing_local_tools = sorted(required_local_tools - available_names)
-        if missing_local_tools:
-            raise HTTPException(
-                409,
-                "当前 Agent 没有完整的本机代码读写能力。请确认桌面设备在线，并在该 Agent 的工具绑定中启用 "
-                "local_list_dir、local_read_file、local_write_file、local_apply_patch；"
-                "写入和补丁操作仍会按权限模式进入审批。缺少：" + ", ".join(missing_local_tools),
-            )
-    explicit_tools = _explicit_tool_request(body.question, bound_tools)
-    if explicit_tools:
-        # 用户点名了工具：规划器只看得到它，避免“先列目录再读文件”把真正要跑的
-        # 那一步挤成依赖失败的跳过项。
-        bound_tools = [tool for tool in bound_tools if tool.get("name") in explicit_tools]
-    elif not text_only and not coding_request and _is_local_file_request(body.question):
-        # 只读文件请求收窄到读取工具；编码任务已经在上面确认过写能力，
-        # 不能再被这里降级成只读，否则规划器永远看不到 local_write_file。
-        available_local_reads = {tool.get("name") for tool in bound_tools} & LOCAL_READ_TOOL_NAMES
-        if not available_local_reads:
-            raise HTTPException(
-                409,
-                "这是本机工作区文件任务，但当前 Agent 没有可用的本地文件工具。"
-                "请连接桌面设备并授权 local_list_dir、local_read_file 或 local_search_files，"
-                "并在 Knowledge Assistant 的工具绑定中启用；"
-                "也可以先在编辑器打开文件并附加到对话。",
-            )
-        # Desktop workspace requests must never silently fall back to public web
-        # search or the separate server-side Agent workspace.
-        bound_tools = [tool for tool in bound_tools if tool.get("name") in LOCAL_READ_TOOL_NAMES]
-    if not knowledge_enabled:
-        # 未装配 RAG 插件时不把知识类工具交给规划器：否则会规划出必然失败的一步。
-        bound_tools = [
-            tool for tool in bound_tools if not is_knowledge_tool(tool.get("name"))
-        ]
-    if knowledge_enabled:
-        # 本次运行的知识库是固定的，规划器不需要（也不该）猜 knowledge_base_id。
-        # 把它从规划器看到的 schema 里去掉，真实值由 RAG 插件在 prepare_plan 写入。
-        for tool in bound_tools:
-            schema = dict(tool.get("input_schema") or {})
-            properties = dict(schema.get("properties") or {})
-            if "knowledge_base_id" not in properties:
-                continue
-            properties.pop("knowledge_base_id", None)
-            schema["properties"] = properties
-            schema["required"] = [
-                name for name in schema.get("required", []) if name != "knowledge_base_id"
-            ]
-            tool["input_schema"] = schema
-    if not bound_tools and not external_harness and not text_only:
-        raise HTTPException(403, "No tool is allowed by this run policy")
     # 规则层路由只产出提示与（可选）第一步预填，模型仍然可以改路线。
     # 事件落进 run_events，评估路由准确率时不需要翻日志。
     route_hint = infer_tool_bias(body.question, bound_tools)
