@@ -2,7 +2,7 @@
 
 流程：Episode 摄入 → 实体解析 → 事实构建 → 双时态写入 → 上下文检索。
 
-服务层只依赖 ``packages.context_model``（时间语义）与 ``packages.context_engine``
+服务层只依赖 ``packages.context_model``（时间语义）与 ``packages.fact_extraction``
 （确定性抽取），不直接碰数据库：存储是可替换的端口，PostgreSQL + 图投影由
 基础设施层实现。这样时间语义只有一处定义，不会在 SQL 里再写一遍。
 """
@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Iterable, Mapping
 
-from packages.context_engine.extractor import extract_facts
+from packages.fact_extraction.extractor import extract_facts
 from packages.context_model import Fact, TemporalFactStore
 from packages.event_core import EventEnvelope
 

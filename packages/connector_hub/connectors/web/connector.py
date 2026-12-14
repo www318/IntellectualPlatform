@@ -1,8 +1,9 @@
 """Web Source Connector（Connector Protocol 的同步实现）。
 
-发现阶段只列 URL 与上次校验和；读取阶段调用 Browser Runtime 的异步抓取，
-由 ``asyncio.run`` 桥接现有同步 SyncEngine。Temporal Activity 通过
-``asyncio.to_thread`` 调用，因此这里不会有运行中的事件循环。
+发现阶段只列 URL 与上次校验和；读取阶段通过注入的异步 ``WebFetcher`` 抓取
+（默认由 services 层注入 Browser Runtime 适配器），由 ``asyncio.run`` 桥接现有
+同步 SyncEngine。Temporal Activity 通过 ``asyncio.to_thread`` 调用，因此这里
+不会有运行中的事件循环。本包只依赖 packages.browser_contract，不反向引用 services。
 """
 from __future__ import annotations
 
@@ -20,8 +21,8 @@ from packages.connector_hub.models import (
     SourceResource,
     SyncState,
 )
-from services.browser_runtime.schemas import BrowserFetchRequest, BrowserFetchResult
-from services.browser_runtime.security import validate_fetch_url
+from packages.browser_contract.schemas import BrowserFetchRequest, BrowserFetchResult
+from packages.browser_contract.security import validate_fetch_url
 
 
 class WebConnector:
@@ -77,16 +78,12 @@ class WebConnector:
         return self._metadata.get(external_id, {})
 
     def _fetch(self, url: str) -> BrowserFetchResult:
-        if self.fetcher is not None:
-            return asyncio.run(self.fetcher.fetch(BrowserFetchRequest(
-                url=url,
-                format=self.config.format,
-                wait=self.config.wait,
-                tenant_id=self.config.tenant_id,
-            )))
-        from services.agent_runtime.tools.browser.runtime import get_browser_manager
-
-        return asyncio.run(get_browser_manager().fetch(BrowserFetchRequest(
+        if self.fetcher is None:
+            raise ConnectorError(
+                "web connector requires a fetcher; inject Browser Runtime via "
+                "services.connector_hub (builtin_registry(web_fetcher=...))",
+            )
+        return asyncio.run(self.fetcher.fetch(BrowserFetchRequest(
             url=url,
             format=self.config.format,
             wait=self.config.wait,

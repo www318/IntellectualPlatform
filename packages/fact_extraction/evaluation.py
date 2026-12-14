@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 from typing import Any, Callable
 
-from packages.context_engine.extractor import extract_facts
+from packages.fact_extraction.extractor import extract_facts
 
 
 def load_cases(path: str | Path) -> list[dict[str, Any]]:

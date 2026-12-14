@@ -162,7 +162,7 @@ def extract_and_store(
     default_from: datetime | None = None,
 ) -> int:
     """抽取并写入一个文档的事实；同一文档的旧证据会先清理，保证可重放。"""
-    from packages.context_engine.extractor import extract_facts
+    from packages.fact_extraction.extractor import extract_facts
 
     candidates = extract_facts(content, default_from=default_from)
     if not candidates:
@@ -359,7 +359,7 @@ def _predecessors(db, tenant_id: str, user_id: str | None, fact: dict, limit: in
 
 
 def _format_fact(fact: dict, *, historical: bool = False) -> str:
-    from packages.context_engine.extractor import PREDICATE_LABELS
+    from packages.fact_extraction.extractor import PREDICATE_LABELS
 
     label = PREDICATE_LABELS.get(str(fact["predicate"]), str(fact["predicate"]))
     window = fact["valid_from"].strftime("%Y-%m-%d") + " 起"

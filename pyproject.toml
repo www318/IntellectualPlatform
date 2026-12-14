@@ -46,3 +46,129 @@ pythonpath = ["."]
 markers = [
     "security: Context Security regression suite (tests/context_security/)",
 ]
+
+# ── 导入分层契约（P2-1）──────────────────────────────────────────────────
+# 由 scripts/check_import_layers.py 强制执行，设计说明见
+# docs/engineering/dependency-layers.md。修改本段等于修改架构契约，需同步更新文档。
+#
+# 1. forbidden：底层不得反向依赖上层。
+# 2. layers：services 内自下而上分层；上层可依赖下层；同层是否允许互引由
+#    allow_same_layer 控制。当前大部分服务仍在同一个强连通分量（core），
+#    所以 core 暂时允许同层引用——那是待拆的循环债务，不是目标架构。
+#    新增服务包必须显式归层，否则检查失败；低层引用高层也会失败。
+# 3. shared_modules：无服务依赖的顶层共享模块，任意层可导入。
+[tool.ipx.import_layers]
+source_roots = ["packages", "services"]
+shared_modules = ["services.metrics", "services.text_terms"]
+
+[[tool.ipx.import_layers.forbidden]]
+importer = "packages"
+imported = "services"
+reason = "P2-1：packages 是共享底层，禁止反向依赖 services"
+
+[[tool.ipx.import_layers.forbidden]]
+importer = "packages"
+imported = "web"
+reason = "packages 不得依赖 Web 前端"
+
+[[tool.ipx.import_layers.forbidden]]
+importer = "packages"
+imported = "desktop"
+reason = "packages 不得依赖桌面客户端"
+
+[[tool.ipx.import_layers.forbidden]]
+importer = "packages"
+imported = "cli"
+reason = "packages 不得依赖 CLI 入口"
+
+[[tool.ipx.import_layers.forbidden]]
+importer = "packages"
+imported = "scripts"
+reason = "packages 不得依赖运维脚本"
+
+[[tool.ipx.import_layers.forbidden]]
+importer = "packages"
+imported = "tests"
+reason = "packages 不得依赖测试代码"
+
+[[tool.ipx.import_layers.forbidden]]
+importer = "services"
+imported = "web"
+reason = "services 不得依赖 Web 前端"
+
+[[tool.ipx.import_layers.forbidden]]
+importer = "services"
+imported = "desktop"
+reason = "services 不得依赖桌面客户端"
+
+[[tool.ipx.import_layers.forbidden]]
+importer = "services"
+imported = "cli"
+reason = "services 不得依赖 CLI 入口（依赖方向应为 cli → services）"
+
+[[tool.ipx.import_layers.forbidden]]
+importer = "services"
+imported = "scripts"
+reason = "services 不得依赖运维脚本"
+
+[[tool.ipx.import_layers.forbidden]]
+importer = "services"
+imported = "tests"
+reason = "services 不得依赖测试代码"
+
+[[tool.ipx.import_layers.layers]]
+name = "foundation"
+description = "无服务依赖的基础层；成员之间也不得互相导入，只能依赖 packages 与标准库/三方库"
+allow_same_layer = false
+members = [
+  "services.eventbus",
+  "services.evaluation_service",
+  "services.guidance",
+  "services.harness_kernel",
+  "services.observability",
+  "services.plugin_runtime",
+  "services.retrieval_api",
+  "services.skill_engine",
+  "services.tool_runtime",
+]
+
+[[tool.ipx.import_layers.layers]]
+name = "core"
+description = "当前 23 包强连通分量（含 api）；允许同层互引是存量循环债务，待逐步拆出共享层后收紧"
+allow_same_layer = true
+members = [
+  "services.a2a",
+  "services.agent_runtime",
+  "services.api",
+  "services.approval_workflow",
+  "services.artifacts",
+  "services.browser_runtime",
+  "services.change_review",
+  "services.connector_hub",
+  "services.context_engine",
+  "services.device_gateway",
+  "services.experience",
+  "services.harness_plugins",
+  "services.ingestion_worker",
+  "services.knowledge_graph",
+  "services.mcp_server",
+  "services.model_gateway",
+  "services.outbox_relay",
+  "services.plugin_platform",
+  "services.skill_learning",
+  "services.team",
+  "services.web_search",
+  "services.workflow_engine",
+  "services.workspace",
+]
+
+[[tool.ipx.import_layers.layers]]
+name = "edge"
+description = "入口与边缘编排层；只依赖 foundation/core，同层之间不得互相导入"
+allow_same_layer = false
+members = [
+  "services.autonomy",
+  "services.event_dispatcher",
+  "services.feishu_connector",
+  "services.harness_cli",
+]

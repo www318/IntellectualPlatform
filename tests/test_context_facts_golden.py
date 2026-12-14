@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from packages.context_engine.evaluation import evaluate, load_cases
+from packages.fact_extraction.evaluation import evaluate, load_cases
 
 GOLDEN = Path(__file__).resolve().parents[1] / "evaluation/context_facts/golden.json"
 

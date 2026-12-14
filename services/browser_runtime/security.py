@@ -1,6 +1,8 @@
 """Browser Runtime 的 URL 安全边界：SSRF、域名白名单、robots.txt 与租户预算。
 
-无状态抓取复用 ``services.web_search.security`` 的校验，并把 ``--obey-robots``
+纯 URL 校验（``validate_url`` / ``validate_fetch_url`` / ``UnsafeURLError``）已下沉到
+``packages.browser_contract.security``，本模块 re-export 这些符号并保留带状态的
+robots.txt 与租户预算逻辑。无状态抓取复用同一套校验，并把 ``--obey-robots``
 交给 Moli；有状态导航的每一跳都由这里主动校验，因为 ``moli serve`` 不会自动
 执行 robots.txt 检查。DNS 预检仍无法彻底消除浏览器进程内的 DNS Rebinding，
 生产环境应同时依赖容器网络策略。
@@ -15,7 +17,7 @@ from urllib.robotparser import RobotFileParser
 
 import httpx
 
-from services.web_search.security import UnsafeURLError, validate_url
+from packages.browser_contract.security import UnsafeURLError, validate_fetch_url, validate_url
 
 logger = logging.getLogger("ipx.browser_runtime.security")
 
@@ -28,21 +30,6 @@ class RobotsDisallowed(PermissionError):
 
 class TenantBudgetExceeded(RuntimeError):
     """租户浏览器预算耗尽。"""
-
-
-def validate_fetch_url(
-    url: str,
-    *,
-    allow_private: bool = False,
-    allowed_hosts: tuple[str, ...] = (),
-) -> str:
-    """校验抓取目标，返回规范化后的 URL；不安全时抛 ``UnsafeURLError``。"""
-    safe = validate_url(url, allow_private=allow_private)
-    if allowed_hosts:
-        host = (urlsplit(safe).hostname or "").lower()
-        if not any(host == item or host.endswith("." + item) for item in allowed_hosts):
-            raise UnsafeURLError(f"目标主机 {host} 不在浏览器白名单内")
-    return safe
 
 
 def validate_request_url(url: str, *, allow_private: bool = False,

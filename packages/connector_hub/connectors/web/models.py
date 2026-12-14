@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from packages.connector_hub.models import ConnectorError
-from services.browser_runtime.schemas import BrowserFetchRequest, BrowserFetchResult
+from packages.browser_contract.schemas import BrowserFetchRequest, BrowserFetchResult
 
 
 class WebFetcher(Protocol):

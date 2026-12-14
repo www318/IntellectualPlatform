@@ -49,6 +49,8 @@ jobs:
       # 历史不可修改。任何一项不通过都必须在跑测试之前失败。
       - run: python scripts/check_migration_integrity.py
       - run: python -m compileall -q services
+      # packages → services 反向依赖与分层约束（P2-1）。
+      - run: python scripts/check_import_layers.py
       # HARNESS-03：真实 Linux 沙箱反证必须执行。Ubuntu 24.04 默认通过 AppArmor
       # 限制非特权 user namespace；这里显式放开，只影响本次一次性 runner。
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -161,6 +163,20 @@ jobs:
           -f deployments/compose/compose.yaml
           -f deployments/compose/compose.prod.yaml
           --profile core config --quiet
+  k8s-validate:
+    name: k8s manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: python3 -m pip install pyyaml
+      - run: python3 scripts/sync_k8s_migrations.py --check
+      - run: python3 scripts/validate_k8s.py --verbose
+      - name: kubeconform strict schema (pinned)
+        run: |
+          docker run --rm -v "$PWD/deployments/k8s:/manifests:ro" \
+            ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary /manifests
   web:
     runs-on: ubuntu-latest
     steps:

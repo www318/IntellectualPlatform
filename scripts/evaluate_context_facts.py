@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from packages.context_engine.evaluation import evaluate, load_cases  # noqa: E402
+from packages.fact_extraction.evaluation import evaluate, load_cases  # noqa: E402
 
 # evaluation/ 是结构化 golden 集与评测器；evals/ 只保留 chat 质量历史结果。
 DEFAULT = ROOT / "evaluation/context_facts/golden.json"
@@ -25,7 +25,7 @@ DEFAULT = ROOT / "evaluation/context_facts/golden.json"
 
 def llm_record_extractor(records_path: str):
     """按 case 名取录制回复，走 parse_extraction_response 的完整解析链路。"""
-    from packages.context_engine.llm_extractor import parse_extraction_response
+    from packages.fact_extraction.llm_extractor import parse_extraction_response
 
     records = json.loads(Path(records_path).read_text(encoding="utf-8"))
     responses = records.get("responses") or {}

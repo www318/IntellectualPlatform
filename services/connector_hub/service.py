@@ -28,7 +28,10 @@ class SyncOutcome:
 
 
 def _registry() -> ConnectorRegistry:
-    return builtin_registry()
+    """内置注册表 + Browser Runtime 抓取器注入（Web Connector 不反向依赖 services）。"""
+    from services.connector_hub.browser_fetcher import BrowserRuntimeFetcher
+
+    return builtin_registry(web_fetcher=BrowserRuntimeFetcher())
 
 
 def create_data_source(

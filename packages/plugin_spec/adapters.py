@@ -2,7 +2,7 @@
 
 IPX 已经存在两份清单语义，插件包不能逼它们合流，只能翻译：
 
-* ``services.harness_kernel.contracts.PluginManifest`` —— 内核扩展点的
+* ``packages.harness_contracts.contracts.PluginManifest`` —— 内核扩展点的
   L2 契约（trust/capabilities/requires/compatibility），L3 subprocess 插件
   在内核里只被「描述」，永不进程内加载；
 * ``packages.plugin_runtime.PluginManifest`` —— L1 声明式清单
@@ -13,7 +13,7 @@ sandbox/marketplace）由 plugin_platform 的安装与运行时消费。
 """
 from __future__ import annotations
 
-from services.harness_kernel.contracts import (
+from packages.harness_contracts.contracts import (
     Capability as KernelCapability,
     CapabilityType as KernelCapabilityType,
     LifecycleScope as KernelLifecycleScope,

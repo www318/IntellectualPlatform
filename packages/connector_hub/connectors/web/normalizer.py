@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from services.browser_runtime.schemas import BrowserFetchResult
+from packages.browser_contract.schemas import BrowserFetchResult
 
 
 def normalize(

@@ -41,7 +41,7 @@ def _document(db, tenant_id: str, kb_id: str, user_id: str, content: str, filena
 
 
 def test_rules_extract_responsibility_with_start_date():
-    from packages.context_engine import extract_facts
+    from packages.fact_extraction import extract_facts
 
     facts = extract_facts(
         "张三负责 IPX 项目，自 2025 年 1 月起。",

@@ -81,8 +81,8 @@ FORCE ROW LEVEL SECURITY
 
 | 模块 | 能力 |
 |---|---|
-| `packages/context_engine/extractor.py` | 规则抽取，仅 `RESPONSIBLE_FOR`、`HOLDS_POSITION` 两类谓词；否定句、泛化主体过滤 |
-| `packages/context_engine/llm_extractor.py` | LLM 开放域三元组抽取、校验、规则/LLM 候选合并 |
+| `packages/fact_extraction/extractor.py` | 规则抽取，仅 `RESPONSIBLE_FOR`、`HOLDS_POSITION` 两类谓词；否定句、泛化主体过滤 |
+| `packages/fact_extraction/llm_extractor.py` | LLM 开放域三元组抽取、校验、规则/LLM 候选合并 |
 | `services/context_engine/service.py::EntityResolver` | NFKC/空白/大小写归一、后缀剥离、别名合并、merge/redirect；自动合并只做可解释形态归一 |
 | `services/api/entity_resolution.py` | `normalize_name()`、`resolve_entity_id()`（原名/别名/规范化名）、`link_fact_relations()`、`related_entity_names()`、`multi_hop_neighbors()` |
 | `services/api/context_facts.py` | 事实落库、证据写入、冲突覆盖、实体合并 |

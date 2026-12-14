@@ -20,7 +20,7 @@ import re
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
-from packages.context_engine.extractor import FactCandidate
+from packages.fact_extraction.extractor import FactCandidate
 
 #: 双通道同键命中的投票加成；单边不加。
 VOTE_BONUS = 0.1
