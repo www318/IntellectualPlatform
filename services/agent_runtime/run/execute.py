@@ -42,7 +42,7 @@ from services.agent_runtime.execution import (
 from services.agent_runtime.harness import NATIVE_KIND, HarnessUnavailable, adapter_for, resolve_harness
 from services.agent_runtime.mcp_client import call_ipx_tool
 from services.agent_runtime.orchestrator import (
-    PLACEHOLDER, Plan, PlanStep, STATUS_UNCERTAIN, STATUS_WAITING_INPUT, execute_plan,
+    Plan, PlanStep, STATUS_UNCERTAIN, STATUS_WAITING_INPUT, execute_plan,
     TransientToolError, summarize, tool_result_summary,
 )
 from services.agent_runtime.planner import (
@@ -51,7 +51,7 @@ from services.agent_runtime.planner import (
 from services.agent_runtime.presets import compose_system_prompt
 from services.agent_runtime.run.helpers import (
     ARTIFACT_TOOL_NAMES, BROWSER_TOOL_NAMES, EDIT_TOOL_NAMES, LOCAL_READ_TOOL_NAMES,
-    MAX_RESUME_ROUNDS, RESUME_HEARTBEAT_SECONDS, RESUME_LEASE, WEB_GUIDANCE_TOOL_NAMES,
+    MAX_RESUME_ROUNDS, WEB_GUIDANCE_TOOL_NAMES,
     WEB_TOOL_NAMES, WORKSPACE_TOOL_NAMES,
     _available_device_tools, _capability_brief, _clean_completed_result_for_synthesis,
     _compare_versions_tool, _ensure_root_listing, _explicit_tool_request,
@@ -62,9 +62,12 @@ from services.agent_runtime.run.helpers import (
     stored_model_profile, verify_answer_guidance,
 )
 from services.agent_runtime.run.failures import fail_run
+from services.agent_runtime.run.events import make_emit
+from services.agent_runtime.run.lease import RunLease
+from services.agent_runtime.run.refs import has_external_step_reference, rename_step_refs
 from services.agent_runtime.tool_selector import extract_command
 from services.api.agent_versions import run_snapshot
-from services.api.execution_events import append_run_event, ensure_execution_run
+from services.api.execution_events import ensure_execution_run
 from services.api.project_context import (
     resolve_project_run_context, resolve_run_worktree, resolve_task_project_id,
 )
@@ -148,76 +151,14 @@ async def execute_agent_run(
 
     # 恢复租约：事件边界 + 工具调用期间的心跳都会续租。心跳覆盖“单步跑得比
     # 租约还久”的结构性空窗——那种情况下主循环停在 await 上，没有事件可发。
-    lease_state = {"ts": 0.0, "lost": False}
-
-    def holds_lease(connection) -> bool:
-        """是否仍持有这次恢复的租约（owner + generation 都必须匹配）。"""
-        if not resume_owner:
-            return True
-        row = connection.execute(
-            "SELECT 1 FROM agent_runs WHERE id=? AND tenant_id=? AND resume_owner=? AND lease_generation=?",
-            (run_id, auth["tenant"], resume_owner, int(lease_generation or 0)),
-        ).fetchone()
-        return row is not None
-
-    async def renew_lease(force: bool = False) -> None:
-        if not resume_owner or lease_state["lost"]:
-            return
-        now_ts = asyncio.get_running_loop().time()
-        if not force and now_ts - lease_state["ts"] < RESUME_HEARTBEAT_SECONDS:
-            return
-        lease_state["ts"] = now_ts
-        from services.api.database import connect
-
-        side = connect(auth["tenant"])
-        try:
-            renewed = side.execute(
-                "UPDATE agent_runs SET resume_lease_expires_at=?, updated_at=CURRENT_TIMESTAMP "
-                "WHERE id=? AND tenant_id=? AND resume_owner=? AND lease_generation=? AND status='running'",
-                (datetime.now(UTC) + RESUME_LEASE, run_id, auth["tenant"], resume_owner,
-                 int(lease_generation or 0)),
-            ).rowcount
-            side.commit()
-        finally:
-            side.close()
-        if not renewed:
-            lease_state["lost"] = True
-            logging.getLogger("ipx.agent").warning(
-                "resume lease for run %s was taken over (owner=%s gen=%s); stopping writes",
-                run_id, resume_owner, lease_generation,
-            )
-
-    async def _lease_heartbeat() -> None:
-        while True:
-            await asyncio.sleep(RESUME_HEARTBEAT_SECONDS)
-            await renew_lease(force=True)
-
-    def with_lease_heartbeat(inner: Callable) -> Callable:
-        async def execute(step, arguments):
-            if not resume_owner:
-                return await inner(step, arguments)
-            await renew_lease(force=True)
-            beat = asyncio.create_task(_lease_heartbeat())
-            try:
-                result = await inner(step, arguments)
-            finally:
-                beat.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await beat
-            # 租约丢失不在这一步里抛：让工具正常返回并写进幂等账本，由调用方在
-            # 本轮结束后统一停止，避免编排器把“失去租约”当成可重试的步骤失败。
-            return result
-
-        return execute
-
-    async def emit(event: dict[str, Any]) -> None:
-        append_run_event(
-            auth["tenant"], run_id, event,
-            created_by=auth["sub"], permission_mode=mode,
-        )
-        if on_event is not None:
-            await on_event(event)
-        await renew_lease()
+    lease = RunLease(
+        tenant_id=auth["tenant"], run_id=run_id,
+        owner=resume_owner, generation=int(lease_generation or 0),
+    )
+    emit = make_emit(
+        tenant_id=auth["tenant"], run_id=run_id, user_id=auth["sub"], mode=mode,
+        on_event=on_event, lease=lease,
+    )
 
     # 先占位：snapshot_call 在模型循环里引用 bundle，构建发生在规划之后。
     bundle: Any = None
@@ -340,7 +281,7 @@ async def execute_agent_run(
         )
     resume_count = int(existing["resume_count"] or 0) if existing is not None else 0
     if resume and existing is not None:
-        if resume_owner and not holds_lease(db):
+        if resume_owner and not lease.holds(db):
             # 后台任务启动前租约已经被接管：什么都不写，交给新的 owner。
             logging.getLogger("ipx.agent").warning(
                 "run %s: resume task lost its lease before starting", run_id,
@@ -1643,7 +1584,7 @@ async def execute_agent_run(
                 )
                 durable = durable_executor(step_db, auth["tenant"], run_id, delegate)
                 # 工具调用期间没有事件边界：用心跳把“主循环还活着”持续告诉看门狗。
-                executor = with_lease_heartbeat(durable)
+                executor = lease.wrap(durable)
                 return await executor(step, arguments)
             finally:
                 # Closing rolls back only this step's uncommitted SQL. Durable
@@ -1725,7 +1666,7 @@ async def execute_agent_run(
                 bindings.emit = emit_iteration_event
                 round_steps = list(current_plan.steps)
                 round_outcomes = await HARNESS_ENGINE.execute(current_plan, bindings)
-                if resume_owner and not holds_lease(db):
+                if resume_owner and not lease.holds(db):
                     # 被看门狗接管后旧执行者不再写步骤记录；已发生的工具副作用由
                     # 幂等账本保证不会重复。
                     raise ResumeLeaseLost(str(run_id))
@@ -1932,31 +1873,12 @@ async def execute_agent_run(
                     for step in current_plan.steps:
                         step.step_id = id_map[step.step_id]
                         step.depends_on = [id_map[dependency] for dependency in step.depends_on if dependency in id_map]
-                        def rename_refs(value):
-                            if isinstance(value, str):
-                                for old, new in id_map.items():
-                                    value = value.replace("{" + old + ".", "{" + new + ".")
-                                return value
-                            if isinstance(value, list):
-                                return [rename_refs(item) for item in value]
-                            if isinstance(value, dict):
-                                return {key: rename_refs(item) for key, item in value.items()}
-                            return value
-                        step.arguments = rename_refs(step.arguments)
+                        step.arguments = rename_step_refs(step.arguments, id_map)
                     current_step_ids = set(id_map.values())
-                    def has_external_reference(value):
-                        if isinstance(value, str):
-                            match = PLACEHOLDER.fullmatch(value)
-                            if not match:
-                                return False
-                            reference = match.group(1) or match.group(2) or ""
-                            return reference.split(".", 1)[0] not in current_step_ids
-                        if isinstance(value, list):
-                            return any(has_external_reference(item) for item in value)
-                        if isinstance(value, dict):
-                            return any(has_external_reference(item) for item in value.values())
-                        return False
-                    if invalid_reference or any(has_external_reference(step.arguments) for step in current_plan.steps):
+                    if invalid_reference or any(
+                        has_external_step_reference(step.arguments, current_step_ids)
+                        for step in current_plan.steps
+                    ):
                         invalid_replan = True
                         current_plan.steps = []
                     if current_plan.steps:
@@ -2332,7 +2254,7 @@ async def execute_agent_run(
             if waiting:
                 # An approval pause is the stronger state: it needs an administrator.
                 status = "waiting_approval"
-        if resume_owner and not holds_lease(db):
+        if resume_owner and not lease.holds(db):
             # 收尾前再次确认租约：被接管后旧执行者不能写答案或终态。
             logging.getLogger("ipx.agent").warning(
                 "run %s stopped before finalising after losing the resume lease", run_id,
