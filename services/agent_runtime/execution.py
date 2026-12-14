@@ -56,6 +56,10 @@ WORKTREE_SAFE_DEVICE_TOOLS = frozenset({
     "browser_task_get", "browser_task_get_result", "browser_task_list",
     "browser_task_pause", "browser_task_resume",
 })
+#: Artifact publishing only writes run-scoped metadata, never a repository
+#: file. Browser QA must be able to publish its qa-verdict from a Worktree run
+#: so the product fix loop can consume it.
+WORKTREE_SAFE_BUILTIN_TOOLS = frozenset({"publish_artifact"})
 
 
 def _env_int(name: str, default: int, minimum: int = 1) -> int:
@@ -528,9 +532,13 @@ def make_executor(
                         )
         elif builtin_handler is not None:
             run_context = execution_context or {}
-            if run_context.get("requires_worktree") and (
-                row["name"] in {"workspace_write", "workspace_read", "workspace_list", "publish_artifact"}
-                or str(row["name"]).startswith("browser_")
+            if (
+                run_context.get("requires_worktree")
+                and row["name"] not in WORKTREE_SAFE_BUILTIN_TOOLS
+                and (
+                    row["name"] in {"workspace_write", "workspace_read", "workspace_list"}
+                    or str(row["name"]).startswith("browser_")
+                )
             ):
                 from services.agent_runtime.files_scope import ScopeDecision, record_decision
                 decision = ScopeDecision(

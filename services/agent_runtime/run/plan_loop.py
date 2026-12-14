@@ -12,7 +12,7 @@ import uuid
 from typing import Any
 
 from services.agent_runtime.durable import canonical_json, load_checkpoint, save_checkpoint
-from services.agent_runtime.orchestrator import Plan, PlanStep, tool_result_summary
+from services.agent_runtime.orchestrator import Plan, PlanStep, tool_result_for_planning
 from services.agent_runtime.planner import build_plan
 from services.agent_runtime.run.failures import fail_run
 from services.agent_runtime.run.helpers import _step_review_fields
@@ -46,7 +46,9 @@ async def run_plan_loop(
     all_steps: list[PlanStep] = []
     all_outcomes = []
     current_plan = plan
-    max_replan_rounds = 3
+    # 分轮审批的浏览器任务至少需要三轮（创建 → 等终态 → 取证据发布），
+    # 三轮没有给失败重试留余量，会截断已经成功启动的回归验证。
+    max_replan_rounds = 5
     max_total_steps = min(12, max_steps * max_replan_rounds)
     replanning_planner = planner
     if replanning_planner is not None and planner_context:
@@ -222,7 +224,9 @@ async def run_plan_loop(
                     "step": step.step_id,
                     "tool": step.tool,
                     "status": outcome.status,
-                    "result": tool_result_summary(outcome.result, limit=1600),
+                    "result": tool_result_for_planning(
+                        step.tool, outcome.result, limit=1600
+                    ),
                 }
                 for step, outcome in zip(all_steps, all_outcomes)
             ]
@@ -253,13 +257,11 @@ async def run_plan_loop(
                     steps=[PlanStep(**item) for item in replan_checkpoint["steps"]],
                     question=replan_checkpoint["question"],
                 )
-            elif resume:
-                # 恢复运行只继续已经保存的计划，不再让模型新增轮次：审批之后
-                # 新规划出来的副作用步骤会变成“一次批准、多次授权”，也容易在
-                # 失败命令上反复要求批准。
-                resume_limited = True
-                current_plan = Plan(steps=[], question=body.question)
             else:
+                # 审批或等待用户回答后的恢复也要能继续规划：第一轮可能只完成了
+                # 建任务 / 启动等前置动作，观察结果已经足以决定下一轮步骤。
+                # 新计划里需要审批的副作用的工具仍会重新进入审批流程，不能借
+                # 这次恢复获得额外授权。
                 planning_tools = bound_tools
                 if not extract_command(body.question) and not verification_candidates:
                     planning_tools = [tool for tool in bound_tools if tool.get("name") != "local_run_command"]

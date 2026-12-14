@@ -291,7 +291,7 @@ fn decide_running(manager: &mut BrowserManager, task_id: &str) -> Decision {
         Some(RunningPlan::NextStep {
             sequence,
             action,
-            input,
+            mut input,
             tab_id,
             snapshot_id,
             max_tabs,
@@ -300,7 +300,7 @@ fn decide_running(manager: &mut BrowserManager, task_id: &str) -> Decision {
         }) => {
             // 副作用步骤先做只读预检（元素、风险、审批），预检不通过不会触达页面。
             if matches!(action.as_str(), "click" | "fill") {
-                match precheck_action(manager, task_id, sequence, &action, &input) {
+                match precheck_action(manager, task_id, sequence, &action, &mut input) {
                     Precheck::Proceed => {}
                     Precheck::AwaitApproval => return Decision::Sleep,
                     Precheck::Reject(message) => {
@@ -380,6 +380,34 @@ enum Precheck {
     Reject(String),
 }
 
+/// 把步骤里的 ref 变成当前快照里的真实元素引用。
+///
+/// Chrome DevTools 的 accessibility uid 会随快照重新编号，跨快照不能把
+/// `7_4` 当作稳定名称。任务创建时又无法先读一次页面再写后续 click 的
+/// ref，因此允许 `name:<可访问名称>`：只在该快照恰有一个同名元素时解析，
+/// 并把解析后的 ref 写回步骤与本次输入。其余情况下保持原样走严格校验。
+fn resolve_step_ref(
+    snapshot: &super::snapshot::BrowserSnapshot,
+    requested: &str,
+) -> Option<String> {
+    if snapshot.elements.iter().any(|element| element.ref_id == requested) {
+        return Some(requested.to_string());
+    }
+    let name = requested.strip_prefix("name:")?.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let mut matches = snapshot
+        .elements
+        .iter()
+        .filter(|element| element.name.trim() == name);
+    let first = matches.next()?;
+    if matches.next().is_some() {
+        return None;
+    }
+    Some(first.ref_id.clone())
+}
+
 /// 执行前只读校验：快照存在、元素有效、风险分级。
 /// High 风险会登记待审批并把任务置为 WaitingApproval。
 fn precheck_action(
@@ -387,9 +415,9 @@ fn precheck_action(
     task_id: &str,
     sequence: u32,
     action: &str,
-    input: &Value,
+    input: &mut Value,
 ) -> Precheck {
-    let (tab_id, snapshot_id, ref_id, value) = {
+    let (tab_id, snapshot_id, requested_ref, value, provider) = {
         let task = match task_repository::get(&manager.store, task_id) {
             Some(task) => task,
             None => return Precheck::Reject("任务不存在".to_string()),
@@ -408,14 +436,50 @@ fn precheck_action(
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        (tab_id, snapshot_id, ref_id.to_string(), value)
+        (
+            tab_id,
+            snapshot_id,
+            ref_id.to_string(),
+            value,
+            task.provider.clone(),
+        )
     };
+    let ref_id = {
+        let Some(snapshot) = manager.snapshots.get(&snapshot_id) else {
+            return Precheck::Reject("快照不存在或已过期".to_string());
+        };
+        resolve_step_ref(snapshot, &requested_ref).unwrap_or(requested_ref.clone())
+    };
+    if ref_id != requested_ref {
+        if let Some(object) = input.as_object_mut() {
+            object.insert("ref".to_string(), Value::String(ref_id.clone()));
+        }
+        let task = task_repository::get_mut(&mut manager.store, task_id).unwrap();
+        if let Some(step) = task.step_mut(sequence) {
+            if let Some(object) = step.input.as_object_mut() {
+                object.insert("ref".to_string(), Value::String(ref_id.clone()));
+            }
+        }
+    }
     let (current_url, generation, navigation_id) = match manager.tab(&tab_id) {
         Some(tab) => (
             tab.meta.url.clone(),
             tab.generation,
             tab.navigation_id.clone(),
         ),
+        // chrome_devtools 的标签页由 ChromeDevToolsProvider 管理，不在
+        // WKWebView 的 TabRuntime 注册表里。它的快照自带 URL、代际与导航
+        // 标识，预检应读取这些事实；实际执行仍会由 provider 再校验一次。
+        None if provider == super::task_tools::CHROME_PROVIDER => {
+            let Some(snapshot) = manager.snapshots.get(&snapshot_id) else {
+                return Precheck::Reject("快照不存在或已过期".to_string());
+            };
+            (
+                snapshot.url.clone(),
+                snapshot.generation,
+                snapshot.navigation_id.clone(),
+            )
+        }
         None => return Precheck::Reject("标签页不存在".to_string()),
     };
     let resolved = match manager.snapshots.get(&snapshot_id) {
@@ -1019,5 +1083,63 @@ pub fn skip_unsettled(task: &mut BrowserTask) {
             step.status = StepStatus::Skipped;
             step.finished_at = Some(now_ms());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_step_ref;
+    use crate::browser::snapshot::{BrowserElement, BrowserSnapshot};
+
+    fn element(ref_id: &str, name: &str) -> BrowserElement {
+        BrowserElement {
+            ref_id: ref_id.to_string(),
+            role: "button".to_string(),
+            name: name.to_string(),
+            tag_name: "button".to_string(),
+            input_type: String::new(),
+            placeholder: String::new(),
+            visible: true,
+            enabled: true,
+            editable: false,
+            dom_path: ref_id.to_string(),
+        }
+    }
+
+    fn snapshot(elements: Vec<BrowserElement>) -> BrowserSnapshot {
+        BrowserSnapshot {
+            snapshot_id: "s1".to_string(),
+            tab_id: "cs1".to_string(),
+            navigation_id: "nav1".to_string(),
+            url: "https://example.test/".to_string(),
+            title: "counter".to_string(),
+            captured_at: 1,
+            generation: 0,
+            text: String::new(),
+            elements,
+            omitted: 0,
+        }
+    }
+
+    #[test]
+    fn step_ref_keeps_a_direct_snapshot_ref() {
+        let snap = snapshot(vec![element("7_4", "加一")]);
+        assert_eq!(resolve_step_ref(&snap, "7_4"), Some("7_4".to_string()));
+    }
+
+    #[test]
+    fn step_ref_resolves_a_unique_name_despite_changing_uid() {
+        let before = snapshot(vec![element("7_4", "加一"), element("7_5", "减一")]);
+        let after = snapshot(vec![element("9_2", "加一"), element("9_3", "减一")]);
+        assert_eq!(resolve_step_ref(&before, "name:加一"), Some("7_4".to_string()));
+        assert_eq!(resolve_step_ref(&after, "name:加一"), Some("9_2".to_string()));
+        assert_eq!(resolve_step_ref(&after, "name:不存在"), None);
+    }
+
+    #[test]
+    fn step_ref_refuses_an_ambiguous_or_empty_name() {
+        let ambiguous = snapshot(vec![element("7_4", "删除"), element("7_5", "删除")]);
+        assert_eq!(resolve_step_ref(&ambiguous, "name:删除"), None);
+        assert_eq!(resolve_step_ref(&ambiguous, "name:"), None);
     }
 }

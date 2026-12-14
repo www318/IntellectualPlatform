@@ -26,6 +26,7 @@ logger = logging.getLogger("ipx.team")
 MAX_TASKS_CEILING = 12
 MAX_PARALLEL_CEILING = 4
 SUMMARY_CHARS = 600
+TEAM_APPROVAL_POLL_SECONDS = 0.5
 
 SYSTEM_PROMPT = (
     "你是企业多 Agent 团队的 Supervisor。把目标拆成可以独立交给成员执行的子任务。\n"
@@ -157,6 +158,50 @@ def plan_tasks(objective: str, members: list[dict], max_tasks: int) -> list[dict
 def _summary(result: dict) -> str:
     answer = str(result.get("answer") or result.get("summary") or "").strip()
     return answer[:SUMMARY_CHARS]
+
+
+async def _wait_for_approval_resume(
+    result: dict,
+    *,
+    tenant_id: str,
+    database,
+    deadline: float,
+) -> dict:
+    """Wait for a paused child run to be approved and finish.
+
+    A child's tool approval is resolved through the regular approval API,
+    which resumes the same run asynchronously. Treating the interim
+    ``waiting_approval`` result as a terminal failure would mark the team
+    task failed while the approved child later completed unsupervised.
+    """
+    if str(result.get("status") or "").lower() != "waiting_approval":
+        return result
+    run_id = str(result.get("run_id") or "")
+    if not run_id:
+        return result
+    terminal = {"completed", "succeeded", "failed", "cancelled", "waiting_input"}
+    while time.monotonic() < deadline:
+        await asyncio.sleep(TEAM_APPROVAL_POLL_SECONDS)
+        probe = database.connect(tenant_id)
+        try:
+            row = probe.execute(
+                "SELECT status,answer,error FROM agent_runs "
+                "WHERE id=? AND tenant_id=?",
+                (run_id, tenant_id),
+            ).fetchone()
+        finally:
+            probe.close()
+        if not row:
+            continue
+        status = str(row["status"] or "").lower()
+        if status in terminal:
+            return {
+                **result,
+                "status": status,
+                "answer": row["answer"] or "",
+                "error": row["error"] or "",
+            }
+    return result
 
 
 async def execute_team_run(
@@ -304,6 +349,12 @@ async def execute_team_run(
                     parent_run_id=supervisor_run_id,
                     delegation_depth=1,
                     sandbox_profile="restricted",
+                )
+                result = await _wait_for_approval_resume(
+                    result,
+                    tenant_id=tenant_id,
+                    database=database,
+                    deadline=deadline,
                 )
             task_status = str(result.get("status") or "").lower()
             if task_status not in {"completed", "succeeded"}:

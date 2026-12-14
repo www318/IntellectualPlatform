@@ -62,6 +62,91 @@ def tool_result_summary(value: Any, limit: int = 480) -> str:
     text = _BEARER_SECRET.sub(r"\1[已隐藏]", text)
     return text[:limit] + ("…" if len(text) > limit else "")
 
+
+def tool_result_for_planning(tool_name: str, value: Any, limit: int = 1600) -> str:
+    """Return the part of a receipt a replanning model needs.
+
+    A completed browser task receipt can be tens of kilobytes because every
+    ``read_page``/``click`` result repeats the full element tree.  Slicing the
+    raw JSON therefore only shows the *initial* page, hiding the final
+    snapshot and the ``verify`` outcome that the next round must judge.  For
+    this one tool, keep the compact task status, per-step outcomes, and the
+    last observed page text before applying the usual size bound.
+    """
+    if tool_name == "browser_task_get_result" and isinstance(value, dict):
+        return tool_result_summary(_browser_task_plan_digest(value), limit=limit)
+    return tool_result_summary(value, limit=limit)
+
+
+def _as_mapping(value: Any) -> dict[str, Any] | None:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except (TypeError, ValueError):
+            return None
+        if isinstance(parsed, dict):
+            return parsed
+    return None
+
+
+def _browser_task_plan_digest(value: dict[str, Any]) -> dict[str, Any]:
+    """Compact a ``browser_task_get_result`` receipt without losing its end state."""
+    task = value.get("result") if isinstance(value.get("result"), dict) else {}
+    steps: list[dict[str, Any]] = []
+    last_snapshot: dict[str, Any] | None = None
+    for raw in value.get("steps") or []:
+        if not isinstance(raw, dict):
+            continue
+        output = _as_mapping(raw.get("output"))
+        item: dict[str, Any] = {
+            "sequence": raw.get("sequence"),
+            "action": raw.get("action"),
+            "status": raw.get("status"),
+        }
+        if raw.get("lastError"):
+            item["lastError"] = raw["lastError"]
+        if output:
+            if output.get("status"):
+                item["result"] = output["status"]
+            text = output.get("text")
+            if not isinstance(text, str):
+                snapshot = output.get("snapshot")
+                text = snapshot.get("text") if isinstance(snapshot, dict) else None
+            if isinstance(text, str) and text:
+                # The last snapshot is intentionally placed before the step
+                # list in the digest so a tight budget can never hide it.
+                last_snapshot = {
+                    "sequence": raw.get("sequence"),
+                    "action": raw.get("action"),
+                    "text": text,
+                }
+        steps.append(item)
+
+    digest: dict[str, Any] = {
+        "status": value.get("status") or task.get("status"),
+        "error": value.get("error") or task.get("error"),
+        "task_id": task.get("id"),
+        "task": {
+            key: task.get(key)
+            for key in (
+                "status",
+                "error",
+                "completedSteps",
+                "totalSteps",
+                "failedSteps",
+                "currentStep",
+            )
+            if task.get(key) is not None
+        },
+    }
+    if last_snapshot is not None:
+        digest["last_page_snapshot"] = last_snapshot
+    digest["steps"] = steps
+    return digest
+
+
 #: Failures that must not be retried: a decision was made, not a hiccup.
 NON_RETRYABLE = {
     "approval_required", "circuit_open", "unauthorized", "forbidden", "uncertain",
@@ -259,7 +344,25 @@ def substitute_placeholders(value: Any, results: dict[str, Any]) -> Any:
                 return value
             resolved = _lookup_field(payload, field_path) if field_path else payload
             return resolved if resolved is not None else value
-        return value
+        # A JSON document often needs an identifier *inside* a string, e.g. the
+        # evidence ids in a published QA verdict. Keep the whole-value branch
+        # above (it preserves numbers, booleans and objects), and also expand
+        # placeholders embedded in a longer string without changing text that
+        # has no resolved placeholder.
+        def replace(placeholder: re.Match[str]) -> str:
+            reference = placeholder.group(1) or placeholder.group(2)
+            step_id, _, field_path = reference.partition(".")
+            payload = results.get(step_id)
+            if payload is None:
+                return placeholder.group(0)
+            resolved = _lookup_field(payload, field_path) if field_path else payload
+            if resolved is None:
+                return placeholder.group(0)
+            if isinstance(resolved, str):
+                return resolved
+            return json.dumps(resolved, ensure_ascii=False, separators=(",", ":"))
+
+        return PLACEHOLDER.sub(replace, value)
     if isinstance(value, dict):
         return {key: substitute_placeholders(item, results) for key, item in value.items()}
     if isinstance(value, list):

@@ -81,3 +81,38 @@ def test_worktree_scoped_writes_bypass_the_restricted_ceiling_only_for_named_too
         allow_high_risk_names={"local_write_file"},
     )
     assert [tool["name"] for tool in scoped] == ["policy_lookup", "local_write_file"]
+
+
+def test_worktree_scoped_browser_qa_sees_the_approval_gated_task_creator(monkeypatch):
+    from services.agent_runtime.run import setup as run_setup
+
+    tools = [
+        {"name": "policy_lookup", "risk_level": "LOW", "requires_approval": False},
+        {"name": "browser_task_create", "risk_level": "MEDIUM", "requires_approval": True},
+        {"name": "browser_task_approve", "risk_level": "MEDIUM", "requires_approval": True},
+    ]
+    restricted = apply_sandbox(normalize_policy([], "CRITICAL", False), "restricted")
+    monkeypatch.setattr(run_setup, "load_bound_tools", lambda *args: tools)
+    monkeypatch.setattr(
+        run_setup, "_available_device_tools", lambda db, tenant_id, bound: bound
+    )
+
+    def names(worktree_scoped: bool) -> list[str]:
+        visible = run_setup.resolve_tools(
+            None,
+            tenant_id="tenant",
+            agent_id="agent",
+            question="浏览器回归验收 c1",
+            mode="auto",
+            policy=restricted,
+            disallowed_tools=tuple(restricted.get("disallowed_tools") or ()),
+            knowledge_enabled=False,
+            external_harness=False,
+            text_only=False,
+            coding_request=False,
+            worktree_scoped=worktree_scoped,
+        )
+        return [tool["name"] for tool in visible]
+
+    assert names(False) == ["policy_lookup"]
+    assert names(True) == ["policy_lookup", "browser_task_create"]

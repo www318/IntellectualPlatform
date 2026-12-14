@@ -742,10 +742,11 @@ def test_resume_replays_completed_tool_results_instead_of_calling_tools_again(mo
             ).fetchall()
         ]
         assert ledger_after == ledger_before
-        # 恢复没有再开审批单，也没有调用规划器。
+        # 恢复不会再开审批单；回放完已保存的计划后仍要问规划器是否可以继续。
+        # 这里模型返回同一份计划，会被指纹去重，不会再次执行步骤。
         assert _count(db, "tool_approvals", "WHERE tenant_id=? AND id=?", (tenant_id, approval_id)) == 1
         assert _count(db, "tool_approvals", "WHERE tenant_id=? AND id<>?", (tenant_id, approval_id)) == 0
-        assert client.planner_calls() == 1
+        assert client.planner_calls() == 2
 
         # 两步都记为 completed，step2 的结果就是账本里回放的那份。
         steps = db.execute(
@@ -764,6 +765,115 @@ def test_resume_replays_completed_tool_results_instead_of_calling_tools_again(mo
         assert run["status"] == "completed"
         assert int(run["resume_count"]) == 1
         assert run["resume_owner"] is None and run["resume_lease_expires_at"] is None
+    finally:
+        db.close()
+
+
+def test_resume_after_approval_can_plan_new_round(monkeypatch, tmp_path):
+    """审批恢复并回放旧步骤后，基于观察结果规划的新一轮仍能执行。"""
+    _hermetic_env(monkeypatch, tmp_path)
+    from services.agent_runtime.durable import record_completed_call
+    from services.api.main import QueryRequest, execute_agent_run
+    from services.workspace import store as workspace_store
+
+    account = _account("Resume Replan Tenant", "resume-replan@example.test")
+    tenant_id, user_id = account["user"]["tenant_id"], account["user"]["id"]
+    auth = {"tenant": tenant_id, "sub": user_id}
+    question = "请把季度结论保存为一份报告"
+    db = _db(tenant_id)
+    try:
+        _second_admin(db, tenant_id=tenant_id, email="resume-replan-approver@example.test")
+        _define_tool(db, tenant_id=tenant_id, name="safety_approved_tool", risk_level="HIGH")
+        agent_id = _agent_with_tools(
+            db, tenant_id=tenant_id, user_id=user_id, name="Resume Replan Agent",
+            tools={"workspace_write": False, "safety_approved_tool": True},
+        )
+        rounds = {"planner": 0}
+
+        def reply(messages):
+            if not _is_planner_call(messages):
+                return "综合回答：本轮工具执行结果已整理完毕。"
+            rounds["planner"] += 1
+            if rounds["planner"] == 1:
+                return json.dumps({"steps": [
+                    {"step_id": "step1", "tool": "workspace_write",
+                     "arguments": {"path": "report.txt", "content": "第一段内容"},
+                     "depends_on": [], "description": "写入报告"},
+                    {"step_id": "step2", "tool": "safety_approved_tool",
+                     "arguments": {"note": "需要审批的一步"},
+                     "depends_on": ["step1"], "description": "需要审批的一步"},
+                ]}, ensure_ascii=False)
+            if rounds["planner"] == 2:
+                assert "已执行步骤和观察结果" in str(messages)
+                return json.dumps({"steps": [
+                    {"step_id": "step1", "tool": "workspace_write",
+                     "arguments": {"path": "followup.txt", "content": "审批恢复后追加"},
+                     "depends_on": [], "description": "根据观察结果继续"},
+                ]}, ensure_ascii=False)
+            return json.dumps({"steps": []})
+
+        client = _FakeChatClient(reply)
+        _use_chat_client(monkeypatch, client)
+        writes: list[str] = []
+        original_write = workspace_store.write_file
+
+        def counting_write(db_, row, relative, content, **kwargs):
+            writes.append(relative)
+            return original_write(db_, row, relative, content, **kwargs)
+
+        monkeypatch.setattr(workspace_store, "write_file", counting_write)
+
+        first = asyncio.run(execute_agent_run(
+            None, QueryRequest(question=question, agent_id=agent_id), auth, db,
+        ))
+        assert first["status"] == "waiting_approval", first
+        run_id, approval_id = first["run_id"], first["approval_id"]
+        assert approval_id
+        assert writes == ["report.txt"]
+        assert client.planner_calls() == 1
+
+        approved_result = {"approved": True, "note": "需要审批的一步"}
+        record_completed_call(
+            db, tenant_id, run_id, "step2", "safety_approved_tool",
+            {"note": "需要审批的一步"}, approved_result,
+        )
+        owner = "resume:replan"
+        claimed = db.execute(
+            "UPDATE agent_runs SET status='running',answer='',error='',resume_owner=?,"
+            "resume_lease_expires_at=?,lease_generation=lease_generation+1,updated_at=CURRENT_TIMESTAMP "
+            "WHERE id=? AND tenant_id=? AND status='waiting_approval' RETURNING lease_generation",
+            (owner, datetime.now(UTC) + timedelta(minutes=5), run_id, tenant_id),
+        ).fetchone()
+        assert claimed is not None
+        generation = int(claimed["lease_generation"])
+        db.execute(
+            "UPDATE execution_runs SET status='running',completed_at=NULL WHERE id=? AND tenant_id=?",
+            (run_id, tenant_id),
+        )
+        db.commit()
+
+        second = asyncio.run(execute_agent_run(
+            None, QueryRequest(question=question, agent_id=agent_id), auth, db, run_id,
+            tool_policy={"allowed_tools": [], "max_risk_level": "CRITICAL"},
+            resume=True, resume_owner=owner, lease_generation=generation,
+        ))
+
+        assert second["status"] == "completed", second
+        assert writes == ["report.txt", "followup.txt"]
+        assert rounds["planner"] == 3
+        assert client.planner_calls() == 3
+        rows = db.execute(
+            "SELECT step_id,tool_name,status,arguments_json FROM agent_run_steps "
+            "WHERE tenant_id=? AND run_id=? ORDER BY step_index",
+            (tenant_id, run_id),
+        ).fetchall()
+        assert any(row["step_id"].startswith("round2_") for row in rows)
+        followup = [
+            row for row in rows
+            if row["tool_name"] == "workspace_write"
+            and _json(row["arguments_json"]).get("path") == "followup.txt"
+        ]
+        assert len(followup) == 1 and followup[0]["status"] == "completed"
     finally:
         db.close()
 

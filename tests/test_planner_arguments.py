@@ -142,6 +142,36 @@ def test_reference_with_list_index_is_resolved():
     assert resolved["path"] == "desktop/src-tauri/tauri.conf.json"
 
 
+def test_embedded_placeholders_in_json_content_are_resolved():
+    step = PlanStep(
+        step_id="step5",
+        tool="publish_artifact",
+        arguments={
+            "name": "qa-verdict",
+            "content": '{"checks":[{"evidence":{"artifact_ids":["{{step4.artifacts.0.id}}"]}}]}',
+        },
+        depends_on=["step4"],
+    )
+    resolved = resolve_arguments(
+        step,
+        {"step4": {"artifacts": [{"id": "artifact-report-id"}]}},
+    )
+
+    assert resolved["content"] == '{"checks":[{"evidence":{"artifact_ids":["artifact-report-id"]}}]}'
+
+
+def test_unresolved_embedded_placeholder_is_not_silently_removed():
+    step = PlanStep(
+        step_id="step5",
+        tool="publish_artifact",
+        arguments={"name": "qa-verdict", "content": "evidence={{step9.artifacts.0.id}}"},
+    )
+
+    resolved = resolve_arguments(step, {})
+
+    assert resolved["content"] == "evidence={{step9.artifacts.0.id}}"
+
+
 def test_optional_blank_argument_is_kept_as_is():
     search = PlanStep(
         step_id="step1",

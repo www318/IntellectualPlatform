@@ -19,7 +19,12 @@ from services.agent_runtime.run.helpers import (
     _is_local_file_request,
     load_bound_tools,
 )
-from services.agent_runtime.tool_policy import apply_sandbox, filter_tools, normalize_policy
+from services.agent_runtime.tool_policy import (
+    WORKTREE_APPROVAL_TOOL_NAMES,
+    apply_sandbox,
+    filter_tools,
+    normalize_policy,
+)
 from services.harness_plugins.rag_knowledge import is_knowledge_tool
 
 
@@ -96,6 +101,9 @@ def resolve_tools(
         # decision, while shell/computer/browser HIGH tools stay filtered out.
         allow_high_risk_names=(
             {"local_write_file", "local_apply_patch"} if worktree_scoped else ()
+        ),
+        allow_approval_required_names=(
+            WORKTREE_APPROVAL_TOOL_NAMES if worktree_scoped else ()
         ),
     )
     # 互联网工具常驻注册，但未启用时不让规划器看见：否则模型会规划出必然

@@ -130,6 +130,12 @@ SANDBOX_MAX_RISK = "MEDIUM"
 #: only record ``blocked``. Clarification has to come from the parent Agent.
 SUBRUN_DISALLOWED_TOOLS = frozenset({"ask_user"})
 
+#: Worktree-scoped Browser QA needs ``browser_task_create``. It is a MEDIUM
+#: tool whose binding requires approval, so restricted sub-runs used by the
+#: Browser QA Fix Loop otherwise cannot see it at all. This only keeps the
+#: tool visible; the normal approval gate still decides whether it may run.
+WORKTREE_APPROVAL_TOOL_NAMES = frozenset({"browser_task_create"})
+
 
 def normalize_policy(allowed_tools, max_risk_level: str | None, exclude_approval_required: bool = False) -> dict:
     level = (max_risk_level or DEFAULT_MAX_RISK).strip().upper()
@@ -157,6 +163,7 @@ def filter_tools(
     exclude_approval_required: bool = False,
     disallowed_tools: Iterable[str] | None = None,
     allow_high_risk_names: Iterable[str] | None = None,
+    allow_approval_required_names: Iterable[str] | None = None,
 ) -> list[dict]:
     """Keep tools inside the risk ceiling, allowlist, sandbox and sub-run bans.
 
@@ -167,17 +174,24 @@ def filter_tools(
     writes are authorized by the server-owned Files Scope and audited per
     operation, so they may exceed the delegated MEDIUM ceiling while every
     other HIGH tool (shell, computer control, browser interaction) stays out.
+    ``allow_approval_required_names`` only lifts the restricted *visibility*
+    filter for the named tools; those calls still go through the approval
+    gate and are never auto-approved here.
     """
     policy = normalize_policy(allowed_tools, max_risk_level, exclude_approval_required)
     ceiling = RISK_ORDER[policy["max_risk_level"]]
     allowed = set(policy["allowed_tools"])
     banned = {str(name).strip() for name in (disallowed_tools or ()) if str(name).strip()}
     elevated = {str(name).strip() for name in (allow_high_risk_names or ()) if str(name).strip()}
+    approval_exempt = {
+        str(name).strip() for name in (allow_approval_required_names or ()) if str(name).strip()
+    }
     return [
         tool
         for tool in tools
         if (
             tool.get("name") in elevated
+            or tool.get("name") in approval_exempt
             or (
                 RISK_ORDER.get(str(tool.get("risk_level") or "").upper(), 99) <= ceiling
                 and not (policy["exclude_approval_required"] and tool.get("requires_approval"))

@@ -81,3 +81,38 @@ def test_team_worktree_count_must_match_planned_children(monkeypatch):
             knowledge_base_id="kb", objective="split work", members=MEMBERS,
             worktrees=[{"id": "worktree-1"}, {"id": "worktree-2"}],
         ))
+
+
+def test_waiting_child_is_polled_until_approval_resume_completes(monkeypatch):
+    """An approval-gated Coder/QA child must not fail the team while it is paused."""
+    import asyncio
+
+    monkeypatch.setattr(team_runtime, "TEAM_APPROVAL_POLL_SECONDS", 0)
+    states = iter([
+        {"status": "running", "answer": "", "error": ""},
+        {"status": "waiting_approval", "answer": "", "error": ""},
+        {"status": "completed", "answer": "done", "error": ""},
+    ])
+
+    class Probe:
+        def execute(self, *_args, **_kwargs):
+            return self
+
+        def fetchone(self):
+            return next(states)
+
+        def close(self):
+            pass
+
+    class Database:
+        def connect(self, _tenant):
+            return Probe()
+
+    result = asyncio.run(team_runtime._wait_for_approval_resume(
+        {"run_id": "child", "status": "waiting_approval"},
+        tenant_id="tenant", database=Database(), deadline=10**12,
+    ))
+
+    assert result["run_id"] == "child"
+    assert result["status"] == "completed"
+    assert result["answer"] == "done"

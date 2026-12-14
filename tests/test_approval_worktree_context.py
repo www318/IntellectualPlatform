@@ -174,7 +174,7 @@ def test_approved_device_call_passes_the_worktree_context(monkeypatch):
 
     monkeypatch.setattr(
         "services.agent_runtime.device_catalog.route_for_tool",
-        lambda db, tenant, tid: {"device_id": ids["device_id"]},
+        lambda db, tenant, tid: None,
     )
     monkeypatch.setattr("services.agent_runtime.device_tools.call_device_tool", fake_call)
     monkeypatch.setattr("services.agent_runtime.changes.record_device_result", lambda *a, **k: None)
@@ -184,6 +184,7 @@ def test_approved_device_call_passes_the_worktree_context(monkeypatch):
     }
     assert asyncio.run(activities.finish_approval(request, "APPROVED", ids["user"])) == "COMPLETED"
     assert len(seen) == 1
+    assert seen[0]["device_id"] == ids["device_id"], "a worktree local_* call must not fall back to gateway pick"
     context = seen[0]["execution_context"]
     assert context is not None
     assert context["worktree_id"] == ids["worktree_id"]

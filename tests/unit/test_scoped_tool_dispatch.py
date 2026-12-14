@@ -99,3 +99,39 @@ def test_scoped_device_browser_tools_are_dispatched_without_a_file_scope_adapter
     # The Worktree context still travels with the device call; the browser
     # bridge can use it without treating it as a file operation.
     assert calls[0][-1]["worktree_id"] == "worktree"
+
+
+def test_scoped_builtin_publish_artifact_is_dispatched_without_a_file_scope_adapter():
+    """Browser QA publishes qa-verdict from the Worktree-bound run the fix loop requires."""
+    from services.agent_runtime.execution import make_executor
+    from services.agent_runtime.orchestrator import PlanStep
+
+    calls = []
+
+    def fake_builtin(name, arguments, db=None):
+        calls.append((name, arguments))
+        return {"id": "artifact-id", "name": "qa-verdict"}
+
+    db = _DB({
+        "id": "tool-id", "name": "publish_artifact", "transport": "builtin",
+        "server_id": None, "risk_level": "LOW", "timeout_ms": 5000,
+        "input_schema_json": "{}", "output_schema_json": None,
+    })
+    executor = make_executor(
+        db, "tenant", {"agent_id": "agent", "user_id": "user"}, "secret",
+        builtin_handler=fake_builtin, permission_mode="auto", run_id="run",
+        execution_context={
+            "requires_worktree": True, "task_id": "task", "device_id": "device",
+            "worktree_id": "worktree", "files_scope": {
+                "allowed_paths": ["src/**"], "denied_paths": [],
+                "read_permissions": True, "write_permissions": True,
+                "delete_permissions": False,
+            },
+        },
+    )
+
+    arguments = {"name": "qa-verdict", "content": "{}"}
+    assert asyncio.run(executor(PlanStep("step", "publish_artifact"), arguments)) == {
+        "id": "artifact-id", "name": "qa-verdict",
+    }
+    assert calls == [("publish_artifact", arguments)]

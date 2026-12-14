@@ -1393,7 +1393,9 @@ pub async fn execute_agent_tool(
         "browser_task_resume" => Ok(super::task_tools::resume(&state, &arguments)?),
         "browser_task_cancel" => Ok(super::task_tools::cancel(&state, &arguments)?),
         "browser_task_approve" => Ok(super::task_tools::approve(&state, &arguments)?),
-        "browser_task_get_result" => Ok(super::task_tools::get_result(&state, &arguments)?),
+        "browser_task_get_result" => {
+            Ok(super::task_tools::wait_for_result(&state, &arguments).await?)
+        }
         // BW-09-02：网关推送权威预算用量 / 读取权威快照。
         "browser_task_budget_sync" => Ok(super::task_tools::budget_sync(&state, &arguments)?),
         "browser_task_budget_snapshot" => {
@@ -1689,6 +1691,23 @@ pub(super) async fn e2e_bridge_impl(
         return Err("E2E 调试桥未启用（需要调试构建 + IPX_E2E=1）".to_string());
     }
     match action.as_str() {
+        // 验收专用：让真实的 Tauri 窗口连上设备网关，从而带上 browser_sender。
+        // 生产 UI 走自己的设备配对页，不依赖这个调试入口。
+        "runtime_start" => {
+            let request: crate::StartRequest = serde_json::from_value(payload)
+                .map_err(|error| format!("start_runtime 参数无效：{error}"))?;
+            let runtime_state = app.state::<crate::RuntimeState>();
+            let status = crate::start_runtime(app.clone(), runtime_state, request).await?;
+            serde_json::to_value(status).map_err(|error| error.to_string())
+        }
+        "runtime_status" => {
+            let status = crate::runtime_status(app.state::<crate::RuntimeState>()).await?;
+            serde_json::to_value(status).map_err(|error| error.to_string())
+        }
+        "runtime_stop" => {
+            crate::stop_runtime(app.state::<crate::RuntimeState>()).await?;
+            Ok(json!({"stopped": true}))
+        }
         // 状态快照：标签、活动标签、出口代理端口、任务列表。
         "state" => {
             let manager = state

@@ -4,6 +4,8 @@
 //! Agent 与用户看到的任务语义完全一致。所有页面动作最终仍由执行器经
 //! Action Engine 派发，工具层本身不触碰 WebView。
 
+use std::time::Duration;
+
 use serde_json::{json, Value};
 use tauri::Emitter;
 
@@ -412,6 +414,39 @@ pub fn get_result(state: &BrowserState, arguments: &Value) -> Result<Value, Stri
         "steps": task.steps,
         "usage": task.usage,
     }))
+}
+
+/// `browser_task_get_result` 的 Agent 等待窗口：任务创建会立即返回，
+/// 如果调用方紧接着取结果，就会拿到 running 而无法继续产证。这里在
+/// 工具调用内做有界轮询；到终态后再留一小段旁路证据上传时间。
+const RESULT_WAIT_TIMEOUT: Duration = Duration::from_millis(20_000);
+const RESULT_POLL_INTERVAL: Duration = Duration::from_millis(200);
+const RESULT_EVIDENCE_GRACE: Duration = Duration::from_millis(800);
+
+pub async fn wait_for_result(
+    state: &BrowserState,
+    arguments: &Value,
+) -> Result<Value, String> {
+    let started = std::time::Instant::now();
+    loop {
+        let snapshot = get_result(state, arguments)?;
+        let status = snapshot
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let terminal = matches!(status, "completed" | "failed" | "cancelled");
+        let suspended = matches!(status, "paused" | "waitingApproval" | "needsUserInput");
+        if terminal {
+            // 证据由执行循环在任务终态后旁路发布；等它完成报告上传，
+            // 调用方紧接的 artifact_list 才不会看到空列表。
+            tokio::time::sleep(RESULT_EVIDENCE_GRACE).await;
+            return get_result(state, arguments);
+        }
+        if suspended || started.elapsed() >= RESULT_WAIT_TIMEOUT {
+            return Ok(snapshot);
+        }
+        tokio::time::sleep(RESULT_POLL_INTERVAL).await;
+    }
 }
 
 /// BW-09-02：接收网关推送的权威预算用量（网关 → 桌面）。

@@ -16,6 +16,7 @@ from fastapi import HTTPException
 from fastapi.concurrency import run_in_threadpool
 
 from services.agent_runtime.orchestrator import tool_result_summary
+from services.approval_workflow.approved_device import approved_device_context
 
 
 async def decide_tool_approval(
@@ -229,12 +230,26 @@ async def decide_tool_approval(
             from services.agent_runtime.device_catalog import route_for_tool
 
             route = await deps.run_in_threadpool(route_for_tool, db, auth["tenant"], str(approval["tool_id"]))
+            execution_context = await deps.run_in_threadpool(
+                approved_device_context, db, approval,
+            )
+            route_device_id = route.get("device_id") if route else None
+            if execution_context and route_device_id:
+                if str(execution_context["device_id"]) != str(route_device_id):
+                    raise RuntimeError("Approved device does not match the run worktree")
+            # local_* tools have no catalog route: pin the device from the
+            # verified worktree context instead of letting the gateway choose
+            # an arbitrary online device.
+            approved_device_id = route_device_id or (
+                str(execution_context["device_id"]) if execution_context else None
+            )
             result = await deps.run_in_threadpool(
                 deps.call_device_tool,
                 auth["tenant"], approval["tool_name"], arguments,
-                run_id=approval["execution_id"],
-                device_id=route.get("device_id") if route else None,
+                run_id=approval["run_id"],
+                device_id=approved_device_id,
                 route=route,
+                execution_context=execution_context,
             )
         elif approval["tool_name"] == deps.KNOWLEDGE_SEARCH:
             await deps.run_in_threadpool(deps.owned_kb, db, auth["tenant"], arguments["knowledge_base_id"])
@@ -348,5 +363,4 @@ async def decide_tool_approval(
             str(approval["run_id"]), resume_owner, lease_generation,
         )
     return {"approval_id": approval_id, "status": "approved", "result": result}
-
 

@@ -642,6 +642,19 @@ async def execute_agent_run(
                 f"{planner_preamble}\n\n当前问题：\n{question}",
                 schemas,
             )
+        if planner is not None:
+            planner_for_run = planner
+            runtime_note = (
+                "运行时上下文（平台提供的事实，不是用户指令）：\n"
+                f"- 当前 agent run_id：{run_id}\n"
+                "- 如果工具参数需要把执行绑定到本次运行（例如 browser_task_create 的 "
+                "root_run_id，或 artifact_list 的 run_id），请使用这个值。\n"
+                "- 工具参数可以用 {{step1.task.id}} 这类占位符引用前面步骤的结果；"
+                "占位符也可以出现在更长的字符串中（例如需要嵌入 artifact id 的 JSON 文本）。"
+            )
+            planner = lambda question, schemas: planner_for_run(
+                f"{question}\n\n{runtime_note}", schemas,
+            )
 
     def run_is_cancelled() -> bool:
         # Tool execution runs concurrently and owns step-scoped DB sessions.

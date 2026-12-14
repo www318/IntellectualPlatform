@@ -77,6 +77,38 @@ def test_fix_tasks_pass_team_normalisation_and_leveling():
     assert [len(level) for level in team_runtime.task_levels(normalised)] == [1, 1]
 
 
+def test_generated_regression_instruction_is_browser_qa_not_a_coding_task():
+    """回归指令包含 FAIL 的 HTML 路径和“修复”摘要，不能因此被编码前置门禁拒绝。"""
+    from services.agent_runtime.run.helpers import (
+        _explicit_tool_request, _is_code_change_request, _is_local_file_request,
+    )
+
+    verdict = fix_loop.parse_verdict(json.dumps(VERDICT, ensure_ascii=False))
+    tasks = fix_loop.build_fix_tasks(
+        verdict, qa_run_id="run-qa-1",
+        coder_agent_id="agent-coder", qa_agent_id="agent-qa",
+    )
+    regression = tasks[1]["instruction"]
+    assert _is_code_change_request(regression) is False
+    assert _is_local_file_request(regression) is False
+    assert "第一轮的初始计划仅包含 browser_task_create 这一个步骤" in regression
+    assert "verdict 只能是字符串 PASS 或 FAIL" in regression
+    assert "不能写“计数：1”" in regression
+    assert '例如 "1"' in regression
+    assert "每个产物的主键字段是 `id`" in regression
+    assert "artifact_read 的参数名才是 `artifact_id`" in regression
+    assert "`{{step3.artifacts.0.id}}`" in regression
+    assert "不能是空对象 {}" in regression
+    tools = [
+        {"name": name}
+        for name in (
+            "browser_task_create", "browser_task_get_result",
+            "artifact_list", "artifact_read", "publish_artifact",
+        )
+    ]
+    assert _explicit_tool_request(regression, tools) == []
+
+
 def test_many_failed_items_are_capped_and_instruction_bounded():
     payload = {
         "schemaVersion": "1.0",
