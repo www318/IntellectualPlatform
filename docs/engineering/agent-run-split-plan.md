@@ -13,7 +13,8 @@
 | 3 叶子闭包与纯函数 | 已完成（2026-12-14） | `run/lease.py`、`run/events.py`、`run/refs.py` |
 | 4 工具可见性链 | 已完成（2026-12-14） | `run/setup.py` |
 | 5 直答路径 | 已完成（2026-12-14） | `run/direct_answer.py` |
-| 6–13 | 未开始 | |
+| 6 持久化阶段 | 已完成（2026-12-14） | `run/persist.py`（落库、worktree 预留、用户消息、恢复审计） |
+| 7–13 | 未开始 | |
 
 PR 0 的实际覆盖：内部恢复端点（签名、抢占、幂等、终态）、`queue_only` 早退、租约在启动前/运行中被接管（含 `abandoned`）、恢复时重放已完成工具结果、`schedule_id` 与 `inherited_files_scope` 的落库、`read_only` 的工具收紧，以及一个固定场景的行为指纹（事件类型序列、状态流转、每张表写入行数）。
 
