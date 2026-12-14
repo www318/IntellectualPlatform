@@ -1,4 +1,4 @@
-# Pegasus 优化方案验收记录（P0 调用控制 + 桌面可靠性 + P1 机制子集 + 交付尝试记录）
+# Pegasus 优化方案验收记录（P0 调用控制 + 桌面可靠性 + P1 机制子集/交付样例 + 交付尝试记录）
 
 日期：2026-12-15
 
@@ -8,7 +8,7 @@
 
 责任人：lead（本轮 P0 实现与验证）
 
-本记录只覆盖本轮实际执行并有证据的条目。P1 中 B03 的冲突回滚机制已完成验证（§2、§6）；B01/B02 的产品级编程交付闭环仍未建立，本轮补了真实 BrowserTask/WKWebView 执行层子集（§7），不据此把 B01/B02 记为通过；P2 R01 补了真实应用退出重开的恢复机制子集（§8），项目/产物/构建摘要 UI 仍缺，不能记为通过。第 4 轮新增编程交付尝试记录（§10，schema V155）的持久化 API 与详情 UI，记录层仍不等于自动修复/交付编排。
+本记录只覆盖实际执行并有证据的条目。P0（M01–M04、U01–U03）与 B03 冲突回滚机制已通过；B01/B02 先做了真实 BrowserTask/WKWebView 执行层子集（§7），第 5 轮又用 `delivery.mjs` 在干净临时项目目录完成写源码→启动项目脚本→真实 BrowserTask→注入缺陷→最小源码修复→重启后全量重跑，并把三次尝试写入正式记录（§11）。因此 B01/B02 本次升级为 **通过（样例级）**：由验收脚本充当编排器，不是产品内置的自动修复/交付功能。P2 R01 仍只有真实应用退出重开的恢复机制子集（§8），不能记为通过。第 4 轮新增的交付尝试记录见 §10（schema V155）。
 
 ## 1. 环境与数据
 
@@ -33,8 +33,8 @@
 | U01 | 通过 | 900×600 窗口，light/dark 两主题：Skills 页与任务中心；点击所有筛选、键盘 ArrowRight 切换筛选。 | Skills 21 个按钮均在窗口内（无 overflow），`scrollWidth=900`；筛选状态与行数 correct（2/2/0/0），键盘选中正确。任务 6 个 tab 全在视口内（最右 right=595），无溢出；全部 14 条聚合正确：运行中 1、已完成 10、失败 2、排队中 0、待审批 0；各筛选行状态正确、空态正确、无 console/page error。 | `build/desktop/qa/u01-skills-light.png`、`u01-skills-dark.png`、`u01-tasks-light.png`、`u01-tasks-dark.png`；`/tmp/desktop-u01.log`；lead |
 | U02 | 通过（范围：快捷键 + 工具栏；未串行验证原生 macOS 菜单入口） | 临时工作区文件字节 `第一行中文\n\n第三行 abc\n`；在真实 Monaco 中：⌘A 全选 → 剪贴板文本一致 → ⌘V 替换 → ⌘S 保存 → ⌘Z 撤销 → ⌘S → ⇧⌘Z 重做 → ⌘S；再用工具栏“全选/撤销/重做”重复替换并每步校验磁盘。另打开 ⌘P 文件搜索框，⌘A 只选中搜索词，编辑/撤销搜索框，⌘S 后磁盘不变。 | 所有磁盘断言逐字节符合预期（中文、空行、末尾换行保留）；撤销恢复原始内容、重做恢复替换内容；搜索框作用域正确、撤销搜索不触碰文件；`ERRORS 0`。 | `build/desktop/qa/u02-editor-after.png`；`/tmp/desktop-u02.log`；`desktop/src/app/pages/workspace/chat/...` 对应 editor 既有测试与 `npm run test`；lead |
 | U03 | 通过 | 浏览器级 route 注入 SSE：`run` → `planner` → `delta` → `done completed`，随后迟到 `planner(step_id=p-late)` 与 `step_started(s-late)`。 | 完成后 1.5s 页面仍显示“已完成回答”和“已完成”，文本中不出现“正在规划”，终态不被覆盖；`ERRORS 0`。相关单测覆盖“完成后迟到事件不能改回 streaming”。 | `build/desktop/qa/u03-late-planner.png`；`/tmp/desktop-u03.log`；`desktop/src/app/pages/workspace/chat/ProcessTimeline.test.tsx`；lead |
-| B01 | 阻塞（仅执行层子集通过） | 计划样例：隔离本地计数器（0→+→+→2→-→1→reset→0，刷新 0）。本轮在真实 Tauri debug 构建的 BrowserTask 契约执行层跑完 14 步计划，页面先由夹具提供，未经过“从需求写代码→启动项目→交付”的产品级闭环。 | `e2e-b01` 任务 completed，14/14 步；真实 WKWebView 页面数值按计划为 0→1→2→1→0；重新加载后仍为 0。另有单元级冲突回滚见 B03。 | `build/desktop/qa/p1/ipx-p1-counter-e2e.log`、`counter-report.json`、`b01-observation.json`；§7；lead |
-| B02 | 阻塞（仅执行层子集通过） | 人为令减号失效 → 首轮应准确失败 → 修复后全量重跑。本轮用 `?broken=minus` 使页面减号失效，再手动切到 `?fixed=1`，没有自动修复 Agent、尝试编号和自动补丁流程。 | 首轮 `e2e-b02-attempt-1` 任务 failed：第 11 步 verify 连续三次失败“结果验证失败：页面内容不包含「计数：1」”，`连续失败达到 3 次，任务中止`，页面停在 2；修复版 `e2e-b02-attempt-2` 同一份 14 步计划全量重跑 completed，结束为 0。两轮任务 id 与完整步骤 JSON 已保留。 | `build/desktop/qa/p1/b02-attempts.json`、`counter-report.json`；§7；lead |
+| B01 | 通过（样例级：验收脚本编排；非产品内置自动修复） | `delivery.mjs` 在干净临时目录生成 `package.json`/`server.mjs`/`public/index.html`；启动 `node server.mjs` 并解析实际随机端口；在真实 Tauri debug + WKWebView 的 BrowserTask 中执行 14 步（读页、断言、加加、减、重置）。 | `delivery-b01` 任务 `bt_1797267381032_29` completed 14/14；页面按 0→1→2→1→0，重新加载仍为 0；正式记录 attempt 1 id `3fc159cd-…` passed，构建 `counter-delivery.b01` sha256 `84c1f189…39895`。 | `build/desktop/qa/p1/delivery-sample/`（`delivery-report.json` 18/18、`delivery-b01.json`、`delivery-attempts.json`、`ipx-delivery-sample.log`）；§11；lead |
+| B02 | 通过（样例级：验收脚本编排；修复是脚本对同一源码的最小补丁，非自动诊断 Agent） | 从 B01 的同一项目把减号处理器 `if (false) return;` 改为 `if (true) return;`，重启项目；首轮 BrowserTask 准确失败后，对同一 `public/index.html` 做最小补丁改回，重启并全量重跑同一 14 步计划。 | 首轮 `bt_1797267383927_54` failed（第 11 步 verify 连续 3 次失败：“结果验证失败：页面内容不包含「计数：1」”，`连续失败达到 3 次，任务中止`，页面停在计数：2）；修复后 `bt_1797267385963_72` completed 14/14，页面 0。正式记录 attempt 2 `f986cffc…` failed、attempt 3 `0b6ea886…` passed 且 parent 指向 attempt 2；构建 `counter-delivery.b02-defect` → `counter-delivery.b02-fixed`。 | `build/desktop/qa/p1/delivery-sample/delivery-b02-attempt-1.json`、`delivery-b02-attempt-2.json`、`delivery-b02-minimal-patch.json`、`delivery-attempts.json`；§11；lead |
 | B03 | 通过（机制级：冲突检出 + 三方差异 + 本机撤销接线；未在 B02 自动修复进程内复验） | 本地 `write_file`/`delete_file` 写入（sidecar 记录 after_sha256），手工改写/重建当前文件后调用 `revert_file_checked`；浏览器级以 `revert_local_file` 返回 conflict 的 Tauri mock 驱动 `RunDetailPage` 的“撤销”与“全部撤销”。 | Rust：冲突时返回 `status=conflict`（含 before/agent/current 三版），不写盘、人工内容保留，`revert_file` 报 Conflict，错误目标 InvalidArgument 拒绝；成功匹配才回滚。UI：点击撤销/全部撤销弹出“回滚已暂停”，列出“① 原始→② Agent 后 / ②→③ 当前（手工）”，不 POST 决策、仍保留待决与撤销按钮；全流程 revert 调用 2 次、POST 0 次。 | `desktop/runtime/src/tools.rs` 3 个新测试；`desktop/src/file-history.ts`；`desktop/src/app/pages/RunDetailPage.tsx`；`build/desktop/qa/b03-conflict.png`；`/tmp/desktop-b03-ui.log`；lead |
 | R01 | 阻塞（仅重启恢复机制子集通过） | 真实 debug 应用打开 `/counter?r01=before`，创建仅含 3 个 `wait` 的 BrowserTask，在第 1 步 running、attempts=1 时退出应用，再用同一 app data 冷启动；另把 debug 二进制 sha256/源码 commit 写入证据。 | 任务 `bt_1797266310797_24` 重启前 running（23 条任务记录），重启后仍存在、历史记录仍 23 条且无复制；自动续跑到 completed 3/3，第 1 步 attempts 从 1→2；恢复过程新夹具请求 0；标签 URL 记录恢复；10/10 断言通过。没有产品项目/代码产物/构建摘要 UI，未完成完整 R01。 | `desktop/e2e-macos/restart.mjs`；`build/desktop/qa/p1/r01-restart.json`、`ipx-r01-restart.log`；§8；lead |
 
@@ -43,8 +43,8 @@
 
 ## 3. 当前未完成的边界
 
-- B01、B02 没有产品级“从需求到编程、验证、自动修复、回归、交付”的编排实现；本轮只完成了真实执行层的机制验证（§7），不把该子集当作完整通过证据。第 4 轮新增的交付尝试记录（§10）只提供人工/编排器可写入的记录与展示，尚未自动产生 attempt 或驱动修复。B03 只完成冲突回滚机制验证（§6），尚未在完整的自动修复进程内复验。
-- R01 只验证真实调试应用退出重开后的 BrowserTask/BrowserStore 恢复（wait、attempts、无页面请求、build sha 写入证据）；产品项目恢复仍缺，交付记录 UI 现可展示构建摘要，但构建摘要尚不由产品自动写入或与重启恢复关联，未达到完整预期。
+- B01、B02 已按 §11 的验收脚本样例升级为“通过（样例级）”：覆盖干净源码目录、真实项目脚本随机端口、BrowserTask 验证、修改源码注入缺陷、最小补丁、重启后全量重跑以及正式交付尝试记录。**仍未内置为产品级编排**：没有自动把需求变成计划/补丁/修复的 Agent 或执行器，三次 attempt 由验收脚本调用公开 API 写入，B03 也未在同一条自动修复进程内复验（§6）。
+- R01 只验证真实调试应用退出重开后的 BrowserTask/BrowserStore 恢复（wait、attempts、无页面请求、build sha 写入证据）；产品项目恢复仍缺，交付记录 UI 已可展示构建摘要，但构建摘要尚不由产品自动写入或与重启恢复关联，未达到完整预期。
 - U02 的原生 macOS 编辑菜单入口没有单独执行；本轮验证的是捕获键盘事件与工具栏命令，二者均逐字节正确。
 - 真实供应商路径（DeepSeek）不在本轮 M01–M04 证据里；模拟供应商通过后仍需按计划单独授权再做真实供应商复验。
 - 浏览器级 UI 脚本注入 Tauri 命令 mock；原生 Tauri 的 P0 新 UI 在刷新后构建中启动并看到“本轮模型调用授权”入口，但最终 00:09 构建完成时 macOS 会话已锁屏，未再做原生窗口点击复核，最终交互证据为浏览器级。
@@ -71,11 +71,14 @@
 | 交付尝试 UI：desktop `npm run typecheck` / `npm run test` | typecheck 通过；65 文件 / 453 passed | 新增 `RunDeliveries.test.tsx` 5 例；全量 vitest 日志 `/tmp/desktop-vitest-p1-deliveries.log` |
 | 交付尝试浏览器级 UI：`node /tmp/desktop-p1-deliveries-ui.mjs` | `ok true`；`2 次尝试`、失败/通过两卡、首个默认折叠、失败轮检查与未通过项可见；console/page errors 0 | 真实 API `/api/runs/7373…/deliveries` 200；截图 `build/desktop/qa/p1-delivery-records.png`；§10 |
 | `python3 scripts/export_openapi.py --check` / `scripts/doc_facts.py --check` | 通过；OpenAPI 415 paths / 507 operations；文档数字与代码一致（V155） | 第 4 轮；`V155` 两处迁移与 REQUIRED_SCHEMA_VERSION 一致 |
+| B01/B02 干净项目样例：`cd desktop/e2e-macos && IPX_E2E_EVIDENCE_DIR=<repo>/build/desktop/qa/p1/delivery-sample IPX_API_URL=http://127.0.0.1:18080 IPX_API_TOKEN=<token> IPX_RUN_ID=4aa4ef63-607c-4a39-b8fe-049fdeb7e328 node run.mjs delivery` | 18 条断言 / 18 通过，0 失败，1 条观察项；3 次交付尝试写入正式 API | 真实 `node server.mjs` 项目脚本、随机端口、真实 Tauri debug + WKWebView BrowserTask；证据 `build/desktop/qa/p1/delivery-sample/`；§11 |
+| B01/B02 样例交付记录 UI：`node /tmp/desktop-p1-delivery-sample-ui.mjs` | `ok:true`；3 张卡（通过/未通过/通过）；默认展开最新一张，前两张点开后均可见；检查状态正确；errors 0 | 真实 API `GET /api/runs/4aa4ef63…/deliveries`；截图 `build/desktop/qa/p1/delivery-sample-records.png`；§11 |
 
 ## 5. 已知风险与后续
 
 - 真实供应商和真实 UI 回归仍需单独授权后再做一轮（本报告的 M01–M04 是模拟供应商/受控断流）。
-- P0 已实现；P1/P2 只完成机制子集，仍缺“建工作区 / 构建产物 / 尝试编号 / 完整自动修复与交付 / 用户可见构建摘要”的完整链路，当前不应开启“自动修复/自动回滚”的对外承诺。
+- P0 已实现；B01/B02 现为验收脚本编排的干净项目样例（含构建摘要、失败修复与全量重跑、正式交付尝试记录），B03 是机制级冲突回滚；产品仍未内置“从需求→规划→修改→启动→验证→自动修复→回归→交付”的编排器。`delivery.mjs` 的缺陷与补丁是样例硬编码，不能外推为任意项目自动修复或“自动回滚”承诺。
+- R01 仍是重启恢复机制子集与手工写入的构建证据；尚未把项目恢复、真实构建摘要自动生成与“当前交付 attempt”关联成产品流程。
 - 原生 macOS 编辑菜单入口、全屏最小窗口的原生滚动、以及跨平台（Windows/Linux）行为未覆盖。
 
 证据文件：`build/desktop/qa/p0/` 保存了脚本、日志与 `pytest-full-p0.log` 副本；B01/B02 E2E 证据在 `build/desktop/qa/p1/`；截图在 `build/desktop/qa/`。这些构建产物目录被 `.gitignore` 忽略，以本报告的测试名及源码提交为准可复跑。
@@ -107,19 +110,33 @@
 - **证据入口**：`build/desktop/qa/p1/r01-restart.json`、`build/desktop/qa/p1/ipx-r01-restart.log`；运行命令 `IPX_E2E_EVIDENCE_DIR=<repo>/build/desktop/qa/p1 node desktop/e2e-macos/restart.mjs`。
 - **未覆盖**：产品项目/代码产物与构建摘要 UI；运行中 click/fill 等副作用步骤中断后的 uncertain→人工确认分支、pending approval 失效分支（本轮只测了无副作用 wait 的安全重放）；真实 DeepSeek 与自动交付链路。
 
-## 9. 阻塞判定（第 3 轮复核；第 4 轮已补交付尝试记录，见 §10）
+## 9. 阻塞判定（第 3 轮首记；第 5 轮更新）
 
-- **P0、B03 和三项“机制子集”的证据可复现**：P0（M01–M04、U01–U03）及 B03 已通过；B01/B02 的真实 BrowserTask 执行层和 R01 的 BrowserStore 重启恢复也已在同一 debug 构建上复跑。它们都不构成产品级编程交付闭环。
-- **同一阻塞条件在三轮内未变化**：仓库没有“编程任务”实体/编排器把需求、文件修改、启动、浏览器验证、修复 attempt、回归和交付报告串成同一条记录；`services/agent_runtime/fix_loop.py` 只有消费既有 QA verdict 生成修复/回归任务的片段，真实运行仍要求既有 device、worktree 与浏览器证据。桌面 BrowserTask 保存在 Tauri 本机 store，不是服务端可关联到 run 的产品任务；没有 attempt 编号、构建版本/摘要的数据模型或界面。`rg "buildSummary|构建摘要|attempt_id" desktop/src services` 除团队失败策略外没有对应实现，B01/B02/R01 的构建摘要只存在于验收证据 JSON。
-- **为什么不能继续把本轮“通过”**：若强行补齐，需要新增跨运行时（agent run、workspace/文件变更、BrowserTask、artifact）的产品级编程交付编排、attempt/构建摘要存储与 UI，并配置可用 device/worktree 与浏览器证据，然后重新跑 B01–B03、R01；这超出“用现有产品执行验收”的范围，且没有可据以宣布目标完成的产品行为。验收规则禁止把机制子集写成完整通过。
-- **需要的下一步**：产品层面确定/实现“编程任务交付记录”（run_id、attempt_id、browser_task_id、构建版本与内容摘要、变更摘要、测试结果、未通过项、校验值）及 B01/B02 的自动修复编排，再在最终候选包上重跑 B01–B03 与 R01。
+- **已通过的范围**：P0（M01–M04、U01–U03）；B03 冲突回滚机制级；B01/B02 干净项目样例级（§11，真实源码、项目脚本、BrowserTask、缺陷、最小补丁与全量重跑、正式交付尝试记录）；另有 B01/B02 与 R01 的机制子集记录（§7、§8）。
+- **仍未达到目标的部分**：R01 仍是重启恢复机制子集，尚缺“退出重开后恢复项目及其最新构建/交付摘要、并与当前 attempt 关联”的产品级证据。B01/B02 的编排器是验收脚本 `desktop/e2e-macos/scenarios/delivery.mjs`，不是产品内置能力；B03 未在同一条自动修复进程内复验。仓库仍没有“需求→计划→补丁→构建→浏览器验证→自动诊断→修复→回归→交付”的内置编排器。
+- **同一阻塞条件的证据**：`services/agent_runtime/fix_loop.py` 只消费既有 QA verdict 并生成修复/回归任务，真实运行仍要求既有 device、worktree 与浏览器证据；桌面 BrowserTask 保存在 Tauri 本机 store，不是服务端可关联到 run 的产品任务。现有 Change Review delivery（apply/commit/CI/merge）不含此编排。第 4 轮交付尝试记录（§10）提供了 run 级 attempt/构建摘要/检查/未通过项/证据位置的持久化 API 与 UI，可由脚本或人工调用，但不会自动产生/驱动修复轮次；第 5 轮只是由验收脚本向它写入真实三次尝试。
+- **为什么不能宣布目标完成**：验收规则不允许把脚本编排的样例外推为产品自动修复/交付；R01 的产品恢复要求和 B01–B03 同一自动修复链仍未实现。必须保持目标 active，不能补“通过”。
+- **需要的下一步**：把样例编排器与 attempt 记录接入产品 run/任务流程（自动产生 attempt、绑定 browser_task_id 与变更/产物/构建摘要），并完成 R01 的项目恢复/构建证据链路；之后再在最终候选包上重跑 B01–B03 与 R01。
 
 ## 10. 编程交付尝试记录（第 4 轮新增，2026-12-15）
 
-- **解决的缺口**：原先没有“同一 run 第几次尝试、这一轮构建和检查结果是什么、哪一轮失败、下一轮修复自哪里”的产品记录。新增的 `run_delivery_attempts` 与详情页 UI 让工作台可以保存并回看失败轮次、检查的期望/实际、未通过项、证据位置、构建版本及摘要；它**不是**自动修复编排器，记录不会自己产生或驱动编程任务，B01/B02/R01 仍按 §2/§9 记为阻塞。
+- **解决的缺口**：原先没有“同一 run 第几次尝试、这一轮构建和检查结果是什么、哪一轮失败、下一轮修复自哪里”的产品记录。新增的 `run_delivery_attempts` 与详情页 UI 让工作台可以保存并回看失败轮次、检查的期望/实际、未通过项、证据位置、构建版本及摘要；它**不是**自动修复编排器，记录不会自己产生或驱动编程任务。B01/B02 已由 §11 的验收脚本样例升级为“通过（样例级）”，R01 仍按 §2/§9 记为阻塞。
 - **数据迁移 V155**：`deployments/postgres/migrations/V155__run_delivery_attempts.sql` 与 `services/identity-java/src/main/resources/db/migration/V155__run_delivery_attempts.sql` 同内容。字段包括 id/tenant_id/run_id/attempt_no/parent_attempt_id/status（passed|failed）/goal/summary、plan_json/build_json/changes_json/checks_json/unresolved_json/evidence_json、digest、created_by、created_at；`UNIQUE(tenant_id,run_id,attempt_no)`、`parent_attempt_id` 同 run 自引用、按 run 与 parent 的索引、RLS `tenant_isolation` 和 `ipx_app` GRANT。`services/api/database.py` `REQUIRED_SCHEMA_VERSION=155`，`docs/architecture/overview.md` 同步 V155。
 - **API**：`services/api/routers/runs.py` 新增 `GET /api/runs/{run_id}/deliveries`（按 attempt_no 排序）与 `POST /api/runs/{run_id}/deliveries`（201）。POST 校验 attempt_no 1..1000、parent 属于同一 tenant/run、同 run attempt_no 不可重复（409）、请求 JSON ≤512KB（413）；由服务端对 run_id + 完整请求规范 JSON 计算 sha256 `digest`，写入不可变的一行并写审计 `run.delivery.record`。每条记录含 `plan`、`build`、`changes`、`checks`、`unresolved`、`evidence`。
 - **界面**：新增 `desktop/src/app/pages/RunDeliveries.tsx`（`RunDetailPage.tsx` 中在“本轮改动的文件”之后挂载）。首次进入时：最新 attempt 默认展开、旧 attempt 折叠可展开；每张卡显示通过/未通过、摘要/构建版本+摘要、检查的期望/实际/证据、未通过项、证据位置、计划/改动详情与校验值；失败轮与通过轮同时保留并标出“修复自尝试 N（未通过）”。样式位于 `desktop/src/herdr-16-tools-review.css`。`RunDeliveries.test.tsx` 5 个 Vitest 用例验证未记录状态不伪装通过、构建摘要截断、parent 关系、失败项与检查行。
 - **真栈验证**：`db-migrate` 从 V154 升到 V155 成功，重建 `ipx-api` 镜像并重启，health 200。对 ux31 的现有 run `7373b976-2c6d-4e0b-ac15-c2f2ac0a43d8`（`汇总今天的变更`）通过真实 API 写入：attempt 1 `bef960de-1d3e-4bb4-a87a-fdc1cef42eb2`，status `failed`，含 `minus-once` 期望 1/实际 2 与未通过项；attempt 2 `6ba37088-0017-42db-a855-204a7b00aea1`，`parent_attempt_id` 指向上一条，status `passed`。`GET /api/runs/7373…/deliveries` 回读为 `[(1,failed),(2,passed,parent=attempt1)]`。这验证的是记录 API/迁移/展示，不代表这次 run 真由计数器修复流程产生。
 - **浏览器级 UI 证据**：Vite dev + 真实后端（Chrome headless，1440×900）登录 ux31 后打开 `#/app/tasks/7373b976-…`，`details.run-delivery` 数量 2；attempt 1 初始 `open=false`、attempt 2 `open=true`；展开 attempt 1 后文本含 `未通过项（1）`、`减号按钮无效（- 后仍显示计数：2）`、`期望 计数：1 · 实际 计数：2`、`修复自尝试 1（未通过）`、`0.1.0+counter.1`。脚本 `/tmp/desktop-p1-deliveries-ui.mjs`，输出 `/tmp/desktop-p1-deliveries-ui.out`，截图 `build/desktop/qa/p1-delivery-records.png`，console/page error 0。
 - **验证结果**：`tests/test_run_delivery_attempts.py` 2 passed；desktop `npm run typecheck` 通过，`npm run test` **65 files / 453 passed**；`scripts/export_openapi.py` 重新导出 OpenAPI 415 paths / 507 operations，`--check` 通过；`scripts/doc_facts.py --check` 报“文档数字与代码一致（V155）”。**边界**：尚未让执行器在失败/修复后自动写入 attempt；没有把 BrowserTask、文件改动、构建哈希自动关联到记录；没有人工从 UI 新建 attempt 的表单。下一步仍需把记录接入完整的编程/验证/自动修复编排，随后按计划重跑 B01–B03 与 R01。
+
+## 11. 干净项目 B01/B02 样例（第 5 轮新增，2026-12-15，通过（样例级））
+
+- **范围声明**：仍是验收脚本充当编排器，不是产品内置的“从需求自动编程/自动修复”功能。样例覆盖的是：在干净临时目录写计数器项目源码、启动真实项目脚本并识别随机端口、用真实 Tauri debug + WKWebView BrowserTask 执行固定 14 步计划、修改同一源码注入缺陷、失败后对同一文件做最小补丁、重启项目并全量重跑、把三次 attempt 写入正式交付记录 API，再在任务详情 UI 回看。
+- **新增/修改**：`desktop/e2e-macos/scenarios/delivery.mjs`（新增）、`desktop/e2e-macos/run.mjs`（注册 `delivery`）、`desktop/e2e-macos/README.md`（使用说明）。样例在 `os.tmpdir()` 下生成 `package.json`、`server.mjs`、`public/index.html`，`node server.mjs` 打印 `IPX_COUNTER_READY <port>` 后由脚本读取真实端口；每次重新运行都重新取页面按钮引用，不以旧快照冒充新验证。
+- **运行对象**：隔离租户 ux31 的真实 run `4aa4ef63-607c-4a39-b8fe-049fdeb7e328`（简答“你好”，已完成；用 `permission_mode=read_only`、mock profile 与 8 次调用上限创建）。环境变量 `IPX_API_URL=http://127.0.0.1:18080`、`IPX_API_TOKEN=<ux31 token>`、`IPX_RUN_ID=4aa4ef63-…`、`IPX_E2E_EVIDENCE_DIR=<repo>/build/desktop/qa/p1/delivery-sample`；命令 `cd desktop/e2e-macos && node run.mjs delivery`。首次写入的记录用了错误的 check 字段（布尔 `passed`，UI 读 `status`），已在同一源码修正后新建 run 重新完整执行，下文只引用新 run 的证据；旧 run 仅留作失败样本，不作验收依据（见 `docs/quality` 及 `/tmp` 历史日志）。
+- **断言**：`18 passed / 0 failed / 1 note`。`delivery-plan.json` 在任何执行前固定 14 步（读页→verify 0→click 加→verify 1→click 加→verify 2→click 减→verify 1→click 重置→verify 0）；`allowedFiles=["public/index.html"]`。
+- **B01 实际**：task `bt_1797267381032_29`，`completed`，completedSteps 14 / failedSteps 0 / totalSteps 14；页面真实文本依次 0→1→2→1→0；重载后仍为 0。构建 `counter-delivery.b01`，sha256 `84c1f189f492c1ae61fc7e35a2e5bdf07398227717cdb591e834cb2db4b39895`；attempt 1 id `3fc159cd-bef3-4711-a6b2-add8a0c8e3fc`，digest `e2abe8df3ad32ed6a9d7c8aee7ebae2248ea2c28f60634988c1ecd97115eb9a5`，passed。
+- **B02 首轮实际**：将同一 `public/index.html` 减号处理器的 `if (false) return;` 改成 `if (true) return;` 并重启项目；task `bt_1797267383927_54` 为 `failed`，`completedSteps 10 / failedSteps 1 / totalSteps 14`；第 11 步 verify attempts=3、lastError `结果验证失败：页面内容不包含「计数：1」`，任务 error `连续失败达到 3 次，任务中止`，页面停在计数：2。build `counter-delivery.b02-defect` sha256 `f0ee99328d20ac0b502ab1fb102f7d5c73f89ea3abfc38fde994564b6ff9d207`；attempt 2 id `f986cffc-4a6f-433c-b94f-0e23e1dbc019`，digest `9b5772c5bbfa7e0b07615554f34d775ff400aa974b4a07123a7a89fba84aa995`，failed。
+- **修复与重跑**：对同一文件应用最小补丁 `removed: "if (true) return;"` → `added: "if (false) return;"`（beforeSha `f044e75f469e2bbd46b066e69681ac0d3becb7e3f49f37c38068683ef404a3a6`，afterSha `ad125ca3e8c31ea4f7cba1570de35f006ca761e429a6eb047afd6e6314ce48b9`，见 `delivery-b02-minimal-patch.json`）；重启后 task `bt_1797267385963_72` `completed` 14/14、0 failed，页面为 0。build `counter-delivery.b02-fixed` sha256 与 B01 相同 `84c1f189…39895`；attempt 3 id `0b6ea886-48fd-47d6-8940-277a50f68131`，digest `78c45fa628d150d937ec5b679de1a987a5e45383f3a34d9ad0eb3424e31e59fd`，passed，parent 为 attempt 2 的 `f986cffc…`。
+- **正式记录与 UI**：三个 attempt 通过 `POST /api/runs/4aa4ef63…/deliveries` 创建（201），持久化在 V155 表，`GET` 可按顺序读取 1 passed → 2 failed → 3 passed。详情页 `#/app/tasks/4aa4ef63…` 显示 3 次尝试：最新默认展开，前两张点开后检查均完整；attempt 2 显示 `未通过`、`未通过项（1）`、`减号点击无效：期望计数：1，实际计数：2`、`修复自尝试 2（未通过）` 的关联；attempt 3 显示 `通过`、`counter-delivery.b02-fixed`。浏览器脚本 `desktop-p1-delivery-sample-ui.mjs` 输出 `ok:true`、`missing:[]`、console/page errors 0；截图 `build/desktop/qa/p1/delivery-sample-records.png`。
+- **证据入口**（均位于 `.gitignore` 的 `build/desktop/qa/p1/delivery-sample/`）：`delivery-report.json`（18/18）、`delivery-plan.json`、`delivery-b01.json`、`delivery-b02-attempt-1.json`、`delivery-b02-attempt-2.json`、`delivery-b02-minimal-patch.json`、`delivery-attempts.json`（3 条已保存记录的 id/attempt/digest/parent）、`delivery-app.log`、`ipx-delivery-sample.log`、`desktop-p1-delivery-sample-ui.{mjs,out}`。
+- **边界**：样例的缺陷位置与补丁文本由脚本写死；计划、写码、补丁选择和失败判断都是脚本逻辑，没有自动诊断 Agent；执行器不会自行在失败后写 attempt；BrowserTask 仍保存在 Tauri 本机 store，与 run 的关联只在脚本证据 JSON 与 attempt 的 evidence 文本中；R01 的产品项目恢复/自动构建摘要 UI 仍未实现，B03 未串入本样例。
