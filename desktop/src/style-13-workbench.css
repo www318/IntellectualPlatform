@@ -1,0 +1,577 @@
+/* 字重只保留 400/500/600，浏览器默认的 strong 700 也收敛到 600。 */
+strong,
+b {
+  font-weight: 600;
+}
+
+/* ---------------- shared component density ---------------- */
+
+/* ---------------- AI 对话 · 工作台概览 ---------------- */
+
+.chat-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.chat-stats {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--ipx-line);
+  border-radius: var(--ipx-radius-sm);
+  background: var(--ipx-surface);
+  overflow: hidden;
+}
+
+.chat-stats button {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 10px;
+  border-right: 1px solid var(--ipx-line);
+  color: var(--ipx-muted);
+  font-size: var(--ipx-text-11);
+  white-space: nowrap;
+}
+
+.chat-stats button:last-child {
+  border-right: 0;
+}
+
+.chat-stats button:hover {
+  background: var(--ipx-surface-2);
+}
+
+.chat-stats strong {
+  color: var(--ipx-ink);
+  font-size: var(--ipx-text-13);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-rail .conv-list {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.chat-rail-recent {
+  flex: none;
+  max-height: 190px;
+  overflow-y: auto;
+  margin: 0 0 8px;
+  border-bottom: 1px solid var(--ipx-line);
+}
+
+.chat-rail-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chat-recent-item {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 8px 12px;
+  border-top: 1px solid var(--ipx-line);
+  text-align: left;
+}
+
+.chat-recent-item:hover {
+  background: var(--ipx-surface-2);
+}
+
+.chat-recent-title {
+  overflow: hidden;
+  color: var(--ipx-ink-2);
+  font-size: var(--ipx-text-11);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-recent-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--ipx-muted-2);
+  font-size: 11px;
+}
+
+.chat-recent-meta .chip {
+  height: 16px;
+  padding: 0 4px;
+  font-size: 11px;
+}
+
+@media (max-width: 1100px) {
+  .chat-stats button span {
+    display: none;
+  }
+}
+
+/* 对话输入框是主操作，视觉上比普通面板更突出。 */
+.chat-input {
+  margin: 10px 14px 14px;
+  padding: 12px 14px 12px;
+  border: 1px solid var(--ipx-line-strong);
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.07), 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.chat-input:hover {
+  border-color: var(--ipx-brand-line);
+}
+
+.chat-input:focus-within {
+  border-color: var(--ipx-brand);
+  box-shadow: 0 0 0 4px var(--ipx-brand-soft), 0 10px 28px rgba(37, 99, 235, 0.1);
+}
+
+.chat-input textarea {
+  height: 54px;
+  padding: 2px 0 6px;
+  font-size: var(--ipx-text-13);
+  line-height: 1.65;
+}
+
+.chat-input textarea::placeholder {
+  color: var(--ipx-muted-2);
+}
+
+.chat-input-row {
+  margin-top: 8px;
+}
+
+.chat-input .send {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+
+.chat-input .send svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* ---------------- 自绘下拉（原生 select 增强） ---------------- */
+select.ipx-select:not([multiple]):not([size]) {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%236b7280' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 12px;
+  padding-right: 28px !important;
+  cursor: pointer;
+}
+
+select.ipx-select.is-open {
+  border-color: var(--brand-line, var(--ipx-brand-line));
+}
+
+.ipx-select-menu {
+  position: fixed;
+  z-index: 4000;
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--ipx-surface);
+  border: 1px solid var(--line, var(--ipx-line));
+  border-radius: 10px;
+  box-shadow:
+    0 12px 32px rgba(17, 24, 39, 0.1),
+    0 2px 8px rgba(17, 24, 39, 0.06);
+}
+
+.ipx-select-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink, var(--ipx-ink));
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ipx-select-option:hover,
+.ipx-select-option.is-active {
+  background: var(--ipx-surface-2);
+}
+
+.ipx-select-option[aria-selected="true"] {
+  font-weight: 600;
+}
+
+.ipx-select-option:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.ipx-select-check {
+  display: inline-flex;
+  flex: 0 0 14px;
+  width: 14px;
+  color: var(--ink-2, var(--ipx-ink-3));
+  visibility: hidden;
+}
+
+.ipx-select-option[aria-selected="true"] .ipx-select-check {
+  visibility: visible;
+}
+
+.ipx-select-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 能力中心：统一工具目录与有效状态 */
+.cap-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+
+.cap-timestamp {
+  margin-left: auto;
+  color: var(--ink-2, var(--ipx-ink-3));
+  font-size: 12px;
+}
+
+.cap-toolbar {
+  flex-wrap: wrap;
+}
+
+.cap-toolbar .admin-search {
+  flex: 1 1 220px;
+}
+
+.cap-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  margin: 8px 0;
+  border: 1px solid var(--ipx-danger-soft);
+  border-radius: var(--ipx-radius-card);
+  background: var(--ipx-danger-soft);
+  color: var(--ipx-danger);
+  font-size: var(--ipx-fs-aux);
+}
+
+.cap-error span {
+  flex: 1;
+  min-width: 180px;
+}
+
+.cap-split {
+  align-items: start;
+}
+
+.cap-list {
+  display: grid;
+}
+
+.cap-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--line-2);
+  cursor: pointer;
+}
+
+.cap-row:first-child {
+  border-top: 0;
+}
+
+.cap-row:hover {
+  background: var(--ipx-surface-2);
+}
+
+.cap-row.is-active {
+  background: var(--brand-soft);
+}
+
+.cap-row-main {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cap-row-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.cap-row-title strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cap-row-desc {
+  overflow: hidden;
+  color: var(--ink-2, var(--ipx-ink-3));
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cap-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.cap-row-count {
+  flex: 0 0 auto;
+  color: var(--ink-2, var(--ipx-ink-3));
+  font-size: 12px;
+}
+
+.cap-detail-body {
+  display: grid;
+  gap: 14px;
+}
+
+.cap-detail-desc {
+  margin: 0;
+  color: var(--ink-2, var(--ipx-ink-3));
+}
+
+.cap-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px 12px;
+  margin: 0;
+}
+
+.cap-facts div {
+  display: grid;
+  gap: 2px;
+}
+
+.cap-facts dt {
+  color: var(--ink-2, var(--ipx-ink-3));
+  font-size: 12px;
+}
+
+.cap-facts dd {
+  margin: 0;
+  font-size: 13px;
+}
+
+.cap-reasons ul {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cap-reasons li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 12px;
+}
+
+.cap-reasons code {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--ipx-surface-2);
+}
+
+.cap-schema pre {
+  max-height: 320px;
+  padding: 10px;
+  overflow: auto;
+  border: 1px solid var(--line-2);
+  border-radius: var(--ipx-radius-md, 8px);
+  background: var(--ipx-surface-2);
+  font-size: 12px;
+}
+
+.cap-note {
+  margin: 0;
+  color: var(--ink-2, var(--ipx-ink-3));
+  font-size: 12px;
+}
+
+@media (max-width: 1080px) {
+  .cap-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------------- MCP 市场排版（仅 data-panel="mcp" 生效） ---------------- */
+
+[data-panel="mcp"] .admin-stack {
+  margin: 12px 0 0;
+}
+
+[data-panel="mcp"] .admin-stats .stat-cell small {
+  display: block;
+  margin-top: 6px;
+  font-size: var(--ipx-text-11);
+  color: var(--muted-2);
+}
+
+/* 列表统一成「名称 / 属性 / 操作」三列，后两列定宽，逐行对齐方便扫读。 */
+[data-panel="mcp"] .admin-list .admin-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px minmax(112px, max-content);
+  align-items: center;
+  gap: 12px 16px;
+}
+
+[data-panel="mcp"] .admin-list .admin-row .admin-row-main {
+  gap: 3px;
+}
+
+[data-panel="mcp"] .admin-list .admin-row .admin-meta {
+  margin: 0;
+  align-content: center;
+}
+
+[data-panel="mcp"] .admin-list .admin-row .admin-row-actions {
+  justify-content: flex-end;
+}
+
+/* 描述最多两行，地址一行省略，信息密度与可读性折中。 */
+[data-panel="mcp"] .admin-list .admin-row .task-sub {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  line-height: 1.55;
+}
+
+[data-panel="mcp"] .admin-list .admin-row .task-sub.mono {
+  -webkit-line-clamp: 1;
+}
+
+[data-panel="mcp"] .admin-row-head {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--ipx-surface-2);
+  background: var(--ipx-surface-2);
+}
+
+[data-panel="mcp"] .admin-row-head span {
+  font-size: var(--ipx-text-11);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--muted-2);
+}
+
+[data-panel="mcp"] .admin-row-head span:last-child {
+  text-align: right;
+}
+
+[data-panel="mcp"] .admin-toolbar .tabs {
+  margin: 0 0 0 auto;
+}
+
+[data-panel="mcp"] .admin-toolbar .admin-hint {
+  flex-basis: 100%;
+  margin-top: 2px;
+}
+
+[data-panel="mcp"] .empty {
+  padding: 26px 24px;
+}
+
+[data-panel="mcp"] .table-foot {
+  margin: 0;
+  padding: 9px 14px;
+  border-top: 1px solid var(--ipx-surface-2);
+  background: var(--ipx-surface-2);
+  border-radius: 0 0 13px 13px;
+}
+
+[data-panel="mcp"] .admin-list .admin-row[role="button"] {
+  cursor: pointer;
+}
+
+/* --- 工具详情浮层 --- */
+
+[data-panel="mcp"] .mcp-tool-params .tbl {
+  border: 1px solid var(--ipx-line);
+  border-radius: var(--ipx-radius-md, 8px);
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
+}
+
+[data-panel="mcp"] .mcp-tool-params th:nth-child(2),
+[data-panel="mcp"] .mcp-tool-params td:nth-child(2) {
+  width: 92px;
+}
+
+[data-panel="mcp"] .mcp-tool-params th:nth-child(3),
+[data-panel="mcp"] .mcp-tool-params td:nth-child(3) {
+  width: 56px;
+}
+
+[data-panel="mcp"] .mcp-tool-params .cap-facts dd.mono {
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+[data-panel="mcp"] .mcp-tool-raw {
+  margin-top: 10px;
+}
+
+[data-panel="mcp"] .mcp-tool-raw summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--brand-deep);
+}
+
+[data-panel="mcp"] .mcp-tool-raw pre {
+  margin-top: 8px;
+}
+
+@media (max-width: 980px) {
+  [data-panel="mcp"] .admin-list .admin-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  [data-panel="mcp"] .admin-list .admin-row.admin-row-head {
+    display: none;
+  }
+
+  [data-panel="mcp"] .admin-list .admin-row .admin-row-actions {
+    justify-content: flex-start;
+  }
+}
+

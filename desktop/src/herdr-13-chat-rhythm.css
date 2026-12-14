@@ -1,0 +1,198 @@
+/* 会话节奏：用户问题右对齐，Agent 与执行记录保持左侧阅读锚点。
+   气泡外观只在这里定义——旧位置的同名规则会因级联顺序失效，不要再写第二份。 */
+.ws-chat-body .msg-user {
+  position: relative;
+  /* 旧版 style.css 的 .msg-user 是 flex 行容器，会把正文与工具行排成并排，必须显式改回块级。 */
+  display: block;
+  /* 贴合正文宽度；操作行脱离文档流，不再把气泡撑长。 */
+  width: fit-content;
+  max-width: min(88%, 720px);
+  margin: 0 0 26px auto;
+  padding: 9px 13px;
+  border: 1px solid var(--ipx-brand-line);
+  border-radius: 14px 14px 4px 14px;
+  background: var(--ipx-brand-soft);
+  transition: border-color 120ms ease;
+}
+
+.ws-chat-body .msg-user:hover {
+  border-color: var(--ipx-brand);
+}
+
+.ws-chat-body .msg-user-text {
+  font-size: 12.5px;
+  line-height: 1.68;
+  white-space: pre-wrap;
+  /* break-word 而非 anywhere：anywhere 会让固有宽度退化成单字宽，气泡被压成竖条。 */
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.ws-chat-body .msg-user-text p + p {
+  margin-top: 7px;
+}
+
+.ws-chat-body .msg-user .msg-time {
+  flex: none;
+  color: var(--ipx-brand);
+  font: 10px/1.5 var(--ipx-mono);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+
+/* 超过阈值的长输入默认收起；底部渐隐表示还有内容，不用滚动条占位。 */
+.ws-chat-body .msg-user-text.is-clamped {
+  max-height: 208px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(180deg, #000 74%, transparent);
+  mask-image: linear-gradient(180deg, #000 74%, transparent);
+}
+
+/* 围栏代码：等宽、独立底色，横向过长时自己滚动，不撑破气泡。 */
+.ws-chat-body .msg-user-code {
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  max-height: 320px;
+  border: 1px solid var(--ipx-brand-line);
+  border-radius: 8px;
+  background: var(--ipx-surface);
+  color: var(--ipx-ink);
+  font: 11.5px/1.55 var(--ipx-mono);
+  white-space: pre;
+  tab-size: 2;
+}
+
+.ws-chat-body .msg-user-code code {
+  font: inherit;
+}
+
+/* 段落与代码块之间统一 7px 间距，避免只对 p + p 生效。 */
+.ws-chat-body .msg-user-text > * + * {
+  margin-top: 7px;
+}
+
+.ws-chat-body .msg-user-more {
+  display: inline-flex;
+  align-items: center;
+  height: 21px;
+  margin-top: 7px;
+  padding: 0 9px;
+  border: 1px solid var(--ipx-brand-line);
+  border-radius: 999px;
+  background: var(--ipx-surface);
+  color: var(--ipx-brand);
+  font: 10px/1 var(--ipx-mono);
+  cursor: pointer;
+  transition: border-color 100ms ease;
+}
+
+.ws-chat-body .msg-user-more:hover {
+  border-color: var(--ipx-brand);
+}
+
+.ws-chat-body .msg-agent {
+  margin: 0 0 17px;
+}
+
+/* 执行记录使用独立的轻量容器，摘要优先展示真实事件统计。 */
+.ws-chat-body .proc {
+  margin: 7px 0 10px;
+  padding: 0 9px;
+  overflow: hidden;
+  border: 1px solid var(--ipx-line);
+  border-radius: 9px;
+  background: var(--ipx-surface-2);
+}
+
+.ws-chat-body .proc > summary {
+  min-height: 30px;
+  padding: 6px 0;
+}
+
+.ws-chat-body .proc[open] > summary {
+  border-bottom: 1px solid var(--ipx-line);
+}
+
+.ws-chat-body .proc-sub {
+  color: var(--ipx-muted);
+  font-family: var(--ipx-font);
+  font-size: 11px;
+}
+
+.ws-chat-body .proc-list {
+  max-height: min(34vh, 280px);
+  padding: 5px 0;
+  border-top: 0;
+}
+
+.ws-chat-body .proc-step + .proc-step {
+  border-top-style: solid;
+}
+
+/* 审批卡片在等待状态下紧跟事件时间线，避免用户在审批中心寻找入口。 */
+.ws-chat-body .ws-chat-approval-card {
+  margin: 9px 0 7px;
+  border-color: color-mix(in srgb, var(--ipx-warn) 35%, var(--ipx-line));
+  background: color-mix(in srgb, var(--ipx-warn-soft) 32%, var(--ipx-surface));
+}
+
+.ws-chat-body .ws-chat-approval-code {
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--ipx-line);
+  background: var(--ipx-raised);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ws-chat-body .ws-chat-approval-actions .ws-chat-approval-allow {
+  min-width: 78px;
+}
+
+@media (max-width: 560px) {
+  .ws-chat-body .msg-user {
+    max-width: 94%;
+  }
+
+  .ws-chat-body .proc-sub {
+    flex-basis: 100%;
+    margin-left: 19px;
+  }
+
+  .ws-chat-body .ws-chat-approval-head {
+    flex-wrap: wrap;
+  }
+
+  .ws-chat-body .ws-chat-approval-status {
+    margin-left: 36px;
+  }
+}
+
+@keyframes ipx-chat-caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes ipx-chat-pulse {
+  50% {
+    opacity: .35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stream-caret,
+  .msg-state.busy i,
+  .typing-dots i,
+  .thinking-glyph,
+  .proc-step.running .proc-marker {
+    animation: none;
+  }
+
+  .ws-chat-scroll-bottom,
+  .msg-footer {
+    transition: none;
+  }
+}
+

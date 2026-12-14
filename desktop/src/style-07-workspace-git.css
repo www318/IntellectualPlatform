@@ -1,0 +1,801 @@
+.ws-commit textarea:focus {
+  border-color: var(--brand-line);
+}
+
+.ws-hint {
+  font-size: 11px;
+  color: var(--muted-2);
+  line-height: 1.5;
+}
+
+.ws-hint code {
+  font-family: var(--mono, monospace);
+  font-size: 11px;
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+.ws-hint.danger {
+  color: var(--danger);
+}
+
+.ws-stash-push {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.ws-stash-push input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  outline: 0;
+  font-size: 11px;
+}
+
+.ws-stash-push input:focus {
+  border-color: var(--brand-line);
+}
+
+.ws-stash-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px;
+  border-radius: 5px;
+}
+
+.ws-stash-row:hover {
+  background: var(--line-2);
+}
+
+.ws-stash-row.busy {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.ws-stash-main {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.ws-stash-ref {
+  flex: none;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  color: var(--brand-deep);
+}
+
+.ws-stash-msg {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--ink);
+}
+
+.ws-stash-ops {
+  display: flex;
+  gap: 2px;
+  flex: none;
+}
+
+.ws-worktree-form input {
+  flex: 1 1 120px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  outline: 0;
+  font-size: 11px;
+}
+
+.ws-worktree-form input:focus {
+  border-color: var(--brand-line);
+}
+
+.ws-worktree-row.busy,
+.ws-checkpoint-row.busy {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.ws-stash-main.static {
+  cursor: default;
+}
+
+.ws-checkpoint-row .ws-stash-main {
+  gap: 2px;
+}
+
+.ws-worktree-row .ws-stash-main,
+.ws-checkpoint-row .ws-stash-main {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+
+.ws-git-file.busy {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.ws-git-sync {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 6px 10px;
+  border-top: 1px solid var(--line-2);
+}
+
+.ws-git-track {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted-2);
+  font: 10px var(--mono, monospace);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-git-track b {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.ws-git-sync-btn {
+  flex: none;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ws-git-sync-btn:hover:not(:disabled) {
+  border-color: var(--brand-line);
+  color: var(--brand-deep);
+}
+
+.ws-git-sync-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.ws-git-group-action {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--brand-deep);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ws-git-group-action:hover {
+  text-decoration: underline;
+}
+
+.ws-git-group-action:disabled {
+  opacity: 0.4;
+  cursor: default;
+  text-decoration: none;
+}
+
+.ws-git-tools {
+  display: flex;
+  flex-wrap: wrap;
+  flex: none;
+  gap: 4px 10px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.ws-git-tool-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ws-git-tool-group-label {
+  color: var(--muted-2);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.ws-git-tool {
+  flex: none;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ws-git-tool span {
+  margin-left: 3px;
+  color: var(--muted-2);
+  font: 9.5px var(--mono, monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-git-tool:hover {
+  background: var(--surface);
+  color: var(--ink-2);
+}
+
+.ws-git-tool.active {
+  border-color: var(--brand-line);
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+}
+
+.ws-git-tool-view {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.ws-git-tool-view-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex: none;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line-2);
+  font-size: 11px;
+}
+
+.ws-git-tool-view-head strong {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.ws-git-back {
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--ipx-surface);
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ws-git-back:hover {
+  border-color: var(--brand-line);
+  color: var(--brand-deep);
+}
+
+.ws-git-tool-status,
+.ws-git-tool-error {
+  flex: none;
+  padding: 4px 10px;
+  font-size: 11px;
+}
+
+.ws-git-tool-status {
+  color: var(--muted-2);
+}
+
+.ws-git-tool-error {
+  border-bottom: 1px solid var(--line-2);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.ws-git-tool-panel {
+  flex: 1;
+  min-height: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-bottom: 0;
+  background: var(--ipx-surface-2);
+}
+
+.ws-git-review.active {
+  border-color: var(--brand-line);
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+}
+
+.ws-review {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ws-review-scope {
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--ipx-surface);
+}
+
+.ws-review-scope-head {
+  margin-bottom: 3px;
+  color: var(--muted-2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.ws-review-scope-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  color: var(--ink-2);
+  font-size: 10.5px;
+}
+
+.ws-review .add {
+  color: var(--ok);
+}
+
+.ws-review .del {
+  color: var(--danger);
+}
+
+.ws-review-model {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ws-review-model-label {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ws-review-model-select {
+  width: 100%;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--ipx-surface);
+  color: var(--ink);
+  font-size: 11px;
+  outline: 0;
+}
+
+.ws-review-model-select:focus {
+  border-color: var(--brand-line);
+}
+
+.ws-review-inline-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--danger);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.ws-review-inline-error span {
+  flex: 1;
+  min-width: 0;
+}
+
+.ws-review-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ws-review-running {
+  color: var(--muted-2);
+  font-size: 11px;
+}
+
+.ws-review-error,
+.ws-review-stale {
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--ipx-surface);
+}
+
+.ws-review-error {
+  border-color: color-mix(in srgb, var(--danger) 35%, var(--line));
+  background: var(--danger-soft);
+}
+
+.ws-review-error strong,
+.ws-review-stale strong {
+  display: block;
+  color: var(--danger);
+  font-size: 11px;
+}
+
+.ws-review-stale strong {
+  color: var(--ipx-warn);
+}
+
+.ws-review-error p,
+.ws-review-stale p {
+  margin: 3px 0 6px;
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.ws-review-result {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ws-review-result-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.ws-review-result-head strong {
+  color: var(--ink-2);
+  font-size: 11px;
+}
+
+.ws-review-meta {
+  margin-left: auto;
+  color: var(--muted-2);
+  font: 9.5px var(--mono, monospace);
+  text-align: right;
+}
+
+.ws-review-note {
+  margin: 0;
+  padding: 5px 7px;
+  border-left: 2px solid var(--brand-line);
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.ws-review-group {
+  padding: 6px 7px;
+  border-radius: 6px;
+  background: var(--ipx-surface);
+}
+
+.ws-review-group-head {
+  align-items: baseline;
+  gap: 6px;
+}
+
+.ws-review-group-title {
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ws-review-group-stat {
+  margin-left: auto;
+  color: var(--muted-2);
+  font: 9.5px var(--mono, monospace);
+  white-space: nowrap;
+}
+
+.ws-review-group-stat .add {
+  margin-right: 4px;
+}
+
+.ws-review-summary {
+  margin: 3px 0 5px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.ws-review-files {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ws-review-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ws-review-file:hover {
+  background: var(--surface);
+}
+
+.ws-review-file-path {
+  overflow: hidden;
+  color: var(--ink-2);
+  font: 10px var(--mono, monospace);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-review-file-stat {
+  flex: none;
+  color: var(--muted-2);
+  font: 9.5px var(--mono, monospace);
+  white-space: nowrap;
+}
+
+.ws-review-file-stat .add {
+  margin-right: 4px;
+}
+
+.ws-git-conflicts {
+  padding: 6px 6px 2px;
+}
+
+.ws-git-conflict-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 2px;
+}
+
+.ws-git-conflict-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font: 10.5px var(--mono, monospace);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-git-conflicts > .ws-git-op {
+  margin: 4px 2px 0;
+}
+
+.ws-git-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 0 6px;
+}
+
+.ws-git-form input {
+  flex: 1 1 100%;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--ipx-surface);
+  color: var(--ink);
+  font-size: 11px;
+  outline: 0;
+}
+
+.ws-git-form input:focus {
+  border-color: var(--brand-line);
+}
+
+.ws-git-form select {
+  flex: 1 1 100%;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--ipx-surface);
+  color: var(--ink);
+  font-size: 11px;
+  outline: 0;
+}
+
+.ws-git-form select:focus {
+  border-color: var(--brand-line);
+}
+
+.ws-git-branch-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: 5px;
+}
+
+.ws-git-branch-row:hover {
+  background: var(--line-2);
+}
+
+.ws-git-branch-row .ws-stash-main {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+
+.ws-git-branch-name {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--ink-2);
+  font: 11px var(--mono, monospace);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-git-branch-row.current .ws-git-branch-name {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.ws-git-branch-row .ws-git-track {
+  width: 100%;
+  font-size: 9.5px;
+}
+
+.ws-history-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: 5px;
+  text-align: left;
+}
+
+.ws-history-row:hover {
+  background: var(--line-2);
+}
+
+.ws-history-row.active {
+  background: var(--brand-soft);
+}
+
+.ws-history-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ws-history-hash {
+  flex: none;
+  color: var(--brand-deep);
+  font: 10px var(--mono, monospace);
+}
+
+.ws-history-subject {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-history-meta {
+  overflow: hidden;
+  color: var(--muted-2);
+  font: 9.5px var(--mono, monospace);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-history-row.graph {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 6px;
+}
+
+.ws-history-graph {
+  flex: none;
+  overflow: visible;
+}
+
+.ws-history-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ws-refs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-right: 3px;
+  vertical-align: middle;
+}
+
+.ws-ref {
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--muted);
+  font: 9px var(--mono, monospace);
+  line-height: 13px;
+}
+
+.ws-ref.head {
+  border-color: var(--brand-line);
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+}
+
+.ws-ref.tag {
+  border-color: var(--ipx-ok-soft);
+  background: var(--ipx-ok-soft);
+  color: var(--ipx-ok);
+}
+
+.ws-tag-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: 5px;
+}
+
+.ws-tag-row:hover {
+  background: var(--line-2);
+}
+
+.ws-tag-row .ws-stash-main {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+}
+
+.ws-tag-row > .ws-git-op {
+  flex: none;
+}
+
+.ws-tag-name {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--ink-2);
+  font: 11px var(--mono, monospace);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-tag-meta {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--muted-2);
+  font: 9.5px var(--mono, monospace);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+

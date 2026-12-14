@@ -1,0 +1,314 @@
+/* ---------------- VS Code 风格终端 ---------------- */
+
+.ws-ide .ws-terminal {
+  background: var(--ipx-surface);
+  color: var(--ipx-ink);
+  border-top: 1px solid var(--ipx-line);
+}
+
+.ws-ide .ws-terminal.maximized {
+  flex: 1 1 auto;
+  height: auto;
+}
+
+/* 最大化时由终端独占编辑区，与 VS Code 的面板最大化一致 */
+.ws-ide .ws-main:has(.ws-terminal.maximized) .ws-editor,
+.ws-ide .ws-main:has(.ws-terminal.maximized) .ws-browser {
+  display: none;
+}
+
+.ws-term-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 8px 0 6px;
+  border-bottom: 1px solid var(--ipx-line);
+  background: var(--ipx-surface-2);
+}
+
+/* 底部面板视图切换：终端与真实 Agent Run 日志共用同一块面板。 */
+.ws-term-views {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-right: 2px;
+  padding-right: 6px;
+  border-right: 1px solid var(--ipx-line);
+}
+
+.ws-term-views button {
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ipx-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ws-term-views button:hover {
+  background: var(--ipx-hover);
+  color: var(--ipx-ink);
+}
+
+.ws-term-views button.on {
+  background: var(--ipx-surface);
+  color: var(--ipx-ink);
+  box-shadow: inset 0 0 0 1px var(--ipx-line);
+}
+
+.ws-agentlog {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: 4px 6px;
+}
+
+.ws-agentlog-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ipx-ink-2);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ws-agentlog-row:hover {
+  background: var(--ipx-hover);
+  color: var(--ipx-ink);
+}
+
+.ws-agentlog-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ipx-brand);
+}
+
+.ws-agentlog-question {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-agentlog-status {
+  flex: none;
+  color: var(--ipx-muted);
+  font: 10px var(--ipx-mono);
+}
+
+.ws-ide .ws-term-tabs {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border: 0;
+  background: transparent;
+}
+
+.ws-ide .ws-term-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.ws-ide .ws-term-tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  max-width: 190px;
+  height: 26px;
+  padding: 0 6px 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ipx-ink-3);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.ws-ide .ws-term-tab:hover {
+  background: var(--ipx-line);
+  color: var(--ipx-ink);
+}
+
+.ws-ide .ws-term-tab.active {
+  background: var(--ipx-surface);
+  color: var(--ipx-ink);
+  box-shadow: inset 0 0 0 1px var(--ipx-line), 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.ws-ide .ws-term-tab.active svg {
+  color: var(--ipx-brand);
+}
+
+.ws-ide .ws-term-tab.exited {
+  color: var(--ipx-danger);
+}
+
+.ws-ide .ws-term-tab.exited .ws-term-tab-label {
+  text-decoration: line-through;
+}
+
+.ws-ide .ws-term-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-ide .ws-term-tab-close {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ipx-muted);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ws-ide .ws-term-tab-close:hover {
+  background: var(--ipx-hover);
+  color: var(--ipx-ink);
+}
+
+.ws-ide .ws-term-new {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin-left: 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ipx-muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ws-ide .ws-term-new:hover:not(:disabled) {
+  background: var(--ipx-line);
+  color: var(--ipx-ink);
+}
+
+.ws-ide .ws-term-new:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.ws-term-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  background: transparent;
+}
+
+.ws-term-run-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 300px;
+  margin-right: 6px;
+  color: var(--ipx-muted);
+  font-size: 11px;
+}
+
+.ws-term-run-link select {
+  min-width: 100px;
+  max-width: 240px;
+  padding: 3px 6px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 5px;
+  background: var(--ipx-surface);
+  color: var(--ipx-ink-2);
+  font: inherit;
+}
+
+.ws-term-run-open {
+  color: var(--ipx-brand);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.ws-term-action {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ipx-muted);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.ws-term-action:hover:not(:disabled) {
+  background: var(--ipx-line);
+  color: var(--ipx-ink);
+}
+
+.ws-term-action:disabled {
+  opacity: .4;
+  cursor: default;
+}
+
+.ws-ide .ws-terminal-body {
+  background: var(--ipx-surface);
+}
+
+.ws-ide .ws-terminal-host {
+  padding: 8px 10px 6px;
+}
+
+.ws-ide .ws-terminal-host .xterm-viewport::-webkit-scrollbar {
+  width: 10px;
+}
+
+.ws-ide .ws-terminal-host .xterm-viewport::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: var(--ipx-line-strong);
+  background-clip: content-box;
+}
+
+.ws-ide .ws-terminal-host .xterm-viewport::-webkit-scrollbar-thumb:hover {
+  background: var(--ipx-line-strong);
+  background-clip: content-box;
+}
+
+.ws-ide .ws-terminal-host .xterm-viewport::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ws-ide .ws-terminal-state {
+  color: var(--ipx-muted);
+}
+

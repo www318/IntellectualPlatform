@@ -1,0 +1,266 @@
+/* ---------------- 标题栏内嵌顶部导航 ---------------- */
+
+.window {
+  grid-template-rows: 54px minmax(0, 1fr) 26px;
+}
+
+/* 整条图标栏换边：左右各占一列，底部在状态栏上方加一行 */
+.window[data-chrome-pos="left"] {
+  grid-template-columns: 48px minmax(0, 1fr);
+  grid-template-areas:
+    "titlebar titlebar"
+    "chrome body"
+    "statusbar statusbar";
+}
+
+.window[data-chrome-pos="right"] {
+  grid-template-columns: minmax(0, 1fr) 48px;
+  grid-template-areas:
+    "titlebar titlebar"
+    "body chrome"
+    "statusbar statusbar";
+}
+
+.window[data-chrome-pos="bottom"] {
+  grid-template-rows: 54px minmax(0, 1fr) 44px 26px;
+  grid-template-areas:
+    "titlebar"
+    "body"
+    "chrome"
+    "statusbar";
+}
+
+.titlebar {
+  height: 54px;
+  gap: 12px;
+  padding-left: 84px;
+  padding-right: 12px;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.titlebar-title {
+  flex: none;
+}
+
+.titlebar-right {
+  flex: none;
+  padding-left: 10px;
+}
+
+.titlebar .sidebar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex: 1 1 0;
+  gap: 10px;
+  min-width: 0;
+  padding: 0 0 0 12px;
+  border: 0;
+  background: transparent;
+  /* 顶部停靠的工具栏下拉菜单需要在标题栏下方展开，不能在这里裁掉。 */
+  overflow: visible;
+}
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  flex: 0 1 auto;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-gutter: auto;
+}
+
+.sidebar-nav:empty {
+  display: none;
+}
+
+.ws-main-tabs .ws-main-nav {
+  flex: 0 1 auto;
+  padding: 0;
+  min-width: 0;
+}
+
+.ws-main-tabs.pos-left .ws-main-nav,
+.ws-main-tabs.pos-right .ws-main-nav {
+  flex-direction: column;
+}
+
+.sidebar-nav .nav-group {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 0 6px;
+  border-right: 1px solid var(--ipx-line);
+}
+
+.sidebar-nav .nav-group:first-child {
+  padding-left: 0;
+}
+
+.sidebar-nav .nav-group:last-child {
+  margin-bottom: 0;
+  padding-right: 0;
+  border-right: 0;
+}
+
+.sidebar-nav .nav-label {
+  display: none;
+}
+
+.sidebar-nav .nav-item {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  gap: 0;
+  padding: 0;
+  justify-content: center;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.sidebar-nav .nav-item svg {
+  width: 15px;
+  height: 15px;
+}
+
+.sidebar-nav .nav-item .count {
+  position: absolute;
+  top: -3px;
+  right: -5px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border: 1px solid var(--ipx-surface);
+  font-size: 9px;
+  line-height: 12px;
+}
+
+.sidebar-nav .nav-item.active {
+  box-shadow: inset 0 -2px 0 var(--ipx-brand);
+}
+
+.sidebar-foot {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 0 auto;
+  padding: 0 0 0 10px;
+  border-top: 0;
+}
+
+.sidebar-foot .runtime-card {
+  height: 28px;
+  padding: 2px 8px;
+}
+
+.sidebar-foot .runtime-card strong {
+  font-size: 11px;
+}
+
+.sidebar-foot .runtime-card small,
+.sidebar-foot .profile-row .meta small {
+  display: none;
+}
+
+.sidebar-foot .profile-row {
+  gap: 6px;
+  padding: 0;
+}
+
+.sidebar-foot .profile-row .meta strong {
+  font-size: 11px;
+}
+
+.app-body {
+  grid-template-columns: minmax(0, 1fr) 8px var(--inspector-width);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "main gap inspector";
+}
+
+.app-body.collapsed {
+  grid-template-columns: minmax(0, 1fr) 8px var(--inspector-width);
+  grid-template-areas: "main gap inspector";
+}
+
+.app-body.no-inspector {
+  grid-template-columns: minmax(0, 1fr) 0 0;
+  grid-template-areas: "main main main";
+}
+
+.app-body.collapsed.no-inspector {
+  grid-template-columns: minmax(0, 1fr) 0 0;
+  grid-template-areas: "main main main";
+}
+
+.main {
+  grid-area: main;
+}
+
+.inspector {
+  grid-area: inspector;
+}
+
+[data-resize="inspector"] {
+  grid-area: gap;
+}
+
+/* AI 对话框在左：inspector | gap | main */
+.app-body.chat-left {
+  grid-template-columns: var(--inspector-width) 8px minmax(0, 1fr);
+  grid-template-areas: "inspector gap main";
+}
+
+.app-body.chat-left.no-inspector {
+  grid-template-columns: 0 0 minmax(0, 1fr);
+  grid-template-areas: "main main main";
+}
+
+.app-body.chat-left .inspector {
+  border-left: 0;
+  border-right: 1px solid var(--line);
+}
+
+/* AI 对话框居中：面板已移入工作区网格，应用壳右侧不再预留列 */
+.app-body.chat-center {
+  grid-template-columns: minmax(0, 1fr) 0 0;
+  grid-template-areas: "main main main";
+}
+
+@media (max-width: 1180px) {
+  .sidebar-foot .runtime-card {
+    display: none;
+  }
+}
+
+@media (max-width: 980px) {
+  .sidebar-foot {
+    gap: 2px;
+  }
+
+  .sidebar-foot .profile-row .meta {
+    display: none;
+  }
+}
+
+@media (max-width: 820px) {
+  .app-body,
+  .app-body.collapsed,
+  .app-body.no-inspector,
+  .app-body.collapsed.no-inspector {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "main";
+  }
+
+  [data-resize="inspector"] {
+    display: none;
+  }
+}
+

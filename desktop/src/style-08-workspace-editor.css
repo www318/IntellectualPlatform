@@ -1,0 +1,485 @@
+/* 工作树身份（主工作树/当前工作树/Detached/IPX 管理）不能被长分支名截断。 */
+.ws-tag-name.worktree {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ws-tag-name.worktree .ws-worktree-roles,
+.ws-tag-name.worktree .ws-worktree-sep {
+  flex: none;
+}
+
+.ws-tag-name.worktree .ws-worktree-branch {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-git-rebase {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--ipx-warn-soft);
+  color: var(--ipx-warn);
+  font-size: 10.5px;
+}
+
+.ws-git-rebase > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.ws-git-rebase .ws-git-op {
+  flex: none;
+  border-color: var(--ipx-warn-soft);
+  background: transparent;
+  color: var(--ipx-warn);
+}
+
+.ws-git-rebase .ws-git-op:hover {
+  background: rgba(181, 71, 8, 0.1);
+}
+
+.ws-git-commit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ws-git-suggest {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--brand-deep);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ws-git-suggest:disabled {
+  color: var(--muted-2);
+  cursor: default;
+}
+
+.ws-remote-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: 5px;
+}
+
+.ws-remote-row:hover {
+  background: var(--line-2);
+}
+
+.ws-remote-name {
+  flex: none;
+  color: var(--ink-2);
+  font: 11px var(--mono, monospace);
+}
+
+.ws-remote-url {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted-2);
+  font: 9.5px var(--mono, monospace);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-pr {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.ws-pr-title {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.ws-pr-meta {
+  margin: 4px 0;
+  color: var(--muted);
+  font: 9.5px var(--mono, monospace);
+}
+
+.ws-pr-commits {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0;
+}
+
+.ws-pr-commit {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: 10.5px;
+}
+
+.ws-pr-commit > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-pr-commit.muted {
+  color: var(--muted-2);
+}
+
+.ws-pr-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.ws-file-history .ws-commit-files,
+.ws-file-history .ws-placeholder {
+  padding: 6px;
+}
+
+.ws-file-history .ws-editor-body,
+.ws-blame-panel .ws-editor-body {
+  overflow: auto;
+}
+
+.ws-commit-root-note,
+.ws-diff-note {
+  margin: 6px 12px;
+  color: var(--muted-2);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.ws-commit-file-note {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted-2);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-blame-note {
+  flex: none;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.ws-blame {
+  min-width: max-content;
+  padding: 4px 0 8px;
+  font: 11px var(--ipx-mono);
+}
+
+.ws-blame-row {
+  display: grid;
+  grid-template-columns: 46px 66px 110px 76px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  padding: 0 10px;
+  line-height: 20px;
+}
+
+.ws-blame-row:hover {
+  background: var(--line-2);
+}
+
+.ws-blame-line {
+  color: var(--muted-2);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-blame-hash {
+  color: var(--brand-deep);
+}
+
+.ws-blame-author {
+  overflow: hidden;
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-blame-date {
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-blame-content {
+  color: var(--ink-2);
+  white-space: pre;
+}
+
+.ws-git-commit-note {
+  color: var(--muted-2);
+  font-size: 10.5px;
+}
+
+.ws-commit-detail .ws-editor-body {
+  overflow: auto;
+}
+
+.ws-commit-files {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px;
+}
+
+.ws-commit-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 5px;
+  text-align: left;
+}
+
+.ws-commit-file:hover {
+  background: var(--surface);
+}
+
+.ws-commit-file-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ws-commit-file-name {
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-commit-file-main .chip {
+  flex: none;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 9.5px;
+}
+
+.ws-commit-file-dir {
+  flex: none;
+  max-width: 35%;
+  overflow: hidden;
+  color: var(--muted-2);
+  font: 10px var(--mono, monospace);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-commit-file-stats {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  font: 10px var(--mono, monospace);
+}
+
+.ws-commit-file-stats .add {
+  color: var(--ok);
+}
+
+.ws-commit-file-stats .del {
+  color: var(--danger);
+}
+
+.ws-commit-binary {
+  color: var(--muted-2);
+}
+
+.ws-commit-hash {
+  flex: none;
+  color: var(--brand-deep);
+  font: 11px var(--mono, monospace);
+}
+
+.ws-commit-subject {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-commit-meta {
+  overflow: hidden;
+  padding: 0 10px 8px;
+  color: var(--muted-2);
+  font: 10px var(--mono, monospace);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ws-editor-head {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  border-bottom: 0;
+}
+
+.ws-editor-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.ws-file-tabs {
+  display: flex;
+  align-items: stretch;
+  height: 31px;
+  background: var(--ipx-surface-2, var(--ipx-surface-2));
+  border-bottom: 1px solid var(--ipx-line, var(--ipx-line));
+}
+
+.ws-file-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 320px;
+  padding: 0 8px 0 10px;
+  border-right: 1px solid var(--ipx-line, var(--ipx-line));
+  border-top: 2px solid var(--ipx-brand, var(--ipx-brand));
+  background: var(--ipx-surface, var(--ipx-surface));
+  color: var(--ipx-ink, var(--ipx-ink));
+  font-size: 12px;
+}
+
+.ws-file-tab-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, Menlo, monospace;
+}
+
+.ws-file-tab-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ipx-ink-3, var(--ipx-muted-2));
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ws-file-tab-close:hover {
+  background: var(--ipx-line);
+  color: var(--ipx-ink, var(--ipx-ink));
+}
+
+.ws-editor-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--ipx-line, var(--ipx-line));
+  background: var(--ipx-surface);
+}
+
+.ws-crumbs {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.ws-crumb {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-crumb.file {
+  flex: none;
+  color: var(--ink);
+  font-family: ui-monospace, Menlo, monospace;
+}
+
+.ws-crumb-sep {
+  flex: none;
+  color: var(--ink-3);
+  opacity: 0.55;
+}
+
+.ws-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.ws-diff-stats {
+  display: inline-flex;
+  gap: 4px;
+  flex: none;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  color: var(--muted-2);
+  white-space: nowrap;
+}
+
+.ws-diff-stats .add {
+  color: var(--ok);
+}
+
+.ws-diff-stats .del {
+  color: var(--danger);
+}
+
+.ws-diff-hunks {
+  flex: none;
+  font-size: 11px;
+  color: var(--muted-2);
+  white-space: nowrap;
+}
+

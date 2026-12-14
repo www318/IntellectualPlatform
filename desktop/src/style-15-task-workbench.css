@@ -1,0 +1,371 @@
+/* ---------------- BW-07：任务工作台 ---------------- */
+
+.ws-browser-tasks {
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+  min-height: 0;
+  flex: 1;
+}
+
+.ws-browser-task-list {
+  flex: 0 0 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+  padding-right: 10px;
+}
+
+.ws-browser-task-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+  color: var(--ink);
+}
+
+.ws-browser-task-item:hover {
+  border-color: var(--brand);
+}
+
+.ws-browser-task-item.active {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 8%, transparent);
+}
+
+.ws-browser-task-goal {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-browser-task-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ws-browser-task-detail {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+}
+
+.ws-browser-task-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  flex: none;
+}
+
+.ws-browser-task-chip.running,
+.ws-browser-task-chip.recovering {
+  color: var(--brand);
+  border-color: var(--brand);
+}
+
+.ws-browser-task-chip.waitingApproval,
+.ws-browser-task-chip.needsUserInput {
+  color: var(--ipx-warn);
+  border-color: var(--ipx-warn);
+}
+
+.ws-browser-task-chip.completed {
+  color: var(--ipx-ok);
+  border-color: var(--ipx-ok);
+}
+
+.ws-browser-task-chip.failed {
+  color: var(--ipx-danger);
+  border-color: var(--ipx-danger);
+}
+
+.ws-browser-task-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ws-browser-task-goal-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  flex: 1;
+  min-width: 0;
+}
+
+.ws-browser-task-controls {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.ws-browser-approval {
+  border: 1px solid var(--ipx-warn);
+  border-radius: 8px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--ipx-warn-soft);
+}
+
+.ws-browser-approval-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ipx-warn);
+}
+
+.ws-browser-approval-reason {
+  font-size: 11px;
+  color: var(--ink);
+}
+
+.ws-browser-step {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  font-size: 11px;
+}
+
+.ws-browser-step:last-child {
+  border-bottom: none;
+}
+
+.ws-browser-step-seq {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-browser-step-action {
+  flex: none;
+  font-family: var(--mono, ui-monospace, monospace);
+}
+
+.ws-browser-step-summary {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-browser-step-error {
+  flex: none;
+  color: var(--ipx-danger);
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-browser-budget-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px;
+}
+
+.ws-browser-budget-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ws-browser-budget-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.ws-browser-budget-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--brand);
+}
+
+.ws-browser-budget-bar > span.over {
+  background: var(--ipx-danger);
+}
+
+.ws-browser-task-result {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 260px;
+  overflow-y: auto;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
+}
+
+.ws-browser-task-section-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+/* ---------------- BW-08：网络出口 ---------------- */
+
+.ws-browser-hint {
+  margin: 4px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.ws-browser-egress {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ws-browser-egress-status {
+  border-radius: 8px;
+  padding: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  border: 1px solid var(--line);
+}
+
+.ws-browser-egress-status.ok {
+  color: var(--ipx-ok);
+  border-color: var(--ipx-ok);
+  background: var(--ipx-ok-soft);
+}
+
+.ws-browser-egress-status.danger {
+  color: var(--ipx-danger);
+  border-color: var(--ipx-danger);
+  background: var(--ipx-danger-soft);
+}
+
+.ws-browser-egress-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  font-size: 11px;
+}
+
+.ws-browser-egress-row:last-child {
+  border-bottom: none;
+}
+
+.ws-browser-egress-kind {
+  flex: none;
+  font-family: var(--mono, ui-monospace, monospace);
+  color: var(--muted);
+}
+
+.ws-browser-egress-target {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-browser-egress-reason {
+  flex: none;
+  max-width: 40%;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ===========================================================================
+   Pegasus graphite theme (UX-23)
+
+   tokens.css 是跨端生成物；这里只对桌面端做覆盖：中性石墨底色 + Pegasus 蓝，
+   去掉旧版偏蓝灰、多层叠色带来的「企业管理后台」观感。
+   语义色（ok / warn / danger / info）仍沿用共享 Token，不在此重定义。
+   =========================================================================== */
+
+:root[data-theme="dark"] {
+  --ipx-bg: #18191b;
+  --ipx-surface: #202124;
+  --ipx-surface-2: #27282c;
+  --ipx-raised: #2c2d31;
+  --ipx-hover: #2c2d31;
+  --ipx-line: #2d2e32;
+  --ipx-line-strong: #3a3b40;
+  --ipx-ink: #e5e5e7;
+  --ipx-ink-2: #b7b8bd;
+  --ipx-ink-3: #8b8c92;
+  --ipx-muted: #8b8c92;
+  --ipx-muted-2: #66676d;
+  --ipx-brand: #5b9bea;
+  --ipx-brand-hover: #7db2f2;
+  --ipx-brand-active: #7db2f2;
+  --ipx-brand-soft: rgba(91, 155, 234, 0.14);
+  --ipx-brand-line: rgba(91, 155, 234, 0.36);
+  --ipx-selected: rgba(91, 155, 234, 0.16);
+  --ipx-rail: #131416;
+  --ipx-sidebar: #17181a;
+}
+
+:root[data-theme="light"] {
+  --ipx-bg: #f6f6f7;
+  --ipx-surface: #ffffff;
+  --ipx-surface-2: #f4f4f6;
+  --ipx-raised: #ffffff;
+  --ipx-hover: #e7e7eb;
+  --ipx-line: #dedee3;
+  --ipx-line-strong: #c9c9d0;
+  --ipx-ink: #1a1b1e;
+  --ipx-ink-2: #47484e;
+  --ipx-ink-3: #5d5e65;
+  --ipx-muted: #6d6e75;
+  --ipx-muted-2: #94959c;
+  --ipx-brand: #2f76cf;
+  --ipx-brand-hover: #1f63b8;
+  --ipx-brand-active: #1a56a3;
+  --ipx-brand-soft: rgba(47, 118, 207, 0.10);
+  --ipx-brand-line: rgba(47, 118, 207, 0.30);
+  --ipx-selected: rgba(47, 118, 207, 0.08);
+  --ipx-rail: #ececee;
+  --ipx-sidebar: #f0f0f2;
+}
+
+.titlebar {
+  background: var(--ipx-bg);
+}
+
+.main {
+  background: var(--ipx-bg);
+}
+
+.statusbar {
+  background: var(--ipx-sidebar);
+}

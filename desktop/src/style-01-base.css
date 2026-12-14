@@ -1,0 +1,482 @@
+:root {
+  /* Legacy aliases for component styles; canonical values live in tokens.css. */
+  --brand-light: var(--ipx-brand);
+  --brand-ring: rgba(37, 99, 235, 0.2);
+  --line-2: var(--ipx-line);
+  --violet: #7c3aed;
+  --cyan: #0ea5e9;
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 4px 12px -6px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 8px 24px -12px rgba(15, 23, 42, 0.18);
+  --shadow-lg: 0 24px 48px -24px rgba(15, 23, 42, 0.28);
+  --shadow-brand: 0 8px 20px -10px rgba(37, 99, 235, 0.55);
+  --brand: var(--ipx-brand);
+  --brand-deep: var(--ipx-brand-hover);
+  --brand-strong: var(--ipx-brand-active);
+  --brand-soft: var(--ipx-brand-soft);
+  --brand-line: var(--ipx-brand-line);
+  --ink: var(--ipx-ink);
+  --ink-2: var(--ipx-ink-2);
+  --ink-3: var(--ipx-ink-3);
+  --muted: var(--ipx-muted);
+  --muted-2: var(--ipx-muted-2);
+  --line: var(--ipx-line);
+  --surface: var(--ipx-bg);
+  --panel: var(--ipx-surface);
+  --panel-soft: var(--ipx-surface-2);
+  --ok: var(--ipx-ok);
+  --ok-soft: var(--ipx-ok-soft);
+  --warn: var(--ipx-warn);
+  --warn-soft: var(--ipx-warn-soft);
+  --danger: var(--ipx-danger);
+  --danger-soft: var(--ipx-danger-soft);
+  --info: var(--ipx-info);
+  --info-soft: var(--ipx-info-soft);
+  --space-1: var(--ipx-space-1);
+  --space-2: var(--ipx-space-2);
+  --space-3: var(--ipx-space-3);
+  --space-4: var(--ipx-space-4);
+  --space-5: var(--ipx-space-5);
+  --space-6: var(--ipx-space-6);
+  --space-8: var(--ipx-space-8);
+  --space-10: var(--ipx-space-10);
+}
+
+/* ---------------------------------------------------------------------------
+   Desktop-only token layer (UI-01).
+
+   `tokens.css` is generated from packages/design-tokens and must not be edited.
+   Governance (docs/design/COLOR_TOKENS.md):
+   - Shared foundation: neutral scale, semantic ok/warn/danger/info, font stack,
+     type scale, spacing, radius, shadow. Desktop must not fork these.
+   - Allowed desktop overrides: brand palette, desktop neutral surfaces for the
+     bundled Inter/JetBrains Mono look, and shell/control metrics.
+   Light values below, dark values in the `[data-theme="dark"]` block; both must
+   be edited together.
+   --------------------------------------------------------------------------- */
+:root {
+  /* Neutrals */
+  --ipx-bg: #f3f5f8;
+  --ipx-surface: #ffffff;
+  --ipx-surface-2: #f8f9fb;
+  --ipx-raised: #ffffff;
+  --ipx-hover: #edf1f6;
+  --ipx-line: #e1e5eb;
+  --ipx-line-strong: #cbd2dc;
+  --ipx-ink: #18202b;
+  --ipx-ink-2: #354152;
+  --ipx-ink-3: #536174;
+  --ipx-muted: #5f6b7a;
+  --ipx-muted-2: #667085;
+
+  /* Brand */
+  --ipx-brand: #397ed8;
+  --ipx-brand-hover: #2d6fc5;
+  --ipx-brand-active: #235da9;
+  --ipx-brand-soft: #edf4fc;
+  --ipx-brand-line: #bad2f0;
+
+  /* Semantic colors come from the shared foundation (ok/warn/danger/info); see
+     docs/design/COLOR_TOKENS.md. Do not fork them here. */
+
+  --ipx-focus: 0 0 0 2px #ffffff, 0 0 0 4px rgba(57, 126, 216, 0.42);
+  --ipx-selected: rgba(37, 99, 235, 0.08);
+
+  /* Typography: bundled Inter / JetBrains Mono, CJK falls back to the platform. */
+  --ipx-font: Inter, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --ipx-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Type aliases only map to the shared scale (11/12/13/15/20/24); no new steps. */
+  --ipx-fs-page: var(--ipx-text-20);
+  --ipx-fs-section: var(--ipx-text-15);
+  --ipx-fs-body: var(--ipx-text-13);
+  --ipx-fs-aux: var(--ipx-text-12);
+  --ipx-fs-table: var(--ipx-text-13);
+  --ipx-fs-code: var(--ipx-text-13);
+
+  /* Shape and control metrics */
+  --ipx-radius-control: 6px;
+  --ipx-radius-card: 8px;
+  --ipx-control-h: 34px;
+  --ipx-control-h-sm: 32px;
+  --ipx-control-h-xs: 28px;
+  --ipx-control-h-lg: 38px;
+
+  /* Shell metrics */
+  --ipx-header-h: 42px;
+  --ipx-tabbar-h: 40px;
+  --ipx-sidebar-w: 216px;
+  --ipx-inspector-w: 320px;
+  --ipx-inspector-w-min: 300px;
+  --ipx-inspector-w-max: 340px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --ipx-bg: #171b24;
+  --ipx-surface: #202630;
+  --ipx-surface-2: #252c37;
+  --ipx-raised: #2b3442;
+  --ipx-hover: #303a49;
+  --ipx-line: #343d4a;
+  --ipx-line-strong: #465263;
+  --ipx-ink: #e6ebf2;
+  --ipx-ink-2: #c1cad7;
+  --ipx-ink-3: #a5b0bf;
+  --ipx-muted: #9aa8ba;
+  --ipx-muted-2: #8996a8;
+
+  --ipx-brand-hover: #78adef;
+  --ipx-brand-active: #9ac2f3;
+  --ipx-brand-soft: rgba(57, 126, 216, 0.16);
+  --ipx-brand-line: rgba(91, 155, 234, 0.38);
+
+  --ipx-data-1: #5b9bea;
+  --ipx-data-2: #52bf91;
+  --ipx-data-3: #dfad5c;
+  --ipx-data-4: #a5b0bf;
+
+  --ipx-focus: 0 0 0 2px #202630, 0 0 0 4px rgba(91, 155, 234, 0.52);
+  --ipx-selected: rgba(57, 126, 216, 0.18);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* 类选择器的 display 会覆盖 UA 的 [hidden]，这里统一恢复 */
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+dl,
+dd,
+ul,
+ol {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+code {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: var(--ink-3);
+}
+
+::selection {
+  background: var(--ipx-brand-soft);
+}
+
+/* ---------------- window shell ---------------- */
+
+.window {
+  height: 100vh;
+  display: grid;
+  grid-template-rows: 40px minmax(0, 1fr) 30px;
+  background: var(--panel);
+}
+
+.titlebar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 12px 0 78px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.titlebar-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.titlebar-title strong {
+  color: var(--ink-2);
+}
+
+.titlebar-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-body {
+  display: grid;
+  min-height: 0;
+}
+
+.app-body.no-inspector .inspector {
+  display: none;
+}
+
+/* ---------------- sidebar ---------------- */
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 14px 10px 10px;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px 14px;
+}
+
+.brand-mark {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: var(--brand);
+  box-shadow: 0 6px 14px -8px rgba(37, 99, 235, 0.8);
+}
+
+.brand-text strong {
+  display: block;
+  font-size: 13px;
+  letter-spacing: 0.01em;
+}
+
+.brand-text small {
+  display: block;
+  color: var(--muted-2);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.nav-group {
+  display: grid;
+  gap: 1px;
+  margin-bottom: 12px;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  color: var(--ink-3);
+  text-align: left;
+  transition: background 0.14s, color 0.14s;
+}
+
+.nav-item svg {
+  flex: none;
+  opacity: 0.78;
+}
+
+.nav-item:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.nav-item.active {
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+  font-weight: 600;
+}
+
+.nav-item.active svg {
+  opacity: 1;
+  color: var(--brand);
+}
+
+.nav-item .count {
+  margin-left: auto;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--brand);
+  color: var(--ipx-surface);
+  font-weight: 600;
+}
+
+.sidebar-foot {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-2);
+}
+
+.runtime-card strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.runtime-card small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 0 3px var(--ok-soft);
+  flex: none;
+}
+
+.dot.idle {
+  background: var(--muted-2);
+  box-shadow: 0 0 0 3px var(--ipx-line);
+}
+
+.profile-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 4px 2px;
+}
+
+.avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: var(--brand-deep);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.avatar-lg {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.profile-row .meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.profile-row strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-row small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.icon-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  flex: none;
+}
+
+.icon-btn:hover {
+  background: var(--ipx-hover);
+  color: var(--ink-2);
+}
+
+.app-body.collapsed .brand-text,
+.app-body.collapsed .nav-label,
+.app-body.collapsed .nav-item span,
+.app-body.collapsed .runtime-card div,
+.app-body.collapsed .profile-row .meta,
+.app-body.collapsed .icon-btn {
+  display: none;
+}
+
+.app-body.collapsed .brand,
+.app-body.collapsed .nav-item,
+.app-body.collapsed .runtime-card,
+.app-body.collapsed .profile-row {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+}
+

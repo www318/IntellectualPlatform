@@ -1,0 +1,568 @@
+/* Execution process: plan, tools, RAG, MCP and agent calls. */
+
+.proc {
+  margin: 0 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.proc summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.proc summary::-webkit-details-marker {
+  display: none;
+}
+
+.proc-title {
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.proc-caret {
+  margin-left: 2px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+
+.proc[open] .proc-caret {
+  transform: rotate(90deg);
+}
+
+.proc-chip.agent {
+  background: var(--ipx-warn-soft);
+  color: var(--ipx-warn);
+}
+
+.proc-chip.retrieval {
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand-hover);
+}
+
+.proc-chip.mcp {
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand);
+}
+
+.proc-chip.web {
+  background: var(--ipx-info-soft);
+  color: var(--ipx-info);
+}
+
+.proc-spinner {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--ipx-line-strong);
+  border-top-color: var(--brand);
+  border-radius: 50%;
+  animation: proc-spin 0.8s linear infinite;
+}
+
+.proc-check {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ipx-ok);
+  color: #fff;
+  font-size: 9px;
+  line-height: 14px;
+  text-align: center;
+}
+
+.proc-list {
+  margin: 0;
+  padding: 2px 10px 8px 8px;
+  list-style: none;
+  max-height: 300px;
+  overflow: auto;
+}
+
+.proc-step {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  margin-left: 6px;
+  padding: 5px 0 5px 10px;
+  border-left: 1px solid var(--ipx-line);
+}
+
+.proc-step:last-child {
+  border-left-color: transparent;
+}
+
+.proc-step.pending .proc-dot {
+  background: var(--ipx-line);
+}
+
+.proc-step.running .proc-dot {
+  background: var(--brand);
+  animation: proc-pulse 1.2s infinite;
+}
+
+.proc-step.completed .proc-dot {
+  background: var(--ipx-ok);
+}
+
+.proc-step.failed .proc-dot {
+  background: var(--ipx-danger);
+}
+
+.proc-step.waiting .proc-dot {
+  background: var(--ipx-warn);
+}
+
+.proc-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.proc-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.proc-badge {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--ipx-line);
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.proc-badge.retrieval {
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand-hover);
+}
+
+.proc-badge.mcp {
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand);
+}
+
+.proc-badge.agent {
+  background: var(--ipx-warn-soft);
+  color: var(--ipx-warn);
+}
+
+.proc-badge.web {
+  background: var(--ipx-info-soft);
+  color: var(--ipx-info);
+}
+
+.proc-label {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.proc-step.pending .proc-label {
+  color: var(--muted);
+}
+
+.proc-tool {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--ipx-line);
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.proc-duration {
+  margin-left: auto;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.proc-detail {
+  margin-top: 2px;
+  color: var(--muted);
+  word-break: break-word;
+}
+
+.proc-step.failed .proc-detail {
+  color: var(--danger);
+}
+
+/* 补丁差异：默认折叠，点开后在步骤下内联展示。 */
+
+.proc-diff > summary {
+  cursor: pointer;
+  color: var(--muted);
+  list-style: none;
+}
+
+.proc-diff > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* 验证结果：绿色/红色徽标 + 输出尾部 10 行。 */
+
+.proc-verify.passed .proc-verify-badge {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
+}
+
+.proc-verify.failed .proc-verify-badge {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.proc-verify code {
+  color: var(--muted);
+}
+
+.proc-verify pre {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  max-height: 180px;
+  overflow: auto;
+  background: var(--panel-soft);
+  border-radius: 4px;
+  font-size: 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.proc-foot {
+  padding: 0 11px 8px;
+  color: var(--muted);
+}
+
+@keyframes proc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes proc-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px var(--ipx-surface-2);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.18);
+  }
+}
+
+/* Execution process v2: numbered rows with a readable two-line rhythm. */
+
+.proc {
+  background: var(--ipx-surface-2);
+}
+
+.proc summary {
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+}
+
+.proc-status {
+  display: flex;
+  align-items: center;
+  height: 17px;
+}
+
+.proc-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.proc-title {
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.proc-sub {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.proc-sub.has-error {
+  color: var(--ipx-danger);
+}
+
+.proc-sub-error {
+  color: var(--ipx-danger);
+  font-weight: 600;
+}
+
+.proc-caret {
+  margin-top: 1px;
+  margin-left: auto;
+}
+
+.proc-check.failed {
+  background: var(--ipx-danger);
+}
+
+.proc-list {
+  padding: 2px 10px 8px;
+  max-height: 340px;
+}
+
+.proc-step {
+  gap: 9px;
+  margin: 0;
+  padding: 6px 4px;
+  border-left: 0;
+  border-radius: 7px;
+}
+
+.proc-step + .proc-step {
+  margin-top: 2px;
+}
+
+.proc-step.running {
+  background: var(--ipx-brand-soft);
+}
+
+.proc-index {
+  display: flex;
+  flex: 0 0 18px;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border: 1px solid var(--ipx-line-strong);
+  border-radius: 50%;
+  background: var(--ipx-surface);
+  color: var(--muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.proc-step.running .proc-index {
+  border-color: var(--ipx-brand-line);
+  background: var(--ipx-surface);
+  color: var(--brand);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.proc-step.completed .proc-index {
+  border-color: var(--ipx-ok-soft);
+  background: var(--ipx-ok-soft);
+  color: var(--ipx-ok);
+}
+
+.proc-step.failed .proc-index {
+  border-color: color-mix(in srgb, var(--ipx-danger) 38%, transparent);
+  background: var(--ipx-danger-soft);
+  color: var(--ipx-danger);
+}
+
+.proc-step.waiting .proc-index {
+  border-color: var(--ipx-warn-soft);
+  background: var(--ipx-warn-soft);
+  color: var(--ipx-warn);
+}
+
+.proc-step.pending .proc-index,
+.proc-step.skipped .proc-index,
+.proc-step--ghost .proc-index {
+  background: var(--ipx-surface-2);
+  color: var(--ipx-muted-2);
+}
+
+.proc-step--ghost .proc-index {
+  border-style: dashed;
+}
+
+.proc-body {
+  padding-top: 1px;
+}
+
+.proc-line {
+  gap: 6px;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.proc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 2px;
+  color: var(--ipx-muted-2);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.proc-state {
+  color: var(--muted);
+}
+
+.proc-state.running {
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.proc-state.completed {
+  color: var(--ipx-ok);
+}
+
+.proc-state.failed {
+  color: var(--ipx-danger);
+  font-weight: 600;
+}
+
+.proc-state.waiting {
+  color: var(--ipx-warn);
+}
+
+/* 重试是过程态，会自己往前走；结果未知是停手态，需要人来核实。 */
+.proc-state.retrying {
+  color: var(--brand);
+}
+
+.proc-state.uncertain {
+  color: var(--ipx-warn);
+  font-weight: 600;
+}
+
+.proc-tool {
+  padding: 0;
+  background: none;
+  color: var(--ipx-muted-2);
+  font-size: 9.5px;
+}
+
+.proc-sep {
+  color: var(--ipx-line-strong);
+}
+
+.proc-duration {
+  margin-left: 0;
+  color: var(--ipx-muted-2);
+  font-size: 10px;
+}
+
+.proc-detail {
+  margin-top: 3px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: var(--ipx-danger-soft);
+  color: var(--ipx-danger);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.proc-step.waiting .proc-detail {
+  background: var(--ipx-warn-soft);
+  color: var(--ipx-warn);
+}
+
+.proc-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 7px 12px 9px;
+  border-top: 1px solid var(--ipx-line);
+  background: var(--ipx-surface-2);
+  font-size: 10px;
+}
+
+.proc-foot-item {
+  color: var(--muted);
+}
+
+.proc-foot-item b {
+  margin-right: 3px;
+  color: var(--ipx-muted-2);
+  font-weight: 600;
+}
+
+.chat-input {
+  margin: 8px 12px 12px;
+  padding: 10px 12px 8px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+}
+
+.chat-input:focus-within {
+  border-color: var(--brand-line);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.08);
+}
+
+.chat-contexts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding-bottom: 8px;
+}
+
+.chat-context-label {
+  margin-right: 2px;
+  font-size: 11px;
+  color: var(--muted-2);
+}
+
+.chat-context-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 230px;
+}
+
+.chat-context-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-context-x {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.chat-context-x:hover {
+  color: var(--ink);
+  background: var(--ipx-hover);
+}
+
+.chat-input textarea {
+  width: 100%;
+  height: 32px;
+  resize: none;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 13px;
+}
+
+.chat-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.chat-input-row .spacer {
+  margin-left: auto;
+}
+

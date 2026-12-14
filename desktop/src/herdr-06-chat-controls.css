@@ -1,0 +1,370 @@
+/* 对话上下文条：项目、分支、当前文件与 Agent/模型，保持一行并可裁剪。 */
+.chat-contextbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--ipx-line);
+  background: var(--ipx-surface);
+  color: var(--ipx-muted);
+  font-size: 10.5px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.chat-ctx {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-ctx svg {
+  flex: none;
+  color: var(--ipx-muted-2);
+}
+
+.chat-ctx-spacer {
+  flex: 1;
+}
+
+.chat-ctx-model {
+  flex: none;
+  max-width: 45%;
+  color: var(--ipx-ink-3);
+  font-family: var(--ipx-mono);
+  font-size: 10px;
+}
+
+.chat-ctx-dirty {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ipx-warn);
+}
+
+@container (max-width: 340px) {
+  .chat-ctx-model {
+    display: none;
+  }
+}
+
+.ws-chat-log {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px;
+  overflow-y: auto;
+}
+
+.ws-chat-log.is-empty {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.ws-chat-empty strong {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  color: var(--ipx-ink);
+}
+
+.ws-chat-empty p {
+  margin: 0;
+  color: var(--ipx-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.ws-agent-feats li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--ipx-ink-3);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.ws-agent-feats svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--ipx-ok);
+}
+
+.ws-chat-composer {
+  flex: none;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--ipx-line);
+  background: var(--ipx-surface);
+}
+
+.ws-agent-box {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--ipx-line-strong);
+  border-radius: 12px;
+  background: var(--ipx-surface-2);
+  transition: border-color .12s, box-shadow .12s, background .12s;
+}
+
+.ws-agent-box:focus-within {
+  border-color: var(--ipx-brand);
+  background: var(--ipx-surface);
+  box-shadow: 0 0 0 4px var(--ipx-brand-soft);
+}
+
+.ws-agent-box textarea {
+  width: 100%;
+  min-height: 56px;
+  max-height: 120px;
+  padding: 10px 12px 4px;
+  border: 0;
+  border-radius: 12px 12px 0 0;
+  outline: none;
+  background: transparent;
+  color: var(--ipx-ink);
+  font: 12.5px/1.55 var(--ipx-font);
+  resize: none;
+}
+
+.ws-agent-box textarea:disabled {
+  opacity: .65;
+}
+
+.ws-agent-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 6px 5px;
+}
+
+/* 左侧：文件、权限、Agent、知识库；右侧：模型与发送。
+   宽度不足时右侧单独换行并右对齐，避免把下拉标签压成两行。 */
+.ws-agent-tools {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ws-agent-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding-left: 6px;
+  border-left: 1px solid var(--ipx-line);
+}
+
+.ws-agent-btn {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ipx-muted);
+  cursor: pointer;
+}
+
+.ws-agent-btn:hover:not(:disabled) {
+  background: var(--ipx-raised);
+  color: var(--ipx-ink);
+}
+
+.ws-agent-btn:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+.ws-agent-btn.on {
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand);
+}
+
+/* 权限 / Agent / 知识库：触发器只负责展示，选项列表由自定义弹层渲染，
+   避免 macOS 原生 select 菜单无法跟随应用主题。 */
+.ws-agent-select {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+  max-width: 122px;
+  white-space: nowrap;
+}
+
+.ws-agent-select-trigger {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ipx-muted);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background var(--ipx-duration-fast) var(--ipx-ease-out),
+    color var(--ipx-duration-fast) var(--ipx-ease-out);
+}
+
+.ws-agent-select-trigger:hover,
+.ws-agent-select.is-open .ws-agent-select-trigger {
+  background: var(--ipx-raised);
+  color: var(--ipx-ink);
+}
+
+.ws-agent-select-trigger svg {
+  flex: none;
+}
+
+.ws-agent-select-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-agent-select-chev {
+  flex: none;
+  opacity: .6;
+  transition: transform var(--ipx-duration-fast) var(--ipx-ease-out);
+}
+
+.ws-agent-select.is-open .ws-agent-select-chev {
+  transform: rotate(180deg);
+}
+
+.ws-agent-select-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: 32;
+  display: none;
+  flex-direction: column;
+  min-width: 156px;
+  max-width: min(248px, calc(100vw - 32px));
+  max-height: 268px;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--ipx-line);
+  border-radius: 10px;
+  background: var(--ipx-surface);
+  box-shadow: var(--ipx-shadow-overlay);
+}
+
+.ws-agent-select.is-open .ws-agent-select-menu {
+  display: flex;
+}
+
+.ws-agent-select-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ipx-ink-2);
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ws-agent-select-menu button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-agent-select-menu button:hover {
+  background: var(--ipx-raised);
+  color: var(--ipx-ink);
+}
+
+.ws-agent-select-menu button.is-active {
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand);
+  font-weight: 600;
+}
+
+.ws-agent-select-menu button svg {
+  flex: none;
+}
+
+.ws-agent-select--permission {
+  max-width: 118px;
+}
+
+.ws-agent-select--agent {
+  max-width: 132px;
+}
+
+/* 知识库名称比默认宽度更长，单独放宽，避免「不使用知识库」被截断。 */
+.ws-agent-select--kb {
+  max-width: 142px;
+}
+
+.ws-agent-select--kb .ws-agent-select-menu {
+  right: 0;
+  left: auto;
+}
+
+/* 未选择知识库是状态说明，不是下拉控件：去掉控件的内边距与底色。 */
+.ws-agent-select--note {
+  flex: 0 1 auto;
+  max-width: none;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ipx-muted-2);
+}
+
+/* 对话面板宽度可在 280–900px 之间拖动：按容器宽度而非窗口宽度收敛工具栏。
+   ≤428px 时头部 meta 已显示知识库状态，工具栏不再重复，模型与发送换到第二行；
+   ≤338px 时即使没有知识库也换行，并隐藏「自动路由」这个默认状态的 Agent 控件。 */
+@container (max-width: 428px) {
+  .ws-agent-select--note {
+    display: none;
+  }
+
+  /* 窄对话列：工具与模型/发送分两行，避免下拉文字被压成半截。 */
+  .ws-agent-bar {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .ws-agent-bar .ws-agent-actions {
+    margin-left: auto;
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+
+@container (max-width: 338px) {
+  .ws-agent-bar {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .ws-agent-bar--kb .ws-agent-select--agent.is-auto {
+    display: none;
+  }
+}
+

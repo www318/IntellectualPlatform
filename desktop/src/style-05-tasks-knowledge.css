@@ -1,0 +1,782 @@
+/* ---------------- tasks ---------------- */
+
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.stat-cell {
+  padding: 12px 14px;
+  border-right: 1px solid var(--line-2);
+}
+
+.stat-cell:last-child {
+  border-right: 0;
+}
+
+.stat-cell span {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.stat-cell strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+
+/* UI-07：按 COMPONENT_RULES 收敛为 32px 下划线标签，不再使用胶囊背景。 */
+.tabs {
+  display: inline-flex;
+  gap: var(--ipx-space-4);
+  padding: 0;
+  margin-bottom: var(--ipx-space-3);
+  border: 0;
+  border-bottom: 1px solid var(--ipx-line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.tab {
+  position: relative;
+  height: var(--ipx-control-h-sm);
+  padding: 0 2px;
+  border-radius: 0;
+  font-size: var(--ipx-text-13);
+  color: var(--ipx-muted);
+}
+
+.tab.active {
+  background: transparent;
+  color: var(--ipx-brand-active);
+  font-weight: 600;
+}
+
+.tab.active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ipx-brand);
+}
+
+.task-table {
+  overflow: hidden;
+}
+
+.trow {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1.7fr) 110px 110px 54px 96px 92px;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--line-2);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  appearance: none;
+}
+
+.trow-main {
+  display: block;
+  min-width: 0;
+  text-align: left;
+}
+
+.trow-main .task-name,
+.trow-main .task-sub {
+  display: block;
+}
+
+.trow:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+  background: var(--brand-soft);
+}
+
+.trow:last-child {
+  border-bottom: 0;
+}
+
+.trow .who {
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trow .time {
+  font-size: 11px;
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.table-foot {
+  margin-top: 10px;
+  font-size: 11px;
+  color: var(--muted-2);
+}
+
+/* ---------------- task detail ---------------- */
+
+.detail-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.detail-head h1 {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.detail-head p {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.detail-head .actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(236px, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.detail-col {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.detail-grid .panel-head {
+  padding: 10px 14px;
+}
+
+.detail-grid .panel-body {
+  padding: 12px 14px;
+}
+
+.detail-block {
+  margin-top: 8px;
+}
+
+.detail-block-wide {
+  margin-top: 10px;
+}
+
+.detail-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.page-head .actions .page-head-field {
+  width: 180px;
+}
+
+.page-head .actions .page-head-field .ui-input,
+.page-head .actions .page-head-field .ui-select {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 6px 10px;
+  font-size: 12px;
+}
+
+.kv dt {
+  color: var(--muted);
+}
+
+.kv dd {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.kv.two {
+  grid-template-columns: 68px minmax(0, 1fr) 68px minmax(0, 1fr);
+}
+
+.kv dd.mono {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.tbl th {
+  text-align: left;
+  border-bottom: 1px solid var(--line-2);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.tbl td {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line-2);
+  color: var(--ink-2);
+  vertical-align: top;
+}
+
+.tbl tr:last-child td {
+  border-bottom: 0;
+}
+
+.tbl .mono {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
+
+.timeline {
+  position: relative;
+  padding-left: 14px;
+}
+
+.timeline::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  bottom: 4px;
+  width: 1px;
+  background: var(--line);
+}
+
+.tl-item {
+  position: relative;
+  padding: 0 0 10px;
+  font-size: 12px;
+}
+
+.tl-item:last-child {
+  padding-bottom: 0;
+}
+
+.tl-item::before {
+  content: "";
+  position: absolute;
+  left: -12px;
+  top: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ipx-surface);
+  border: 1.5px solid var(--brand);
+}
+
+.tl-item.done::before {
+  background: var(--brand);
+}
+
+.tl-item.failed::before {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+/* 结果未知：动作可能已生效，既不是成功也不是失败，用警告色单独成态。 */
+.tl-item.uncertain::before {
+  background: var(--warn);
+  border-color: var(--warn);
+}
+
+.tl-item strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.tl-item small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted-2);
+  overflow-wrap: anywhere;
+}
+
+.tl-item .dur {
+  float: right;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.io-block {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--ipx-surface-2);
+  font-size: 12px;
+  color: var(--ink-2);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.io-block.danger {
+  border-color: var(--ipx-danger-soft);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* ---------------- knowledge ---------------- */
+
+.knowledge-body {
+  display: grid;
+  grid-template-columns: 204px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.kb-rail {
+  position: sticky;
+  top: 0;
+  overflow: hidden;
+}
+
+.kb-list {
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  max-height: calc(100vh - 190px);
+  overflow-y: auto;
+}
+
+.kb-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 8px;
+  border-radius: 7px;
+  text-align: left;
+}
+
+.kb-item:hover {
+  background: var(--surface);
+}
+
+.kb-item.active {
+  background: var(--brand-soft);
+}
+
+.kb-icon {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  background: var(--ipx-raised);
+  color: var(--muted);
+}
+
+.kb-item.active .kb-icon {
+  background: var(--ipx-brand-soft);
+  color: var(--brand-deep);
+}
+
+.kb-item .kb-meta {
+  min-width: 0;
+}
+
+.kb-item strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kb-item small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted-2);
+}
+
+.knowledge-main {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.knowledge-kb-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.knowledge-kb-head h2 {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.knowledge-kb-head p {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.knowledge-kb-head .chip {
+  margin-left: auto;
+}
+
+.knowledge-kb-head-main {
+  min-width: 0;
+}
+
+.cite-empty {
+  margin-top: 8px;
+}
+
+.knowledge-search {
+  display: flex;
+  gap: 8px;
+  padding: 12px 14px;
+}
+
+.knowledge-search .ui-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.knowledge-search input {
+  flex: 1;
+  min-width: 0;
+  height: var(--ipx-control-h);
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--ipx-surface-2);
+  outline: 0;
+  font-size: 13px;
+}
+
+.knowledge-search input:focus {
+  border-color: var(--brand-line);
+  box-shadow: var(--ipx-focus);
+}
+
+.knowledge-search input:disabled {
+  color: var(--muted-2);
+  background: var(--ipx-surface-2);
+}
+
+.knowledge-result {
+  padding: 2px 14px 14px;
+  border-top: 1px solid var(--line-2);
+}
+
+.result-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.result-head .result-q {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.result-head .ms {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted-2);
+  white-space: nowrap;
+}
+
+.cite-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.cite-card {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--ipx-surface-2);
+  text-align: left;
+}
+
+button.cite-card:hover {
+  border-color: var(--brand-line);
+  background: var(--ipx-surface);
+}
+
+.cite-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cite-top strong {
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cite-top .score {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cite-card p {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.knowledge-docs {
+  overflow: hidden;
+}
+
+.kdoc-row {
+  cursor: pointer;
+}
+
+.kdoc-row.selected td {
+  background: var(--brand-soft);
+}
+
+.doc-name {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.doc-name-button {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.doc-name-button:focus-visible {
+  outline: 2px solid var(--ipx-brand);
+  outline-offset: 2px;
+}
+
+.doc-sub {
+  font-size: 11px;
+  color: var(--muted-2);
+}
+
+.tbl .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---------------- agents ---------------- */
+
+.agent-body {
+  display: grid;
+  grid-template-columns: 204px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.agent-rail {
+  position: sticky;
+  top: 0;
+  overflow: hidden;
+}
+
+.agent-list {
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  max-height: calc(100vh - 190px);
+  overflow-y: auto;
+}
+
+.agent-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 8px;
+  border-radius: 7px;
+  text-align: left;
+}
+
+.agent-item:hover {
+  background: var(--surface);
+}
+
+.agent-item.active {
+  background: var(--brand-soft);
+}
+
+.agent-item .meta {
+  min-width: 0;
+}
+
+.agent-item strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-item small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted-2);
+}
+
+.agent-detail {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.agent-hero {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+}
+
+.agent-hero .agent-ava {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  font-size: 15px;
+}
+
+.agent-hero h2 {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.agent-hero p {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.agent-hero .hero-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.agent-hero .actions {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+
+.agent-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(220px, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.tool-name {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tool-desc {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.run-list {
+  padding: 0;
+}
+
+.run-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line-2);
+  text-align: left;
+}
+
+.run-line:first-child {
+  border-top: 0;
+}
+
+.run-line .run-q {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+

@@ -1,0 +1,519 @@
+/* ---------------- 图标栏停靠 ----------------
+   导航图标与工作区工具栏合成一条图标栏，整体停靠到窗口上/下/左/右。
+   顶部嵌进标题栏，左右为独立竖栏，底部为状态栏上方的横栏。 */
+
+/* 工具栏宿主：紧挨导航图标，随图标栏一起换边。 */
+.chrome-dock {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-width: 0;
+  min-height: 0;
+}
+
+.chrome-dock:empty {
+  display: none;
+}
+
+.chrome-dock .ws-main-tabs {
+  height: 34px;
+  padding: 0 2px;
+  align-items: center;
+  border: 0;
+  background: transparent;
+}
+
+.chrome-dock .ws-main-tabs-spacer,
+.chrome-dock .ws-main-tabs-sep {
+  display: none;
+}
+
+.chrome-dock .ws-main-icon {
+  width: 26px;
+  height: 26px;
+  margin: 0 1px;
+  border-radius: 6px;
+}
+
+.chrome-dock .ws-switch-menu,
+.chrome-dock .ws-dock-menu {
+  /* 菜单贴着工具栏展开：顶部停靠时向下弹，定位以工具栏右缘为基准。 */
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 9999;
+}
+
+/* 横向工具栏里的导航图标不滚动：未读角标悬在图标外侧，
+   放进滚动容器会让整排图标多出一条横向滚动条。 */
+.ws-main-tabs:not(.pos-left):not(.pos-right) .ws-main-nav {
+  overflow: visible;
+}
+
+/* 左右竖栏里的导航与账号区 */
+.chrome-rail .sidebar {
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  /* 竖栏里的下拉菜单需要横向溢出到工作区上方。 */
+  overflow: visible;
+}
+
+.chrome-rail .sidebar-nav {
+  flex-direction: column;
+  overflow: visible;
+}
+
+.chrome-rail .sidebar-nav .nav-item.active {
+  box-shadow: inset 2px 0 0 var(--ipx-brand);
+}
+
+.chrome-rail .sidebar-foot {
+  position: relative;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin: auto 0 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--ipx-line);
+}
+
+.chrome-rail .sidebar-foot .meta {
+  display: none;
+}
+
+/* 竖栏里的账号菜单向栏外弹出 */
+.chrome-rail .profile-row {
+  position: static;
+}
+
+.chrome-rail-left .profile-pop {
+  top: auto;
+  right: auto;
+  bottom: 0;
+  left: calc(100% + 8px);
+}
+
+.chrome-rail-right .profile-pop {
+  top: auto;
+  right: calc(100% + 8px);
+  bottom: 0;
+  left: auto;
+}
+
+/* 底部横栏里的导航与账号区 */
+.chrome-bottom .sidebar {
+  flex-direction: row;
+  align-items: center;
+  flex: 1 1 0;
+  gap: 10px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.chrome-bottom .sidebar-nav {
+  flex-direction: row;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.chrome-bottom .sidebar-nav .nav-item.active {
+  box-shadow: inset 0 2px 0 var(--ipx-brand);
+}
+
+.chrome-bottom .sidebar-foot {
+  margin: 0 0 0 auto;
+  padding: 0 0 0 10px;
+  border-top: 0;
+}
+
+/* 底部横栏的账号菜单向上弹 */
+.chrome-bottom .profile-pop {
+  top: auto;
+  right: 0;
+  bottom: calc(100% + 8px);
+}
+
+.resize-handle:hover::after,
+.resize-handle:focus-visible::after,
+.layout-resizing .resize-handle::after {
+  height: 44px;
+  background: var(--ipx-brand-line);
+}
+
+.app-body.no-inspector [data-resize="inspector"] {
+  display: none;
+}
+
+.layout-resizing,
+.layout-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+.sidebar {
+  padding: 12px 8px 8px;
+  background: var(--ipx-surface);
+  border-right: 1px solid var(--ipx-line);
+  overflow: hidden;
+}
+
+.sidebar .brand {
+  min-height: 44px;
+  margin-bottom: 12px;
+  padding: 0 8px 12px;
+  border-bottom: 1px solid var(--ipx-line);
+}
+
+.sidebar .brand-mark {
+  width: 27px;
+  height: 27px;
+  border-radius: 8px;
+}
+
+.sidebar-nav .nav-group {
+  margin-bottom: 14px;
+}
+
+.sidebar-nav {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  align-content: start;
+}
+
+.nav-group {
+  align-content: start;
+}
+
+.sidebar-nav .nav-group:last-child {
+  margin-bottom: 4px;
+}
+
+.sidebar-nav .nav-label {
+  display: block;
+  padding: 2px 8px 6px;
+  color: var(--ipx-muted-2);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.sidebar-nav .nav-item {
+  width: 100%;
+  height: 32px;
+  gap: 10px;
+  padding-inline: 10px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+
+.sidebar-nav .nav-item.active {
+  box-shadow: inset 2px 0 0 var(--ipx-brand);
+}
+
+.main {
+  padding: 0;
+  background: var(--ipx-surface);
+}
+
+.view.active {
+  height: 100%;
+  overflow-y: auto;
+  border: 0;
+  border-radius: 0;
+  background: var(--ipx-surface);
+}
+
+.view:not([data-panel="chat"]):not([data-panel="workspace"]) {
+  max-width: none;
+  padding: 24px clamp(22px, 3vw, 44px) 36px;
+  overflow-y: auto;
+}
+
+.view[data-panel="chat"],
+.view[data-panel="workspace"] {
+  overflow: hidden;
+}
+
+.chat-page,
+.ws-page {
+  height: 100%;
+  box-sizing: border-box;
+  padding: 22px 24px 20px;
+}
+
+.chat-page .page-head,
+.ws-page .page-head {
+  flex: none;
+  margin-bottom: 16px;
+}
+
+.chat-body {
+  grid-template-columns: minmax(176px, 220px) minmax(0, 1fr);
+  gap: 14px;
+}
+
+.chat-rail,
+.chat-main,
+.ws-open,
+.ws-body > .panel,
+.ws-editor,
+.ws-browser,
+.ws-terminal {
+  border-color: var(--ipx-line);
+  border-radius: 9px;
+  box-shadow: none;
+}
+
+.chat-top,
+.chat-rail-head,
+.ws-browser-head,
+.ws-editor-head,
+.ws-terminal-head {
+  border-color: var(--ipx-line);
+}
+
+.chat-input {
+  border-color: var(--ipx-line);
+  border-radius: 0 0 9px 9px;
+}
+
+.ws-page .page-head {
+  align-items: center;
+}
+
+.ws-body {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+
+.ws-editor .ws-placeholder > .empty {
+  max-width: 340px;
+  padding: 28px 24px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 12px;
+  background: var(--ipx-surface-2);
+}
+
+.ws-editor .ws-placeholder > .empty .empty-mark {
+  width: 36px;
+  height: 36px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand);
+}
+
+.ws-editor .ws-placeholder > .empty strong {
+  font-size: 15px;
+}
+
+.ws-editor .ws-placeholder > .empty p {
+  max-width: 280px;
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.workspace-context-section {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--ipx-line);
+}
+
+.workspace-kv {
+  grid-template-columns: 58px minmax(0, 1fr);
+  gap: 8px 10px;
+  align-items: center;
+  font-size: 12px;
+}
+
+.workspace-kv dt {
+  color: var(--ipx-muted);
+}
+
+.workspace-kv dd {
+  min-width: 0;
+  color: var(--ipx-ink-2);
+}
+
+.workspace-path {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--ipx-ink-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-kv .workspace-path {
+  padding: 2px 4px;
+  border-radius: 4px;
+  font-size: 11px;
+}
+
+.workspace-change-count {
+  display: inline-grid;
+  min-width: 22px;
+  height: 20px;
+  padding-inline: 4px;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--ipx-raised);
+  color: var(--ipx-ink-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.workspace-change-count.has-changes {
+  background: var(--ipx-warn-soft);
+  color: var(--ipx-warn);
+}
+
+.workspace-changes-section {
+  margin-top: 16px;
+}
+
+.workspace-changes-list {
+  display: grid;
+  max-height: 288px;
+  overflow-y: auto;
+  border-top: 1px solid var(--ipx-line);
+  border-bottom: 1px solid var(--ipx-line);
+}
+
+.workspace-change-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding: 4px 2px;
+  text-align: left;
+}
+
+.workspace-change-row + .workspace-change-row {
+  border-top: 1px solid var(--ipx-line);
+}
+
+.workspace-change-row:hover .workspace-change-name {
+  color: var(--ipx-brand-active);
+}
+
+.workspace-change-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ipx-ink-2);
+  font-family: var(--ipx-mono);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-change-status {
+  flex: none;
+  color: var(--ipx-muted-2);
+  font-size: 10px;
+}
+
+.workspace-change-status.is-conflict {
+  color: var(--ipx-danger);
+}
+
+.workspace-more-changes {
+  margin-top: 8px;
+  color: var(--ipx-brand);
+  font-size: 11px;
+  text-align: left;
+}
+
+.workspace-more-changes:hover {
+  color: var(--ipx-brand-hover);
+  text-decoration: underline;
+}
+
+.workspace-permissions-section > h3 {
+  margin-bottom: 4px;
+  color: var(--ipx-ink-2);
+}
+
+.workspace-permissions-section code {
+  font-size: 10px;
+}
+
+.page-head {
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.page-head h1,
+.dash-intro h1 {
+  color: var(--ipx-ink);
+  font-size: var(--ipx-text-20);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.page-head p {
+  max-width: 780px;
+  margin-top: 4px;
+  color: var(--ipx-muted);
+  font-size: var(--ipx-text-12);
+  line-height: 1.55;
+}
+
+.panel-head {
+  padding: 10px 12px;
+  background: var(--ipx-surface);
+}
+
+.panel-head h2 {
+  font-size: var(--ipx-text-15);
+}
+
+.panel-body {
+  padding: 12px;
+}
+
+.trow {
+  padding: 8px 12px;
+}
+
+.tbl th,
+.tbl td {
+  padding: 8px 12px;
+}
+
+.admin-table {
+  font-size: var(--ipx-text-12);
+}
+
+.inspector {
+  border-left: 1px solid var(--ipx-line);
+  background: var(--ipx-surface-2);
+  /* 面板宽度可拖动：工具栏按面板自身宽度收敛，不随窗口宽度变化。 */
+  container-type: inline-size;
+}
+
+.insp-body {
+  padding: 14px;
+}
+
+.statusbar {
+  height: 26px;
+  padding-inline: 12px;
+  background: var(--ipx-surface);
+  border-top-color: var(--ipx-line);
+  font-size: 11px;
+  color: var(--ipx-muted);
+}
+

@@ -1,0 +1,751 @@
+/* 有历史导航时，消息区整体右移，给左侧锚点留出独立留白。 */
+.ws-chat-thread.has-history .ws-chat-log {
+  padding-left: 30px;
+}
+
+.ws-chat-body .ws-chat-log::-webkit-scrollbar {
+  width: 8px;
+}
+
+.ws-chat-body .ws-chat-log::-webkit-scrollbar-thumb {
+  border: 2px solid var(--ipx-surface);
+  border-radius: 8px;
+  background: var(--ipx-line);
+}
+
+.ws-chat-body .ws-chat-log.is-empty {
+  justify-content: center;
+  padding-top: 14px;
+}
+
+.ws-chat-body .ws-chat-empty {
+  align-items: stretch;
+  gap: 12px;
+  padding: 2px 0 0;
+  text-align: left;
+}
+
+.ws-chat-body .ws-agent-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  border: 1px solid var(--ipx-brand-line);
+  border-radius: 7px;
+  background: var(--ipx-brand-soft);
+  box-shadow: none;
+  color: var(--ipx-brand);
+}
+
+.ws-chat-body .ws-chat-empty-copy strong {
+  display: block;
+  color: var(--ipx-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.35;
+}
+
+.ws-chat-body .ws-chat-empty-copy p {
+  margin: 3px 0 0;
+  color: var(--ipx-muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.ws-chat-body kbd {
+  display: inline-block;
+  min-width: 15px;
+  margin-right: 1px;
+  padding: 2px 4px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 4px;
+  background: var(--ipx-surface-2);
+  color: var(--ipx-muted);
+  font: 9.5px/1 var(--ipx-mono);
+  text-align: center;
+}
+
+.ws-chat-scroll-bottom {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--ipx-line-strong);
+  border-radius: 999px;
+  background: var(--ipx-surface);
+  box-shadow: var(--ipx-shadow-overlay);
+  color: var(--ipx-ink-2);
+  font-size: 10.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transform: translateX(-50%);
+  transition: opacity var(--ipx-duration-fast) var(--ipx-ease-out),
+    transform var(--ipx-duration-fast) var(--ipx-ease-out);
+}
+
+.ws-chat-scroll-bottom:hover {
+  border-color: var(--ipx-brand-line);
+  color: var(--ipx-brand);
+}
+
+.ws-chat-log[data-at-bottom="true"] + .ws-chat-scroll-bottom {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate(-50%, 4px);
+}
+
+/* 历史对话记录：左侧一列消息锚点，悬停预览内容，点击定位回该条消息。 */
+.ws-chat-history {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2px;
+  width: 24px;
+  padding: 2px 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.ws-chat-history::-webkit-scrollbar {
+  display: none;
+}
+
+.ws-chat-hist {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+
+.ws-chat-hist::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ipx-muted-2);
+  transition:
+    width var(--ipx-duration-fast) var(--ipx-ease-out),
+    height var(--ipx-duration-fast) var(--ipx-ease-out),
+    background var(--ipx-duration-fast) var(--ipx-ease-out),
+    box-shadow var(--ipx-duration-fast) var(--ipx-ease-out);
+}
+
+.ws-chat-hist.is-user::before {
+  width: 7px;
+  height: 7px;
+  background: var(--ipx-muted);
+}
+
+.ws-chat-hist.warn::before {
+  background: var(--ipx-warn);
+}
+
+.ws-chat-hist.danger::before {
+  background: var(--ipx-danger);
+}
+
+.ws-chat-hist:hover::before,
+.ws-chat-hist:focus-visible::before {
+  width: 8px;
+  height: 8px;
+  background: var(--ipx-brand);
+}
+
+.ws-chat-hist:focus-visible {
+  outline: none;
+  box-shadow: var(--ipx-focus);
+}
+
+.ws-chat-hist.is-active::before {
+  width: 8px;
+  height: 8px;
+  background: var(--ipx-brand);
+}
+
+.ws-chat-hist-tip {
+  position: fixed;
+  z-index: var(--ipx-z-toast);
+  display: none;
+  width: min(280px, calc(100vw - 24px));
+  padding: 9px 10px;
+  border: 1px solid var(--ipx-line);
+  border-radius: var(--ipx-radius-md);
+  background: var(--ipx-surface);
+  box-shadow: var(--ipx-shadow-overlay);
+  pointer-events: none;
+}
+
+.ws-chat-hist-tip.open {
+  display: block;
+}
+
+.ws-chat-hist-tip-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ipx-muted-2);
+  font-size: 9.5px;
+}
+
+.ws-chat-hist-tip-head strong {
+  color: var(--ipx-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ws-chat-hist-tip p {
+  display: -webkit-box;
+  margin: 5px 0 0;
+  overflow: hidden;
+  color: var(--ipx-ink-2);
+  font-size: 11px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.ws-chat-hist-tip-foot {
+  display: block;
+  margin-top: 6px;
+  color: var(--ipx-muted-2);
+  font-size: 9.5px;
+}
+
+/* 从历史锚点定位过来时，短暂高亮目标消息。 */
+.ws-chat-log .is-located {
+  animation: ws-chat-located 1.5s var(--ipx-ease-out);
+}
+
+@keyframes ws-chat-located {
+  0%,
+  100% {
+    background-color: transparent;
+  }
+  12%,
+  72% {
+    background-color: var(--ipx-selected);
+  }
+}
+
+.msg-user-line {
+  display: block;
+  width: 100%;
+}
+
+.msg-user-text {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  color: var(--ipx-ink);
+}
+
+/* 用户消息操作：只在鼠标悬停消息时出现，移开立即隐藏。 */
+/* 时间留在气泡内右下角（不参与宽度竞争）；操作浮到气泡下沿外侧，悬停才出现。 */
+.msg-user-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.msg-user-actions {
+  position: absolute;
+  right: 1px;
+  bottom: -20px;
+  display: flex;
+  flex-wrap: nowrap;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.ws-chat-body .msg-user:hover .msg-user-actions,
+.ws-chat-body .msg-user:focus-within .msg-user-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.msg-user-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ipx-muted);
+  font: 10.5px/1 var(--ipx-mono);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 100ms ease, color 100ms ease;
+}
+
+.msg-user-act svg {
+  flex: none;
+  opacity: 0.9;
+}
+
+.msg-user-act:hover {
+  background: var(--ipx-surface);
+  color: var(--ipx-brand);
+}
+
+.msg-user-act.danger:hover {
+  color: var(--ipx-danger);
+}
+
+.msg-user-act:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+/* 行内编辑：输入框占满内容宽度，按钮在下方右对齐。 */
+.msg-user-edit {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.msg-user-edit-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 46px;
+  max-height: 160px;
+  padding: 7px 9px;
+  border: 1px solid var(--ipx-brand-line);
+  border-radius: 8px;
+  background: var(--ipx-surface);
+  color: var(--ipx-ink);
+  font: 12.5px/1.68 var(--ipx-font);
+  outline: none;
+  resize: none;
+}
+
+.msg-user-edit-input:focus {
+  border-color: var(--ipx-brand);
+  box-shadow: 0 0 0 3px var(--ipx-brand-soft);
+}
+
+.msg-user-edit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.msg-user-edit-actions .btn {
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+}
+
+/* 气泡内的附件徽章：与气泡同色系，胶囊形状，不再按提示符缩进。 */
+.msg-user .msg-attachments {
+  gap: 5px;
+  margin-top: 7px;
+  padding-left: 0;
+}
+
+.msg-user .msg-attachment {
+  height: 21px;
+  padding: 0 8px;
+  border-color: var(--ipx-brand-line);
+  border-radius: 999px;
+  background: var(--ipx-surface);
+  color: var(--ipx-ink-3);
+  font-size: 10px;
+}
+
+.msg-user .msg-attachment em {
+  color: var(--ipx-muted);
+}
+
+.msg-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+  padding-left: 19px;
+}
+
+.msg-attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 19px;
+  padding: 0 5px;
+  overflow: hidden;
+  border: 1px solid var(--ipx-line);
+  border-radius: 4px;
+  background: var(--ipx-surface);
+  color: var(--ipx-muted);
+  font-family: var(--ipx-mono);
+  font-size: 9.5px;
+}
+
+.msg-attachment svg {
+  flex: none;
+  color: var(--ipx-muted-2);
+}
+
+.msg-attachment span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-attachment em {
+  flex: none;
+  color: var(--ipx-muted-2);
+  font-style: normal;
+}
+
+.ws-chat-body .msg-agent {
+  display: block;
+  margin-bottom: 18px;
+}
+
+.ws-chat-body .msg-meta {
+  flex-wrap: wrap;
+  gap: 5px;
+  row-gap: 3px;
+  min-height: 16px;
+  margin-bottom: 4px;
+  color: var(--ipx-muted);
+  font-size: 11px;
+}
+
+.ws-chat-body .msg-meta strong {
+  color: var(--ipx-ink);
+  font-size: 11px;
+}
+
+.msg-agent-label {
+  max-width: 84px;
+  overflow: hidden;
+  color: var(--ipx-muted-2);
+  font-size: 9.5px;
+  font-family: var(--ipx-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 思考过程：一行摘要默认收起，展开后是模型原始推理文本。 */
+
+.ws-chat-body .msg-reasoning {
+  margin: 4px 0 8px;
+  font-size: 11px;
+  color: var(--ipx-muted);
+}
+
+.msg-reasoning > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ipx-muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.msg-reasoning > summary::-webkit-details-marker {
+  display: none;
+}
+
+.msg-reasoning > summary::before {
+  content: "›";
+  display: inline-block;
+  font-size: 12px;
+  line-height: 1;
+  transition: transform .12s var(--ipx-ease-out);
+}
+
+.msg-reasoning[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.msg-reasoning > summary:hover {
+  color: var(--ipx-ink-2);
+}
+
+/* 对话框里的就地审批卡片：不跳页也能批准/拒绝。 */
+
+.msg-approval-reason textarea {
+  flex: 1;
+  min-width: 0;
+  resize: vertical;
+}
+
+/* 对话框里的本轮文件改动：默认折叠成紧凑列表 + 批量审阅按钮。 */
+
+/* 直接回答没有工具步骤时的一行说明，避免执行过程区域完全空白。 */
+
+/* 执行过程：按运行事件平铺的工具日志，不使用卡片与编号圆点。 */
+
+.ws-chat-body .proc {
+  margin: 6px 0 9px;
+  border: 0;
+  border-top: 1px solid var(--ipx-line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.ws-chat-body .proc > summary {
+  min-height: 27px;
+  gap: 6px;
+}
+
+.ws-chat-body .proc-status {
+  width: 13px;
+  height: 15px;
+  justify-content: center;
+}
+
+.ws-chat-body .proc-check {
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ipx-ok);
+  font: 700 11px/15px var(--ipx-mono);
+  text-align: center;
+}
+
+.ws-chat-body .proc-check.failed {
+  background: transparent;
+  color: var(--ipx-danger);
+}
+
+.ws-chat-body .proc-check.waiting {
+  background: transparent;
+  color: var(--ipx-warn);
+  font-family: var(--ipx-font);
+}
+
+.ws-chat-body .proc-spinner {
+  width: 9px;
+  height: 9px;
+  border-width: 1.5px;
+  border-color: var(--ipx-brand-line);
+  border-top-color: var(--ipx-brand);
+}
+
+.ws-chat-body .proc-title {
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ws-chat-body .proc-sub {
+  color: var(--ipx-muted-2);
+  font: 9.5px/1.45 var(--ipx-mono);
+}
+
+.ws-chat-body .proc-caret {
+  margin-left: auto;
+  color: var(--ipx-muted-2);
+  font: 12px/1 var(--ipx-mono);
+}
+
+.ws-chat-body .proc-list {
+  max-height: min(38vh, 320px);
+  overflow: auto;
+  padding: 2px 0 4px;
+  border-top: 1px solid var(--ipx-line);
+}
+
+.ws-chat-body .proc-step {
+  display: flex;
+  gap: 7px;
+  margin: 0;
+  padding: 5px 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.ws-chat-body .proc-step + .proc-step {
+  margin-top: 0;
+  border-top: 1px dashed var(--ipx-line);
+}
+
+.ws-chat-body .proc-step.running {
+  background: transparent;
+}
+
+.ws-chat-body .proc-marker {
+  flex: none;
+  width: 12px;
+  padding-top: 1px;
+  color: var(--ipx-muted-2);
+  font: 600 10px/1.5 var(--ipx-mono);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-chat-body .proc-step.completed .proc-marker {
+  color: var(--ipx-ok);
+}
+
+.ws-chat-body .proc-step.failed .proc-marker {
+  color: var(--ipx-danger);
+}
+
+.ws-chat-body .proc-step.waiting .proc-marker {
+  color: var(--ipx-warn);
+}
+
+.ws-chat-body .proc-step.running .proc-marker {
+  color: var(--ipx-brand);
+  animation: ipx-chat-pulse 1.2s var(--ipx-ease-out) infinite;
+}
+
+.ws-chat-body .proc-body {
+  flex: 1;
+  min-width: 0;
+  padding-top: 0;
+}
+
+.ws-chat-body .proc-line {
+  gap: 5px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.ws-chat-body .proc-label {
+  min-width: 0;
+  color: var(--ipx-ink-2);
+  font-size: 11px;
+}
+
+.ws-chat-body .proc-badge {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ipx-muted-2);
+  font: 9px/1.5 var(--ipx-mono);
+  letter-spacing: .02em;
+}
+
+.ws-chat-body .proc-duration {
+  flex: none;
+  color: var(--ipx-muted-2);
+  font: 9.5px/1.5 var(--ipx-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-chat-body .proc-meta {
+  gap: 5px;
+  margin-top: 1px;
+  color: var(--ipx-muted-2);
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+
+.ws-chat-body .proc-tool {
+  padding: 0;
+  background: none;
+  color: var(--ipx-muted);
+  font: 9.5px/1.5 var(--ipx-mono);
+}
+
+.ws-chat-body .proc-state {
+  color: var(--ipx-muted-2);
+  font-size: 9.5px;
+}
+
+.ws-chat-body .proc-state.running {
+  color: var(--ipx-brand);
+  font-weight: 600;
+}
+
+.ws-chat-body .proc-state.completed {
+  color: var(--ipx-ok);
+}
+
+.ws-chat-body .proc-state.failed {
+  color: var(--ipx-danger);
+  font-weight: 600;
+}
+
+.ws-chat-body .proc-state.waiting {
+  color: var(--ipx-warn);
+}
+
+.ws-chat-body .proc-sep {
+  color: var(--ipx-line-strong);
+}
+
+.ws-chat-body .proc-detail {
+  margin-top: 4px;
+  padding: 5px 7px;
+  border-left: 2px solid var(--ipx-danger);
+  border-radius: 0 4px 4px 0;
+  background: var(--ipx-danger-soft);
+  color: var(--ipx-danger);
+  font: 10px/1.5 var(--ipx-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.ws-chat-body .proc-step.waiting .proc-detail {
+  border-left-color: var(--ipx-warn);
+  background: var(--ipx-warn-soft);
+  color: var(--ipx-warn);
+}
+
+.ws-chat-body .proc-step.completed .proc-detail {
+  border-left-color: var(--ipx-line-strong);
+  background: var(--ipx-surface-2);
+  color: var(--ipx-muted);
+}
+
+.ws-chat-body .proc-foot {
+  gap: 4px 10px;
+  padding: 6px 0 2px;
+  border-top: 1px solid var(--ipx-line);
+  background: transparent;
+  color: var(--ipx-muted-2);
+  font: 9.5px/1.45 var(--ipx-mono);
+}
+
+.ws-chat-body .proc-foot-item {
+  color: var(--ipx-muted-2);
+}
+
+.ws-chat-body .proc-foot-item b {
+  margin-right: 3px;
+  color: var(--ipx-muted);
+  font-weight: 500;
+}
+

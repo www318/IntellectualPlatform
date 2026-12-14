@@ -1,0 +1,561 @@
+/* ---------------- 浏览器：标签、内部页面与 Agent 快照 ---------------- */
+
+.ws-browser-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  flex: none;
+  padding: 6px 8px 0;
+  border-bottom: 1px solid var(--line-2);
+  overflow-x: auto;
+}
+
+.ws-browser-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 120px;
+  max-width: 220px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ws-browser-tab.active {
+  background: var(--panel);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.ws-browser-tab.pinned {
+  min-width: 84px;
+}
+
+.ws-browser-tab-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--line);
+}
+
+.ws-browser-tab-spinner {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--line);
+  border-top-color: var(--brand);
+  border-radius: 50%;
+  animation: ws-browser-spin 0.8s linear infinite;
+}
+
+@keyframes ws-browser-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ws-browser-tab-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-browser-tab-pin,
+.ws-browser-tab-close {
+  flex: none;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-2);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ws-browser-tab-pin:hover,
+.ws-browser-tab-close:hover {
+  background: var(--panel-soft);
+  color: var(--ink);
+}
+
+.ws-browser-tab-new {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin: 0 0 2px 2px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.ws-browser-tab-new:hover {
+  background: var(--panel-soft);
+  color: var(--ink);
+}
+
+.ws-browser-icon.on {
+  color: var(--brand);
+}
+
+.ws-browser-views {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  padding-left: 4px;
+  border-left: 1px solid var(--line-2);
+  margin-left: 2px;
+}
+
+.ws-browser-view-btn {
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ws-browser-view-btn:hover {
+  background: var(--panel-soft);
+  color: var(--ink-2);
+}
+
+.ws-browser-view-btn.active {
+  border-color: var(--brand-line);
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+}
+
+.ws-browser-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex: none;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line-2);
+  font-size: 11px;
+}
+
+.ws-browser-banner.danger {
+  background: var(--ipx-danger-soft);
+  color: var(--ipx-danger);
+}
+
+.ws-browser-banner.warn {
+  background: var(--ipx-warn-soft);
+  color: var(--ink-2);
+}
+
+.ws-browser-banner button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ws-browser-page {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 22px;
+  overflow: auto;
+}
+
+.ws-browser-page-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.ws-browser-page-title {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ws-browser-page-search {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--ipx-surface);
+  font-size: 11px;
+  color: var(--ink);
+}
+
+.ws-browser-page-search:focus {
+  outline: none;
+  border-color: var(--brand);
+}
+
+.ws-browser-page-action {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--ink-2);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ws-browser-page-action:hover:not(:disabled) {
+  border-color: var(--brand-line);
+  color: var(--brand-deep);
+}
+
+.ws-browser-page-action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ws-browser-page-action.primary {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--ipx-surface);
+}
+
+.ws-browser-page-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.ws-browser-page-head {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line-2);
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.ws-browser-page-empty {
+  padding: 18px 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.ws-browser-row-wrap {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.ws-browser-row-wrap:last-child {
+  border-bottom: 0;
+}
+
+.ws-browser-row {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ws-browser-row:hover {
+  background: var(--panel-soft);
+}
+
+.ws-browser-row-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.ws-browser-row-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ws-browser-row-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-2);
+  font-size: 11px;
+}
+
+.ws-browser-row-remove {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin-right: 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-2);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.ws-browser-row-remove:hover {
+  background: var(--panel-soft);
+  color: var(--ink);
+}
+
+.ws-browser-newtab-search {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  max-width: 620px;
+  margin: 32px auto 4px;
+}
+
+.ws-browser-newtab-search input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--ipx-surface);
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.ws-browser-newtab-search input:focus {
+  outline: none;
+  border-color: var(--brand);
+}
+
+.ws-browser-newtab-search button {
+  flex: none;
+  height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--brand);
+  border-radius: 8px;
+  background: var(--brand);
+  color: var(--ipx-surface);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ws-browser-newtab-search button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ws-browser-quick {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  max-width: 620px;
+  margin: 0 auto;
+}
+
+.ws-browser-quick button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 180px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink-2);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ws-browser-quick button:hover {
+  border-color: var(--brand-line);
+  color: var(--brand-deep);
+}
+
+.ws-browser-quick-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  border: 1px solid var(--brand-line);
+}
+
+.ws-browser-quick-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-browser-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 560px;
+  font-size: 11px;
+  color: var(--ink-2);
+}
+
+.ws-browser-field input {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--ipx-surface);
+  font-size: 11px;
+  color: var(--ink);
+}
+
+.ws-browser-field input:focus {
+  outline: none;
+  border-color: var(--brand);
+}
+
+.ws-browser-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: 11px;
+}
+
+.ws-browser-snapshot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ws-browser-snapshot-meta {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ws-browser-snapshot-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line-2);
+  font-size: 11px;
+}
+
+.ws-browser-snapshot-row:last-child {
+  border-bottom: 0;
+}
+
+.ws-browser-snapshot-row code {
+  flex: none;
+  color: var(--brand-deep);
+  font-size: 11px;
+}
+
+.ws-browser-snapshot-role {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--panel-soft);
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.ws-browser-snapshot-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.ws-browser-snapshot-state {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ws-browser-snapshot-text {
+  max-height: 220px;
+  margin: 0;
+  padding: 10px;
+  overflow: auto;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--panel-soft);
+  color: var(--ink-2);
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ws-browser-audit-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line-2);
+  font-size: 11px;
+}
+
+.ws-browser-audit-row:last-child {
+  border-bottom: 0;
+}
+
+.ws-browser-audit-action {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+  font-size: 11px;
+}
+
+.ws-browser-audit-target {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.ws-browser-audit-result,
+.ws-browser-audit-time {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+}
+

@@ -1,0 +1,460 @@
+/* ---------------- 工作区 AI 对话面板 ---------------- */
+
+.ws-insp-title h2 {
+  margin: 0;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-insp-title small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--ipx-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-insp-actions {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.ws-chat-approval-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 4px;
+  padding: 11px;
+  border: 1px solid var(--ipx-line-strong);
+  border-radius: 11px;
+  background: var(--ipx-surface);
+  box-shadow: var(--ipx-shadow-xs, 0 1px 2px rgb(15 23 42 / 5%));
+}
+
+.ws-chat-approval-head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.ws-chat-approval-icon {
+  display: grid;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ipx-warn) 14%, var(--ipx-surface));
+  color: var(--ipx-warn);
+}
+
+.ws-chat-approval-head strong {
+  min-width: 0;
+  color: var(--ipx-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ws-chat-approval-status {
+  flex: none;
+  margin-left: auto;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ipx-warn) 12%, var(--ipx-surface));
+  color: var(--ipx-warn);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ws-chat-approval-status.is-approved {
+  background: color-mix(in srgb, var(--ipx-ok) 12%, var(--ipx-surface));
+  color: var(--ipx-ok);
+}
+
+.ws-chat-approval-status.is-closed {
+  background: var(--ipx-raised);
+  color: var(--ipx-muted);
+}
+
+.ws-chat-approval-code {
+  max-height: 180px;
+  overflow: auto;
+  margin: 0;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--ipx-raised);
+  color: var(--ipx-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 11px/1.55 var(--ipx-mono);
+}
+
+.ws-chat-approval-note {
+  margin: 0;
+  color: var(--ipx-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.ws-chat-approval-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ws-chat-approval-actions button {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 7px;
+  background: var(--ipx-surface);
+  color: var(--ipx-ink);
+  font: 11px/1 var(--ipx-font);
+  cursor: pointer;
+}
+
+.ws-chat-approval-actions button:disabled {
+  cursor: default;
+  opacity: .55;
+}
+
+.ws-chat-approval-actions .ws-chat-approval-allow {
+  border-color: var(--ipx-ink);
+  background: var(--ipx-ink);
+  color: var(--ipx-surface);
+  font-weight: 600;
+}
+
+.ws-chat-approval-actions .ws-chat-approval-reject {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ipx-muted);
+}
+
+.ws-chat-approval-error,
+.ws-chat-approval-error-text {
+  color: var(--ipx-danger);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.ws-chat-approval-error {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ws-chat-approval-error button {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--ipx-brand);
+  cursor: pointer;
+}
+
+.ws-chat-approval-error-text {
+  margin: 0;
+}
+
+.insp-side-menu {
+  position: absolute;
+  top: 34px;
+  right: 0;
+  z-index: 60;
+  min-width: 124px;
+  padding: 4px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 9px;
+  background: var(--ipx-surface);
+  box-shadow: var(--ipx-shadow-overlay);
+}
+
+.insp-side-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ipx-ink-2);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.insp-side-item:hover {
+  background: var(--ipx-raised);
+}
+
+.insp-side-item.active {
+  color: var(--ipx-brand);
+  font-weight: 600;
+}
+
+.ws-insp-expand.on {
+  border-color: var(--ipx-brand);
+  color: var(--ipx-brand);
+}
+
+.ws-insp-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 7px;
+  background: var(--ipx-raised);
+}
+
+.ws-insp-tabs button {
+  height: 23px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ipx-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ws-insp-tabs button.on {
+  background: var(--ipx-surface);
+  color: var(--ipx-ink);
+  box-shadow: 0 1px 2px var(--ipx-line);
+}
+
+/* 历史对话下拉：贴着对话面板标题栏展开，宽度跟随面板，避免窄面板被裁切。 */
+.ws-chat-history-menu {
+  position: absolute;
+  top: calc(100% - 4px);
+  right: 8px;
+  left: 8px;
+  z-index: 60;
+  padding: 6px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 9px;
+  background: var(--ipx-surface);
+  box-shadow: var(--ipx-shadow-overlay);
+}
+
+.ws-chat-history-menu-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px 6px;
+  color: var(--ipx-muted-2);
+  font-size: 11px;
+}
+
+.ws-chat-history-menu-head strong {
+  color: var(--ipx-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ws-chat-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(320px, calc(100vh - 180px));
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.ws-chat-history-item {
+  display: block;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ws-chat-history-item:hover {
+  background: var(--ipx-raised);
+}
+
+.ws-chat-history-item.is-current {
+  background: var(--ipx-selected);
+}
+
+/* 历史对话行：主体负责打开会话，右侧浮动按钮负责删除，避免按钮嵌套。 */
+.ws-chat-history-row {
+  position: relative;
+}
+
+.ws-chat-history-row .ws-chat-history-item {
+  padding-right: 34px;
+}
+
+.ws-chat-history-delete {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ipx-muted-2);
+  opacity: .55;
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition: opacity var(--ipx-duration-fast) var(--ipx-ease-out),
+    background var(--ipx-duration-fast) var(--ipx-ease-out),
+    color var(--ipx-duration-fast) var(--ipx-ease-out);
+}
+
+.ws-chat-history-row:hover .ws-chat-history-delete,
+.ws-chat-history-row:focus-within .ws-chat-history-delete,
+.ws-chat-history-row.is-current .ws-chat-history-delete {
+  opacity: 1;
+}
+
+.ws-chat-history-delete:hover:not(:disabled) {
+  background: var(--ipx-danger-soft);
+  color: var(--ipx-danger);
+}
+
+.ws-chat-history-delete:disabled {
+  opacity: .4;
+  cursor: default;
+}
+
+.ws-chat-history-title {
+  display: block;
+  overflow: hidden;
+  color: var(--ipx-ink);
+  font-size: 12px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-chat-history-item.is-current .ws-chat-history-title {
+  color: var(--ipx-brand);
+  font-weight: 600;
+}
+
+.ws-chat-history-meta {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--ipx-muted-2);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-chat-history-state {
+  padding: 14px 8px;
+  color: var(--ipx-muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.ws-chat-history-state.danger {
+  color: var(--ipx-danger);
+}
+
+.ws-chat-history-retry {
+  margin: 0 6px 4px;
+  padding: 4px 9px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 5px;
+  background: var(--ipx-surface);
+  color: var(--ipx-ink-2);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ws-chat-history-retry:hover {
+  border-color: var(--ipx-brand);
+  color: var(--ipx-brand);
+}
+
+/* 本会话记录：复用历史对话下拉的骨架，按轮次列出问题并标注回答状态。 */
+.ws-chat-outline-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.ws-chat-outline-no {
+  flex: none;
+  min-width: 16px;
+  padding-top: 1px;
+  color: var(--ipx-muted-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.ws-chat-outline-body {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ws-chat-outline-item.is-active {
+  background: var(--ipx-selected);
+}
+
+.ws-chat-outline-item.is-active .ws-chat-history-title {
+  color: var(--ipx-brand);
+  font-weight: 600;
+}
+
+.ws-chat-outline-item.is-active .ws-chat-outline-no {
+  color: var(--ipx-brand);
+}
+
+.ws-chat-outline-item.is-warn .ws-chat-history-meta {
+  color: var(--ipx-warn);
+}
+
+.ws-chat-outline-item.is-danger .ws-chat-history-meta {
+  color: var(--ipx-danger);
+}
+
+.inspector:has(.ws-chat-body) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ws-chat-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+  /* 可见：模型选择弹层从输入框向上展开，不能被这一层裁掉。 */
+  overflow: visible;
+}
+
+.ws-chat-meta .spacer {
+  flex: 1;
+}
+

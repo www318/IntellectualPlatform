@@ -1,0 +1,313 @@
+/* Desktop layout and theme refinements.
+   Component structure is defined in style.css; shared values come from tokens.css. */
+
+:root {
+  color-scheme: light dark;
+
+  --sidebar-width: 216px;
+  --inspector-width: 304px;
+  --workspace-sidebar-width: 232px;
+  --ipx-chrome: var(--ipx-surface-2);
+  --font: var(--ipx-font);
+  --mono: var(--ipx-mono);
+}
+
+html,
+body {
+  background: var(--ipx-bg);
+  color: var(--ipx-ink);
+  font-family: var(--ipx-font);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--ipx-selected);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background: var(--ipx-line-strong);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ipx-line-strong);
+  background-clip: padding-box;
+}
+
+/* ---------------- shell colors ---------------- */
+
+.brand-mark {
+  background: var(--ipx-brand);
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-xs);
+}
+
+.brand-text strong {
+  color: var(--ipx-ink);
+  letter-spacing: -0.02em;
+}
+
+.brand-text small {
+  color: var(--ipx-muted-2);
+}
+
+.nav-label,
+.sidebar-nav .nav-label {
+  color: var(--ipx-muted-2);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.nav-item {
+  height: 30px;
+  border-radius: 8px;
+  color: var(--ipx-muted);
+}
+
+.nav-item:hover {
+  background: var(--ipx-surface-2);
+  color: var(--ipx-ink-2);
+}
+
+.nav-item.active {
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand-active);
+  box-shadow: inset 2px 0 0 var(--ipx-brand);
+}
+
+.avatar {
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand-active);
+}
+
+.profile-row {
+  border-top-color: var(--ipx-line);
+}
+
+/* ---------------- pages ---------------- */
+
+.dash-summary,
+.stat-row,
+.tabs,
+.composer,
+.quick-item,
+.cite-card,
+.steps,
+.io-block,
+.chat-select,
+.chat-input,
+.admin-content,
+.admin-candidates .admin-list {
+  background: var(--ipx-surface);
+  border-color: var(--ipx-line);
+}
+
+.task-glyph,
+.msg-link {
+  background: var(--ipx-raised);
+}
+
+.task-row:hover,
+.trow:hover,
+.run-line:hover,
+.kdoc-row:hover td,
+.admin-row.selectable:hover {
+  background: var(--ipx-surface-2);
+}
+
+.tbl th {
+  background: var(--ipx-surface-2);
+  color: var(--ipx-muted);
+  border-bottom-color: var(--ipx-line);
+}
+
+.tbl td {
+  border-bottom-color: var(--ipx-line);
+}
+
+/* ---------------- controls ---------------- */
+
+.btn {
+  background: var(--ipx-surface);
+  border-color: var(--ipx-line);
+  color: var(--ipx-ink-2);
+}
+
+.btn:hover {
+  background: var(--ipx-surface-2);
+  border-color: var(--ipx-line-strong);
+}
+
+.btn.primary,
+.send {
+  background: var(--ipx-brand);
+  border-color: var(--ipx-brand);
+  color: var(--ipx-surface);
+}
+
+.btn.primary:hover,
+.send:hover {
+  background: var(--ipx-brand-hover);
+  border-color: var(--ipx-brand-hover);
+}
+
+input,
+textarea,
+select {
+  color: var(--ipx-ink);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--ipx-muted-2);
+}
+
+.field input,
+.admin-form input,
+.admin-form select,
+.admin-form textarea,
+.admin-search,
+.admin-select,
+.knowledge-search input,
+.ws-search input,
+.ws-create input,
+.ws-commit textarea,
+.ws-stash-push input,
+.ws-worktree-form input {
+  background: var(--ipx-surface);
+  border-color: var(--ipx-line);
+}
+
+.field input:focus,
+.admin-form input:focus,
+.admin-form select:focus,
+.admin-form textarea:focus,
+.knowledge-search input:focus,
+.ws-search input:focus,
+.ws-create input:focus,
+.ws-commit textarea:focus {
+  background: var(--ipx-surface);
+  border-color: var(--ipx-brand-line);
+  box-shadow: 0 0 0 3px var(--ipx-brand-soft);
+}
+
+/* ---------------- overlays and tools ---------------- */
+
+.login-screen {
+  background: var(--ipx-bg);
+}
+
+.login-card {
+  background: var(--ipx-surface);
+  border-color: var(--ipx-line);
+  box-shadow: var(--ipx-shadow-overlay);
+}
+
+.login-card h1 {
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+
+.palette {
+  background: var(--ipx-surface);
+  border-color: var(--ipx-line);
+}
+
+.palette-mask {
+  background: var(--ipx-scrim);
+}
+
+.ws-browser-url,
+.ws-browser-body,
+.ws-terminal-body,
+.ws-editor-body {
+  background: var(--ipx-surface);
+  border-color: var(--ipx-line);
+  color: var(--ipx-ink);
+}
+
+pre {
+  background: var(--ipx-surface);
+  border: 1px solid var(--ipx-line);
+}
+
+code,
+.ws-hint code {
+  background: var(--ipx-raised);
+  color: var(--ipx-ink-3);
+}
+
+/* ---------------- unified AI workspace shell ----------------
+   Bring the navigation, active workspace and context panel together as one
+   continuous desktop surface. Inspired by common OSS AI IDE patterns. */
+
+.window {
+  grid-template-rows: 44px minmax(0, 1fr) 26px;
+  background: var(--ipx-bg);
+}
+
+.titlebar {
+  height: 44px;
+  padding-inline: 14px;
+  background: var(--ipx-surface);
+  border-bottom-color: var(--ipx-line);
+}
+
+.titlebar-title {
+  gap: 14px;
+}
+
+.titlebar-title > strong {
+  font-size: 13px;
+  line-height: 26px;
+  letter-spacing: -0.02em;
+}
+
+/* 品牌马头：透明背景直接融入标题栏。 */
+.titlebar-brand {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.titlebar-brand-logo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.app-body {
+  grid-template-columns: var(--sidebar-width) 8px minmax(0, 1fr) 8px var(--inspector-width);
+  background: var(--ipx-chrome);
+}
+
+.app-body.collapsed {
+  grid-template-columns: 56px 8px minmax(0, 1fr) 8px var(--inspector-width);
+}
+
+.app-body.no-inspector {
+  grid-template-columns: var(--sidebar-width) 8px minmax(0, 1fr) 0 0;
+}
+
+.app-body.collapsed.no-inspector {
+  grid-template-columns: 56px 8px minmax(0, 1fr) 0 0;
+}
+

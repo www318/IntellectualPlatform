@@ -1,0 +1,380 @@
+/* ---------------- ui kit (B3-07-02 基础件) ----------------
+ * app/ui/ 下的 React 基础件样式。只消费 --ipx-* token，不写字面量颜色；
+ * 组件本身不引入新样式表，页面必须复用既有类名体系。 */
+.btn.lg {
+  height: var(--ipx-control-h-lg);
+  padding: 0 16px;
+  font-size: var(--ipx-text-13);
+}
+.ui-btn-icon {
+  width: var(--ipx-control-h-sm);
+  padding: 0;
+}
+.ui-btn-icon.btn.sm {
+  width: var(--ipx-control-h-xs);
+}
+.ui-btn-icon.btn.lg {
+  width: var(--ipx-control-h-lg);
+}
+.ui-btn-loading {
+  cursor: progress;
+}
+.ui-spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  animation: ui-spin 720ms linear infinite;
+}
+@keyframes ui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ui-field {
+  display: grid;
+  gap: var(--ipx-space-1);
+}
+.ui-label {
+  font-size: var(--ipx-text-12);
+  color: var(--ipx-ink-2);
+}
+.ui-input,
+.ui-select {
+  height: var(--ipx-control-h);
+  padding: 0 10px;
+  border-radius: var(--ipx-radius-sm);
+  border: 1px solid var(--ipx-line-strong);
+  background: var(--ipx-surface);
+  color: var(--ipx-ink);
+  font-family: inherit;
+  font-size: var(--ipx-text-12);
+}
+/* 表格单元格内联下拉：不占表单高度，保持行内尺寸。 */
+.ui-select-inline {
+  height: auto;
+  padding: 3px 6px;
+  border-radius: var(--ipx-radius-md);
+  border-color: var(--ipx-line);
+  font-size: var(--ipx-text-11);
+}
+.ui-textarea {
+  min-height: 72px;
+  padding: 8px 10px;
+  border-radius: var(--ipx-radius-sm);
+  border: 1px solid var(--ipx-line-strong);
+  background: var(--ipx-surface);
+  color: var(--ipx-ink);
+  font-family: var(--ipx-mono);
+  font-size: var(--ipx-text-12);
+  line-height: 1.5;
+  resize: vertical;
+}
+.ui-input:focus-visible,
+.ui-select:focus-visible,
+.ui-textarea:focus-visible {
+  outline: none;
+  box-shadow: var(--ipx-focus);
+}
+.ui-field.has-error .ui-input,
+.ui-field.has-error .ui-select,
+.ui-field.has-error .ui-textarea {
+  border-color: var(--ipx-danger);
+}
+.ui-input:disabled,
+.ui-select:disabled,
+.ui-textarea:disabled {
+  background: var(--ipx-surface-2);
+  color: var(--ipx-muted-2);
+  cursor: not-allowed;
+}
+.ui-hint {
+  font-size: var(--ipx-text-11);
+  color: var(--ipx-muted);
+}
+.ui-error {
+  font-size: var(--ipx-text-11);
+  color: var(--ipx-danger);
+}
+
+.ui-page-title {
+  min-width: 0;
+}
+.ui-page-meta {
+  margin-top: var(--ipx-space-2);
+  display: flex;
+  align-items: center;
+  gap: var(--ipx-space-2);
+  flex-wrap: wrap;
+}
+.ui-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--ipx-space-2);
+  margin-bottom: var(--ipx-space-3);
+  flex-wrap: wrap;
+}
+.ui-toolbar-left,
+.ui-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: var(--ipx-space-2);
+}
+.ui-toolbar-right {
+  margin-left: auto;
+}
+
+.ui-loading {
+  display: grid;
+  gap: var(--ipx-space-2);
+  padding: var(--ipx-space-4) 0;
+}
+.ui-loading-row {
+  height: 12px;
+  border-radius: var(--ipx-radius-xs);
+  background: var(--ipx-surface-2);
+  animation: ui-pulse 1.2s ease-in-out infinite;
+}
+.ui-loading-row.short {
+  width: 62%;
+}
+@keyframes ui-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.ui-toast {
+  display: grid;
+  gap: 2px;
+}
+.ui-toast-title {
+  font-weight: 600;
+}
+.ui-toast-desc {
+  font-size: var(--ipx-text-11);
+  opacity: 0.86;
+}
+.ui-toast-action {
+  margin-top: 4px;
+  justify-self: start;
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font-family: inherit;
+  font-size: var(--ipx-text-11);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* ---------------- 模态层：Dialog / Drawer / Popover ---------------- */
+body.ui-modal-open {
+  overflow: hidden;
+}
+.ui-dialog-mask,
+.ui-drawer-mask {
+  position: fixed;
+  inset: 0;
+  z-index: var(--ipx-z-overlay);
+  display: grid;
+  place-items: center;
+  padding: var(--ipx-space-6);
+  background: var(--ipx-scrim);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.ui-drawer-mask {
+  place-items: stretch;
+  padding: 0;
+}
+.ui-dialog {
+  width: 520px;
+  max-width: calc(100vw - 40px);
+  max-height: calc(100vh - 80px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ipx-space-3);
+  padding: var(--ipx-space-5);
+  border-radius: var(--ipx-radius-lg);
+  background: var(--ipx-surface);
+  border: 1px solid var(--ipx-line);
+  box-shadow: var(--ipx-shadow-overlay);
+  color: var(--ipx-ink);
+}
+.ui-dialog-sm {
+  width: 380px;
+}
+.ui-dialog-lg {
+  width: 760px;
+}
+.ui-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ipx-space-2);
+}
+.ui-dialog-title {
+  font-size: var(--ipx-text-15);
+  font-weight: 600;
+  color: var(--ipx-ink);
+}
+.ui-dialog-close {
+  margin-left: auto;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: var(--ipx-radius-sm);
+  background: transparent;
+  color: var(--ipx-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ui-dialog-close:hover {
+  background: var(--ipx-hover);
+  color: var(--ipx-ink);
+}
+.ui-dialog-body {
+  overflow: auto;
+  font-size: var(--ipx-text-13);
+  line-height: 1.6;
+  color: var(--ipx-ink-2);
+}
+.ui-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--ipx-space-2);
+}
+.ui-drawer {
+  height: 100%;
+  max-width: 92vw;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ipx-space-3);
+  padding: var(--ipx-space-5);
+  background: var(--ipx-surface);
+  border-left: 1px solid var(--ipx-line);
+  box-shadow: var(--ipx-shadow-overlay);
+  color: var(--ipx-ink);
+}
+.ui-drawer-left {
+  border-left: none;
+  border-right: 1px solid var(--ipx-line);
+}
+.ui-drawer-body {
+  flex: 1;
+  overflow: auto;
+  font-size: var(--ipx-text-13);
+  color: var(--ipx-ink-2);
+}
+.ui-popover {
+  position: fixed;
+  z-index: var(--ipx-z-overlay);
+  min-width: 180px;
+  max-width: 360px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--ipx-space-3);
+  border-radius: var(--ipx-radius-md);
+  background: var(--ipx-raised);
+  border: 1px solid var(--ipx-line);
+  box-shadow: var(--ipx-shadow-overlay);
+  color: var(--ipx-ink);
+  font-size: var(--ipx-text-12);
+}
+
+/* ---------------- 表格与配对 ---------------- */
+.ui-table {
+  display: grid;
+  gap: var(--ipx-space-2);
+}
+.ui-table-compact th,
+.ui-table-compact td {
+  padding: 6px 10px;
+}
+.ep-table.ui-table-fixed {
+  table-layout: fixed;
+}
+.ui-table-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.ui-table-sort-mark {
+  color: var(--ipx-muted);
+  font-size: 10px;
+}
+.ui-table-row-clickable {
+  cursor: pointer;
+}
+.ui-table-row-clickable:hover {
+  background: var(--ipx-hover);
+}
+.ui-table-pager {
+  display: flex;
+  align-items: center;
+  gap: var(--ipx-space-2);
+}
+.panel > .ui-table-pager,
+.panel-body > .ui-table-pager {
+  padding: var(--ipx-space-2) var(--ipx-space-3);
+}
+.ui-table-pager-actions {
+  margin-left: auto;
+  display: flex;
+  gap: var(--ipx-space-2);
+}
+.ui-pairing {
+  display: flex;
+  gap: var(--ipx-space-4);
+  align-items: flex-start;
+}
+.ui-pairing-meta {
+  display: grid;
+  gap: var(--ipx-space-2);
+  align-content: start;
+}
+
+/* ---------------- Shell：全局搜索、标签与上下文面板 ---------------- */
+
+.shell-search kbd {
+  margin-left: 6px;
+  padding: 1px 4px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 4px;
+  background: var(--ipx-surface-2);
+  color: var(--ipx-muted-2);
+  font-family: var(--ipx-mono);
+  font-size: 10px;
+}
+
+.insp-head > .icon-btn {
+  margin-left: auto;
+}
+
+.insp-tab.active {
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand);
+}
+
+.insp-tab.active .insp-tab-dot {
+  background: var(--ipx-brand);
+}
+
+.layout-menu.ui-popover {
+  padding: 6px;
+}
+

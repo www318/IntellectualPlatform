@@ -1,0 +1,808 @@
+/* ---------------- 代码工作台 IDE 布局 ---------------- */
+
+.view[data-panel="workspace"]:has(.ws-ide) {
+  padding: 0;
+}
+
+.ws-page.ws-ide {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+}
+
+.ws-ide .ws-body {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  /* IDE 布局：面板之间用 1px 分隔线衔接，不再用后台式的 12px 间距。 */
+  gap: 0;
+}
+
+/* 工作区状态条：分支、变更数、当前文件、终端关联的 Run 与快捷键提示。 */
+.ws-ide .ws-statusbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  height: 26px;
+  padding: 0 10px;
+  border-top: 1px solid var(--ipx-line);
+  background: var(--ipx-surface-2);
+  color: var(--ipx-muted);
+  font-size: 11px;
+  overflow: hidden;
+}
+
+.ws-status-group {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+
+.ws-status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.ws-status-item.is-warn {
+  color: var(--ipx-warn);
+}
+
+.ws-status-file {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ipx-ink);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-status-run {
+  flex: none;
+  max-width: 32ch;
+  overflow: hidden;
+  padding: 1px 8px;
+  border: 1px solid var(--ipx-brand-line);
+  border-radius: 999px;
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand);
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ws-status-run:hover {
+  border-color: var(--ipx-brand);
+}
+
+.ws-status-hints {
+  display: flex;
+  flex: none;
+  gap: 10px;
+}
+
+.ws-status-hints span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.ws-status-hints kbd {
+  padding: 0 4px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 4px;
+  background: var(--ipx-surface);
+  font-size: 10px;
+  line-height: 16px;
+}
+
+@media (max-width: 900px) {
+  .ws-status-hints {
+    display: none;
+  }
+
+  .ws-status-file {
+    text-align: left;
+  }
+}
+
+/* 状态栏右侧：光标、语言、编码与执行设备；与左侧分支信息分开。 */
+.ws-status-right {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding-left: 10px;
+  border-left: 1px solid var(--ipx-line);
+}
+
+.ws-status-device-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ipx-ok);
+  box-shadow: 0 0 0 3px var(--ipx-ok-soft);
+}
+
+.ws-status-device-dot.is-off {
+  background: var(--ipx-danger);
+  box-shadow: 0 0 0 3px var(--ipx-danger-soft);
+}
+
+.ws-status-device.is-warn {
+  color: var(--ipx-warn);
+}
+
+/* 服务断线横幅：只在 /health 明确失败时出现，不清空已加载的工作区数据。 */
+.ws-offline-banner {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--ipx-danger);
+  background: var(--ipx-danger-soft);
+  color: var(--ipx-danger);
+  font-size: 11px;
+}
+
+.ws-offline-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.ws-offline-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-offline-retry {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ws-offline-retry:hover {
+  background: var(--ipx-danger);
+  color: var(--ipx-surface);
+}
+
+.ws-ide .ws-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 0;
+  border-right: 1px solid var(--ipx-line);
+  border-radius: 0;
+  background: var(--ipx-surface-2);
+  box-shadow: none;
+}
+
+.ws-explorer-head strong {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+
+.ws-explorer-menu-pop button {
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ipx-ink-2);
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ws-explorer-menu-pop button:hover {
+  background: var(--ipx-raised);
+}
+
+.ws-ide .ws-tabs {
+  flex: none;
+  height: 30px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--ipx-line);
+  background: var(--ipx-surface-2);
+}
+
+.ws-ide .ws-tab {
+  height: 30px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.ws-ide .ws-side-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.ws-ide .ws-side-actions {
+  padding: 8px 8px;
+}
+
+.ws-ide .ws-side-actions .btn {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.ws-ide .ws-search input {
+  height: 25px;
+  font-size: 11px;
+}
+
+.ws-ide .ws-tree {
+  padding: 4px 6px;
+}
+
+.ws-ide .ws-tree-row {
+  height: 24px;
+  font-size: 11px;
+}
+
+.ws-explorer-foot .ws-explorer-branch {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ipx-ink-2);
+}
+
+.ws-explorer-foot svg {
+  flex: none;
+  color: var(--ipx-muted-2);
+}
+
+.ws-explorer-toolbar .ws-search input {
+  width: 100%;
+  height: 26px;
+  padding: 0 22px 0 26px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: var(--ipx-raised);
+  font-size: 11px;
+}
+
+.ws-explorer-toolbar .ws-search input:focus {
+  border-color: var(--ipx-brand-line);
+  background: var(--ipx-surface);
+}
+
+.ws-ide .ws-tree {
+  padding: 4px 0;
+}
+
+.ws-ide .ws-row {
+  position: relative;
+  height: 22px;
+  gap: 4px;
+  padding-right: 8px;
+  border-radius: 0;
+  font-size: 11px;
+}
+
+.ws-ide .ws-row:hover {
+  background: var(--ipx-raised);
+}
+
+.ws-ide .ws-row.active {
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand);
+}
+
+.ws-ide .ws-row .ws-name {
+  font-size: 12px;
+  line-height: 22px;
+}
+
+.ws-row.dir .ws-name {
+  font-weight: 500;
+}
+
+.ws-row.dir .ws-tree-icon {
+  color: var(--ipx-muted);
+}
+
+.ws-row.active .ws-tree-icon {
+  color: var(--ipx-brand);
+}
+
+.ws-ide .ws-tree-note {
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: 11px;
+  line-height: 22px;
+}
+
+.ws-ide .ws-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  gap: 0;
+  overflow: hidden;
+  background: var(--ipx-surface);
+}
+
+/* IDE 里对话面板贴边，用一条边线代替卡片边框与圆角。 */
+.ws-ide .ws-chat {
+  border: 0;
+  border-left: 1px solid var(--ipx-line);
+  border-radius: 0;
+  background: var(--ipx-surface);
+}
+
+.ws-ide .ws-body.chat-left .ws-chat,
+.ws-ide .ws-body.chat-center .ws-chat {
+  border-left: 0;
+  border-right: 1px solid var(--ipx-line);
+}
+
+/* 没有打开文件时编辑区被隐藏；终端仍保持可拖拽的固定高度，贴在主区底部。 */
+.ws-main > .ws-terminal:only-child {
+  flex: none;
+  margin-top: auto;
+  min-height: 0;
+}
+
+/* 应用壳未提供 chrome-dock 宿主时的兜底：工具栏留在工作区顶部，避免整条工具栏消失。 */
+.ws-toolbar-dock {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+}
+
+.ws-main-tabs {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  height: 36px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--ipx-line);
+  background: var(--ipx-surface-2);
+  position: relative;
+}
+
+.ws-main-tabs.pos-bottom {
+  border-bottom: 0;
+  border-top: 1px solid var(--ipx-line);
+}
+
+.ws-main-tabs.pos-left,
+.ws-main-tabs.pos-right {
+  width: 40px;
+  height: auto;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 0;
+  border-bottom: 0;
+}
+
+.ws-main-tabs.pos-left {
+  border-right: 1px solid var(--ipx-line);
+}
+
+.ws-main-tabs.pos-right {
+  border-left: 1px solid var(--ipx-line);
+}
+
+.ws-main-tabs.pos-left .ws-main-tabs-spacer,
+.ws-main-tabs.pos-right .ws-main-tabs-spacer {
+  display: none;
+}
+
+.ws-main-tabs.pos-left .ws-main-icon,
+.ws-main-tabs.pos-right .ws-main-icon {
+  margin: 1px 0;
+}
+
+.ws-main-tabs-sep {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--ipx-line);
+}
+
+.ws-main-tabs.pos-left .ws-main-tabs-sep,
+.ws-main-tabs.pos-right .ws-main-tabs-sep {
+  width: 18px;
+  height: 1px;
+  margin: 4px 0;
+}
+
+/* 下拉菜单跟随工具栏位置调整弹出方向 */
+.ws-main-tabs.pos-bottom .ws-switch-menu,
+.ws-main-tabs.pos-bottom .ws-dock-menu {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+.ws-main-tabs.pos-left .ws-switch-menu,
+.ws-main-tabs.pos-left .ws-dock-menu {
+  top: 6px;
+  left: calc(100% + 4px);
+  right: auto;
+}
+
+.ws-main-tabs.pos-right .ws-switch-menu,
+.ws-main-tabs.pos-right .ws-dock-menu {
+  top: 6px;
+  right: calc(100% + 4px);
+  left: auto;
+}
+
+/* 位置菜单锚定在“工具栏位置”按钮上：竖栏时与按钮同高，横栏时贴按钮下方/上方。 */
+.ws-main-tabs.pos-left .ws-dock-menu,
+.ws-main-tabs.pos-right .ws-dock-menu {
+  top: 0;
+}
+
+.ws-dock-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 60;
+  width: 132px;
+  padding: 4px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 8px;
+  background: var(--ipx-surface);
+  box-shadow: var(--ipx-shadow-overlay);
+}
+
+.ws-dock-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ipx-ink);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ws-dock-item:hover {
+  background: var(--ipx-raised);
+}
+
+.ws-dock-item.active {
+  color: var(--ipx-brand);
+}
+
+.ws-dock-check {
+  font-size: 11px;
+}
+
+.ws-main-tab.active {
+  background: var(--ipx-surface);
+  color: var(--ipx-ink);
+  box-shadow: inset 0 2px 0 var(--ipx-brand);
+}
+
+.ws-main-tab.add {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+  border-right: 0;
+  font-size: 15px;
+}
+
+.ws-main-tabs-spacer {
+  flex: 1;
+}
+
+/* “工具栏位置”按钮与下拉菜单的定位锚点 */
+.ws-dock-anchor {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+
+.ws-main-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  margin: 4px 1px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ipx-muted);
+  cursor: pointer;
+}
+
+.ws-main-icon:hover {
+  background: var(--ipx-raised);
+  color: var(--ipx-ink);
+}
+
+.ws-main-icon.on {
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand);
+}
+
+.ws-switch-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 10px;
+  z-index: 60;
+  width: 300px;
+  padding: 4px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 8px;
+  background: var(--ipx-surface);
+  box-shadow: var(--ipx-shadow-overlay);
+}
+
+.ws-switch-menu-title {
+  padding: 6px 8px 4px;
+  color: var(--ipx-muted);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ws-switch-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  border-radius: 6px;
+}
+
+.ws-switch-item:hover,
+.ws-switch-item.active {
+  background: var(--ipx-raised);
+}
+
+.ws-switch-item-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ipx-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ws-switch-item-remove {
+  width: 24px;
+  height: 24px;
+  margin-right: 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ipx-muted);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ws-switch-item-remove:hover {
+  background: var(--ipx-surface-2);
+  color: var(--ipx-ink);
+}
+
+.ws-switch-item-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-switch-item.pick {
+  padding: 6px 8px;
+}
+
+.ws-switch-item.pick .ws-switch-item-name {
+  color: var(--ipx-brand);
+}
+
+.ws-switch-empty {
+  padding: 6px 8px 8px;
+  color: var(--ipx-muted);
+  font-size: 11px;
+}
+
+.ws-switch-sep {
+  height: 1px;
+  margin: 4px;
+  background: var(--ipx-line);
+}
+
+.ws-ide .ws-editor,
+.ws-ide .ws-browser {
+  flex: 1;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.ws-ide .ws-editor-head {
+  flex: none;
+  min-height: 0;
+  padding: 0;
+  border-bottom: 0;
+  background: var(--ipx-surface);
+}
+
+.ws-ide .ws-editor-body,
+.ws-ide .ws-browser-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.ws-browser-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--ipx-line);
+  background: var(--ipx-surface);
+}
+
+.ws-browser-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ipx-muted);
+  cursor: pointer;
+}
+
+.ws-browser-icon:hover:not(:disabled) {
+  border-color: var(--ipx-line);
+  background: var(--ipx-raised);
+  color: var(--ipx-ink);
+}
+
+.ws-browser-icon:disabled {
+  opacity: .35;
+  cursor: default;
+}
+
+.ws-browser-url {
+  flex: 1;
+  min-width: 0;
+  height: 27px;
+  padding: 0 8px;
+  border: 1px solid var(--ipx-line);
+  border-radius: 6px;
+  outline: none;
+  background: var(--ipx-surface-2);
+  color: var(--ipx-ink);
+  font: 11px/1 var(--ipx-mono);
+}
+
+.ws-browser-url:focus {
+  border-color: var(--ipx-brand);
+  box-shadow: 0 0 0 2px var(--ipx-brand-soft);
+}
+
+.ws-ide .ws-terminal {
+  flex: none;
+  height: 220px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.ws-term-resizer {
+  flex: none;
+  position: relative;
+  z-index: 3;
+  height: 10px;
+  margin-top: -4px;
+  cursor: ns-resize;
+  background: transparent;
+  touch-action: none;
+}
+
+.ws-term-resizer:hover {
+  background: var(--ipx-brand-soft, var(--ipx-brand-soft));
+}
+
+.ws-ide .ws-terminal.maximized .ws-term-resizer {
+  display: none;
+}
+
+body.resizing-terminal,
+body.resizing-terminal * {
+  cursor: ns-resize !important;
+  user-select: none !important;
+}
+
+.ws-ide .ws-terminal-head {
+  flex: none;
+  min-height: 32px;
+  padding: 0 10px;
+}
+
+.ws-chat-changes-toggle strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ipx-ink-2);
+  font-size: var(--ipx-text-11);
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-chat-changes-toggle:hover strong {
+  color: var(--ipx-brand);
+}
+
+.ws-chat-changes.open .ws-chat-changes-caret {
+  transform: rotate(90deg);
+}
+
+.ws-chat-change-mark.warn {
+  color: var(--ipx-warn);
+}
+
+.ws-chat-change-mark.ok {
+  color: var(--ipx-ok);
+}
+
+.ws-chat-change-mark.danger {
+  color: var(--ipx-danger);
+}
+
+.ws-chat-change-mark.brand {
+  color: var(--ipx-brand);
+}
+
+/* 每个文件的审阅状态：待审 / 已保留，点一下切换。 */
+
+.ws-chat-change-chip.on {
+  background: var(--ipx-ok-soft);
+  color: var(--ipx-ok);
+}
+
+.ws-chat-changes-bulk .btn {
+  height: 26px;
+}
+

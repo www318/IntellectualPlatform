@@ -1,0 +1,759 @@
+/* ---------------- workspace ---------------- */
+
+.ws-page {
+  height: calc(100vh - 40px - 30px - 50px);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.ws-page .page-head {
+  margin-bottom: 12px;
+}
+
+.ws-body {
+  display: grid;
+  grid-template-columns: var(--files-width, 248px) minmax(0, 1fr);
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+}
+
+/* 目录 + 编辑区 + 对话同屏。对话列宽度可拖动（280–900），折叠时整列移除。 */
+/* 加上 .with-files 提高优先级：herdr.css 里的 `.ws-body.with-files` 会把列数
+   改回两列，若只写 `.ws-body.with-chat` 会让对话落到隐式零宽列。 */
+.ws-body.with-files.with-chat {
+  grid-template-columns: var(--files-width, 248px) minmax(0, 1fr) min(var(--chat-width, 380px), 46vw);
+  grid-template-areas: "files main chat";
+}
+
+/* 对话在左：目录与编辑区依次右移。 */
+.ws-body.with-files.with-chat.chat-left {
+  grid-template-columns: min(var(--chat-width, 380px), 46vw) var(--files-width, 248px) minmax(0, 1fr);
+  grid-template-areas: "chat files main";
+}
+
+/* 对话居中：目录 | 对话 | 编辑区。 */
+.ws-body.with-files.with-chat.chat-center {
+  grid-template-columns: var(--files-width, 248px) min(var(--chat-width, 380px), 46vw) minmax(0, 1fr);
+  grid-template-areas: "files chat main";
+}
+
+/* 没有打开文件时主区不渲染，只剩目录与对话两列。 */
+.ws-body.with-files.with-chat.no-main {
+  grid-template-columns: var(--files-width, 248px) minmax(0, 1fr);
+  grid-template-areas: "files chat";
+}
+
+.ws-body.with-files.with-chat.chat-left.no-main {
+  grid-template-columns: min(var(--chat-width, 380px), 46vw) minmax(0, 1fr);
+  grid-template-areas: "chat files";
+}
+
+.ws-body.with-files.with-chat.chat-center.no-main {
+  grid-template-columns: var(--files-width, 248px) minmax(0, 1fr);
+  grid-template-areas: "files chat";
+}
+
+/* 收起目录后只剩编辑区与对话：显式两列，避免对话落进隐式栅格。 */
+.ws-body.with-chat {
+  grid-template-columns: minmax(0, 1fr) min(var(--chat-width, 380px), 46vw);
+  grid-template-areas: "main chat";
+}
+
+.ws-body.with-chat.chat-left,
+.ws-body.with-chat.chat-center {
+  grid-template-columns: min(var(--chat-width, 380px), 46vw) minmax(0, 1fr);
+  grid-template-areas: "chat main";
+}
+
+.ws-body.with-chat.no-main {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "chat";
+}
+
+.ws-body.with-chat .ws-file-panel {
+  grid-area: files;
+}
+
+.ws-body.with-chat .ws-main {
+  grid-area: main;
+}
+
+.ws-body.with-chat .ws-chat {
+  grid-area: chat;
+}
+
+.ws-chat {
+  position: relative;
+  container-type: inline-size;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--ipx-surface);
+}
+
+/* 对话宽度拖拽手柄：贴在面向编辑区的一侧，完全落在面板内，避免被 overflow 裁掉。 */
+.ws-chat-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 6;
+  width: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.ws-chat-resize.edge-left {
+  left: 0;
+}
+
+.ws-chat-resize.edge-right {
+  right: 0;
+}
+
+.ws-chat-resize:hover,
+.layout-resizing .ws-chat-resize {
+  background: var(--ipx-brand-soft);
+}
+
+.chat-top .spacer {
+  flex: 1;
+}
+
+/* 还没打开目录时的空状态：左边是「打开本地工作区」，右边仍然可以对话。 */
+.ws-open-cols {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 12px;
+  min-height: 0;
+}
+
+.ws-open-cols.with-chat {
+  grid-template-columns: minmax(0, 1fr) 380px;
+}
+
+@keyframes ws-open-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.ws-open-cols > * {
+  animation: ws-open-rise 280ms var(--ipx-ease-out) both;
+}
+
+.ws-open-cols.with-chat > *:nth-child(2) {
+  animation-delay: 60ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-open-cols > * {
+    animation: none;
+  }
+}
+
+.ws-chat .chat-top {
+  min-height: 44px;
+  padding: 10px 12px;
+}
+
+.ws-chat .ws-chat-title {
+  color: var(--ipx-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.ws-chat .chat-hint {
+  margin-left: auto;
+}
+
+.ws-chat .chat-scroll {
+  padding: 14px 14px 6px;
+}
+
+.ws-chat .chat-input {
+  margin: 6px 10px 10px;
+}
+
+.ws-chat .msg-user .bubble {
+  max-width: 88%;
+}
+
+.ws-chat .chat-intro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 32px 12px;
+}
+
+.chat-intro-mark {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  margin-bottom: 14px;
+  border: 1px solid var(--ipx-brand-line);
+  border-radius: 14px;
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand);
+}
+
+.ws-chat .chat-intro strong {
+  color: var(--ipx-ink);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.ws-chat .chat-intro p {
+  max-width: 34ch;
+  margin-top: 8px;
+  color: var(--ipx-muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+/* 空状态显示真实工作区上下文，避免只给一段泛泛的介绍。 */
+.chat-intro-context {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 10px;
+  max-width: 100%;
+  margin-top: 14px;
+  color: var(--ipx-muted);
+  font: 10.5px/1.7 var(--ipx-mono);
+}
+
+.chat-intro-context span {
+  white-space: nowrap;
+}
+
+.chat-intro-context span + span::before {
+  content: "·";
+  margin-right: 8px;
+  color: var(--ipx-line-strong);
+}
+
+.ws-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ws-main > .ws-editor {
+  flex: 1;
+}
+
+.ws-main > .ws-browser {
+  flex: 1;
+}
+
+.ws-browser {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ws-browser-head {
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.ws-browser-url {
+  height: 28px;
+  border: 1px solid var(--line);
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  color: var(--ink);
+}
+
+.ws-browser-url:focus {
+  outline: none;
+  border-color: var(--brand);
+}
+
+.ws-browser-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.ws-browser-host {
+  position: absolute;
+  inset: 0;
+}
+
+.ws-terminal {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  height: 252px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ws-terminal-title h2 {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.ws-term-dot.on {
+  background: var(--ipx-ok);
+}
+
+.ws-term-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  flex: none;
+  padding: 0 10px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.ws-term-tab {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  max-width: 160px;
+  height: 30px;
+  padding: 0 4px 0 8px;
+  font-size: 11px;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ws-term-tab:hover {
+  color: var(--ink);
+}
+
+.ws-term-tab.active {
+  color: var(--brand-deep);
+  border-bottom-color: var(--brand);
+}
+
+.ws-term-tab.exited .ws-term-tab-label {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+.ws-term-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-term-tab-close {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.ws-term-tab-close:hover {
+  color: var(--ink);
+  background: var(--line-2);
+}
+
+.ws-term-new {
+  flex: none;
+  width: 28px;
+  height: 30px;
+  font-size: 13px;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+}
+
+.ws-term-new:hover {
+  color: var(--brand-deep);
+}
+
+.ws-terminal-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 100%;
+  font-size: 11px;
+  color: var(--muted-2);
+}
+
+.ws-terminal-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.ws-terminal-host {
+  position: absolute;
+  inset: 0;
+  padding: 8px 0 8px 10px;
+  overflow: hidden;
+}
+
+.ws-tab.active {
+  color: var(--brand-deep);
+  border-bottom-color: var(--brand);
+}
+
+.ws-search input,
+.ws-create input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--ipx-surface-2);
+  outline: 0;
+  font-size: 11px;
+}
+
+.ws-search input:focus,
+.ws-create input:focus {
+  border-color: var(--brand-line);
+}
+
+.ws-new .btn {
+  flex: 1;
+}
+
+.ws-row.active {
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+}
+
+.ws-row.dir {
+  font-weight: 500;
+}
+
+button.ws-result:hover {
+  background: var(--surface);
+}
+
+.ws-result.static {
+  opacity: 0.6;
+}
+
+.ws-git-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 6px;
+  flex: none;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line-2);
+  font-size: 11px;
+}
+
+.ws-git-head .ws-git-branch,
+.ws-git-head .ws-branch {
+  min-width: 0;
+}
+
+.ws-git-head-btn {
+  flex: none;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ws-git-head-btn:hover:not(:disabled) {
+  border-color: var(--brand-line);
+  color: var(--brand-deep);
+}
+
+.ws-git-head-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ws-git-branch-state {
+  flex: none;
+  color: var(--muted-2);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.ws-git-files {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px;
+}
+
+.ws-git-conflicts {
+  flex: none;
+  padding: 8px 10px 0;
+}
+
+.ws-git-conflicts .io-block {
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.ws-git-file {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 4px 4px 4px 6px;
+  border-radius: 5px;
+}
+
+.ws-git-file:hover {
+  background: var(--surface);
+}
+
+.ws-git-file.active {
+  background: var(--brand-soft);
+}
+
+.ws-git-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px 0;
+  text-align: left;
+}
+
+.ws-git-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ws-git-ops {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.ws-git-file:hover .ws-git-ops,
+.ws-git-file.active .ws-git-ops {
+  opacity: 1;
+}
+
+.ws-git-op {
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--ipx-surface);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ws-git-op:hover:not(:disabled) {
+  border-color: var(--brand-line);
+  color: var(--brand-deep);
+}
+
+.ws-git-op:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.ws-git-branch {
+  overflow: hidden;
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-git-count {
+  flex: none;
+  color: var(--muted-2);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.ws-git-group {
+  margin-bottom: 6px;
+}
+
+.ws-git-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 3px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.ws-git-group-head span {
+  color: var(--muted-2);
+  font: 10px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-git-group-empty {
+  padding: 3px 8px 5px;
+  color: var(--muted-2);
+  font-size: 10.5px;
+}
+
+.ws-git-name {
+  flex: 1;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+.ws-git-line .chip {
+  flex: none;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 9.5px;
+}
+
+.ws-git-dir {
+  overflow: hidden;
+  color: var(--muted-2);
+  font: 10px var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-git-op.staged {
+  border: 0;
+  background: transparent;
+  color: var(--muted-2);
+  font: 9.5px var(--mono);
+  cursor: default;
+}
+
+.ws-git-op.danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.ws-git-commit {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.ws-git-commit-input {
+  width: 100%;
+  min-height: 48px;
+  max-height: 120px;
+  padding: 7px 8px;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--ipx-surface);
+  color: var(--ink);
+  font: 11.5px/1.5 inherit;
+  outline: 0;
+}
+
+.ws-git-commit-input:focus {
+  border-color: var(--brand-line);
+  box-shadow: 0 0 0 2px var(--brand-soft);
+}
+
+.ws-git-commit-btn {
+  height: 28px;
+  border: 1px solid var(--brand);
+  border-radius: 6px;
+  background: var(--brand);
+  color: var(--ipx-on-brand);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ws-git-commit-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ws-branch {
+  height: 24px;
+  max-width: 150px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--ipx-surface);
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 11px;
+  outline: 0;
+}
+
+.ws-branch:focus {
+  border-color: var(--brand-line);
+}
+
+.btn.danger {
+  border-color: var(--ipx-danger-soft);
+  color: var(--danger);
+}
+
+.btn.danger:hover {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.ws-git-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+.ws-commit textarea {
+  width: 100%;
+  min-height: 50px;
+  padding: 8px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--ipx-surface-2);
+  outline: 0;
+  resize: vertical;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
