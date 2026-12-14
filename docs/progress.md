@@ -12,7 +12,7 @@
 - **断流与刷新一致性**：流必须以 `[DONE]` 或非空 `finish_reason` 结束，否则抛 `model gateway stream ended before completion` 并 fail run（不再把半截回答当 completed）；`GET /api/agent/conversations/{id}` 增加 `runs`（状态/错误/答案），前端重新打开历史时把失败 run 恢复为失败气泡（刷新后不丢失失败态、不重发）。
 - **桌面可靠性**：900×600 两主题实测 U01（Skills 筛选/任务 6 个筛选 tab 全可达、无横向溢出）；U02 在真实 Monaco 用专用工作区文件逐字节验证 ⌘A/⌘V/⌘S/⌘Z/⇧⌘Z 与工具栏全选/撤销/重做、搜索框 ⌘A 作用域；U03 在 `chat-stream.ts` 加终态守卫，完成后迟到的 planner/step_started 事件不再改回“正在规划”，`ProcessTimeline` 在无步骤的完成消息上不再显示“正在规划步骤”。
 - **验证**：`npm run typecheck` 通过；desktop vitest **64 files / 448 passed**；`npm run tauri build` 成功（`Pegasus.app` 26.84 MiB、dmg 11.11 MiB，00:09）。后端全量 **2414 passed / 13 skipped / 1 failed / 84 errors**：84 errors 是未构建 MCP 七语言示例（既有环境问题），唯一 failure `test_db_pool.py::test_returned_connection_is_reused` 在基线 f530338 worktree 同样复现（非本轮回归，已记入 `docs/quality/known-test-failures.md`）。调用控制定向（含 M01/M03/M04 与 stream）均通过；UI 证据见 `build/desktop/qa/` 与 `/tmp` 日志。
-- **未执行**：B01–B03 的计数器样例/失败自动修复/回滚冲突检测没有产品级闭环（browser task 只在 Tauri 内、ux31 无 device、restore 无冲突检测），R01 所需构建摘要/产物追溯也未实现，均按“未执行”记录，不伪造；真实 DeepSeek 供应商本轮未做 M01–M04 验收，只在本地模拟供应商 + 真实后端/桌面路径完成。
+- **B03 冲突回滚（补充）**：`desktop/runtime/src/tools.rs` 在本地写入后保存备份 sidecar（after_sha256/after_text），`revert_file_checked` 发现 Agent 写入后又被手工修改就返回 `status=conflict` + before/agent/current，不覆盖文件；`RunDetailPage` 的“撤销/全部撤销”现在真的先调设备 `revert_local_file`，冲突时显示三方差异且不提交 rejected 结论（修掉原先只记审阅结论、不改磁盘的缺口）。`desktop/runtime` 90 passed、`desktop/src-tauri` 194 passed、desktop vitest 448 passed；浏览器 UI `B03_UI_OK true`。**仍未执行** B01/B02 的产品级计数器与自动修复闭环、R01 的产物/构建摘要追溯；真实 DeepSeek 供应商未做 M01–M04 验收；B03 未在 B02 自动修复进程内复验。
 
 ## 桌面端全功能巡检与修复（2026-12-14）
 

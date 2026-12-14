@@ -1,4 +1,4 @@
-# Pegasus 优化方案 P0 验收记录（调用控制 + 桌面可靠性）
+# Pegasus 优化方案验收记录（P0 调用控制 + 桌面可靠性 + B03 冲突回滚）
 
 日期：2026-12-15
 
@@ -8,7 +8,7 @@
 
 责任人：lead（本轮 P0 实现与验证）
 
-本记录只覆盖本轮实际执行并有证据的条目。方案中的 P1（B01–B03）与 P2（R01）未通过任何验收，见 §3。
+本记录只覆盖本轮实际执行并有证据的条目。P1 中只有 B03 的冲突回滚机制完成验证（见 §2、§6）；B01、B02 与 P2 R01 未执行。
 
 ## 1. 环境与数据
 
@@ -35,7 +35,7 @@
 | U03 | 通过 | 浏览器级 route 注入 SSE：`run` → `planner` → `delta` → `done completed`，随后迟到 `planner(step_id=p-late)` 与 `step_started(s-late)`。 | 完成后 1.5s 页面仍显示“已完成回答”和“已完成”，文本中不出现“正在规划”，终态不被覆盖；`ERRORS 0`。相关单测覆盖“完成后迟到事件不能改回 streaming”。 | `build/desktop/qa/u03-late-planner.png`；`/tmp/desktop-u03.log`；`desktop/src/app/pages/workspace/chat/ProcessTimeline.test.tsx`；lead |
 | B01 | 未执行 | 计划样例：隔离本地计数器（0→+→+→2→-→1→reset→0，刷新 0）。 | 本轮未建立从需求→规划→修改→启动→浏览器断言→交付的产品级闭环，也没有计数器样例产物；不能用人工写的页面冒充该闭环。 | 缺口：现有 browser runtime 只在 Tauri 内、ux31 租户无已配对 device，未发现交付任务/构建摘要实现；lead |
 | B02 | 未执行 | 人为令减号失效 → 首轮应准确失败 → 自动修复（至多 2 轮）→ 全量重跑。 | 未运行；前置 B01 与自动修复/尝试编号记录尚不成立。 | 同上；lead |
-| B03 | 未执行 | 修复中手工修改同一文件，再请求回滚，须检出冲突并保留人工修改、可看差异。 | 未运行。当前 `workspace/store.py::restore` 直接 rmtree 后 rename，`git_local.rs::checkpoint_restore` 直接 `git read-tree --reset -u`，均无冲突检测；不能标为通过。 | 代码核对：`services/workspace/store.py:345`、`desktop/src-tauri/src/workspace/git_local.rs:670`；lead |
+| B03 | 通过（机制级：冲突检出 + 三方差异 + 本机撤销接线；未在 B02 自动修复进程内复验） | 本地 `write_file`/`delete_file` 写入（sidecar 记录 after_sha256），手工改写/重建当前文件后调用 `revert_file_checked`；浏览器级以 `revert_local_file` 返回 conflict 的 Tauri mock 驱动 `RunDetailPage` 的“撤销”与“全部撤销”。 | Rust：冲突时返回 `status=conflict`（含 before/agent/current 三版），不写盘、人工内容保留，`revert_file` 报 Conflict，错误目标 InvalidArgument 拒绝；成功匹配才回滚。UI：点击撤销/全部撤销弹出“回滚已暂停”，列出“① 原始→② Agent 后 / ②→③ 当前（手工）”，不 POST 决策、仍保留待决与撤销按钮；全流程 revert 调用 2 次、POST 0 次。 | `desktop/runtime/src/tools.rs` 3 个新测试；`desktop/src/file-history.ts`；`desktop/src/app/pages/RunDetailPage.tsx`；`build/desktop/qa/b03-conflict.png`；`/tmp/desktop-b03-ui.log`；lead |
 | R01 | 未执行 | 退出应用重开，核对项目/任务恢复、无重复请求、可追溯产物与构建摘要。 | 本轮未对最终构建做 R01 全流程复核；构建产物摘要/版本追溯尚未实现，不沿用历史重启结论。 | 缺口：缺交付产物与构建摘要记录；lead |
 
 补充：M01–M04 的本轮对象是隔离租户内的本地模拟供应商；真实 DeepSeek 供应商只做过此前的普通对话验证，未纳入本轮调用控制验收。P0-A 的关键安全断言（越权外发为零）由 `tests/test_model_call_control.py`
@@ -43,7 +43,7 @@
 
 ## 3. 当前未完成的边界
 
-- B01–B03 没有产品级“编程交付/修复尝试/冲突回滚”实现，本轮只做了缺口核对，未伪造通过证据。
+- B01、B02 没有产品级“编程交付/自动修复尝试”实现，本轮只做了缺口核对，未伪造通过证据。B03 只完成冲突回滚机制验证（§6），尚未在完整的自动修复进程内复验。
 - R01 的“可追溯产物与每次构建内容摘要”不存在，未执行。
 - U02 的原生 macOS 编辑菜单入口没有单独执行；本轮验证的是捕获键盘事件与工具栏命令，二者均逐字节正确。
 - 真实供应商路径（DeepSeek）不在本轮 M01–M04 证据里；模拟供应商通过后仍需按计划单独授权再做真实供应商复验。
@@ -61,6 +61,9 @@
 | `python3 scripts/export_openapi.py --check` | 通过 | OpenAPI 路径 414、操作 505 |
 | `python3 scripts/doc_facts.py --check` | 通过（V154） | — |
 | `python3 scripts/check_migration_integrity.py` | 提交后通过：146 个迁移，双目录一致，版本唯一 | 未提交前只报 V154 尚未纳入 Git，属预期 |
+| B03 Rust：`cd desktop/runtime && cargo test --offline` | 通过：90 passed；另 `cd desktop/src-tauri && cargo test --offline` 194 passed | 新增 3 个冲突测试（§6） |
+| B03 前端：`cd desktop && npm run typecheck` / `npm run test` | 通过；64 文件 / 448 passed | 新增/修改文件类型通过；重新跑全量 vitest |
+| B03 浏览器 UI：`/tmp/desktop-b03-ui.mjs` | `B03_UI_OK true`（revert 调用 2 次、决策 POST 0 次；真实 404 资源噪声 3 条） | 日志 `/tmp/desktop-b03-ui.log`；截图 `build/desktop/qa/b03-conflict.png` |
 
 ## 5. 已知风险与后续
 
@@ -69,3 +72,11 @@
 - 原生 macOS 编辑菜单入口、全屏最小窗口的原生滚动、以及跨平台（Windows/Linux）行为未覆盖。
 
 证据文件：`build/desktop/qa/p0/` 保存了脚本、日志与 `pytest-full-p0.log` 副本；截图在 `build/desktop/qa/`。两份目录都被 `.gitignore` 忽略，以本报告的测试名及源码提交为准可复跑。
+
+## 6. B03 冲突回滚机制补充验证（2026-12-15）
+
+- **真正的缺口**：`RunDetailPage` 的“撤销/全部撤销”原先只向 `/change-set-files/{id}/decision` 写入审阅结论，不调用设备的文件还原；`desktop/runtime` 的 `revert_file` 也无条件覆盖备份，不检查 Agent 写入后是否又被人工修改；`workspace/store.py::restore` 与 `git_local.rs::checkpoint_restore` 仍是整树恢复，不能用于“保留人工修改”的回滚。
+- **设备侧**：`desktop/runtime/src/tools.rs` 在每次 `write_file`/`delete_file` 后为备份 token 写 `.expectation.json`（授权目标、after 是否存在、after_sha256、after_text）。`revert_file_checked` 比较当前文件与 after：不一致即返回 `status=conflict`、`before/agent/current` 三版内容并拒绝写盘；`revert_file` 把它暴露为 `ToolError::Conflict`；非法/错配备份目标直接 InvalidArgument。旧备份没有 sidecar 时保留原兼容行为。
+- **UI**：`desktop/src/file-history.ts` 新增三方差异对话框（`role=dialog`，“回滚已暂停”）；`RunDetailPage` 的单个“撤销”与“全部撤销”都先调用本机 `revertLocalWrite(workspace,path,backup)`，冲突时弹三方差异并**不**提交拒绝结论；全部撤销逐文件还原、每成功一个才记录 rejected，遇到冲突就停止，避免“界面已撤销、磁盘仍为新”的假状态。
+- **验证**：`desktop/runtime` → 90 passed（新用例 `reverting_refuses_to_overwrite_edits_made_after_the_agent_write`、`restoring_a_deleted_file_refuses_when_it_was_recreated_by_hand`、`a_backup_token_cannot_be_applied_to_a_different_target`）；`desktop/src-tauri` → 194 passed；desktop `typecheck` 通过、vitest **64 文件 / 448 passed**。浏览器级（Vite + Tauri mock）：`B03_UI_OK true`，冲突对话框含三段值（80%、100%、90% 手工），两个撤销入口各调 revert 1 次，决策 POST 0 次；证据 `/tmp/desktop-b03-ui.log`、`build/desktop/qa/b03-conflict.png`。
+- **边界**：B03 未在 B02 的自动失败修复/重建进程中串行执行；Rust 测试走真实文件与备份，浏览器 UI 的 `revert_local_file` 为明确标注的 mock（真实 Tauri 命令只是薄封装 `revert_file_checked`，其逻辑由 Rust 测试覆盖）。未涉及 `workspace/store.py` 与 Git checkpoint 的整树恢复工具，它们仍不承诺冲突检测。
