@@ -129,6 +129,10 @@ pub enum ToolError {
     /// `stale_target:`（快照已失效，必须重新观察）、`ambiguous_target:`（目标不唯一）。
     #[error("{0}")]
     Computer(String),
+    /// 回滚前发现文件在 Agent 写入后又被改动过。桌面端会单独展示三方差异，
+    /// 设备工具调用则把冲突作为错误交还给 Agent，绝不能静默覆盖用户内容。
+    #[error("{0}")]
+    Conflict(String),
     #[error("could not run the command: {0}")]
     Command(String),
     #[error("tool task failed: {0}")]
@@ -553,6 +557,7 @@ fn delete_file(
     let bytes = metadata.len();
     let backup = backup_existing(workspace, &path, requested, limits)?;
     fs::remove_file(&path).map_err(|source| io_error(&path, source))?;
+    remember_backup_after(workspace, backup.as_deref(), &path, None);
     Ok(json!({
         "path": workspace.display_path(&path),
         "bytes": bytes,
@@ -909,6 +914,9 @@ fn write_with_backup(
 ) -> Result<Option<String>, ToolError> {
     let backup = backup_existing(workspace, path, requested, limits)?;
     write_atomically(path, bytes)?;
+    if let Some(token) = backup.as_deref() {
+        remember_backup_after(workspace, Some(token), path, Some(bytes));
+    }
     Ok(backup)
 }
 
@@ -1473,6 +1481,7 @@ fn prune_history(directory: &Path) {
     let mut names: Vec<String> = reader
         .filter_map(Result::ok)
         .map(|entry| entry.file_name().to_string_lossy().to_string())
+        .filter(|name| name.ends_with(".bak"))
         .collect();
     if names.len() <= 50 {
         return;
@@ -1480,7 +1489,67 @@ fn prune_history(directory: &Path) {
     names.sort();
     for name in &names[..names.len() - 50] {
         let _ = fs::remove_file(directory.join(name));
+        let _ = fs::remove_file(directory.join(format!("{name}.expectation.json")));
     }
+}
+
+/// 备份的“写入后状态”。只在本次进程真正写成功后写入；旧版本留下的备份没有
+/// 这份元数据，仍保持原来的回滚行为（不能凭猜测认定发生冲突）。
+///
+/// 内容放在 history_dir 下、由已校验的备份 token 派生，不进入用户仓库。
+/// 保存写入后的文本是为了在冲突时给界面展示三方差异，而不是只给一句报错。
+fn remember_backup_after(
+    workspace: &Workspace,
+    token: Option<&str>,
+    path: &Path,
+    after: Option<&[u8]>,
+) {
+    let Some(token) = token else { return };
+    let Ok(backup) = backup_path(workspace, token) else { return };
+    let mut name = backup.file_name().unwrap_or_default().to_os_string();
+    name.push(".expectation.json");
+    let expectation = backup.with_file_name(name);
+    let target = workspace.display_path(path);
+    let value = match after {
+        Some(bytes) => json!({
+            "version": 1,
+            "target": target,
+            "after_present": true,
+            "after_sha256": sha256_hex(bytes),
+            "after_text": String::from_utf8_lossy(bytes),
+        }),
+        None => json!({
+            "version": 1,
+            "target": target,
+            "after_present": false,
+            "after_sha256": Value::Null,
+            "after_text": Value::Null,
+        }),
+    };
+    if let Err(error) = fs::write(&expectation, serde_json::to_vec(&value).unwrap_or_default()) {
+        // 写入已经成功，这里失败不能反过来让写操作报错；但必须留下痕迹。
+        eprintln!(
+            "warning: could not record the post-write state for backup {token}: {error}"
+        );
+    }
+}
+
+fn read_backup_expectation(
+    workspace: &Workspace,
+    token: &str,
+) -> Result<Option<Value>, ToolError> {
+    let backup = backup_path(workspace, token)?;
+    let mut name = backup.file_name().unwrap_or_default().to_os_string();
+    name.push(".expectation.json");
+    let expectation = backup.with_file_name(name);
+    let bytes = match fs::read(&expectation) {
+        Ok(bytes) => bytes,
+        Err(source) if source.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(source) => return Err(io_error(&expectation, source)),
+    };
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|error| ToolError::InvalidArgument(format!("backup expectation is invalid: {error}")))
 }
 
 /// 备份凭证只允许是一个文件名：拒绝子目录与 `..`，防止读到别的路径。
@@ -1506,12 +1575,86 @@ pub fn read_backup(workspace: &Workspace, token: &str) -> Result<Value, ToolErro
 }
 
 /// 用一份备份恢复目标文件（撤销一次 Agent 写入）。
+///
+/// 如果备份记录了“Agent 写入后”的状态，而目标文件现在又不是那个状态，说明
+/// 有人在那之后继续编辑过它：拒绝覆盖并返回冲突详情。设备工具调用需要把冲突
+/// 当成错误交给 Agent；桌面端用 [`revert_file_checked`] 拿到结构化结果并展示
+/// 三方差异。对没有元数据的旧备份保持原先行为。
 pub fn revert_file(workspace: &Workspace, token: &str, target: &str) -> Result<Value, ToolError> {
+    let outcome = revert_file_checked(workspace, token, target)?;
+    if outcome.get("status").and_then(Value::as_str) == Some("conflict") {
+        return Err(ToolError::Conflict(
+            outcome
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("文件在 Agent 写入后已被改动，回滚已取消")
+                .to_string(),
+        ));
+    }
+    Ok(outcome)
+}
+
+/// 桌面端撤销入口：冲突不算异常，而是返回可展示的 `status: "conflict"`。
+/// 返回字段只在冲突时包含 `before`（写入前备份）、`agent`（Agent 写入后）和
+/// `current`（当前手工版本）；`null` 表示该状态下文件不存在。
+pub fn revert_file_checked(
+    workspace: &Workspace,
+    token: &str,
+    target: &str,
+) -> Result<Value, ToolError> {
     let backup = backup_path(workspace, token)?;
     let bytes = fs::read(&backup).map_err(|source| io_error(&backup, source))?;
     let path = resolve_target(workspace, target)?;
+    let display_path = workspace.display_path(&path);
+
+    if let Some(expectation) = read_backup_expectation(workspace, token)? {
+        let expected_target = expectation
+            .get("target")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if expected_target != display_path {
+            return Err(ToolError::InvalidArgument(format!(
+                "这份备份属于 {expected_target}，不能用来回滚 {display_path}"
+            )));
+        }
+        let current = match fs::read(&path) {
+            Ok(bytes) => Some(bytes),
+            Err(source) if source.kind() == std::io::ErrorKind::NotFound => None,
+            Err(source) => return Err(io_error(&path, source)),
+        };
+        let after_present = expectation
+            .get("after_present")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let expected_sha = expectation
+            .get("after_sha256")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let unchanged = match current.as_deref() {
+            Some(bytes) => after_present && sha256_hex(bytes) == expected_sha,
+            None => !after_present,
+        };
+        if !unchanged {
+            return Ok(json!({
+                "status": "conflict",
+                "conflict": true,
+                "reverted": false,
+                "path": display_path,
+                "message": "文件在 Agent 写入后又被改动过。为保留手工修改，本次没有覆盖当前文件；请查看三方差异后再处理。",
+                "before": String::from_utf8_lossy(&bytes),
+                "agent": expectation.get("after_text").cloned().unwrap_or(Value::Null),
+                "current": current
+                    .as_deref()
+                    .map(|bytes| Value::String(String::from_utf8_lossy(bytes).to_string()))
+                    .unwrap_or(Value::Null),
+            }));
+        }
+    }
+
     write_atomically(&path, &bytes)?;
     Ok(json!({
+        "status": "reverted",
+        "conflict": false,
         "path": workspace.display_path(&path),
         "bytes": bytes.len(),
         "reverted": true,
@@ -2038,6 +2181,80 @@ mod tests {
             fs::read_to_string(dir.path().join("notes.md")).unwrap(),
             "# 周报\n完成度 80%"
         );
+    }
+
+    #[test]
+    fn reverting_refuses_to_overwrite_edits_made_after_the_agent_write() {
+        let (dir, workspace) = setup();
+        let result = execute(
+            &workspace,
+            LOCAL_WRITE_FILE,
+            &json!({"path": "notes.md", "content": "agent version"}),
+            &Limits::default(),
+        )
+        .unwrap();
+        let token = result["backup"].as_str().expect("overwrite should produce a backup");
+        std::fs::write(dir.path().join("notes.md"), "hand edited after agent").unwrap();
+
+        let outcome = revert_file_checked(&workspace, token, "notes.md").unwrap();
+        assert_eq!(outcome["status"], json!("conflict"));
+        assert_eq!(outcome["conflict"], json!(true));
+        assert_eq!(outcome["reverted"], json!(false));
+        assert_eq!(outcome["before"], json!("# 周报\n完成度 80%"));
+        assert_eq!(outcome["agent"], json!("agent version"));
+        assert_eq!(outcome["current"], json!("hand edited after agent"));
+        assert_eq!(
+            fs::read_to_string(dir.path().join("notes.md")).unwrap(),
+            "hand edited after agent"
+        );
+
+        // 设备工具调用走 revert_file：冲突必须是错误，不能被当成回滚成功。
+        let error = revert_file(&workspace, token, "notes.md").unwrap_err();
+        assert!(matches!(error, ToolError::Conflict(_)), "{error}");
+        assert_eq!(
+            fs::read_to_string(dir.path().join("notes.md")).unwrap(),
+            "hand edited after agent"
+        );
+    }
+
+    #[test]
+    fn restoring_a_deleted_file_refuses_when_it_was_recreated_by_hand() {
+        let (dir, workspace) = setup();
+        std::fs::write(dir.path().join("manual.md"), "before delete").unwrap();
+        let removed = execute(
+            &workspace,
+            LOCAL_DELETE_FILE,
+            &json!({"path": "manual.md"}),
+            &Limits::default(),
+        )
+        .unwrap();
+        let token = removed["backup"].as_str().expect("delete should produce a backup");
+        std::fs::write(dir.path().join("manual.md"), "recreated by hand").unwrap();
+
+        let outcome = revert_file_checked(&workspace, token, "manual.md").unwrap();
+        assert_eq!(outcome["status"], json!("conflict"));
+        assert_eq!(outcome["agent"], Value::Null);
+        assert_eq!(outcome["current"], json!("recreated by hand"));
+        assert_eq!(
+            fs::read_to_string(dir.path().join("manual.md")).unwrap(),
+            "recreated by hand"
+        );
+    }
+
+    #[test]
+    fn a_backup_token_cannot_be_applied_to_a_different_target() {
+        let (_dir, workspace) = setup();
+        let result = execute(
+            &workspace,
+            LOCAL_WRITE_FILE,
+            &json!({"path": "notes.md", "content": "agent version"}),
+            &Limits::default(),
+        )
+        .unwrap();
+        let token = result["backup"].as_str().unwrap();
+        let error = revert_file_checked(&workspace, token, "other.md").unwrap_err();
+        assert!(matches!(error, ToolError::InvalidArgument(_)), "{error}");
+        assert!(error.to_string().contains("不能用来回滚"));
     }
 
     #[test]

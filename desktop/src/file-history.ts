@@ -22,6 +22,17 @@ export interface FileWriteNotice {
   onReverted?: () => void;
 }
 
+export interface RevertLocalWriteResult {
+  status?: "reverted" | "conflict";
+  reverted?: boolean;
+  conflict?: boolean;
+  path?: string;
+  message?: string;
+  before?: string;
+  agent?: string | null;
+  current?: string | null;
+}
+
 type DiffRow = { kind: "same" | "add" | "del"; text: string };
 
 const MAX_DIFF_LINES = 2000;
@@ -214,15 +225,99 @@ function renderDiffModal(input: {
   });
 }
 
+/**
+ * 回滚冲突时的三方视图：先展示“原始版本 → Agent 写入后”，再展示“Agent
+ * 写入后 → 当前手工版本”。双栏差异串起来即覆盖备份、Agent 结果和当前文件
+ * 三个版本，避免只给一句“冲突了”却无法判断该怎么合并。
+ */
+function renderConflictModal(input: {
+  path: string;
+  message: string;
+  before: string;
+  agent: string | null;
+  current: string | null;
+}): void {
+  closeDiff();
+  const agentText = input.agent ?? "";
+  const currentText = input.current ?? "";
+  const first = lineDiff(input.before, agentText);
+  const second = lineDiff(agentText, currentText);
+  const rows = (items: DiffRow[]) => items
+    .map((row) => {
+      const mark = row.kind === "add" ? "+" : row.kind === "del" ? "−" : " ";
+      return `<div class="agent-diff-line ${row.kind}"><span class="agent-diff-mark">${mark}</span><span class="agent-diff-text">${esc(row.text) || " "}</span></div>`;
+    })
+    .join("");
+
+  const overlay = document.createElement("div");
+  overlay.id = "agent-diff-overlay";
+  overlay.className = "agent-diff-overlay";
+  overlay.innerHTML = `<section class="agent-diff agent-conflict" role="dialog" aria-label="回滚冲突：文件已被再次修改">
+    <header>
+      <div>
+        <strong>回滚已暂停 · ${esc(input.path)}</strong>
+        <small>未覆盖当前文件</small>
+      </div>
+      <button type="button" class="icon-btn" data-diff-close title="关闭">✕</button>
+    </header>
+    <div class="agent-conflict-body">
+      <p class="agent-conflict-message">${esc(input.message)}</p>
+      <p class="agent-conflict-note">当前文件没有被覆盖。请先比较下面三个版本，手动合并或另存后再决定是否重试回滚。</p>
+      <section>
+        <h4 class="agent-conflict-heading">① 原始版本 → ② Agent 写入后${input.agent === null ? "（该步骤已删除文件）" : ""}</h4>
+        <div class="agent-diff-body">${rows(first.rows)}</div>
+      </section>
+      <section>
+        <h4 class="agent-conflict-heading">② Agent 写入后 → ③ 当前版本${input.current === null ? "（当前文件已不存在）" : "（已被手工修改）"}</h4>
+        <div class="agent-diff-body">${rows(second.rows)}</div>
+      </section>
+    </div>
+    <footer>
+      <span>已检出冲突，回滚没有修改磁盘。请手动处理三个版本的差异。</span>
+      <span class="agent-diff-actions">
+        <button type="button" class="btn sm primary" data-diff-close>关闭</button>
+      </span>
+    </footer>
+  </section>`;
+  document.body.append(overlay);
+  overlay.addEventListener("click", (event) => {
+    const target = event.target as HTMLElement;
+    if (target === overlay || target.closest("[data-diff-close]")) closeDiff();
+  });
+}
+
+/** 供运行详情等其他撤销入口复用冲突视图。 */
+export function showRevertConflict(
+  result: RevertLocalWriteResult,
+  fallbackPath: string,
+): void {
+  renderConflictModal({
+    path: result.path ?? fallbackPath,
+    message: result.message ?? "文件在 Agent 写入后又被改动过，为保留手工修改，本次没有覆盖当前文件。",
+    before: result.before ?? "",
+    agent: typeof result.agent === "string" ? result.agent : null,
+    current: typeof result.current === "string" ? result.current : null,
+  });
+}
+
 /** 从设备备份还原一个文件；供"拒绝改动"和撤销提示共用。 */
-export async function revertLocalWrite(workspace: string, path: string, backup: string): Promise<void> {
-  await invoke("revert_local_file", { workspace, path, backup });
+export async function revertLocalWrite(
+  workspace: string,
+  path: string,
+  backup: string,
+): Promise<RevertLocalWriteResult> {
+  return invoke<RevertLocalWriteResult>("revert_local_file", { workspace, path, backup });
 }
 
 async function revertWrite(notice: FileWriteNotice): Promise<void> {
   if (!notice.backup) return;
   try {
-    await revertLocalWrite(notice.workspace, notice.path, notice.backup);
+    const result = await revertLocalWrite(notice.workspace, notice.path, notice.backup);
+    if (result?.conflict || result?.status === "conflict") {
+      showNoticeMessage(`未撤销：${notice.path} 在 Agent 写入后又被改动，当前内容已保留`);
+      showRevertConflict(result, notice.path);
+      return;
+    }
     showNoticeMessage(`已撤销对 ${notice.path} 的修改`);
     closeNotice();
     notice.onReverted?.();

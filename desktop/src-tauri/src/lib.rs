@@ -253,7 +253,7 @@ async fn revert_local_file(
 ) -> Result<Value, String> {
     tokio::task::spawn_blocking(move || {
         let workspace = Workspace::open(&workspace).map_err(|error| error.to_string())?;
-        tools::revert_file(&workspace, &backup, &path).map_err(|error| error.to_string())
+        tools::revert_file_checked(&workspace, &backup, &path).map_err(|error| error.to_string())
     })
     .await
     .map_err(|error| format!("tool task failed: {error}"))?

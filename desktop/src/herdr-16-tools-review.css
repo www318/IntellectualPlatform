@@ -533,6 +533,49 @@
   gap: 8px;
 }
 
+.agent-diff.agent-conflict {
+  width: min(980px, 94vw);
+}
+
+.agent-conflict-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 16px;
+}
+
+.agent-conflict-body > section + section {
+  margin-top: 14px;
+}
+
+.agent-conflict-message {
+  margin: 0 0 6px;
+  color: var(--ipx-ink);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.agent-conflict-note {
+  margin: 0 0 12px;
+  color: var(--ipx-muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.agent-conflict-heading {
+  margin: 0 0 6px;
+  color: var(--ipx-ink-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.agent-conflict-body .agent-diff-body {
+  flex: none;
+  max-height: 30vh;
+  border: 1px solid var(--ipx-line);
+  border-radius: 8px;
+}
+
 @keyframes ipx-write-in {
   from {
     opacity: 0;

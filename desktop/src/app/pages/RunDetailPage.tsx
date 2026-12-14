@@ -11,7 +11,7 @@ import type {
 } from "../../types";
 import type { GitFile } from "../../workspace";
 import { fmtBytes, fmtDuration, fmtTime, statusMeta, toast } from "../../ui";
-import { openFileDiff } from "../../file-history";
+import { openFileDiff, revertLocalWrite, showRevertConflict } from "../../file-history";
 import { client, answerControlTask, cancelControlTask, getControlTask, getControlTaskEvents, resumeControlTask } from "../api";
 import type { TaskControlSnapshot } from "../api";
 import { CONNECTION_META } from "../realtime/labels";
@@ -310,12 +310,32 @@ export function RunDetailPage({ runId }: { runId: string }) {
     };
   }, [runId]);
 
-  async function decideFile(fileId: string, decision: "accepted" | "rejected") {
+  /** 拒绝只是审阅结论，真正的内容还原发生在持有文件的这台设备上。 */
+  async function revertFileOnDevice(file: ChangeSetFile): Promise<boolean> {
+    const root = currentWorkspaceRoot();
+    if (!root) {
+      toast("先在代码工作台打开这次运行写入的工作区，才能撤销本机上的文件修改", "warn");
+      return false;
+    }
+    if (!file.backup) {
+      toast(`「${file.path}」没有修改前备份，无法从本机撤销内容`, "warn");
+      return false;
+    }
+    const result = await revertLocalWrite(root, file.path, file.backup);
+    if (result?.conflict || result?.status === "conflict") {
+      showRevertConflict(result, file.path);
+      return false;
+    }
+    return true;
+  }
+
+  async function decideFile(file: ChangeSetFile, decision: "accepted" | "rejected") {
     if (busyFile) return;
-    setBusyFile(fileId);
+    setBusyFile(file.id);
     try {
+      if (decision === "rejected" && !(await revertFileOnDevice(file))) return;
       const result = await client.request<{ change_set: ChangeSet }>(
-        `/change-set-files/${encodeURIComponent(fileId)}/decision`,
+        `/change-set-files/${encodeURIComponent(file.id)}/decision`,
         { method: "POST", body: { decision, note: "" } },
       );
       setChanges(result.change_set);
@@ -330,6 +350,21 @@ export function RunDetailPage({ runId }: { runId: string }) {
     if (busyFile) return;
     setBusyFile(runId);
     try {
+      if (decision === "rejected") {
+        // 「全部撤销」也要真正还原设备上的文件。逐个文件先还原、再记录结论：
+        // 中途遇到冲突时，已经还原的文件有真实结论，冲突文件保持待决，不会出现
+        // “界面已撤销但磁盘仍是新内容”的假状态。
+        const pending = changeFiles.filter((file) => file.decision !== "rejected");
+        for (const file of pending) {
+          if (!(await revertFileOnDevice(file))) return;
+          const result = await client.request<{ change_set: ChangeSet }>(
+            `/change-set-files/${encodeURIComponent(file.id)}/decision`,
+            { method: "POST", body: { decision: "rejected", note: "" } },
+          );
+          setChanges(result.change_set);
+        }
+        return;
+      }
       const result = await client.request<{ change_set: ChangeSet }>(
         `/runs/${encodeURIComponent(runId)}/changes/decision`,
         { method: "POST", body: { decision, note: "" } },
@@ -668,7 +703,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
                               <button
                                 className="btn sm primary"
                                 type="button"
-                                onClick={() => void decideFile(file.id, "accepted")}
+                                onClick={() => void decideFile(file, "accepted")}
                               >
                                 接受
                               </button>
@@ -685,7 +720,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
                                 <button
                                   className="btn sm"
                                   type="button"
-                                  onClick={() => void decideFile(file.id, "rejected")}
+                                  onClick={() => void decideFile(file, "rejected")}
                                 >
                                   撤销
                                 </button>
