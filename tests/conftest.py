@@ -353,6 +353,7 @@ def _ensure_database() -> None:
     import psycopg
 
     database = TEST_DATABASE_URL.rsplit("/", 1)[-1]
+    _assert_safe_to_drop(database)
     admin_url = TEST_DATABASE_URL.rsplit("/", 1)[0] + "/postgres"
     with psycopg.connect(admin_url, autocommit=True) as connection:
         # A fresh database per session keeps migration checksums irrelevant and
@@ -369,6 +370,24 @@ def _ensure_database() -> None:
         # one the development stack runs against, and rewriting the credential
         # would lock every running service out. Isolation tests use
         # `runtime_connection()`, which switches role instead.
+
+
+def _assert_safe_to_drop(database: str) -> None:
+    """Refuse to drop a database whose name does not say it is a test database.
+
+    ``_ensure_database`` drops the target database before recreating it, even
+    when ``IPX_TEST_DATABASE_URL`` names it explicitly. A typo that points the
+    suite at a development or production database would therefore destroy it
+    on the next run. Names that contain ``test`` (the default ``ipx_test_<pid>``
+    and CI's ``ipx_test``) pass; anything else needs ``IPX_TEST_ALLOW_DROP=1``.
+    """
+    if "test" in database.lower() or os.getenv("IPX_TEST_ALLOW_DROP") == "1":
+        return
+    raise RuntimeError(
+        f"refusing to DROP DATABASE {database!r}: the name does not contain 'test'. "
+        "Point IPX_TEST_DATABASE_URL at a dedicated test database, or set "
+        "IPX_TEST_ALLOW_DROP=1 if dropping this database is really intended."
+    )
 
 
 FLYWAY_HISTORY = (
@@ -423,15 +442,27 @@ _TEST_DATABASE_STATE = {"initialised": False}
 
 
 def pytest_collection_modifyitems(session, items, config):
-    """Reject duplicate session DB fixtures instead of silently double-migrating."""
-    definitions = getattr(session._fixturemanager, "_arg2fixturedefs", {}).get(
-        "_test_database", []
-    )
-    if len(definitions) > 1:
-        raise pytest.UsageError(
-            "_test_database is defined more than once; a subdirectory conftest "
-            "must not override the session database fixture"
-        )
+    """Reject duplicate session DB fixtures instead of silently double-migrating.
+
+    A subdirectory conftest that redefines ``_test_database`` makes the items in
+    that directory use the second definition while every other item still uses
+    this one. Both session fixtures initialise, and the second ``DROP DATABASE``
+    takes away the database the first one is using.
+
+    Only items in subdirectories can see a second definition, so root-level
+    items are skipped. ``FixtureManager.getfixturedefs`` is used instead of the
+    private ``_arg2fixturedefs`` mapping, which no longer exists in pytest 9.
+    """
+    tests_root = Path(__file__).parent
+    for item in items:
+        if Path(str(item.fspath)).parent == tests_root:
+            continue
+        definitions = session._fixturemanager.getfixturedefs("_test_database", item) or ()
+        if len(definitions) > 1:
+            raise pytest.UsageError(
+                f"_test_database is defined more than once for {item.nodeid}; "
+                "a subdirectory conftest must not override the session database fixture"
+            )
 
 
 @pytest.fixture(scope="session", autouse=True)

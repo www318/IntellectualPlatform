@@ -1,3 +1,12 @@
+import {
+  ApiError,
+  SessionStore,
+  createApiClient,
+  type RequestOptions,
+  type StreamEvent,
+  type TokenPair,
+  type TokenStorage,
+} from "@ipx/ui-contract";
 import type {
   AgentDelegation,
   AgentDelegationResult,
@@ -106,12 +115,32 @@ const SLUG_KEY = "ipx_tenant_slug";
  */
 export const API_BASE: string = (import.meta.env.VITE_API_BASE ?? "/api").replace(/\/+$/, "");
 
-export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
-    super(message);
-    this.name = "ApiError";
+export { ApiError };
+
+/**
+ * 令牌仍然放在 web 原来的 localStorage 键里。`SessionStore` 持有共享客户端读的
+ * 内存副本；界面继续同步读 localStorage，所以首屏就能读到已登录的令牌，不必等
+ * hydrate。
+ */
+class LocalTokenStorage implements TokenStorage {
+  async load(): Promise<TokenPair> {
+    return { access: localStorage.getItem(TOKEN_KEY), refresh: localStorage.getItem(REFRESH_KEY) };
+  }
+
+  async save(pair: TokenPair): Promise<void> {
+    if (pair.access) localStorage.setItem(TOKEN_KEY, pair.access);
+    else localStorage.removeItem(TOKEN_KEY);
+    if (pair.refresh) localStorage.setItem(REFRESH_KEY, pair.refresh);
+    else localStorage.removeItem(REFRESH_KEY);
+  }
+
+  async clear(): Promise<void> {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(REFRESH_KEY);
   }
 }
+
+const tokenStore = new SessionStore(new LocalTokenStorage());
 
 export const session = {
   token(): string | null {
@@ -126,78 +155,57 @@ export const session = {
   set(token: string, tenantSlug?: string, refreshToken?: string): void {
     localStorage.setItem(TOKEN_KEY, token);
     if (tenantSlug) localStorage.setItem(SLUG_KEY, tenantSlug);
+    // 落盘保持同步：界面立刻读得到，同一事件循环里紧接着发出的请求 hydrate 到的也是新值。
     if (refreshToken) localStorage.setItem(REFRESH_KEY, refreshToken);
+    // 共享客户端读的是内存副本：等 hydrate 完成后按调用顺序同步，旧值不会覆盖新值。
+    void tokenStore.hydrate().then(() => tokenStore.set(token, refreshToken)).catch(() => undefined);
   },
   clear(): void {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(REFRESH_KEY);
+    void tokenStore.hydrate().then(() => tokenStore.clear()).catch(() => undefined);
   },
 };
 
-type RequestOptions = Omit<RequestInit, "body"> & { body?: unknown };
-
-let unauthorizedHandler: (() => void) | null = null;
+const client = createApiClient({
+  baseUrl: API_BASE,
+  session: tokenStore,
+  // 每次调用才解析 fetch：演示模式在首次渲染前替换 window.fetch，模块加载时绑定会绕过它。
+  fetchImpl: (input, init) => globalThis.fetch(input, init),
+});
 
 /** The app installs one handler so an expired token returns to the login form. */
 export function onUnauthorized(handler: (() => void) | null): void {
-  unauthorizedHandler = handler;
+  client.setUnauthorizedHandler(handler);
 }
 
-/** Rotate the refresh token once; concurrent 401s share a single attempt. */
-let renewal: Promise<boolean> | null = null;
+/**
+ * 不带 bearer 的端点。共享客户端默认只认 login/refresh；web 另有注册与配对码兑换，
+ * 这里显式传 `anonymous`，不让它们带上残留的令牌，也不触发 401 刷新。
+ */
+const ANONYMOUS_PATHS = new Set([
+  "/auth/login",
+  "/auth/register",
+  "/auth/refresh",
+  "/auth/pairing-codes/redeem",
+]);
 
-async function renewSession(): Promise<boolean> {
-  const refreshToken = session.refreshToken();
-  if (!refreshToken) return false;
-  renewal ??= (async () => {
-    try {
-      const response = await fetch(`${API_BASE}/auth/refresh`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refresh_token: refreshToken }),
-      });
-      if (!response.ok) return false;
-      const result = (await response.json()) as AuthResult;
-      if (!result.access_token) return false;
-      session.set(result.access_token, undefined, result.refresh_token);
-      return true;
-    } catch {
-      return false;
-    } finally {
-      renewal = null;
-    }
-  })();
-  return renewal;
-}
-
+/** 传输核心在 `@ipx/ui-contract`：30 秒默认超时、单一并发 401 刷新、ApiError。 */
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const headers = new Headers(options.headers);
-  const anonymous = path === "/auth/login" || path === "/auth/register" || path === "/auth/refresh"
-    || path === "/auth/pairing-codes/redeem";
-  const hadSession = Boolean(session.token() || session.refreshToken());
-  let body = options.body;
-  if (body !== undefined && !(body instanceof FormData)) {
-    headers.set("Content-Type", "application/json");
-    body = JSON.stringify(body);
-  }
-  const send = () => {
-    const token = anonymous ? null : session.token();
-    if (token) headers.set("Authorization", `Bearer ${token}`);
-    else headers.delete("Authorization");
-    return fetch(`${API_BASE}${path}`, { ...options, headers, body: body as BodyInit | undefined });
-  };
-  let response = await send();
-  // Access tokens live 15 minutes: rotate the refresh token before dropping the session.
-  if (response.status === 401 && !anonymous && hadSession) {
-    if (await renewSession()) response = await send();
-    if (response.status === 401) unauthorizedHandler?.();
-  }
-  if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    throw new ApiError(payload.detail || `请求失败 (${response.status})`, response.status);
-  }
-  if (response.status === 204) return null as T;
-  return response.json() as Promise<T>;
+  await tokenStore.hydrate();
+  return client.request<T>(path, { ...options, anonymous: ANONYMOUS_PATHS.has(path) });
+}
+
+/**
+ * 同步且耗时的端点（阻塞式 Agent 运行、内联同步、评估、上传、外部 MCP 探测等）。
+ *
+ * 共享客户端的默认超时是 30 秒；这些端点在接入它之前没有超时，30 秒会把本来
+ * 能完成的请求掐掉。放宽到 10 分钟，实际仍先受 nginx 的 120/180 秒读超时约束。
+ */
+const LONG_TIMEOUT_MS = 10 * 60_000;
+
+function longRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  return request<T>(path, { timeoutMs: LONG_TIMEOUT_MS, ...options });
 }
 
 /** One event of an Agent run, as emitted by `POST /knowledge-bases/{id}/agent/stream`. */
@@ -224,17 +232,11 @@ export interface AgentStreamEvent {
   reused?: boolean;
 }
 
-/** Parse one SSE frame into an event; frames without data are heartbeats. */
-function parseFrame(frame: string): AgentStreamEvent | null {
-  let name = "";
-  let data = "";
-  for (const line of frame.split("\n")) {
-    if (line.startsWith("event:")) name += line.slice("event:".length).trim();
-    else if (line.startsWith("data:")) data += line.slice("data:".length).trim();
-  }
-  if (!name || !data) return null;
+/** Turn one parsed SSE frame into an event; frames without a name are heartbeats. */
+function toAgentEvent(frame: StreamEvent): AgentStreamEvent | null {
+  if (!frame.event) return null;
   try {
-    return { ...(JSON.parse(data) as AgentStreamEvent), type: name } as AgentStreamEvent;
+    return { ...(JSON.parse(frame.data) as AgentStreamEvent), type: frame.event as AgentStreamEvent["type"] };
   } catch {
     return null;
   }
@@ -254,47 +256,16 @@ export async function streamAgent(
   onEvent: (event: AgentStreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const headers = new Headers({ "Content-Type": "application/json" });
-  const send = () => {
-    const token = session.token();
-    if (token) headers.set("Authorization", `Bearer ${token}`);
-    else headers.delete("Authorization");
-    return fetch(`${API_BASE}/knowledge-bases/${encodeURIComponent(kbId)}/agent/stream`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(body),
-      signal,
-    });
-  };
-
-  let response = await send();
-  // Same 15 minute access token as the blocking calls: renew before giving up.
-  if (response.status === 401 && session.refreshToken() && await renewSession()) {
-    response = await send();
+  await tokenStore.hydrate();
+  // 流不套默认超时：生命周期由调用方的 signal 与服务端决定。
+  for await (const frame of client.stream(`/knowledge-bases/${encodeURIComponent(kbId)}/agent/stream`, {
+    method: "POST",
+    body,
+    signal,
+  })) {
+    const event = toAgentEvent(frame);
+    if (event) onEvent(event);
   }
-  if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    throw new ApiError(payload.detail || `请求失败 (${response.status})`, response.status);
-  }
-  if (!response.body) throw new ApiError("当前环境不支持流式响应", 0);
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let boundary = buffer.indexOf("\n\n");
-    while (boundary !== -1) {
-      const event = parseFrame(buffer.slice(0, boundary));
-      buffer = buffer.slice(boundary + 2);
-      if (event) onEvent(event);
-      boundary = buffer.indexOf("\n\n");
-    }
-  }
-  const tail = parseFrame(buffer);
-  if (tail) onEvent(tail);
 }
 
 export const api = {
@@ -320,7 +291,7 @@ export const api = {
   uploadAvatar(file: File) {
     const body = new FormData();
     body.append("file", file);
-    return request<User>("/auth/me/avatar", { method: "POST", body });
+    return longRequest<User>("/auth/me/avatar", { method: "POST", form: body });
   },
   deleteAvatar() {
     return request<User>("/auth/me/avatar", { method: "DELETE" });
@@ -392,7 +363,7 @@ export const api = {
     return request<RestoreDocumentResult>(`/documents/${documentId}/restore/${version}`, { method: "POST" });
   },
   ingestUrl(kbId: string, url: string) {
-    return request<IngestUrlResult>(`/knowledge-bases/${kbId}/ingest-url`, { method: "POST", body: { url } });
+    return longRequest<IngestUrlResult>(`/knowledge-bases/${kbId}/ingest-url`, { method: "POST", body: { url } });
   },
   templates() {
     return request<TemplateItem[]>("/templates");
@@ -417,10 +388,10 @@ export const api = {
   },
   dailyIntelligence(date?: string) {
     const query = date ? `?date=${encodeURIComponent(date)}` : "";
-    return request<DailyIntelligence>(`/intelligence/daily${query}`);
+    return longRequest<DailyIntelligence>(`/intelligence/daily${query}`);
   },
   askAgent(kbId: string, input: { question: string; conversation_id?: string | null; agent_id?: string | null }) {
-    return request<AgentRunResult>(`/knowledge-bases/${kbId}/agent`, { method: "POST", body: input });
+    return longRequest<AgentRunResult>(`/knowledge-bases/${kbId}/agent`, { method: "POST", body: input });
   },
   conversation(conversationId: string) {
     return request<{ messages: ConversationMessage[] }>(`/agent/conversations/${conversationId}`);
@@ -438,7 +409,7 @@ export const api = {
     agent_id?: string | null;
     permission_mode?: "default" | "auto" | "read_only";
   }) {
-    return request<AgentRunResult>("/agent/runs", { method: "POST", body: input });
+    return longRequest<AgentRunResult>("/agent/runs", { method: "POST", body: input });
   },
   cancelAgentRun(runId: string) {
     return request<{ run_id: string; status: string }>(`/agent/runs/${runId}/cancel`, {
@@ -491,7 +462,7 @@ export const api = {
     return request<null>(`/data-sources/${id}`, { method: "DELETE" });
   },
   syncDataSource(id: string) {
-    return request<{ run_id: string; status: string; report: SyncReport }>(`/data-sources/${id}/sync?mode=inline`, {
+    return longRequest<{ run_id: string; status: string; report: SyncReport }>(`/data-sources/${id}/sync?mode=inline`, {
       method: "POST",
     });
   },
@@ -505,24 +476,24 @@ export const api = {
     return request<McpEndpoint[]>("/mcp/endpoints");
   },
   registerMcpServer(input: { name: string; endpoint_url: string; auth_env?: string }) {
-    return request<{ id: string; name: string; protocol_version: string; tools: string[] }>("/mcp/servers", {
+    return longRequest<{ id: string; name: string; protocol_version: string; tools: string[] }>("/mcp/servers", {
       method: "POST",
       body: input,
     });
   },
   registerMcpEndpoint(input: { name: string; endpointUrl: string; authSecretRef?: string; protocolVersion?: string }) {
-    return request<{ id: string; name: string; endpoint_url: string }>("/mcp/endpoints", {
+    return longRequest<{ id: string; name: string; endpoint_url: string }>("/mcp/endpoints", {
       method: "POST",
       body: input,
     });
   },
   probeMcpEndpoint(id: string) {
-    return request<{ endpoint_id: string; healthy: boolean; status: string; last_error?: string }>(`/mcp/endpoints/${id}/probe`, {
+    return longRequest<{ endpoint_id: string; healthy: boolean; status: string; last_error?: string }>(`/mcp/endpoints/${id}/probe`, {
       method: "POST",
     });
   },
   syncMcpEndpoint(id: string) {
-    return request<{ protocol_version: string; tools: string[]; created: number; versioned: number; disabled: number }>(
+    return longRequest<{ protocol_version: string; tools: string[]; created: number; versioned: number; disabled: number }>(
       `/mcp/endpoints/${id}/sync`,
       { method: "POST" },
     );
@@ -564,7 +535,7 @@ export const api = {
     return request<ApprovalDiff>(`/tool-approvals/${approvalId}/diff`);
   },
   decideToolApproval(approvalId: string, input: { decision: "approved" | "rejected"; reason?: string }) {
-    return request<{ approval_id: string; status: string; workflow_id?: string }>(
+    return longRequest<{ approval_id: string; status: string; workflow_id?: string }>(
       `/tool-approvals/${approvalId}/decision`,
       { method: "POST", body: input },
     );
@@ -613,7 +584,7 @@ export const api = {
     );
   },
   refreshOAuthConnection(id: string) {
-    return request<OAuthConnection>(`/oauth/connections/${id}/refresh`, { method: "POST" });
+    return longRequest<OAuthConnection>(`/oauth/connections/${id}/refresh`, { method: "POST" });
   },
   modelUsage(days = 7) {
     return request<ModelUsageReport>(`/model-usage?days=${days}`);
@@ -640,7 +611,7 @@ export const api = {
     return request<SkillVersionDetail>(`/skills/${id}/versions/${version}`);
   },
   evaluateSkillVersion(id: string, version: number) {
-    return request<SkillVersionEvaluation>(`/skills/${id}/versions/${version}/evaluate`, {
+    return longRequest<SkillVersionEvaluation>(`/skills/${id}/versions/${version}/evaluate`, {
       method: "POST",
     });
   },
@@ -684,7 +655,7 @@ export const api = {
     });
   },
   previewSkills(input: { question: string; agent_id?: string; limit?: number }) {
-    return request<SkillPreview>("/skills/preview", { method: "POST", body: input });
+    return longRequest<SkillPreview>("/skills/preview", { method: "POST", body: input });
   },
   exportSkills() {
     return request<{ exported_at: string; skills: Record<string, unknown>[] }>("/skills/export");
@@ -723,7 +694,7 @@ export const api = {
     return request<null>(`/autonomy/schedules/${id}`, { method: "DELETE" });
   },
   runAgentScheduleNow(id: string) {
-    return request<{ run_id?: string; status?: string }>(`/autonomy/schedules/${id}/run`, { method: "POST" });
+    return longRequest<{ run_id?: string; status?: string }>(`/autonomy/schedules/${id}/run`, { method: "POST" });
   },
   agentDelegations(limit = 50) {
     return request<AgentDelegation[]>(`/agent/delegations?limit=${limit}`);
@@ -745,7 +716,7 @@ export const api = {
     return request<null>(`/teams/${id}`, { method: "DELETE" });
   },
   runTeam(teamId: string, input: { knowledge_base_id: string; objective: string; max_tasks?: number }) {
-    return request<TeamRun>(`/teams/${teamId}/runs`, { method: "POST", body: input });
+    return longRequest<TeamRun>(`/teams/${teamId}/runs`, { method: "POST", body: input });
   },
   teamRuns(limit = 10) {
     return request<TeamRunSummary[]>(`/team-runs?limit=${limit}`);
@@ -763,7 +734,7 @@ export const api = {
       parent_run_id?: string;
     },
   ) {
-    return request<AgentDelegationResult>(`/agents/${parentAgentId}/delegate`, {
+    return longRequest<AgentDelegationResult>(`/agents/${parentAgentId}/delegate`, {
       method: "POST",
       body: input,
     });
@@ -781,10 +752,10 @@ export const api = {
     });
   },
   evaluateLearningCandidate(id: string) {
-    return request<SkillCandidate>(`/learning/candidates/${id}/evaluate`, { method: "POST" });
+    return longRequest<SkillCandidate>(`/learning/candidates/${id}/evaluate`, { method: "POST" });
   },
   extractSkillCandidates(input: { project_id?: string; limit?: number }) {
-    return request<{
+    return longRequest<{
       events: number; projects: number; candidates: number; created: number;
       sources_added: number; unchanged: number;
     }>("/learning/candidates/extract", { method: "POST", body: input });
@@ -872,7 +843,7 @@ export const api = {
     return request<PhoneDeviceList>("/phone/devices");
   },
   phoneInvoke(deviceId: string, input: { tool: string; arguments: Record<string, unknown>; timeout_ms?: number }) {
-    return request<PhoneInvokeResult>(`/phone/devices/${deviceId}/invoke`, {
+    return longRequest<PhoneInvokeResult>(`/phone/devices/${deviceId}/invoke`, {
       method: "POST",
       body: input,
     });
@@ -919,7 +890,7 @@ export const api = {
     return request<null>(`/workspaces/${workspaceId}`, { method: "DELETE" });
   },
   snapshotWorkspace(workspaceId: string, upload = false) {
-    return request<{ files: number; bytes: number; object_key?: string }>(
+    return longRequest<{ files: number; bytes: number; object_key?: string }>(
       `/workspaces/${workspaceId}/snapshot?upload=${upload}`,
       { method: "POST" },
     );
@@ -943,14 +914,14 @@ export const api = {
     if (input.name) body.append("name", input.name);
     if (input.artifact_key) body.append("artifact_key", input.artifact_key);
     if (input.media_type) body.append("media_type", input.media_type);
-    return request<Artifact>("/artifacts", { method: "POST", body });
+    return longRequest<Artifact>("/artifacts", { method: "POST", form: body });
   },
   publishArtifactVersion(artifactId: string, file: File, input: { name?: string; media_type?: string } = {}) {
     const body = new FormData();
     body.append("file", file);
     if (input.name) body.append("name", input.name);
     if (input.media_type) body.append("media_type", input.media_type);
-    return request<Artifact>(`/artifacts/${artifactId}/versions`, { method: "POST", body });
+    return longRequest<Artifact>(`/artifacts/${artifactId}/versions`, { method: "POST", form: body });
   },
   collaborations(limit = 50) {
     return request<{ runs: CollaborationRunSummary[] }>(`/collaborations?limit=${limit}`);
@@ -1036,7 +1007,7 @@ export const api = {
   contextBundle(question: string, agentId?: string) {
     const params = new URLSearchParams({ question });
     if (agentId) params.set("agent_id", agentId);
-    return request<ContextBundle>(`/context/bundle?${params.toString()}`);
+    return longRequest<ContextBundle>(`/context/bundle?${params.toString()}`);
   },
 
   /* --- 项目与任务 --- */
@@ -1137,7 +1108,7 @@ export const api = {
     return request<ModelPrice[]>("/model-prices");
   },
   runEvaluation(input: { samples: unknown[]; k?: number; thresholds?: Record<string, number> }) {
-    return request<EvaluationReport>("/evaluations/run", { method: "POST", body: input });
+    return longRequest<EvaluationReport>("/evaluations/run", { method: "POST", body: input });
   },
 };
 

@@ -1249,7 +1249,6 @@
           },
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -1279,7 +1278,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -1309,7 +1307,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1324,7 +1321,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -9493,6 +9489,12 @@
             ],
             "title": "Task Id"
           },
+          "text_only": {
+            "default": false,
+            "description": "只生成回答，跳过工具规划，限只读普通对话",
+            "title": "Text Only",
+            "type": "boolean"
+          },
           "workspace_id": {
             "anyOf": [
               {
@@ -13186,6 +13188,49 @@
           "name"
         ],
         "title": "TeamCreateRequest",
+        "type": "object"
+      },
+      "TeamFixLoopRequest": {
+        "description": "BRT-13：从一次 Browser QA run 的 qa-verdict 发起修复闭环 Team run。",
+        "properties": {
+          "knowledge_base_id": {
+            "title": "Knowledge Base Id",
+            "type": "string"
+          },
+          "qa_run_id": {
+            "maxLength": 64,
+            "minLength": 8,
+            "title": "Qa Run Id",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "worktree_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Worktree Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "qa_run_id",
+          "knowledge_base_id",
+          "worktree_ids"
+        ],
+        "title": "TeamFixLoopRequest",
         "type": "object"
       },
       "TeamPlanRequest": {
@@ -29045,7 +29090,7 @@
     },
     "/api/internal/agent/runs/{run_id}/resume": {
       "post": {
-        "description": "审批完成后由 approval-worker 调用，把控制权交回主运行循环。\n\n这条路径只续跑一次；被卡住的那一步已经由 ``finish_approval`` 执行并写回\n账本，后续步骤仍会各自经过审批门，批准不会批量放行。\n\n内部调用没有用户 JWT，因此按调用方给出的租户开连接：行级安全仍然生效，\n只是租户由签名头保护，而不是由令牌推导。",
+        "description": "审批完成后由 approval-worker 调用，把控制权交回主运行循环。\n\n这条路径只续跑一次；被卡住的那一步已经由 ``finish_approval`` 执行并写回\n账本，后续步骤仍会各自经过审批门，批准不会批量放行。\n\n内部调用没有用户 JWT：用内部 HMAC 签名把 ``tenant_id`` 与路径里的\n``run_id`` 绑定在一起，再按签名租户开连接。只校验一个全服务共享的常量\n令牌时，任何持有该令牌的进程都能换一个租户名去续跑别处的运行。",
         "operationId": "internal_resume_agent_run_api_internal_agent_runs__run_id__resume_post",
         "parameters": [
           {
@@ -29064,16 +29109,6 @@
             "schema": {
               "minLength": 1,
               "title": "Tenant Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-ipx-internal",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "X-Ipx-Internal",
               "type": "string"
             }
           }
@@ -41934,6 +41969,70 @@
           }
         },
         "summary": "Delete Team"
+      }
+    },
+    "/api/teams/{team_id}/fix-loops": {
+      "post": {
+        "description": "BRT-13：从 QA run 的 qa-verdict 发起确定性修复闭环（Coder 修复 → QA 回归）。\n\n编排逻辑全部复用 Team 层：任务图由 ``fix_loop`` 从 verdict 生成（不经\nLLM 分解），子 run 保留成员 Agent 自身的工具绑定与逐次审批链——Coder 的\nHIGH 写入工具只在用户逐次批准后才执行，闭环不放宽任何审批语义。",
+        "operationId": "run_fix_loop_api_teams__team_id__fix_loops_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "team_id",
+            "required": true,
+            "schema": {
+              "title": "Team Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamFixLoopRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Fix Loop"
       }
     },
     "/api/teams/{team_id}/plan": {

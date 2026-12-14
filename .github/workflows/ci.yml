@@ -41,6 +41,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y postgresql-client
       - run: ./scripts/generate_proto.sh
       - run: python scripts/validate_contracts.py
+      # 顶层文档引用的现状数字（迁移版本、端点数）必须与代码一致。
+      - run: python scripts/doc_facts.py --check
       # OpenAPI JSON 快照必须与 FastAPI 路由一致；--check 只读，不写入。
       - run: python scripts/export_openapi.py --check
       # 迁移完整性：版本唯一、双目录一致、REQUIRED_SCHEMA_VERSION、Git 纳入与
@@ -169,6 +171,8 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
+      - run: npm run test
+        working-directory: web
   desktop:
     runs-on: ubuntu-latest
     env:
@@ -181,6 +185,10 @@ jobs:
       - run: npm ci
         working-directory: desktop
       - run: npm run build
+        working-directory: desktop
+      # The shell, pages and workspace helpers have unit tests (vitest); they
+      # must run on every PR, not only at release time.
+      - run: npm run test
         working-directory: desktop
   desktop-tauri:
     runs-on: ubuntu-latest
@@ -200,6 +208,10 @@ jobs:
       - run: npm run build
         working-directory: desktop
       - run: cargo check --locked --all-targets
+        working-directory: desktop/src-tauri
+      # Rust unit tests: Git status parsing, stash, branch-switch preflight,
+      # workspace path validation, IM config.
+      - run: cargo test --locked
         working-directory: desktop/src-tauri
   api-types:
     name: OpenAPI → TypeScript 契约生成
@@ -231,3 +243,8 @@ jobs:
         working-directory: desktop
       - run: npm run typecheck
         working-directory: desktop
+      # web 同样引用 contracts/openapi/ipx-api.d.ts（src/api-types.ts），也必须过 typecheck。
+      - run: npm ci
+        working-directory: web
+      - run: npm run typecheck
+        working-directory: web

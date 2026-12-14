@@ -4294,8 +4294,9 @@ export interface paths {
          *     这条路径只续跑一次；被卡住的那一步已经由 ``finish_approval`` 执行并写回
          *     账本，后续步骤仍会各自经过审批门，批准不会批量放行。
          *
-         *     内部调用没有用户 JWT，因此按调用方给出的租户开连接：行级安全仍然生效，
-         *     只是租户由签名头保护，而不是由令牌推导。
+         *     内部调用没有用户 JWT：用内部 HMAC 签名把 ``tenant_id`` 与路径里的
+         *     ``run_id`` 绑定在一起，再按签名租户开连接。只校验一个全服务共享的常量
+         *     令牌时，任何持有该令牌的进程都能换一个租户名去续跑别处的运行。
          */
         post: operations["internal_resume_agent_run_api_internal_agent_runs__run_id__resume_post"];
         delete?: never;
@@ -7358,6 +7359,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/teams/{team_id}/fix-loops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Fix Loop
+         * @description BRT-13：从 QA run 的 qa-verdict 发起确定性修复闭环（Coder 修复 → QA 回归）。
+         *
+         *     编排逻辑全部复用 Team 层：任务图由 ``fix_loop`` 从 verdict 生成（不经
+         *     LLM 分解），子 run 保留成员 Agent 自身的工具绑定与逐次审批链——Coder 的
+         *     HIGH 写入工具只在用户逐次批准后才执行，闭环不放宽任何审批语义。
+         */
+        post: operations["run_fix_loop_api_teams__team_id__fix_loops_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/teams/{team_id}/plan": {
         parameters: {
             query?: never;
@@ -8386,10 +8411,7 @@ export interface components {
              * @default
              */
             artifact_key: string;
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
             /**
              * Media Type
@@ -8409,10 +8431,7 @@ export interface components {
         };
         /** Body_publish_artifact_version_api_artifacts__artifact_id__versions_post */
         Body_publish_artifact_version_api_artifacts__artifact_id__versions_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
             /**
              * Media Type
@@ -8432,18 +8451,12 @@ export interface components {
         };
         /** Body_upload_avatar_api_auth_me_avatar_post */
         Body_upload_avatar_api_auth_me_avatar_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** Body_upload_document_api_knowledge_bases__kb_id__documents_post */
         Body_upload_document_api_knowledge_bases__kb_id__documents_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** BudgetRequest */
@@ -11561,6 +11574,12 @@ export interface components {
             skill_selection?: components["schemas"]["SkillSelectionRequest"];
             /** Task Id */
             task_id?: string | null;
+            /**
+             * Text Only
+             * @description 只生成回答，跳过工具规划，限只读普通对话
+             * @default false
+             */
+            text_only: boolean;
             /** Workspace Id */
             workspace_id?: string | null;
             /** Worktree Id */
@@ -12869,6 +12888,20 @@ export interface components {
             name: string;
             /** Supervisor Agent Id */
             supervisor_agent_id?: string | null;
+        };
+        /**
+         * TeamFixLoopRequest
+         * @description BRT-13：从一次 Browser QA run 的 qa-verdict 发起修复闭环 Team run。
+         */
+        TeamFixLoopRequest: {
+            /** Knowledge Base Id */
+            knowledge_base_id: string;
+            /** Qa Run Id */
+            qa_run_id: string;
+            /** Run Id */
+            run_id?: string | null;
+            /** Worktree Ids */
+            worktree_ids: string[];
         };
         /** TeamPlanRequest */
         TeamPlanRequest: {
@@ -21913,9 +21946,7 @@ export interface operations {
             query: {
                 tenant_id: string;
             };
-            header?: {
-                "x-ipx-internal"?: string;
-            };
+            header?: never;
             path: {
                 run_id: string;
             };
@@ -29037,6 +29068,43 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_fix_loop_api_teams__team_id__fix_loops_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamFixLoopRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
             };
             /** @description Validation Error */
             422: {

@@ -1,6 +1,19 @@
 # IPX 开发进度
 
-更新日期：2026-12-02
+更新日期：2026-12-14
+
+## 安全、部署与执行内核加固（2026-12-14）
+
+依据：[修复清单](engineering/remediation-backlog.md)、[execute_agent_run 拆分方案](engineering/agent-run-split-plan.md)。
+
+- **迁移与租户隔离**：V152 为 `context_snapshots`、`context_snapshot_items`、`agent_skill_bindings` 启用并 FORCE RLS，补 V100/V102 缺失的 ipx_app 授权；跨租户快照清理收进 SECURITY DEFINER 函数；`agent_skill_bindings` 的 UPDATE 补租户条件；`REQUIRED_SCHEMA_VERSION=152`。
+- **密钥与内部认证**：`internal_auth` 改文件优先；生产叠加层给 mcp-server、device-gateway、feishu-worker、approval-worker、agent-worker、autonomy-worker、collaboration-dispatch 挂 HMAC 文件密钥，connector-worker 挂 SK，并置空全部明文默认值；8 个 worker 入口加 `validate_startup(required=...)`；browser runtime 未配置令牌即 403；内部恢复端点改为 HMAC 签名绑定 run_id 与 tenant，静态令牌不再接受。
+- **部署**：新增独立 `IPX_DB_APP_PASSWORD`（18 处 DSN、identity、init 脚本，生产用 `:?` 强制）；生产叠加层除 edge 外不再发布主机端口；生产关闭 `/docs` 与 `/openapi.json`；device-gateway 镜像补 `psycopg[pool]`。
+- **稳定性**：`database.connect()` 接入 psycopg_pool（每 DSN 一池、归还清 `app.tenant_id` 与 ROLE、`SELECT 1` 探活、connect_timeout）；async 处理器里的同步阻塞分两组卸载（纯同步改 `def`、混合段用线程池整体包裹），限流中间件与租约看门狗移出事件循环。
+- **客户端与门禁**：web 接入 `@ipx/ui-contract` 传输（30 秒默认超时、单一并发 401 刷新、SSE），25 个同步耗时方法放宽到 10 分钟；web 加 vitest 并进 CI；desktop vitest（425 例）与 `cargo test`（194 例）进 CI；新增 `scripts/doc_facts.py --check`；conftest 的重复 fixture 防护改用公开 API，并拒绝 DROP 名字不含 test 的库。
+- **执行内核**：`execute_agent_run` 与外部 Harness 桥整体搬进 `services/agent_runtime/run/`（`agent.py` 5630 → 2117 行），`agent.py` 保留同名门面；新增拆分方案 PR 0 的安全网 `tests/test_agent_run_safety.py`，10 个用例含固定场景的行为指纹。
+- **验证**：全量 pytest **2293 passed / 6 failed / 43 errors**（失败与报错集合与改动前基线完全一致，均为本机 a2a 用例的 httpx URL 解析与既有失败）；unit 375、web 15、desktop 425；契约校验、OpenAPI 快照与 TS 类型、compileall、doc_facts、compose 开发/生产配置全部通过。
+- **未完成**：V151（前序工作）与 V152 尚未纳入 Git，迁移完整性检查因此报 4 项"未纳入 Git"；P2 中的环状依赖、前端超大文件、k8s 清单、镜像版本、运行时播种去重、测试盲区仍待处理。
 
 ## 统一任务控制面与图表 Skill 产品化（2026-12-02）
 
