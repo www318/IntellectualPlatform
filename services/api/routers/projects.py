@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import re
 import uuid
+from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict
 
 from services.api.database import get_db, is_integrity_error
 from services.api.routers.common import audit, require_admin
@@ -29,6 +31,70 @@ _SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,79}$")
 _WINDOWS_ABSOLUTE = re.compile(r"^[A-Za-z]:[\\/]")
 _SCP_REMOTE = re.compile(r"^(?:[^@/:]+@)?(?P<host>[^/:]+):(?P<path>[^?#]+)$")
 _LOCAL_REPOSITORY_ID = re.compile(r"^local:[0-9a-f]{16}$")
+
+
+# --- response models -------------------------------------------------------
+# See costs.py for the pattern: extra="allow" plus response_model_exclude_unset
+# keeps the wire format byte-for-byte compatible while publishing the shape.
+
+
+class Project(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    slug: str
+    description: str | None = None
+    status: str
+    created_by: str | None = None
+    created_at: Any = None
+    updated_at: Any = None
+
+
+class ProjectRepository(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    project_id: str
+    provider: str | None = None
+    repository_url: str | None = None
+    repository_identity: str | None = None
+    default_branch: str | None = None
+    status: str
+    created_at: Any = None
+    updated_at: Any = None
+
+
+class ProjectWorkspace(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    project_id: str
+    repository_id: str | None = None
+    device_id: str
+    local_path: str | None = None
+    git_root: str | None = None
+    branch: str | None = None
+    status: str
+    last_verified_at: Any = None
+    created_at: Any = None
+    updated_at: Any = None
+
+
+class ProjectWorktree(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    project_id: str
+    repository_id: str | None = None
+    workspace_id: str | None = None
+    task_id: str | None = None
+    device_id: str | None = None
+    branch: str | None = None
+    base_commit: str | None = None
+    status: str
+    assigned_run_id: str | None = None
+    created_at: Any = None
 
 
 def _public(row) -> dict:
@@ -191,7 +257,7 @@ def _normalise_repository_url(value: str) -> tuple[str, str]:
     return f"ssh://{identity}", identity
 
 
-@router.get("/api/projects")
+@router.get("/api/projects", response_model=list[Project], response_model_exclude_unset=True)
 def list_projects(
     limit: int = Query(default=50, ge=1, le=200),
     auth=Depends(current_user),
@@ -205,7 +271,7 @@ def list_projects(
     return [_public(row) for row in rows]
 
 
-@router.post("/api/projects", status_code=201)
+@router.post("/api/projects", status_code=201, response_model=Project, response_model_exclude_unset=True)
 def create_project(body: ProjectCreateRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     slug = (body.slug or "").strip().lower()
@@ -236,13 +302,17 @@ def create_project(body: ProjectCreateRequest, auth=Depends(current_user), db=De
     return _public(row)
 
 
-@router.get("/api/projects/{project_id}")
+@router.get("/api/projects/{project_id}", response_model=Project, response_model_exclude_unset=True)
 def get_project(project_id: str, auth=Depends(current_user), db=Depends(get_db)):
     row = _load_project(db, auth["tenant"], project_id)
     return _public(row)
 
 
-@router.get("/api/projects/{project_id}/repository")
+@router.get(
+    "/api/projects/{project_id}/repository",
+    response_model=ProjectRepository,
+    response_model_exclude_unset=True,
+)
 def get_project_repository(project_id: str, auth=Depends(current_user), db=Depends(get_db)):
     _load_project(db, auth["tenant"], project_id)
     row = db.execute(
@@ -256,7 +326,11 @@ def get_project_repository(project_id: str, auth=Depends(current_user), db=Depen
     return _repository_public(row)
 
 
-@router.put("/api/projects/{project_id}/repository")
+@router.put(
+    "/api/projects/{project_id}/repository",
+    response_model=ProjectRepository,
+    response_model_exclude_unset=True,
+)
 def bind_project_repository(
     project_id: str,
     body: ProjectRepositoryBindRequest,
@@ -330,7 +404,11 @@ def unbind_project_repository(project_id: str, auth=Depends(current_user), db=De
     return None
 
 
-@router.get("/api/projects/{project_id}/workspaces")
+@router.get(
+    "/api/projects/{project_id}/workspaces",
+    response_model=list[ProjectWorkspace],
+    response_model_exclude_unset=True,
+)
 def list_project_workspaces(project_id: str, auth=Depends(current_user), db=Depends(get_db)):
     _load_project(db, auth["tenant"], project_id)
     rows = db.execute(
@@ -342,7 +420,12 @@ def list_project_workspaces(project_id: str, auth=Depends(current_user), db=Depe
     return [_workspace_public(row) for row in rows]
 
 
-@router.post("/api/projects/{project_id}/workspaces", status_code=201)
+@router.post(
+    "/api/projects/{project_id}/workspaces",
+    status_code=201,
+    response_model=ProjectWorkspace,
+    response_model_exclude_unset=True,
+)
 def bind_project_workspace(
     project_id: str,
     body: ProjectWorkspaceBindRequest,
@@ -392,7 +475,11 @@ def bind_project_workspace(
     return _workspace_public(row)
 
 
-@router.patch("/api/projects/{project_id}/workspaces/{workspace_id}")
+@router.patch(
+    "/api/projects/{project_id}/workspaces/{workspace_id}",
+    response_model=ProjectWorkspace,
+    response_model_exclude_unset=True,
+)
 def verify_project_workspace(
     project_id: str,
     workspace_id: str,
@@ -451,7 +538,11 @@ def unbind_project_workspace(
     return None
 
 
-@router.get("/api/projects/{project_id}/worktrees")
+@router.get(
+    "/api/projects/{project_id}/worktrees",
+    response_model=list[ProjectWorktree],
+    response_model_exclude_unset=True,
+)
 def list_project_worktrees(project_id: str, task_id: str | None = None,
                            auth=Depends(current_user), db=Depends(get_db)):
     _load_project(db, auth["tenant"], project_id)
@@ -468,7 +559,12 @@ def list_project_worktrees(project_id: str, task_id: str | None = None,
     return [_worktree_public(row) for row in rows]
 
 
-@router.post("/api/projects/{project_id}/worktrees", status_code=201)
+@router.post(
+    "/api/projects/{project_id}/worktrees",
+    status_code=201,
+    response_model=ProjectWorktree,
+    response_model_exclude_unset=True,
+)
 def bind_project_worktree(project_id: str, body: AgentWorktreeBindRequest,
                           auth=Depends(current_user), db=Depends(get_db)):
     project = _load_project(db, auth["tenant"], project_id)

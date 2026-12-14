@@ -7345,6 +7345,172 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "Harness": {
+        "additionalProperties": true,
+        "properties": {
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "config": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Config",
+            "type": "object"
+          },
+          "config_schema": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Config Schema",
+            "type": "object"
+          },
+          "created_at": {
+            "title": "Created At"
+          },
+          "declared_capabilities": {
+            "additionalProperties": true,
+            "title": "Declared Capabilities",
+            "type": "object"
+          },
+          "default_model_profile_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Model Profile Id"
+          },
+          "default_model_profile_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Model Profile Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "effective_capabilities": {
+            "additionalProperties": true,
+            "title": "Effective Capabilities",
+            "type": "object"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At"
+          },
+          "verified_capabilities": {
+            "additionalProperties": true,
+            "title": "Verified Capabilities",
+            "type": "object"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "version",
+          "enabled",
+          "capabilities",
+          "declared_capabilities",
+          "verified_capabilities",
+          "effective_capabilities"
+        ],
+        "title": "Harness",
+        "type": "object"
+      },
+      "HarnessHealth": {
+        "additionalProperties": true,
+        "properties": {
+          "capabilities": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capabilities"
+          },
+          "declared_capabilities": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Declared Capabilities",
+            "type": "object"
+          },
+          "effective_capabilities": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Effective Capabilities",
+            "type": "object"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "verified_capabilities": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Verified Capabilities",
+            "type": "object"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "HarnessHealth",
+        "type": "object"
+      },
       "HarnessRequest": {
         "properties": {
           "capabilities": {
@@ -8895,6 +9061,68 @@
         "title": "ModelPriceRequest",
         "type": "object"
       },
+      "ModelProfile": {
+        "additionalProperties": true,
+        "properties": {
+          "context_window": {
+            "title": "Context Window",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Params",
+            "type": "object"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "provider_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Name"
+          },
+          "updated_at": {
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "id",
+          "provider_id",
+          "name",
+          "model",
+          "context_window",
+          "enabled"
+        ],
+        "title": "ModelProfile",
+        "type": "object"
+      },
       "ModelProfileRequest": {
         "properties": {
           "context_window": {
@@ -8939,6 +9167,63 @@
           "model"
         ],
         "title": "ModelProfileRequest",
+        "type": "object"
+      },
+      "ModelProvider": {
+        "additionalProperties": true,
+        "properties": {
+          "auth_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auth Ref"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "created_at": {
+            "title": "Created At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "status"
+        ],
+        "title": "ModelProvider",
         "type": "object"
       },
       "ModelProviderRequest": {
@@ -9612,6 +9897,63 @@
         "title": "ProfileCreateRequest",
         "type": "object"
       },
+      "Project": {
+        "additionalProperties": true,
+        "properties": {
+          "created_at": {
+            "title": "Created At"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "status"
+        ],
+        "title": "Project",
+        "type": "object"
+      },
       "ProjectCreateRequest": {
         "properties": {
           "description": {
@@ -9646,6 +9988,86 @@
         "title": "ProjectCreateRequest",
         "type": "object"
       },
+      "ProjectMember": {
+        "additionalProperties": true,
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "role"
+        ],
+        "title": "ProjectMember",
+        "type": "object"
+      },
+      "ProjectMemberCreated": {
+        "properties": {
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "user_id",
+          "role"
+        ],
+        "title": "ProjectMemberCreated",
+        "type": "object"
+      },
       "ProjectMemberRequest": {
         "description": "向项目添加/更新一个成员。身份以 Python auth 的 users 为唯一权威。",
         "properties": {
@@ -9668,6 +10090,80 @@
           "user_id"
         ],
         "title": "ProjectMemberRequest",
+        "type": "object"
+      },
+      "ProjectRepository": {
+        "additionalProperties": true,
+        "properties": {
+          "created_at": {
+            "title": "Created At"
+          },
+          "default_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Branch"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "repository_identity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repository Identity"
+          },
+          "repository_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repository Url"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "status"
+        ],
+        "title": "ProjectRepository",
         "type": "object"
       },
       "ProjectRepositoryBindRequest": {
@@ -9709,6 +10205,88 @@
           "repository_identity"
         ],
         "title": "ProjectRepositoryBindRequest",
+        "type": "object"
+      },
+      "ProjectWorkspace": {
+        "additionalProperties": true,
+        "properties": {
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "created_at": {
+            "title": "Created At"
+          },
+          "device_id": {
+            "title": "Device Id",
+            "type": "string"
+          },
+          "git_root": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Git Root"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_verified_at": {
+            "title": "Last Verified At"
+          },
+          "local_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Path"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "repository_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repository Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "device_id",
+          "status"
+        ],
+        "title": "ProjectWorkspace",
         "type": "object"
       },
       "ProjectWorkspaceBindRequest": {
@@ -9822,6 +10400,110 @@
           }
         },
         "title": "ProjectWorkspaceUpdateRequest",
+        "type": "object"
+      },
+      "ProjectWorktree": {
+        "additionalProperties": true,
+        "properties": {
+          "assigned_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned Run Id"
+          },
+          "base_commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Commit"
+          },
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "created_at": {
+            "title": "Created At"
+          },
+          "device_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "repository_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repository Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "status"
+        ],
+        "title": "ProjectWorktree",
         "type": "object"
       },
       "ProposedDecision": {
@@ -13747,6 +14429,200 @@
         "title": "SubmitVerdictResponse",
         "type": "object"
       },
+      "Task": {
+        "additionalProperties": true,
+        "properties": {
+          "assigned_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned User Id"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "due_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due At"
+          },
+          "files_scope": {
+            "title": "Files Scope"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "parent_task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Task Id"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "title",
+          "status",
+          "priority"
+        ],
+        "title": "Task",
+        "type": "object"
+      },
+      "TaskAssignment": {
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "agent_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Version Id"
+          },
+          "assignment_type": {
+            "title": "Assignment Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "task_id",
+          "agent_id",
+          "assignment_type"
+        ],
+        "title": "TaskAssignment",
+        "type": "object"
+      },
+      "TaskAssignmentRef": {
+        "additionalProperties": true,
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "agent_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Version Id"
+          },
+          "assignment_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignment Type"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agent_id"
+        ],
+        "title": "TaskAssignmentRef",
+        "type": "object"
+      },
       "TaskAssignmentRequest": {
         "properties": {
           "agent_id": {
@@ -13909,6 +14785,64 @@
         "title": "TaskCreateRequest",
         "type": "object"
       },
+      "TaskDependency": {
+        "properties": {
+          "dependency_type": {
+            "title": "Dependency Type",
+            "type": "string"
+          },
+          "depends_on_task_id": {
+            "title": "Depends On Task Id",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "task_id",
+          "depends_on_task_id",
+          "dependency_type"
+        ],
+        "title": "TaskDependency",
+        "type": "object"
+      },
+      "TaskDependencyRef": {
+        "additionalProperties": true,
+        "properties": {
+          "dependency_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dependency Type"
+          },
+          "depends_on_task_id": {
+            "title": "Depends On Task Id",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "depends_on_task_id"
+        ],
+        "title": "TaskDependencyRef",
+        "type": "object"
+      },
       "TaskDependencyRequest": {
         "properties": {
           "dependency_type": {
@@ -13930,6 +14864,162 @@
           "depends_on_task_id"
         ],
         "title": "TaskDependencyRequest",
+        "type": "object"
+      },
+      "TaskDetail": {
+        "additionalProperties": true,
+        "properties": {
+          "assigned_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned User Id"
+          },
+          "assignments": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TaskAssignmentRef"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignments"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "dependencies": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TaskDependencyRef"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dependencies"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "due_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due At"
+          },
+          "files_scope": {
+            "title": "Files Scope"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "parent_task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Task Id"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "runs": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runs"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "title",
+          "status",
+          "priority"
+        ],
+        "title": "TaskDetail",
         "type": "object"
       },
       "TaskFailureBody": {
@@ -29880,7 +30970,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Harness"
+                  },
+                  "title": "Response List Harnesses Api Harnesses Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -29932,7 +31028,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Harness"
+                }
               }
             },
             "description": "Successful Response"
@@ -29995,7 +31093,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Harness"
+                }
               }
             },
             "description": "Successful Response"
@@ -30049,7 +31149,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/HarnessHealth"
+                }
               }
             },
             "description": "Successful Response"
@@ -36217,7 +37319,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ModelProfile"
+                  },
+                  "title": "Response List Model Profiles Api Model Profiles Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -36269,7 +37377,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ModelProfile"
+                }
               }
             },
             "description": "Successful Response"
@@ -36422,7 +37532,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ModelProvider"
+                  },
+                  "title": "Response List Model Providers Api Model Providers Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -36474,7 +37590,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ModelProvider"
+                }
               }
             },
             "description": "Successful Response"
@@ -38907,7 +40025,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Project"
+                  },
+                  "title": "Response List Projects Api Projects Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -38959,7 +40083,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
               }
             },
             "description": "Successful Response"
@@ -39012,7 +40138,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
               }
             },
             "description": "Successful Response"
@@ -39065,7 +40193,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectMember"
+                  },
+                  "title": "Response List Project Members Api Projects  Project Id  Members Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -39126,7 +40260,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectMemberCreated"
+                }
               }
             },
             "description": "Successful Response"
@@ -39282,7 +40418,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRepository"
+                }
               }
             },
             "description": "Successful Response"
@@ -39343,7 +40481,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRepository"
+                }
               }
             },
             "description": "Successful Response"
@@ -39396,7 +40536,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectWorkspace"
+                  },
+                  "title": "Response List Project Workspaces Api Projects  Project Id  Workspaces Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -39457,7 +40603,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectWorkspace"
+                }
               }
             },
             "description": "Successful Response"
@@ -39584,7 +40732,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectWorkspace"
+                }
               }
             },
             "description": "Successful Response"
@@ -39653,7 +40803,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectWorktree"
+                  },
+                  "title": "Response List Project Worktrees Api Projects  Project Id  Worktrees Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -39714,7 +40870,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectWorktree"
+                }
               }
             },
             "description": "Successful Response"
@@ -42338,7 +43496,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Task"
+                  },
+                  "title": "Response List Tasks Api Tasks Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -42390,7 +43554,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
               }
             },
             "description": "Successful Response"
@@ -42443,7 +43609,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/TaskDetail"
+                }
               }
             },
             "description": "Successful Response"
@@ -42504,7 +43672,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
               }
             },
             "description": "Successful Response"
@@ -42567,7 +43737,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/TaskAssignment"
+                }
               }
             },
             "description": "Successful Response"
@@ -42687,7 +43859,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/TaskDependency"
+                }
               }
             },
             "description": "Successful Response"

@@ -6,11 +6,13 @@ Python auth ``users`` table (the single identity authority).
 """
 from __future__ import annotations
 
-import uuid
 import json
+import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict
 
 from services.api.database import get_db, is_integrity_error
 from services.api.routers.common import audit, require_admin
@@ -25,6 +27,84 @@ from services.api.security import current_user
 from services.agent_runtime.files_scope import FilesScopeError, normalize_scope
 
 router = APIRouter()
+
+
+# --- response models -------------------------------------------------------
+# See costs.py for the pattern: extra="allow" plus response_model_exclude_unset
+# keeps the wire format compatible while publishing the shape.
+
+
+class ProjectMember(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    user_id: str
+    role: str
+    email: str | None = None
+    display_name: str | None = None
+    created_at: str | None = None
+
+
+class ProjectMemberCreated(BaseModel):
+    project_id: str
+    user_id: str
+    role: str
+
+
+class Task(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    project_id: str
+    parent_task_id: str | None = None
+    title: str
+    description: str | None = None
+    status: str
+    priority: str
+    assigned_user_id: str | None = None
+    due_at: str | None = None
+    created_by: str | None = None
+    created_at: str | None = None
+    updated_at: str | None = None
+    files_scope: Any = None
+
+
+class TaskDependencyRef(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    depends_on_task_id: str
+    dependency_type: str | None = None
+
+
+class TaskAssignmentRef(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    agent_id: str
+    agent_version_id: str | None = None
+    assignment_type: str | None = None
+
+
+class TaskDetail(Task):
+    dependencies: list[TaskDependencyRef] | None = None
+    assignments: list[TaskAssignmentRef] | None = None
+    runs: list[str] | None = None
+
+
+class TaskDependency(BaseModel):
+    id: str
+    task_id: str
+    depends_on_task_id: str
+    dependency_type: str
+
+
+class TaskAssignment(BaseModel):
+    id: str
+    task_id: str
+    agent_id: str
+    agent_version_id: str | None = None
+    assignment_type: str
 
 
 def _iso(value) -> str | None:
@@ -68,7 +148,11 @@ def _owned_project(db, tenant_id: str, project_id: str):
 # Project membership
 # ---------------------------------------------------------------------------
 
-@router.get("/api/projects/{project_id}/members")
+@router.get(
+    "/api/projects/{project_id}/members",
+    response_model=list[ProjectMember],
+    response_model_exclude_unset=True,
+)
 def list_project_members(project_id: str, auth=Depends(current_user), db=Depends(get_db)):
     _owned_project(db, auth["tenant"], project_id)
     rows = db.execute(
@@ -90,7 +174,12 @@ def list_project_members(project_id: str, auth=Depends(current_user), db=Depends
     ]
 
 
-@router.post("/api/projects/{project_id}/members", status_code=201)
+@router.post(
+    "/api/projects/{project_id}/members",
+    status_code=201,
+    response_model=ProjectMemberCreated,
+    response_model_exclude_unset=True,
+)
 def add_project_member(
     project_id: str, body: ProjectMemberRequest, auth=Depends(current_user), db=Depends(get_db)
 ):
@@ -136,7 +225,7 @@ def remove_project_member(project_id: str, user_id: str, auth=Depends(current_us
 # Tasks
 # ---------------------------------------------------------------------------
 
-@router.get("/api/tasks")
+@router.get("/api/tasks", response_model=list[Task], response_model_exclude_unset=True)
 def list_tasks(
     project_id: str | None = Query(default=None),
     status: str | None = Query(default=None),
@@ -160,7 +249,7 @@ def list_tasks(
     return [_task(row) for row in rows]
 
 
-@router.post("/api/tasks", status_code=201)
+@router.post("/api/tasks", status_code=201, response_model=Task, response_model_exclude_unset=True)
 def create_task(body: TaskCreateRequest, auth=Depends(current_user), db=Depends(get_db)):
     _owned_project(db, auth["tenant"], body.project_id)
     if body.parent_task_id:
@@ -200,7 +289,7 @@ def create_task(body: TaskCreateRequest, auth=Depends(current_user), db=Depends(
     return _task(row)
 
 
-@router.get("/api/tasks/{task_id}")
+@router.get("/api/tasks/{task_id}", response_model=TaskDetail, response_model_exclude_unset=True)
 def get_task(task_id: str, auth=Depends(current_user), db=Depends(get_db)):
     row = db.execute(
         "SELECT * FROM tasks WHERE id=? AND tenant_id=?", (task_id, auth["tenant"])
@@ -228,7 +317,7 @@ def get_task(task_id: str, auth=Depends(current_user), db=Depends(get_db)):
     return view
 
 
-@router.patch("/api/tasks/{task_id}")
+@router.patch("/api/tasks/{task_id}", response_model=Task, response_model_exclude_unset=True)
 def update_task(task_id: str, body: TaskUpdateRequest, auth=Depends(current_user), db=Depends(get_db)):
     row = db.execute(
         "SELECT * FROM tasks WHERE id=? AND tenant_id=?", (task_id, auth["tenant"])
@@ -266,7 +355,12 @@ def update_task(task_id: str, body: TaskUpdateRequest, auth=Depends(current_user
 # Dependencies and assignments
 # ---------------------------------------------------------------------------
 
-@router.post("/api/tasks/{task_id}/dependencies", status_code=201)
+@router.post(
+    "/api/tasks/{task_id}/dependencies",
+    status_code=201,
+    response_model=TaskDependency,
+    response_model_exclude_unset=True,
+)
 def add_task_dependency(task_id: str, body: TaskDependencyRequest, auth=Depends(current_user), db=Depends(get_db)):
     task = db.execute(
         "SELECT id FROM tasks WHERE id=? AND tenant_id=?", (task_id, auth["tenant"])
@@ -309,7 +403,12 @@ def remove_task_dependency(task_id: str, dependency_id: str, auth=Depends(curren
     return None
 
 
-@router.post("/api/tasks/{task_id}/assignments", status_code=201)
+@router.post(
+    "/api/tasks/{task_id}/assignments",
+    status_code=201,
+    response_model=TaskAssignment,
+    response_model_exclude_unset=True,
+)
 def add_task_assignment(task_id: str, body: TaskAssignmentRequest, auth=Depends(current_user), db=Depends(get_db)):
     task = db.execute(
         "SELECT id FROM tasks WHERE id=? AND tenant_id=?", (task_id, auth["tenant"])

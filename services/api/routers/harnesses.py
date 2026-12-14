@@ -12,8 +12,10 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict
 
 from services.agent_runtime.harness import HarnessCapabilities, HarnessUnavailable, adapter_for
 from services.agent_runtime.external import DEFAULT_MAX_OUTPUT_BYTES
@@ -39,6 +41,74 @@ router = APIRouter()
 
 #: Capability names the registry accepts; matches ``HarnessCapabilities`` fields.
 _VALID_CAPABILITIES = frozenset(HarnessCapabilities().as_dict().keys())
+
+
+# --- response models -------------------------------------------------------
+# See costs.py for the pattern: extra="allow" plus response_model_exclude_unset
+# keeps the wire format compatible while publishing the shape.
+
+
+class ModelProvider(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    kind: str
+    base_url: str | None = None
+    auth_ref: str | None = None
+    status: str
+    created_at: Any = None
+    updated_at: Any = None
+
+
+class ModelProfile(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    provider_id: str
+    provider_name: str | None = None
+    name: str
+    model: str
+    params: dict[str, Any] = {}
+    context_window: int
+    enabled: bool
+    created_at: Any = None
+    updated_at: Any = None
+
+
+class Harness(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    kind: str
+    version: str
+    description: str | None = None
+    default_model_profile_id: str | None = None
+    default_model_profile_name: str | None = None
+    enabled: bool
+    config_schema: dict[str, Any] = {}
+    config: dict[str, Any] = {}
+    capabilities: list[str]
+    # Capability layers are dicts keyed by capability name (see
+    # harness_capability_view): declared / verified / effective each carry
+    # their own detail, not a flat list.
+    declared_capabilities: dict[str, Any]
+    verified_capabilities: dict[str, Any]
+    effective_capabilities: dict[str, Any]
+    created_at: Any = None
+    updated_at: Any = None
+
+
+class HarnessHealth(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    ok: bool
+    message: str | None = None
+    capabilities: dict[str, Any] | None = None
+    declared_capabilities: dict[str, Any] = {}
+    verified_capabilities: dict[str, Any] = {}
+    effective_capabilities: dict[str, Any] = {}
 
 
 def _provider(row) -> dict:
@@ -258,7 +328,7 @@ def _normalize_capabilities(kind: str, requested: list[str] | None, config: dict
     return capabilities
 
 
-@router.get("/api/model-providers")
+@router.get("/api/model-providers", response_model=list[ModelProvider], response_model_exclude_unset=True)
 def list_model_providers(auth=Depends(current_user), db=Depends(get_db)):
     rows = db.execute(
         "SELECT * FROM model_providers WHERE tenant_id=? ORDER BY name",
@@ -267,7 +337,7 @@ def list_model_providers(auth=Depends(current_user), db=Depends(get_db)):
     return [_provider(row) for row in rows]
 
 
-@router.post("/api/model-providers", status_code=201)
+@router.post("/api/model-providers", status_code=201, response_model=ModelProvider, response_model_exclude_unset=True)
 def create_model_provider(body: ModelProviderRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     provider_id = str(uuid.uuid4())
@@ -294,7 +364,7 @@ def create_model_provider(body: ModelProviderRequest, auth=Depends(current_user)
     return _provider(row)
 
 
-@router.get("/api/model-profiles")
+@router.get("/api/model-profiles", response_model=list[ModelProfile], response_model_exclude_unset=True)
 def list_model_profiles(auth=Depends(current_user), db=Depends(get_db)):
     rows = db.execute(
         "SELECT p.*, v.name AS provider_name FROM model_profiles p "
@@ -305,7 +375,7 @@ def list_model_profiles(auth=Depends(current_user), db=Depends(get_db)):
     return [_profile(row) for row in rows]
 
 
-@router.post("/api/model-profiles", status_code=201)
+@router.post("/api/model-profiles", status_code=201, response_model=ModelProfile, response_model_exclude_unset=True)
 def create_model_profile(body: ModelProfileRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     provider = db.execute(
@@ -341,7 +411,7 @@ def create_model_profile(body: ModelProfileRequest, auth=Depends(current_user), 
     return _profile(row)
 
 
-@router.get("/api/harnesses")
+@router.get("/api/harnesses", response_model=list[Harness], response_model_exclude_unset=True)
 def list_harnesses(auth=Depends(current_user), db=Depends(get_db)):
     rows = db.execute(
         _harness_query() + "WHERE h.tenant_id=? ORDER BY h.name, h.version",
@@ -350,7 +420,7 @@ def list_harnesses(auth=Depends(current_user), db=Depends(get_db)):
     return [_harness(db, auth["tenant"], row) for row in rows]
 
 
-@router.post("/api/harnesses", status_code=201)
+@router.post("/api/harnesses", status_code=201, response_model=Harness, response_model_exclude_unset=True)
 def create_harness(body: HarnessRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     _ensure_profile(db, auth["tenant"], body.default_model_profile_id)
@@ -391,7 +461,7 @@ def create_harness(body: HarnessRequest, auth=Depends(current_user), db=Depends(
     return _harness(db, auth["tenant"], row)
 
 
-@router.patch("/api/harnesses/{harness_id}")
+@router.patch("/api/harnesses/{harness_id}", response_model=Harness, response_model_exclude_unset=True)
 def update_harness(
     harness_id: str,
     body: HarnessUpdateRequest,
@@ -475,7 +545,7 @@ def update_harness(
     return _harness(db, auth["tenant"], row)
 
 
-@router.get("/api/harnesses/{harness_id}/health")
+@router.get("/api/harnesses/{harness_id}/health", response_model=HarnessHealth, response_model_exclude_unset=True)
 def harness_health(harness_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """Probe a Harness's availability and declared capabilities without running it."""
     row = db.execute(

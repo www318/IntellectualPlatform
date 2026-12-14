@@ -10698,6 +10698,93 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** Harness */
+        Harness: {
+            /** Capabilities */
+            capabilities: string[];
+            /**
+             * Config
+             * @default {}
+             */
+            config: {
+                [key: string]: unknown;
+            };
+            /**
+             * Config Schema
+             * @default {}
+             */
+            config_schema: {
+                [key: string]: unknown;
+            };
+            /** Created At */
+            created_at?: unknown;
+            /** Declared Capabilities */
+            declared_capabilities: {
+                [key: string]: unknown;
+            };
+            /** Default Model Profile Id */
+            default_model_profile_id?: string | null;
+            /** Default Model Profile Name */
+            default_model_profile_name?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Effective Capabilities */
+            effective_capabilities: {
+                [key: string]: unknown;
+            };
+            /** Enabled */
+            enabled: boolean;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /** Updated At */
+            updated_at?: unknown;
+            /** Verified Capabilities */
+            verified_capabilities: {
+                [key: string]: unknown;
+            };
+            /** Version */
+            version: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** HarnessHealth */
+        HarnessHealth: {
+            /** Capabilities */
+            capabilities?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Declared Capabilities
+             * @default {}
+             */
+            declared_capabilities: {
+                [key: string]: unknown;
+            };
+            /**
+             * Effective Capabilities
+             * @default {}
+             */
+            effective_capabilities: {
+                [key: string]: unknown;
+            };
+            /** Message */
+            message?: string | null;
+            /** Ok */
+            ok: boolean;
+            /**
+             * Verified Capabilities
+             * @default {}
+             */
+            verified_capabilities: {
+                [key: string]: unknown;
+            };
+        } & {
+            [key: string]: unknown;
+        };
         /** HarnessRequest */
         HarnessRequest: {
             /** Capabilities */
@@ -11294,6 +11381,36 @@ export interface components {
              */
             provider: string;
         };
+        /** ModelProfile */
+        ModelProfile: {
+            /** Context Window */
+            context_window: number;
+            /** Created At */
+            created_at?: unknown;
+            /** Enabled */
+            enabled: boolean;
+            /** Id */
+            id: string;
+            /** Model */
+            model: string;
+            /** Name */
+            name: string;
+            /**
+             * Params
+             * @default {}
+             */
+            params: {
+                [key: string]: unknown;
+            };
+            /** Provider Id */
+            provider_id: string;
+            /** Provider Name */
+            provider_name?: string | null;
+            /** Updated At */
+            updated_at?: unknown;
+        } & {
+            [key: string]: unknown;
+        };
         /** ModelProfileRequest */
         ModelProfileRequest: {
             /**
@@ -11316,6 +11433,27 @@ export interface components {
             };
             /** Provider Id */
             provider_id: string;
+        };
+        /** ModelProvider */
+        ModelProvider: {
+            /** Auth Ref */
+            auth_ref?: string | null;
+            /** Base Url */
+            base_url?: string | null;
+            /** Created At */
+            created_at?: unknown;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /** Status */
+            status: string;
+            /** Updated At */
+            updated_at?: unknown;
+        } & {
+            [key: string]: unknown;
         };
         /** ModelProviderRequest */
         ModelProviderRequest: {
@@ -11622,6 +11760,27 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** Project */
+        Project: {
+            /** Created At */
+            created_at?: unknown;
+            /** Created By */
+            created_by?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
+            /** Status */
+            status: string;
+            /** Updated At */
+            updated_at?: unknown;
+        } & {
+            [key: string]: unknown;
+        };
         /** ProjectCreateRequest */
         ProjectCreateRequest: {
             /**
@@ -11633,6 +11792,32 @@ export interface components {
             name: string;
             /** Slug */
             slug?: string | null;
+        };
+        /** ProjectMember */
+        ProjectMember: {
+            /** Created At */
+            created_at?: string | null;
+            /** Display Name */
+            display_name?: string | null;
+            /** Email */
+            email?: string | null;
+            /** Id */
+            id: string;
+            /** Role */
+            role: string;
+            /** User Id */
+            user_id: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ProjectMemberCreated */
+        ProjectMemberCreated: {
+            /** Project Id */
+            project_id: string;
+            /** Role */
+            role: string;
+            /** User Id */
+            user_id: string;
         };
         /**
          * ProjectMemberRequest
@@ -11647,6 +11832,29 @@ export interface components {
             role: "owner" | "member" | "viewer";
             /** User Id */
             user_id: string;
+        };
+        /** ProjectRepository */
+        ProjectRepository: {
+            /** Created At */
+            created_at?: unknown;
+            /** Default Branch */
+            default_branch?: string | null;
+            /** Id */
+            id: string;
+            /** Project Id */
+            project_id: string;
+            /** Provider */
+            provider?: string | null;
+            /** Repository Identity */
+            repository_identity?: string | null;
+            /** Repository Url */
+            repository_url?: string | null;
+            /** Status */
+            status: string;
+            /** Updated At */
+            updated_at?: unknown;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * ProjectRepositoryBindRequest
@@ -11668,6 +11876,33 @@ export interface components {
             repository_identity: string;
             /** Repository Url */
             repository_url?: string | null;
+        };
+        /** ProjectWorkspace */
+        ProjectWorkspace: {
+            /** Branch */
+            branch?: string | null;
+            /** Created At */
+            created_at?: unknown;
+            /** Device Id */
+            device_id: string;
+            /** Git Root */
+            git_root?: string | null;
+            /** Id */
+            id: string;
+            /** Last Verified At */
+            last_verified_at?: unknown;
+            /** Local Path */
+            local_path?: string | null;
+            /** Project Id */
+            project_id: string;
+            /** Repository Id */
+            repository_id?: string | null;
+            /** Status */
+            status: string;
+            /** Updated At */
+            updated_at?: unknown;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * ProjectWorkspaceBindRequest
@@ -11702,6 +11937,33 @@ export interface components {
             local_path?: string | null;
             /** Status */
             status?: ("active" | "missing" | "dirty" | "error") | null;
+        };
+        /** ProjectWorktree */
+        ProjectWorktree: {
+            /** Assigned Run Id */
+            assigned_run_id?: string | null;
+            /** Base Commit */
+            base_commit?: string | null;
+            /** Branch */
+            branch?: string | null;
+            /** Created At */
+            created_at?: unknown;
+            /** Device Id */
+            device_id?: string | null;
+            /** Id */
+            id: string;
+            /** Project Id */
+            project_id: string;
+            /** Repository Id */
+            repository_id?: string | null;
+            /** Status */
+            status: string;
+            /** Task Id */
+            task_id?: string | null;
+            /** Workspace Id */
+            workspace_id?: string | null;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * ProposedDecision
@@ -13036,6 +13298,63 @@ export interface components {
             replayed: boolean;
             validation: components["schemas"]["ValidationOutcome"] | null;
         };
+        /** Task */
+        Task: {
+            /** Assigned User Id */
+            assigned_user_id?: string | null;
+            /** Created At */
+            created_at?: string | null;
+            /** Created By */
+            created_by?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Due At */
+            due_at?: string | null;
+            /** Files Scope */
+            files_scope?: unknown;
+            /** Id */
+            id: string;
+            /** Parent Task Id */
+            parent_task_id?: string | null;
+            /** Priority */
+            priority: string;
+            /** Project Id */
+            project_id: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** TaskAssignment */
+        TaskAssignment: {
+            /** Agent Id */
+            agent_id: string;
+            /** Agent Version Id */
+            agent_version_id?: string | null;
+            /** Assignment Type */
+            assignment_type: string;
+            /** Id */
+            id: string;
+            /** Task Id */
+            task_id: string;
+        };
+        /** TaskAssignmentRef */
+        TaskAssignmentRef: {
+            /** Agent Id */
+            agent_id: string;
+            /** Agent Version Id */
+            agent_version_id?: string | null;
+            /** Assignment Type */
+            assignment_type?: string | null;
+            /** Id */
+            id: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** TaskAssignmentRequest */
         TaskAssignmentRequest: {
             /** Agent Id */
@@ -13093,6 +13412,28 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** TaskDependency */
+        TaskDependency: {
+            /** Dependency Type */
+            dependency_type: string;
+            /** Depends On Task Id */
+            depends_on_task_id: string;
+            /** Id */
+            id: string;
+            /** Task Id */
+            task_id: string;
+        };
+        /** TaskDependencyRef */
+        TaskDependencyRef: {
+            /** Dependency Type */
+            dependency_type?: string | null;
+            /** Depends On Task Id */
+            depends_on_task_id: string;
+            /** Id */
+            id: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** TaskDependencyRequest */
         TaskDependencyRequest: {
             /**
@@ -13103,6 +13444,43 @@ export interface components {
             dependency_type: "blocked_by" | "related_to" | "duplicates";
             /** Depends On Task Id */
             depends_on_task_id: string;
+        };
+        /** TaskDetail */
+        TaskDetail: {
+            /** Assigned User Id */
+            assigned_user_id?: string | null;
+            /** Assignments */
+            assignments?: components["schemas"]["TaskAssignmentRef"][] | null;
+            /** Created At */
+            created_at?: string | null;
+            /** Created By */
+            created_by?: string | null;
+            /** Dependencies */
+            dependencies?: components["schemas"]["TaskDependencyRef"][] | null;
+            /** Description */
+            description?: string | null;
+            /** Due At */
+            due_at?: string | null;
+            /** Files Scope */
+            files_scope?: unknown;
+            /** Id */
+            id: string;
+            /** Parent Task Id */
+            parent_task_id?: string | null;
+            /** Priority */
+            priority: string;
+            /** Project Id */
+            project_id: string;
+            /** Runs */
+            runs?: string[] | null;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at?: string | null;
+        } & {
+            [key: string]: unknown;
         };
         /** TaskFailureBody */
         TaskFailureBody: {
@@ -22062,7 +22440,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Harness"][];
                 };
             };
             /** @description Validation Error */
@@ -22097,7 +22475,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Harness"];
                 };
             };
             /** @description Validation Error */
@@ -22134,7 +22512,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Harness"];
                 };
             };
             /** @description Validation Error */
@@ -22167,7 +22545,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["HarnessHealth"];
                 };
             };
             /** @description Validation Error */
@@ -25473,7 +25851,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ModelProfile"][];
                 };
             };
             /** @description Validation Error */
@@ -25508,7 +25886,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ModelProfile"];
                 };
             };
             /** @description Validation Error */
@@ -25607,7 +25985,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ModelProvider"][];
                 };
             };
             /** @description Validation Error */
@@ -25642,7 +26020,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ModelProvider"];
                 };
             };
             /** @description Validation Error */
@@ -27072,7 +27450,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Project"][];
                 };
             };
             /** @description Validation Error */
@@ -27107,7 +27485,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Project"];
                 };
             };
             /** @description Validation Error */
@@ -27140,7 +27518,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Project"];
                 };
             };
             /** @description Validation Error */
@@ -27173,7 +27551,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ProjectMember"][];
                 };
             };
             /** @description Validation Error */
@@ -27210,7 +27588,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ProjectMemberCreated"];
                 };
             };
             /** @description Validation Error */
@@ -27275,7 +27653,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ProjectRepository"];
                 };
             };
             /** @description Validation Error */
@@ -27312,7 +27690,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ProjectRepository"];
                 };
             };
             /** @description Validation Error */
@@ -27376,7 +27754,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ProjectWorkspace"][];
                 };
             };
             /** @description Validation Error */
@@ -27413,7 +27791,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ProjectWorkspace"];
                 };
             };
             /** @description Validation Error */
@@ -27483,7 +27861,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ProjectWorkspace"];
                 };
             };
             /** @description Validation Error */
@@ -27518,7 +27896,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ProjectWorktree"][];
                 };
             };
             /** @description Validation Error */
@@ -27555,7 +27933,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ProjectWorktree"];
                 };
             };
             /** @description Validation Error */
@@ -28940,7 +29318,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Task"][];
                 };
             };
             /** @description Validation Error */
@@ -28975,7 +29353,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Task"];
                 };
             };
             /** @description Validation Error */
@@ -29008,7 +29386,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TaskDetail"];
                 };
             };
             /** @description Validation Error */
@@ -29045,7 +29423,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Task"];
                 };
             };
             /** @description Validation Error */
@@ -29082,7 +29460,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TaskAssignment"];
                 };
             };
             /** @description Validation Error */
@@ -29151,7 +29529,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TaskDependency"];
                 };
             };
             /** @description Validation Error */

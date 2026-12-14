@@ -14,7 +14,7 @@
 - **执行内核**：`execute_agent_run` 与外部 Harness 桥整体搬进 `services/agent_runtime/run/`（`agent.py` 5630 → 2117 行），`agent.py` 保留同名门面；拆分方案 PR 0–PR 5 已完成：安全网 `tests/test_agent_run_safety.py`（10 个用例，含行为指纹）、失败处理收敛到 `failures.fail_run()`、租约/事件/步骤引用外提（`lease.py`、`events.py`、`refs.py`）、沙箱/策略/工具可见性链外提（`setup.py`）、零计划直答外提（`direct_answer.py`）。PR 6–13 未开始。
 - **真实验证**：Compose core 用新镜像重建后启动，edge 健康检查 200；库已到 V152，三张表 `relrowsecurity/relforcerowsecurity=t`、`internal_request_nonces` 按设计为 f；ipx_app 对四张表的授权齐全；内部恢复端点未签名 403、签名后 404（签名已通过）。`scripts/e2e_smoke.py --load 30 --concurrency 5` 通过：连接器→摄取→Qdrant→检索→LLM 回答带引用，30 次查询 0 错误，p95 1.5s。
 - **测试基线**：去掉 `no_proxy` 里的 `[::1]` 后全量 pytest **2350 passed / 8 skipped / 0 failed**；此前记录的 6 failed / 43 errors 全是 httpx 0.28.1 解析该值失败导致的环境问题（详见 `docs/quality/known-test-failures.md`）。
-- **响应模型**：costs、runs 两个 router 的 17 个端点补了 `response_model`（`ModelPrice`、`Budget`、`CostEntry`、`CostIntegrity`、`RunView`、`RunEventEnvelope`、`RunTree`、`ChangeSet` 等），OpenAPI 到 307 个 schema，TS 类型已重新生成；其余约 390 个 operation 仍是空 schema。
+- **响应模型**：costs、runs、projects、tasks、harnesses 五个 router 的 43 个端点补了 `response_model`（`ModelPrice`、`Budget`、`CostEntry`、`CostIntegrity`、`RunView`、`RunEventEnvelope`、`RunTree`、`ChangeSet`、`Project`、`Task`、`Harness`、`ModelProvider` 等），OpenAPI 到 323 个 schema，TS 类型已重新生成；其余 375 个 operation 的 2xx schema 仍为空、25 个无响应体。
 - **未完成**：P2 中的环状依赖、前端超大文件、k8s 清单、镜像版本、运行时播种去重、测试盲区仍待处理。
 
 ## 统一任务控制面与图表 Skill 产品化（2026-12-02）
