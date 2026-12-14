@@ -10,11 +10,12 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
 
 from services.api import document_versions, object_storage
 from services.api.database import get_db
 from services.api.document_acl import document_acl_entries, replace_document_acl, visible_document_ids
-from services.api.ingestion import extract_payload, extract_text
+from services.api.ingestion import extract_payload
 from services.api.routers.common import audit, dispatch_ingestion, knowledge_answer, owned_kb
 from services.api.routers.models import DocumentAclRequest, DocumentMetadataRequest, DocumentRelationRequest, IngestUrlRequest, KnowledgeBaseRequest, PresignUploadRequest, QueryRequest
 from services.api.security import current_user
@@ -310,34 +311,43 @@ def reindex_document(doc_id: str, auth=Depends(current_user), db=Depends(get_db)
 
 @router.post("/api/knowledge-bases/{kb_id}/documents", status_code=201)
 async def upload_document(kb_id: str, file: UploadFile = File(...), auth=Depends(current_user), db=Depends(get_db)):
-    owned_kb(db, auth["tenant"], kb_id)
     max_bytes = int(os.getenv("IPX_MAX_UPLOAD_MB", "20")) * 1024 * 1024
-    content, byte_size = await extract_text(file, max_bytes)
-    doc_id = str(uuid.uuid4())
-    filename = (file.filename or "document").replace("\\", "/").split("/")[-1][:255]
-    existing = db.execute(
-        "SELECT MAX(version) FROM documents WHERE tenant_id=? AND knowledge_base_id=? AND filename=?",
-        (auth["tenant"], kb_id, filename),
-    ).fetchone()[0]
-    version = (existing or 0) + 1
-    await file.seek(0)
-    payload = await file.read()
-    checksum = hashlib.sha256(payload).hexdigest()
-    key = f"{auth['tenant']}/{kb_id}/{doc_id}/v{version}/{filename}"
-    try:
-        object_storage.ensure_bucket()
-        object_storage.internal_client().put_object(Bucket=object_storage.bucket_name(), Key=key, Body=payload, ContentType=file.content_type or "application/octet-stream")
-    except Exception as error:
-        raise HTTPException(503, "Object storage is unavailable") from error
-    db.execute(
-        "INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,version,status,checksum,object_key,created_by) VALUES(?,?,?,?,?,?,?,?,'queued',?,?,?)",
-        (doc_id, auth["tenant"], kb_id, filename, file.content_type or "application/octet-stream", content, byte_size, version, checksum, key, auth["sub"]),
-    )
-    db.commit()
-    inserted = db.execute("SELECT * FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"])).fetchone()
-    status = dispatch_ingestion(db, auth["tenant"], inserted)
-    audit(db, auth, "upload", "document", doc_id, {"filename": filename, "version": version, "checksum": checksum, "status": status})
-    return {"id": doc_id, "filename": filename, "byte_size": byte_size, "version": version, "checksum": checksum, "status": status}
+    # 先按上限 +1 读：超限文件不会整份进内存，解析仍在工作线程里做。
+    head = await file.read(max_bytes + 1)
+
+    def _store() -> dict:
+        """解析、入库与对象存储的同步段（pypdf 解析、S3、索引派发都在这里）。"""
+        owned_kb(db, auth["tenant"], kb_id)
+        filename = (file.filename or "document").replace("\\", "/").split("/")[-1][:255]
+        content, byte_size = extract_payload(
+            file.filename or "document", file.content_type or "application/octet-stream", head, max_bytes,
+        )
+        doc_id = str(uuid.uuid4())
+        existing = db.execute(
+            "SELECT MAX(version) FROM documents WHERE tenant_id=? AND knowledge_base_id=? AND filename=?",
+            (auth["tenant"], kb_id, filename),
+        ).fetchone()[0]
+        version = (existing or 0) + 1
+        file.file.seek(0)
+        payload = file.file.read()
+        checksum = hashlib.sha256(payload).hexdigest()
+        key = f"{auth['tenant']}/{kb_id}/{doc_id}/v{version}/{filename}"
+        try:
+            object_storage.ensure_bucket()
+            object_storage.internal_client().put_object(Bucket=object_storage.bucket_name(), Key=key, Body=payload, ContentType=file.content_type or "application/octet-stream")
+        except Exception as error:
+            raise HTTPException(503, "Object storage is unavailable") from error
+        db.execute(
+            "INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,version,status,checksum,object_key,created_by) VALUES(?,?,?,?,?,?,?,?,'queued',?,?,?)",
+            (doc_id, auth["tenant"], kb_id, filename, file.content_type or "application/octet-stream", content, byte_size, version, checksum, key, auth["sub"]),
+        )
+        db.commit()
+        inserted = db.execute("SELECT * FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"])).fetchone()
+        status = dispatch_ingestion(db, auth["tenant"], inserted)
+        audit(db, auth, "upload", "document", doc_id, {"filename": filename, "version": version, "checksum": checksum, "status": status})
+        return {"id": doc_id, "filename": filename, "byte_size": byte_size, "version": version, "checksum": checksum, "status": status}
+
+    return await run_in_threadpool(_store)
 
 
 @router.delete("/api/documents/{doc_id}", status_code=204)
@@ -637,29 +647,33 @@ async def ingest_url(kb_id: str, body: IngestUrlRequest, auth=Depends(current_us
     except FetchError as error:
         raise HTTPException(422, str(error)) from error
 
-    filename = (doc.title or "网页导入")[:255].strip() or "网页导入"
-    existing = db.execute(
-        "SELECT MAX(version) FROM documents WHERE tenant_id=? AND knowledge_base_id=? AND filename=?",
-        (auth["tenant"], kb_id, filename),
-    ).fetchone()[0]
-    version, doc_id = (existing or 0) + 1, str(uuid.uuid4())
-    content = doc.content
-    metadata = {
-        "title": doc.title,
-        "source": {"type": "url", "url": doc.url},
-        "imported_from": "web_clipper",
-    }
-    db.execute(
-        "INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,version,status,checksum,object_key,metadata,created_by) "
-        "VALUES(?,?,?,?,?,?,?,?,'queued',?,?,?,?)",
-        (doc_id, auth["tenant"], kb_id, filename, doc.media_type or "text/html", content,
-         len(content.encode("utf-8")), version, doc.content_hash, f"url://{doc.url}", metadata, auth["sub"]),
-    )
-    row = db.execute("SELECT * FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"])).fetchone()
-    audit(db, auth, "document.ingest_url", "document", doc_id, {"url": doc.url, "kb_id": kb_id})
-    status = dispatch_ingestion(db, auth["tenant"], row)
-    db.commit()
-    return {"id": doc_id, "filename": row["filename"], "version": version, "status": status, "title": doc.title}
+    def _store() -> dict:
+        """抓取完成后的写库段。"""
+        filename = (doc.title or "网页导入")[:255].strip() or "网页导入"
+        existing = db.execute(
+            "SELECT MAX(version) FROM documents WHERE tenant_id=? AND knowledge_base_id=? AND filename=?",
+            (auth["tenant"], kb_id, filename),
+        ).fetchone()[0]
+        version, doc_id = (existing or 0) + 1, str(uuid.uuid4())
+        content = doc.content
+        metadata = {
+            "title": doc.title,
+            "source": {"type": "url", "url": doc.url},
+            "imported_from": "web_clipper",
+        }
+        db.execute(
+            "INSERT INTO documents(id,tenant_id,knowledge_base_id,filename,media_type,content,byte_size,version,status,checksum,object_key,metadata,created_by) "
+            "VALUES(?,?,?,?,?,?,?,?,'queued',?,?,?,?)",
+            (doc_id, auth["tenant"], kb_id, filename, doc.media_type or "text/html", content,
+             len(content.encode("utf-8")), version, doc.content_hash, f"url://{doc.url}", metadata, auth["sub"]),
+        )
+        row = db.execute("SELECT * FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"])).fetchone()
+        audit(db, auth, "document.ingest_url", "document", doc_id, {"url": doc.url, "kb_id": kb_id})
+        status = dispatch_ingestion(db, auth["tenant"], row)
+        db.commit()
+        return {"id": doc_id, "filename": row["filename"], "version": version, "status": status, "title": doc.title}
+
+    return await run_in_threadpool(_store)
 
 
 @router.post("/api/documents/{doc_id}/restore/{version}", status_code=201)

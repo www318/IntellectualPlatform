@@ -7,6 +7,7 @@ import os
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
+from starlette.concurrency import run_in_threadpool
 
 from services.api.database import get_db
 from services.api.routers.common import require_admin
@@ -68,14 +69,19 @@ def publish_workflow(workflow_id: str, body: dict, auth=Depends(current_user), d
 @router.post("/v1/workflows/{workflow_id}/runs", status_code=202)
 @router.post("/api/v1/workflows/{workflow_id}/runs", status_code=202)
 async def start_workflow(workflow_id: str, body: dict | None = None, auth=Depends(current_user), db=Depends(get_db)):
-    require_admin(db, auth)
-    row = db.execute("SELECT v.* FROM workflow_definitions d JOIN workflow_definition_versions v ON v.workflow_id=d.id AND v.tenant_id=d.tenant_id AND v.version=d.active_version WHERE d.id=? AND d.tenant_id=?", (workflow_id, auth["tenant"])).fetchone()
-    if not row:
-        raise HTTPException(409, "Workflow has no published version")
-    run_id = str(uuid.uuid4())
-    temporal_id = f"ipx-dag-{run_id}"
-    db.execute("INSERT INTO workflow_runs(id,tenant_id,workflow_id,version_id,version,started_by,temporal_workflow_id,status,input_json) VALUES(?,?,?,?,?,?,?,'QUEUED',?)", (run_id, auth["tenant"], workflow_id, row["id"], row["version"], auth["sub"], temporal_id, json.dumps(body or {}, ensure_ascii=False)))
-    db.commit()
+    def prepare():
+        """鉴权、读取已发布版本并登记 QUEUED 运行；整段同步 DB 只做一次线程切换。"""
+        require_admin(db, auth)
+        row = db.execute("SELECT v.* FROM workflow_definitions d JOIN workflow_definition_versions v ON v.workflow_id=d.id AND v.tenant_id=d.tenant_id AND v.version=d.active_version WHERE d.id=? AND d.tenant_id=?", (workflow_id, auth["tenant"])).fetchone()
+        if not row:
+            raise HTTPException(409, "Workflow has no published version")
+        run_id = str(uuid.uuid4())
+        temporal_id = f"ipx-dag-{run_id}"
+        db.execute("INSERT INTO workflow_runs(id,tenant_id,workflow_id,version_id,version,started_by,temporal_workflow_id,status,input_json) VALUES(?,?,?,?,?,?,?,'QUEUED',?)", (run_id, auth["tenant"], workflow_id, row["id"], row["version"], auth["sub"], temporal_id, json.dumps(body or {}, ensure_ascii=False)))
+        db.commit()
+        return run_id, temporal_id, row
+
+    run_id, temporal_id, row = await run_in_threadpool(prepare)
     try:
         from temporalio.client import Client
         from services.workflow_engine.dag_activities import DagWorkflow
@@ -85,8 +91,11 @@ async def start_workflow(workflow_id: str, body: dict | None = None, auth=Depend
                    "definition": definition, "input": body or {}}
         await client.start_workflow(DagWorkflow.run, payload, id=temporal_id, task_queue="ipx-dag-workflows")
     except Exception as error:
-        db.execute("UPDATE workflow_runs SET status='DISPATCH_FAILED',error=? WHERE id=?", (str(error)[:1000], run_id))
-        db.commit()
+        def mark_failed(message: str) -> None:
+            db.execute("UPDATE workflow_runs SET status='DISPATCH_FAILED',error=? WHERE id=?", (message, run_id))
+            db.commit()
+
+        await run_in_threadpool(mark_failed, str(error)[:1000])
         raise HTTPException(503, "Could not dispatch workflow") from error
     return {"run_id": run_id, "workflow_id": workflow_id, "version": row["version"], "status": "QUEUED"}
 

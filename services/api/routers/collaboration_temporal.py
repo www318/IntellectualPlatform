@@ -54,30 +54,43 @@ async def create_collaboration(body: CollaborationCreate, auth=Depends(current_u
         raise HTTPException(409, str(error)) from error
 
     workflow_id = workflow_id_for(run.run_id)
-    try:
-        collaboration_store.register_temporal_workflow(
-            db, run, created_by=auth.get("sub"), workflow_id=workflow_id,
-        )
-        db.commit()
-    except Exception:
-        db.rollback()
-        raise
+
+    def register() -> None:
+        try:
+            collaboration_store.register_temporal_workflow(
+                db, run, created_by=auth.get("sub"), workflow_id=workflow_id,
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+
+    await run_in_threadpool(register)
     try:
         await temporal.start_collaboration(run.to_dict(), actor=auth.get("sub") or "")
-        collaboration_store.set_temporal_lifecycle(
-            db, auth["tenant"], run.run_id, workflow_id, "RUNNING",
-        )
-        db.commit()
+
+        def mark_running() -> None:
+            collaboration_store.set_temporal_lifecycle(
+                db, auth["tenant"], run.run_id, workflow_id, "RUNNING",
+            )
+            db.commit()
+
+        await run_in_threadpool(mark_running)
     except Exception as error:
-        db.rollback()
-        collaboration_store.set_temporal_lifecycle(
-            db, auth["tenant"], run.run_id, workflow_id, "START_UNKNOWN", error=str(error)[:2000],
-        )
-        db.commit()
+        def mark_unknown(message: str) -> None:
+            db.rollback()
+            collaboration_store.set_temporal_lifecycle(
+                db, auth["tenant"], run.run_id, workflow_id, "START_UNKNOWN", error=message,
+            )
+            db.commit()
+
+        await run_in_threadpool(mark_unknown, str(error)[:2000])
         raise HTTPException(503, f"Temporal start outcome is unknown; inspect workflow {workflow_id}: {error}") from error
     snapshot = await _state(run.run_id)
     _require_tenant(snapshot, auth)
-    metadata = collaboration_store.temporal_metadata(db, auth["tenant"], run.run_id) or {}
+    metadata = await run_in_threadpool(
+        collaboration_store.temporal_metadata, db, auth["tenant"], run.run_id,
+    ) or {}
     return _view(snapshot, assignments=assignments, **metadata)
 
 
@@ -93,20 +106,26 @@ async def get_collaboration(run_id: str, auth=Depends(current_user), db=Depends(
     try:
         snapshot = await _state(run_id)
     except HTTPException as error:
-        metadata = collaboration_store.temporal_metadata(db, auth["tenant"], run_id)
+        metadata = await run_in_threadpool(
+            collaboration_store.temporal_metadata, db, auth["tenant"], run_id,
+        )
         if error.status_code != 404 or not metadata or metadata.get("workflow_status") not in {
             "START_FAILED", "START_UNKNOWN",
         }:
             raise
         try:
-            run, version = collaboration_store.load_run(db, auth["tenant"], run_id)
+            run, version = await run_in_threadpool(
+                collaboration_store.load_run, db, auth["tenant"], run_id,
+            )
         except collaboration_store.CollaborationNotFound:
             raise error
         payload = view(run, version)
         payload.update(metadata)
         return payload
     _require_tenant(snapshot, auth)
-    metadata = collaboration_store.temporal_metadata(db, auth["tenant"], run_id) or {}
+    metadata = await run_in_threadpool(
+        collaboration_store.temporal_metadata, db, auth["tenant"], run_id,
+    ) or {}
     return _view(snapshot, **metadata)
 
 

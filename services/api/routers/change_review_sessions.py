@@ -15,6 +15,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from services.api import database
 from services.api.change_review_contracts import (
@@ -2434,8 +2435,8 @@ async def session_events(
     db=Depends(get_db),
 ):
     """复用 run_events：刷新页面后也能从 after 重建完整时间线。"""
-    session = _load_session(db, auth["tenant"], session_id)
-    root_run_id = str(session.get("root_run_id") or "")
+    session = await run_in_threadpool(_load_session, db, auth["tenant"], session_id)
+    root_run_id = session.get("root_run_id")
     try:
         after = int(request.query_params.get("after") or 0)
     except ValueError:
@@ -2446,15 +2447,18 @@ async def session_events(
         timeout = 30
     deadline = asyncio.get_running_loop().time() + timeout
 
+    def events_since(current: int):
+        return db.execute(
+            "SELECT sequence,event_type,payload,created_at FROM run_events "
+            "WHERE tenant_id=? AND run_id=? AND sequence>? ORDER BY sequence",
+            (auth["tenant"], root_run_id, current),
+        ).fetchall()
+
     async def events():
         nonlocal after
         latest = after
         for _ in range(240):
-            rows = db.execute(
-                "SELECT sequence,event_type,payload,created_at FROM run_events "
-                "WHERE tenant_id=? AND run_id=? AND sequence>? ORDER BY sequence",
-                (auth["tenant"], root_run_id, after),
-            ).fetchall()
+            rows = await run_in_threadpool(events_since, after)
             for row in rows:
                 event = {
                     "sequence": int(row["sequence"]),

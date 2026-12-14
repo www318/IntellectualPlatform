@@ -6,6 +6,7 @@ import os
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from packages.connector_hub.models import ConnectorError
 from services.api.database import get_db
@@ -134,16 +135,24 @@ def sync_data_source(data_source_id: str, mode: str | None = None, auth=Depends(
 @router.post("/api/data-sources/{data_source_id}/sync-async", status_code=202)
 async def sync_data_source_async(data_source_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """把同步交给 Temporal；适合大目录或需要重试的同步。"""
-    require_admin(db, auth)
-    if repository.get_data_source(db, auth["tenant"], data_source_id) is None:
-        raise HTTPException(404, "Data source not found")
+
+    def _authorize() -> None:
+        require_admin(db, auth)
+        if repository.get_data_source(db, auth["tenant"], data_source_id) is None:
+            raise HTTPException(404, "Data source not found")
+
+    await run_in_threadpool(_authorize)
     try:
         workflow_id = await start_connector_sync(auth["tenant"], data_source_id)
     except Exception as error:
         raise HTTPException(503, f"Temporal is unavailable: {error}") from error
-    audit(db, auth, "data_source.sync_async", "data_source", data_source_id, {"workflow_id": workflow_id})
-    db.commit()
-    return {"workflow_id": workflow_id, "status": "queued"}
+
+    def _record() -> dict:
+        audit(db, auth, "data_source.sync_async", "data_source", data_source_id, {"workflow_id": workflow_id})
+        db.commit()
+        return {"workflow_id": workflow_id, "status": "queued"}
+
+    return await run_in_threadpool(_record)
 
 
 @router.get("/api/data-sources/{data_source_id}/runs")

@@ -14,6 +14,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from services.a2a import discovery, protocol, registry, trust
 from services.api.database import get_db
@@ -64,23 +65,28 @@ def get_agent(agent_id: str, auth=Depends(current_user), db=Depends(get_db)):
 @router.post("/api/a2a/agents/discover")
 async def discover_agent(body: DiscoverRequest, auth=Depends(current_user), db=Depends(get_db)):
     """按标准发现入口取回 Agent Card 并登记为未信任的候选。"""
-    require_admin(db, auth)
+    await run_in_threadpool(require_admin, db, auth)
     url = discovery.card_url(body.url)
     card = await _fetch_card(url)
-    result = registry.register_card(
-        db,
-        tenant_id=auth["tenant"],
-        card=card,
-        source="discovery",
-        source_url=url,
-        created_by=auth["sub"],
-    )
-    audit(db, auth, "a2a.agent.discovered", "a2a_agent", result["agent_id"],
-          {"url": url, "created": result["created"], "card_hash": result["card_hash"],
-           "material_changes": result["material_changes"],
-           "trust_policies_reopened": _review_trust_after_change(db, auth, result)})
-    db.commit()
-    return result
+
+    def _register() -> dict:
+        """登记 Card 与信任复核的同步段。"""
+        result = registry.register_card(
+            db,
+            tenant_id=auth["tenant"],
+            card=card,
+            source="discovery",
+            source_url=url,
+            created_by=auth["sub"],
+        )
+        audit(db, auth, "a2a.agent.discovered", "a2a_agent", result["agent_id"],
+              {"url": url, "created": result["created"], "card_hash": result["card_hash"],
+               "material_changes": result["material_changes"],
+               "trust_policies_reopened": _review_trust_after_change(db, auth, result)})
+        db.commit()
+        return result
+
+    return await run_in_threadpool(_register)
 
 
 @router.post("/api/a2a/agents/register")
@@ -110,31 +116,34 @@ def register_agent(body: RegisterRequest, auth=Depends(current_user), db=Depends
 @router.post("/api/a2a/agents/{agent_id}/refresh")
 async def refresh_agent_card(agent_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """重新取回 Agent Card；能力或端点变化会留下新版本并可被检出。"""
-    require_admin(db, auth)
-    source_url = _card_source_url(db, auth["tenant"], agent_id)
+    source_url = await run_in_threadpool(_authorized_source, db, auth, agent_id)
     card = await _fetch_card(source_url)
-    result = registry.register_card(
-        db,
-        tenant_id=auth["tenant"],
-        card=card,
-        source="discovery",
-        source_url=source_url,
-        agent_id=agent_id,
-    )
-    audit(db, auth, "a2a.agent.card_refreshed", "a2a_agent", agent_id,
-          {"url": source_url, "card_changed": result["card_changed"],
-           "endpoints_changed": result["endpoints_changed"], "card_hash": result["card_hash"],
-           "material_changes": result["material_changes"],
-           "trust_policies_reopened": _review_trust_after_change(db, auth, result)})
-    db.commit()
-    return result
+
+    def _register() -> dict:
+        """登记新 Card 版本与信任复核的同步段。"""
+        result = registry.register_card(
+            db,
+            tenant_id=auth["tenant"],
+            card=card,
+            source="discovery",
+            source_url=source_url,
+            agent_id=agent_id,
+        )
+        audit(db, auth, "a2a.agent.card_refreshed", "a2a_agent", agent_id,
+              {"url": source_url, "card_changed": result["card_changed"],
+               "endpoints_changed": result["endpoints_changed"], "card_hash": result["card_hash"],
+               "material_changes": result["material_changes"],
+               "trust_policies_reopened": _review_trust_after_change(db, auth, result)})
+        db.commit()
+        return result
+
+    return await run_in_threadpool(_register)
 
 
 @router.post("/api/a2a/agents/{agent_id}/health-check")
 async def check_agent_health(agent_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """探测 Agent Card 是否可达；只记录结果，不重新登记、不改变信任状态。"""
-    require_admin(db, auth)
-    source_url = _card_source_url(db, auth["tenant"], agent_id)
+    source_url = await run_in_threadpool(_authorized_source, db, auth, agent_id)
     started = time.perf_counter()
     try:
         await discovery.fetch_agent_card(source_url)
@@ -142,11 +151,16 @@ async def check_agent_health(agent_id: str, auth=Depends(current_user), db=Depen
     except discovery.DiscoveryError as failure:
         healthy, error = False, str(failure)
     latency_ms = int((time.perf_counter() - started) * 1000)
-    registry.record_health(db, auth["tenant"], agent_id, healthy=healthy, latency_ms=latency_ms, error=error)
-    audit(db, auth, "a2a.agent.health_checked", "a2a_agent", agent_id,
-          {"url": source_url, "healthy": healthy, "latency_ms": latency_ms})
-    db.commit()
-    return {"agent_id": agent_id, "healthy": healthy, "latency_ms": latency_ms, "error": error}
+
+    def _record() -> dict:
+        """落健康结果与审计的同步段。"""
+        registry.record_health(db, auth["tenant"], agent_id, healthy=healthy, latency_ms=latency_ms, error=error)
+        audit(db, auth, "a2a.agent.health_checked", "a2a_agent", agent_id,
+              {"url": source_url, "healthy": healthy, "latency_ms": latency_ms})
+        db.commit()
+        return {"agent_id": agent_id, "healthy": healthy, "latency_ms": latency_ms, "error": error}
+
+    return await run_in_threadpool(_record)
 
 
 async def _fetch_card(url: str):
@@ -180,3 +194,9 @@ def _card_source_url(db, tenant_id: str, agent_id: str) -> str:
     if not source_url:
         raise HTTPException(400, "该 Agent 没有可重新发现的地址")
     return source_url
+
+
+def _authorized_source(db, auth, agent_id: str) -> str:
+    """管理员校验加发现地址读取的同步段（refresh / health-check 共用）。"""
+    require_admin(db, auth)
+    return _card_source_url(db, auth["tenant"], agent_id)

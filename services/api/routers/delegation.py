@@ -19,6 +19,7 @@ import time
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
+from starlette.concurrency import run_in_threadpool
 
 from services.api.database import get_db
 from services.api.routers.agent import execute_agent_run
@@ -187,76 +188,92 @@ async def delegate_to_agent(
     MEDIUM ceiling and without approval-required tools; a HIGH/CRITICAL tool
     bound to the target Agent is simply unavailable to the child.
     """
-    parent = _agent_row(db, auth["tenant"], parent_agent_id)
-    if not parent or parent["status"] != "active":
-        raise HTTPException(422, "Parent Agent is unavailable")
-    target = _agent_row(db, auth["tenant"], body.target_agent_id)
-    if not target or target["status"] != "active":
-        raise HTTPException(422, "Target Agent is unavailable")
-    if str(parent["id"]) == str(target["id"]):
-        raise HTTPException(422, "An Agent cannot delegate to itself")
-    kb = db.execute(
-        "SELECT id FROM knowledge_bases WHERE id=? AND tenant_id=?",
-        (body.knowledge_base_id, auth["tenant"]),
-    ).fetchone()
-    if not kb:
-        raise HTTPException(404, "Knowledge base not found")
-
-    if body.parent_run_id:
-        parent_run = db.execute(
-            "SELECT * FROM agent_runs WHERE id=? AND tenant_id=? AND user_id=?",
-            (body.parent_run_id, auth["tenant"], auth["sub"]),
+    def prepare() -> tuple:
+        """校验双方 Agent 并登记父/子运行与委派记录；整段同步 DB 只做一次线程切换。"""
+        parent = _agent_row(db, auth["tenant"], parent_agent_id)
+        if not parent or parent["status"] != "active":
+            raise HTTPException(422, "Parent Agent is unavailable")
+        target = _agent_row(db, auth["tenant"], body.target_agent_id)
+        if not target or target["status"] != "active":
+            raise HTTPException(422, "Target Agent is unavailable")
+        if str(parent["id"]) == str(target["id"]):
+            raise HTTPException(422, "An Agent cannot delegate to itself")
+        kb = db.execute(
+            "SELECT id FROM knowledge_bases WHERE id=? AND tenant_id=?",
+            (body.knowledge_base_id, auth["tenant"]),
         ).fetchone()
-        if not parent_run:
-            raise HTTPException(404, "Parent run not found")
-        if str(parent_run["agent_id"]) != str(parent["id"]):
-            raise HTTPException(422, "Parent run belongs to another Agent")
-        parent_run_id = str(parent_run["id"])
-        # 一棵任务树只认一个根：子运行沿父链继承 root_run_id。
-        root_run_id = str(parent_run["root_run_id"] or parent_run_id)
-        conversation_id = (
-            str(parent_run["conversation_id"]) if parent_run["conversation_id"]
-            else _new_conversation(db, auth["tenant"], auth["sub"], body.knowledge_base_id, body.question)
-        )
-        depth = int(parent_run["delegation_depth"] or 0)
-    else:
-        parent_run_id, conversation_id = _create_parent_run(
-            db, auth, str(parent["id"]), body.knowledge_base_id, body.question,
-        )
-        root_run_id = parent_run_id
-        depth = 0
+        if not kb:
+            raise HTTPException(404, "Knowledge base not found")
 
-    child_depth = depth + 1
-    if child_depth > _max_delegation_depth():
-        _safe_rollback(db)
-        raise HTTPException(422, f"Delegation depth limit ({_max_delegation_depth()}) reached")
+        if body.parent_run_id:
+            parent_run = db.execute(
+                "SELECT * FROM agent_runs WHERE id=? AND tenant_id=? AND user_id=?",
+                (body.parent_run_id, auth["tenant"], auth["sub"]),
+            ).fetchone()
+            if not parent_run:
+                raise HTTPException(404, "Parent run not found")
+            if str(parent_run["agent_id"]) != str(parent["id"]):
+                raise HTTPException(422, "Parent run belongs to another Agent")
+            parent_run_id = str(parent_run["id"])
+            # 一棵任务树只认一个根：子运行沿父链继承 root_run_id。
+            root_run_id = str(parent_run["root_run_id"] or parent_run_id)
+            conversation_id = (
+                str(parent_run["conversation_id"]) if parent_run["conversation_id"]
+                else _new_conversation(db, auth["tenant"], auth["sub"], body.knowledge_base_id, body.question)
+            )
+            depth = int(parent_run["delegation_depth"] or 0)
+        else:
+            parent_run_id, conversation_id = _create_parent_run(
+                db, auth, str(parent["id"]), body.knowledge_base_id, body.question,
+            )
+            root_run_id = parent_run_id
+            depth = 0
 
-    # REST 委派没有计划步骤，合成一个步骤 id 作为幂等键的一部分。每次 REST 调用
-    # 是一次新的委派，所以步骤 id 必须唯一，否则会误命中上一次的子运行。
-    delegation_step_id = f"rest:{uuid.uuid4()}"
-    child_run_id, _ = _create_child_run(
-        db, auth, parent_run_id, root_run_id, str(target["id"]), body.knowledge_base_id,
-        body.question, child_depth, delegation_step_id,
+        child_depth = depth + 1
+        if child_depth > _max_delegation_depth():
+            _safe_rollback(db)
+            raise HTTPException(422, f"Delegation depth limit ({_max_delegation_depth()}) reached")
+
+        # REST 委派没有计划步骤，合成一个步骤 id 作为幂等键的一部分。每次 REST 调用
+        # 是一次新的委派，所以步骤 id 必须唯一，否则会误命中上一次的子运行。
+        delegation_step_id = f"rest:{uuid.uuid4()}"
+        child_run_id, _ = _create_child_run(
+            db, auth, parent_run_id, root_run_id, str(target["id"]), body.knowledge_base_id,
+            body.question, child_depth, delegation_step_id,
+        )
+        delegation_id = str(uuid.uuid4())
+        db.execute(
+            "INSERT INTO agent_delegations(id,tenant_id,parent_run_id,child_run_id,parent_agent_id,"
+            "target_agent_id,knowledge_base_id,question,status,created_by) "
+            "VALUES(?,?,?,?,?,?,?,?,'running',?)",
+            (delegation_id, auth["tenant"], parent_run_id, child_run_id, str(parent["id"]),
+             str(target["id"]), body.knowledge_base_id, body.question, auth["sub"]),
+        )
+        audit(db, auth, "agent.delegate.start", "agent_delegation", delegation_id, {
+            "parent_agent_id": str(parent["id"]), "target_agent_id": str(target["id"]),
+            "parent_run_id": parent_run_id, "child_run_id": child_run_id, "depth": child_depth,
+        })
+        db.commit()
+        return parent, target, parent_run_id, conversation_id, child_run_id, delegation_id
+
+    parent, target, parent_run_id, conversation_id, child_run_id, delegation_id = (
+        await run_in_threadpool(prepare)
     )
-    delegation_id = str(uuid.uuid4())
-    db.execute(
-        "INSERT INTO agent_delegations(id,tenant_id,parent_run_id,child_run_id,parent_agent_id,"
-        "target_agent_id,knowledge_base_id,question,status,created_by) "
-        "VALUES(?,?,?,?,?,?,?,?,'running',?)",
-        (delegation_id, auth["tenant"], parent_run_id, child_run_id, str(parent["id"]),
-         str(target["id"]), body.knowledge_base_id, body.question, auth["sub"]),
-    )
-    audit(db, auth, "agent.delegate.start", "agent_delegation", delegation_id, {
-        "parent_agent_id": str(parent["id"]), "target_agent_id": str(target["id"]),
-        "parent_run_id": parent_run_id, "child_run_id": child_run_id, "depth": child_depth,
-    })
-    db.commit()
 
     timeout = _delegation_timeout()
     started = time.monotonic()
     status, answer, error, child_status, citations, steps, approval_id = (
         "failed", "", "", "failed", [], [], None,
     )
+
+    def record_failure(error: str) -> None:
+        _safe_rollback(db)
+        _mark_child_failed(db, child_run_id, error)
+        _finish_delegation(
+            db, auth, delegation_id, parent_run_id, conversation_id, child_run_id,
+            "failed", "", error, int((time.monotonic() - started) * 1000), [],
+        )
+
     try:
         result = await asyncio.wait_for(
             execute_agent_run(
@@ -285,38 +302,27 @@ async def delegate_to_agent(
         else:
             error = f"Child run finished with status {child_status}"
     except asyncio.TimeoutError:
-        _safe_rollback(db)
         error = f"Delegation timed out after {timeout:g}s"
-        _mark_child_failed(db, child_run_id, error)
-        _finish_delegation(
-            db, auth, delegation_id, parent_run_id, conversation_id, child_run_id,
-            "failed", "", error, int((time.monotonic() - started) * 1000), [],
-        )
+        await run_in_threadpool(record_failure, error)
         raise HTTPException(504, error) from None
     except HTTPException as http_error:
-        _safe_rollback(db)
         error = str(http_error.detail)[:1000]
-        _mark_child_failed(db, child_run_id, error)
-        _finish_delegation(
-            db, auth, delegation_id, parent_run_id, conversation_id, child_run_id,
-            "failed", "", error, int((time.monotonic() - started) * 1000), [],
-        )
+        await run_in_threadpool(record_failure, error)
         raise
     except Exception as unexpected:  # noqa: BLE001 - record it before surfacing
-        _safe_rollback(db)
         error = str(unexpected)[:1000]
-        _mark_child_failed(db, child_run_id, error)
-        _finish_delegation(
-            db, auth, delegation_id, parent_run_id, conversation_id, child_run_id,
-            "failed", "", error, int((time.monotonic() - started) * 1000), [],
-        )
+        await run_in_threadpool(record_failure, error)
         raise HTTPException(502, f"Delegation failed: {error}") from unexpected
 
     duration_ms = int((time.monotonic() - started) * 1000)
-    _finish_delegation(
-        db, auth, delegation_id, parent_run_id, conversation_id, child_run_id,
-        status, answer, error, duration_ms, citations,
-    )
+
+    def finish() -> None:
+        _finish_delegation(
+            db, auth, delegation_id, parent_run_id, conversation_id, child_run_id,
+            status, answer, error, duration_ms, citations,
+        )
+
+    await run_in_threadpool(finish)
     return {
         "delegation_id": delegation_id,
         "parent_run_id": parent_run_id,

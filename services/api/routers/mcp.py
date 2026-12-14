@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
 
 from services.agent_runtime.approval_gate import needs_approval, snapshot_digest
 from services.agent_runtime.core import ToolRegistry
@@ -57,38 +58,53 @@ async def register_mcp_server(body: McpServerCreateRequest, auth=Depends(current
     except Exception as error:
         raise HTTPException(502, "Could not initialize or discover tools from the MCP server") from error
     server_id = str(uuid.uuid4())
-    try:
-        db.execute("INSERT INTO mcp_servers(id,tenant_id,name,endpoint_url,auth_env,protocol_version) VALUES(?,?,?,?,?,?)", (server_id, auth["tenant"], name, body.endpoint_url, body.auth_env, protocol))
-        registered = []
-        for item in tools:
-            remote_name = item["name"]
-            local_name = f"{name}__{remote_name}"
-            schema = item["inputSchema"]
-            db.execute("INSERT INTO tool_definitions(id,tenant_id,name,version,description,input_schema_json,transport,server_id,remote_name) VALUES(?,?,?,?,? ,?,'mcp',?,?)", (str(uuid.uuid4()), auth["tenant"], local_name, "1.0.0", item.get("description", "")[:1000], json.dumps(schema, ensure_ascii=False), server_id, remote_name))
-            registered.append(local_name)
-        audit(db, auth, "mcp.server.register", "mcp_server", server_id, {"name": name, "discovered_tool_count": len(registered)})
-        db.commit()
-    except Exception as error:
-        db.rollback()
-        raise HTTPException(409, "Could not register MCP server; the name or tool versions may already exist") from error
+
+    def _register() -> list[str]:
+        """写库段：登记 server 与发现的工具（一次线程切换跑完整段）。"""
+        try:
+            db.execute("INSERT INTO mcp_servers(id,tenant_id,name,endpoint_url,auth_env,protocol_version) VALUES(?,?,?,?,?,?)", (server_id, auth["tenant"], name, body.endpoint_url, body.auth_env, protocol))
+            registered = []
+            for item in tools:
+                remote_name = item["name"]
+                local_name = f"{name}__{remote_name}"
+                schema = item["inputSchema"]
+                db.execute("INSERT INTO tool_definitions(id,tenant_id,name,version,description,input_schema_json,transport,server_id,remote_name) VALUES(?,?,?,?,? ,?,'mcp',?,?)", (str(uuid.uuid4()), auth["tenant"], local_name, "1.0.0", item.get("description", "")[:1000], json.dumps(schema, ensure_ascii=False), server_id, remote_name))
+                registered.append(local_name)
+            audit(db, auth, "mcp.server.register", "mcp_server", server_id, {"name": name, "discovered_tool_count": len(registered)})
+            db.commit()
+        except Exception as error:
+            db.rollback()
+            raise HTTPException(409, "Could not register MCP server; the name or tool versions may already exist") from error
+        return registered
+
+    registered = await run_in_threadpool(_register)
     return {"id": server_id, "name": name, "protocol_version": protocol, "tools": registered}
 
 
 @router.post("/api/mcp/servers/{server_id}/sync")
 async def sync_mcp_server(server_id: str, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
-    server = db.execute("SELECT * FROM mcp_servers WHERE id=? AND tenant_id=?", (server_id, auth["tenant"])).fetchone()
+
+    def _load():
+        return db.execute("SELECT * FROM mcp_servers WHERE id=? AND tenant_id=?", (server_id, auth["tenant"])).fetchone()
+
+    server = await run_in_threadpool(_load)
     if not server:
         raise HTTPException(404, "MCP server not found")
-    try:
-        validate_server_url(server["endpoint_url"])
-        protocol, tools = await discover_tools(server["endpoint_url"], server["auth_env"])
+
+    def _sync() -> dict:
         summary = synchronize_server_tools(db, auth["tenant"], server, tools)
         db.execute("UPDATE mcp_servers SET protocol_version=?,status='ready' WHERE id=?", (protocol, server_id))
         audit(db, auth, "mcp.server.sync", "mcp_server", server_id, {"tool_count": len(tools), **summary})
         db.commit()
+        return summary
+
+    try:
+        validate_server_url(server["endpoint_url"])
+        protocol, tools = await discover_tools(server["endpoint_url"], server["auth_env"])
+        summary = await run_in_threadpool(_sync)
     except Exception as error:
-        db.rollback()
+        await run_in_threadpool(db.rollback)
         raise HTTPException(502, "Could not synchronize tools from the MCP server") from error
     return {"id": server_id, "protocol_version": protocol, "tools": [item["name"] for item in tools], **summary}
 
@@ -237,30 +253,25 @@ async def mcp_endpoint(request: Request, auth=Depends(current_user), db=Depends(
     params = message.get("params") or {}
     if not isinstance(params, dict):
         return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": "params must be an object"}})
-    if method == "initialize":
-        requested = params.get("protocolVersion", protocol)
-        if requested not in MCP_PROTOCOL_VERSIONS:
-            return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": "Unsupported MCP protocol version"}})
-        result = {"protocolVersion": requested, "capabilities": {"tools": {"listChanged": False}},
-                  "serverInfo": {"name": "ipx-agent-runtime", "version": request.app.version}}
-    elif method == "ping":
-        result = {}
-    elif method == "tools/list":
+
+    def _list_tools() -> dict:
+        """tools/list 的同步 DB 段。"""
         agent_id = params.get("agent_id")
         if agent_id:
             agent = db.execute("SELECT id FROM agent_definitions WHERE id=? AND tenant_id=? AND status='active'", (agent_id, auth["tenant"])).fetchone()
         else:
             agent = db.execute("SELECT id FROM agent_definitions WHERE tenant_id=? AND name='Knowledge Assistant' AND status='active'", (auth["tenant"],)).fetchone()
         if not agent:
-            result = {"tools": []}
-        else:
-            bindings = db.execute("SELECT t.name,t.description,t.input_schema_json,t.risk_level,b.requires_approval FROM agent_tool_bindings b JOIN tool_definitions t ON t.id=b.tool_id WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=TRUE AND t.enabled=TRUE ORDER BY t.name", (agent["id"], auth["tenant"])).fetchall()
-            result = {"tools": [{"name": row["name"], "description": row["description"], "inputSchema": json.loads(row["input_schema_json"]), "annotations": {"readOnlyHint": not needs_approval(row["risk_level"], bool(row["requires_approval"])), "destructiveHint": needs_approval(row["risk_level"], bool(row["requires_approval"]))}} for row in bindings]}
-    elif method == "tools/call":
-        tool_name = params.get("name")
-        arguments = params.get("arguments") or {}
-        if not isinstance(tool_name, str) or not isinstance(arguments, dict):
-            return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": "Unknown tool or invalid arguments"}})
+            return {"tools": []}
+        bindings = db.execute("SELECT t.name,t.description,t.input_schema_json,t.risk_level,b.requires_approval FROM agent_tool_bindings b JOIN tool_definitions t ON t.id=b.tool_id WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=TRUE AND t.enabled=TRUE ORDER BY t.name", (agent["id"], auth["tenant"])).fetchall()
+        return {"tools": [{"name": row["name"], "description": row["description"], "inputSchema": json.loads(row["input_schema_json"]), "annotations": {"readOnlyHint": not needs_approval(row["risk_level"], bool(row["requires_approval"])), "destructiveHint": needs_approval(row["risk_level"], bool(row["requires_approval"]))}} for row in bindings]}
+
+    def _call_tool() -> tuple:
+        """tools/call 的同步段：DB 读写与同步 HTTP（远程 MCP、设备通道）。
+
+        返回 ``(response, result, pending)``，三者恰有一个非空：直接回包的
+        JSONResponse、最终 result，或要先启动 Temporal 审批流的待续状态。
+        """
         agent_id = params.get("agent_id")
         if agent_id:
             agent = db.execute("SELECT id FROM agent_definitions WHERE id=? AND tenant_id=? AND status='active'", (agent_id, auth["tenant"])).fetchone()
@@ -270,111 +281,141 @@ async def mcp_endpoint(request: Request, auth=Depends(current_user), db=Depends(
         if agent:
             tool_row = db.execute("SELECT t.*,b.requires_approval,s.endpoint_url,s.auth_env,s.protocol_version FROM agent_tool_bindings b JOIN tool_definitions t ON t.id=b.tool_id LEFT JOIN mcp_servers s ON s.id=t.server_id WHERE b.agent_id=? AND b.tenant_id=? AND b.enabled=TRUE AND t.name=? AND t.enabled=TRUE", (agent["id"], auth["tenant"], tool_name)).fetchone()
         if not tool_row:
-            result = {"content": [{"type": "text", "text": "Tool is not available to this Agent"}], "isError": True}
-        else:
-            registry = ToolRegistry()
-            registry.register(tool_name, tool_row["description"], lambda **_: None, json.loads(tool_row["input_schema_json"]))
-            try:
-                registry.invoke(tool_name, arguments)
-            except (ValueError, KeyError) as error:
-                return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": str(error)}})
-            execution_id = str(uuid.uuid4())
-            approval_required = needs_approval(tool_row["risk_level"], bool(tool_row["requires_approval"]))
-            db.execute(
-                "INSERT INTO tool_executions(id,tenant_id,agent_id,tool_id,requested_by,tool_name,status,arguments_json,endpoint_url) "
-                "VALUES(?,?,?,?,?,?,?,?,?)",
-                (execution_id, auth["tenant"], agent["id"], tool_row["id"], auth["sub"], tool_name,
-                 "waiting_approval" if approval_required else "running", json.dumps(redact_json(arguments), ensure_ascii=False),
-                 tool_row["endpoint_url"] or ""),
-            )
-            if approval_required:
-                approver_user_id = params.get("approver_user_id")
-                approver = db.execute(
-                    "SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id "
-                    "WHERE u.id=? AND u.tenant_id=? AND r.tenant_id=? AND r.name='admin'",
-                    (approver_user_id, auth["tenant"], auth["tenant"]),
-                ).fetchone()
-                if not approver or approver_user_id == auth["sub"]:
-                    db.rollback()
-                    return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": "A different tenant administrator must be selected as approver"}})
-                approval_id = str(uuid.uuid4())
-                expires_at = (datetime.now(UTC) + timedelta(minutes=10)).isoformat()
-                digest = snapshot_digest(auth["tenant"], auth["sub"], agent["id"], tool_row["id"], tool_name, arguments)
-                db.execute("INSERT INTO tool_approvals(id,tenant_id,execution_id,requested_by,approver_user_id,expires_at,arguments_sha256) VALUES(?,?,?,?,?,?,?)", (approval_id, auth["tenant"], execution_id, auth["sub"], approver_user_id, expires_at, digest))
-                temporal_address = os.getenv("IPX_TEMPORAL_ADDRESS", "").strip()
-                if temporal_address:
-                    try:
-                        from temporalio.client import Client
-                        from services.approval_workflow.workflow import ApprovalWorkflow, ApprovalRequest
-                        client = await Client.connect(temporal_address)
-                        await client.start_workflow(
-                            ApprovalWorkflow.run,
-                            ApprovalRequest(approval_id, auth["tenant"], execution_id, digest, 600),
-                            id=f"ipx-approval-{approval_id}",
-                            task_queue=os.getenv("IPX_TEMPORAL_TASK_QUEUE", "ipx-approvals"),
-                        )
-                    except Exception:
-                        db.rollback()
-                        return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32000, "message": "Approval workflow is unavailable; no tool was queued"}})
-                audit(db, auth, "tool.approval.requested", "tool_execution", execution_id, {"approval_id": approval_id, "tool": tool_name})
-                db.commit()
-                try:
-                    from services.api.push import notify_approval_created
+            return None, {"content": [{"type": "text", "text": "Tool is not available to this Agent"}], "isError": True}, None
+        registry = ToolRegistry()
+        registry.register(tool_name, tool_row["description"], lambda **_: None, json.loads(tool_row["input_schema_json"]))
+        try:
+            registry.invoke(tool_name, arguments)
+        except (ValueError, KeyError) as error:
+            return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": str(error)}}), None, None
+        execution_id = str(uuid.uuid4())
+        approval_required = needs_approval(tool_row["risk_level"], bool(tool_row["requires_approval"]))
+        db.execute(
+            "INSERT INTO tool_executions(id,tenant_id,agent_id,tool_id,requested_by,tool_name,status,arguments_json,endpoint_url) "
+            "VALUES(?,?,?,?,?,?,?,?,?)",
+            (execution_id, auth["tenant"], agent["id"], tool_row["id"], auth["sub"], tool_name,
+             "waiting_approval" if approval_required else "running", json.dumps(redact_json(arguments), ensure_ascii=False),
+             tool_row["endpoint_url"] or ""),
+        )
+        if approval_required:
+            approver_user_id = params.get("approver_user_id")
+            approver = db.execute(
+                "SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id "
+                "WHERE u.id=? AND u.tenant_id=? AND r.tenant_id=? AND r.name='admin'",
+                (approver_user_id, auth["tenant"], auth["tenant"]),
+            ).fetchone()
+            if not approver or approver_user_id == auth["sub"]:
+                db.rollback()
+                return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": "A different tenant administrator must be selected as approver"}}), None, None
+            approval_id = str(uuid.uuid4())
+            expires_at = (datetime.now(UTC) + timedelta(minutes=10)).isoformat()
+            digest = snapshot_digest(auth["tenant"], auth["sub"], agent["id"], tool_row["id"], tool_name, arguments)
+            db.execute("INSERT INTO tool_approvals(id,tenant_id,execution_id,requested_by,approver_user_id,expires_at,arguments_sha256) VALUES(?,?,?,?,?,?,?)", (approval_id, auth["tenant"], execution_id, auth["sub"], approver_user_id, expires_at, digest))
+            return None, None, {
+                "execution_id": execution_id,
+                "approval_id": approval_id,
+                "approver_user_id": approver_user_id,
+                "digest": digest,
+                "risk_level": tool_row["risk_level"],
+                "temporal_address": os.getenv("IPX_TEMPORAL_ADDRESS", "").strip(),
+            }
+        started = time.monotonic()
+        try:
+            if tool_row["transport"] == "builtin" and tool_name == "knowledge_search":
+                kb_id = arguments["knowledge_base_id"]
+                owned_kb(db, auth["tenant"], kb_id)
+                query = arguments["query"]
+                limit = int(arguments.get("limit", 5))
+                answer_result = knowledge_answer(
+                    db, auth["tenant"], kb_id, query, limit, auth["sub"], agent["id"],
+                )
+                payload = {"question": query, "answer": answer_result["answer"], "citations": answer_result["citations"]}
+            elif tool_row["transport"] == "mcp":
+                payload = dispatch_remote_tool(
+                    db, auth["tenant"], tool_row, arguments,
+                    {"tenant_id": auth["tenant"], "user_id": auth["sub"], "agent_id": agent["id"]},
+                    _internal_secret(), execution_id,
+                )["result"]
+            elif tool_row["transport"] == "device":
+                # 设备离线时这里抛 DeviceError，落成一次失败的执行记录，
+                # 而不是静默回退到服务端执行。
+                from services.agent_runtime.device_catalog import route_for_tool
 
-                    notify_approval_created(
-                        db,
-                        tenant_id=str(auth["tenant"]),
-                        user_id=str(approver_user_id),
-                        approval_id=approval_id,
-                        tool_name=tool_name,
-                        risk_level=tool_row["risk_level"],
+                route = route_for_tool(db, auth["tenant"], str(tool_row["id"]))
+                payload = call_device_tool(
+                    auth["tenant"], tool_name, arguments, run_id=execution_id,
+                    device_id=route.get("device_id") if route else None,
+                    route=route,
+                )
+            else:
+                raise RuntimeError("Tool transport is unavailable")
+            duration_ms = int((time.monotonic() - started) * 1000)
+            encoded = json.dumps(payload, ensure_ascii=False, default=str)
+            db.execute("UPDATE tool_executions SET status='completed',result_json=?,duration_ms=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (json.dumps(redact_json(payload), ensure_ascii=False, default=str), duration_ms, execution_id))
+            audit(db, auth, "tool.execution.completed", "tool_execution", execution_id, {"tool": tool_name, "duration_ms": duration_ms})
+            db.commit()
+            return None, {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, default=str)}], "structuredContent": payload, "isError": False}, None
+        except Exception as error:
+            duration_ms = int((time.monotonic() - started) * 1000)
+            db.execute("UPDATE tool_executions SET status='failed',error=?,duration_ms=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (str(error)[:1000], duration_ms, execution_id))
+            audit(db, auth, "tool.execution.failed", "tool_execution", execution_id, {"tool": tool_name})
+            db.commit()
+            return None, {"content": [{"type": "text", "text": "Tool execution failed"}], "isError": True}, None
+
+    def _finish_approval(pending: dict) -> dict:
+        """审批流启动之后的收尾段：审计、提交与通知。"""
+        execution_id, approval_id = pending["execution_id"], pending["approval_id"]
+        audit(db, auth, "tool.approval.requested", "tool_execution", execution_id, {"approval_id": approval_id, "tool": tool_name})
+        db.commit()
+        try:
+            from services.api.push import notify_approval_created
+
+            notify_approval_created(
+                db,
+                tenant_id=str(auth["tenant"]),
+                user_id=str(pending["approver_user_id"]),
+                approval_id=approval_id,
+                tool_name=tool_name,
+                risk_level=pending["risk_level"],
+            )
+        except Exception:
+            pass
+        return {"content": [{"type": "text", "text": f"Approval required. Approval ID: {approval_id}"}], "structuredContent": {"approval_required": True, "approval_id": approval_id}, "isError": False}
+
+    if method == "initialize":
+        requested = params.get("protocolVersion", protocol)
+        if requested not in MCP_PROTOCOL_VERSIONS:
+            return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": "Unsupported MCP protocol version"}})
+        result = {"protocolVersion": requested, "capabilities": {"tools": {"listChanged": False}},
+                  "serverInfo": {"name": "ipx-agent-runtime", "version": request.app.version}}
+    elif method == "ping":
+        result = {}
+    elif method == "tools/list":
+        result = await run_in_threadpool(_list_tools)
+    elif method == "tools/call":
+        tool_name = params.get("name")
+        arguments = params.get("arguments") or {}
+        if not isinstance(tool_name, str) or not isinstance(arguments, dict):
+            return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": "Unknown tool or invalid arguments"}})
+        response, result, pending = await run_in_threadpool(_call_tool)
+        if response is not None:
+            return response
+        if pending is not None:
+            if pending["temporal_address"]:
+                try:
+                    from temporalio.client import Client
+                    from services.approval_workflow.workflow import ApprovalWorkflow, ApprovalRequest
+                    client = await Client.connect(pending["temporal_address"])
+                    await client.start_workflow(
+                        ApprovalWorkflow.run,
+                        ApprovalRequest(pending["approval_id"], auth["tenant"], pending["execution_id"], pending["digest"], 600),
+                        id=f"ipx-approval-{pending['approval_id']}",
+                        task_queue=os.getenv("IPX_TEMPORAL_TASK_QUEUE", "ipx-approvals"),
                     )
                 except Exception:
-                    pass
-                result = {"content": [{"type": "text", "text": f"Approval required. Approval ID: {approval_id}"}], "structuredContent": {"approval_required": True, "approval_id": approval_id}, "isError": False}
-            else:
-                started = time.monotonic()
-                try:
-                    if tool_row["transport"] == "builtin" and tool_name == "knowledge_search":
-                        kb_id = arguments["knowledge_base_id"]
-                        owned_kb(db, auth["tenant"], kb_id)
-                        query = arguments["query"]
-                        limit = int(arguments.get("limit", 5))
-                        answer_result = knowledge_answer(
-                            db, auth["tenant"], kb_id, query, limit, auth["sub"], agent["id"],
-                        )
-                        payload = {"question": query, "answer": answer_result["answer"], "citations": answer_result["citations"]}
-                    elif tool_row["transport"] == "mcp":
-                        payload = dispatch_remote_tool(
-                            db, auth["tenant"], tool_row, arguments,
-                            {"tenant_id": auth["tenant"], "user_id": auth["sub"], "agent_id": agent["id"]},
-                            _internal_secret(), execution_id,
-                        )["result"]
-                    elif tool_row["transport"] == "device":
-                        # 设备离线时这里抛 DeviceError，落成一次失败的执行记录，
-                        # 而不是静默回退到服务端执行。
-                        from services.agent_runtime.device_catalog import route_for_tool
-
-                        route = route_for_tool(db, auth["tenant"], str(tool_row["id"]))
-                        payload = call_device_tool(
-                            auth["tenant"], tool_name, arguments, run_id=execution_id,
-                            device_id=route.get("device_id") if route else None,
-                            route=route,
-                        )
-                    else:
-                        raise RuntimeError("Tool transport is unavailable")
-                    duration_ms = int((time.monotonic() - started) * 1000)
-                    encoded = json.dumps(payload, ensure_ascii=False, default=str)
-                    db.execute("UPDATE tool_executions SET status='completed',result_json=?,duration_ms=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (json.dumps(redact_json(payload), ensure_ascii=False, default=str), duration_ms, execution_id))
-                    audit(db, auth, "tool.execution.completed", "tool_execution", execution_id, {"tool": tool_name, "duration_ms": duration_ms})
-                    db.commit()
-                    result = {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, default=str)}], "structuredContent": payload, "isError": False}
-                except Exception as error:
-                    duration_ms = int((time.monotonic() - started) * 1000)
-                    db.execute("UPDATE tool_executions SET status='failed',error=?,duration_ms=?,completed_at=CURRENT_TIMESTAMP WHERE id=?", (str(error)[:1000], duration_ms, execution_id))
-                    audit(db, auth, "tool.execution.failed", "tool_execution", execution_id, {"tool": tool_name})
-                    db.commit()
-                    result = {"content": [{"type": "text", "text": "Tool execution failed"}], "isError": True}
+                    await run_in_threadpool(db.rollback)
+                    return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32000, "message": "Approval workflow is unavailable; no tool was queued"}})
+            result = await run_in_threadpool(_finish_approval, pending)
     else:
         return JSONResponse({"jsonrpc": "2.0", "id": request_id, "error": {"code": -32601, "message": "Method not found"}})
     if request_id is None:

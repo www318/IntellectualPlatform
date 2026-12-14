@@ -76,5 +76,5 @@ async def get_harness_run_events(
 
 
 @router.post("/api/harness/runs/{run_id}/cancel")
-async def cancel_harness_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
-    return await cancel_agent_run(run_id, auth=auth, db=db)
+def cancel_harness_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    return cancel_agent_run(run_id, auth=auth, db=db)

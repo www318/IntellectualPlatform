@@ -13,6 +13,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from services.api import memory_governance
 from services.api.database import get_db
@@ -317,45 +318,55 @@ def accept_alias_suggestion(
 async def internal_extract_facts(body: InternalExtractRequest, request: Request):
     """服务间触发规则抽取（文档/事件流水线的补跑入口）。"""
     raw_body = await request.body()
-    access, db = _signed_context(request, raw_body, claimed_tenant=body.tenant_id)
-    from datetime import UTC, datetime
 
-    from services.api.context_facts import extract_and_store
+    def _extract() -> dict:
+        """验签建连与抽取入库的同步段（含 ``connect()``，一次线程切换跑完）。"""
+        access, db = _signed_context(request, raw_body, claimed_tenant=body.tenant_id)
+        from datetime import UTC, datetime
 
-    default_from = None
-    if body.default_from:
+        from services.api.context_facts import extract_and_store
+
+        default_from = None
+        if body.default_from:
+            try:
+                default_from = datetime.fromisoformat(body.default_from.replace("Z", "+00:00"))
+                if default_from.tzinfo is None:
+                    default_from = default_from.replace(tzinfo=UTC)
+            except ValueError:
+                db.close()
+                raise HTTPException(422, "default_from must be ISO-8601") from None
         try:
-            default_from = datetime.fromisoformat(body.default_from.replace("Z", "+00:00"))
-            if default_from.tzinfo is None:
-                default_from = default_from.replace(tzinfo=UTC)
-        except ValueError:
+            written = extract_and_store(
+                db, access.tenant_id, body.document_id, body.content,
+                default_from=default_from,
+            )
+        finally:
             db.close()
-            raise HTTPException(422, "default_from must be ISO-8601") from None
-    try:
-        written = extract_and_store(
-            db, access.tenant_id, body.document_id, body.content,
-            default_from=default_from,
-        )
-    finally:
-        db.close()
-    return {"written": written}
+        return {"written": written}
+
+    return await run_in_threadpool(_extract)
 
 
 @router.post("/internal/context/extractions", status_code=202)
 async def internal_enqueue_extraction(body: InternalEnqueueRequest, request: Request):
     """服务间登记抽取任务（outbox 可靠管道）。"""
     raw_body = await request.body()
-    access, db = _signed_context(request, raw_body, claimed_tenant=body.tenant_id)
-    try:
-        queued = memory_governance.enqueue_extraction_job(
-            access.tenant_id, body.run_id,
-            user_id=body.user_id, agent_id=body.agent_id,
-            conversation_id=body.conversation_id,
-            model_profile_id=body.model_profile_id, db=db,
-        )
-        if not queued:
-            raise HTTPException(503, "extraction enqueue failed")
-        db.commit()
-    finally:
-        db.close()
-    return {"queued": True, "event_type": memory_governance.EXTRACTION_EVENT_TYPE}
+
+    def _enqueue() -> dict:
+        """验签建连与任务登记的同步段（含 ``connect()``，一次线程切换跑完）。"""
+        access, db = _signed_context(request, raw_body, claimed_tenant=body.tenant_id)
+        try:
+            queued = memory_governance.enqueue_extraction_job(
+                access.tenant_id, body.run_id,
+                user_id=body.user_id, agent_id=body.agent_id,
+                conversation_id=body.conversation_id,
+                model_profile_id=body.model_profile_id, db=db,
+            )
+            if not queued:
+                raise HTTPException(503, "extraction enqueue failed")
+            db.commit()
+        finally:
+            db.close()
+        return {"queued": True, "event_type": memory_governance.EXTRACTION_EVENT_TYPE}
+
+    return await run_in_threadpool(_enqueue)

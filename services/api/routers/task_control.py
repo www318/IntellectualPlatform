@@ -18,6 +18,7 @@ from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from services.agent_runtime.harness import HarnessUnavailable, resolve_harness
 from services.api.database import get_db
@@ -466,7 +467,7 @@ def pause_task(task_id: str, auth=Depends(current_user), db=Depends(get_db)):
 
 
 @router.post("/api/task-control/tasks/{task_id}/resume")
-async def resume_task(
+def resume_task(
     task_id: str,
     background_tasks: BackgroundTasks,
     auth=Depends(current_user),
@@ -543,7 +544,7 @@ async def resume_task(
 
 
 @router.post("/api/task-control/tasks/{task_id}/cancel")
-async def cancel_task(task_id: str, auth=Depends(current_user), db=Depends(get_db)):
+def cancel_task(task_id: str, auth=Depends(current_user), db=Depends(get_db)):
     row = runs._authorized_run(db, auth, task_id)
     detail = _require_agent(db, auth["tenant"], task_id, row)
     status = str(detail["status"] or "")
@@ -553,7 +554,7 @@ async def cancel_task(task_id: str, auth=Depends(current_user), db=Depends(get_d
             "status": execution_status(status),
             "unchanged": True,
         }
-    result = await agent_routes.cancel_agent_run(task_id, auth, db)
+    result = agent_routes.cancel_agent_run(task_id, auth, db)
     return {
         "task_id": task_id,
         "status": result.get("status", "cancelled"),
@@ -562,7 +563,7 @@ async def cancel_task(task_id: str, auth=Depends(current_user), db=Depends(get_d
 
 
 @router.post("/api/task-control/tasks/{task_id}/input")
-async def input_task(
+def input_task(
     task_id: str,
     body: TaskInputRequest,
     background_tasks: BackgroundTasks,
@@ -587,7 +588,7 @@ async def input_task(
     question = _pending_question(db, auth["tenant"], task_id)
     if not question:
         raise _conflict("input_required", "没有待回答的问题")
-    result = await agent_routes.answer_agent_question(
+    result = agent_routes.answer_agent_question(
         question["id"],
         AgentQuestionAnswerRequest(answer=answer),
         background_tasks,
@@ -608,28 +609,33 @@ async def wait_task(
     auth=Depends(current_user),
     db=Depends(get_db),
 ):
-    row = runs._authorized_run(db, auth, task_id)
+    # 长轮询：每次醒来查一次库；查询放线程池，别让等待中的任务占住事件循环。
+    row = await run_in_threadpool(runs._authorized_run, db, auth, task_id)
     deadline = time.monotonic() + body.timeout_seconds
     current = row
     while True:
         if str(current["status"]) in TERMINAL:
             return {
-                "task": _task_view(db, auth, current, detail=True),
+                "task": await run_in_threadpool(_task_view, db, auth, current, detail=True),
                 "terminal": True,
                 "timed_out": False,
             }
         if time.monotonic() >= deadline:
             return {
-                "task": _task_view(db, auth, current, detail=True),
+                "task": await run_in_threadpool(_task_view, db, auth, current, detail=True),
                 "terminal": False,
                 "timed_out": True,
             }
         await asyncio.sleep(POLL_SECONDS)
-        # 释放只读快照，避免长轮询把事务开到一个终态之后。
-        db.rollback()
-        current = db.execute(
-            "SELECT * FROM execution_runs WHERE id=? AND tenant_id=?",
-            (task_id, auth["tenant"]),
-        ).fetchone()
+
+        def refresh():
+            # 释放只读快照，避免长轮询把事务开到一个终态之后。
+            db.rollback()
+            return db.execute(
+                "SELECT * FROM execution_runs WHERE id=? AND tenant_id=?",
+                (task_id, auth["tenant"]),
+            ).fetchone()
+
+        current = await run_in_threadpool(refresh)
         if current is None:
             raise HTTPException(404, "Task not found")

@@ -6,6 +6,7 @@ URL 并记录审计事件，API 进程不代理文件流。
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from starlette.concurrency import run_in_threadpool
 
 from services.api.database import get_db
 from services.api.routers.common import audit, is_admin
@@ -75,23 +76,28 @@ async def publish_artifact(file: UploadFile = File(...), name: str = Form(defaul
     payload = await _payload(file)
     filename = file.filename or "artifact"
     declared = media_type or magic.media_type_for_filename(filename, file.content_type or "")
-    if run_id:
-        from services.api.routers import runs
 
-        runs._authorized_run(db, auth, run_id)
-    try:
-        result = store.publish(db, auth["tenant"], auth["sub"], name=name, filename=filename,
-                               media_type=declared, payload=payload, artifact_key=artifact_key,
-                               run_id=run_id or None)
-    except store.ArtifactError as error:
-        raise _fail(error) from error
-    except magic.ArtifactRejected as error:
-        raise _fail(error) from error
-    audit(db, auth, "artifact.publish", "artifact", result["id"],
-          {"name": result["name"], "version": result["version"], "sha256": result["sha256"],
-           "run_id": run_id or None})
-    db.commit()
-    return result
+    def _publish() -> dict:
+        """授权校验、落库与对象存储的同步段。"""
+        if run_id:
+            from services.api.routers import runs
+
+            runs._authorized_run(db, auth, run_id)
+        try:
+            result = store.publish(db, auth["tenant"], auth["sub"], name=name, filename=filename,
+                                   media_type=declared, payload=payload, artifact_key=artifact_key,
+                                   run_id=run_id or None)
+        except store.ArtifactError as error:
+            raise _fail(error) from error
+        except magic.ArtifactRejected as error:
+            raise _fail(error) from error
+        audit(db, auth, "artifact.publish", "artifact", result["id"],
+              {"name": result["name"], "version": result["version"], "sha256": result["sha256"],
+               "run_id": run_id or None})
+        db.commit()
+        return result
+
+    return await run_in_threadpool(_publish)
 
 
 @router.post("/api/artifacts/{artifact_id}/versions", status_code=201)
@@ -102,19 +108,24 @@ async def publish_artifact_version(artifact_id: str, file: UploadFile = File(...
     payload = await _payload(file)
     filename = file.filename or "artifact"
     declared = media_type or magic.media_type_for_filename(filename, file.content_type or "")
-    if run_id:
-        from services.api.routers import runs
 
-        runs._authorized_run(db, auth, run_id)
-    try:
-        result = store.add_version(db, auth["tenant"], auth["sub"], artifact_id, payload=payload,
-                                   filename=filename, media_type=declared, name=name,
-                                   can_read_all=is_admin(db, auth), run_id=run_id or None)
-    except store.ArtifactError as error:
-        raise _fail(error) from error
-    except magic.ArtifactRejected as error:
-        raise _fail(error) from error
-    audit(db, auth, "artifact.version", "artifact", result["id"],
-          {"version": result["version"], "run_id": run_id or None})
-    db.commit()
-    return result
+    def _add_version() -> dict:
+        """授权校验、落库与对象存储的同步段。"""
+        if run_id:
+            from services.api.routers import runs
+
+            runs._authorized_run(db, auth, run_id)
+        try:
+            result = store.add_version(db, auth["tenant"], auth["sub"], artifact_id, payload=payload,
+                                       filename=filename, media_type=declared, name=name,
+                                       can_read_all=is_admin(db, auth), run_id=run_id or None)
+        except store.ArtifactError as error:
+            raise _fail(error) from error
+        except magic.ArtifactRejected as error:
+            raise _fail(error) from error
+        audit(db, auth, "artifact.version", "artifact", result["id"],
+              {"version": result["version"], "run_id": run_id or None})
+        db.commit()
+        return result
+
+    return await run_in_threadpool(_add_version)

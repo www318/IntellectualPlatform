@@ -12,6 +12,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
+from starlette.concurrency import run_in_threadpool
 
 from services.api import identity, object_storage
 from services.api.database import get_db, seed_agent_platform, set_tenant_context
@@ -147,34 +148,39 @@ async def upload_avatar(file: UploadFile = File(...), auth=Depends(current_user)
     await file.close()
     if len(data) > MAX_AVATAR_BYTES:
         raise HTTPException(413, "Avatar exceeds the 2 MB limit")
-    prepared = _prepare_avatar(data, file.content_type)
-    media_type = "image/webp"
-    key = f"{auth['tenant']}/avatars/{auth['sub']}/{uuid.uuid4().hex}.webp"
-    try:
-        object_storage.ensure_bucket()
-        object_storage.internal_client().put_object(
-            Bucket=object_storage.bucket_name(), Key=key, Body=prepared, ContentType=media_type,
-        )
-    except Exception as error:
-        raise HTTPException(503, "Avatar storage is unavailable") from error
-    try:
-        db.execute(
-            "UPDATE users SET avatar_key=?,avatar_media_type=?,profile_updated_at=now() "
-            "WHERE tenant_id=? AND id=? AND status='active'",
-            (key, media_type, auth["tenant"], auth["sub"]),
-        )
-        audit(db, auth, "profile.avatar.update", "user", auth["sub"])
-        db.commit()
-    except Exception:
-        db.rollback()
-        object_storage.delete_object(key)
-        raise
-    if user["avatar_key"]:
+
+    def _store() -> dict:
+        """图像处理、对象存储与写库的同步段。"""
+        prepared = _prepare_avatar(data, file.content_type)
+        media_type = "image/webp"
+        key = f"{auth['tenant']}/avatars/{auth['sub']}/{uuid.uuid4().hex}.webp"
         try:
-            object_storage.delete_object(user["avatar_key"])
+            object_storage.ensure_bucket()
+            object_storage.internal_client().put_object(
+                Bucket=object_storage.bucket_name(), Key=key, Body=prepared, ContentType=media_type,
+            )
+        except Exception as error:
+            raise HTTPException(503, "Avatar storage is unavailable") from error
+        try:
+            db.execute(
+                "UPDATE users SET avatar_key=?,avatar_media_type=?,profile_updated_at=now() "
+                "WHERE tenant_id=? AND id=? AND status='active'",
+                (key, media_type, auth["tenant"], auth["sub"]),
+            )
+            audit(db, auth, "profile.avatar.update", "user", auth["sub"])
+            db.commit()
         except Exception:
-            logger.warning("could not remove old avatar for user %s", auth["sub"])
-    return _profile(db, auth)
+            db.rollback()
+            object_storage.delete_object(key)
+            raise
+        if user["avatar_key"]:
+            try:
+                object_storage.delete_object(user["avatar_key"])
+            except Exception:
+                logger.warning("could not remove old avatar for user %s", auth["sub"])
+        return _profile(db, auth)
+
+    return await run_in_threadpool(_store)
 
 
 @router.delete("/api/auth/me/avatar")

@@ -6,6 +6,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from starlette.concurrency import run_in_threadpool
 
 from services.agent_runtime.tool_policy import filter_tools, normalize_policy, validate_allowlist
 from services.api.database import get_db, is_integrity_error
@@ -251,11 +252,16 @@ def list_schedule_runs(
 @router.post("/api/autonomy/schedules/{schedule_id}/run")
 async def run_schedule_now(schedule_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """Run once through the normal Agent run path; does not change the cadence."""
-    require_admin(db, auth)
-    schedule = _load(db, auth["tenant"], schedule_id)
-    allowed_tools = schedule["allowed_tools"] or []
-    if isinstance(allowed_tools, str):
-        allowed_tools = json.loads(allowed_tools)
+    def prepare() -> tuple:
+        """鉴权并读取计划；整段同步 DB 只做一次线程切换。"""
+        require_admin(db, auth)
+        schedule = _load(db, auth["tenant"], schedule_id)
+        allowed_tools = schedule["allowed_tools"] or []
+        if isinstance(allowed_tools, str):
+            allowed_tools = json.loads(allowed_tools)
+        return schedule, allowed_tools
+
+    schedule, allowed_tools = await run_in_threadpool(prepare)
     result = await create_agent_run(
         AgentRunRequest(
             knowledge_base_id=str(schedule["knowledge_base_id"]),
@@ -269,11 +275,15 @@ async def run_schedule_now(schedule_id: str, auth=Depends(current_user), db=Depe
         db,
     )
     run_id = result.get("run_id")
-    db.execute(
-        "UPDATE agent_schedules SET last_run_id=?,last_run_at=now(),last_error='',updated_at=now() "
-        "WHERE id=? AND tenant_id=?",
-        (run_id, schedule_id, auth["tenant"]),
-    )
-    audit(db, auth, "autonomy.schedule.run", "agent_schedule", schedule_id, {"run_id": run_id})
-    db.commit()
+
+    def finalize() -> None:
+        db.execute(
+            "UPDATE agent_schedules SET last_run_id=?,last_run_at=now(),last_error='',updated_at=now() "
+            "WHERE id=? AND tenant_id=?",
+            (run_id, schedule_id, auth["tenant"]),
+        )
+        audit(db, auth, "autonomy.schedule.run", "agent_schedule", schedule_id, {"run_id": run_id})
+        db.commit()
+
+    await run_in_threadpool(finalize)
     return result

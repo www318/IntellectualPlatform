@@ -4,27 +4,34 @@ There is exactly one backend. Service SQL keeps ``?`` placeholders for
 readability and :class:`_PostgresConnection` translates them for psycopg, so no
 query has to know about the driver. Schema management belongs to the Flyway
 migrations under ``deployments/postgres/migrations``; nothing is created or
-altered at runtime.
+altered at runtime. Connections are borrowed from a per-process
+``psycopg_pool`` pool that is created on the first :func:`connect` call.
 """
 from __future__ import annotations
 
 import json
+import logging
 import os
+import threading
 import uuid
+import warnings
 from typing import Iterator
 
 import psycopg
+from psycopg_pool import ConnectionPool
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb, set_json_loads
 from psycopg.types.uuid import UUIDLoader
 
 from fastapi import Request
 
+logger = logging.getLogger(__name__)
+
 #: Minimum Flyway version this code understands. ``initialize`` refuses to run
 #: against an older schema instead of failing later on a missing column.
 #: ``tests/test_schema_version.py`` asserts it equals the newest migration, so a
 #: new migration fails the suite until this constant is raised with it.
-REQUIRED_SCHEMA_VERSION = 147
+REQUIRED_SCHEMA_VERSION = 152
 
 #: Web Engineering Guidance 入口技能的正文。必须与 V070 迁移中的种子内容
 #: 一字不差；它只承载「何时查、怎么查、查完怎么验证」的协议。
@@ -118,28 +125,82 @@ def _to_pyformat(sql: str, has_parameters: bool) -> str:
 
 
 class _PostgresConnection:
-    """DB-API compatibility layer so service SQL stays driver-agnostic."""
+    """DB-API compatibility layer so service SQL stays driver-agnostic.
 
-    def __init__(self, connection):
+    The wrapped connection is borrowed from the process pool, so ``close()``
+    and ``__exit__`` give it back instead of disconnecting. Returning runs the
+    pool's ``reset`` callback, which clears the session-scoped tenant context
+    before any other caller can see it.
+    """
+
+    def __init__(self, connection, pool: ConnectionPool | None = None):
         self._connection = connection
+        self._pool = pool
+
+    def _borrowed(self):
+        """The backend connection, or an error once it went back to the pool."""
+        if self._connection is None:
+            raise psycopg.OperationalError("the connection was already returned to the pool")
+        return self._connection
 
     def execute(self, sql, parameters=()):
+        connection = self._borrowed()
         values = tuple(_json_value(value) for value in parameters)
-        return self._connection.execute(_to_pyformat(sql, bool(values)), values)
+        return connection.execute(_to_pyformat(sql, bool(values)), values)
 
     def set_tenant_context(self, tenant_id: str) -> None:
-        self._connection.execute("SELECT set_config('app.tenant_id', %s::text, false)", (str(tenant_id),))
-        self._connection.commit()
+        connection = self._borrowed()
+        connection.execute("SELECT set_config('app.tenant_id', %s::text, false)", (str(tenant_id),))
+        connection.commit()
+
+    def close(self) -> None:
+        """Return the connection to the pool; closing twice is harmless."""
+        connection, self._connection = self._connection, None
+        if connection is None:
+            return
+        pool, self._pool = self._pool, None
+        if pool is None:
+            connection.close()
+        else:
+            pool.putconn(connection)
 
     def __enter__(self):
-        self._connection.__enter__()
         return self
 
     def __exit__(self, exc_type, exc, traceback):
-        return self._connection.__exit__(exc_type, exc, traceback)
+        connection = self._connection
+        if connection is None:
+            return
+        try:
+            if exc_type is None:
+                connection.commit()
+            else:
+                # psycopg keeps the original exception when the rollback fails too.
+                try:
+                    connection.rollback()
+                except Exception as error:
+                    logger.warning("error ignored in rollback on %s: %s", connection, error)
+        finally:
+            self.close()
 
     def __getattr__(self, name):
         return getattr(self._connection, name)
+
+    def __del__(self):
+        # A wrapper collected without close() used to take its connection down
+        # with it. Give it back to the pool instead, so a forgotten close
+        # cannot occupy a pool slot for the life of the process.
+        if getattr(self, "_connection", None) is None:
+            return
+        warnings.warn(
+            "connection was deleted while still open. Please use 'with' or '.close()' "
+            "to return it to the pool",
+            ResourceWarning,
+        )
+        try:
+            self.close()
+        except Exception:
+            pass
 
 
 def _json_value(value):
@@ -157,14 +218,140 @@ def is_integrity_error(error: Exception) -> bool:
     return isinstance(error, psycopg.IntegrityError)
 
 
-def connect(tenant_id: str | None = None) -> _PostgresConnection:
-    connection = psycopg.connect(database_url(), row_factory=_postgres_row)
+#: One pool per DSN per process, created on the first ``connect()`` call.
+_POOL_LOCK = threading.Lock()
+_POOLS: dict[str, ConnectionPool] = {}
+
+
+def _env_number(name: str, default: int, *, integer: bool) -> int | float:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw) if integer else float(raw)
+    except ValueError:
+        raise RuntimeError(f"{name} must be a number, got {raw!r}") from None
+
+
+def _pool_settings() -> dict[str, int | float]:
+    """Pool sizing from the environment; the defaults are documented in .env.example."""
+    min_size = _env_number("IPX_DB_POOL_MIN", 0, integer=True)
+    max_size = _env_number("IPX_DB_POOL_MAX", 10, integer=True)
+    timeout = _env_number("IPX_DB_POOL_TIMEOUT", 10, integer=False)
+    connect_timeout = _env_number("IPX_DB_CONNECT_TIMEOUT", 10, integer=True)
+    if min_size < 0:
+        raise RuntimeError("IPX_DB_POOL_MIN must be >= 0")
+    if max_size < 1 or max_size < min_size:
+        raise RuntimeError("IPX_DB_POOL_MAX must be >= 1 and >= IPX_DB_POOL_MIN")
+    if timeout <= 0:
+        raise RuntimeError("IPX_DB_POOL_TIMEOUT must be > 0")
+    if connect_timeout < 1:
+        raise RuntimeError("IPX_DB_CONNECT_TIMEOUT must be >= 1 (0 would mean no timeout)")
+    return {
+        "min_size": min_size,
+        "max_size": max_size,
+        "timeout": timeout,
+        "connect_timeout": connect_timeout,
+    }
+
+
+def _configure_pooled_connection(connection) -> None:
+    """Pool ``configure``: the adapter behaviour every connection used to be created with."""
+    connection.row_factory = _postgres_row
     set_json_loads(lambda raw: raw.decode("utf-8") if isinstance(raw, bytes) else raw, connection)
-    # Every service connection is short-lived. A session-scoped setting keeps
-    # tenant RLS active across the route's explicit transaction commits.
-    wrapped = _PostgresConnection(connection)
+
+
+def _reset_pooled_connection(connection) -> None:
+    """Pool ``reset``: clear session state before the connection can be handed out again.
+
+    ``set_config(..., false)`` is session scoped, so without this the tenant of
+    one caller would still be in force for the next caller that sets none. The
+    pool has already rolled back any open transaction before calling this.
+    ``SET ROLE`` (used by the test suite's ``runtime_app_connection``) is
+    session scoped too and must not outlive its checkout either.
+    """
+    connection.execute("RESET app.tenant_id; RESET ROLE")
+    connection.commit()
+
+
+def _get_pool() -> ConnectionPool:
+    """The pool for the configured DSN, created on first use in this process."""
+    url = database_url()
+    with _POOL_LOCK:
+        pool = _POOLS.get(url)
+        if pool is None:
+            settings = _pool_settings()
+            # One ``SELECT 1`` per checkout. Without it, idle connections left
+            # behind by a database restart are handed out and fail on the
+            # caller's first statement; with it the pool discards them and
+            # reconnects transparently. Set IPX_DB_POOL_CHECK=0 to skip it.
+            check = (
+                ConnectionPool.check_connection
+                if os.getenv("IPX_DB_POOL_CHECK", "1").strip().lower() not in {"0", "false", "no", "off"}
+                else None
+            )
+            pool = ConnectionPool(
+                conninfo=url,
+                min_size=settings["min_size"],
+                max_size=settings["max_size"],
+                timeout=settings["timeout"],
+                kwargs={"connect_timeout": settings["connect_timeout"]},
+                configure=_configure_pooled_connection,
+                reset=_reset_pooled_connection,
+                check=check,
+                open=True,
+            )
+            _POOLS[url] = pool
+        return pool
+
+
+def _close_pools() -> None:
+    """Close every pool of this process. Tests and graceful shutdown only."""
+    with _POOL_LOCK:
+        pools = list(_POOLS.values())
+        _POOLS.clear()
+    for pool in pools:
+        pool.close()
+
+
+def connect(tenant_id: str | None = None) -> _PostgresConnection:
+    """Borrow a PostgreSQL connection from this process's pool.
+
+    The pool is created on the first call in a process (never at import time)
+    and needs no explicit close at exit. Every connection must be given back
+    with ``close()`` or by leaving a ``with`` block; returning resets
+    ``app.tenant_id``, so no tenant context survives a checkout.
+
+    Sizing (``IPX_DB_POOL_MIN`` / ``IPX_DB_POOL_MAX``, default 0 / 10) has to
+    leave room for long runs: ``execute_agent_run`` holds one main connection
+    for the whole run and opens further short-lived connections meanwhile
+    (lease checks, cancellation probes, event persistence), so the runs
+    executing concurrently in one process must fit under the limit together
+    with those short connections. When the pool is exhausted a checkout fails
+    after ``IPX_DB_POOL_TIMEOUT`` seconds with ``psycopg_pool.PoolTimeout``
+    instead of waiting forever. ``IPX_DB_CONNECT_TIMEOUT`` bounds the connect
+    phase of each new backend connection. Every checkout first runs
+    ``SELECT 1`` (``IPX_DB_POOL_CHECK=0`` turns that off), so a connection
+    that a database restart left dead is replaced instead of failing on the
+    caller's first statement.
+
+    Not compatible with PgBouncer in transaction pooling mode: the tenant
+    context is a session-level ``set_config``, which a transaction-pooled
+    connection cannot keep reliably. Use session pooling, or first make the
+    tenant context transaction level (``set_config(..., true)``) and keep every
+    query inside that transaction.
+    """
+    pool = _get_pool()
+    wrapped = _PostgresConnection(pool.getconn(), pool)
     if tenant_id:
-        wrapped.set_tenant_context(tenant_id)
+        try:
+            # Every service connection is short-lived. A session-scoped setting
+            # keeps tenant RLS active across the route's explicit transaction
+            # commits; the pool reset clears it when the connection goes back.
+            wrapped.set_tenant_context(tenant_id)
+        except BaseException:
+            wrapped.close()
+            raise
     return wrapped
 
 

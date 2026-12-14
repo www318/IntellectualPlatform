@@ -16,6 +16,7 @@ from typing import AsyncIterator
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 from services.api.database import get_db
 from services.api.routers.common import require_admin
@@ -308,7 +309,7 @@ async def get_run_events(
     auth=Depends(current_user),
     db=Depends(get_db),
 ):
-    run = _authorized_run(db, auth, run_id)
+    run = await run_in_threadpool(_authorized_run, db, auth, run_id)
     cursor = after
     if cursor == 0 and last_event_id:
         try:
@@ -317,7 +318,7 @@ async def get_run_events(
             cursor = 0
 
     if format == "json":
-        events, next_after = _events_page(db, run_id, cursor, limit)
+        events, next_after = await run_in_threadpool(_events_page, db, run_id, cursor, limit)
         return {
             "run_id": run_id,
             "status": run["status"],
@@ -326,24 +327,30 @@ async def get_run_events(
             "terminal": run["status"] in TERMINAL,
         }
 
+    def events_since(current: int):
+        return db.execute(
+            "SELECT id,tenant_id,run_id,sequence,event_type,payload,created_at FROM run_events "
+            "WHERE run_id=? AND sequence>? ORDER BY sequence LIMIT ?",
+            (run_id, current, limit),
+        ).fetchall()
+
+    def run_status():
+        return db.execute(
+            "SELECT status FROM execution_runs WHERE id=? AND tenant_id=?",
+            (run_id, auth["tenant"]),
+        ).fetchone()
+
     async def stream() -> AsyncIterator[str]:
         yield "retry: 3000\n\n"
         last_beat = asyncio.get_running_loop().time()
         current = cursor
         while True:
-            rows = db.execute(
-                "SELECT id,tenant_id,run_id,sequence,event_type,payload,created_at FROM run_events "
-                "WHERE run_id=? AND sequence>? ORDER BY sequence LIMIT ?",
-                (run_id, current, limit),
-            ).fetchall()
+            rows = await run_in_threadpool(events_since, current)
             for row in rows:
                 event = _envelope(run_id, row)
                 current = int(row["sequence"])
                 yield _sse_frame(event)
-            status = db.execute(
-                "SELECT status FROM execution_runs WHERE id=? AND tenant_id=?",
-                (run_id, auth["tenant"]),
-            ).fetchone()
+            status = await run_in_threadpool(run_status)
             if status is None or status["status"] in TERMINAL:
                 break
             now = asyncio.get_running_loop().time()

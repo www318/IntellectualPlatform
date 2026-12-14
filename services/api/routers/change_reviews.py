@@ -18,6 +18,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from services.api.change_review_contracts import (
     DeleteDigestResponse,
@@ -818,7 +819,7 @@ async def digest_events(
     db=Depends(get_db),
 ):
     """按 sequence 断点续传；完成后收尾，避免前端长连接空转。"""
-    digest = _load_digest(db, auth["tenant"], digest_id)
+    digest = await run_in_threadpool(_load_digest, db, auth["tenant"], digest_id)
     try:
         after = int(request.query_params.get("after") or 0)
     except ValueError:
@@ -829,25 +830,31 @@ async def digest_events(
         timeout = 30
     deadline = asyncio.get_running_loop().time() + timeout
 
+    def reviews_since(current: int):
+        return db.execute(
+            "SELECT * FROM change_reviews "
+            "WHERE tenant_id=? AND digest_id=? AND sequence>? ORDER BY sequence",
+            (auth["tenant"], digest_id, current),
+        ).fetchall()
+
+    def done_batches():
+        return db.execute(
+            "SELECT COUNT(DISTINCT batch_index) AS done FROM change_reviews "
+            "WHERE tenant_id=? AND digest_id=? AND status='ok'",
+            (auth["tenant"], digest_id),
+        ).fetchone()
+
     async def events():
         nonlocal after
         idle = 0
         for _ in range(240):
-            rows = db.execute(
-                "SELECT * FROM change_reviews "
-                "WHERE tenant_id=? AND digest_id=? AND sequence>? ORDER BY sequence",
-                (auth["tenant"], digest_id, after),
-            ).fetchall()
+            rows = await run_in_threadpool(reviews_since, after)
             for row in rows:
                 record = _review_record(dict(row))
                 yield _frame("review", record)
                 after = int(row["sequence"])
                 idle = 0
-            count = db.execute(
-                "SELECT COUNT(DISTINCT batch_index) AS done FROM change_reviews "
-                "WHERE tenant_id=? AND digest_id=? AND status='ok'",
-                (auth["tenant"], digest_id),
-            ).fetchone()
+            count = await run_in_threadpool(done_batches)
             done = int(count["done"]) if count else 0
             if done >= int(digest.get("batch_count") or 0) > 0:
                 yield _frame("done", {"digestId": digest_id, "completedBatches": done})
