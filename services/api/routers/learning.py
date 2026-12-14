@@ -1,7 +1,10 @@
 """Learning Loop v1: review candidates distilled from completed Agent runs."""
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict
 
 from services.agent_runtime import learning
 from services.api.database import get_db
@@ -12,7 +15,7 @@ from services.api.routers.models import (
     LearningSourceRequest,
     SkillExtractionRequest,
 )
-from services.api.routers.skills import create_learned_skill, publish_skill_version
+from services.api.routers.skills import SkillDetail, create_learned_skill, publish_skill_version
 from services.api.security import current_user
 from services.skill_learning import evaluation as skill_evaluation
 from services.skill_learning import extraction as skill_extraction
@@ -21,7 +24,97 @@ from services.skill_learning import sources as source_service
 router = APIRouter()
 
 
-@router.get("/api/learning/candidates")
+class LearningCandidateView(BaseModel):
+    """One ``skill_candidates`` row as built by ``learning._view(row)``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str | None = None
+    agent_id: str | None = None
+    agent_name: str | None = None
+    run_id: str | None = None
+    conversation_id: str | None = None
+    skill_id: str | None = None
+    project_id: str | None = None
+    name: str
+    description: str
+    purpose: str | None = None
+    content: str
+    failure_handling: str | None = None
+    scope: str
+    status: str
+    score: float = 0
+    review_reason: str | None = None
+    preconditions: list[Any] | None = None
+    steps: list[Any] | None = None
+    required_tools: list[Any] | None = None
+    expected_outputs: list[Any] | None = None
+    evaluation: dict[str, Any] | None = None
+    confidence: float = 0
+    published_skill_id: str | None = None
+    published_version_id: str | None = None
+    created_by: str | None = None
+    reviewed_by: str | None = None
+    created_at: Any = None
+    updated_at: Any = None
+
+
+class LearningCandidateCreated(BaseModel):
+    """Response of ``POST /api/learning/candidates``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    candidate: LearningCandidateView
+    created: bool
+
+
+class LearningCandidateSourceView(BaseModel):
+    """One ``skill_candidate_sources`` row as built by ``sources._view(row)``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str | None = None
+    candidate_id: str | None = None
+    source_type: str
+    source_id: str | None = None
+    project_id: str | None = None
+    evidence_ref: str | None = None
+    contribution: str | None = None
+    created_at: Any = None
+
+
+class LearningCandidateSourceCreated(BaseModel):
+    """Response of ``POST /api/learning/candidates/{id}/sources``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    source: LearningCandidateSourceView
+    created: bool
+
+
+class LearningExtractionCounts(BaseModel):
+    """Counts returned by ``skill_extraction.extract_candidates``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    events: int = 0
+    projects: int = 0
+    candidates: int = 0
+    created: int = 0
+    sources_added: int = 0
+    unchanged: int = 0
+
+
+class LearningDecisionResult(BaseModel):
+    """Reject/request-changes return the candidate; publish returns ``skill``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    candidate: LearningCandidateView | None = None
+    skill: SkillDetail | None = None
+
+
+@router.get("/api/learning/candidates", response_model=list[LearningCandidateView], response_model_exclude_unset=True)
 def list_candidates(
     status: str | None = Query(default=None),
     agent_id: str | None = Query(default=None),
@@ -39,7 +132,7 @@ def list_candidates(
     return items
 
 
-@router.get("/api/learning/candidates/{candidate_id}")
+@router.get("/api/learning/candidates/{candidate_id}", response_model=LearningCandidateView, response_model_exclude_unset=True)
 def get_candidate(candidate_id: str, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     candidate = learning.get_candidate(db, auth["tenant"], candidate_id)
@@ -48,7 +141,7 @@ def get_candidate(candidate_id: str, auth=Depends(current_user), db=Depends(get_
     return candidate
 
 
-@router.post("/api/learning/candidates", status_code=201)
+@router.post("/api/learning/candidates", status_code=201, response_model=LearningCandidateCreated, response_model_exclude_unset=True)
 def create_candidate(
     body: LearningCandidateRequest,
     auth=Depends(current_user),
@@ -68,7 +161,7 @@ def create_candidate(
     return {"candidate": candidate, "created": created}
 
 
-@router.post("/api/learning/candidates/extract")
+@router.post("/api/learning/candidates/extract", response_model=LearningExtractionCounts, response_model_exclude_unset=True)
 def extract_candidates(
     body: SkillExtractionRequest,
     auth=Depends(current_user),
@@ -91,7 +184,7 @@ def extract_candidates(
     return counts
 
 
-@router.get("/api/learning/candidates/{candidate_id}/sources")
+@router.get("/api/learning/candidates/{candidate_id}/sources", response_model=list[LearningCandidateSourceView], response_model_exclude_unset=True)
 def list_candidate_sources(
     candidate_id: str, auth=Depends(current_user), db=Depends(get_db),
 ):
@@ -102,7 +195,7 @@ def list_candidate_sources(
     return source_service.list_sources(db, auth["tenant"], candidate_id)
 
 
-@router.post("/api/learning/candidates/{candidate_id}/sources", status_code=201)
+@router.post("/api/learning/candidates/{candidate_id}/sources", status_code=201, response_model=LearningCandidateSourceCreated, response_model_exclude_unset=True)
 def add_candidate_source(
     candidate_id: str,
     body: LearningSourceRequest,
@@ -132,7 +225,7 @@ def add_candidate_source(
     return {"source": view, "created": created}
 
 
-@router.post("/api/learning/candidates/{candidate_id}/evaluate")
+@router.post("/api/learning/candidates/{candidate_id}/evaluate", response_model=LearningCandidateView, response_model_exclude_unset=True)
 def evaluate_candidate(candidate_id: str, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     candidate = learning.get_candidate(db, auth["tenant"], candidate_id)
@@ -146,7 +239,7 @@ def evaluate_candidate(candidate_id: str, auth=Depends(current_user), db=Depends
     return result
 
 
-@router.post("/api/learning/candidates/{candidate_id}/decision")
+@router.post("/api/learning/candidates/{candidate_id}/decision", response_model=LearningDecisionResult, response_model_exclude_unset=True)
 def decide_candidate(
     candidate_id: str,
     body: LearningDecisionRequest,

@@ -9,8 +9,10 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping
 from dataclasses import asdict
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict
 
 from services.api.database import get_db
 from services.api.routers.common import audit, require_admin
@@ -88,7 +90,197 @@ def _count(value) -> int:
 _WINDOW = "tenant_id=? AND created_at >= now() - make_interval(days => ?)"
 
 
-@router.get("/api/guidance/status")
+# ---- response models -------------------------------------------------------
+
+
+class GuidanceStatusModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    master_enabled: bool
+    tenant_enabled: bool
+    effective_release_id: str | None = None
+    release_commit: str | None = None
+    guide_count: int
+    budget_chars: int
+    search_limit: int
+    skill_present: bool
+    skill_enabled: bool
+    releases_count: int
+
+
+class GuidanceReleaseModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    source: str
+    upstream_commit: str
+    upstream_url: str
+    license: str
+    manifest_hash: str
+    guide_count: int
+    status: str
+    imported_at: Any = None
+    notes: str
+
+
+class GuidanceReleaseListModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    releases: list[GuidanceReleaseModel]
+
+
+class GuidanceReleaseDiffModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    base_release_id: str
+    against_release_id: str | None = None
+    added: list[str]
+    removed: list[str]
+    changed: list[str]
+    unchanged: list[str]
+
+
+class GuidanceTriggerMetricModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    total: int
+    triggered: int
+    rate: float
+
+
+class GuidanceSearchMetricModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    total: int
+    hit: int
+    hit_rate: float
+    injected_p50: float
+    injected_p95: float
+    truncated: int
+    hit_count: int
+
+
+class GuidanceRuleMetricModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    rule_id: str
+    count: int
+
+
+class GuidanceVerifyMetricModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    scans: int
+    findings: int
+    top_rules: list[GuidanceRuleMetricModel]
+
+
+class GuidanceErrorMetricModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    count: int
+    rate: float
+
+
+class GuidanceMetricsModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    window_days: int
+    runs: int
+    trigger: GuidanceTriggerMetricModel
+    search: GuidanceSearchMetricModel
+    retrieve_count: int
+    verify: GuidanceVerifyMetricModel
+    errors: GuidanceErrorMetricModel
+
+
+class GuidanceSettingsModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    enabled: bool
+    pinned_release_id: str | None = None
+    search_limit: int
+    budget_chars: int
+
+
+class GuidanceSearchMatchModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    slug: str
+    title: str
+    summary: str
+    score: int
+    title_hits: int
+    matched_terms: list[str]
+    tags: list[str]
+    technologies: list[str]
+    content_hash: str
+    source_url: str
+    snippet: str
+
+
+class GuidanceSearchResponseModel(BaseModel):
+    """Normal hits and the skipped/disabled/error union share one shape."""
+
+    model_config = ConfigDict(extra="allow")
+
+    release_id: str | None = None
+    release_commit: str | None = None
+    queried_terms: list[str]
+    matches: list[GuidanceSearchMatchModel]
+    excluded: int
+    elapsed_ms: int
+    reason: str
+
+
+class GuidanceFindingModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    rule_id: str
+    kind: str
+    severity: str
+    guide_slug: str
+    guide_hash: str
+    file: str
+    line: int
+    excerpt: str
+    message: str
+    fix_hint: str
+
+
+class GuidanceScanReportModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    release_id: str
+    environment: str
+    scanned: dict[str, int]
+    summary: dict[str, Any]
+    findings: list[GuidanceFindingModel]
+    limits: str
+
+
+class GuidanceGuideModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    release_id: str
+    slug: str
+    title: str
+    summary: str
+    body: str
+    fallback: str
+    tags: list[str]
+    technologies: list[str]
+    environments: list[str]
+    applies_to: list[str]
+    baseline: dict[str, Any]
+    source_url: str
+    content_hash: str
+    truncated: bool
+    omitted_chars: int
+    safety_flags: list[str]
+
+
+@router.get("/api/guidance/status", response_model=GuidanceStatusModel, response_model_exclude_unset=True)
 def guidance_status(auth=Depends(current_user), db=Depends(get_db)):
     """当前租户的开关、有效 release 与入口技能状态。"""
     settings = corpus.settings_for(db, auth["tenant"])
@@ -112,7 +304,7 @@ def guidance_status(auth=Depends(current_user), db=Depends(get_db)):
     }
 
 
-@router.get("/api/guidance/releases")
+@router.get("/api/guidance/releases", response_model=GuidanceReleaseListModel, response_model_exclude_unset=True)
 def guidance_releases(auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     return {
@@ -134,7 +326,7 @@ def guidance_releases(auth=Depends(current_user), db=Depends(get_db)):
     }
 
 
-@router.get("/api/guidance/releases/{release_id}/diff")
+@router.get("/api/guidance/releases/{release_id}/diff", response_model=GuidanceReleaseDiffModel, response_model_exclude_unset=True)
 def guidance_release_diff(
     release_id: str,
     against: str | None = None,
@@ -182,7 +374,7 @@ def guidance_release_diff(
     }
 
 
-@router.get("/api/guidance/metrics")
+@router.get("/api/guidance/metrics", response_model=GuidanceMetricsModel, response_model_exclude_unset=True)
 def guidance_metrics(
     window_days: int = Query(30, ge=1, le=365),
     auth=Depends(current_user),
@@ -297,13 +489,13 @@ def guidance_metrics(
     }
 
 
-@router.get("/api/guidance/settings")
+@router.get("/api/guidance/settings", response_model=GuidanceSettingsModel, response_model_exclude_unset=True)
 def guidance_settings(auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     return _settings_view(corpus.settings_for(db, auth["tenant"]))
 
 
-@router.patch("/api/guidance/settings")
+@router.patch("/api/guidance/settings", response_model=GuidanceSettingsModel, response_model_exclude_unset=True)
 def update_guidance_settings(
     body: GuidanceSettingsUpdate,
     auth=Depends(current_user),
@@ -356,7 +548,7 @@ def update_guidance_settings(
     return _settings_view(corpus.settings_for(db, auth["tenant"]))
 
 
-@router.post("/api/guidance/search")
+@router.post("/api/guidance/search", response_model=GuidanceSearchResponseModel, response_model_exclude_unset=True)
 def search_guidance(
     body: GuidanceSearchRequest,
     auth=Depends(current_user),
@@ -414,7 +606,7 @@ def search_guidance(
     }
 
 
-@router.post("/api/guidance/scan")
+@router.post("/api/guidance/scan", response_model=GuidanceScanReportModel, response_model_exclude_unset=True)
 def scan_guidance(
     body: GuidanceScanRequest,
     auth=Depends(current_user),
@@ -431,7 +623,7 @@ def scan_guidance(
     return asdict(report)
 
 
-@router.get("/api/guidance/guides/{slug}")
+@router.get("/api/guidance/guides/{slug}", response_model=GuidanceGuideModel, response_model_exclude_unset=True)
 def guidance_guide(
     slug: str,
     release_id: str | None = None,

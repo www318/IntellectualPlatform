@@ -9,9 +9,11 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 
 from packages.plugin_runtime import (
     HookSpec,
@@ -35,6 +37,178 @@ from services.plugin_platform import jobs
 from services.plugin_platform import registry as plugin_registry
 
 router = APIRouter()
+
+
+# --- response models -------------------------------------------------------
+# Handlers that return plain dicts publish an empty 2xx schema by default. The
+# models below mirror the keys the handlers and ``services.plugin_platform``
+# return; ``extra="allow"`` + ``response_model_exclude_unset=True`` keeps the
+# JSON wire format unchanged. The three 202 endpoints that build ``JSONResponse``
+# directly (install / uninstall / runtime action) and the 204 delete stay
+# unmodelled.
+
+
+class PluginSummary(BaseModel):
+    """``_plugin(row)``: a tenant plugin instance row."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    key: str
+    name: str
+    kind: str
+    version: str
+    description: str
+    enabled: bool
+    state: str
+    runtime_kind: str
+    config: dict[str, Any]
+    permissions: list[str]
+    hooks: list[dict[str, Any]]
+    created_at: Any = None
+    updated_at: Any = None
+
+
+class PluginVersion(BaseModel):
+    """One ``plugin_versions`` row as built by ``registry._row``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    plugin_id: str
+    version: str
+    manifest: dict[str, Any]
+    digest: str
+    source: str
+    artifact_ref: str
+    signature: dict[str, Any] | None = None
+    status: str
+    created_at: Any = None
+
+
+class PluginDetail(PluginSummary):
+    """``registry.get_plugin``: instance row plus installed version (or null)."""
+
+    current_version: PluginVersion | None = None
+
+
+class PluginJob(BaseModel):
+    """``_job_payload(job)``: one install / runtime job."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    plugin_id: str
+    version_id: str | None = None
+    action: str
+    status: str
+    attempts: int
+    max_attempts: int
+    progress: dict[str, Any]
+    error: str
+    created_at: Any = None
+
+
+class PluginRuntimeInstance(BaseModel):
+    """One ``plugin_runtime_instances`` row in the runtime view."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    mode: str
+    state: str
+    pid: int | None = None
+    container_id: str | None = None
+    restarts: int
+    last_error: str
+    started_at: Any = None
+    last_health_at: Any = None
+    stopped_at: Any = None
+
+
+class PluginRuntimeView(BaseModel):
+    """``GET /api/plugins/{id}/runtime``: latest instance or ``None``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    instance: PluginRuntimeInstance | None = None
+
+
+class PluginToolSyncResult(BaseModel):
+    """``POST /api/plugins/{id}/tools/sync``: synced tool names + count."""
+
+    model_config = ConfigDict(extra="allow")
+
+    tools: list[str]
+    count: int
+
+
+class PluginUsageTool(BaseModel):
+    """Per-tool call / error counters in the usage attribution payload."""
+
+    model_config = ConfigDict(extra="allow")
+
+    tool: str
+    calls: int
+    errors: int
+
+
+class PluginUsageTrace(BaseModel):
+    """One recent plugin span in the usage attribution payload."""
+
+    model_config = ConfigDict(extra="allow")
+
+    trace_id: str
+    tool: str
+    status: str
+    created_at: Any = None
+
+
+class PluginUsage(BaseModel):
+    """``GET /api/plugins/{id}/usage``: calls / errors / latency / cost."""
+
+    model_config = ConfigDict(extra="allow")
+
+    plugin_id: str
+    calls: int
+    errors: int
+    p50_ms: float
+    p95_ms: float
+    cost_usd: float
+    by_tool: list[PluginUsageTool]
+    recent_traces: list[PluginUsageTrace]
+
+
+class PluginConfigView(BaseModel):
+    """``GET`` / ``PUT /api/plugins/{id}/config`` with redacted secret refs."""
+
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    config_version: int | None = None
+    values: dict[str, Any]
+    schema_: dict[str, Any] = Field(alias="schema")
+    missing_secrets: list[str]
+
+
+class PluginConfigVersion(BaseModel):
+    """One row from ``config.list_versions``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    config_version: int
+    values: dict[str, Any]
+    created_by: str | None = None
+    created_at: Any = None
+    activated_at: Any = None
+
+
+class PluginConfigActivated(BaseModel):
+    """``POST .../config/versions/{n}/activate``: newly active version."""
+
+    model_config = ConfigDict(extra="allow")
+
+    config_version: int | None = None
+    values: dict[str, Any]
 
 
 def _json(value, fallback):
@@ -77,7 +251,7 @@ def _validate_declaration(*, key: str, name: str, version: str, permissions,
     )
 
 
-@router.get("/api/plugins")
+@router.get("/api/plugins", response_model=list[PluginSummary], response_model_exclude_unset=True)
 def list_plugins(auth=Depends(current_user), db=Depends(get_db)):
     rows = db.execute(
         "SELECT * FROM plugins WHERE tenant_id=? ORDER BY kind, name",
@@ -86,7 +260,10 @@ def list_plugins(auth=Depends(current_user), db=Depends(get_db)):
     return [_plugin(row) for row in rows]
 
 
-@router.post("/api/plugins", status_code=201)
+@router.post(
+    "/api/plugins", status_code=201,
+    response_model=PluginSummary, response_model_exclude_unset=True,
+)
 def register_plugin(body: PluginRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     plugin_id = str(uuid.uuid4())
@@ -121,7 +298,10 @@ def register_plugin(body: PluginRequest, auth=Depends(current_user), db=Depends(
     return _plugin(row)
 
 
-@router.patch("/api/plugins/{plugin_id}")
+@router.patch(
+    "/api/plugins/{plugin_id}",
+    response_model=PluginSummary, response_model_exclude_unset=True,
+)
 def update_plugin(plugin_id: str, body: PluginUpdateRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     current = db.execute(
@@ -190,7 +370,10 @@ def delete_plugin(plugin_id: str, auth=Depends(current_user), db=Depends(get_db)
 # PLG-02：版本化注册表
 # ---------------------------------------------------------------------------
 
-@router.get("/api/plugins/{plugin_id}")
+@router.get(
+    "/api/plugins/{plugin_id}",
+    response_model=PluginDetail, response_model_exclude_unset=True,
+)
 def get_plugin(plugin_id: str, auth=Depends(current_user), db=Depends(get_db)):
     payload = plugin_registry.get_plugin(db, auth["tenant"], plugin_id)
     if not payload:
@@ -198,7 +381,10 @@ def get_plugin(plugin_id: str, auth=Depends(current_user), db=Depends(get_db)):
     return payload
 
 
-@router.get("/api/plugins/{plugin_id}/versions")
+@router.get(
+    "/api/plugins/{plugin_id}/versions",
+    response_model=list[PluginVersion], response_model_exclude_unset=True,
+)
 def list_plugin_versions(
     plugin_id: str, auth=Depends(current_user), db=Depends(get_db),
 ):
@@ -207,7 +393,10 @@ def list_plugin_versions(
     return plugin_registry.list_versions(db, auth["tenant"], plugin_id)
 
 
-@router.post("/api/plugins/{plugin_id}/versions", status_code=201)
+@router.post(
+    "/api/plugins/{plugin_id}/versions", status_code=201,
+    response_model=PluginVersion, response_model_exclude_unset=True,
+)
 def register_plugin_version(
     plugin_id: str, body: PluginVersionRequest,
     auth=Depends(current_user), db=Depends(get_db),
@@ -348,7 +537,10 @@ def uninstall_plugin(
     )
 
 
-@router.get("/api/plugins/jobs/{job_id}")
+@router.get(
+    "/api/plugins/jobs/{job_id}",
+    response_model=PluginJob, response_model_exclude_unset=True,
+)
 def get_plugin_job(job_id: str, auth=Depends(current_user), db=Depends(get_db)):
     job = jobs.get_job(db, auth["tenant"], job_id)
     if not job:
@@ -384,7 +576,10 @@ def plugin_runtime_action(
     )
 
 
-@router.get("/api/plugins/{plugin_id}/runtime")
+@router.get(
+    "/api/plugins/{plugin_id}/runtime",
+    response_model=PluginRuntimeView, response_model_exclude_unset=True,
+)
 def get_plugin_runtime(
     plugin_id: str, auth=Depends(current_user), db=Depends(get_db),
 ):
@@ -415,7 +610,10 @@ def get_plugin_runtime(
     }
 
 
-@router.get("/api/plugins/{plugin_id}/jobs")
+@router.get(
+    "/api/plugins/{plugin_id}/jobs",
+    response_model=list[PluginJob], response_model_exclude_unset=True,
+)
 def list_plugin_jobs(
     plugin_id: str, auth=Depends(current_user), db=Depends(get_db),
     limit: int = 20,
@@ -427,7 +625,10 @@ def list_plugin_jobs(
     )]
 
 
-@router.post("/api/plugins/{plugin_id}/tools/sync")
+@router.post(
+    "/api/plugins/{plugin_id}/tools/sync",
+    response_model=PluginToolSyncResult, response_model_exclude_unset=True,
+)
 def sync_plugin_tools(
     plugin_id: str, auth=Depends(current_user), db=Depends(get_db),
 ):
@@ -452,7 +653,10 @@ def sync_plugin_tools(
 # PLG-12：用量归因（tool_executions.plugin_id + spans，不新建观测表）
 # ---------------------------------------------------------------------------
 
-@router.get("/api/plugins/{plugin_id}/usage")
+@router.get(
+    "/api/plugins/{plugin_id}/usage",
+    response_model=PluginUsage, response_model_exclude_unset=True,
+)
 def plugin_usage(
     plugin_id: str, since: str | None = None,
     auth=Depends(current_user), db=Depends(get_db),
@@ -565,7 +769,10 @@ def _config_schema_for(db, tenant_id: str, plugin_id: str) -> tuple[dict, str]:
     return dict(schema), version["manifest"].get("key", "")
 
 
-@router.get("/api/plugins/{plugin_id}/config")
+@router.get(
+    "/api/plugins/{plugin_id}/config",
+    response_model=PluginConfigView, response_model_exclude_unset=True,
+)
 def get_plugin_config(
     plugin_id: str, auth=Depends(current_user), db=Depends(get_db),
 ):
@@ -589,7 +796,10 @@ def get_plugin_config(
     }
 
 
-@router.put("/api/plugins/{plugin_id}/config")
+@router.put(
+    "/api/plugins/{plugin_id}/config",
+    response_model=PluginConfigView, response_model_exclude_unset=True,
+)
 def put_plugin_config(
     plugin_id: str, body: PluginConfigRequest,
     auth=Depends(current_user), db=Depends(get_db),
@@ -619,7 +829,10 @@ def put_plugin_config(
     }
 
 
-@router.get("/api/plugins/{plugin_id}/config/versions")
+@router.get(
+    "/api/plugins/{plugin_id}/config/versions",
+    response_model=list[PluginConfigVersion], response_model_exclude_unset=True,
+)
 def list_plugin_config_versions(
     plugin_id: str, auth=Depends(current_user), db=Depends(get_db),
 ):
@@ -628,7 +841,10 @@ def list_plugin_config_versions(
     return config.list_versions(db, auth["tenant"], plugin_id)
 
 
-@router.post("/api/plugins/{plugin_id}/config/versions/{config_version}/activate")
+@router.post(
+    "/api/plugins/{plugin_id}/config/versions/{config_version}/activate",
+    response_model=PluginConfigActivated, response_model_exclude_unset=True,
+)
 def activate_plugin_config_version(
     plugin_id: str, config_version: int,
     auth=Depends(current_user), db=Depends(get_db),

@@ -6,15 +6,62 @@ Studio 保存工具前先过一遍契约校验：schema 是否闭合、挂载是
 """
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from services.api.security import current_user
 from services.tool_runtime import Mount, ToolContract, plan_execution
 
 router = APIRouter()
+
+
+class ContractMountView(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    path: str
+    read_only: bool
+
+
+class ToolContractView(BaseModel):
+    """``ToolContract.to_dict()``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    name: str
+    description: str
+    input_schema: dict[str, Any]
+    side_effects: bool
+    risk_level: int
+    timeout_seconds: float
+    network: str
+    allowed_hosts: list[str]
+    mounts: list[ContractMountView]
+    max_memory_mb: int
+    max_cpu_seconds: float
+
+
+class SandboxPolicyView(BaseModel):
+    """``SandboxPolicy.to_dict()``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    backend: str
+    read_only_root: bool
+    network: str
+    memory_mb: int
+    cpu_seconds: float
+    env_allowlist: list[str]
+    mounts: list[ContractMountView]
+
+
+class ToolContractValidationResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    contract: ToolContractView
+    sandbox: SandboxPolicyView
+    requires_approval: bool
 
 
 class MountBody(BaseModel):
@@ -37,7 +84,7 @@ class ContractBody(BaseModel):
     backend: Literal["oci", "wasm", "microvm"] = "oci"
 
 
-@router.post("/api/tools/contracts/validate")
+@router.post("/api/tools/contracts/validate", response_model=ToolContractValidationResult, response_model_exclude_unset=True)
 def validate_tool_contract(body: ContractBody, auth=Depends(current_user)):
     try:
         contract = ToolContract(

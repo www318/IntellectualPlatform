@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict
 
 from services.agent_runtime import memory as memory_service
 from services.api.database import get_db
@@ -14,6 +16,33 @@ from services.api.security import current_user
 router = APIRouter()
 
 
+class MemoryView(BaseModel):
+    """One ``agent_memories`` row as built by ``_view(row)`` / ``load_memories``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str | None = None
+    tenant_id: str | None = None
+    user_id: str | None = None
+    agent_id: str | None = None
+    conversation_id: str | None = None
+    run_id: str | None = None
+    kind: str
+    content: str
+    confidence: float | None = None
+    source: str
+    status: str
+    expires_at: Any = None
+    created_at: Any = None
+    updated_at: Any = None
+    valid_from: Any = None
+    valid_to: Any = None
+    tx_from: Any = None
+    tx_to: Any = None
+    superseded_by: Any = None
+    user_email: str | None = None
+
+
 def _view(row) -> dict:
     item = dict(row)
     for key in ("id", "user_id", "agent_id", "conversation_id", "run_id"):
@@ -21,7 +50,7 @@ def _view(row) -> dict:
     return item
 
 
-@router.get("/api/memories/me")
+@router.get("/api/memories/me", response_model=list[MemoryView], response_model_exclude_unset=True)
 def list_my_memories(
     agent_id: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=100),
@@ -33,7 +62,7 @@ def list_my_memories(
     )
 
 
-@router.get("/api/memories")
+@router.get("/api/memories", response_model=list[MemoryView], response_model_exclude_unset=True)
 def list_tenant_memories(
     user_id: str | None = None,
     agent_id: str | None = None,
@@ -65,7 +94,7 @@ def list_tenant_memories(
     return [_view(row) for row in rows]
 
 
-@router.post("/api/memories", status_code=201)
+@router.post("/api/memories", status_code=201, response_model=MemoryView, response_model_exclude_unset=True)
 def create_memory(body: MemoryCreateRequest, auth=Depends(current_user), db=Depends(get_db)):
     if body.agent_id:
         agent = db.execute(
@@ -100,7 +129,7 @@ def create_memory(body: MemoryCreateRequest, auth=Depends(current_user), db=Depe
     return _view(row)
 
 
-@router.patch("/api/memories/{memory_id}", status_code=200)
+@router.patch("/api/memories/{memory_id}", status_code=200, response_model=MemoryView, response_model_exclude_unset=True)
 def revise_memory(memory_id: str, body: MemoryUpdateRequest, auth=Depends(current_user), db=Depends(get_db)):
     """版本化编辑：旧版本收口保留，新版本另起一行（``superseded_by`` 串联）。"""
     row = db.execute(

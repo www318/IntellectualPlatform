@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import base64
 import binascii
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict
 
 from services.api.database import get_db
 from services.api.routers.common import audit, is_admin
@@ -18,6 +20,108 @@ from services.api.security import current_user
 from services.workspace import store
 
 router = APIRouter()
+
+
+# ---- response models -------------------------------------------------------
+
+
+class WorkspaceModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    tenant_id: str
+    agent_id: str | None = None
+    owner_user_id: str | None = None
+    name: str
+    status: str
+    file_count: int
+    byte_count: int
+    quota_files: int
+    quota_bytes: int
+    run_id: str | None = None
+    expires_at: Any = None
+    last_activity_at: Any = None
+    created_at: Any = None
+
+
+class WorkspaceEntryModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    path: str
+    type: str
+    bytes: int
+    modified_at: str
+
+
+class WorkspaceDetailModel(WorkspaceModel):
+    """Workspace metadata plus the root (or requested) directory listing."""
+
+    entries: list[WorkspaceEntryModel]
+    files: int
+    bytes: int
+
+
+class WorkspaceListingModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    path: str
+    entries: list[WorkspaceEntryModel]
+    files: int
+    bytes: int
+    quota_files: int
+    quota_bytes: int
+
+
+class WorkspaceWriteResultModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    path: str
+    bytes: int
+    files: int
+    workspace_bytes: int
+
+
+class WorkspaceFileContentModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    path: str
+    encoding: str
+    content: str
+    truncated: bool
+    bytes: int
+
+
+class WorkspaceSnapshotModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    workspace_id: str
+    snapshot: str
+    bytes: int
+    object_key: str | None = None
+
+
+class WorkspaceRestoreModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    workspace_id: str
+    restored: bool
+    files: int
+    bytes: int
+
+
+class WorkspaceGcItemModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    workspace_id: str
+    tenant_id: str
+    expired_at: Any = None
+
+
+class WorkspaceGcResultModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    deleted: int
+    workspaces: list[WorkspaceGcItemModel]
 
 
 def _errors(error: Exception) -> HTTPException:
@@ -42,7 +146,7 @@ def _require_access(db, auth, row) -> None:
         raise HTTPException(403, "Workspace belongs to another user")
 
 
-@router.get("/api/workspaces")
+@router.get("/api/workspaces", response_model=list[WorkspaceModel], response_model_exclude_unset=True)
 def list_workspaces(auth=Depends(current_user), db=Depends(get_db)):
     can_read_all = is_admin(db, auth)
     sql = "SELECT * FROM agent_workspaces WHERE tenant_id=? AND status='active'"
@@ -54,7 +158,7 @@ def list_workspaces(auth=Depends(current_user), db=Depends(get_db)):
     return [store.view(row) for row in rows]
 
 
-@router.post("/api/workspaces", status_code=201)
+@router.post("/api/workspaces", status_code=201, response_model=WorkspaceModel, response_model_exclude_unset=True)
 def create_workspace(body: WorkspaceCreateRequest, auth=Depends(current_user), db=Depends(get_db)):
     if body.agent_id:
         agent = db.execute(
@@ -71,7 +175,7 @@ def create_workspace(body: WorkspaceCreateRequest, auth=Depends(current_user), d
     return store.view(row)
 
 
-@router.get("/api/workspaces/{workspace_id}")
+@router.get("/api/workspaces/{workspace_id}", response_model=WorkspaceDetailModel, response_model_exclude_unset=True)
 def workspace_detail(workspace_id: str, path: str = Query(default=""), auth=Depends(current_user), db=Depends(get_db)):
     row = _owned(db, auth["tenant"], workspace_id)
     _require_access(db, auth, row)
@@ -82,7 +186,7 @@ def workspace_detail(workspace_id: str, path: str = Query(default=""), auth=Depe
     return {**store.view(row), "entries": listing["entries"], "files": listing["files"], "bytes": listing["bytes"]}
 
 
-@router.get("/api/workspaces/{workspace_id}/files")
+@router.get("/api/workspaces/{workspace_id}/files", response_model=WorkspaceListingModel, response_model_exclude_unset=True)
 def list_workspace_files(workspace_id: str, path: str = Query(default=""),
                          auth=Depends(current_user), db=Depends(get_db)):
     row = _owned(db, auth["tenant"], workspace_id)
@@ -93,7 +197,7 @@ def list_workspace_files(workspace_id: str, path: str = Query(default=""),
         raise _errors(error) from error
 
 
-@router.post("/api/workspaces/{workspace_id}/files", status_code=201)
+@router.post("/api/workspaces/{workspace_id}/files", status_code=201, response_model=WorkspaceWriteResultModel, response_model_exclude_unset=True)
 def write_workspace_file(workspace_id: str, body: WorkspaceWriteRequest,
                          auth=Depends(current_user), db=Depends(get_db)):
     row = _owned(db, auth["tenant"], workspace_id)
@@ -114,7 +218,7 @@ def write_workspace_file(workspace_id: str, body: WorkspaceWriteRequest,
     return result
 
 
-@router.get("/api/workspaces/{workspace_id}/files/content")
+@router.get("/api/workspaces/{workspace_id}/files/content", response_model=WorkspaceFileContentModel, response_model_exclude_unset=True)
 def read_workspace_file(workspace_id: str, path: str = Query(min_length=1), max_bytes: int = Query(default=65536, ge=1),
                         auth=Depends(current_user), db=Depends(get_db)):
     row = _owned(db, auth["tenant"], workspace_id)
@@ -125,7 +229,7 @@ def read_workspace_file(workspace_id: str, path: str = Query(min_length=1), max_
         raise _errors(error) from error
 
 
-@router.post("/api/workspaces/{workspace_id}/snapshot", status_code=201)
+@router.post("/api/workspaces/{workspace_id}/snapshot", status_code=201, response_model=WorkspaceSnapshotModel, response_model_exclude_unset=True)
 def snapshot_workspace(workspace_id: str, upload: bool = Query(default=False),
                        auth=Depends(current_user), db=Depends(get_db)):
     row = _owned(db, auth["tenant"], workspace_id)
@@ -139,7 +243,7 @@ def snapshot_workspace(workspace_id: str, upload: bool = Query(default=False),
     return result
 
 
-@router.post("/api/workspaces/{workspace_id}/restore")
+@router.post("/api/workspaces/{workspace_id}/restore", response_model=WorkspaceRestoreModel, response_model_exclude_unset=True)
 def restore_workspace(workspace_id: str, auth=Depends(current_user), db=Depends(get_db)):
     row = _owned(db, auth["tenant"], workspace_id)
     _require_access(db, auth, row)
@@ -160,7 +264,7 @@ def delete_workspace(workspace_id: str, auth=Depends(current_user), db=Depends(g
     db.commit()
 
 
-@router.post("/api/workspaces/gc")
+@router.post("/api/workspaces/gc", response_model=WorkspaceGcResultModel, response_model_exclude_unset=True)
 def collect_expired_workspaces(limit: int = Query(default=200, ge=1, le=1000),
                                auth=Depends(current_user), db=Depends(get_db)):
     """运维入口：回收已过期的工作区目录。需要租户管理员权限。"""

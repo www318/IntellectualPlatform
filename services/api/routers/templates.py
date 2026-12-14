@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import json
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict
 
 from services.api.database import get_db, is_integrity_error
 from services.api.routers.common import audit, require_admin
@@ -17,6 +19,20 @@ from services.api.routers.models import TemplateRequest
 from services.api.security import current_user
 
 router = APIRouter()
+
+
+class TemplateView(BaseModel):
+    """One tenant resource template as built by ``_template(row)``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: Any
+    name: str
+    kind: str
+    description: str | None = None
+    definition: dict[str, Any] = {}
+    created_at: Any = None
+    updated_at: Any = None
 
 
 def _json(value, fallback):
@@ -37,7 +53,7 @@ def _template(row) -> dict:
     }
 
 
-@router.get("/api/templates")
+@router.get("/api/templates", response_model=list[TemplateView], response_model_exclude_unset=True)
 def list_templates(auth=Depends(current_user), db=Depends(get_db)):
     rows = db.execute(
         "SELECT * FROM templates WHERE tenant_id=? ORDER BY kind, name",
@@ -46,7 +62,7 @@ def list_templates(auth=Depends(current_user), db=Depends(get_db)):
     return [_template(row) for row in rows]
 
 
-@router.post("/api/templates", status_code=201)
+@router.post("/api/templates", status_code=201, response_model=TemplateView, response_model_exclude_unset=True)
 def create_template(body: TemplateRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     template_id = str(uuid.uuid4())

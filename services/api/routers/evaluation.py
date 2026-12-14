@@ -5,13 +5,33 @@
 """
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from services.api.security import current_user
 from services.evaluation_service import EvalReport, EvalSample, EvaluationService, RegressionError
 
 router = APIRouter()
+
+
+class EvaluationReport(BaseModel):
+    """``EvalReport.to_dict()``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    metrics: dict[str, float]
+    sample_count: int
+    failures: list[str] = []
+    passed: bool = True
+
+
+class EvaluationComparison(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    deltas: dict[str, float]
+    passed: bool
 
 
 class SampleBody(BaseModel):
@@ -41,7 +61,7 @@ class CompareBody(BaseModel):
     tolerance: float | None = Field(default=None, ge=0, le=1)
 
 
-@router.post("/api/evaluations/run")
+@router.post("/api/evaluations/run", response_model=EvaluationReport, response_model_exclude_unset=True)
 def run_evaluation(body: RunBody, auth=Depends(current_user)):
     service = EvaluationService(body.thresholds, k=body.k)
     report = service.evaluate([
@@ -59,7 +79,7 @@ def run_evaluation(body: RunBody, auth=Depends(current_user)):
     return report.to_dict()
 
 
-@router.post("/api/evaluations/compare")
+@router.post("/api/evaluations/compare", response_model=EvaluationComparison, response_model_exclude_unset=True)
 def compare_evaluation(body: CompareBody, auth=Depends(current_user)):
     """相对基线检测回退；下降超过容差时返回 409，CI 据此阻断合入。"""
     service = EvaluationService(thresholds={})

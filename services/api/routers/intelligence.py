@@ -7,13 +7,65 @@ from __future__ import annotations
 
 import datetime as _dt
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict
 
 from services.api.database import get_db
 from services.api.routers.common import require_admin
 from services.api.security import current_user
 
 router = APIRouter()
+
+
+class IntelligenceStatusGroup(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    total: int
+    by_status: dict[str, int]
+
+
+class IntelligenceTokens(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    prompt: int
+    completion: int
+    cost_usd: float
+
+
+class IntelligenceKnowledge(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    new_documents: int
+
+
+class IntelligenceTopAgent(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    name: str
+    runs: int
+
+
+class IntelligenceDecision(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    action: str
+    resource_type: str | None = None
+    resource_id: str | None = None
+    created_at: Any = None
+
+
+class DailyIntelligence(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    date: str
+    agents: IntelligenceStatusGroup
+    workflows: IntelligenceStatusGroup
+    tokens: IntelligenceTokens
+    knowledge: IntelligenceKnowledge
+    top_agents: list[IntelligenceTopAgent]
+    decisions: list[IntelligenceDecision]
 
 
 def _window(date_str: str | None) -> tuple[str, str]:
@@ -36,7 +88,7 @@ def _status_counts(rows) -> dict[str, int]:
     return counts
 
 
-@router.get("/api/intelligence/daily")
+@router.get("/api/intelligence/daily", response_model=DailyIntelligence, response_model_exclude_unset=True)
 def daily_intelligence(date: str | None = None, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     tenant = auth["tenant"]

@@ -6,8 +6,10 @@ Agent 执行都在服务层。任务状态由领域对象校验，路由不重�
 from __future__ import annotations
 
 from functools import partial
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
 
 from services.api import collaboration_executions, collaboration_store
@@ -32,7 +34,104 @@ from services.team import CollaborationRun, GraphError, NoCapableAgent, ReviewLi
 router = APIRouter()
 
 
-@router.post("/api/collaborations", status_code=201)
+class CollaborationTaskSpec(BaseModel):
+    """A task node from ``TaskSpec.to_dict``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    task_id: str
+    title: str
+    requires: list[str] = []
+    depends_on: list[str] = []
+    budget_tokens: int = 0
+
+
+class CollaborationTaskView(BaseModel):
+    """A task node from ``SubTask.to_dict``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    spec: CollaborationTaskSpec
+    status: str
+    assignee: str | None = None
+    attempts: int = 0
+    result: Any = None
+    error: str | None = None
+
+
+class CollaborationExecutionView(BaseModel):
+    """One ``collaboration_task_executions`` row from ``_execution(row)``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str | None = None
+    run_id: str | None = None
+    task_id: Any = None
+    attempt: int = 0
+    status: str | None = None
+    child_run_id: str | None = None
+    result: Any = None
+    error: str | None = None
+    reconcile_version: int = 0
+    reconciled_by: str | None = None
+    reconciled_at: Any = None
+    reconcile_note: str | None = None
+    last_checked_at: Any = None
+    started_at: Any = None
+    finished_at: Any = None
+    created_at: Any = None
+
+
+class CollaborationRunSummary(BaseModel):
+    """One row from ``collaboration_store.list_runs``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    objective: str
+    status: str
+    revision: int = 0
+    max_revisions: int = 0
+    version: int = 0
+    created_at: Any = None
+    updated_at: Any = None
+    workflow_id: Any = None
+    workflow_status: Any = None
+    workflow_started_at: Any = None
+    workflow_closed_at: Any = None
+
+
+class CollaborationRunListResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    runs: list[CollaborationRunSummary]
+
+
+class CollaborationRunView(BaseModel):
+    """``collaboration_models.view(run, version, **extra)`` payload."""
+
+    model_config = ConfigDict(extra="allow")
+
+    run_id: str
+    tenant_id: str
+    objective: str
+    status: str
+    revision: int = 0
+    max_revisions: int = 0
+    tasks: dict[str, CollaborationTaskView] = {}
+    messages: list[dict[str, Any]] = []
+    shared: dict[str, str] = {}
+    version: int = 0
+    ready_tasks: list[str] = []
+    terminal: bool = False
+    executions: list[CollaborationExecutionView] | None = None
+    executing: bool | None = None
+    result: Any = None
+    reconciliation: Any = None
+    assignments: dict[str, str] | None = None
+
+
+@router.post("/api/collaborations", status_code=201, response_model=CollaborationRunView, response_model_exclude_unset=True)
 def create_collaboration(body: CollaborationCreate, auth=Depends(current_user), db=Depends(get_db)):
     try:
         graph = compile_graph(body)
@@ -52,13 +151,13 @@ def create_collaboration(body: CollaborationCreate, auth=Depends(current_user), 
     return view(run, 0, assignments=assignments)
 
 
-@router.get("/api/collaborations")
+@router.get("/api/collaborations", response_model=CollaborationRunListResponse, response_model_exclude_unset=True)
 def list_collaborations(limit: int = Query(default=50, ge=1, le=200),
                         auth=Depends(current_user), db=Depends(get_db)):
     return {"runs": collaboration_store.list_runs(db, auth["tenant"], limit=limit)}
 
 
-@router.get("/api/collaborations/{run_id}")
+@router.get("/api/collaborations/{run_id}", response_model=CollaborationRunView, response_model_exclude_unset=True)
 def get_collaboration(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
     run, version = _load(db, auth, run_id)
     payload = view(run, version)
@@ -66,7 +165,7 @@ def get_collaboration(run_id: str, auth=Depends(current_user), db=Depends(get_db
     return payload
 
 
-@router.post("/api/collaborations/{run_id}/tasks/{task_id}/start")
+@router.post("/api/collaborations/{run_id}/tasks/{task_id}/start", response_model=CollaborationRunView, response_model_exclude_unset=True)
 async def start_task(run_id: str, task_id: str, execute: bool = Query(default=False),
                      auth=Depends(current_user), db=Depends(get_db)):
     if execute:
@@ -86,7 +185,7 @@ async def start_task(run_id: str, task_id: str, execute: bool = Query(default=Fa
     )
 
 
-@router.post("/api/collaborations/{run_id}/tasks/{task_id}/complete")
+@router.post("/api/collaborations/{run_id}/tasks/{task_id}/complete", response_model=CollaborationRunView, response_model_exclude_unset=True)
 def complete_task(run_id: str, task_id: str, body: TaskResultBody,
                   auth=Depends(current_user), db=Depends(get_db)):
     def mutate(run: CollaborationRun) -> dict:
@@ -97,7 +196,7 @@ def complete_task(run_id: str, task_id: str, body: TaskResultBody,
                    details={"task_id": task_id})
 
 
-@router.post("/api/collaborations/{run_id}/tasks/{task_id}/fail")
+@router.post("/api/collaborations/{run_id}/tasks/{task_id}/fail", response_model=CollaborationRunView, response_model_exclude_unset=True)
 def fail_task(run_id: str, task_id: str, body: TaskFailureBody,
               auth=Depends(current_user), db=Depends(get_db)):
     def mutate(run: CollaborationRun) -> dict:
@@ -108,7 +207,7 @@ def fail_task(run_id: str, task_id: str, body: TaskFailureBody,
                    details={"task_id": task_id, "error": body.error})
 
 
-@router.post("/api/collaborations/{run_id}/review")
+@router.post("/api/collaborations/{run_id}/review", response_model=CollaborationRunView, response_model_exclude_unset=True)
 def review_collaboration(run_id: str, body: ReviewBody,
                          auth=Depends(current_user), db=Depends(get_db)):
     """Reviewer 裁决。REVISE 会把未通过的任务打回 PENDING 并递增 revision。"""
@@ -122,7 +221,7 @@ def review_collaboration(run_id: str, body: ReviewBody,
                    details={"verdict": body.verdict})
 
 
-@router.post("/api/collaborations/{run_id}/tasks/{task_id}/executions/{execution_id}/reconcile")
+@router.post("/api/collaborations/{run_id}/tasks/{task_id}/executions/{execution_id}/reconcile", response_model=CollaborationRunView, response_model_exclude_unset=True)
 def reconcile_task_execution(run_id: str, task_id: str, execution_id: str, body: ReconcileBody,
                              auth=Depends(current_user), db=Depends(get_db)):
     """管理员读取 Agent 子运行后，安全地对账 UNCERTAIN 执行。"""

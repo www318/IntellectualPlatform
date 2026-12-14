@@ -14,9 +14,10 @@ from __future__ import annotations
 
 import re
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from services.api.database import get_db, is_integrity_error
 from services.api.routers.common import audit, require_admin
@@ -25,6 +26,38 @@ from services.api.security import current_user
 router = APIRouter()
 
 AUTH_REF = re.compile(r"^[A-Z][A-Z0-9_]{2,80}$")
+
+
+class ModelProviderView(BaseModel):
+    """One ``model_providers`` row as built by ``_provider(row)``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    kind: str
+    base_url: str | None = None
+    auth_ref: str | None = None
+    status: str
+    created_at: Any = None
+    updated_at: Any = None
+
+
+class ModelProfileView(BaseModel):
+    """One ``model_profiles`` row as built by ``_profile(row)``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    provider_id: str
+    provider_name: str | None = None
+    name: str
+    model: str
+    params: dict[str, Any] = {}
+    context_window: int = 0
+    enabled: bool = True
+    created_at: Any = None
+    updated_at: Any = None
 
 
 class ProviderUpdateRequest(BaseModel):
@@ -155,7 +188,7 @@ def _owned_profile(db, tenant_id: str, profile_id: str):
     return row
 
 
-@router.patch("/api/model-providers/{provider_id}")
+@router.patch("/api/model-providers/{provider_id}", response_model=ModelProviderView, response_model_exclude_unset=True)
 def update_provider(
     provider_id: str,
     body: ProviderUpdateRequest,
@@ -201,7 +234,7 @@ def delete_provider(provider_id: str, auth=Depends(current_user), db=Depends(get
     return None
 
 
-@router.post("/api/model-providers/{provider_id}/profiles", status_code=201)
+@router.post("/api/model-providers/{provider_id}/profiles", status_code=201, response_model=ModelProfileView, response_model_exclude_unset=True)
 def create_provider_profile(
     provider_id: str,
     body: ProfileCreateRequest,
@@ -231,7 +264,7 @@ def create_provider_profile(
     return _profile(_owned_profile(db, auth["tenant"], profile_id))
 
 
-@router.patch("/api/model-profiles/{profile_id}")
+@router.patch("/api/model-profiles/{profile_id}", response_model=ModelProfileView, response_model_exclude_unset=True)
 def update_profile(
     profile_id: str,
     body: ProfileUpdateRequest,

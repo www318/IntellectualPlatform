@@ -10,10 +10,10 @@ Task / Artifact / Streaming）由 ``services/a2a/server`` 实现并挂在 ``/a2a
 from __future__ import annotations
 
 import time
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from services.a2a import discovery, protocol, registry, trust
@@ -37,7 +37,127 @@ class RegisterRequest(BaseModel):
     )
 
 
-@router.get("/api/a2a/agents")
+# --- response models -------------------------------------------------------
+# Shapes follow services/a2a/registry.py. ``extra="allow"`` plus
+# ``response_model_exclude_unset`` keeps the wire format exactly as before.
+
+
+class AgentSummary(BaseModel):
+    """One row from ``a2a_agents`` as returned by ``registry.list_agents``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    tenant_id: str
+    agent_name: str
+    agent_description: str
+    agent_version: str
+    agent_type: str
+    registration_source: str
+    status: str
+    organization_id: str | None = None
+    created_by: str | None = None
+    created_at: Any = None
+    updated_at: Any = None
+
+
+class AgentInterface(BaseModel):
+    """One row from ``a2a_agent_interfaces`` (``transport_config`` parsed)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    tenant_id: str
+    agent_id: str
+    endpoint_url: str
+    protocol_binding: str
+    protocol_version: str
+    transport_config: dict[str, Any]
+    priority: int
+    status: str
+    created_at: Any = None
+
+
+class AgentSkill(BaseModel):
+    """One row from ``a2a_agent_skills`` (JSON lists parsed)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    tenant_id: str
+    agent_id: str
+    skill_id: str
+    name: str
+    description: str
+    tags: list[str]
+    input_modes: list[str]
+    output_modes: list[str]
+
+
+class AgentCardVersion(BaseModel):
+    """Latest Agent Card version attached to an agent."""
+
+    model_config = ConfigDict(extra="allow")
+
+    card_json: dict[str, Any]
+    card_hash: str
+    material_fingerprint: str
+    version: str
+    source_url: str
+    fetched_at: Any = None
+    expires_at: Any = None
+
+
+class AgentHealth(BaseModel):
+    """Latest health probe result stored for an agent."""
+
+    model_config = ConfigDict(extra="allow")
+
+    health_status: str
+    last_checked_at: Any = None
+    latency_ms: int | None = None
+    last_error: str
+
+
+class AgentDetail(AgentSummary):
+    """Agent detail returned by ``registry.get_agent``."""
+
+    interfaces: list[AgentInterface]
+    skills: list[AgentSkill]
+    card: AgentCardVersion | None = None
+    health: AgentHealth | None = None
+
+
+class AgentListResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    agents: list[AgentSummary]
+
+
+class AgentRegistrationResult(BaseModel):
+    """What ``registry.register_card`` reports for register/discover/refresh."""
+
+    model_config = ConfigDict(extra="allow")
+
+    agent_id: str
+    created: bool
+    card_changed: bool
+    endpoints_changed: bool
+    card_hash: str
+    material_fingerprint: str
+    material_changes: list[str]
+
+
+class AgentHealthCheckResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    agent_id: str
+    healthy: bool
+    latency_ms: int
+    error: str
+
+
+@router.get("/api/a2a/agents", response_model=AgentListResponse, response_model_exclude_unset=True)
 def list_agents(
     query: str | None = Query(default=None, max_length=200),
     status: str | None = Query(default=None),
@@ -54,7 +174,11 @@ def list_agents(
     }
 
 
-@router.get("/api/a2a/agents/{agent_id}")
+@router.get(
+    "/api/a2a/agents/{agent_id}",
+    response_model=AgentDetail,
+    response_model_exclude_unset=True,
+)
 def get_agent(agent_id: str, auth=Depends(current_user), db=Depends(get_db)):
     agent = registry.get_agent(db, auth["tenant"], agent_id)
     if agent is None:
@@ -62,7 +186,11 @@ def get_agent(agent_id: str, auth=Depends(current_user), db=Depends(get_db)):
     return agent
 
 
-@router.post("/api/a2a/agents/discover")
+@router.post(
+    "/api/a2a/agents/discover",
+    response_model=AgentRegistrationResult,
+    response_model_exclude_unset=True,
+)
 async def discover_agent(body: DiscoverRequest, auth=Depends(current_user), db=Depends(get_db)):
     """按标准发现入口取回 Agent Card 并登记为未信任的候选。"""
     await run_in_threadpool(require_admin, db, auth)
@@ -89,7 +217,11 @@ async def discover_agent(body: DiscoverRequest, auth=Depends(current_user), db=D
     return await run_in_threadpool(_register)
 
 
-@router.post("/api/a2a/agents/register")
+@router.post(
+    "/api/a2a/agents/register",
+    response_model=AgentRegistrationResult,
+    response_model_exclude_unset=True,
+)
 def register_agent(body: RegisterRequest, auth=Depends(current_user), db=Depends(get_db)):
     """登记一份已拿到的 Agent Card（线下交换、合作伙伴提供）。"""
     require_admin(db, auth)
@@ -113,7 +245,11 @@ def register_agent(body: RegisterRequest, auth=Depends(current_user), db=Depends
     return result
 
 
-@router.post("/api/a2a/agents/{agent_id}/refresh")
+@router.post(
+    "/api/a2a/agents/{agent_id}/refresh",
+    response_model=AgentRegistrationResult,
+    response_model_exclude_unset=True,
+)
 async def refresh_agent_card(agent_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """重新取回 Agent Card；能力或端点变化会留下新版本并可被检出。"""
     source_url = await run_in_threadpool(_authorized_source, db, auth, agent_id)
@@ -140,7 +276,11 @@ async def refresh_agent_card(agent_id: str, auth=Depends(current_user), db=Depen
     return await run_in_threadpool(_register)
 
 
-@router.post("/api/a2a/agents/{agent_id}/health-check")
+@router.post(
+    "/api/a2a/agents/{agent_id}/health-check",
+    response_model=AgentHealthCheckResponse,
+    response_model_exclude_unset=True,
+)
 async def check_agent_health(agent_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """探测 Agent Card 是否可达；只记录结果，不重新登记、不改变信任状态。"""
     source_url = await run_in_threadpool(_authorized_source, db, auth, agent_id)

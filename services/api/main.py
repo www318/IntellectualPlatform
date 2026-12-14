@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
 
 import services.metrics as metrics
@@ -201,7 +202,22 @@ app.add_middleware(
 )
 
 
-@app.get("/api/health")
+class HealthResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    status: str
+    service: str
+    version: str
+
+
+class ReadinessResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    status: str
+    error: str | None = None
+
+
+@app.get("/api/health", response_model=HealthResponse, response_model_exclude_unset=True)
 def health():
     return {"status": "ok", "service": "ipx-api", "version": app.version}
 
@@ -248,7 +264,12 @@ def prometheus_metrics():
     return PlainTextResponse("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4; charset=utf-8")
 
 
-@app.get("/api/health/ready")
+@app.get(
+    "/api/health/ready",
+    response_model=ReadinessResponse,
+    response_model_exclude_unset=True,
+    responses={503: {"model": ReadinessResponse}},
+)
 def readiness():
     """Readiness probe: the API is only ready once its schema is reachable.
 

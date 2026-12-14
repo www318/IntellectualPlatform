@@ -4,13 +4,15 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
 
 from services.agent_runtime.tool_policy import filter_tools, normalize_policy, validate_allowlist
 from services.api.database import get_db, is_integrity_error
-from services.api.routers.agent import create_agent_run, load_bound_tools
+from services.api.routers.agent import AgentRunResult, create_agent_run, load_bound_tools
 from services.api.routers.common import audit, is_admin, require_admin
 from services.api.routers.models import (
     AgentRunRequest,
@@ -20,6 +22,46 @@ from services.api.routers.models import (
 from services.api.security import current_user
 
 router = APIRouter()
+
+
+class AgentScheduleView(BaseModel):
+    """One schedule as built by ``_view(row)``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    agent_id: str
+    agent_name: str | None = None
+    knowledge_base_id: str
+    knowledge_base_name: str | None = None
+    question: str
+    interval_seconds: int
+    enabled: bool
+    allowed_tools: list[Any] = []
+    max_risk_level: str
+    next_run_at: Any = None
+    last_run_at: Any = None
+    last_run_id: str | None = None
+    last_error: Any = None
+    user_email: str | None = None
+    created_at: Any = None
+    updated_at: Any = None
+
+
+class AgentScheduleRunView(BaseModel):
+    """One trigger history row from ``list_schedule_runs``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    status: str
+    agent_status: str | None = None
+    created_at: Any = None
+    started_at: Any = None
+    completed_at: Any = None
+    error: str = ""
+    cost_usd: float = 0.0
 
 
 def _view(row) -> dict:
@@ -96,7 +138,7 @@ def _validate_targets(db, tenant_id: str, agent_id: str, knowledge_base_id: str)
         raise HTTPException(422, "knowledge_base_id is not a knowledge base of this tenant")
 
 
-@router.get("/api/autonomy/schedules")
+@router.get("/api/autonomy/schedules", response_model=list[AgentScheduleView], response_model_exclude_unset=True)
 def list_schedules(auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     rows = db.execute(
@@ -111,7 +153,7 @@ def list_schedules(auth=Depends(current_user), db=Depends(get_db)):
     return [_view(row) for row in rows]
 
 
-@router.post("/api/autonomy/schedules", status_code=201)
+@router.post("/api/autonomy/schedules", status_code=201, response_model=AgentScheduleView, response_model_exclude_unset=True)
 def create_schedule(body: AgentScheduleCreateRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     _validate_targets(db, auth["tenant"], body.agent_id, body.knowledge_base_id)
@@ -142,13 +184,13 @@ def create_schedule(body: AgentScheduleCreateRequest, auth=Depends(current_user)
     return _view(_load(db, auth["tenant"], schedule_id))
 
 
-@router.get("/api/autonomy/schedules/{schedule_id}")
+@router.get("/api/autonomy/schedules/{schedule_id}", response_model=AgentScheduleView, response_model_exclude_unset=True)
 def get_schedule(schedule_id: str, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     return _view(_load(db, auth["tenant"], schedule_id))
 
 
-@router.patch("/api/autonomy/schedules/{schedule_id}")
+@router.patch("/api/autonomy/schedules/{schedule_id}", response_model=AgentScheduleView, response_model_exclude_unset=True)
 def update_schedule(
     schedule_id: str,
     body: AgentScheduleUpdateRequest,
@@ -205,7 +247,7 @@ def delete_schedule(schedule_id: str, auth=Depends(current_user), db=Depends(get
     db.commit()
 
 
-@router.get("/api/autonomy/schedules/{schedule_id}/runs")
+@router.get("/api/autonomy/schedules/{schedule_id}/runs", response_model=list[AgentScheduleRunView], response_model_exclude_unset=True)
 def list_schedule_runs(
     schedule_id: str,
     limit: int = Query(default=50, ge=1, le=200),
@@ -249,7 +291,7 @@ def list_schedule_runs(
     ]
 
 
-@router.post("/api/autonomy/schedules/{schedule_id}/run")
+@router.post("/api/autonomy/schedules/{schedule_id}/run", response_model=AgentRunResult, response_model_exclude_unset=True)
 async def run_schedule_now(schedule_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """Run once through the normal Agent run path; does not change the cadence."""
     def prepare() -> tuple:

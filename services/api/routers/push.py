@@ -7,6 +7,7 @@ caller, so one account cannot remove another account's device.
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Response
+from pydantic import BaseModel, ConfigDict
 
 from services.api.database import get_db
 from services.api.routers.models import PushDeviceRequest, PushDeviceTokenRequest
@@ -15,7 +16,15 @@ from services.api.security import current_user
 router = APIRouter()
 
 
-@router.post("/api/push/devices", status_code=201)
+class PushDeviceRegistered(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    platform: str
+    provider: str
+
+
+@router.post("/api/push/devices", status_code=201, response_model=PushDeviceRegistered, response_model_exclude_unset=True)
 def register_device(body: PushDeviceRequest, auth=Depends(current_user), db=Depends(get_db)):
     row = db.execute(
         "INSERT INTO mobile_push_devices(id,tenant_id,user_id,platform,provider,token) "

@@ -6,10 +6,10 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from services.a2a import trust
 from services.api.database import get_db
@@ -40,13 +40,72 @@ class EvaluateRequest(BaseModel):
     data_classification: Literal["public", "internal", "restricted"] = "public"
 
 
-@router.get("/api/a2a/trust-policies")
+# --- response models -------------------------------------------------------
+# Shapes follow services/a2a/trust.py (``_policy(row)`` / ``Decision``).
+# ``extra="allow"`` plus ``response_model_exclude_unset`` keeps the wire format
+# exactly as before.
+
+
+class TrustPolicyView(BaseModel):
+    """One row from ``a2a_trust_policies`` (JSONB columns parsed)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    tenant_id: str
+    organization_id: str
+    agent_id: str | None = None
+    skill_id: str | None = None
+    status: str
+    allowed_skills: list[str]
+    denied_skills: list[str]
+    data_sharing: dict[str, bool]
+    limits: dict[str, Any]
+    allow_files: bool
+    allow_async: bool
+    allow_push: bool
+    card_fingerprint: str
+    review_reason: str
+    created_by: str | None = None
+    approved_by: str | None = None
+    approved_at: Any = None
+    revoked_at: Any = None
+    created_at: Any = None
+    updated_at: Any = None
+    expires_at: Any = None
+
+
+class TrustPolicyListResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    policies: list[TrustPolicyView]
+
+
+class TrustEvaluationResponse(BaseModel):
+    """Result of ``trust.evaluate`` exposed by the read-only diagnostic."""
+
+    model_config = ConfigDict(extra="allow")
+
+    allowed: bool
+    reason: str
+    policy_id: str | None = None
+
+
+@router.get(
+    "/api/a2a/trust-policies",
+    response_model=TrustPolicyListResponse,
+    response_model_exclude_unset=True,
+)
 def list_policies(organization_id: str | None = Query(default=None),
                   auth=Depends(current_user), db=Depends(get_db)):
     return {"policies": trust.list_policies(db, auth["tenant"], organization_id)}
 
 
-@router.get("/api/a2a/trust-policies/{policy_id}")
+@router.get(
+    "/api/a2a/trust-policies/{policy_id}",
+    response_model=TrustPolicyView,
+    response_model_exclude_unset=True,
+)
 def get_policy(policy_id: str, auth=Depends(current_user), db=Depends(get_db)):
     policy = trust.get_policy(db, auth["tenant"], policy_id)
     if policy is None:
@@ -54,7 +113,11 @@ def get_policy(policy_id: str, auth=Depends(current_user), db=Depends(get_db)):
     return policy
 
 
-@router.post("/api/a2a/trust-policies")
+@router.post(
+    "/api/a2a/trust-policies",
+    response_model=TrustPolicyView,
+    response_model_exclude_unset=True,
+)
 def create_policy(body: PolicyRequest, auth=Depends(current_user), db=Depends(get_db)):
     """新建待审核的信任策略；创建后不生效，必须再批准。"""
     require_admin(db, auth)
@@ -85,7 +148,11 @@ def create_policy(body: PolicyRequest, auth=Depends(current_user), db=Depends(ge
     return policy
 
 
-@router.post("/api/a2a/trust-policies/{policy_id}/approve")
+@router.post(
+    "/api/a2a/trust-policies/{policy_id}/approve",
+    response_model=TrustPolicyView,
+    response_model_exclude_unset=True,
+)
 def approve_policy(policy_id: str, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     try:
@@ -100,7 +167,11 @@ def approve_policy(policy_id: str, auth=Depends(current_user), db=Depends(get_db
     return policy
 
 
-@router.post("/api/a2a/trust-policies/{policy_id}/suspend")
+@router.post(
+    "/api/a2a/trust-policies/{policy_id}/suspend",
+    response_model=TrustPolicyView,
+    response_model_exclude_unset=True,
+)
 def suspend_policy(policy_id: str, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     try:
@@ -112,7 +183,11 @@ def suspend_policy(policy_id: str, auth=Depends(current_user), db=Depends(get_db
     return policy
 
 
-@router.post("/api/a2a/trust-policies/{policy_id}/revoke")
+@router.post(
+    "/api/a2a/trust-policies/{policy_id}/revoke",
+    response_model=TrustPolicyView,
+    response_model_exclude_unset=True,
+)
 def revoke_policy(policy_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """撤销信任。撤销立即生效且不可逆。"""
     require_admin(db, auth)
@@ -125,7 +200,11 @@ def revoke_policy(policy_id: str, auth=Depends(current_user), db=Depends(get_db)
     return policy
 
 
-@router.post("/api/a2a/trust-policies/evaluate")
+@router.post(
+    "/api/a2a/trust-policies/evaluate",
+    response_model=TrustEvaluationResponse,
+    response_model_exclude_unset=True,
+)
 def evaluate(body: EvaluateRequest, auth=Depends(current_user), db=Depends(get_db)):
     """按当前策略判断一次跨组织调用是否被授权。
 

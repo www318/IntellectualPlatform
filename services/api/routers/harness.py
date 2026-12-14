@@ -8,11 +8,15 @@ migration is in progress.
 """
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, Header, Query
+from pydantic import BaseModel, ConfigDict
 
 from services.api.database import get_db
-from services.api.routers.agent import cancel_agent_run, execute_agent_run
+from services.api.routers.agent import AgentRunResult, AgentRunStatus, cancel_agent_run, execute_agent_run
 from services.api.routers.models import HarnessRunRequest, QueryRequest
+from services.api.routers.runs import RunView
 from services.api.routers.runs import get_run as get_execution_run
 from services.api.routers.runs import get_run_events as get_execution_run_events
 from services.api.security import current_user
@@ -21,13 +25,50 @@ from services.harness_plugins import builtin_registry
 router = APIRouter()
 
 
-@router.get("/api/harness/plugins")
+class HarnessCapabilityRef(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    type: str
+    id: str
+
+
+class HarnessRequirementRef(HarnessCapabilityRef):
+    version: str | None = None
+
+
+class HarnessPluginManifest(BaseModel):
+    """One built-in plugin manifest from ``PluginManifest.to_dict``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    key: str
+    name: str
+    version: str
+    trust: str
+    capabilities: list[HarnessCapabilityRef] = []
+    config_schema: dict[str, Any] = {}
+    permissions: list[str] = []
+    hooks: list[dict[str, Any]] = []
+    description: str = ""
+    requires: list[HarnessRequirementRef] = []
+    optional_requires: list[HarnessRequirementRef] = []
+    compatibility: str = ""
+    lifecycle_scope: str = ""
+
+
+class HarnessPluginListResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    plugins: list[HarnessPluginManifest]
+
+
+@router.get("/api/harness/plugins", response_model=HarnessPluginListResponse, response_model_exclude_unset=True)
 def list_harness_plugins(auth=Depends(current_user)):
     """The built-in plugins a tenant's Harness can assemble, with capabilities."""
     return {"plugins": [manifest.to_dict() for manifest in builtin_registry().manifests()]}
 
 
-@router.post("/api/harness/runs", status_code=201)
+@router.post("/api/harness/runs", status_code=201, response_model=AgentRunResult, response_model_exclude_unset=True)
 async def create_harness_run(
     body: HarnessRunRequest,
     auth=Depends(current_user),
@@ -49,7 +90,7 @@ async def create_harness_run(
     )
 
 
-@router.get("/api/harness/runs/{run_id}")
+@router.get("/api/harness/runs/{run_id}", response_model=RunView, response_model_exclude_unset=True)
 def get_harness_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
     return get_execution_run(run_id, auth=auth, db=db)
 
@@ -75,6 +116,6 @@ async def get_harness_run_events(
     )
 
 
-@router.post("/api/harness/runs/{run_id}/cancel")
+@router.post("/api/harness/runs/{run_id}/cancel", response_model=AgentRunStatus, response_model_exclude_unset=True)
 def cancel_harness_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
     return cancel_agent_run(run_id, auth=auth, db=db)

@@ -18,7 +18,10 @@ import os
 import time
 import uuid
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
 
 from services.api.database import get_db
@@ -35,6 +38,53 @@ router = APIRouter()
 MAX_DELEGATION_DEPTH = 4
 DEFAULT_MAX_DELEGATION_DEPTH = 1
 DEFAULT_TIMEOUT_SECONDS = 120.0
+
+
+class DelegationResult(BaseModel):
+    """Response of the REST delegation endpoint."""
+
+    model_config = ConfigDict(extra="allow")
+
+    delegation_id: str
+    parent_run_id: str
+    child_run_id: str
+    parent_agent_id: str
+    target_agent_id: str
+    status: str
+    child_status: str
+    answer: str
+    citations: list[Any] = []
+    steps: list[Any] = []
+    error: str
+    approval_id: str | None = None
+    duration_ms: int
+
+
+class DelegationRecord(BaseModel):
+    """One ``agent_delegations`` ledger row."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: Any
+    parent_run_id: Any
+    child_run_id: Any
+    parent_agent_id: Any
+    target_agent_id: Any
+    knowledge_base_id: Any
+    question: str
+    status: str
+    answer: str
+    error: str
+    duration_ms: int
+    created_by: Any
+    created_at: Any = None
+    updated_at: Any = None
+    parent_agent_name: str | None = None
+    target_agent_name: str | None = None
+    parent_run_status: str | None = None
+    child_run_status: str | None = None
+    child_sandbox_profile: str | None = None
+    child_delegation_depth: int | None = None
 
 
 def _max_delegation_depth() -> int:
@@ -174,7 +224,7 @@ def _mark_child_failed(db, child_run_id: str, error: str) -> None:
     )
 
 
-@router.post("/api/agents/{parent_agent_id}/delegate", status_code=201)
+@router.post("/api/agents/{parent_agent_id}/delegate", status_code=201, response_model=DelegationResult, response_model_exclude_unset=True)
 async def delegate_to_agent(
     parent_agent_id: str,
     body: AgentDelegateRequest,
@@ -340,7 +390,7 @@ async def delegate_to_agent(
     }
 
 
-@router.get("/api/agent/delegations")
+@router.get("/api/agent/delegations", response_model=list[DelegationRecord], response_model_exclude_unset=True)
 def list_delegations(limit: int = 100, auth=Depends(current_user), db=Depends(get_db)):
     """The delegation ledger, newest first, for the Admin console."""
     require_admin(db, auth)

@@ -13,7 +13,7 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from services.api.database import get_db
 from services.api.routers.common import audit
@@ -50,6 +50,37 @@ class ReviewFile(BaseModel):
     additions: int = Field(default=0, ge=0, le=1_000_000)
     deletions: int = Field(default=0, ge=0, le=1_000_000)
     diff: str = Field(default="", max_length=MAX_DIFF_CHARS)
+
+
+class ReviewGroup(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    title: str
+    summary: str
+    files: list[str]
+    additions: int
+    deletions: int
+
+
+class ReviewTotals(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    files: int
+    additions: int
+    deletions: int
+
+
+class CodeReviewResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    created_at: str
+    model: str
+    latency_ms: int
+    totals: ReviewTotals
+    groups: list[ReviewGroup]
+    ungrouped: list[str]
 
 
 class CodeReviewRequest(BaseModel):
@@ -178,7 +209,7 @@ def _client_for(db, auth, model_profile_id: str) -> ChatClient | None:
     return get_chat_client()
 
 
-@router.post("/api/code-reviews")
+@router.post("/api/code-reviews", response_model=CodeReviewResult, response_model_exclude_unset=True)
 def create_code_review(
     body: CodeReviewRequest,
     auth=Depends(current_user),

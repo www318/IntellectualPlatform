@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict
 
 from services.api.database import get_db
 from services.api.routers.common import audit, is_admin
@@ -17,6 +19,101 @@ from services.api.routers.models import LayoutGalleryPublishRequest
 from services.api.security import current_user
 
 router = APIRouter()
+
+
+# --- response models -------------------------------------------------------
+# Handlers return plain dicts, which FastAPI would publish as an empty 2xx
+# schema. These models mirror ``_item(row, user_id)`` and the normalized
+# LayoutDocument v1; ``extra="allow"`` + ``response_model_exclude_unset=True``
+# keeps the JSON wire format unchanged. The 204 delete stays unmodelled.
+
+
+class LayoutTab(BaseModel):
+    """One normalized ``center.tabs`` entry."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    panel: str
+    title: str | None = None
+
+
+class LayoutCenter(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    tabs: list[LayoutTab]
+    activeTabId: str
+
+
+class LayoutRight(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    inspectorVisible: bool | None = None
+
+
+class LayoutBottom(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    terminalOpen: bool
+
+
+class LayoutDocument(BaseModel):
+    """Normalized LayoutDocument v1 as stored by ``_normalize_document``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    schemaVersion: int
+    presetId: str
+    center: LayoutCenter
+    right: LayoutRight
+    bottom: LayoutBottom
+    updatedAt: str
+
+
+class LayoutGalleryItem(BaseModel):
+    """One gallery row as built by ``_item(row, user_id)``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    summary: str
+    document: LayoutDocument
+    owner_id: str | None = None
+    owner_name: str
+    star_count: int
+    install_count: int
+    starred: bool
+    owned: bool
+    created_at: Any = None
+    updated_at: Any = None
+
+
+class LayoutGalleryList(BaseModel):
+    """``GET /api/layout-gallery``: page of items plus the filtered total."""
+
+    model_config = ConfigDict(extra="allow")
+
+    items: list[LayoutGalleryItem]
+    total: int
+
+
+class LayoutStarResult(BaseModel):
+    """``POST`` / ``DELETE /api/layout-gallery/{id}/star``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    starred: bool
+    star_count: int
+
+
+class LayoutInstallResult(BaseModel):
+    """``POST /api/layout-gallery/{id}/install``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    install_count: int
+
 
 #: 与桌面端 ViewName 对齐：只接受有实际面板、可通过 hash 路由的视图。
 LAYOUT_VIEWS = frozenset({
@@ -143,7 +240,10 @@ def _select_layout(db, tenant_id: str, user_id: str, layout_id: str):
     ).fetchone()
 
 
-@router.get("/api/layout-gallery")
+@router.get(
+    "/api/layout-gallery",
+    response_model=LayoutGalleryList, response_model_exclude_unset=True,
+)
 def list_layouts(
     query: str = Query(default="", max_length=80),
     sort: str = Query(default="popular", pattern="^(popular|new)$"),
@@ -184,7 +284,10 @@ def list_layouts(
     return {"items": [_item(row, user_id) for row in rows], "total": total}
 
 
-@router.get("/api/layout-gallery/{layout_id}")
+@router.get(
+    "/api/layout-gallery/{layout_id}",
+    response_model=LayoutGalleryItem, response_model_exclude_unset=True,
+)
 def get_layout(layout_id: str, auth=Depends(current_user), db=Depends(get_db)):
     row = _select_layout(db, auth["tenant"], auth["sub"], _layout_id(layout_id))
     if not row:
@@ -192,7 +295,10 @@ def get_layout(layout_id: str, auth=Depends(current_user), db=Depends(get_db)):
     return _item(row, auth["sub"])
 
 
-@router.post("/api/layout-gallery", status_code=201)
+@router.post(
+    "/api/layout-gallery", status_code=201,
+    response_model=LayoutGalleryItem, response_model_exclude_unset=True,
+)
 def publish_layout(
     body: LayoutGalleryPublishRequest,
     auth=Depends(current_user),
@@ -221,7 +327,10 @@ def _star_count(db, tenant_id: str, layout_id: str) -> int:
     ).fetchone()["total"]
 
 
-@router.post("/api/layout-gallery/{layout_id}/star")
+@router.post(
+    "/api/layout-gallery/{layout_id}/star",
+    response_model=LayoutStarResult, response_model_exclude_unset=True,
+)
 def star_layout(layout_id: str, auth=Depends(current_user), db=Depends(get_db)):
     layout_id = _layout_id(layout_id)
     if not _select_layout(db, auth["tenant"], auth["sub"], layout_id):
@@ -241,7 +350,10 @@ def star_layout(layout_id: str, auth=Depends(current_user), db=Depends(get_db)):
     return {"starred": True, "star_count": count}
 
 
-@router.delete("/api/layout-gallery/{layout_id}/star")
+@router.delete(
+    "/api/layout-gallery/{layout_id}/star",
+    response_model=LayoutStarResult, response_model_exclude_unset=True,
+)
 def unstar_layout(layout_id: str, auth=Depends(current_user), db=Depends(get_db)):
     layout_id = _layout_id(layout_id)
     if not _select_layout(db, auth["tenant"], auth["sub"], layout_id):
@@ -260,7 +372,10 @@ def unstar_layout(layout_id: str, auth=Depends(current_user), db=Depends(get_db)
     return {"starred": False, "star_count": count}
 
 
-@router.post("/api/layout-gallery/{layout_id}/install")
+@router.post(
+    "/api/layout-gallery/{layout_id}/install",
+    response_model=LayoutInstallResult, response_model_exclude_unset=True,
+)
 def install_layout(layout_id: str, auth=Depends(current_user), db=Depends(get_db)):
     layout_id = _layout_id(layout_id)
     updated = db.execute(

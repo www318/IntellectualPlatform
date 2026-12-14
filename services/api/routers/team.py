@@ -11,6 +11,7 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
 
 from services.agent_runtime import team as team_runtime
@@ -30,6 +31,185 @@ router = APIRouter()
 TEAM_COLUMNS = (
     "t.id,t.name,t.description,t.supervisor_agent_id,t.max_parallel,t.max_tasks,t.created_at"
 )
+
+
+# ---- response models -------------------------------------------------------
+
+
+class TeamMemberModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    agent_id: str
+    name: str
+    description: str
+
+
+class TeamViewModel(BaseModel):
+    """Team view; ``run_count`` is only present on the list endpoint."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    description: str
+    supervisor_agent_id: str | None = None
+    max_parallel: int
+    max_tasks: int
+    created_at: Any = None
+    run_count: int | None = None
+    members: list[TeamMemberModel]
+
+
+class TeamPlanTaskModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    task_key: str
+    title: str
+    instruction: str
+    agent_id: str
+    depends_on: list[str]
+
+
+class TeamPlanResponseModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    tasks: list[TeamPlanTaskModel]
+
+
+class TeamRunTaskModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    task_key: str
+    title: str
+    instruction: str
+    agent_id: str | None = None
+    depends_on: list[str]
+    status: str
+    child_run_id: str | None = None
+    result_summary: str
+    error: str
+    started_at: Any = None
+    completed_at: Any = None
+
+
+class TeamRunModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    team_id: str
+    knowledge_base_id: str
+    project_id: str | None = None
+    task_id: str | None = None
+    repository_id: str | None = None
+    workspace_id: str | None = None
+    objective: str
+    status: str
+    supervisor_run_id: str | None = None
+    final_answer: str
+    error: str
+    created_by: str | None = None
+    started_at: Any = None
+    completed_at: Any = None
+    tasks: list[TeamRunTaskModel]
+
+
+class TeamRunSummaryModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    team_id: str
+    team_name: str
+    project_id: str | None = None
+    task_id: str | None = None
+    repository_id: str | None = None
+    workspace_id: str | None = None
+    objective: str
+    status: str
+    created_at: Any = None
+    completed_at: Any = None
+    task_count: int
+
+
+class TeamCancelModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    run_id: str
+    status: str
+
+
+class TeamBoardRunModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    team_id: str
+    team_name: str | None = None
+    supervisor_run_id: str | None = None
+    objective: str
+    status: str
+    error: str
+    created_at: Any = None
+    completed_at: Any = None
+    files_scope: Any = None
+    total_tokens: int
+    total_cost_usd: float
+
+
+class TeamBoardColumnsModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    pending: list[str]
+    running: list[str]
+    succeeded: list[str]
+    failed: list[str]
+
+
+class TeamBoardStatsModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    total: int
+    pending: int
+    running: int
+    succeeded: int
+    failed: int
+
+
+class TeamBoardWorktreeModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    branch: str | None = None
+    status: str | None = None
+    device_id: str | None = None
+
+
+class TeamBoardTaskModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    task_key: str
+    title: str
+    instruction: str
+    agent_id: str | None = None
+    agent_name: str | None = None
+    status: str
+    column: str
+    depends_on: list[str]
+    child_run_id: str | None = None
+    result_summary: str
+    error: str
+    started_at: Any = None
+    completed_at: Any = None
+    worktree: TeamBoardWorktreeModel | None = None
+
+
+class TeamBoardModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    run: TeamBoardRunModel
+    columns: TeamBoardColumnsModel
+    stats: TeamBoardStatsModel
+    tasks: list[TeamBoardTaskModel]
 
 
 def _members(db, tenant_id: str, team_id: str) -> list[dict]:
@@ -59,7 +239,7 @@ def _load_team(db, tenant_id: str, team_id: str):
     return row
 
 
-@router.post("/api/teams/{team_id}/plan")
+@router.post("/api/teams/{team_id}/plan", response_model=TeamPlanResponseModel, response_model_exclude_unset=True)
 def plan_team(team_id: str, body: TeamPlanRequest,
               auth=Depends(current_user), db=Depends(get_db)):
     """Preview the existing Team planner output without creating a run."""
@@ -71,7 +251,7 @@ def plan_team(team_id: str, body: TeamPlanRequest,
     return {"tasks": team_runtime.plan_tasks(body.objective, members, limit)}
 
 
-@router.get("/api/teams")
+@router.get("/api/teams", response_model=list[TeamViewModel], response_model_exclude_unset=True)
 def list_teams(auth=Depends(current_user), db=Depends(get_db)):
     rows = db.execute(
         f"SELECT {TEAM_COLUMNS},(SELECT COUNT(*) FROM agent_team_runs r WHERE r.team_id=t.id "
@@ -82,7 +262,7 @@ def list_teams(auth=Depends(current_user), db=Depends(get_db)):
     return [_view(db, auth["tenant"], row) for row in rows]
 
 
-@router.post("/api/teams", status_code=201)
+@router.post("/api/teams", status_code=201, response_model=TeamViewModel, response_model_exclude_unset=True)
 def create_team(body: TeamCreateRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     member_ids = list(dict.fromkeys(body.member_ids))
@@ -134,7 +314,7 @@ def delete_team(team_id: str, auth=Depends(current_user), db=Depends(get_db)):
     return None
 
 
-@router.post("/api/teams/{team_id}/runs", status_code=201)
+@router.post("/api/teams/{team_id}/runs", status_code=201, response_model=TeamRunModel, response_model_exclude_unset=True)
 async def run_team(team_id: str, body: TeamRunRequest,
                    auth=Depends(current_user), db=Depends(get_db)):
     def prepare() -> dict[str, Any]:
@@ -258,7 +438,7 @@ async def run_team(team_id: str, body: TeamRunRequest,
     return result
 
 
-@router.post("/api/teams/{team_id}/fix-loops", status_code=201)
+@router.post("/api/teams/{team_id}/fix-loops", status_code=201, response_model=TeamRunModel, response_model_exclude_unset=True)
 async def run_fix_loop(team_id: str, body: TeamFixLoopRequest,
                        auth=Depends(current_user), db=Depends(get_db)):
     """BRT-13：从 QA run 的 qa-verdict 发起确定性修复闭环（Coder 修复 → QA 回归）。
@@ -539,7 +719,7 @@ async def run_fix_loop(team_id: str, body: TeamFixLoopRequest,
     return result
 
 
-@router.get("/api/team-runs")
+@router.get("/api/team-runs", response_model=list[TeamRunSummaryModel], response_model_exclude_unset=True)
 def list_team_runs(limit: int = Query(default=20, ge=1, le=100),
                    supervisor_run_id: str | None = Query(default=None),
                    auth=Depends(current_user), db=Depends(get_db)):
@@ -561,7 +741,7 @@ def list_team_runs(limit: int = Query(default=20, ge=1, le=100),
     return [dict(row) for row in rows]
 
 
-@router.get("/api/team-runs/{run_id}")
+@router.get("/api/team-runs/{run_id}", response_model=TeamRunModel, response_model_exclude_unset=True)
 def get_team_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
     try:
         return team_runtime.load_team_run(db, auth["tenant"], run_id)
@@ -569,7 +749,7 @@ def get_team_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
         raise HTTPException(404, "团队运行不存在") from error
 
 
-@router.post("/api/team-runs/{run_id}/cancel")
+@router.post("/api/team-runs/{run_id}/cancel", response_model=TeamCancelModel, response_model_exclude_unset=True)
 def cancel_team_run(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
     run = db.execute(
         "SELECT team_id,supervisor_run_id,status,created_by FROM agent_team_runs "
@@ -645,7 +825,7 @@ BOARD_COLUMNS = {
 }
 
 
-@router.get("/api/team-runs/{run_id}/board")
+@router.get("/api/team-runs/{run_id}/board", response_model=TeamBoardModel, response_model_exclude_unset=True)
 def get_team_board(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """看板四列 + 完整任务明细；Replay 复用 /api/runs/{id}/events。"""
     run = db.execute(

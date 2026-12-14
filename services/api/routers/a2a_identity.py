@@ -6,13 +6,14 @@
 """
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from services.a2a import identity, registry
 from services.api.database import get_db
+from services.api.routers.a2a import AgentDetail
 from services.api.routers.common import audit, require_admin
 from services.api.security import current_user
 
@@ -59,12 +60,97 @@ class VerifyTokenRequest(BaseModel):
     required_scopes: list[str] = Field(default_factory=list)
 
 
-@router.get("/api/a2a/organizations")
+# --- response models -------------------------------------------------------
+# Shapes follow services/a2a/identity.py and services/a2a/registry.py.
+# ``extra="allow"`` plus ``response_model_exclude_unset`` keeps the wire format
+# exactly as before.
+
+
+class OrganizationView(BaseModel):
+    """One row from ``a2a_organizations`` (JSONB columns parsed)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    tenant_id: str
+    name: str
+    slug: str
+    kind: str
+    issuer: str
+    jwks_json: dict[str, Any]
+    allowed_audiences: list[str]
+    status: str
+    created_by: str | None = None
+    created_at: Any = None
+    updated_at: Any = None
+
+
+class OrganizationListResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    organizations: list[OrganizationView]
+
+
+class OAuthClientView(BaseModel):
+    """Subset returned by ``identity.create_oauth_client``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    client_id: str
+    token_endpoint: str
+    scopes: list[str]
+    status: str
+
+
+class CredentialView(BaseModel):
+    """Credential reference returned by store/rotate; ``previous_id`` only on rotate."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    secret_ref: str
+    status: str
+    secret_version: int
+    previous_id: str | None = None
+
+
+class CredentialRevoked(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    status: str
+
+
+class VerifyTokenResponse(BaseModel):
+    """Identity resolved from a validated partner access token."""
+
+    model_config = ConfigDict(extra="allow")
+
+    organization_id: str
+    organization_slug: str
+    issuer: str
+    subject: str
+    agent_id: str | None = None
+    scopes: list[str]
+    token_id: str
+    expires_at: int
+
+
+@router.get(
+    "/api/a2a/organizations",
+    response_model=OrganizationListResponse,
+    response_model_exclude_unset=True,
+)
 def list_organizations(auth=Depends(current_user), db=Depends(get_db)):
     return {"organizations": identity.list_organizations(db, auth["tenant"])}
 
 
-@router.get("/api/a2a/organizations/{organization_id}")
+@router.get(
+    "/api/a2a/organizations/{organization_id}",
+    response_model=OrganizationView,
+    response_model_exclude_unset=True,
+)
 def get_organization(organization_id: str, auth=Depends(current_user), db=Depends(get_db)):
     organization = identity.get_organization(db, auth["tenant"], organization_id)
     if organization is None:
@@ -72,7 +158,11 @@ def get_organization(organization_id: str, auth=Depends(current_user), db=Depend
     return organization
 
 
-@router.post("/api/a2a/organizations")
+@router.post(
+    "/api/a2a/organizations",
+    response_model=OrganizationView,
+    response_model_exclude_unset=True,
+)
 def create_organization(body: OrganizationRequest, auth=Depends(current_user), db=Depends(get_db)):
     """登记合作组织。登记不产生信任，跨组织调用仍需 Trust Center 批准。"""
     require_admin(db, auth)
@@ -93,7 +183,11 @@ def create_organization(body: OrganizationRequest, auth=Depends(current_user), d
     return organization
 
 
-@router.post("/api/a2a/organizations/{organization_id}/status")
+@router.post(
+    "/api/a2a/organizations/{organization_id}/status",
+    response_model=OrganizationView,
+    response_model_exclude_unset=True,
+)
 def set_organization_status(organization_id: str, body: OrganizationStatusRequest,
                             auth=Depends(current_user), db=Depends(get_db)):
     """停用或撤销组织；撤销后该组织的入站令牌立即失效。"""
@@ -107,7 +201,11 @@ def set_organization_status(organization_id: str, body: OrganizationStatusReques
     return identity.get_organization(db, auth["tenant"], organization_id)
 
 
-@router.post("/api/a2a/organizations/{organization_id}/oauth-clients")
+@router.post(
+    "/api/a2a/organizations/{organization_id}/oauth-clients",
+    response_model=OAuthClientView,
+    response_model_exclude_unset=True,
+)
 def create_oauth_client(organization_id: str, body: OAuthClientRequest,
                         auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
@@ -128,7 +226,11 @@ def create_oauth_client(organization_id: str, body: OAuthClientRequest,
     return client
 
 
-@router.post("/api/a2a/oauth-clients/{oauth_client_id}/credentials")
+@router.post(
+    "/api/a2a/oauth-clients/{oauth_client_id}/credentials",
+    response_model=CredentialView,
+    response_model_exclude_unset=True,
+)
 def store_credential(oauth_client_id: str, body: CredentialRequest,
                      auth=Depends(current_user), db=Depends(get_db)):
     """登记凭证引用。请求体里只有环境变量名，密钥原文永远不经过 API。"""
@@ -153,7 +255,11 @@ def store_credential(oauth_client_id: str, body: CredentialRequest,
     return credential
 
 
-@router.post("/api/a2a/credentials/{credential_id}/rotate")
+@router.post(
+    "/api/a2a/credentials/{credential_id}/rotate",
+    response_model=CredentialView,
+    response_model_exclude_unset=True,
+)
 def rotate_credential(credential_id: str, body: RotateRequest,
                       auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
@@ -174,7 +280,11 @@ def rotate_credential(credential_id: str, body: RotateRequest,
     return rotated
 
 
-@router.post("/api/a2a/credentials/{credential_id}/revoke")
+@router.post(
+    "/api/a2a/credentials/{credential_id}/revoke",
+    response_model=CredentialRevoked,
+    response_model_exclude_unset=True,
+)
 def revoke_credential(credential_id: str, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     identity.revoke_credential(db, auth["tenant"], credential_id)
@@ -183,7 +293,11 @@ def revoke_credential(credential_id: str, auth=Depends(current_user), db=Depends
     return {"id": credential_id, "status": "revoked"}
 
 
-@router.post("/api/a2a/agents/{agent_id}/organization")
+@router.post(
+    "/api/a2a/agents/{agent_id}/organization",
+    response_model=AgentDetail,
+    response_model_exclude_unset=True,
+)
 def assign_organization(agent_id: str, body: AssignOrganizationRequest,
                         auth=Depends(current_user), db=Depends(get_db)):
     """把已登记的 Agent 归属到合作组织，或解除归属。归属本身不产生信任。"""
@@ -199,7 +313,11 @@ def assign_organization(agent_id: str, body: AssignOrganizationRequest,
     return registry.get_agent(db, auth["tenant"], agent_id)
 
 
-@router.post("/api/a2a/organizations/{organization_id}/verify-token")
+@router.post(
+    "/api/a2a/organizations/{organization_id}/verify-token",
+    response_model=VerifyTokenResponse,
+    response_model_exclude_unset=True,
+)
 def verify_token(organization_id: str, body: VerifyTokenRequest,
                  auth=Depends(current_user), db=Depends(get_db)):
     """校验一枚对方令牌并返回解析出的身份；失败时返回 401 与原因。

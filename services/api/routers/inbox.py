@@ -17,12 +17,48 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, ConfigDict
 
 from services.api.database import get_db
 from services.api.routers.common import is_admin
 from services.api.security import current_user
 
 router = APIRouter()
+
+
+class InboxCounts(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    approval: int = 0
+    question: int = 0
+    failure: int = 0
+    total: int = 0
+
+
+class InboxItem(BaseModel):
+    """One approval / paused question / recent failure row."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    kind: str
+    title: str
+    subtitle: str
+    status: str
+    severity: str
+    run_id: str | None = None
+    approval_id: str | None = None
+    requested_by: str | None = None
+    created_at: str | None = None
+
+
+class InboxResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    generated_at: str
+    counts: InboxCounts
+    items: list[InboxItem]
+
 
 InboxKind = Literal["approval", "question", "failure"]
 KIND_ORDER = {"approval": 0, "question": 1, "failure": 2}
@@ -186,7 +222,7 @@ def _failure_items(db, auth, admin: bool) -> list[dict]:
     return items
 
 
-@router.get("/api/inbox")
+@router.get("/api/inbox", response_model=InboxResponse, response_model_exclude_unset=True)
 def list_inbox(
     kinds: str = Query(default="approval,question,failure", max_length=64),
     limit: int = Query(default=50, ge=1, le=200),

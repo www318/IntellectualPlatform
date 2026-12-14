@@ -5,10 +5,12 @@ HMAC 签名并绑定租户与连接，因此不需要管理员令牌就能完成
 """
 from __future__ import annotations
 
+from typing import Any
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, ConfigDict
 
 from packages.connector_hub.oauth import OAuthError
 from services.api.database import get_db
@@ -20,13 +22,40 @@ from services.connector_hub import oauth_service
 router = APIRouter()
 
 
-@router.get("/api/oauth/connections")
+class OAuthConnectionView(BaseModel):
+    """One OAuth connection from ``oauth_service._public(row)``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    provider: str
+    name: str
+    client_id_env: str
+    client_secret_env: str
+    scopes: str = ""
+    status: str
+    expires_at: Any = None
+    last_error: str | None = None
+    created_at: Any = None
+    updated_at: Any = None
+
+
+class OAuthAuthorizeUrlView(BaseModel):
+    """Response of ``begin_authorization``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    authorize_url: str
+    state: str
+
+
+@router.get("/api/oauth/connections", response_model=list[OAuthConnectionView], response_model_exclude_unset=True)
 def list_oauth_connections(auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     return oauth_service.list_connections(db, auth["tenant"])
 
 
-@router.post("/api/oauth/connections", status_code=201)
+@router.post("/api/oauth/connections", status_code=201, response_model=OAuthConnectionView, response_model_exclude_unset=True)
 def create_oauth_connection(body: OAuthConnectionCreateRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     try:
@@ -52,7 +81,7 @@ def delete_oauth_connection(connection_id: str, auth=Depends(current_user), db=D
     db.commit()
 
 
-@router.get("/api/oauth/connections/{connection_id}/authorize-url")
+@router.get("/api/oauth/connections/{connection_id}/authorize-url", response_model=OAuthAuthorizeUrlView, response_model_exclude_unset=True)
 def oauth_authorize_url(connection_id: str, redirect_uri: str, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     parsed = urlparse(redirect_uri)
@@ -69,7 +98,7 @@ def oauth_authorize_url(connection_id: str, redirect_uri: str, auth=Depends(curr
     return result
 
 
-@router.post("/api/oauth/connections/{connection_id}/refresh")
+@router.post("/api/oauth/connections/{connection_id}/refresh", response_model=OAuthConnectionView, response_model_exclude_unset=True)
 def refresh_oauth_connection(connection_id: str, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     try:

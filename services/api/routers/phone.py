@@ -7,10 +7,11 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from services.agent_runtime.device_tools import (
     DeviceError,
@@ -26,6 +27,33 @@ router = APIRouter()
 #: 本地运行时默认只等 30 秒；手机端允许更短，避免页面一直转圈。
 DEFAULT_TIMEOUT_MS = 30_000
 MAX_TIMEOUT_MS = 60_000
+
+
+class PhoneDeviceView(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    platform: str
+    workspace: str | None = None
+    capabilities: list[str] = []
+    online: bool | None = None
+    last_seen_at: str | None = None
+
+
+class PhoneDevicesResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    devices: list[PhoneDeviceView]
+    gateway: str
+
+
+class PhoneInvokeResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    device_id: str
+    tool: str
+    result: Any = None
 
 
 class PhoneInvokeRequest(BaseModel):
@@ -87,7 +115,7 @@ def _iso(value) -> str | None:
     return value.isoformat() if isinstance(value, datetime) else value
 
 
-@router.get("/api/phone/devices")
+@router.get("/api/phone/devices", response_model=PhoneDevicesResponse, response_model_exclude_unset=True)
 def list_phone_devices(auth=Depends(current_user), db=Depends(get_db)):
     """手机控制台可选的设备：只返回 active，且附带已授权能力与在线状态。"""
     require_admin(db, auth)
@@ -119,7 +147,7 @@ def list_phone_devices(auth=Depends(current_user), db=Depends(get_db)):
     }
 
 
-@router.post("/api/phone/devices/{device_id}/invoke")
+@router.post("/api/phone/devices/{device_id}/invoke", response_model=PhoneInvokeResponse, response_model_exclude_unset=True)
 async def invoke_phone_device(device_id: str, body: PhoneInvokeRequest,
                               auth=Depends(current_user), db=Depends(get_db)):
     """在点名的那台设备上执行一次已授权的只读工具，并留审计。"""
