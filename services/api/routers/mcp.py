@@ -7,9 +7,11 @@ import re
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
 
 from services.agent_runtime.approval_gate import needs_approval, snapshot_digest
@@ -35,16 +37,147 @@ from services.api.secrets import secret
 
 router = APIRouter()
 
+
+# --- response models -------------------------------------------------------
+# Endpoints that return plain dicts get an empty schema by default. The models
+# below describe exactly what each handler (and the gateway helpers it calls)
+# returns; ``extra="allow"`` + ``response_model_exclude_unset`` keeps the JSON
+# wire format unchanged. ``POST /api/mcp`` and ``GET /api/mcp`` are intentionally
+# left unmodelled: they return JSONResponse/Response instances, including
+# JSON-RPC error responses and 202/405 empty responses.
+
+
+class McpManifestPolicy(BaseModel):
+    """Result of ``apply_manifest_policy`` (also embedded in sync summaries)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    allow: list[str]
+    approvalRequired: list[str]
+    readOnly: bool
+    enabled: int
+    disabled: int
+    riskUpdated: int
+
+
+class McpServerSummary(BaseModel):
+    """One row from ``GET /api/mcp/servers``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    endpoint_url: str
+    protocol_version: str
+    status: str
+    created_at: Any = None
+    credential_configured: int
+    tool_count: int
+
+
+class McpServerRegistered(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    protocol_version: str
+    tools: list[str]
+
+
+class McpServerSyncResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    protocol_version: str
+    tools: list[str]
+    created: int
+    versioned: int
+    disabled: int
+    policy: McpManifestPolicy | None = None
+
+
+class McpEndpointHealth(BaseModel):
+    """One endpoint inventory entry from ``list_endpoint_health``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    endpoint_url: str
+    protocol_version: str
+    status: str
+    endpoint_health_status: str
+    endpoint_last_checked_at: Any = None
+    endpoint_last_error: str
+    endpoint_consecutive_failures: int
+    endpoint_circuit_open_until: Any = None
+    tool_count: int
+    credential_configured: bool
+    circuit_open: bool
+    discovered_tools: list[dict[str, Any]]
+
+
+class McpEndpointRegistered(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    endpoint_url: str
+
+
+class McpEndpointProbeResult(BaseModel):
+    """``probe_endpoint`` result (``EndpointHealth.as_dict`` plus two keys)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    endpoint_url: str
+    status: str
+    last_checked_at: float
+    last_error: str
+    consecutive_failures: int
+    circuit_open_until: float
+    protocol_version: str
+    discovered_tools: list[dict[str, Any]]
+    endpoint_id: str
+    healthy: bool
+
+
+class McpEndpointSyncResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    protocol_version: str
+    tools: list[str]
+    created: int
+    versioned: int
+    disabled: int
+    policy: McpManifestPolicy | None = None
+
+
+class McpManifestInstallResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    server_id: str
+    name: str
+    endpoint_url: str
+    protocol_version: str
+    created: bool
+    tools: list[str]
+    policy: McpManifestPolicy
+
+
 MCP_PROTOCOL_VERSIONS = {"2025-11-25", "2025-06-18", "2025-03-26"}
 
 
-@router.get("/api/mcp/servers")
+@router.get("/api/mcp/servers", response_model=list[McpServerSummary], response_model_exclude_unset=True)
 def list_mcp_servers(auth=Depends(current_user), db=Depends(get_db)):
     rows = db.execute("SELECT s.id,s.name,s.endpoint_url,s.protocol_version,s.status,s.created_at,CASE WHEN s.auth_env='' THEN 0 ELSE 1 END AS credential_configured,(SELECT COUNT(*) FROM tool_definitions t WHERE t.server_id=s.id) AS tool_count FROM mcp_servers s WHERE s.tenant_id=? ORDER BY s.created_at DESC", (auth["tenant"],)).fetchall()
     return [dict(row) for row in rows]
 
 
-@router.post("/api/mcp/servers", status_code=201)
+@router.post(
+    "/api/mcp/servers", status_code=201,
+    response_model=McpServerRegistered, response_model_exclude_unset=True,
+)
 async def register_mcp_server(body: McpServerCreateRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     name = re.sub(r"[^a-z0-9_-]+", "-", body.name.lower()).strip("-_")
@@ -81,7 +214,10 @@ async def register_mcp_server(body: McpServerCreateRequest, auth=Depends(current
     return {"id": server_id, "name": name, "protocol_version": protocol, "tools": registered}
 
 
-@router.post("/api/mcp/servers/{server_id}/sync")
+@router.post(
+    "/api/mcp/servers/{server_id}/sync",
+    response_model=McpServerSyncResult, response_model_exclude_unset=True,
+)
 async def sync_mcp_server(server_id: str, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
 
@@ -116,14 +252,20 @@ def _internal_secret() -> str:
     return hmac_secret
 
 
-@router.get("/api/mcp/endpoints")
+@router.get(
+    "/api/mcp/endpoints",
+    response_model=list[McpEndpointHealth], response_model_exclude_unset=True,
+)
 def list_mcp_endpoints(auth=Depends(current_user), db=Depends(get_db)):
     """Endpoint inventory with health status, failure count and circuit state."""
     require_admin(db, auth)
     return list_endpoint_health(db, auth["tenant"])
 
 
-@router.post("/api/mcp/endpoints", status_code=201)
+@router.post(
+    "/api/mcp/endpoints", status_code=201,
+    response_model=McpEndpointRegistered, response_model_exclude_unset=True,
+)
 def register_mcp_endpoint(body: McpEndpointCreateRequest, auth=Depends(current_user), db=Depends(get_db)):
     """Register a remote MCP endpoint; the credential is referenced, never stored."""
     require_admin(db, auth)
@@ -142,7 +284,10 @@ def register_mcp_endpoint(body: McpEndpointCreateRequest, auth=Depends(current_u
     return registered
 
 
-@router.post("/api/mcp/endpoints/{endpoint_id}/probe")
+@router.post(
+    "/api/mcp/endpoints/{endpoint_id}/probe",
+    response_model=McpEndpointProbeResult, response_model_exclude_unset=True,
+)
 def probe_mcp_endpoint(endpoint_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """Run one health probe and persist the endpoint health and circuit state."""
     require_admin(db, auth)
@@ -153,7 +298,10 @@ def probe_mcp_endpoint(endpoint_id: str, auth=Depends(current_user), db=Depends(
     return result
 
 
-@router.post("/api/mcp/endpoints/{endpoint_id}/sync")
+@router.post(
+    "/api/mcp/endpoints/{endpoint_id}/sync",
+    response_model=McpEndpointSyncResult, response_model_exclude_unset=True,
+)
 def sync_mcp_endpoint(endpoint_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """Discover the remote tools and register them as tenant tool definitions."""
     require_admin(db, auth)
@@ -166,7 +314,10 @@ def sync_mcp_endpoint(endpoint_id: str, auth=Depends(current_user), db=Depends(g
     return result
 
 
-@router.post("/api/mcp/manifests")
+@router.post(
+    "/api/mcp/manifests",
+    response_model=McpManifestInstallResult, response_model_exclude_unset=True,
+)
 def install_mcp_manifest(body: dict, auth=Depends(current_user), db=Depends(get_db)):
     """Install or re-apply a declarative ``MCPServer`` manifest.
 

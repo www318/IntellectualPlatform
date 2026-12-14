@@ -5,11 +5,13 @@ import hashlib
 import json
 import os
 import uuid
+from typing import Any
 
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from services.api import document_versions, object_storage
@@ -25,6 +27,308 @@ from services.web_search.security import UnsafeURLError
 from packages.connector_hub.models import AclEntry
 
 router = APIRouter()
+
+
+# --- response models -------------------------------------------------------
+# Handlers here return plain dicts/lists, which FastAPI documents as an empty
+# schema. Declaring the shape publishes it in the OpenAPI snapshot and the
+# generated TypeScript client. extra="allow" + response_model_exclude_unset
+# keeps the wire format unchanged (keys appear only when the handler produced
+# them); timestamps stay Any because rows carry datetimes or ISO strings.
+
+
+class KnowledgeBase(BaseModel):
+    """A knowledge base row; POST returns owned_kb()'s narrower subset."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    description: str
+    tenant_id: str | None = None
+    created_by: str | None = None
+    deleted_at: Any = None
+    created_at: Any = None
+    document_count: int | None = None
+
+
+class DocumentRecord(BaseModel):
+    """A document row returned by the list/detail queries."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    filename: str
+    media_type: str
+    byte_size: int
+    version: int
+    status: str
+    checksum: str
+    chunk_count: int
+    index_error: str
+    # documents.metadata is JSONB; the DB layer hands JSON back as text.
+    metadata: Any
+    created_at: Any = None
+
+
+class PresignUploadResponse(BaseModel):
+    """Presigned PUT target returned by /uploads/presign."""
+
+    model_config = ConfigDict(extra="allow")
+
+    document_id: str
+    upload_url: str
+    method: str
+    expires_in: int
+    headers: dict[str, str]
+
+
+class DocumentVersion(BaseModel):
+    """One entry in a document's version chain."""
+
+    model_config = ConfigDict(extra="allow")
+
+    document_id: str
+    version: int
+    status: str
+    chunk_count: int
+    byte_size: int
+    checksum: str | None = None
+    index_error: str | None = None
+    media_type: str | None = None
+    created_at: Any = None
+    is_current: bool
+
+
+class DocumentVersionList(BaseModel):
+    """The full version chain for one document filename."""
+
+    model_config = ConfigDict(extra="allow")
+
+    document_id: str
+    knowledge_base_id: str
+    filename: str
+    latest_version: int | None = None
+    versions: list[DocumentVersion]
+
+
+class DiffCounts(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    added: int
+    removed: int
+    changed: int
+    unchanged: int
+
+
+class DiffChange(BaseModel):
+    """A changed chunk; added/removed carry ``text``, changed carries before/after."""
+
+    model_config = ConfigDict(extra="allow")
+
+    kind: str
+    chunk_index: int | None = None
+    page_start: int | None = None
+    page_end: int | None = None
+    text: str | None = None
+    before: str | None = None
+    after: str | None = None
+
+
+class DiffChanges(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    added: list[DiffChange]
+    removed: list[DiffChange]
+    changed: list[DiffChange]
+
+
+class DiffSections(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    before: int
+    after: int
+    ignored_before: int
+    ignored_after: int
+
+
+class VersionRef(BaseModel):
+    """One side of a version diff."""
+
+    model_config = ConfigDict(extra="allow")
+
+    version: int
+    document_id: str
+    created_at: Any = None
+    checksum: str | None = None
+
+
+class DocumentVersionDiff(BaseModel):
+    """Structured chunk diff between two versions (``from`` is an alias)."""
+
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    document_id: str
+    knowledge_base_id: str
+    filename: str
+    counts: DiffCounts
+    similarity: float
+    changes: DiffChanges
+    ignored_noise: list[str]
+    truncated: bool
+    sections: DiffSections
+    from_: VersionRef = Field(alias="from")
+    to: VersionRef
+    answer: str
+
+
+class DocumentDownloadUrl(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    download_url: str
+    expires_in: int
+
+
+class DocumentSourceLink(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    source_url: str
+    page: int | None = None
+    chunk_index: int
+    expires_in: int
+
+
+class DocumentUploadResult(BaseModel):
+    """Result of a direct multipart upload."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    filename: str
+    byte_size: int
+    version: int
+    checksum: str
+    status: str
+
+
+class DocumentAclEntry(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    subject_type: str
+    subject_id: str
+    permission: str
+
+
+class Citation(BaseModel):
+    """A retrieval hit promoted to a citation (shape varies by retrieval path)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    citation_index: int
+    id: str | None = None
+    tenant_id: str | None = None
+    document_id: str | None = None
+    filename: str | None = None
+    version: int | None = None
+    chunk_index: int | None = None
+    chunk_kind: str | None = None
+    parent_chunk_index: int | None = None
+    text: str | None = None
+    start_offset: int | None = None
+    end_offset: int | None = None
+    page_start: int | None = None
+    page_end: int | None = None
+    token_count: int | None = None
+    score: float | None = None
+    score_breakdown: dict[str, Any] | None = None
+    retrieval: dict[str, Any] | None = None
+    parent_text: str | None = None
+    graph_context: str | None = None
+    evidence_id: str | None = None
+    graph_evidence: list[dict[str, Any]] | None = None
+
+
+class KnowledgeQueryResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    question: str
+    answer: str
+    citations: list[Citation]
+    mode: str
+
+
+class DocumentMetadataResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    # JSONB is returned as the raw JSON string by the database layer.
+    metadata: Any
+
+
+class DocumentRelation(BaseModel):
+    """A document-level relation with the peer document summary."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    relation_type: str
+    context: str
+    weight: float
+    created_at: Any = None
+    document_id: str
+    filename: str
+    version: int
+    status: str
+
+
+class GraphNode(BaseModel):
+    """Document or entity node; document nodes add version/status/central."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    kind: str
+    label: str
+    version: int | None = None
+    status: str | None = None
+    central: bool | None = None
+    type: str | None = None
+
+
+class GraphEdge(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    source: str
+    target: str
+    relation: str
+    kind: str
+
+
+class DocumentGraph(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    nodes: list[GraphNode]
+    edges: list[GraphEdge]
+
+
+class IngestUrlResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    filename: str
+    version: int
+    status: str
+    title: str
+
+
+class RestoredDocumentResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    filename: str
+    version: int
+    restored_from: int
+    status: str
 
 
 def _can_manage_documents(db, auth) -> bool:
@@ -53,7 +357,7 @@ def _require_document_read(db, auth, doc_id: str) -> None:
         raise HTTPException(404, "Document not found")
 
 
-@router.get("/api/knowledge-bases")
+@router.get("/api/knowledge-bases", response_model=list[KnowledgeBase], response_model_exclude_unset=True)
 def list_knowledge_bases(auth=Depends(current_user), db=Depends(get_db)):
     rows = db.execute(
         "SELECT k.*, COUNT(d.id) AS document_count FROM knowledge_bases k "
@@ -75,7 +379,7 @@ def list_knowledge_bases(auth=Depends(current_user), db=Depends(get_db)):
     return result
 
 
-@router.post("/api/knowledge-bases", status_code=201)
+@router.post("/api/knowledge-bases", status_code=201, response_model=KnowledgeBase, response_model_exclude_unset=True)
 def create_knowledge_base(body: KnowledgeBaseRequest, auth=Depends(current_user), db=Depends(get_db)):
     kb_id = str(uuid.uuid4())
     db.execute("INSERT INTO knowledge_bases(id,tenant_id,name,description,created_by) VALUES(?,?,?,?,?)", (kb_id, auth["tenant"], body.name, body.description, auth["sub"]))
@@ -99,7 +403,7 @@ def delete_knowledge_base(kb_id: str, auth=Depends(current_user), db=Depends(get
     db.commit()
 
 
-@router.get("/api/knowledge-bases/{kb_id}/documents")
+@router.get("/api/knowledge-bases/{kb_id}/documents", response_model=list[DocumentRecord], response_model_exclude_unset=True)
 def list_documents(kb_id: str, filter: str | None = None, auth=Depends(current_user), db=Depends(get_db)):
     """知识库文档列表；``filter`` 为 JSON 对象，按文档 metadata 做包含匹配。
 
@@ -127,7 +431,7 @@ def list_documents(kb_id: str, filter: str | None = None, auth=Depends(current_u
     return [dict(row) for row in rows if str(row["id"]) in visible]
 
 
-@router.post("/api/knowledge-bases/{kb_id}/uploads/presign", status_code=201)
+@router.post("/api/knowledge-bases/{kb_id}/uploads/presign", status_code=201, response_model=PresignUploadResponse, response_model_exclude_unset=True)
 def presign_document_upload(kb_id: str, body: PresignUploadRequest, auth=Depends(current_user), db=Depends(get_db)):
     owned_kb(db, auth["tenant"], kb_id)
     max_bytes = int(os.getenv("IPX_MAX_UPLOAD_MB", "20")) * 1024 * 1024
@@ -216,7 +520,7 @@ def document_content(doc_id: str, auth=Depends(current_user), db=Depends(get_db)
     )
 
 
-@router.get("/api/documents/{doc_id}/versions")
+@router.get("/api/documents/{doc_id}/versions", response_model=DocumentVersionList, response_model_exclude_unset=True)
 def list_document_versions(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """同一份文件的全部历史版本；同名文件重新上传即产生新版本。"""
     _require_document_read(db, auth, doc_id)
@@ -226,7 +530,7 @@ def list_document_versions(doc_id: str, auth=Depends(current_user), db=Depends(g
         raise HTTPException(404, str(error)) from error
 
 
-@router.get("/api/documents/{doc_id}/versions/{from_version}/diff/{to_version}")
+@router.get("/api/documents/{doc_id}/versions/{from_version}/diff/{to_version}", response_model=DocumentVersionDiff, response_model_exclude_unset=True)
 def diff_document_versions(doc_id: str, from_version: int, to_version: int,
                            auth=Depends(current_user), db=Depends(get_db)):
     """比较两个版本的正文：新增/删除/修改，带页码与片段索引。"""
@@ -240,7 +544,7 @@ def diff_document_versions(doc_id: str, from_version: int, to_version: int,
         raise HTTPException(400, str(error)) from error
 
 
-@router.get("/api/documents/{doc_id}/download-url")
+@router.get("/api/documents/{doc_id}/download-url", response_model=DocumentDownloadUrl, response_model_exclude_unset=True)
 def document_download_url(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
     row = db.execute("SELECT filename,object_key,status FROM documents WHERE id=? AND tenant_id=?", (doc_id, auth["tenant"])).fetchone()
     if not row:
@@ -254,7 +558,7 @@ def document_download_url(doc_id: str, auth=Depends(current_user), db=Depends(ge
         raise HTTPException(503, "Object storage is unavailable") from error
 
 
-@router.get("/api/documents/{doc_id}/source-link")
+@router.get("/api/documents/{doc_id}/source-link", response_model=DocumentSourceLink, response_model_exclude_unset=True)
 def document_source_link(doc_id: str, chunk_index: int, version: int, auth=Depends(current_user), db=Depends(get_db)):
     """Resolve a cited chunk against the current document and current ACL at click time."""
     row = db.execute(
@@ -283,7 +587,7 @@ def document_source_link(doc_id: str, chunk_index: int, version: int, auth=Depen
     return {"source_url": url, "page": page, "chunk_index": chunk_index, "expires_in": 900}
 
 
-@router.get("/api/documents/{doc_id}")
+@router.get("/api/documents/{doc_id}", response_model=DocumentRecord, response_model_exclude_unset=True)
 def get_document(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
     row = db.execute(
         "SELECT id,filename,media_type,byte_size,version,status,checksum,chunk_count,index_error,metadata,created_at "
@@ -309,7 +613,7 @@ def reindex_document(doc_id: str, auth=Depends(current_user), db=Depends(get_db)
     return JSONResponse(status_code=202 if status == "queued" else 200, content={"id": doc_id, "status": status})
 
 
-@router.post("/api/knowledge-bases/{kb_id}/documents", status_code=201)
+@router.post("/api/knowledge-bases/{kb_id}/documents", status_code=201, response_model=DocumentUploadResult, response_model_exclude_unset=True)
 async def upload_document(kb_id: str, file: UploadFile = File(...), auth=Depends(current_user), db=Depends(get_db)):
     max_bytes = int(os.getenv("IPX_MAX_UPLOAD_MB", "20")) * 1024 * 1024
     # 先按上限 +1 读：超限文件不会整份进内存，解析仍在工作线程里做。
@@ -392,7 +696,7 @@ def delete_document(doc_id: str, auth=Depends(current_user), db=Depends(get_db))
     db.commit()
 
 
-@router.get("/api/documents/{doc_id}/acl")
+@router.get("/api/documents/{doc_id}/acl", response_model=list[DocumentAclEntry], response_model_exclude_unset=True)
 def get_document_acl(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
     from services.api.routers.common import require_admin
 
@@ -403,7 +707,7 @@ def get_document_acl(doc_id: str, auth=Depends(current_user), db=Depends(get_db)
     return [entry.to_dict() for entry in document_acl_entries(db, auth["tenant"], doc_id)]
 
 
-@router.put("/api/documents/{doc_id}/acl")
+@router.put("/api/documents/{doc_id}/acl", response_model=list[DocumentAclEntry], response_model_exclude_unset=True)
 def set_document_acl(doc_id: str, body: DocumentAclRequest, auth=Depends(current_user), db=Depends(get_db)):
     from services.api.routers.common import require_admin
 
@@ -421,7 +725,7 @@ def set_document_acl(doc_id: str, body: DocumentAclRequest, auth=Depends(current
     return [entry.to_dict() for entry in entries]
 
 
-@router.post("/api/knowledge-bases/{kb_id}/query")
+@router.post("/api/knowledge-bases/{kb_id}/query", response_model=KnowledgeQueryResult, response_model_exclude_unset=True)
 def query_knowledge_base(kb_id: str, body: QueryRequest, auth=Depends(current_user), db=Depends(get_db)):
     owned_kb(db, auth["tenant"], kb_id)
     # 指定了 Model Profile 就用它回答，未指定时走平台默认模型。
@@ -449,7 +753,7 @@ def _relation_payload(row: dict) -> dict:
     }
 
 
-@router.patch("/api/documents/{doc_id}/metadata")
+@router.patch("/api/documents/{doc_id}/metadata", response_model=DocumentMetadataResponse, response_model_exclude_unset=True)
 def update_document_metadata(doc_id: str, body: DocumentMetadataRequest, auth=Depends(current_user), db=Depends(get_db)):
     """整体替换文档元数据（title/tags/category/source 等自由 JSON 对象）。"""
     _require_document_read(db, auth, doc_id)
@@ -460,7 +764,7 @@ def update_document_metadata(doc_id: str, body: DocumentMetadataRequest, auth=De
     return {"id": row["id"], "metadata": row["metadata"]}
 
 
-@router.get("/api/documents/{doc_id}/relations")
+@router.get("/api/documents/{doc_id}/relations", response_model=list[DocumentRelation], response_model_exclude_unset=True)
 def list_document_relations(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """当前文档向外引用的关系（outgoing links）。"""
     _require_document_read(db, auth, doc_id)
@@ -476,7 +780,7 @@ def list_document_relations(doc_id: str, auth=Depends(current_user), db=Depends(
     return [_relation_payload(dict(row)) for row in rows]
 
 
-@router.get("/api/documents/{doc_id}/backlinks")
+@router.get("/api/documents/{doc_id}/backlinks", response_model=list[DocumentRelation], response_model_exclude_unset=True)
 def list_document_backlinks(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """谁引用了当前文档（incoming links / backlinks）。"""
     _require_document_read(db, auth, doc_id)
@@ -492,7 +796,7 @@ def list_document_backlinks(doc_id: str, auth=Depends(current_user), db=Depends(
     return [_relation_payload(dict(row)) for row in rows]
 
 
-@router.post("/api/documents/{doc_id}/relations", status_code=201)
+@router.post("/api/documents/{doc_id}/relations", status_code=201, response_model=DocumentRelation, response_model_exclude_unset=True)
 def create_document_relation(doc_id: str, body: DocumentRelationRequest, auth=Depends(current_user), db=Depends(get_db)):
     """建立「当前文档 → target_document_id」的关系；重复则更新 context/weight。"""
     _require_document_read(db, auth, doc_id)
@@ -539,7 +843,7 @@ def delete_document_relation(doc_id: str, relation_id: str, auth=Depends(current
     db.commit()
 
 
-@router.get("/api/documents/{doc_id}/graph")
+@router.get("/api/documents/{doc_id}/graph", response_model=DocumentGraph, response_model_exclude_unset=True)
 def document_graph(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
     """围绕当前文档的局部知识图谱：文档关系 + 实体提及 + 共享实体的邻居文档。
 
@@ -632,7 +936,7 @@ def document_graph(doc_id: str, auth=Depends(current_user), db=Depends(get_db)):
     return {"nodes": nodes, "edges": edges}
 
 
-@router.post("/api/knowledge-bases/{kb_id}/ingest-url", status_code=201)
+@router.post("/api/knowledge-bases/{kb_id}/ingest-url", status_code=201, response_model=IngestUrlResult, response_model_exclude_unset=True)
 async def ingest_url(kb_id: str, body: IngestUrlRequest, auth=Depends(current_user), db=Depends(get_db)):
     """从外部网页抓取正文，作为带来源元数据的文档入库（Web Clipper）。
 
@@ -676,7 +980,7 @@ async def ingest_url(kb_id: str, body: IngestUrlRequest, auth=Depends(current_us
     return await run_in_threadpool(_store)
 
 
-@router.post("/api/documents/{doc_id}/restore/{version}", status_code=201)
+@router.post("/api/documents/{doc_id}/restore/{version}", status_code=201, response_model=RestoredDocumentResult, response_model_exclude_unset=True)
 def restore_document_version(doc_id: str, version: int, auth=Depends(current_user), db=Depends(get_db)):
     """把历史版本恢复为最新版本：复制其正文与元数据，作为一个新版本重新入库。
 

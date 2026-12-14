@@ -2019,6 +2019,258 @@
         "title": "ChatContextRequest",
         "type": "object"
       },
+      "Citation": {
+        "additionalProperties": true,
+        "description": "A retrieval hit promoted to a citation (shape varies by retrieval path).",
+        "properties": {
+          "chunk_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Index"
+          },
+          "chunk_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Kind"
+          },
+          "citation_index": {
+            "title": "Citation Index",
+            "type": "integer"
+          },
+          "document_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
+          "end_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Offset"
+          },
+          "evidence_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Id"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "graph_context": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graph Context"
+          },
+          "graph_evidence": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graph Evidence"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "page_end": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page End"
+          },
+          "page_start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Start"
+          },
+          "parent_chunk_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Chunk Index"
+          },
+          "parent_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Text"
+          },
+          "retrieval": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retrieval"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "score_breakdown": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Breakdown"
+          },
+          "start_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Offset"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Id"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "token_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Count"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "citation_index"
+        ],
+        "title": "Citation",
+        "type": "object"
+      },
       "CodeReviewRequest": {
         "properties": {
           "base": {
@@ -3159,6 +3411,265 @@
         "title": "ConflictResolutionRun",
         "type": "object"
       },
+      "ContextAutoSource": {
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "status"
+        ],
+        "title": "ContextAutoSource",
+        "type": "object"
+      },
+      "ContextBundleOut": {
+        "properties": {
+          "bill": {
+            "additionalProperties": true,
+            "title": "Bill",
+            "type": "object"
+          },
+          "empty": {
+            "title": "Empty",
+            "type": "boolean"
+          },
+          "errors": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "object"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ContextItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "sections": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ContextSectionStat"
+            },
+            "title": "Sections",
+            "type": "object"
+          },
+          "trace": {
+            "additionalProperties": true,
+            "title": "Trace",
+            "type": "object"
+          }
+        },
+        "required": [
+          "generated_at",
+          "empty",
+          "model",
+          "items",
+          "sections",
+          "bill",
+          "errors",
+          "trace",
+          "prompt"
+        ],
+        "title": "ContextBundleOut",
+        "type": "object"
+      },
+      "ContextConvention": {
+        "additionalProperties": true,
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "department_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "integer"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "source_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Ref"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "trust_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trust Level"
+          },
+          "updated_at": {
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "scope",
+          "title",
+          "content",
+          "priority",
+          "status"
+        ],
+        "title": "ContextConvention",
+        "type": "object"
+      },
+      "ContextConventionCreated": {
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "integer"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "scope",
+          "title",
+          "content",
+          "priority",
+          "status"
+        ],
+        "title": "ContextConventionCreated",
+        "type": "object"
+      },
+      "ContextConventionDeleted": {
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "deleted"
+        ],
+        "title": "ContextConventionDeleted",
+        "type": "object"
+      },
       "ContextConventionRequest": {
         "description": "企业规范 / 历史经验：常驻注入 Agent 上下文，与具体问题无关。",
         "properties": {
@@ -3292,6 +3803,409 @@
         "title": "ContextConventionUpdateRequest",
         "type": "object"
       },
+      "ContextConventionUpdated": {
+        "properties": {
+          "content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "ContextConventionUpdated",
+        "type": "object"
+      },
+      "ContextEntity": {
+        "properties": {
+          "aliases": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "type"
+        ],
+        "title": "ContextEntity",
+        "type": "object"
+      },
+      "ContextEvidence": {
+        "additionalProperties": true,
+        "properties": {
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "page_end": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page End"
+          },
+          "page_start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Start"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          }
+        },
+        "required": [
+          "document_id"
+        ],
+        "title": "ContextEvidence",
+        "type": "object"
+      },
+      "ContextFact": {
+        "additionalProperties": true,
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "created_at": {
+            "title": "Created At"
+          },
+          "evidence": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ContextEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "extractor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extractor"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "object_entity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Object Entity Id"
+          },
+          "object_literal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Object Literal"
+          },
+          "predicate": {
+            "title": "Predicate",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "subject_entity_id": {
+            "title": "Subject Entity Id",
+            "type": "string"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Id"
+          },
+          "tx_from": {
+            "title": "Tx From"
+          },
+          "tx_to": {
+            "title": "Tx To"
+          },
+          "valid_from": {
+            "title": "Valid From"
+          },
+          "valid_to": {
+            "title": "Valid To"
+          }
+        },
+        "required": [
+          "id",
+          "subject_entity_id",
+          "predicate"
+        ],
+        "title": "ContextFact",
+        "type": "object"
+      },
+      "ContextItemOut": {
+        "additionalProperties": true,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "why": {
+            "title": "Why"
+          }
+        },
+        "required": [
+          "section",
+          "source",
+          "label",
+          "text"
+        ],
+        "title": "ContextItemOut",
+        "type": "object"
+      },
+      "ContextPreview": {
+        "additionalProperties": true,
+        "properties": {
+          "attachments": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Attachments",
+            "type": "array"
+          },
+          "auto_sources": {
+            "items": {
+              "$ref": "#/components/schemas/ContextAutoSource"
+            },
+            "title": "Auto Sources",
+            "type": "array"
+          },
+          "blockers": {
+            "items": {
+              "$ref": "#/components/schemas/ContextPreviewBlocker"
+            },
+            "title": "Blockers",
+            "type": "array"
+          },
+          "budget_tokens": {
+            "title": "Budget Tokens",
+            "type": "integer"
+          },
+          "coverage": {
+            "title": "Coverage",
+            "type": "string"
+          },
+          "draft_revision": {
+            "title": "Draft Revision",
+            "type": "integer"
+          },
+          "estimate_method": {
+            "title": "Estimate Method",
+            "type": "string"
+          },
+          "estimate_note": {
+            "title": "Estimate Note",
+            "type": "string"
+          },
+          "estimated_tokens": {
+            "title": "Estimated Tokens",
+            "type": "integer"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "limits": {
+            "additionalProperties": true,
+            "title": "Limits",
+            "type": "object"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "draft_revision",
+          "model",
+          "coverage",
+          "estimate_method",
+          "estimate_note",
+          "estimated_tokens",
+          "budget_tokens",
+          "limits",
+          "attachments",
+          "blockers",
+          "auto_sources",
+          "expires_at"
+        ],
+        "title": "ContextPreview",
+        "type": "object"
+      },
+      "ContextPreviewBlocker": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ContextPreviewBlocker",
+        "type": "object"
+      },
       "ContextPreviewRequest": {
         "properties": {
           "context": {
@@ -3339,6 +4253,452 @@
           "question"
         ],
         "title": "ContextPreviewRequest",
+        "type": "object"
+      },
+      "ContextSectionStat": {
+        "properties": {
+          "chars": {
+            "title": "Chars",
+            "type": "integer"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "dropped": {
+            "title": "Dropped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "dropped",
+          "chars"
+        ],
+        "title": "ContextSectionStat",
+        "type": "object"
+      },
+      "ContextSnapshotDetail": {
+        "additionalProperties": true,
+        "properties": {
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "budget_tokens": {
+            "title": "Budget Tokens",
+            "type": "integer"
+          },
+          "content_retained": {
+            "title": "Content Retained",
+            "type": "boolean"
+          },
+          "context_window": {
+            "title": "Context Window",
+            "type": "integer"
+          },
+          "coverage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "estimate_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimate Method"
+          },
+          "estimated_input_tokens": {
+            "title": "Estimated Input Tokens",
+            "type": "integer"
+          },
+          "included_count": {
+            "title": "Included Count",
+            "type": "integer"
+          },
+          "invocation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invocation Id"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ContextSnapshotItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "max_output_tokens": {
+            "title": "Max Output Tokens",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "omitted_count": {
+            "title": "Omitted Count",
+            "type": "integer"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          },
+          "provider_usage": {
+            "title": "Provider Usage"
+          },
+          "snapshot_id": {
+            "title": "Snapshot Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "snapshot_id",
+          "phase",
+          "attempt",
+          "status",
+          "estimated_input_tokens",
+          "budget_tokens",
+          "context_window",
+          "max_output_tokens",
+          "truncated",
+          "included_count",
+          "omitted_count",
+          "created_at",
+          "items",
+          "content_retained"
+        ],
+        "title": "ContextSnapshotDetail",
+        "type": "object"
+      },
+      "ContextSnapshotItemOut": {
+        "additionalProperties": true,
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "chars": {
+            "title": "Chars",
+            "type": "integer"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content"
+          },
+          "content_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Hash"
+          },
+          "content_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Offset"
+          },
+          "content_total_chars": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Total Chars"
+          },
+          "estimated_tokens": {
+            "title": "Estimated Tokens",
+            "type": "integer"
+          },
+          "has_more": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has More"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "item_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Ref"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "line_range": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Range"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "source_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Version"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "kind",
+          "status",
+          "estimated_tokens",
+          "bytes",
+          "chars"
+        ],
+        "title": "ContextSnapshotItemOut",
+        "type": "object"
+      },
+      "ContextSnapshotList": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "snapshots": {
+            "items": {
+              "$ref": "#/components/schemas/ContextSnapshotSummary"
+            },
+            "title": "Snapshots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_id",
+          "snapshots",
+          "count"
+        ],
+        "title": "ContextSnapshotList",
+        "type": "object"
+      },
+      "ContextSnapshotSummary": {
+        "additionalProperties": true,
+        "properties": {
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "budget_tokens": {
+            "title": "Budget Tokens",
+            "type": "integer"
+          },
+          "context_window": {
+            "title": "Context Window",
+            "type": "integer"
+          },
+          "coverage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "estimate_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimate Method"
+          },
+          "estimated_input_tokens": {
+            "title": "Estimated Input Tokens",
+            "type": "integer"
+          },
+          "included_count": {
+            "title": "Included Count",
+            "type": "integer"
+          },
+          "invocation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invocation Id"
+          },
+          "max_output_tokens": {
+            "title": "Max Output Tokens",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "omitted_count": {
+            "title": "Omitted Count",
+            "type": "integer"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          },
+          "provider_usage": {
+            "title": "Provider Usage"
+          },
+          "snapshot_id": {
+            "title": "Snapshot Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "snapshot_id",
+          "phase",
+          "attempt",
+          "status",
+          "estimated_input_tokens",
+          "budget_tokens",
+          "context_window",
+          "max_output_tokens",
+          "truncated",
+          "included_count",
+          "omitted_count",
+          "created_at"
+        ],
+        "title": "ContextSnapshotSummary",
         "type": "object"
       },
       "ContractBody": {
@@ -6277,6 +7637,178 @@
         "title": "DeviceUpdateRequest",
         "type": "object"
       },
+      "DiffChange": {
+        "additionalProperties": true,
+        "description": "A changed chunk; added/removed carry ``text``, changed carries before/after.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "chunk_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Index"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "page_end": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page End"
+          },
+          "page_start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Start"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "DiffChange",
+        "type": "object"
+      },
+      "DiffChanges": {
+        "additionalProperties": true,
+        "properties": {
+          "added": {
+            "items": {
+              "$ref": "#/components/schemas/DiffChange"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "changed": {
+            "items": {
+              "$ref": "#/components/schemas/DiffChange"
+            },
+            "title": "Changed",
+            "type": "array"
+          },
+          "removed": {
+            "items": {
+              "$ref": "#/components/schemas/DiffChange"
+            },
+            "title": "Removed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "added",
+          "removed",
+          "changed"
+        ],
+        "title": "DiffChanges",
+        "type": "object"
+      },
+      "DiffCounts": {
+        "additionalProperties": true,
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "changed": {
+            "title": "Changed",
+            "type": "integer"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          },
+          "unchanged": {
+            "title": "Unchanged",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "added",
+          "removed",
+          "changed",
+          "unchanged"
+        ],
+        "title": "DiffCounts",
+        "type": "object"
+      },
+      "DiffSections": {
+        "additionalProperties": true,
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "integer"
+          },
+          "before": {
+            "title": "Before",
+            "type": "integer"
+          },
+          "ignored_after": {
+            "title": "Ignored After",
+            "type": "integer"
+          },
+          "ignored_before": {
+            "title": "Ignored Before",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "before",
+          "after",
+          "ignored_before",
+          "ignored_after"
+        ],
+        "title": "DiffSections",
+        "type": "object"
+      },
       "DigestBatch": {
         "properties": {
           "files": {
@@ -6616,6 +8148,30 @@
         "title": "DiscoverRequest",
         "type": "object"
       },
+      "DocumentAclEntry": {
+        "additionalProperties": true,
+        "properties": {
+          "permission": {
+            "title": "Permission",
+            "type": "string"
+          },
+          "subject_id": {
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "subject_type": {
+            "title": "Subject Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject_type",
+          "subject_id",
+          "permission"
+        ],
+        "title": "DocumentAclEntry",
+        "type": "object"
+      },
       "DocumentAclRequest": {
         "properties": {
           "entries": {
@@ -6631,6 +8187,50 @@
         "title": "DocumentAclRequest",
         "type": "object"
       },
+      "DocumentDownloadUrl": {
+        "additionalProperties": true,
+        "properties": {
+          "download_url": {
+            "title": "Download Url",
+            "type": "string"
+          },
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "download_url",
+          "expires_in"
+        ],
+        "title": "DocumentDownloadUrl",
+        "type": "object"
+      },
+      "DocumentGraph": {
+        "additionalProperties": true,
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/GraphEdge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/GraphNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "nodes",
+          "edges"
+        ],
+        "title": "DocumentGraph",
+        "type": "object"
+      },
       "DocumentMetadataRequest": {
         "description": "文档元数据整体替换（title/tags/category/source 等自由 JSON 对象）。",
         "properties": {
@@ -6641,6 +8241,139 @@
           }
         },
         "title": "DocumentMetadataRequest",
+        "type": "object"
+      },
+      "DocumentMetadataResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "metadata": {
+            "title": "Metadata"
+          }
+        },
+        "required": [
+          "id",
+          "metadata"
+        ],
+        "title": "DocumentMetadataResponse",
+        "type": "object"
+      },
+      "DocumentRecord": {
+        "additionalProperties": true,
+        "description": "A document row returned by the list/detail queries.",
+        "properties": {
+          "byte_size": {
+            "title": "Byte Size",
+            "type": "integer"
+          },
+          "checksum": {
+            "title": "Checksum",
+            "type": "string"
+          },
+          "chunk_count": {
+            "title": "Chunk Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "index_error": {
+            "title": "Index Error",
+            "type": "string"
+          },
+          "media_type": {
+            "title": "Media Type",
+            "type": "string"
+          },
+          "metadata": {
+            "title": "Metadata"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "filename",
+          "media_type",
+          "byte_size",
+          "version",
+          "status",
+          "checksum",
+          "chunk_count",
+          "index_error",
+          "metadata"
+        ],
+        "title": "DocumentRecord",
+        "type": "object"
+      },
+      "DocumentRelation": {
+        "additionalProperties": true,
+        "description": "A document-level relation with the peer document summary.",
+        "properties": {
+          "context": {
+            "title": "Context",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At"
+          },
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "relation_type": {
+            "title": "Relation Type",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "weight": {
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "relation_type",
+          "context",
+          "weight",
+          "document_id",
+          "filename",
+          "version",
+          "status"
+        ],
+        "title": "DocumentRelation",
         "type": "object"
       },
       "DocumentRelationRequest": {
@@ -6677,6 +8410,287 @@
           "target_document_id"
         ],
         "title": "DocumentRelationRequest",
+        "type": "object"
+      },
+      "DocumentSourceLink": {
+        "additionalProperties": true,
+        "properties": {
+          "chunk_index": {
+            "title": "Chunk Index",
+            "type": "integer"
+          },
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "source_url": {
+            "title": "Source Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_url",
+          "chunk_index",
+          "expires_in"
+        ],
+        "title": "DocumentSourceLink",
+        "type": "object"
+      },
+      "DocumentUploadResult": {
+        "additionalProperties": true,
+        "description": "Result of a direct multipart upload.",
+        "properties": {
+          "byte_size": {
+            "title": "Byte Size",
+            "type": "integer"
+          },
+          "checksum": {
+            "title": "Checksum",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "filename",
+          "byte_size",
+          "version",
+          "checksum",
+          "status"
+        ],
+        "title": "DocumentUploadResult",
+        "type": "object"
+      },
+      "DocumentVersion": {
+        "additionalProperties": true,
+        "description": "One entry in a document's version chain.",
+        "properties": {
+          "byte_size": {
+            "title": "Byte Size",
+            "type": "integer"
+          },
+          "checksum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checksum"
+          },
+          "chunk_count": {
+            "title": "Chunk Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At"
+          },
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          },
+          "index_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index Error"
+          },
+          "is_current": {
+            "title": "Is Current",
+            "type": "boolean"
+          },
+          "media_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Type"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "document_id",
+          "version",
+          "status",
+          "chunk_count",
+          "byte_size",
+          "is_current"
+        ],
+        "title": "DocumentVersion",
+        "type": "object"
+      },
+      "DocumentVersionDiff": {
+        "additionalProperties": true,
+        "description": "Structured chunk diff between two versions (``from`` is an alias).",
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "changes": {
+            "$ref": "#/components/schemas/DiffChanges"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/DiffCounts"
+          },
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "from": {
+            "$ref": "#/components/schemas/VersionRef"
+          },
+          "ignored_noise": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignored Noise",
+            "type": "array"
+          },
+          "knowledge_base_id": {
+            "title": "Knowledge Base Id",
+            "type": "string"
+          },
+          "sections": {
+            "$ref": "#/components/schemas/DiffSections"
+          },
+          "similarity": {
+            "title": "Similarity",
+            "type": "number"
+          },
+          "to": {
+            "$ref": "#/components/schemas/VersionRef"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "document_id",
+          "knowledge_base_id",
+          "filename",
+          "counts",
+          "similarity",
+          "changes",
+          "ignored_noise",
+          "truncated",
+          "sections",
+          "from",
+          "to",
+          "answer"
+        ],
+        "title": "DocumentVersionDiff",
+        "type": "object"
+      },
+      "DocumentVersionList": {
+        "additionalProperties": true,
+        "description": "The full version chain for one document filename.",
+        "properties": {
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "knowledge_base_id": {
+            "title": "Knowledge Base Id",
+            "type": "string"
+          },
+          "latest_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Version"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentVersion"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "document_id",
+          "knowledge_base_id",
+          "filename",
+          "versions"
+        ],
+        "title": "DocumentVersionList",
+        "type": "object"
+      },
+      "EntityAliasCreated": {
+        "properties": {
+          "alias": {
+            "title": "Alias",
+            "type": "string"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_id",
+          "alias"
+        ],
+        "title": "EntityAliasCreated",
         "type": "object"
       },
       "EntityAliasRequest": {
@@ -6719,6 +8733,67 @@
           "source_entity_id"
         ],
         "title": "EntityMergeRequest",
+        "type": "object"
+      },
+      "EntityMergeResult": {
+        "additionalProperties": true,
+        "properties": {
+          "aliases": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aliases"
+          },
+          "documents": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documents"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "name_alias": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Alias"
+          },
+          "source_entity_id": {
+            "title": "Source Entity Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_id",
+          "source_entity_id"
+        ],
+        "title": "EntityMergeResult",
         "type": "object"
       },
       "EvaluateRequest": {
@@ -7173,6 +9248,104 @@
           }
         },
         "title": "GovernanceDecisionRequest",
+        "type": "object"
+      },
+      "GraphEdge": {
+        "additionalProperties": true,
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "relation": {
+            "title": "Relation",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "target",
+          "relation",
+          "kind"
+        ],
+        "title": "GraphEdge",
+        "type": "object"
+      },
+      "GraphNode": {
+        "additionalProperties": true,
+        "description": "Document or entity node; document nodes add version/status/central.",
+        "properties": {
+          "central": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Central"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "label"
+        ],
+        "title": "GraphNode",
         "type": "object"
       },
       "GuidanceScanFile": {
@@ -8095,6 +10268,40 @@
         "title": "IngestUrlRequest",
         "type": "object"
       },
+      "IngestUrlResult": {
+        "additionalProperties": true,
+        "properties": {
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "filename",
+          "version",
+          "status",
+          "title"
+        ],
+        "title": "IngestUrlResult",
+        "type": "object"
+      },
       "InternalEnqueueRequest": {
         "properties": {
           "agent_id": {
@@ -8197,6 +10404,70 @@
         "title": "InternalExtractRequest",
         "type": "object"
       },
+      "KnowledgeBase": {
+        "additionalProperties": true,
+        "description": "A knowledge base row; POST returns owned_kb()'s narrower subset.",
+        "properties": {
+          "created_at": {
+            "title": "Created At"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "deleted_at": {
+            "title": "Deleted At"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "document_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Count"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Id"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description"
+        ],
+        "title": "KnowledgeBase",
+        "type": "object"
+      },
       "KnowledgeBaseRequest": {
         "properties": {
           "description": {
@@ -8216,6 +10487,38 @@
           "name"
         ],
         "title": "KnowledgeBaseRequest",
+        "type": "object"
+      },
+      "KnowledgeQueryResult": {
+        "additionalProperties": true,
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "title": "Citations",
+            "type": "array"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "answer",
+          "citations",
+          "mode"
+        ],
+        "title": "KnowledgeQueryResult",
         "type": "object"
       },
       "LayoutGalleryPublishRequest": {
@@ -8494,6 +10797,313 @@
         "title": "McpEndpointCreateRequest",
         "type": "object"
       },
+      "McpEndpointHealth": {
+        "additionalProperties": true,
+        "description": "One endpoint inventory entry from ``list_endpoint_health``.",
+        "properties": {
+          "circuit_open": {
+            "title": "Circuit Open",
+            "type": "boolean"
+          },
+          "credential_configured": {
+            "title": "Credential Configured",
+            "type": "boolean"
+          },
+          "discovered_tools": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Discovered Tools",
+            "type": "array"
+          },
+          "endpoint_circuit_open_until": {
+            "title": "Endpoint Circuit Open Until"
+          },
+          "endpoint_consecutive_failures": {
+            "title": "Endpoint Consecutive Failures",
+            "type": "integer"
+          },
+          "endpoint_health_status": {
+            "title": "Endpoint Health Status",
+            "type": "string"
+          },
+          "endpoint_last_checked_at": {
+            "title": "Endpoint Last Checked At"
+          },
+          "endpoint_last_error": {
+            "title": "Endpoint Last Error",
+            "type": "string"
+          },
+          "endpoint_url": {
+            "title": "Endpoint Url",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "protocol_version": {
+            "title": "Protocol Version",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tool_count": {
+            "title": "Tool Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "endpoint_url",
+          "protocol_version",
+          "status",
+          "endpoint_health_status",
+          "endpoint_last_error",
+          "endpoint_consecutive_failures",
+          "tool_count",
+          "credential_configured",
+          "circuit_open",
+          "discovered_tools"
+        ],
+        "title": "McpEndpointHealth",
+        "type": "object"
+      },
+      "McpEndpointProbeResult": {
+        "additionalProperties": true,
+        "description": "``probe_endpoint`` result (``EndpointHealth.as_dict`` plus two keys).",
+        "properties": {
+          "circuit_open_until": {
+            "title": "Circuit Open Until",
+            "type": "number"
+          },
+          "consecutive_failures": {
+            "title": "Consecutive Failures",
+            "type": "integer"
+          },
+          "discovered_tools": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Discovered Tools",
+            "type": "array"
+          },
+          "endpoint_id": {
+            "title": "Endpoint Id",
+            "type": "string"
+          },
+          "endpoint_url": {
+            "title": "Endpoint Url",
+            "type": "string"
+          },
+          "healthy": {
+            "title": "Healthy",
+            "type": "boolean"
+          },
+          "last_checked_at": {
+            "title": "Last Checked At",
+            "type": "number"
+          },
+          "last_error": {
+            "title": "Last Error",
+            "type": "string"
+          },
+          "protocol_version": {
+            "title": "Protocol Version",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint_url",
+          "status",
+          "last_checked_at",
+          "last_error",
+          "consecutive_failures",
+          "circuit_open_until",
+          "protocol_version",
+          "discovered_tools",
+          "endpoint_id",
+          "healthy"
+        ],
+        "title": "McpEndpointProbeResult",
+        "type": "object"
+      },
+      "McpEndpointRegistered": {
+        "additionalProperties": true,
+        "properties": {
+          "endpoint_url": {
+            "title": "Endpoint Url",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "endpoint_url"
+        ],
+        "title": "McpEndpointRegistered",
+        "type": "object"
+      },
+      "McpEndpointSyncResult": {
+        "additionalProperties": true,
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "integer"
+          },
+          "disabled": {
+            "title": "Disabled",
+            "type": "integer"
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/McpManifestPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "protocol_version": {
+            "title": "Protocol Version",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tools",
+            "type": "array"
+          },
+          "versioned": {
+            "title": "Versioned",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "protocol_version",
+          "tools",
+          "created",
+          "versioned",
+          "disabled"
+        ],
+        "title": "McpEndpointSyncResult",
+        "type": "object"
+      },
+      "McpManifestInstallResult": {
+        "additionalProperties": true,
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "boolean"
+          },
+          "endpoint_url": {
+            "title": "Endpoint Url",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/McpManifestPolicy"
+          },
+          "protocol_version": {
+            "title": "Protocol Version",
+            "type": "string"
+          },
+          "server_id": {
+            "title": "Server Id",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "server_id",
+          "name",
+          "endpoint_url",
+          "protocol_version",
+          "created",
+          "tools",
+          "policy"
+        ],
+        "title": "McpManifestInstallResult",
+        "type": "object"
+      },
+      "McpManifestPolicy": {
+        "additionalProperties": true,
+        "description": "Result of ``apply_manifest_policy`` (also embedded in sync summaries).",
+        "properties": {
+          "allow": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allow",
+            "type": "array"
+          },
+          "approvalRequired": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Approvalrequired",
+            "type": "array"
+          },
+          "disabled": {
+            "title": "Disabled",
+            "type": "integer"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "integer"
+          },
+          "readOnly": {
+            "title": "Readonly",
+            "type": "boolean"
+          },
+          "riskUpdated": {
+            "title": "Riskupdated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "allow",
+          "approvalRequired",
+          "readOnly",
+          "enabled",
+          "disabled",
+          "riskUpdated"
+        ],
+        "title": "McpManifestPolicy",
+        "type": "object"
+      },
       "McpServerCreateRequest": {
         "properties": {
           "auth_env": {
@@ -8520,6 +11130,138 @@
           "endpoint_url"
         ],
         "title": "McpServerCreateRequest",
+        "type": "object"
+      },
+      "McpServerRegistered": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "protocol_version": {
+            "title": "Protocol Version",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "protocol_version",
+          "tools"
+        ],
+        "title": "McpServerRegistered",
+        "type": "object"
+      },
+      "McpServerSummary": {
+        "additionalProperties": true,
+        "description": "One row from ``GET /api/mcp/servers``.",
+        "properties": {
+          "created_at": {
+            "title": "Created At"
+          },
+          "credential_configured": {
+            "title": "Credential Configured",
+            "type": "integer"
+          },
+          "endpoint_url": {
+            "title": "Endpoint Url",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "protocol_version": {
+            "title": "Protocol Version",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tool_count": {
+            "title": "Tool Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "endpoint_url",
+          "protocol_version",
+          "status",
+          "credential_configured",
+          "tool_count"
+        ],
+        "title": "McpServerSummary",
+        "type": "object"
+      },
+      "McpServerSyncResult": {
+        "additionalProperties": true,
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "integer"
+          },
+          "disabled": {
+            "title": "Disabled",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/McpManifestPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "protocol_version": {
+            "title": "Protocol Version",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tools",
+            "type": "array"
+          },
+          "versioned": {
+            "title": "Versioned",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "protocol_version",
+          "tools",
+          "created",
+          "versioned",
+          "disabled"
+        ],
+        "title": "McpServerSyncResult",
         "type": "object"
       },
       "MemoryCreateRequest": {
@@ -9858,6 +12600,44 @@
         "title": "PresignUploadRequest",
         "type": "object"
       },
+      "PresignUploadResponse": {
+        "additionalProperties": true,
+        "description": "Presigned PUT target returned by /uploads/presign.",
+        "properties": {
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          },
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "object"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "upload_url": {
+            "title": "Upload Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "upload_url",
+          "method",
+          "expires_in",
+          "headers"
+        ],
+        "title": "PresignUploadResponse",
+        "type": "object"
+      },
       "ProfileCreateRequest": {
         "properties": {
           "context_window": {
@@ -10942,6 +13722,40 @@
           "sample_count"
         ],
         "title": "ReportBody",
+        "type": "object"
+      },
+      "RestoredDocumentResult": {
+        "additionalProperties": true,
+        "properties": {
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "restored_from": {
+            "title": "Restored From",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "filename",
+          "version",
+          "restored_from",
+          "status"
+        ],
+        "title": "RestoredDocumentResult",
         "type": "object"
       },
       "ReviewAssignment": {
@@ -13972,6 +16786,1023 @@
         "title": "SkillCreateRequest",
         "type": "object"
       },
+      "SkillDetail": {
+        "additionalProperties": true,
+        "description": "A skill head row including its body (``_view(row, with_content=True)``).",
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "agent_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Name"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At"
+          },
+          "department_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department Id"
+          },
+          "department_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department Name"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Email"
+          },
+          "owner_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner User Id"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "reviewed_at": {
+            "title": "Reviewed At"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "enabled",
+          "version",
+          "scope",
+          "status",
+          "source",
+          "content"
+        ],
+        "title": "SkillDetail",
+        "type": "object"
+      },
+      "SkillEffectivenessAttribution": {
+        "additionalProperties": true,
+        "properties": {
+          "causal_claim": {
+            "title": "Causal Claim",
+            "type": "boolean"
+          },
+          "exposure_is_not_usage": {
+            "title": "Exposure Is Not Usage",
+            "type": "boolean"
+          },
+          "min_sample": {
+            "title": "Min Sample",
+            "type": "integer"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "unit",
+          "causal_claim",
+          "exposure_is_not_usage",
+          "min_sample",
+          "notes"
+        ],
+        "title": "SkillEffectivenessAttribution",
+        "type": "object"
+      },
+      "SkillEffectivenessBaseline": {
+        "additionalProperties": true,
+        "properties": {
+          "avg_approvals": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Approvals"
+          },
+          "avg_duration_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Duration Ms"
+          },
+          "avg_tokens": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Tokens"
+          },
+          "completed": {
+            "title": "Completed",
+            "type": "integer"
+          },
+          "completed_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed Rate"
+          },
+          "definition": {
+            "title": "Definition",
+            "type": "string"
+          },
+          "duration_ms_p50": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms P50"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "failure_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Rate"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "sufficient_sample": {
+            "title": "Sufficient Sample",
+            "type": "boolean"
+          },
+          "terminal_runs": {
+            "title": "Terminal Runs",
+            "type": "integer"
+          },
+          "tokens_covered_runs": {
+            "title": "Tokens Covered Runs",
+            "type": "integer"
+          },
+          "tool_error_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Error Rate"
+          },
+          "tool_errors": {
+            "title": "Tool Errors",
+            "type": "integer"
+          },
+          "tool_steps": {
+            "title": "Tool Steps",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "terminal_runs",
+          "completed",
+          "failed",
+          "sufficient_sample",
+          "tokens_covered_runs",
+          "tool_steps",
+          "tool_errors",
+          "definition"
+        ],
+        "title": "SkillEffectivenessBaseline",
+        "type": "object"
+      },
+      "SkillEffectivenessDeltas": {
+        "additionalProperties": true,
+        "properties": {
+          "avg_duration_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Duration Ms"
+          },
+          "avg_tokens": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Tokens"
+          },
+          "completed_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed Rate"
+          },
+          "tool_error_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Error Rate"
+          }
+        },
+        "title": "SkillEffectivenessDeltas",
+        "type": "object"
+      },
+      "SkillEffectivenessFilters": {
+        "additionalProperties": true,
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "limit_runs": {
+            "title": "Limit Runs",
+            "type": "integer"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "skill_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skill Id"
+          }
+        },
+        "required": [
+          "limit_runs"
+        ],
+        "title": "SkillEffectivenessFilters",
+        "type": "object"
+      },
+      "SkillEffectivenessItem": {
+        "additionalProperties": true,
+        "properties": {
+          "avg_approvals": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Approvals"
+          },
+          "avg_duration_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Duration Ms"
+          },
+          "avg_tokens": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Tokens"
+          },
+          "completed": {
+            "title": "Completed",
+            "type": "integer"
+          },
+          "completed_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed Rate"
+          },
+          "content_digest": {
+            "title": "Content Digest",
+            "type": "string"
+          },
+          "deltas_vs_baseline": {
+            "$ref": "#/components/schemas/SkillEffectivenessDeltas"
+          },
+          "duration_ms_p50": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms P50"
+          },
+          "exposures": {
+            "title": "Exposures",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "failure_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Rate"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "skill_id": {
+            "title": "Skill Id",
+            "type": "string"
+          },
+          "sufficient_sample": {
+            "title": "Sufficient Sample",
+            "type": "boolean"
+          },
+          "terminal_runs": {
+            "title": "Terminal Runs",
+            "type": "integer"
+          },
+          "tokens_covered_runs": {
+            "title": "Tokens Covered Runs",
+            "type": "integer"
+          },
+          "tool_error_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Error Rate"
+          },
+          "tool_errors": {
+            "title": "Tool Errors",
+            "type": "integer"
+          },
+          "tool_steps": {
+            "title": "Tool Steps",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "terminal_runs",
+          "completed",
+          "failed",
+          "sufficient_sample",
+          "tokens_covered_runs",
+          "tool_steps",
+          "tool_errors",
+          "skill_id",
+          "name",
+          "version",
+          "content_digest",
+          "exposures",
+          "deltas_vs_baseline"
+        ],
+        "title": "SkillEffectivenessItem",
+        "type": "object"
+      },
+      "SkillEffectivenessResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "attribution": {
+            "$ref": "#/components/schemas/SkillEffectivenessAttribution"
+          },
+          "baseline": {
+            "$ref": "#/components/schemas/SkillEffectivenessBaseline"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/SkillEffectivenessFilters"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/SkillEffectivenessItem"
+            },
+            "title": "Skills",
+            "type": "array"
+          },
+          "uncounted": {
+            "$ref": "#/components/schemas/SkillEffectivenessUncounted"
+          },
+          "window": {
+            "$ref": "#/components/schemas/SkillEffectivenessWindow"
+          }
+        },
+        "required": [
+          "generated_at",
+          "window",
+          "filters",
+          "attribution",
+          "baseline",
+          "skills",
+          "uncounted"
+        ],
+        "title": "SkillEffectivenessResponse",
+        "type": "object"
+      },
+      "SkillEffectivenessRun": {
+        "additionalProperties": true,
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "approval_count": {
+            "title": "Approval Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "resume_count": {
+            "title": "Resume Count",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/SkillExposure"
+            },
+            "title": "Skills",
+            "type": "array"
+          },
+          "snapshot_present": {
+            "title": "Snapshot Present",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "terminal": {
+            "title": "Terminal",
+            "type": "boolean"
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens"
+          },
+          "tool_errors": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Errors"
+          },
+          "tool_steps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Steps"
+          }
+        },
+        "required": [
+          "run_id",
+          "status",
+          "terminal",
+          "approval_count",
+          "resume_count",
+          "snapshot_present",
+          "skills"
+        ],
+        "title": "SkillEffectivenessRun",
+        "type": "object"
+      },
+      "SkillEffectivenessUncounted": {
+        "additionalProperties": true,
+        "properties": {
+          "invalid_snapshots": {
+            "title": "Invalid Snapshots",
+            "type": "integer"
+          },
+          "non_terminal_runs": {
+            "title": "Non Terminal Runs",
+            "type": "integer"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "runs_without_snapshot": {
+            "title": "Runs Without Snapshot",
+            "type": "integer"
+          },
+          "runs_without_usage": {
+            "title": "Runs Without Usage",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "runs_without_snapshot",
+          "invalid_snapshots",
+          "runs_without_usage",
+          "non_terminal_runs"
+        ],
+        "title": "SkillEffectivenessUncounted",
+        "type": "object"
+      },
+      "SkillEffectivenessWindow": {
+        "additionalProperties": true,
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "from": {
+            "title": "From",
+            "type": "string"
+          },
+          "to": {
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "days",
+          "from",
+          "to"
+        ],
+        "title": "SkillEffectivenessWindow",
+        "type": "object"
+      },
+      "SkillEvaluation": {
+        "additionalProperties": true,
+        "description": "One ``skill_version_evaluations`` row as built by ``evaluation._view``.",
+        "properties": {
+          "checks": {
+            "additionalProperties": true,
+            "title": "Checks",
+            "type": "object"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At"
+          },
+          "evaluator_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluator Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "skill_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skill Id"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Id"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Id"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "content_hash",
+          "verdict",
+          "score",
+          "checks",
+          "note"
+        ],
+        "title": "SkillEvaluation",
+        "type": "object"
+      },
+      "SkillExportItem": {
+        "additionalProperties": true,
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "department_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department Id"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner User Id"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "content",
+          "enabled",
+          "scope",
+          "status",
+          "version"
+        ],
+        "title": "SkillExportItem",
+        "type": "object"
+      },
+      "SkillExportResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "exported_at": {
+            "title": "Exported At",
+            "type": "string"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/SkillExportItem"
+            },
+            "title": "Skills",
+            "type": "array"
+          }
+        },
+        "required": [
+          "exported_at",
+          "skills"
+        ],
+        "title": "SkillExportResponse",
+        "type": "object"
+      },
+      "SkillExposure": {
+        "additionalProperties": true,
+        "properties": {
+          "content_digest": {
+            "title": "Content Digest",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "skill_id": {
+            "title": "Skill Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "skill_id",
+          "name",
+          "version",
+          "content_digest",
+          "pinned"
+        ],
+        "title": "SkillExposure",
+        "type": "object"
+      },
       "SkillExtractionRequest": {
         "description": "从 experience_events 规则提取技能候选；不读原始内容。",
         "properties": {
@@ -14015,6 +17846,117 @@
         "title": "SkillImportRequest",
         "type": "object"
       },
+      "SkillImportResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "created",
+          "updated",
+          "skipped"
+        ],
+        "title": "SkillImportResponse",
+        "type": "object"
+      },
+      "SkillListResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "master_enabled": {
+            "title": "Master Enabled",
+            "type": "boolean"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/SkillSummary"
+            },
+            "title": "Skills",
+            "type": "array"
+          }
+        },
+        "required": [
+          "scope",
+          "master_enabled",
+          "skills"
+        ],
+        "title": "SkillListResponse",
+        "type": "object"
+      },
+      "SkillPackageCreated": {
+        "additionalProperties": true,
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "package_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Package Digest"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "version",
+          "scope",
+          "status",
+          "enabled",
+          "source"
+        ],
+        "title": "SkillPackageCreated",
+        "type": "object"
+      },
       "SkillPackageFile": {
         "properties": {
           "content": {
@@ -14034,6 +17976,238 @@
           "content"
         ],
         "title": "SkillPackageFile",
+        "type": "object"
+      },
+      "SkillPackageImportResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "content_chars": {
+            "title": "Content Chars",
+            "type": "integer"
+          },
+          "context_budget": {
+            "title": "Context Budget",
+            "type": "integer"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/SkillPackagePreviewFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "manifest": {
+            "additionalProperties": true,
+            "title": "Manifest",
+            "type": "object"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "package_digest": {
+            "title": "Package Digest",
+            "type": "string"
+          },
+          "skill": {
+            "$ref": "#/components/schemas/SkillPackageCreated"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "unknown_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unknown Fields",
+            "type": "array"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "valid",
+          "errors",
+          "warnings",
+          "name",
+          "display_name",
+          "description",
+          "version",
+          "body",
+          "content_chars",
+          "truncated",
+          "context_budget",
+          "files",
+          "total_bytes",
+          "package_digest",
+          "unknown_fields",
+          "manifest",
+          "skill"
+        ],
+        "title": "SkillPackageImportResponse",
+        "type": "object"
+      },
+      "SkillPackagePreview": {
+        "additionalProperties": true,
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "content_chars": {
+            "title": "Content Chars",
+            "type": "integer"
+          },
+          "context_budget": {
+            "title": "Context Budget",
+            "type": "integer"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/SkillPackagePreviewFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "manifest": {
+            "additionalProperties": true,
+            "title": "Manifest",
+            "type": "object"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "package_digest": {
+            "title": "Package Digest",
+            "type": "string"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "unknown_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unknown Fields",
+            "type": "array"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "valid",
+          "errors",
+          "warnings",
+          "name",
+          "display_name",
+          "description",
+          "version",
+          "body",
+          "content_chars",
+          "truncated",
+          "context_budget",
+          "files",
+          "total_bytes",
+          "package_digest",
+          "unknown_fields",
+          "manifest"
+        ],
+        "title": "SkillPackagePreview",
+        "type": "object"
+      },
+      "SkillPackagePreviewFile": {
+        "additionalProperties": true,
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "bytes",
+          "sha256"
+        ],
+        "title": "SkillPackagePreviewFile",
         "type": "object"
       },
       "SkillPackageRequest": {
@@ -14122,6 +18296,45 @@
         "title": "SkillPackageRequest",
         "type": "object"
       },
+      "SkillPreviewMatch": {
+        "additionalProperties": true,
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "scope",
+          "version",
+          "score"
+        ],
+        "title": "SkillPreviewMatch",
+        "type": "object"
+      },
       "SkillPreviewRequest": {
         "properties": {
           "agent_id": {
@@ -14153,6 +18366,28 @@
           "question"
         ],
         "title": "SkillPreviewRequest",
+        "type": "object"
+      },
+      "SkillPreviewResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "master_enabled": {
+            "title": "Master Enabled",
+            "type": "boolean"
+          },
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/SkillPreviewMatch"
+            },
+            "title": "Matches",
+            "type": "array"
+          }
+        },
+        "required": [
+          "master_enabled",
+          "matches"
+        ],
+        "title": "SkillPreviewResponse",
         "type": "object"
       },
       "SkillRollbackRequest": {
@@ -14212,6 +18447,142 @@
           }
         },
         "title": "SkillSelectionRequest",
+        "type": "object"
+      },
+      "SkillSummary": {
+        "additionalProperties": true,
+        "description": "One skill head row as built by ``_view(row)``.",
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "agent_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Name"
+          },
+          "created_at": {
+            "title": "Created At"
+          },
+          "department_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department Id"
+          },
+          "department_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department Name"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Email"
+          },
+          "owner_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner User Id"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "reviewed_at": {
+            "title": "Reviewed At"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "enabled",
+          "version",
+          "scope",
+          "status",
+          "source"
+        ],
+        "title": "SkillSummary",
         "type": "object"
       },
       "SkillUpdateRequest": {
@@ -14353,6 +18724,185 @@
           }
         },
         "title": "SkillUpdateRequest",
+        "type": "object"
+      },
+      "SkillVersion": {
+        "additionalProperties": true,
+        "description": "A ``skill_versions`` row as built by ``_version_view``.",
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "change_note": {
+            "title": "Change Note",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "department_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department Id"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "latest_evaluation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillEvaluation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner User Id"
+          },
+          "parent_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Version Id"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "required_tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Required Tools",
+            "type": "array"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "skill_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skill Id"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Id"
+          },
+          "validation_status": {
+            "title": "Validation Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "name",
+          "description",
+          "content",
+          "enabled",
+          "scope",
+          "status",
+          "source",
+          "change_note",
+          "content_hash",
+          "validation_status",
+          "required_tools"
+        ],
+        "title": "SkillVersion",
         "type": "object"
       },
       "StartSessionResponse": {
@@ -16097,6 +20647,40 @@
           "audience"
         ],
         "title": "VerifyTokenRequest",
+        "type": "object"
+      },
+      "VersionRef": {
+        "additionalProperties": true,
+        "description": "One side of a version diff.",
+        "properties": {
+          "checksum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checksum"
+          },
+          "created_at": {
+            "title": "Created At"
+          },
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "document_id"
+        ],
+        "title": "VersionRef",
         "type": "object"
       },
       "WithdrawRequest": {
@@ -18455,7 +23039,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ContextSnapshotList"
+                }
               }
             },
             "description": "Successful Response"
@@ -18517,7 +23103,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ContextSnapshotDetail"
+                }
               }
             },
             "description": "Successful Response"
@@ -18611,7 +23199,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ContextSnapshotItemOut"
+                }
               }
             },
             "description": "Successful Response"
@@ -25214,7 +29804,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ContextPreview"
+                }
               }
             },
             "description": "Successful Response"
@@ -25898,7 +30490,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ContextBundleOut"
+                }
               }
             },
             "description": "Successful Response"
@@ -26511,7 +31105,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ContextConvention"
+                  },
+                  "title": "Response List Conventions Api Context Conventions Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -26564,7 +31164,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ContextConventionCreated"
+                }
               }
             },
             "description": "Successful Response"
@@ -26617,7 +31219,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ContextConventionDeleted"
+                }
               }
             },
             "description": "Successful Response"
@@ -26678,7 +31282,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ContextConventionUpdated"
+                }
               }
             },
             "description": "Successful Response"
@@ -26745,7 +31351,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ContextEntity"
+                  },
+                  "title": "Response List Entities Api Context Entities Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -26917,7 +31529,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/EntityAliasCreated"
+                }
               }
             },
             "description": "Successful Response"
@@ -26981,7 +31595,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/EntityMergeResult"
+                }
               }
             },
             "description": "Successful Response"
@@ -27089,7 +31705,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ContextFact"
+                  },
+                  "title": "Response List Facts Api Context Facts Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -28785,7 +33407,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentRecord"
+                }
               }
             },
             "description": "Successful Response"
@@ -28838,7 +33462,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentAclEntry"
+                  },
+                  "title": "Response Get Document Acl Api Documents  Doc Id  Acl Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -28899,7 +33529,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentAclEntry"
+                  },
+                  "title": "Response Set Document Acl Api Documents  Doc Id  Acl Put",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -28953,7 +33589,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentRelation"
+                  },
+                  "title": "Response List Document Backlinks Api Documents  Doc Id  Backlinks Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -29113,7 +33755,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentDownloadUrl"
+                }
               }
             },
             "description": "Successful Response"
@@ -29167,7 +33811,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentGraph"
+                }
               }
             },
             "description": "Successful Response"
@@ -29231,7 +33877,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentMetadataResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -29338,7 +33986,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentRelation"
+                  },
+                  "title": "Response List Document Relations Api Documents  Doc Id  Relations Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -29400,7 +34054,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentRelation"
+                }
               }
             },
             "description": "Successful Response"
@@ -29520,7 +34176,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/RestoredDocumentResult"
+                }
               }
             },
             "description": "Successful Response"
@@ -29592,7 +34250,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentSourceLink"
+                }
               }
             },
             "description": "Successful Response"
@@ -29646,7 +34306,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentVersionList"
+                }
               }
             },
             "description": "Successful Response"
@@ -29718,7 +34380,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentVersionDiff"
+                }
               }
             },
             "description": "Successful Response"
@@ -31403,7 +36067,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/KnowledgeBase"
+                  },
+                  "title": "Response List Knowledge Bases Api Knowledge Bases Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -31455,7 +36125,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeBase"
+                }
               }
             },
             "description": "Successful Response"
@@ -31700,7 +36372,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentRecord"
+                  },
+                  "title": "Response List Documents Api Knowledge Bases  Kb Id  Documents Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -31761,7 +36439,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentUploadResult"
+                }
               }
             },
             "description": "Successful Response"
@@ -31825,7 +36505,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/IngestUrlResult"
+                }
               }
             },
             "description": "Successful Response"
@@ -31888,7 +36570,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeQueryResult"
+                }
               }
             },
             "description": "Successful Response"
@@ -31951,7 +36635,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/PresignUploadResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -36309,7 +40995,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/McpEndpointHealth"
+                  },
+                  "title": "Response List Mcp Endpoints Api Mcp Endpoints Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -36362,7 +41054,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/McpEndpointRegistered"
+                }
               }
             },
             "description": "Successful Response"
@@ -36416,7 +41110,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/McpEndpointProbeResult"
+                }
               }
             },
             "description": "Successful Response"
@@ -36470,7 +41166,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/McpEndpointSyncResult"
+                }
               }
             },
             "description": "Successful Response"
@@ -36527,7 +41225,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/McpManifestInstallResult"
+                }
               }
             },
             "description": "Successful Response"
@@ -36571,7 +41271,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/McpServerSummary"
+                  },
+                  "title": "Response List Mcp Servers Api Mcp Servers Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -36623,7 +41329,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/McpServerRegistered"
+                }
               }
             },
             "description": "Successful Response"
@@ -36676,7 +41384,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/McpServerSyncResult"
+                }
               }
             },
             "description": "Successful Response"
@@ -41699,7 +46409,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SkillListResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -41751,7 +46463,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDetail"
+                }
               }
             },
             "description": "Successful Response"
@@ -41864,7 +46578,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SkillEffectivenessResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -41977,7 +46693,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SkillEffectivenessRun"
+                  },
+                  "title": "Response Skill Effectiveness Runs Api Skills Effectiveness Runs Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -42022,7 +46744,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SkillExportResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -42077,7 +46801,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SkillImportResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -42132,7 +46858,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SkillPackageImportResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -42187,7 +46915,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SkillPackagePreview"
+                }
               }
             },
             "description": "Successful Response"
@@ -42242,7 +46972,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SkillPreviewResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -42341,7 +47073,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDetail"
+                }
               }
             },
             "description": "Successful Response"
@@ -42403,7 +47137,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDetail"
+                }
               }
             },
             "description": "Successful Response"
@@ -42467,7 +47203,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDetail"
+                }
               }
             },
             "description": "Successful Response"
@@ -42520,7 +47258,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SkillVersion"
+                  },
+                  "title": "Response List Skill Versions Api Skills  Skill Id  Versions Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -42582,7 +47326,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SkillVersion"
+                }
               }
             },
             "description": "Successful Response"
@@ -42645,7 +47391,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SkillEvaluation"
+                }
               }
             },
             "description": "Successful Response"
@@ -42717,7 +47465,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SkillEvaluation"
+                  },
+                  "title": "Response List Skill Version Evaluations Api Skills  Skill Id  Versions  Version  Evaluations Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"

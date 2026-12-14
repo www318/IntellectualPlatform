@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from services.api import context_facts
 from services.api.database import get_db
@@ -41,7 +41,218 @@ from services.context_engine.snapshots import (
 router = APIRouter()
 
 
-@router.get("/api/context/bundle")
+# --- response models -------------------------------------------------------
+# See costs.py for the pattern: extra="allow" plus response_model_exclude_unset
+# keeps the wire format compatible while publishing the shape.
+
+
+class ContextItemOut(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    section: str
+    source: str
+    label: str
+    text: str
+    why: Any = None
+    ref: Any = None
+
+
+class ContextSectionStat(BaseModel):
+    count: int
+    dropped: int
+    chars: int
+
+
+class ContextBundleOut(BaseModel):
+    generated_at: str
+    empty: bool
+    model: str
+    items: list[ContextItemOut]
+    sections: dict[str, ContextSectionStat]
+    bill: dict[str, Any]
+    errors: dict[str, str]
+    trace: dict[str, Any]
+    prompt: str
+
+
+class ContextEvidence(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    document_id: str
+    filename: str | None = None
+    page_start: int | None = None
+    page_end: int | None = None
+    quote: str | None = None
+
+
+class ContextFact(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    tenant_id: str | None = None
+    subject_entity_id: str
+    predicate: str
+    object_entity_id: str | None = None
+    object_literal: str | None = None
+    valid_from: Any = None
+    valid_to: Any = None
+    tx_from: Any = None
+    tx_to: Any = None
+    status: str | None = None
+    confidence: float | None = None
+    extractor: str | None = None
+    model: str | None = None
+    created_at: Any = None
+    evidence: list[ContextEvidence] = []
+
+
+class ContextEntity(BaseModel):
+    id: str
+    name: str
+    type: str
+    aliases: list[str] = []
+
+
+class EntityAliasCreated(BaseModel):
+    entity_id: str
+    alias: str
+
+
+class EntityMergeResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    entity_id: str
+    source_entity_id: str
+    documents: list[dict[str, Any]] | None = None
+    aliases: list[dict[str, Any]] | None = None
+    name_alias: dict[str, Any] | None = None
+
+
+class ContextConvention(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    kind: str
+    scope: str
+    department_id: str | None = None
+    agent_id: str | None = None
+    project_id: str | None = None
+    title: str
+    content: str
+    priority: int
+    status: str
+    trust_level: str | None = None
+    source_ref: str | None = None
+    created_by: str | None = None
+    created_at: Any = None
+    updated_at: Any = None
+
+
+class ContextConventionCreated(BaseModel):
+    id: str
+    kind: str
+    scope: str
+    title: str
+    content: str
+    priority: int
+    status: str
+
+
+class ContextConventionUpdated(BaseModel):
+    id: str
+    title: str | None = None
+    content: str | None = None
+    priority: int | None = None
+    status: str | None = None
+
+
+class ContextConventionDeleted(BaseModel):
+    id: str
+    deleted: bool
+
+
+class ContextPreviewBlocker(BaseModel):
+    code: str
+    message: str
+
+
+class ContextAutoSource(BaseModel):
+    kind: str
+    status: str
+
+
+class ContextPreview(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    draft_revision: int
+    model: str
+    coverage: str
+    estimate_method: str
+    estimate_note: str
+    estimated_tokens: int
+    budget_tokens: int
+    limits: dict[str, Any]
+    attachments: list[dict[str, Any]]
+    blockers: list[ContextPreviewBlocker]
+    auto_sources: list[ContextAutoSource]
+    expires_at: str
+
+
+class ContextSnapshotSummary(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    snapshot_id: str
+    phase: str
+    attempt: int
+    invocation_id: str | None = None
+    model: str | None = None
+    status: str
+    coverage: str | None = None
+    estimate_method: str | None = None
+    estimated_input_tokens: int
+    budget_tokens: int
+    context_window: int
+    max_output_tokens: int
+    truncated: bool
+    included_count: int
+    omitted_count: int
+    provider_usage: Any = None
+    created_at: str
+
+
+class ContextSnapshotList(BaseModel):
+    run_id: str
+    snapshots: list[ContextSnapshotSummary]
+    count: int
+
+
+class ContextSnapshotItemOut(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    item_id: str
+    item_ref: str | None = None
+    kind: str
+    label: str | None = None
+    status: str
+    reason_code: str | None = None
+    source_version: str | None = None
+    content_hash: str | None = None
+    estimated_tokens: int
+    bytes: int
+    chars: int
+    line_range: dict[str, int] | None = None
+    content: str | None = None
+    content_offset: int | None = None
+    content_total_chars: int | None = None
+    has_more: bool | None = None
+
+
+class ContextSnapshotDetail(ContextSnapshotSummary):
+    items: list[ContextSnapshotItemOut]
+    content_retained: bool
+
+
+@router.get("/api/context/bundle", response_model=ContextBundleOut, response_model_exclude_unset=True)
 def get_context_bundle(
     question: str = Query(default="", max_length=2000),
     agent_id: str | None = Query(default=None, max_length=64),
@@ -66,7 +277,7 @@ def get_context_bundle(
     ).to_dict()
 
 
-@router.get("/api/context/facts")
+@router.get("/api/context/facts", response_model=list[ContextFact], response_model_exclude_unset=True)
 def list_facts(
     entity: str | None = Query(default=None, max_length=200),
     predicate: str | None = Query(default=None, max_length=64),
@@ -83,7 +294,7 @@ def list_facts(
     )
 
 
-@router.get("/api/context/entities")
+@router.get("/api/context/entities", response_model=list[ContextEntity], response_model_exclude_unset=True)
 def list_entities(
     q: str = Query(default="", max_length=100),
     limit: int = Query(default=20, ge=1, le=100),
@@ -140,7 +351,12 @@ def list_entities(
     ]
 
 
-@router.post("/api/context/entities/{entity_id}/aliases", status_code=201)
+@router.post(
+    "/api/context/entities/{entity_id}/aliases",
+    status_code=201,
+    response_model=EntityAliasCreated,
+    response_model_exclude_unset=True,
+)
 def add_entity_alias(
     entity_id: str,
     body: EntityAliasRequest,
@@ -163,7 +379,11 @@ def add_entity_alias(
     return {"entity_id": entity_id, "alias": body.alias}
 
 
-@router.post("/api/context/entities/{entity_id}/merge")
+@router.post(
+    "/api/context/entities/{entity_id}/merge",
+    response_model=EntityMergeResult,
+    response_model_exclude_unset=True,
+)
 def merge_entity(
     entity_id: str,
     body: EntityMergeRequest,
@@ -203,7 +423,7 @@ def _assert_scope_target(db, tenant_id: str, body: ContextConventionRequest) -> 
             raise HTTPException(422, "Agent not found")
 
 
-@router.get("/api/context/conventions")
+@router.get("/api/context/conventions", response_model=list[ContextConvention], response_model_exclude_unset=True)
 def list_conventions(
     include_archived: bool = False,
     auth=Depends(current_user),
@@ -217,7 +437,12 @@ def list_conventions(
     )
 
 
-@router.post("/api/context/conventions", status_code=201)
+@router.post(
+    "/api/context/conventions",
+    status_code=201,
+    response_model=ContextConventionCreated,
+    response_model_exclude_unset=True,
+)
 def create_convention(
     body: ContextConventionRequest,
     auth=Depends(current_user),
@@ -253,7 +478,11 @@ def create_convention(
     }
 
 
-@router.patch("/api/context/conventions/{convention_id}")
+@router.patch(
+    "/api/context/conventions/{convention_id}",
+    response_model=ContextConventionUpdated,
+    response_model_exclude_unset=True,
+)
 def update_convention(
     convention_id: str,
     body: ContextConventionUpdateRequest,
@@ -281,7 +510,11 @@ def update_convention(
     return {"id": convention_id, **changes}
 
 
-@router.delete("/api/context/conventions/{convention_id}")
+@router.delete(
+    "/api/context/conventions/{convention_id}",
+    response_model=ContextConventionDeleted,
+    response_model_exclude_unset=True,
+)
 def delete_convention(
     convention_id: str,
     auth=Depends(current_user),
@@ -320,7 +553,7 @@ def _attachment_receipt(attachment: ChatAttachment, status: str, reason: str = "
     return receipt
 
 
-@router.post("/api/chat/context/preview")
+@router.post("/api/chat/context/preview", response_model=ContextPreview, response_model_exclude_unset=True)
 def preview_chat_context(
     body: ContextPreviewRequest,
     auth=Depends(current_user),
@@ -393,7 +626,11 @@ def preview_chat_context(
     }
 
 
-@router.get("/api/agent/runs/{run_id}/context-snapshots")
+@router.get(
+    "/api/agent/runs/{run_id}/context-snapshots",
+    response_model=ContextSnapshotList,
+    response_model_exclude_unset=True,
+)
 def get_context_snapshots(
     run_id: str,
     auth=Depends(current_user),
@@ -407,7 +644,11 @@ def get_context_snapshots(
     return {"run_id": run_id, "snapshots": snapshots, "count": len(snapshots)}
 
 
-@router.get("/api/agent/runs/{run_id}/context-snapshots/{snapshot_id}")
+@router.get(
+    "/api/agent/runs/{run_id}/context-snapshots/{snapshot_id}",
+    response_model=ContextSnapshotDetail,
+    response_model_exclude_unset=True,
+)
 def get_context_snapshot(
     run_id: str,
     snapshot_id: str,
@@ -425,7 +666,11 @@ def get_context_snapshot(
     return snapshot
 
 
-@router.get("/api/agent/runs/{run_id}/context-snapshots/{snapshot_id}/items/{item_id}")
+@router.get(
+    "/api/agent/runs/{run_id}/context-snapshots/{snapshot_id}/items/{item_id}",
+    response_model=ContextSnapshotItemOut,
+    response_model_exclude_unset=True,
+)
 def get_context_snapshot_item(
     run_id: str,
     snapshot_id: str,

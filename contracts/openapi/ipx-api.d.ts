@@ -8718,6 +8718,64 @@ export interface components {
             /** Workspace Id */
             workspace_id?: string | null;
         };
+        /**
+         * Citation
+         * @description A retrieval hit promoted to a citation (shape varies by retrieval path).
+         */
+        Citation: {
+            /** Chunk Index */
+            chunk_index?: number | null;
+            /** Chunk Kind */
+            chunk_kind?: string | null;
+            /** Citation Index */
+            citation_index: number;
+            /** Document Id */
+            document_id?: string | null;
+            /** End Offset */
+            end_offset?: number | null;
+            /** Evidence Id */
+            evidence_id?: string | null;
+            /** Filename */
+            filename?: string | null;
+            /** Graph Context */
+            graph_context?: string | null;
+            /** Graph Evidence */
+            graph_evidence?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Id */
+            id?: string | null;
+            /** Page End */
+            page_end?: number | null;
+            /** Page Start */
+            page_start?: number | null;
+            /** Parent Chunk Index */
+            parent_chunk_index?: number | null;
+            /** Parent Text */
+            parent_text?: string | null;
+            /** Retrieval */
+            retrieval?: {
+                [key: string]: unknown;
+            } | null;
+            /** Score */
+            score?: number | null;
+            /** Score Breakdown */
+            score_breakdown?: {
+                [key: string]: unknown;
+            } | null;
+            /** Start Offset */
+            start_offset?: number | null;
+            /** Tenant Id */
+            tenant_id?: string | null;
+            /** Text */
+            text?: string | null;
+            /** Token Count */
+            token_count?: number | null;
+            /** Version */
+            version?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** CodeReviewRequest */
         CodeReviewRequest: {
             /**
@@ -9128,6 +9186,101 @@ export interface components {
             /** Sessionid */
             sessionId: string;
         };
+        /** ContextAutoSource */
+        ContextAutoSource: {
+            /** Kind */
+            kind: string;
+            /** Status */
+            status: string;
+        };
+        /** ContextBundleOut */
+        ContextBundleOut: {
+            /** Bill */
+            bill: {
+                [key: string]: unknown;
+            };
+            /** Empty */
+            empty: boolean;
+            /** Errors */
+            errors: {
+                [key: string]: string;
+            };
+            /** Generated At */
+            generated_at: string;
+            /** Items */
+            items: components["schemas"]["ContextItemOut"][];
+            /** Model */
+            model: string;
+            /** Prompt */
+            prompt: string;
+            /** Sections */
+            sections: {
+                [key: string]: components["schemas"]["ContextSectionStat"];
+            };
+            /** Trace */
+            trace: {
+                [key: string]: unknown;
+            };
+        };
+        /** ContextConvention */
+        ContextConvention: {
+            /** Agent Id */
+            agent_id?: string | null;
+            /** Content */
+            content: string;
+            /** Created At */
+            created_at?: unknown;
+            /** Created By */
+            created_by?: string | null;
+            /** Department Id */
+            department_id?: string | null;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Priority */
+            priority: number;
+            /** Project Id */
+            project_id?: string | null;
+            /** Scope */
+            scope: string;
+            /** Source Ref */
+            source_ref?: string | null;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** Trust Level */
+            trust_level?: string | null;
+            /** Updated At */
+            updated_at?: unknown;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ContextConventionCreated */
+        ContextConventionCreated: {
+            /** Content */
+            content: string;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Priority */
+            priority: number;
+            /** Scope */
+            scope: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+        };
+        /** ContextConventionDeleted */
+        ContextConventionDeleted: {
+            /** Deleted */
+            deleted: boolean;
+            /** Id */
+            id: string;
+        };
         /**
          * ContextConventionRequest
          * @description 企业规范 / 历史经验：常驻注入 Agent 上下文，与具体问题无关。
@@ -9170,6 +9323,145 @@ export interface components {
             /** Title */
             title?: string | null;
         };
+        /** ContextConventionUpdated */
+        ContextConventionUpdated: {
+            /** Content */
+            content?: string | null;
+            /** Id */
+            id: string;
+            /** Priority */
+            priority?: number | null;
+            /** Status */
+            status?: string | null;
+            /** Title */
+            title?: string | null;
+        };
+        /** ContextEntity */
+        ContextEntity: {
+            /**
+             * Aliases
+             * @default []
+             */
+            aliases: string[];
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Type */
+            type: string;
+        };
+        /** ContextEvidence */
+        ContextEvidence: {
+            /** Document Id */
+            document_id: string;
+            /** Filename */
+            filename?: string | null;
+            /** Page End */
+            page_end?: number | null;
+            /** Page Start */
+            page_start?: number | null;
+            /** Quote */
+            quote?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ContextFact */
+        ContextFact: {
+            /** Confidence */
+            confidence?: number | null;
+            /** Created At */
+            created_at?: unknown;
+            /**
+             * Evidence
+             * @default []
+             */
+            evidence: components["schemas"]["ContextEvidence"][];
+            /** Extractor */
+            extractor?: string | null;
+            /** Id */
+            id: string;
+            /** Model */
+            model?: string | null;
+            /** Object Entity Id */
+            object_entity_id?: string | null;
+            /** Object Literal */
+            object_literal?: string | null;
+            /** Predicate */
+            predicate: string;
+            /** Status */
+            status?: string | null;
+            /** Subject Entity Id */
+            subject_entity_id: string;
+            /** Tenant Id */
+            tenant_id?: string | null;
+            /** Tx From */
+            tx_from?: unknown;
+            /** Tx To */
+            tx_to?: unknown;
+            /** Valid From */
+            valid_from?: unknown;
+            /** Valid To */
+            valid_to?: unknown;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ContextItemOut */
+        ContextItemOut: {
+            /** Label */
+            label: string;
+            /** Ref */
+            ref?: unknown;
+            /** Section */
+            section: string;
+            /** Source */
+            source: string;
+            /** Text */
+            text: string;
+            /** Why */
+            why?: unknown;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ContextPreview */
+        ContextPreview: {
+            /** Attachments */
+            attachments: {
+                [key: string]: unknown;
+            }[];
+            /** Auto Sources */
+            auto_sources: components["schemas"]["ContextAutoSource"][];
+            /** Blockers */
+            blockers: components["schemas"]["ContextPreviewBlocker"][];
+            /** Budget Tokens */
+            budget_tokens: number;
+            /** Coverage */
+            coverage: string;
+            /** Draft Revision */
+            draft_revision: number;
+            /** Estimate Method */
+            estimate_method: string;
+            /** Estimate Note */
+            estimate_note: string;
+            /** Estimated Tokens */
+            estimated_tokens: number;
+            /** Expires At */
+            expires_at: string;
+            /** Limits */
+            limits: {
+                [key: string]: unknown;
+            };
+            /** Model */
+            model: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ContextPreviewBlocker */
+        ContextPreviewBlocker: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
         /** ContextPreviewRequest */
         ContextPreviewRequest: {
             context?: components["schemas"]["ChatContextRequest"] | null;
@@ -9179,6 +9471,145 @@ export interface components {
             model_profile_id?: string | null;
             /** Question */
             question: string;
+        };
+        /** ContextSectionStat */
+        ContextSectionStat: {
+            /** Chars */
+            chars: number;
+            /** Count */
+            count: number;
+            /** Dropped */
+            dropped: number;
+        };
+        /** ContextSnapshotDetail */
+        ContextSnapshotDetail: {
+            /** Attempt */
+            attempt: number;
+            /** Budget Tokens */
+            budget_tokens: number;
+            /** Content Retained */
+            content_retained: boolean;
+            /** Context Window */
+            context_window: number;
+            /** Coverage */
+            coverage?: string | null;
+            /** Created At */
+            created_at: string;
+            /** Estimate Method */
+            estimate_method?: string | null;
+            /** Estimated Input Tokens */
+            estimated_input_tokens: number;
+            /** Included Count */
+            included_count: number;
+            /** Invocation Id */
+            invocation_id?: string | null;
+            /** Items */
+            items: components["schemas"]["ContextSnapshotItemOut"][];
+            /** Max Output Tokens */
+            max_output_tokens: number;
+            /** Model */
+            model?: string | null;
+            /** Omitted Count */
+            omitted_count: number;
+            /** Phase */
+            phase: string;
+            /** Provider Usage */
+            provider_usage?: unknown;
+            /** Snapshot Id */
+            snapshot_id: string;
+            /** Status */
+            status: string;
+            /** Truncated */
+            truncated: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ContextSnapshotItemOut */
+        ContextSnapshotItemOut: {
+            /** Bytes */
+            bytes: number;
+            /** Chars */
+            chars: number;
+            /** Content */
+            content?: string | null;
+            /** Content Hash */
+            content_hash?: string | null;
+            /** Content Offset */
+            content_offset?: number | null;
+            /** Content Total Chars */
+            content_total_chars?: number | null;
+            /** Estimated Tokens */
+            estimated_tokens: number;
+            /** Has More */
+            has_more?: boolean | null;
+            /** Item Id */
+            item_id: string;
+            /** Item Ref */
+            item_ref?: string | null;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label?: string | null;
+            /** Line Range */
+            line_range?: {
+                [key: string]: number;
+            } | null;
+            /** Reason Code */
+            reason_code?: string | null;
+            /** Source Version */
+            source_version?: string | null;
+            /** Status */
+            status: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ContextSnapshotList */
+        ContextSnapshotList: {
+            /** Count */
+            count: number;
+            /** Run Id */
+            run_id: string;
+            /** Snapshots */
+            snapshots: components["schemas"]["ContextSnapshotSummary"][];
+        };
+        /** ContextSnapshotSummary */
+        ContextSnapshotSummary: {
+            /** Attempt */
+            attempt: number;
+            /** Budget Tokens */
+            budget_tokens: number;
+            /** Context Window */
+            context_window: number;
+            /** Coverage */
+            coverage?: string | null;
+            /** Created At */
+            created_at: string;
+            /** Estimate Method */
+            estimate_method?: string | null;
+            /** Estimated Input Tokens */
+            estimated_input_tokens: number;
+            /** Included Count */
+            included_count: number;
+            /** Invocation Id */
+            invocation_id?: string | null;
+            /** Max Output Tokens */
+            max_output_tokens: number;
+            /** Model */
+            model?: string | null;
+            /** Omitted Count */
+            omitted_count: number;
+            /** Phase */
+            phase: string;
+            /** Provider Usage */
+            provider_usage?: unknown;
+            /** Snapshot Id */
+            snapshot_id: string;
+            /** Status */
+            status: string;
+            /** Truncated */
+            truncated: boolean;
+        } & {
+            [key: string]: unknown;
         };
         /** ContractBody */
         ContractBody: {
@@ -10256,6 +10687,65 @@ export interface components {
             /** Workspace */
             workspace?: string | null;
         };
+        /**
+         * DiffChange
+         * @description A changed chunk; added/removed carry ``text``, changed carries before/after.
+         */
+        DiffChange: {
+            /** After */
+            after?: string | null;
+            /** Before */
+            before?: string | null;
+            /** Chunk Index */
+            chunk_index?: number | null;
+            /** Kind */
+            kind: string;
+            /** Page End */
+            page_end?: number | null;
+            /** Page Start */
+            page_start?: number | null;
+            /** Text */
+            text?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DiffChanges */
+        DiffChanges: {
+            /** Added */
+            added: components["schemas"]["DiffChange"][];
+            /** Changed */
+            changed: components["schemas"]["DiffChange"][];
+            /** Removed */
+            removed: components["schemas"]["DiffChange"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** DiffCounts */
+        DiffCounts: {
+            /** Added */
+            added: number;
+            /** Changed */
+            changed: number;
+            /** Removed */
+            removed: number;
+            /** Unchanged */
+            unchanged: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DiffSections */
+        DiffSections: {
+            /** After */
+            after: number;
+            /** Before */
+            before: number;
+            /** Ignored After */
+            ignored_after: number;
+            /** Ignored Before */
+            ignored_before: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** DigestBatch */
         DigestBatch: {
             /** Files */
@@ -10407,12 +10897,41 @@ export interface components {
              */
             url: string;
         };
+        /** DocumentAclEntry */
+        DocumentAclEntry: {
+            /** Permission */
+            permission: string;
+            /** Subject Id */
+            subject_id: string;
+            /** Subject Type */
+            subject_type: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** DocumentAclRequest */
         DocumentAclRequest: {
             /** Entries */
             entries?: {
                 [key: string]: unknown;
             }[];
+        };
+        /** DocumentDownloadUrl */
+        DocumentDownloadUrl: {
+            /** Download Url */
+            download_url: string;
+            /** Expires In */
+            expires_in: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DocumentGraph */
+        DocumentGraph: {
+            /** Edges */
+            edges: components["schemas"]["GraphEdge"][];
+            /** Nodes */
+            nodes: components["schemas"]["GraphNode"][];
+        } & {
+            [key: string]: unknown;
         };
         /**
          * DocumentMetadataRequest
@@ -10423,6 +10942,71 @@ export interface components {
             metadata?: {
                 [key: string]: unknown;
             };
+        };
+        /** DocumentMetadataResponse */
+        DocumentMetadataResponse: {
+            /** Id */
+            id: string;
+            /** Metadata */
+            metadata: unknown;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * DocumentRecord
+         * @description A document row returned by the list/detail queries.
+         */
+        DocumentRecord: {
+            /** Byte Size */
+            byte_size: number;
+            /** Checksum */
+            checksum: string;
+            /** Chunk Count */
+            chunk_count: number;
+            /** Created At */
+            created_at?: unknown;
+            /** Filename */
+            filename: string;
+            /** Id */
+            id: string;
+            /** Index Error */
+            index_error: string;
+            /** Media Type */
+            media_type: string;
+            /** Metadata */
+            metadata: unknown;
+            /** Status */
+            status: string;
+            /** Version */
+            version: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * DocumentRelation
+         * @description A document-level relation with the peer document summary.
+         */
+        DocumentRelation: {
+            /** Context */
+            context: string;
+            /** Created At */
+            created_at?: unknown;
+            /** Document Id */
+            document_id: string;
+            /** Filename */
+            filename: string;
+            /** Id */
+            id: string;
+            /** Relation Type */
+            relation_type: string;
+            /** Status */
+            status: string;
+            /** Version */
+            version: number;
+            /** Weight */
+            weight: number;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * DocumentRelationRequest
@@ -10447,6 +11031,119 @@ export interface components {
              */
             weight: number;
         };
+        /** DocumentSourceLink */
+        DocumentSourceLink: {
+            /** Chunk Index */
+            chunk_index: number;
+            /** Expires In */
+            expires_in: number;
+            /** Page */
+            page?: number | null;
+            /** Source Url */
+            source_url: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * DocumentUploadResult
+         * @description Result of a direct multipart upload.
+         */
+        DocumentUploadResult: {
+            /** Byte Size */
+            byte_size: number;
+            /** Checksum */
+            checksum: string;
+            /** Filename */
+            filename: string;
+            /** Id */
+            id: string;
+            /** Status */
+            status: string;
+            /** Version */
+            version: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * DocumentVersion
+         * @description One entry in a document's version chain.
+         */
+        DocumentVersion: {
+            /** Byte Size */
+            byte_size: number;
+            /** Checksum */
+            checksum?: string | null;
+            /** Chunk Count */
+            chunk_count: number;
+            /** Created At */
+            created_at?: unknown;
+            /** Document Id */
+            document_id: string;
+            /** Index Error */
+            index_error?: string | null;
+            /** Is Current */
+            is_current: boolean;
+            /** Media Type */
+            media_type?: string | null;
+            /** Status */
+            status: string;
+            /** Version */
+            version: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * DocumentVersionDiff
+         * @description Structured chunk diff between two versions (``from`` is an alias).
+         */
+        DocumentVersionDiff: {
+            /** Answer */
+            answer: string;
+            changes: components["schemas"]["DiffChanges"];
+            counts: components["schemas"]["DiffCounts"];
+            /** Document Id */
+            document_id: string;
+            /** Filename */
+            filename: string;
+            from: components["schemas"]["VersionRef"];
+            /** Ignored Noise */
+            ignored_noise: string[];
+            /** Knowledge Base Id */
+            knowledge_base_id: string;
+            sections: components["schemas"]["DiffSections"];
+            /** Similarity */
+            similarity: number;
+            to: components["schemas"]["VersionRef"];
+            /** Truncated */
+            truncated: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * DocumentVersionList
+         * @description The full version chain for one document filename.
+         */
+        DocumentVersionList: {
+            /** Document Id */
+            document_id: string;
+            /** Filename */
+            filename: string;
+            /** Knowledge Base Id */
+            knowledge_base_id: string;
+            /** Latest Version */
+            latest_version?: number | null;
+            /** Versions */
+            versions: components["schemas"]["DocumentVersion"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** EntityAliasCreated */
+        EntityAliasCreated: {
+            /** Alias */
+            alias: string;
+            /** Entity Id */
+            entity_id: string;
+        };
         /** EntityAliasRequest */
         EntityAliasRequest: {
             /** Alias */
@@ -10458,6 +11155,27 @@ export interface components {
         EntityMergeRequest: {
             /** Source Entity Id */
             source_entity_id: string;
+        };
+        /** EntityMergeResult */
+        EntityMergeResult: {
+            /** Aliases */
+            aliases?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Documents */
+            documents?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Entity Id */
+            entity_id: string;
+            /** Name Alias */
+            name_alias?: {
+                [key: string]: unknown;
+            } | null;
+            /** Source Entity Id */
+            source_entity_id: string;
+        } & {
+            [key: string]: unknown;
         };
         /** EvaluateRequest */
         EvaluateRequest: {
@@ -10637,6 +11355,41 @@ export interface components {
              * @default
              */
             reason: string;
+        };
+        /** GraphEdge */
+        GraphEdge: {
+            /** Kind */
+            kind: string;
+            /** Relation */
+            relation: string;
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * GraphNode
+         * @description Document or entity node; document nodes add version/status/central.
+         */
+        GraphNode: {
+            /** Central */
+            central?: boolean | null;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** Status */
+            status?: string | null;
+            /** Type */
+            type?: string | null;
+            /** Version */
+            version?: number | null;
+        } & {
+            [key: string]: unknown;
         };
         /** GuidanceScanFile */
         GuidanceScanFile: {
@@ -10979,6 +11732,21 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** IngestUrlResult */
+        IngestUrlResult: {
+            /** Filename */
+            filename: string;
+            /** Id */
+            id: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** Version */
+            version: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** InternalEnqueueRequest */
         InternalEnqueueRequest: {
             /** Agent Id */
@@ -11005,6 +11773,30 @@ export interface components {
             /** Tenant Id */
             tenant_id: string;
         };
+        /**
+         * KnowledgeBase
+         * @description A knowledge base row; POST returns owned_kb()'s narrower subset.
+         */
+        KnowledgeBase: {
+            /** Created At */
+            created_at?: unknown;
+            /** Created By */
+            created_by?: string | null;
+            /** Deleted At */
+            deleted_at?: unknown;
+            /** Description */
+            description: string;
+            /** Document Count */
+            document_count?: number | null;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Tenant Id */
+            tenant_id?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** KnowledgeBaseRequest */
         KnowledgeBaseRequest: {
             /**
@@ -11014,6 +11806,19 @@ export interface components {
             description: string;
             /** Name */
             name: string;
+        };
+        /** KnowledgeQueryResult */
+        KnowledgeQueryResult: {
+            /** Answer */
+            answer: string;
+            /** Citations */
+            citations: components["schemas"]["Citation"][];
+            /** Mode */
+            mode: string;
+            /** Question */
+            question: string;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * LayoutGalleryPublishRequest
@@ -11142,6 +11947,139 @@ export interface components {
              */
             protocolVersion: string;
         };
+        /**
+         * McpEndpointHealth
+         * @description One endpoint inventory entry from ``list_endpoint_health``.
+         */
+        McpEndpointHealth: {
+            /** Circuit Open */
+            circuit_open: boolean;
+            /** Credential Configured */
+            credential_configured: boolean;
+            /** Discovered Tools */
+            discovered_tools: {
+                [key: string]: unknown;
+            }[];
+            /** Endpoint Circuit Open Until */
+            endpoint_circuit_open_until?: unknown;
+            /** Endpoint Consecutive Failures */
+            endpoint_consecutive_failures: number;
+            /** Endpoint Health Status */
+            endpoint_health_status: string;
+            /** Endpoint Last Checked At */
+            endpoint_last_checked_at?: unknown;
+            /** Endpoint Last Error */
+            endpoint_last_error: string;
+            /** Endpoint Url */
+            endpoint_url: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Protocol Version */
+            protocol_version: string;
+            /** Status */
+            status: string;
+            /** Tool Count */
+            tool_count: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * McpEndpointProbeResult
+         * @description ``probe_endpoint`` result (``EndpointHealth.as_dict`` plus two keys).
+         */
+        McpEndpointProbeResult: {
+            /** Circuit Open Until */
+            circuit_open_until: number;
+            /** Consecutive Failures */
+            consecutive_failures: number;
+            /** Discovered Tools */
+            discovered_tools: {
+                [key: string]: unknown;
+            }[];
+            /** Endpoint Id */
+            endpoint_id: string;
+            /** Endpoint Url */
+            endpoint_url: string;
+            /** Healthy */
+            healthy: boolean;
+            /** Last Checked At */
+            last_checked_at: number;
+            /** Last Error */
+            last_error: string;
+            /** Protocol Version */
+            protocol_version: string;
+            /** Status */
+            status: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** McpEndpointRegistered */
+        McpEndpointRegistered: {
+            /** Endpoint Url */
+            endpoint_url: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** McpEndpointSyncResult */
+        McpEndpointSyncResult: {
+            /** Created */
+            created: number;
+            /** Disabled */
+            disabled: number;
+            policy?: components["schemas"]["McpManifestPolicy"] | null;
+            /** Protocol Version */
+            protocol_version: string;
+            /** Tools */
+            tools: string[];
+            /** Versioned */
+            versioned: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** McpManifestInstallResult */
+        McpManifestInstallResult: {
+            /** Created */
+            created: boolean;
+            /** Endpoint Url */
+            endpoint_url: string;
+            /** Name */
+            name: string;
+            policy: components["schemas"]["McpManifestPolicy"];
+            /** Protocol Version */
+            protocol_version: string;
+            /** Server Id */
+            server_id: string;
+            /** Tools */
+            tools: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * McpManifestPolicy
+         * @description Result of ``apply_manifest_policy`` (also embedded in sync summaries).
+         */
+        McpManifestPolicy: {
+            /** Allow */
+            allow: string[];
+            /** Approvalrequired */
+            approvalRequired: string[];
+            /** Disabled */
+            disabled: number;
+            /** Enabled */
+            enabled: number;
+            /** Readonly */
+            readOnly: boolean;
+            /** Riskupdated */
+            riskUpdated: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** McpServerCreateRequest */
         McpServerCreateRequest: {
             /**
@@ -11153,6 +12091,61 @@ export interface components {
             endpoint_url: string;
             /** Name */
             name: string;
+        };
+        /** McpServerRegistered */
+        McpServerRegistered: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Protocol Version */
+            protocol_version: string;
+            /** Tools */
+            tools: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * McpServerSummary
+         * @description One row from ``GET /api/mcp/servers``.
+         */
+        McpServerSummary: {
+            /** Created At */
+            created_at?: unknown;
+            /** Credential Configured */
+            credential_configured: number;
+            /** Endpoint Url */
+            endpoint_url: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Protocol Version */
+            protocol_version: string;
+            /** Status */
+            status: string;
+            /** Tool Count */
+            tool_count: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** McpServerSyncResult */
+        McpServerSyncResult: {
+            /** Created */
+            created: number;
+            /** Disabled */
+            disabled: number;
+            /** Id */
+            id: string;
+            policy?: components["schemas"]["McpManifestPolicy"] | null;
+            /** Protocol Version */
+            protocol_version: string;
+            /** Tools */
+            tools: string[];
+            /** Versioned */
+            versioned: number;
+        } & {
+            [key: string]: unknown;
         };
         /** MemoryCreateRequest */
         MemoryCreateRequest: {
@@ -11739,6 +12732,26 @@ export interface components {
             /** Sha256 */
             sha256: string;
         };
+        /**
+         * PresignUploadResponse
+         * @description Presigned PUT target returned by /uploads/presign.
+         */
+        PresignUploadResponse: {
+            /** Document Id */
+            document_id: string;
+            /** Expires In */
+            expires_in: number;
+            /** Headers */
+            headers: {
+                [key: string]: string;
+            };
+            /** Method */
+            method: string;
+            /** Upload Url */
+            upload_url: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** ProfileCreateRequest */
         ProfileCreateRequest: {
             /**
@@ -12113,6 +13126,21 @@ export interface components {
             };
             /** Sample Count */
             sample_count: number;
+        };
+        /** RestoredDocumentResult */
+        RestoredDocumentResult: {
+            /** Filename */
+            filename: string;
+            /** Id */
+            id: string;
+            /** Restored From */
+            restored_from: number;
+            /** Status */
+            status: string;
+            /** Version */
+            version: number;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * ReviewAssignment
@@ -13139,6 +14167,334 @@ export interface components {
             status: "draft" | "published" | "archived";
         };
         /**
+         * SkillDetail
+         * @description A skill head row including its body (``_view(row, with_content=True)``).
+         */
+        SkillDetail: {
+            /** Agent Id */
+            agent_id?: string | null;
+            /** Agent Name */
+            agent_name?: string | null;
+            /** Content */
+            content: string;
+            /** Created At */
+            created_at?: unknown;
+            /** Department Id */
+            department_id?: string | null;
+            /** Department Name */
+            department_name?: string | null;
+            /** Description */
+            description: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Owner Email */
+            owner_email?: string | null;
+            /** Owner User Id */
+            owner_user_id?: string | null;
+            /** Project Id */
+            project_id?: string | null;
+            /** Reviewed At */
+            reviewed_at?: unknown;
+            /** Scope */
+            scope: string;
+            /** Source */
+            source: string;
+            /** Status */
+            status: string;
+            /** Updated At */
+            updated_at?: unknown;
+            /** Version */
+            version: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SkillEffectivenessAttribution */
+        SkillEffectivenessAttribution: {
+            /** Causal Claim */
+            causal_claim: boolean;
+            /** Exposure Is Not Usage */
+            exposure_is_not_usage: boolean;
+            /** Min Sample */
+            min_sample: number;
+            /** Mode */
+            mode: string;
+            /** Notes */
+            notes: string[];
+            /** Unit */
+            unit: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SkillEffectivenessBaseline */
+        SkillEffectivenessBaseline: {
+            /** Avg Approvals */
+            avg_approvals?: number | null;
+            /** Avg Duration Ms */
+            avg_duration_ms?: number | null;
+            /** Avg Tokens */
+            avg_tokens?: number | null;
+            /** Completed */
+            completed: number;
+            /** Completed Rate */
+            completed_rate?: number | null;
+            /** Definition */
+            definition: string;
+            /** Duration Ms P50 */
+            duration_ms_p50?: number | null;
+            /** Failed */
+            failed: number;
+            /** Failure Rate */
+            failure_rate?: number | null;
+            /** Runs */
+            runs: number;
+            /** Sufficient Sample */
+            sufficient_sample: boolean;
+            /** Terminal Runs */
+            terminal_runs: number;
+            /** Tokens Covered Runs */
+            tokens_covered_runs: number;
+            /** Tool Error Rate */
+            tool_error_rate?: number | null;
+            /** Tool Errors */
+            tool_errors: number;
+            /** Tool Steps */
+            tool_steps: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SkillEffectivenessDeltas */
+        SkillEffectivenessDeltas: {
+            /** Avg Duration Ms */
+            avg_duration_ms?: number | null;
+            /** Avg Tokens */
+            avg_tokens?: number | null;
+            /** Completed Rate */
+            completed_rate?: number | null;
+            /** Tool Error Rate */
+            tool_error_rate?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SkillEffectivenessFilters */
+        SkillEffectivenessFilters: {
+            /** Agent Id */
+            agent_id?: string | null;
+            /** Limit Runs */
+            limit_runs: number;
+            /** Project Id */
+            project_id?: string | null;
+            /** Skill Id */
+            skill_id?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SkillEffectivenessItem */
+        SkillEffectivenessItem: {
+            /** Avg Approvals */
+            avg_approvals?: number | null;
+            /** Avg Duration Ms */
+            avg_duration_ms?: number | null;
+            /** Avg Tokens */
+            avg_tokens?: number | null;
+            /** Completed */
+            completed: number;
+            /** Completed Rate */
+            completed_rate?: number | null;
+            /** Content Digest */
+            content_digest: string;
+            deltas_vs_baseline: components["schemas"]["SkillEffectivenessDeltas"];
+            /** Duration Ms P50 */
+            duration_ms_p50?: number | null;
+            /** Exposures */
+            exposures: number;
+            /** Failed */
+            failed: number;
+            /** Failure Rate */
+            failure_rate?: number | null;
+            /** Name */
+            name: string;
+            /** Runs */
+            runs: number;
+            /** Skill Id */
+            skill_id: string;
+            /** Sufficient Sample */
+            sufficient_sample: boolean;
+            /** Terminal Runs */
+            terminal_runs: number;
+            /** Tokens Covered Runs */
+            tokens_covered_runs: number;
+            /** Tool Error Rate */
+            tool_error_rate?: number | null;
+            /** Tool Errors */
+            tool_errors: number;
+            /** Tool Steps */
+            tool_steps: number;
+            /** Version */
+            version: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SkillEffectivenessResponse */
+        SkillEffectivenessResponse: {
+            attribution: components["schemas"]["SkillEffectivenessAttribution"];
+            baseline: components["schemas"]["SkillEffectivenessBaseline"];
+            filters: components["schemas"]["SkillEffectivenessFilters"];
+            /** Generated At */
+            generated_at: string;
+            /** Skills */
+            skills: components["schemas"]["SkillEffectivenessItem"][];
+            uncounted: components["schemas"]["SkillEffectivenessUncounted"];
+            window: components["schemas"]["SkillEffectivenessWindow"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** SkillEffectivenessRun */
+        SkillEffectivenessRun: {
+            /** Agent Id */
+            agent_id?: string | null;
+            /** Approval Count */
+            approval_count: number;
+            /** Created At */
+            created_at?: string | null;
+            /** Duration Ms */
+            duration_ms?: number | null;
+            /** Project Id */
+            project_id?: string | null;
+            /** Resume Count */
+            resume_count: number;
+            /** Run Id */
+            run_id: string;
+            /** Skills */
+            skills: components["schemas"]["SkillExposure"][];
+            /** Snapshot Present */
+            snapshot_present: boolean;
+            /** Status */
+            status: string;
+            /** Terminal */
+            terminal: boolean;
+            /** Tokens */
+            tokens?: number | null;
+            /** Tool Errors */
+            tool_errors?: number | null;
+            /** Tool Steps */
+            tool_steps?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SkillEffectivenessUncounted */
+        SkillEffectivenessUncounted: {
+            /** Invalid Snapshots */
+            invalid_snapshots: number;
+            /** Non Terminal Runs */
+            non_terminal_runs: number;
+            /** Runs */
+            runs: number;
+            /** Runs Without Snapshot */
+            runs_without_snapshot: number;
+            /** Runs Without Usage */
+            runs_without_usage: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SkillEffectivenessWindow */
+        SkillEffectivenessWindow: {
+            /** Days */
+            days: number;
+            /** From */
+            from: string;
+            /** To */
+            to: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * SkillEvaluation
+         * @description One ``skill_version_evaluations`` row as built by ``evaluation._view``.
+         */
+        SkillEvaluation: {
+            /** Checks */
+            checks: {
+                [key: string]: unknown;
+            };
+            /** Content Hash */
+            content_hash: string;
+            /** Created At */
+            created_at?: unknown;
+            /** Evaluator Id */
+            evaluator_id?: string | null;
+            /** Id */
+            id: string;
+            /** Note */
+            note: string;
+            /** Score */
+            score: number;
+            /** Skill Id */
+            skill_id?: string | null;
+            /** Tenant Id */
+            tenant_id?: string | null;
+            /** Verdict */
+            verdict: string;
+            /** Version */
+            version: number;
+            /** Version Id */
+            version_id?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SkillExportItem */
+        SkillExportItem: {
+            /** Agent Id */
+            agent_id?: string | null;
+            /** Content */
+            content: string;
+            /** Department Id */
+            department_id?: string | null;
+            /** Description */
+            description: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Name */
+            name: string;
+            /** Owner User Id */
+            owner_user_id?: string | null;
+            /** Scope */
+            scope: string;
+            /** Status */
+            status: string;
+            /** Version */
+            version: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SkillExportResponse */
+        SkillExportResponse: {
+            /** Exported At */
+            exported_at: string;
+            /** Skills */
+            skills: components["schemas"]["SkillExportItem"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** SkillExposure */
+        SkillExposure: {
+            /** Content Digest */
+            content_digest: string;
+            /** Name */
+            name: string;
+            /** Pinned */
+            pinned: boolean;
+            /** Skill Id */
+            skill_id: string;
+            /** Version */
+            version: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
          * SkillExtractionRequest
          * @description 从 experience_events 规则提取技能候选；不读原始内容。
          */
@@ -13156,12 +14512,147 @@ export interface components {
             /** Skills */
             skills: components["schemas"]["SkillCreateRequest"][];
         };
+        /** SkillImportResponse */
+        SkillImportResponse: {
+            /** Created */
+            created: number;
+            /** Skipped */
+            skipped: number;
+            /** Updated */
+            updated: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SkillListResponse */
+        SkillListResponse: {
+            /** Master Enabled */
+            master_enabled: boolean;
+            /** Scope */
+            scope: string;
+            /** Skills */
+            skills: components["schemas"]["SkillSummary"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** SkillPackageCreated */
+        SkillPackageCreated: {
+            /** Description */
+            description: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Package Digest */
+            package_digest?: string | null;
+            /** Scope */
+            scope: string;
+            /** Source */
+            source: string;
+            /** Status */
+            status: string;
+            /** Version */
+            version: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** SkillPackageFile */
         SkillPackageFile: {
             /** Content */
             content: string;
             /** Path */
             path: string;
+        };
+        /** SkillPackageImportResponse */
+        SkillPackageImportResponse: {
+            /** Body */
+            body: string;
+            /** Content Chars */
+            content_chars: number;
+            /** Context Budget */
+            context_budget: number;
+            /** Description */
+            description: string;
+            /** Display Name */
+            display_name: string;
+            /** Errors */
+            errors: string[];
+            /** Files */
+            files: components["schemas"]["SkillPackagePreviewFile"][];
+            /** Manifest */
+            manifest: {
+                [key: string]: unknown;
+            };
+            /** Name */
+            name: string;
+            /** Package Digest */
+            package_digest: string;
+            skill: components["schemas"]["SkillPackageCreated"];
+            /** Total Bytes */
+            total_bytes: number;
+            /** Truncated */
+            truncated: boolean;
+            /** Unknown Fields */
+            unknown_fields: string[];
+            /** Valid */
+            valid: boolean;
+            /** Version */
+            version: number;
+            /** Warnings */
+            warnings: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        /** SkillPackagePreview */
+        SkillPackagePreview: {
+            /** Body */
+            body: string;
+            /** Content Chars */
+            content_chars: number;
+            /** Context Budget */
+            context_budget: number;
+            /** Description */
+            description: string;
+            /** Display Name */
+            display_name: string;
+            /** Errors */
+            errors: string[];
+            /** Files */
+            files: components["schemas"]["SkillPackagePreviewFile"][];
+            /** Manifest */
+            manifest: {
+                [key: string]: unknown;
+            };
+            /** Name */
+            name: string;
+            /** Package Digest */
+            package_digest: string;
+            /** Total Bytes */
+            total_bytes: number;
+            /** Truncated */
+            truncated: boolean;
+            /** Unknown Fields */
+            unknown_fields: string[];
+            /** Valid */
+            valid: boolean;
+            /** Version */
+            version: number;
+            /** Warnings */
+            warnings: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        /** SkillPackagePreviewFile */
+        SkillPackagePreviewFile: {
+            /** Bytes */
+            bytes: number;
+            /** Path */
+            path: string;
+            /** Sha256 */
+            sha256: string;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * SkillPackageRequest
@@ -13199,6 +14690,23 @@ export interface components {
              */
             status: "draft" | "published" | "archived";
         };
+        /** SkillPreviewMatch */
+        SkillPreviewMatch: {
+            /** Description */
+            description: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Scope */
+            scope: string;
+            /** Score */
+            score: number;
+            /** Version */
+            version: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** SkillPreviewRequest */
         SkillPreviewRequest: {
             /** Agent Id */
@@ -13210,6 +14718,15 @@ export interface components {
             limit: number;
             /** Question */
             question: string;
+        };
+        /** SkillPreviewResponse */
+        SkillPreviewResponse: {
+            /** Master Enabled */
+            master_enabled: boolean;
+            /** Matches */
+            matches: components["schemas"]["SkillPreviewMatch"][];
+        } & {
+            [key: string]: unknown;
         };
         /** SkillRollbackRequest */
         SkillRollbackRequest: {
@@ -13244,6 +14761,50 @@ export interface components {
                 [key: string]: number;
             };
         };
+        /**
+         * SkillSummary
+         * @description One skill head row as built by ``_view(row)``.
+         */
+        SkillSummary: {
+            /** Agent Id */
+            agent_id?: string | null;
+            /** Agent Name */
+            agent_name?: string | null;
+            /** Created At */
+            created_at?: unknown;
+            /** Department Id */
+            department_id?: string | null;
+            /** Department Name */
+            department_name?: string | null;
+            /** Description */
+            description: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Owner Email */
+            owner_email?: string | null;
+            /** Owner User Id */
+            owner_user_id?: string | null;
+            /** Project Id */
+            project_id?: string | null;
+            /** Reviewed At */
+            reviewed_at?: unknown;
+            /** Scope */
+            scope: string;
+            /** Source */
+            source: string;
+            /** Status */
+            status: string;
+            /** Updated At */
+            updated_at?: unknown;
+            /** Version */
+            version: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** SkillUpdateRequest */
         SkillUpdateRequest: {
             /** Agent Id */
@@ -13271,6 +14832,59 @@ export interface components {
             scope?: ("personal" | "agent" | "department" | "enterprise" | "public" | "project") | null;
             /** Status */
             status?: ("draft" | "published" | "archived") | null;
+        };
+        /**
+         * SkillVersion
+         * @description A ``skill_versions`` row as built by ``_version_view``.
+         */
+        SkillVersion: {
+            /** Agent Id */
+            agent_id?: string | null;
+            /** Change Note */
+            change_note: string;
+            /** Content */
+            content: string;
+            /** Content Hash */
+            content_hash: string;
+            /** Created At */
+            created_at?: unknown;
+            /** Created By */
+            created_by?: string | null;
+            /** Department Id */
+            department_id?: string | null;
+            /** Description */
+            description: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Id */
+            id: string;
+            latest_evaluation?: components["schemas"]["SkillEvaluation"] | null;
+            /** Name */
+            name: string;
+            /** Owner User Id */
+            owner_user_id?: string | null;
+            /** Parent Version Id */
+            parent_version_id?: string | null;
+            /** Project Id */
+            project_id?: string | null;
+            /** Required Tools */
+            required_tools: string[];
+            /** Scope */
+            scope: string;
+            /** Skill Id */
+            skill_id?: string | null;
+            /** Source */
+            source: string;
+            /** Status */
+            status: string;
+            /** Tenant Id */
+            tenant_id?: string | null;
+            /** Validation Status */
+            validation_status: string;
+            /** Version */
+            version: number;
+        } & {
+            [key: string]: unknown;
         };
         /** StartSessionResponse */
         StartSessionResponse: {
@@ -13845,6 +15459,22 @@ export interface components {
             required_scopes?: string[];
             /** Token */
             token: string;
+        };
+        /**
+         * VersionRef
+         * @description One side of a version diff.
+         */
+        VersionRef: {
+            /** Checksum */
+            checksum?: string | null;
+            /** Created At */
+            created_at?: unknown;
+            /** Document Id */
+            document_id: string;
+            /** Version */
+            version: number;
+        } & {
+            [key: string]: unknown;
         };
         /** WithdrawRequest */
         WithdrawRequest: {
@@ -15202,7 +16832,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ContextSnapshotList"];
                 };
             };
             /** @description Validation Error */
@@ -15236,7 +16866,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ContextSnapshotDetail"];
                 };
             };
             /** @description Validation Error */
@@ -15274,7 +16904,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ContextSnapshotItemOut"];
                 };
             };
             /** @description Validation Error */
@@ -19120,7 +20750,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ContextPreview"];
                 };
             };
             /** @description Validation Error */
@@ -19480,7 +21110,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ContextBundleOut"];
                 };
             };
             /** @description Validation Error */
@@ -19826,7 +21456,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ContextConvention"][];
                 };
             };
             /** @description Validation Error */
@@ -19861,7 +21491,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ContextConventionCreated"];
                 };
             };
             /** @description Validation Error */
@@ -19894,7 +21524,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ContextConventionDeleted"];
                 };
             };
             /** @description Validation Error */
@@ -19931,7 +21561,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ContextConventionUpdated"];
                 };
             };
             /** @description Validation Error */
@@ -19965,7 +21595,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ContextEntity"][];
                 };
             };
             /** @description Validation Error */
@@ -20070,7 +21700,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["EntityAliasCreated"];
                 };
             };
             /** @description Validation Error */
@@ -20107,7 +21737,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["EntityMergeResult"];
                 };
             };
             /** @description Validation Error */
@@ -20143,7 +21773,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ContextFact"][];
                 };
             };
             /** @description Validation Error */
@@ -21097,7 +22727,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DocumentRecord"];
                 };
             };
             /** @description Validation Error */
@@ -21161,7 +22791,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DocumentAclEntry"][];
                 };
             };
             /** @description Validation Error */
@@ -21198,7 +22828,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DocumentAclEntry"][];
                 };
             };
             /** @description Validation Error */
@@ -21231,7 +22861,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DocumentRelation"][];
                 };
             };
             /** @description Validation Error */
@@ -21330,7 +22960,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DocumentDownloadUrl"];
                 };
             };
             /** @description Validation Error */
@@ -21363,7 +22993,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DocumentGraph"];
                 };
             };
             /** @description Validation Error */
@@ -21400,7 +23030,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DocumentMetadataResponse"];
                 };
             };
             /** @description Validation Error */
@@ -21466,7 +23096,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DocumentRelation"][];
                 };
             };
             /** @description Validation Error */
@@ -21503,7 +23133,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DocumentRelation"];
                 };
             };
             /** @description Validation Error */
@@ -21569,7 +23199,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RestoredDocumentResult"];
                 };
             };
             /** @description Validation Error */
@@ -21605,7 +23235,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DocumentSourceLink"];
                 };
             };
             /** @description Validation Error */
@@ -21638,7 +23268,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DocumentVersionList"];
                 };
             };
             /** @description Validation Error */
@@ -21673,7 +23303,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DocumentVersionDiff"];
                 };
             };
             /** @description Validation Error */
@@ -22716,7 +24346,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["KnowledgeBase"][];
                 };
             };
             /** @description Validation Error */
@@ -22751,7 +24381,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["KnowledgeBase"];
                 };
             };
             /** @description Validation Error */
@@ -22891,7 +24521,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DocumentRecord"][];
                 };
             };
             /** @description Validation Error */
@@ -22928,7 +24558,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DocumentUploadResult"];
                 };
             };
             /** @description Validation Error */
@@ -22965,7 +24595,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["IngestUrlResult"];
                 };
             };
             /** @description Validation Error */
@@ -23002,7 +24632,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["KnowledgeQueryResult"];
                 };
             };
             /** @description Validation Error */
@@ -23039,7 +24669,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PresignUploadResponse"];
                 };
             };
             /** @description Validation Error */
@@ -25245,7 +26875,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["McpEndpointHealth"][];
                 };
             };
             /** @description Validation Error */
@@ -25280,7 +26910,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["McpEndpointRegistered"];
                 };
             };
             /** @description Validation Error */
@@ -25313,7 +26943,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["McpEndpointProbeResult"];
                 };
             };
             /** @description Validation Error */
@@ -25346,7 +26976,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["McpEndpointSyncResult"];
                 };
             };
             /** @description Validation Error */
@@ -25383,7 +27013,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["McpManifestInstallResult"];
                 };
             };
             /** @description Validation Error */
@@ -25414,7 +27044,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["McpServerSummary"][];
                 };
             };
             /** @description Validation Error */
@@ -25449,7 +27079,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["McpServerRegistered"];
                 };
             };
             /** @description Validation Error */
@@ -25482,7 +27112,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["McpServerSyncResult"];
                 };
             };
             /** @description Validation Error */
@@ -28376,7 +30006,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SkillListResponse"];
                 };
             };
             /** @description Validation Error */
@@ -28411,7 +30041,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SkillDetail"];
                 };
             };
             /** @description Validation Error */
@@ -28448,7 +30078,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SkillEffectivenessResponse"];
                 };
             };
             /** @description Validation Error */
@@ -28485,7 +30115,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SkillEffectivenessRun"][];
                 };
             };
             /** @description Validation Error */
@@ -28516,7 +30146,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SkillExportResponse"];
                 };
             };
             /** @description Validation Error */
@@ -28551,7 +30181,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SkillImportResponse"];
                 };
             };
             /** @description Validation Error */
@@ -28586,7 +30216,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SkillPackageImportResponse"];
                 };
             };
             /** @description Validation Error */
@@ -28621,7 +30251,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SkillPackagePreview"];
                 };
             };
             /** @description Validation Error */
@@ -28656,7 +30286,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SkillPreviewResponse"];
                 };
             };
             /** @description Validation Error */
@@ -28689,7 +30319,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SkillDetail"];
                 };
             };
             /** @description Validation Error */
@@ -28757,7 +30387,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SkillDetail"];
                 };
             };
             /** @description Validation Error */
@@ -28794,7 +30424,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SkillDetail"];
                 };
             };
             /** @description Validation Error */
@@ -28827,7 +30457,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SkillVersion"][];
                 };
             };
             /** @description Validation Error */
@@ -28861,7 +30491,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SkillVersion"];
                 };
             };
             /** @description Validation Error */
@@ -28895,7 +30525,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SkillEvaluation"];
                 };
             };
             /** @description Validation Error */
@@ -28931,7 +30561,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SkillEvaluation"][];
                 };
             };
             /** @description Validation Error */

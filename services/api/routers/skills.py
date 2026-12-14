@@ -5,8 +5,10 @@ import json
 import re
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
 
 from services.agent_runtime import skills as skill_service
 from services.api import skill_package
@@ -24,6 +26,318 @@ from services.api.security import current_user
 from services.skill_learning import effectiveness, evaluation, versioning
 
 router = APIRouter()
+
+
+# --- response models -------------------------------------------------------
+# FastAPI publishes an empty schema for handlers that return plain dicts, so
+# the generated TypeScript client gets no type. The models below mirror the
+# keys the handlers actually return; ``extra="allow"`` plus
+# ``response_model_exclude_unset`` keeps the wire format exactly as before.
+
+
+class SkillSummary(BaseModel):
+    """One skill head row as built by ``_view(row)``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    description: str
+    enabled: bool
+    version: int
+    scope: str
+    status: str
+    source: str
+    owner_user_id: str | None = None
+    agent_id: str | None = None
+    department_id: str | None = None
+    project_id: str | None = None
+    owner_email: str | None = None
+    agent_name: str | None = None
+    department_name: str | None = None
+    reviewed_at: Any = None
+    created_at: Any = None
+    updated_at: Any = None
+
+
+class SkillDetail(SkillSummary):
+    """A skill head row including its body (``_view(row, with_content=True)``)."""
+
+    content: str
+
+
+class SkillListResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    scope: str
+    master_enabled: bool
+    skills: list[SkillSummary]
+
+
+class SkillExportItem(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    name: str
+    description: str
+    content: str
+    enabled: bool
+    scope: str
+    status: str
+    owner_user_id: str | None = None
+    agent_id: str | None = None
+    department_id: str | None = None
+    version: int
+
+
+class SkillExportResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    exported_at: str
+    skills: list[SkillExportItem]
+
+
+class SkillEffectivenessWindow(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    days: int
+    from_: str = Field(alias="from")
+    to: str
+
+
+class SkillEffectivenessFilters(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    project_id: str | None = None
+    agent_id: str | None = None
+    skill_id: str | None = None
+    limit_runs: int
+
+
+class SkillEffectivenessAttribution(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    mode: str
+    unit: str
+    causal_claim: bool
+    exposure_is_not_usage: bool
+    min_sample: int
+    notes: list[str]
+
+
+class SkillEffectivenessMetrics(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    runs: int
+    terminal_runs: int
+    completed: int
+    failed: int
+    completed_rate: float | None = None
+    failure_rate: float | None = None
+    sufficient_sample: bool
+    avg_tokens: float | None = None
+    tokens_covered_runs: int
+    avg_duration_ms: float | None = None
+    duration_ms_p50: float | None = None
+    tool_error_rate: float | None = None
+    tool_steps: int
+    tool_errors: int
+    avg_approvals: float | None = None
+
+
+class SkillEffectivenessBaseline(SkillEffectivenessMetrics):
+    definition: str
+
+
+class SkillEffectivenessDeltas(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    completed_rate: float | None = None
+    avg_tokens: float | None = None
+    avg_duration_ms: float | None = None
+    tool_error_rate: float | None = None
+
+
+class SkillEffectivenessItem(SkillEffectivenessMetrics):
+    skill_id: str
+    name: str
+    version: int
+    content_digest: str
+    exposures: int
+    deltas_vs_baseline: SkillEffectivenessDeltas
+
+
+class SkillEffectivenessUncounted(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    runs: int
+    runs_without_snapshot: int
+    invalid_snapshots: int
+    runs_without_usage: int
+    non_terminal_runs: int
+
+
+class SkillEffectivenessResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    generated_at: str
+    window: SkillEffectivenessWindow
+    filters: SkillEffectivenessFilters
+    attribution: SkillEffectivenessAttribution
+    baseline: SkillEffectivenessBaseline
+    skills: list[SkillEffectivenessItem]
+    uncounted: SkillEffectivenessUncounted
+
+
+class SkillExposure(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    skill_id: str
+    name: str
+    version: int
+    content_digest: str
+    pinned: bool
+
+
+class SkillEffectivenessRun(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    run_id: str
+    agent_id: str | None = None
+    project_id: str | None = None
+    status: str
+    terminal: bool
+    created_at: str | None = None
+    duration_ms: float | None = None
+    tokens: int | None = None
+    tool_steps: int | None = None
+    tool_errors: int | None = None
+    approval_count: int
+    resume_count: int
+    snapshot_present: bool
+    skills: list[SkillExposure]
+
+
+class SkillEvaluation(BaseModel):
+    """One ``skill_version_evaluations`` row as built by ``evaluation._view``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    tenant_id: str | None = None
+    skill_id: str | None = None
+    version_id: str | None = None
+    version: int
+    content_hash: str
+    verdict: str
+    score: float
+    checks: dict[str, Any]
+    evaluator_id: str | None = None
+    note: str
+    created_at: Any = None
+
+
+class SkillVersion(BaseModel):
+    """A ``skill_versions`` row as built by ``_version_view``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    tenant_id: str | None = None
+    skill_id: str | None = None
+    version: int
+    name: str
+    description: str
+    content: str
+    enabled: bool
+    scope: str
+    project_id: str | None = None
+    owner_user_id: str | None = None
+    agent_id: str | None = None
+    department_id: str | None = None
+    status: str
+    source: str
+    change_note: str
+    created_by: str | None = None
+    created_at: Any = None
+    content_hash: str
+    parent_version_id: str | None = None
+    validation_status: str
+    required_tools: list[str]
+    latest_evaluation: SkillEvaluation | None = None
+
+
+class SkillImportResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    created: int
+    updated: int
+    skipped: int
+
+
+class SkillPreviewMatch(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    description: str
+    scope: str
+    version: int
+    score: int
+
+
+class SkillPreviewResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    master_enabled: bool
+    matches: list[SkillPreviewMatch]
+
+
+class SkillPackagePreviewFile(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    path: str
+    bytes: int
+    sha256: str
+
+
+class SkillPackagePreview(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    valid: bool
+    errors: list[str]
+    warnings: list[str]
+    name: str
+    display_name: str
+    description: str
+    version: int
+    body: str
+    content_chars: int
+    truncated: bool
+    context_budget: int
+    files: list[SkillPackagePreviewFile]
+    total_bytes: int
+    package_digest: str
+    unknown_fields: list[str]
+    manifest: dict[str, Any]
+
+
+class SkillPackageCreated(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    description: str
+    version: int
+    scope: str
+    status: str
+    enabled: bool
+    source: str
+    package_digest: str | None = None
+
+
+class SkillPackageImportResponse(SkillPackagePreview):
+    skill: SkillPackageCreated
+
 
 _LIST_COLUMNS = (
     "d.id,d.name,d.description,d.enabled,d.version,d.scope,d.project_id,d.owner_user_id,"
@@ -264,7 +578,7 @@ def _version_view(row, latest_evaluation: dict | None = None) -> dict:
     return item
 
 
-@router.get("/api/skills")
+@router.get("/api/skills", response_model=SkillListResponse, response_model_exclude_unset=True)
 def list_skills(auth=Depends(current_user), db=Depends(get_db)):
     """当前租户的全部技能配置；``master_enabled`` 是运行时总开关。"""
     require_admin(db, auth)
@@ -284,7 +598,10 @@ def list_skills(auth=Depends(current_user), db=Depends(get_db)):
     }
 
 
-@router.post("/api/skills", status_code=201)
+@router.post(
+    "/api/skills", status_code=201,
+    response_model=SkillDetail, response_model_exclude_unset=True,
+)
 def create_skill(body: SkillCreateRequest, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     owner, agent, department = _resolve_targets(
@@ -319,7 +636,7 @@ def create_skill(body: SkillCreateRequest, auth=Depends(current_user), db=Depend
     return _view(row, with_content=True)
 
 
-@router.get("/api/skills/export")
+@router.get("/api/skills/export", response_model=SkillExportResponse, response_model_exclude_unset=True)
 def export_skills(auth=Depends(current_user), db=Depends(get_db)):
     """Portable JSON export of the current head of every skill."""
     require_admin(db, auth)
@@ -345,7 +662,10 @@ def export_skills(auth=Depends(current_user), db=Depends(get_db)):
     }
 
 
-@router.get("/api/skills/effectiveness")
+@router.get(
+    "/api/skills/effectiveness",
+    response_model=SkillEffectivenessResponse, response_model_exclude_unset=True,
+)
 def skill_effectiveness(
     days: int = 30,
     project_id: str | None = None,
@@ -363,7 +683,10 @@ def skill_effectiveness(
     )
 
 
-@router.get("/api/skills/effectiveness/runs")
+@router.get(
+    "/api/skills/effectiveness/runs",
+    response_model=list[SkillEffectivenessRun], response_model_exclude_unset=True,
+)
 def skill_effectiveness_runs(
     days: int = 30,
     project_id: str | None = None,
@@ -381,13 +704,16 @@ def skill_effectiveness_runs(
     )
 
 
-@router.get("/api/skills/{skill_id}")
+@router.get("/api/skills/{skill_id}", response_model=SkillDetail, response_model_exclude_unset=True)
 def get_skill(skill_id: str, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     return _view(_load(db, auth["tenant"], skill_id), with_content=True)
 
 
-@router.get("/api/skills/{skill_id}/versions")
+@router.get(
+    "/api/skills/{skill_id}/versions",
+    response_model=list[SkillVersion], response_model_exclude_unset=True,
+)
 def list_skill_versions(skill_id: str, auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     _load(db, auth["tenant"], skill_id)
@@ -401,7 +727,10 @@ def list_skill_versions(skill_id: str, auth=Depends(current_user), db=Depends(ge
     return [_version_view(row) for row in rows]
 
 
-@router.get("/api/skills/{skill_id}/versions/{version}")
+@router.get(
+    "/api/skills/{skill_id}/versions/{version}",
+    response_model=SkillVersion, response_model_exclude_unset=True,
+)
 def get_skill_version(
     skill_id: str, version: int, auth=Depends(current_user), db=Depends(get_db),
 ):
@@ -417,7 +746,10 @@ def get_skill_version(
     return _version_view(row, latest)
 
 
-@router.post("/api/skills/{skill_id}/versions/{version}/evaluate")
+@router.post(
+    "/api/skills/{skill_id}/versions/{version}/evaluate",
+    response_model=SkillEvaluation, response_model_exclude_unset=True,
+)
 def evaluate_skill_version(
     skill_id: str, version: int, auth=Depends(current_user), db=Depends(get_db),
 ):
@@ -438,7 +770,10 @@ def evaluate_skill_version(
     return report
 
 
-@router.get("/api/skills/{skill_id}/versions/{version}/evaluations")
+@router.get(
+    "/api/skills/{skill_id}/versions/{version}/evaluations",
+    response_model=list[SkillEvaluation], response_model_exclude_unset=True,
+)
 def list_skill_version_evaluations(
     skill_id: str,
     version: int,
@@ -453,7 +788,7 @@ def list_skill_version_evaluations(
     )
 
 
-@router.patch("/api/skills/{skill_id}")
+@router.patch("/api/skills/{skill_id}", response_model=SkillDetail, response_model_exclude_unset=True)
 def update_skill(skill_id: str, body: SkillUpdateRequest, auth=Depends(current_user), db=Depends(get_db)):
     """局部更新；任何字段变化都会生成新的不可变版本。"""
     require_admin(db, auth)
@@ -510,7 +845,10 @@ def update_skill(skill_id: str, body: SkillUpdateRequest, auth=Depends(current_u
     return _view(row, with_content=True)
 
 
-@router.post("/api/skills/{skill_id}/rollback")
+@router.post(
+    "/api/skills/{skill_id}/rollback",
+    response_model=SkillDetail, response_model_exclude_unset=True,
+)
 def rollback_skill(
     skill_id: str,
     body: SkillRollbackRequest,
@@ -560,7 +898,7 @@ def rollback_skill(
     return _view(row, with_content=True)
 
 
-@router.post("/api/skills/import")
+@router.post("/api/skills/import", response_model=SkillImportResponse, response_model_exclude_unset=True)
 def import_skills(body: SkillImportRequest, auth=Depends(current_user), db=Depends(get_db)):
     """Idempotent import: identical head skills are skipped, changes create versions."""
     require_admin(db, auth)
@@ -629,7 +967,7 @@ def import_skills(body: SkillImportRequest, auth=Depends(current_user), db=Depen
     return {"created": created, "updated": updated, "skipped": skipped}
 
 
-@router.post("/api/skills/preview")
+@router.post("/api/skills/preview", response_model=SkillPreviewResponse, response_model_exclude_unset=True)
 def preview_skills(body: SkillPreviewRequest, auth=Depends(current_user), db=Depends(get_db)):
     """Show which visible skills would be injected for a question."""
     require_admin(db, auth)
@@ -656,13 +994,19 @@ def delete_skill(skill_id: str, auth=Depends(current_user), db=Depends(get_db)):
     db.commit()
 
 
-@router.post("/api/skills/package/preview")
+@router.post(
+    "/api/skills/package/preview",
+    response_model=SkillPackagePreview, response_model_exclude_unset=True,
+)
 def preview_skill_package(body: SkillPackageRequest, auth=Depends(current_user)):
     """解析本地 SKILL.md 技能包，只返回清单与校验结果，不写库。"""
     return skill_package.preview([item.model_dump() for item in body.files])
 
 
-@router.post("/api/skills/package/import", status_code=201)
+@router.post(
+    "/api/skills/package/import", status_code=201,
+    response_model=SkillPackageImportResponse, response_model_exclude_unset=True,
+)
 def import_skill_package(
     body: SkillPackageRequest,
     auth=Depends(current_user),
