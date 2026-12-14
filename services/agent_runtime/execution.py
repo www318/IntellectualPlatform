@@ -46,6 +46,16 @@ APPROVAL_TTL = timedelta(minutes=10)
 #: single tool result may not blow up the run row, the answer or the audit log.
 DEFAULT_MAX_TOOL_CALLS = 12
 DEFAULT_MAX_RESULT_BYTES = 262144
+# Browser control does not modify the local repository and has no file path to
+# authorize against a Worktree scope. It is the only non-file device transport
+# a Worktree-bound Browser QA run needs (in particular browser_task_* for the
+# Browser QA -> Coder fix loop); computer_* and generic tools remain denied.
+WORKTREE_SAFE_DEVICE_TOOLS = frozenset({
+    "browser_click", "browser_fill", "browser_navigate", "browser_read_page",
+    "browser_task_approve", "browser_task_cancel", "browser_task_create",
+    "browser_task_get", "browser_task_get_result", "browser_task_list",
+    "browser_task_pause", "browser_task_resume",
+})
 
 
 def _env_int(name: str, default: int, minimum: int = 1) -> int:
@@ -368,7 +378,11 @@ def make_executor(
                 "local_read_file", "local_list_dir", "local_search_files",
                 "local_write_file", "local_apply_patch", "local_run_command",
             }
-            if run_context.get("requires_worktree") and row["name"] not in scoped_device_tools:
+            if (
+                run_context.get("requires_worktree")
+                and row["name"] not in scoped_device_tools
+                and row["name"] not in WORKTREE_SAFE_DEVICE_TOOLS
+            ):
                 from services.agent_runtime.files_scope import ScopeDecision, record_decision
                 decision = ScopeDecision(
                     False, "", "Device tool has no Worktree-aware file-scope adapter",
