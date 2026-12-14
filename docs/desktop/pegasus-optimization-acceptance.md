@@ -1,4 +1,4 @@
-# Pegasus 优化方案验收记录（P0 调用控制 + 桌面可靠性 + P1 机制子集）
+# Pegasus 优化方案验收记录（P0 调用控制 + 桌面可靠性 + P1 机制子集 + 交付尝试记录）
 
 日期：2026-12-15
 
@@ -8,11 +8,11 @@
 
 责任人：lead（本轮 P0 实现与验证）
 
-本记录只覆盖本轮实际执行并有证据的条目。P1 中 B03 的冲突回滚机制已完成验证（§2、§6）；B01/B02 的产品级编程交付闭环仍未建立，本轮补了真实 BrowserTask/WKWebView 执行层子集（§7），不据此把 B01/B02 记为通过；P2 R01 补了真实应用退出重开的恢复机制子集（§8），项目/产物/构建摘要 UI 仍缺，不能记为通过。
+本记录只覆盖本轮实际执行并有证据的条目。P1 中 B03 的冲突回滚机制已完成验证（§2、§6）；B01/B02 的产品级编程交付闭环仍未建立，本轮补了真实 BrowserTask/WKWebView 执行层子集（§7），不据此把 B01/B02 记为通过；P2 R01 补了真实应用退出重开的恢复机制子集（§8），项目/产物/构建摘要 UI 仍缺，不能记为通过。第 4 轮新增编程交付尝试记录（§10，schema V155）的持久化 API 与详情 UI，记录层仍不等于自动修复/交付编排。
 
 ## 1. 环境与数据
 
-- 后端：本地 Compose core，edge `127.0.0.1:18000`，桌面默认 `18080` 经本机转发；schema `V154`。
+- 后端：本地 Compose core，edge `127.0.0.1:18000`，桌面默认 `18080` 经本机转发；P0 验收时 schema `V154`，第 4 轮新增交付尝试记录后为 `V155`。
 - 桌面：Vite dev（`http://localhost:1420`）驱动真实 React 页面，Tauri 命令在浏览器测试中以明确标注的 mock 注入；release 原生窗口早前验证过登录、聊天、打开本地工作区（见 `docs/progress.md` 的 2026-12-14 段）。本文的 U02 为浏览器级真实 Monaco 验证，原生 macOS 菜单入口未单独复验。
 - 隔离租户：`ux31-test-20261214214548-85e512-3b0fc43f`（tenant `9e8a68ad-49a2-48dc-8196-26da2094cc44`）。
 - 本地模拟供应商 `/tmp/ipx-mock-llm.py`（`127.0.0.1:18765`，`/stats` 计数，`/mode` 可置 `break`、`limited`）：
@@ -43,8 +43,8 @@
 
 ## 3. 当前未完成的边界
 
-- B01、B02 没有产品级“编程交付/自动修复尝试”实现；本轮只完成了真实执行层的机制验证（§7），不把该子集当作完整通过证据。B03 只完成冲突回滚机制验证（§6），尚未在完整的自动修复进程内复验。
-- R01 只验证真实调试应用退出重开后的 BrowserTask/BrowserStore 恢复（wait、attempts、无页面请求、build sha 写入证据）；产品项目恢复、可追溯产物与构建摘要 UI 不存在，未达到完整预期。
+- B01、B02 没有产品级“从需求到编程、验证、自动修复、回归、交付”的编排实现；本轮只完成了真实执行层的机制验证（§7），不把该子集当作完整通过证据。第 4 轮新增的交付尝试记录（§10）只提供人工/编排器可写入的记录与展示，尚未自动产生 attempt 或驱动修复。B03 只完成冲突回滚机制验证（§6），尚未在完整的自动修复进程内复验。
+- R01 只验证真实调试应用退出重开后的 BrowserTask/BrowserStore 恢复（wait、attempts、无页面请求、build sha 写入证据）；产品项目恢复仍缺，交付记录 UI 现可展示构建摘要，但构建摘要尚不由产品自动写入或与重启恢复关联，未达到完整预期。
 - U02 的原生 macOS 编辑菜单入口没有单独执行；本轮验证的是捕获键盘事件与工具栏命令，二者均逐字节正确。
 - 真实供应商路径（DeepSeek）不在本轮 M01–M04 证据里；模拟供应商通过后仍需按计划单独授权再做真实供应商复验。
 - 浏览器级 UI 脚本注入 Tauri 命令 mock；原生 Tauri 的 P0 新 UI 在刷新后构建中启动并看到“本轮模型调用授权”入口，但最终 00:09 构建完成时 macOS 会话已锁屏，未再做原生窗口点击复核，最终交互证据为浏览器级。
@@ -58,7 +58,7 @@
 | Desktop `npm run typecheck` | 通过 | `/tmp/desktop-final-typecheck.log` |
 | Desktop `npm run test` | 64 文件 / 448 passed | `/tmp/desktop-final-vitest2.log` |
 | `npm run tauri build` | 通过（`Pegasus.app` 26.84 MiB、dmg 11.11 MiB，00:09 生成） | 见 `build/desktop/qa/p0/desktop-tauri-build-final2.log` |
-| `python3 scripts/export_openapi.py --check` | 通过 | OpenAPI 路径 414、操作 505 |
+| `python3 scripts/export_openapi.py --check` | 通过 | P0 当时 OpenAPI 路径 414、操作 505；第 4 轮新增交付记录后增至 415/507（见下表） |
 | `python3 scripts/doc_facts.py --check` | 通过（V154） | — |
 | `python3 scripts/check_migration_integrity.py` | 提交后通过：146 个迁移，双目录一致，版本唯一 | 未提交前只报 V154 尚未纳入 Git，属预期 |
 | B03 Rust：`cd desktop/runtime && cargo test --offline` | 通过：90 passed；另 `cd desktop/src-tauri && cargo test --offline` 194 passed | 新增 3 个冲突测试（§6） |
@@ -66,6 +66,11 @@
 | B03 浏览器 UI：`/tmp/desktop-b03-ui.mjs` | `B03_UI_OK true`（revert 调用 2 次、决策 POST 0 次；真实 404 资源噪声 3 条） | 日志 `/tmp/desktop-b03-ui.log`；截图 `build/desktop/qa/b03-conflict.png` |
 | B01/B02 真实 macOS E2E：`cd desktop/e2e-macos && node run.mjs counter` | 15 条断言 / 15 通过，0 失败，1 条观察项；debug 构建（commit ef59cb6 + 夹具/场景改动，构建于 00:32，sha256 `c60b7d00…5e201dfb`） | 真实 Tauri debug + WKWebView + 回环控制通道；报告与日志 `build/desktop/qa/p1/`，详情 §7 |
 | R01 真实重启：`IPX_E2E_EVIDENCE_DIR=<repo>/build/desktop/qa/p1 node desktop/e2e-macos/restart.mjs` | 10 条断言 / 10 通过，0 失败，3 条观察项；debug 二进制 sha256 `c60b7d00…5e201dfb`，运行 sourceCommit `761155d`（干净工作树） | 两个真实 Harness 顺序启动；证据 `build/desktop/qa/p1/r01-restart.json`、`ipx-r01-restart.log`，详情 §8 |
+| 交付尝试 API：`python -m pytest -q tests/test_run_delivery_attempts.py` | 2 passed | 覆盖失败轮保留、parent 关联、重复 attempt_no 409、非法 parent/编号 422；§10 |
+| 交付尝试迁移：本地 Compose `db-migrate` | V155 successfully applied；API 重建、health 200 | Flyway 日志 “Successfully applied 1 migration… now at version v155”；真实库内以 ux31 写入 2 条后回读成功 |
+| 交付尝试 UI：desktop `npm run typecheck` / `npm run test` | typecheck 通过；65 文件 / 453 passed | 新增 `RunDeliveries.test.tsx` 5 例；全量 vitest 日志 `/tmp/desktop-vitest-p1-deliveries.log` |
+| 交付尝试浏览器级 UI：`node /tmp/desktop-p1-deliveries-ui.mjs` | `ok true`；`2 次尝试`、失败/通过两卡、首个默认折叠、失败轮检查与未通过项可见；console/page errors 0 | 真实 API `/api/runs/7373…/deliveries` 200；截图 `build/desktop/qa/p1-delivery-records.png`；§10 |
+| `python3 scripts/export_openapi.py --check` / `scripts/doc_facts.py --check` | 通过；OpenAPI 415 paths / 507 operations；文档数字与代码一致（V155） | 第 4 轮；`V155` 两处迁移与 REQUIRED_SCHEMA_VERSION 一致 |
 
 ## 5. 已知风险与后续
 
@@ -102,9 +107,19 @@
 - **证据入口**：`build/desktop/qa/p1/r01-restart.json`、`build/desktop/qa/p1/ipx-r01-restart.log`；运行命令 `IPX_E2E_EVIDENCE_DIR=<repo>/build/desktop/qa/p1 node desktop/e2e-macos/restart.mjs`。
 - **未覆盖**：产品项目/代码产物与构建摘要 UI；运行中 click/fill 等副作用步骤中断后的 uncertain→人工确认分支、pending approval 失效分支（本轮只测了无副作用 wait 的安全重放）；真实 DeepSeek 与自动交付链路。
 
-## 9. 阻塞判定（第 3 轮复核）
+## 9. 阻塞判定（第 3 轮复核；第 4 轮已补交付尝试记录，见 §10）
 
 - **P0、B03 和三项“机制子集”的证据可复现**：P0（M01–M04、U01–U03）及 B03 已通过；B01/B02 的真实 BrowserTask 执行层和 R01 的 BrowserStore 重启恢复也已在同一 debug 构建上复跑。它们都不构成产品级编程交付闭环。
 - **同一阻塞条件在三轮内未变化**：仓库没有“编程任务”实体/编排器把需求、文件修改、启动、浏览器验证、修复 attempt、回归和交付报告串成同一条记录；`services/agent_runtime/fix_loop.py` 只有消费既有 QA verdict 生成修复/回归任务的片段，真实运行仍要求既有 device、worktree 与浏览器证据。桌面 BrowserTask 保存在 Tauri 本机 store，不是服务端可关联到 run 的产品任务；没有 attempt 编号、构建版本/摘要的数据模型或界面。`rg "buildSummary|构建摘要|attempt_id" desktop/src services` 除团队失败策略外没有对应实现，B01/B02/R01 的构建摘要只存在于验收证据 JSON。
 - **为什么不能继续把本轮“通过”**：若强行补齐，需要新增跨运行时（agent run、workspace/文件变更、BrowserTask、artifact）的产品级编程交付编排、attempt/构建摘要存储与 UI，并配置可用 device/worktree 与浏览器证据，然后重新跑 B01–B03、R01；这超出“用现有产品执行验收”的范围，且没有可据以宣布目标完成的产品行为。验收规则禁止把机制子集写成完整通过。
 - **需要的下一步**：产品层面确定/实现“编程任务交付记录”（run_id、attempt_id、browser_task_id、构建版本与内容摘要、变更摘要、测试结果、未通过项、校验值）及 B01/B02 的自动修复编排，再在最终候选包上重跑 B01–B03 与 R01。
+
+## 10. 编程交付尝试记录（第 4 轮新增，2026-12-15）
+
+- **解决的缺口**：原先没有“同一 run 第几次尝试、这一轮构建和检查结果是什么、哪一轮失败、下一轮修复自哪里”的产品记录。新增的 `run_delivery_attempts` 与详情页 UI 让工作台可以保存并回看失败轮次、检查的期望/实际、未通过项、证据位置、构建版本及摘要；它**不是**自动修复编排器，记录不会自己产生或驱动编程任务，B01/B02/R01 仍按 §2/§9 记为阻塞。
+- **数据迁移 V155**：`deployments/postgres/migrations/V155__run_delivery_attempts.sql` 与 `services/identity-java/src/main/resources/db/migration/V155__run_delivery_attempts.sql` 同内容。字段包括 id/tenant_id/run_id/attempt_no/parent_attempt_id/status（passed|failed）/goal/summary、plan_json/build_json/changes_json/checks_json/unresolved_json/evidence_json、digest、created_by、created_at；`UNIQUE(tenant_id,run_id,attempt_no)`、`parent_attempt_id` 同 run 自引用、按 run 与 parent 的索引、RLS `tenant_isolation` 和 `ipx_app` GRANT。`services/api/database.py` `REQUIRED_SCHEMA_VERSION=155`，`docs/architecture/overview.md` 同步 V155。
+- **API**：`services/api/routers/runs.py` 新增 `GET /api/runs/{run_id}/deliveries`（按 attempt_no 排序）与 `POST /api/runs/{run_id}/deliveries`（201）。POST 校验 attempt_no 1..1000、parent 属于同一 tenant/run、同 run attempt_no 不可重复（409）、请求 JSON ≤512KB（413）；由服务端对 run_id + 完整请求规范 JSON 计算 sha256 `digest`，写入不可变的一行并写审计 `run.delivery.record`。每条记录含 `plan`、`build`、`changes`、`checks`、`unresolved`、`evidence`。
+- **界面**：新增 `desktop/src/app/pages/RunDeliveries.tsx`（`RunDetailPage.tsx` 中在“本轮改动的文件”之后挂载）。首次进入时：最新 attempt 默认展开、旧 attempt 折叠可展开；每张卡显示通过/未通过、摘要/构建版本+摘要、检查的期望/实际/证据、未通过项、证据位置、计划/改动详情与校验值；失败轮与通过轮同时保留并标出“修复自尝试 N（未通过）”。样式位于 `desktop/src/herdr-16-tools-review.css`。`RunDeliveries.test.tsx` 5 个 Vitest 用例验证未记录状态不伪装通过、构建摘要截断、parent 关系、失败项与检查行。
+- **真栈验证**：`db-migrate` 从 V154 升到 V155 成功，重建 `ipx-api` 镜像并重启，health 200。对 ux31 的现有 run `7373b976-2c6d-4e0b-ac15-c2f2ac0a43d8`（`汇总今天的变更`）通过真实 API 写入：attempt 1 `bef960de-1d3e-4bb4-a87a-fdc1cef42eb2`，status `failed`，含 `minus-once` 期望 1/实际 2 与未通过项；attempt 2 `6ba37088-0017-42db-a855-204a7b00aea1`，`parent_attempt_id` 指向上一条，status `passed`。`GET /api/runs/7373…/deliveries` 回读为 `[(1,failed),(2,passed,parent=attempt1)]`。这验证的是记录 API/迁移/展示，不代表这次 run 真由计数器修复流程产生。
+- **浏览器级 UI 证据**：Vite dev + 真实后端（Chrome headless，1440×900）登录 ux31 后打开 `#/app/tasks/7373b976-…`，`details.run-delivery` 数量 2；attempt 1 初始 `open=false`、attempt 2 `open=true`；展开 attempt 1 后文本含 `未通过项（1）`、`减号按钮无效（- 后仍显示计数：2）`、`期望 计数：1 · 实际 计数：2`、`修复自尝试 1（未通过）`、`0.1.0+counter.1`。脚本 `/tmp/desktop-p1-deliveries-ui.mjs`，输出 `/tmp/desktop-p1-deliveries-ui.out`，截图 `build/desktop/qa/p1-delivery-records.png`，console/page error 0。
+- **验证结果**：`tests/test_run_delivery_attempts.py` 2 passed；desktop `npm run typecheck` 通过，`npm run test` **65 files / 453 passed**；`scripts/export_openapi.py` 重新导出 OpenAPI 415 paths / 507 operations，`--check` 通过；`scripts/doc_facts.py --check` 报“文档数字与代码一致（V155）”。**边界**：尚未让执行器在失败/修复后自动写入 attempt；没有把 BrowserTask、文件改动、构建哈希自动关联到记录；没有人工从 UI 新建 attempt 的表单。下一步仍需把记录接入完整的编程/验证/自动修复编排，随后按计划重跑 B01–B03 与 R01。
