@@ -1,0 +1,71 @@
+# Pegasus 优化方案 P0 验收记录（调用控制 + 桌面可靠性）
+
+日期：2026-12-15
+
+方案：[Pegasus 优化方案](./pegasus-optimization-plan.md)
+
+构建：Pegasus `0.1.0`，macOS `26.6.2 (25G83)` arm64，源码含本记录同批改动
+
+责任人：lead（本轮 P0 实现与验证）
+
+本记录只覆盖本轮实际执行并有证据的条目。方案中的 P1（B01–B03）与 P2（R01）未通过任何验收，见 §3。
+
+## 1. 环境与数据
+
+- 后端：本地 Compose core，edge `127.0.0.1:18000`，桌面默认 `18080` 经本机转发；schema `V154`。
+- 桌面：Vite dev（`http://localhost:1420`）驱动真实 React 页面，Tauri 命令在浏览器测试中以明确标注的 mock 注入；release 原生窗口早前验证过登录、聊天、打开本地工作区（见 `docs/progress.md` 的 2026-12-14 段）。本文的 U02 为浏览器级真实 Monaco 验证，原生 macOS 菜单入口未单独复验。
+- 隔离租户：`ux31-test-20261214214548-85e512-3b0fc43f`（tenant `9e8a68ad-49a2-48dc-8196-26da2094cc44`）。
+- 本地模拟供应商 `/tmp/ipx-mock-llm.py`（`127.0.0.1:18765`，`/stats` 计数，`/mode` 可置 `break`、`limited`）：
+  provider `3f090e6d-d4cc-42ba-afb0-b479efeab1d8`，profile `18770de4-f44c-48fe-b330-7e19161fa998`
+  （`p0a-mock-chat` / model `mock-chat`）。测试结束已把 profile 重新启用。
+- 自动化脚本：`/tmp/desktop-p0a-ui.mjs`、`/tmp/desktop-p0a-m03.mjs`、`/tmp/desktop-p0a-m04.mjs`、
+  `/tmp/desktop-u01.mjs`、`/tmp/desktop-u02.mjs`、`/tmp/desktop-u03.mjs`；日志同名 `.log` 在 `/tmp`。
+  可复核的截图在 `build/desktop/qa/`（构建产物目录被 `.gitignore` 忽略，保留在本机工作区）。
+
+## 2. 验收结果（每项状态仅用 通过 / 失败 / 阻塞 / 未执行）
+
+| 编号 | 状态 | 测试数据与操作 | 实际结果 | 证据位置 / 责任人 |
+| --- | --- | --- | --- | --- |
+| M01 | 通过 | 隔离租户；“你好”走 Auto；`call_limits.max_requests=1`、允许 `answer/planner/memory/tool`、`allow_fallback=false`、`memory_extraction=true`、`IPX_AGENT_MEMORY_AUTO_EXTRACT=true`，用计数 MockTransport。另在桌面 UI 选 `mock-chat`、预算 1 次、开记忆提取发送。 | HTTP 外发恰 1 次；`model_call_requests` 为 answer=completed、memory=denied/quota_exhausted；授权 used/max=1/1、status=exhausted；run 起始事件带 `model_authorization_id` 与 `model_call_limit=1`。UI 摘要显示“模型调用 1 / 1 次 已用尽 记忆提取已跳过：模型调用额度已用尽”；`/stats` count=1（仅 answer stream）；用量按用途两行（回答 19 tokens、$0.0000；记忆提取 0 tokens、费用未知）。 | `tests/test_model_call_control.py::test_m01_greeting_with_one_call_budget_skips_background_memory`；`build/desktop/qa/p0a-m01-ui.png`、`p0a-m01-budget.png`；`/tmp/desktop-p0a-ui.log`；lead |
+| M02 | 通过 | 同一授权 `max_requests=1`，两并发线程各构造 `OpenAIChatClient` 并 `complete`，在网关前用同一 Barrier 同时起跑；MockTransport 计数外发。另有 12 线程 / `max_requests=3` 的扩展一致性用例。 | gateway handler 仅进入 1 次；两路结果恰为 `ok` 与 `quota_exhausted`（消息含“用完”）；`model_call_requests` 只有 completed 1 行 + denied quota_exhausted 1 行；used=1/1。12 线程用例为 3 claimed / 9 denied、used=3/3。 | `tests/test_model_call_control.py::test_m02_two_concurrent_callers_share_the_last_slot_with_one_outbound_request`、`test_concurrent_claims_never_overspend_the_last_slot`；lead |
+| M03 | 通过 | UI 中选定 `mock-chat`；管理员把该 profile `enabled=false`，等模型目录刷新后发送；后端再直接用显式 `model_profile_id` 调模型。 | UI 选择项变为“模型已停用”，横幅：“所选模型已停用。请打开模型菜单改选，或手动切回 Auto。”并带“使用 Auto”动作；发送被服务端 400 拒绝，遗留错误“该模型已停用，无法用于本次对话”；`/stats` count=0（未外发、未转备用）。后端用例断言备用 provider 调用数为 0。 | `build/desktop/qa/p0a-m03-blocked.png`；`/tmp/desktop-p0a-m03.log`；`tests/test_model_call_control.py::test_m03_disabled_explicit_model_is_refused_without_any_fallback_call`；lead |
+| M04 | 通过 | 限流：MockTransport 先 429 后 200；超时：`httpx.ReadTimeout`；断流：UI 选 `mock-chat`、mock `/mode break` 后发送，刷新并重新打开该历史对话。 | 限流重试每次 attempt 独立占额度（2 次均记录，最多 2 时阻止第 3 次）；超时记 `unknown`、不自动重试、不退额度；断流原先会被当成 completed，修复后因缺少 `[DONE]`/`finish_reason` 抛 “model gateway stream ended before completion”，run failed，刷新后历史仍显示失败与同一错误；`/stats` 仍为 count=1，无自动重发。 | `tests/test_model_call_control.py::test_m04_stream_disconnect_is_recorded_once_and_never_retried`、`test_stream_that_ends_without_done_or_finish_reason_is_failed_not_completed`、`test_rate_limit_retry_consumes_the_shared_authorization_and_records_each_attempt`、`test_timeout_is_unknown_and_not_retried_or_refunded`；`build/desktop/qa/p0a-m04-break.png`、`p0a-m04-refreshed.png`；`/tmp/desktop-p0a-m04.log`；lead |
+| U01 | 通过 | 900×600 窗口，light/dark 两主题：Skills 页与任务中心；点击所有筛选、键盘 ArrowRight 切换筛选。 | Skills 21 个按钮均在窗口内（无 overflow），`scrollWidth=900`；筛选状态与行数 correct（2/2/0/0），键盘选中正确。任务 6 个 tab 全在视口内（最右 right=595），无溢出；全部 14 条聚合正确：运行中 1、已完成 10、失败 2、排队中 0、待审批 0；各筛选行状态正确、空态正确、无 console/page error。 | `build/desktop/qa/u01-skills-light.png`、`u01-skills-dark.png`、`u01-tasks-light.png`、`u01-tasks-dark.png`；`/tmp/desktop-u01.log`；lead |
+| U02 | 通过（范围：快捷键 + 工具栏；未串行验证原生 macOS 菜单入口） | 临时工作区文件字节 `第一行中文\n\n第三行 abc\n`；在真实 Monaco 中：⌘A 全选 → 剪贴板文本一致 → ⌘V 替换 → ⌘S 保存 → ⌘Z 撤销 → ⌘S → ⇧⌘Z 重做 → ⌘S；再用工具栏“全选/撤销/重做”重复替换并每步校验磁盘。另打开 ⌘P 文件搜索框，⌘A 只选中搜索词，编辑/撤销搜索框，⌘S 后磁盘不变。 | 所有磁盘断言逐字节符合预期（中文、空行、末尾换行保留）；撤销恢复原始内容、重做恢复替换内容；搜索框作用域正确、撤销搜索不触碰文件；`ERRORS 0`。 | `build/desktop/qa/u02-editor-after.png`；`/tmp/desktop-u02.log`；`desktop/src/app/pages/workspace/chat/...` 对应 editor 既有测试与 `npm run test`；lead |
+| U03 | 通过 | 浏览器级 route 注入 SSE：`run` → `planner` → `delta` → `done completed`，随后迟到 `planner(step_id=p-late)` 与 `step_started(s-late)`。 | 完成后 1.5s 页面仍显示“已完成回答”和“已完成”，文本中不出现“正在规划”，终态不被覆盖；`ERRORS 0`。相关单测覆盖“完成后迟到事件不能改回 streaming”。 | `build/desktop/qa/u03-late-planner.png`；`/tmp/desktop-u03.log`；`desktop/src/app/pages/workspace/chat/ProcessTimeline.test.tsx`；lead |
+| B01 | 未执行 | 计划样例：隔离本地计数器（0→+→+→2→-→1→reset→0，刷新 0）。 | 本轮未建立从需求→规划→修改→启动→浏览器断言→交付的产品级闭环，也没有计数器样例产物；不能用人工写的页面冒充该闭环。 | 缺口：现有 browser runtime 只在 Tauri 内、ux31 租户无已配对 device，未发现交付任务/构建摘要实现；lead |
+| B02 | 未执行 | 人为令减号失效 → 首轮应准确失败 → 自动修复（至多 2 轮）→ 全量重跑。 | 未运行；前置 B01 与自动修复/尝试编号记录尚不成立。 | 同上；lead |
+| B03 | 未执行 | 修复中手工修改同一文件，再请求回滚，须检出冲突并保留人工修改、可看差异。 | 未运行。当前 `workspace/store.py::restore` 直接 rmtree 后 rename，`git_local.rs::checkpoint_restore` 直接 `git read-tree --reset -u`，均无冲突检测；不能标为通过。 | 代码核对：`services/workspace/store.py:345`、`desktop/src-tauri/src/workspace/git_local.rs:670`；lead |
+| R01 | 未执行 | 退出应用重开，核对项目/任务恢复、无重复请求、可追溯产物与构建摘要。 | 本轮未对最终构建做 R01 全流程复核；构建产物摘要/版本追溯尚未实现，不沿用历史重启结论。 | 缺口：缺交付产物与构建摘要记录；lead |
+
+补充：M01–M04 的本轮对象是隔离租户内的本地模拟供应商；真实 DeepSeek 供应商只做过此前的普通对话验证，未纳入本轮调用控制验收。P0-A 的关键安全断言（越权外发为零）由 `tests/test_model_call_control.py`
+的用量、并发、重复 request_key、purpose 白名单、过期、fallback 测试共同覆盖；本轮全量回归结果见 §4。
+
+## 3. 当前未完成的边界
+
+- B01–B03 没有产品级“编程交付/修复尝试/冲突回滚”实现，本轮只做了缺口核对，未伪造通过证据。
+- R01 的“可追溯产物与每次构建内容摘要”不存在，未执行。
+- U02 的原生 macOS 编辑菜单入口没有单独执行；本轮验证的是捕获键盘事件与工具栏命令，二者均逐字节正确。
+- 真实供应商路径（DeepSeek）不在本轮 M01–M04 证据里；模拟供应商通过后仍需按计划单独授权再做真实供应商复验。
+- 浏览器级 UI 脚本注入 Tauri 命令 mock；原生 Tauri 的 P0 新 UI 在刷新后构建中启动并看到“本轮模型调用授权”入口，但最终 00:09 构建完成时 macOS 会话已锁屏，未再做原生窗口点击复核，最终交互证据为浏览器级。
+
+## 4. 验证命令与结果
+
+| 检查 | 结果 | 备注 |
+| --- | --- | --- |
+| 后端全量 `python -m pytest -q` | 2414 passed, 13 skipped, 1 failed, 84 errors（811.05s） | 84 errors 为 `tests/test_mcp_http_services.py` 环境问题（未构建 `./target/release/ipx-mcp-reference-rust`，按已知基线应忽略该文件）；唯一失败 `tests/test_db_pool.py::test_returned_connection_is_reused` 已在 f530338 基线 worktree 同样复现（非本轮回归，见 `docs/quality/known-test-failures.md`）。日志：`build/desktop/qa/p0/pytest-full-p0.log` / `/tmp/pytest-full-p0.log`；`no_proxy=127.0.0.1,localhost,::1` |
+| 调用控制定向回归 | 30 passed（`tests/test_model_call_control.py` + `tests/test_agent_stream.py`）；本轮新增 M02 用 `-k m02` 1 passed | 另有 `test_agent_runtime.py`/chat integration/stream 19 passed |
+| Desktop `npm run typecheck` | 通过 | `/tmp/desktop-final-typecheck.log` |
+| Desktop `npm run test` | 64 文件 / 448 passed | `/tmp/desktop-final-vitest2.log` |
+| `npm run tauri build` | 通过（`Pegasus.app` 26.84 MiB、dmg 11.11 MiB，00:09 生成） | 见 `build/desktop/qa/p0/desktop-tauri-build-final2.log` |
+| `python3 scripts/export_openapi.py --check` | 通过 | OpenAPI 路径 414、操作 505 |
+| `python3 scripts/doc_facts.py --check` | 通过（V154） | — |
+| `python3 scripts/check_migration_integrity.py` | 未提交前只报 V154 尚未纳入 Git；提交后复跑 | 迁移两目录逐字节一致 |
+
+## 5. 已知风险与后续
+
+- 真实供应商和真实 UI 回归仍需单独授权后再做一轮（本报告的 M01–M04 是模拟供应商/受控断流）。
+- 本轮只实现 P0；P1 需要补“建工作区 / 构建产物 / 尝试编号 / 冲突回滚”的完整链路，当前不应开启“自动修复/自动回滚”的对外承诺。
+- 原生 macOS 编辑菜单入口、全屏最小窗口的原生滚动、以及跨平台（Windows/Linux）行为未覆盖。
+
+证据文件：`build/desktop/qa/p0/` 保存了脚本、日志与 `pytest-full-p0.log` 副本；截图在 `build/desktop/qa/`。两份目录都被 `.gitignore` 忽略，以本报告的测试名及源码提交为准可复跑。

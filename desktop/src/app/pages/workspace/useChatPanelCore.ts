@@ -8,7 +8,7 @@ import { toast } from "../../../ui";
 import { type ChatStreamEvent, type ChatTurn } from "./chat-stream";
 import { type ContextPreview } from "@ipx/ui-contract";
 import { useChatContext } from "../../hooks/useChatContext";
-import { NO_KB, MODEL_KEY, MODEL_AUTO_KEY, INSPECTOR_TAB_KEY, type ChatTab, type ChatPanelProps, readPref, writePref, basename, explicitModelProfileId } from "./chat-panel-utils";
+import { NO_KB, MODEL_KEY, MODEL_AUTO_KEY, INSPECTOR_TAB_KEY, MEMORY_EXTRACTION_KEY, CALL_LIMIT_KEY, DEFAULT_CALL_LIMIT, CALL_LIMIT_OPTIONS, type ChatTab, type ChatPanelProps, readPref, writePref, basename } from "./chat-panel-utils";
 
 
 export type ChatPanelCore = ReturnType<typeof useChatPanelCore>;
@@ -51,6 +51,12 @@ export function useChatPanelCore(props: ChatPanelProps) {
   const [permissionMode, setPermissionMode] = useState<PermissionMode>("default");
   const [modelAuto, setModelAuto] = useState(() => readPref(MODEL_AUTO_KEY, "1") !== "0");
   const [modelProfileId, setModelProfileId] = useState(() => readPref(MODEL_KEY, ""));
+  // 记忆提取默认开（与后端一致）；关掉后后端不会为这一轮再发起抽取调用。
+  const [memoryExtraction, setMemoryExtraction] = useState(() => readPref(MEMORY_EXTRACTION_KEY, "1") !== "0");
+  const [callLimit, setCallLimit] = useState<number>(() => {
+    const saved = Number(readPref(CALL_LIMIT_KEY, String(DEFAULT_CALL_LIMIT)));
+    return (CALL_LIMIT_OPTIONS as readonly number[]).includes(saved) ? saved : DEFAULT_CALL_LIMIT;
+  });
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [sideMenuOpen, setSideMenuOpen] = useState(false);
   const [tab, setTab] = useState<ChatTab>(() =>
@@ -134,6 +140,18 @@ export function useChatPanelCore(props: ChatPanelProps) {
     input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
   }, [editingTurnId]);
 
+  // 模型目录会在运行前后各刷新一次：管理员可能在本轮进行时停用/删除所选模型。
+  // 刷新失败保留现有列表并结束加载态，避免界面无限显示“加载中”。
+  const refreshModels = useCallback(async () => {
+    try {
+      setModels(await client.request<ModelProfile[]>("/model-profiles"));
+    } catch {
+      // 保留上一次已知的目录；真正的发送校验仍在服务端。
+    } finally {
+      setModelsLoaded(true);
+    }
+  }, []);
+
   useEffect(() => {
     let alive = true;
     client
@@ -157,7 +175,10 @@ export function useChatPanelCore(props: ChatPanelProps) {
           setModelsLoaded(true);
         }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        // 请求失败也结束加载态：界面应提示已选模型失效，而不是永远等下去。
+        if (alive) setModelsLoaded(true);
+      });
     return () => {
       alive = false;
     };
@@ -167,17 +188,11 @@ export function useChatPanelCore(props: ChatPanelProps) {
   useEffect(() => writePref(MODEL_KEY, modelProfileId), [modelProfileId]);
   useEffect(() => writePref(MODEL_AUTO_KEY, modelAuto ? "1" : "0"), [modelAuto]);
   useEffect(() => writePref(INSPECTOR_TAB_KEY, tab), [tab]);
+  useEffect(() => writePref(MEMORY_EXTRACTION_KEY, memoryExtraction ? "1" : "0"), [memoryExtraction]);
+  useEffect(() => writePref(CALL_LIMIT_KEY, String(callLimit)), [callLimit]);
 
-  // 切换租户或模型被删除/停用后，localStorage 里可能还留着已经失效的模型 id。
-  // 这时模型选择器找不到选中项会显示 Auto，但发送时仍会把旧的 id 当显式模型，
-  // 服务端于是返回 404「Model profile not found」。模型目录加载完成后清掉这类
-  // 失效选择并回到自动路由（与界面显示的 Auto 保持一致）。
-  useEffect(() => {
-    if (!modelsLoaded || modelAuto) return;
-    if (explicitModelProfileId(modelAuto, modelProfileId, models)) return;
-    setModelProfileId("");
-    setModelAuto(true);
-  }, [modelsLoaded, models, modelAuto, modelProfileId]);
+  // 不再静默改选模型：显式指定的模型失效时保留选择并在发送前阻断，由用户明确
+  // 改选或切回 Auto，避免未经同意转而调用另一个收费模型。
 
   // 历史/大纲弹层：点菜单外或切换到上下文标签时关闭。
   useEffect(() => {
@@ -371,6 +386,8 @@ export function useChatPanelCore(props: ChatPanelProps) {
     setAgents,
     models,
     setModels,
+    modelsLoaded,
+    refreshModels,
     kbId,
     setKbId,
     agentId,
@@ -381,6 +398,10 @@ export function useChatPanelCore(props: ChatPanelProps) {
     setModelAuto,
     modelProfileId,
     setModelProfileId,
+    memoryExtraction,
+    setMemoryExtraction,
+    callLimit,
+    setCallLimit,
     modelMenuOpen,
     setModelMenuOpen,
     sideMenuOpen,

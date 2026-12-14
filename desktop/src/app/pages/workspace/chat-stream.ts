@@ -8,6 +8,54 @@ import type {
 } from "@ipx/ui-contract";
 import { reduceAgentEvent, usageFromEvent } from "./process";
 
+/** 一次运行的模型调用授权和逐用途用量（GET /api/runs/{run_id}/model-calls）。 */
+export interface RunModelCallRequest {
+  id: string;
+  authorization_id: string;
+  request_key: string;
+  purpose: string;
+  model: string;
+  status: "authorized" | "completed" | "failed" | "unknown" | "denied";
+  reason?: string;
+  created_at?: string;
+  finished_at?: string | null;
+}
+
+export interface RunModelCallAuthorization {
+  id: string;
+  run_id: string;
+  conversation_id?: string | null;
+  max_requests: number;
+  used_requests: number;
+  remaining_requests: number;
+  allowed_purposes: string[];
+  allow_fallback: boolean;
+  status: string;
+  expires_at?: string;
+  created_at?: string;
+  updated_at?: string;
+  requests: RunModelCallRequest[];
+}
+
+export interface RunModelUsageRow {
+  purpose: string;
+  model: string;
+  records: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  cached_input_tokens?: number;
+  reasoning_tokens?: number;
+  latency_ms: number;
+  cost_usd: number | null;
+  unknown_cost: boolean;
+}
+
+export interface RunModelCallsView {
+  run_id: string;
+  authorizations: RunModelCallAuthorization[];
+  usage: RunModelUsageRow[];
+}
+
 /** 发送时附带的文件上下文；重新生成时原样重放。 */
 export interface ChatFileContext {
   path: string;
@@ -30,6 +78,8 @@ export interface ChatTurn {
   process?: ChatProcessStep[];
   /** assistant：本轮 token 用量。 */
   usage?: ChatUsage;
+  /** assistant：本轮模型调用授权、请求账本与逐用途用量。 */
+  modelCalls?: RunModelCallsView;
   /** assistant：模型标签，来自 run 事件或选择器。 */
   modelLabel?: string;
   /** assistant：Agent 标签。 */
@@ -149,6 +199,13 @@ export interface ChatStreamEvent {
 export function applyEvent(turn: ChatTurn, event: ChatStreamEvent): ChatTurn {
   const runId = event.run_id ? { runId: event.run_id } : {};
   const conversationId = event.conversation_id ? { conversationId: event.conversation_id } : {};
+  // Once a turn has settled, stale planner/step events from a slow or duplicated
+  // stream must never reopen its process state. WAITING states stay mutable.
+  const settled =
+    turn.streaming !== true &&
+    turn.syncing !== true &&
+    !turn.pendingAnswer &&
+    !turn.waitingApproval;
   switch (event.type) {
     case "run":
       return {
@@ -162,6 +219,7 @@ export function applyEvent(turn: ChatTurn, event: ChatStreamEvent): ChatTurn {
     case "replan":
     case "step_started":
     case "step_finished": {
+      if (settled) return turn;
       const process = reduceAgentEvent(turn.process, event);
       return process === undefined || process === turn.process ? turn : { ...turn, process };
     }

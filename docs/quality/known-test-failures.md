@@ -1,5 +1,13 @@
 # 已知测试失败
 
+## 2026-12-15 P0 调用控制后全量（V154）
+
+`no_proxy=127.0.0.1,localhost,::1 NO_PROXY=... python -m pytest -q`：**2414 passed, 13 skipped, 1 failed, 84 errors, 4 warnings**（811.05s，日志见 `build/desktop/qa/p0/pytest-full-p0.log`）。
+
+- 84 errors 均为 `tests/test_mcp_http_services.py` 的 setup：本机未构建七语言示例服务（`FileNotFoundError: './target/release/ipx-mcp-reference-rust'`），与 2026-12-14 基线一致，需 `make build-mcp-examples` 后才会跑通。
+- 1 failed：`tests/test_db_pool.py::test_returned_connection_is_reused`，`assert 90457 == 90456`（归还后下一次 checkout 用了不同 backend PID）。已在只读基线 worktree（HEAD `f530338`，无本轮改动）复现同一失败，故不是本轮回归，本轮未修。
+- 其余 2414 passed / 13 skipped；本轮新增的调用控制、M04 断流、M03 失效模型等用例均包含在其中。
+
 ## 2026-12-14 基线
 
 在临时 PostgreSQL（127.0.0.1:55432）上：

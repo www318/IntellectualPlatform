@@ -1,6 +1,7 @@
 import type { ChatPanelModel } from "./useChatPanelModel";
 import { MESSAGE_COLLAPSE_LINES, splitUserMessage, userMessageLineCount } from "./chat-format";
 import { ProcessTimeline } from "./chat/ProcessTimeline";
+import { ModelCallsSummary } from "./chat/ModelCalls";
 import { MarkdownBody } from "./MarkdownBody";
 import { PERMISSION_OPTIONS, chatClock, chatDuration, stripContext, turnViewState, inlineApprovalPreview } from "./chat-panel-utils";
 
@@ -284,6 +285,7 @@ export function ChatPanelThread({ model }: { model: ChatPanelModel }) {
                         }
                         onOpenArtifacts={openArtifacts}
                       />
+                      <ModelCallsSummary summary={turn.modelCalls} />
 
                       {turn.waitingApproval ? (() => {
                         const preview = turn.approval ? inlineApprovalPreview(turn.approval) : null;

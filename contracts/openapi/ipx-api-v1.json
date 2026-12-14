@@ -291,6 +291,13 @@
             "title": "Messages",
             "type": "array"
           },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/AgentConversationRun"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -304,6 +311,64 @@
           "title"
         ],
         "title": "AgentConversationDetail",
+        "type": "object"
+      },
+      "AgentConversationRun": {
+        "additionalProperties": true,
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "created_at": {
+            "title": "Created At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "title": "AgentConversationRun",
         "type": "object"
       },
       "AgentConversationSummary": {
@@ -1799,6 +1864,16 @@
             "title": "Allowed Tools",
             "type": "array"
           },
+          "call_limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallLimitsRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "capability_context": {
             "anyOf": [
               {
@@ -1854,6 +1929,17 @@
             ],
             "title": "Max Risk Level",
             "type": "string"
+          },
+          "memory_extraction": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Extraction"
           },
           "model_profile_id": {
             "anyOf": [
@@ -5552,6 +5638,53 @@
           "offset"
         ],
         "title": "BuildList",
+        "type": "object"
+      },
+      "CallLimitsRequest": {
+        "description": "Upper bounds for one run's outbound model requests.\n\n``None`` on a request means the platform default. The authorization is\ncreated when the run starts and every attempt (including retries, fallback\nmodels and background memory extraction) claims against it atomically.",
+        "properties": {
+          "allow_fallback": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Fallback"
+          },
+          "allowed_purposes": {
+            "items": {
+              "enum": [
+                "answer",
+                "planner",
+                "memory",
+                "tool",
+                "rerank"
+              ],
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Allowed Purposes",
+            "type": "array"
+          },
+          "max_requests": {
+            "default": 16,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Max Requests",
+            "type": "integer"
+          },
+          "ttl_seconds": {
+            "default": 3600,
+            "maximum": 86400.0,
+            "minimum": 60.0,
+            "title": "Ttl Seconds",
+            "type": "integer"
+          }
+        },
+        "title": "CallLimitsRequest",
         "type": "object"
       },
       "CandidateDecisionRequest": {
@@ -17682,6 +17815,16 @@
             "title": "Allowed Tools",
             "type": "array"
           },
+          "call_limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallLimitsRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "conversation_id": {
             "anyOf": [
               {
@@ -17722,6 +17865,17 @@
             ],
             "title": "Max Risk Level",
             "type": "string"
+          },
+          "memory_extraction": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Extraction"
           },
           "model_profile_id": {
             "anyOf": [
@@ -22243,6 +22397,262 @@
         "title": "MissingPrice",
         "type": "object"
       },
+      "ModelCallAuthorizationView": {
+        "additionalProperties": true,
+        "properties": {
+          "allow_fallback": {
+            "default": false,
+            "title": "Allow Fallback",
+            "type": "boolean"
+          },
+          "allowed_purposes": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Purposes",
+            "type": "array"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "created_at": {
+            "title": "Created At"
+          },
+          "expires_at": {
+            "title": "Expires At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "max_requests": {
+            "title": "Max Requests",
+            "type": "integer"
+          },
+          "remaining_requests": {
+            "title": "Remaining Requests",
+            "type": "integer"
+          },
+          "requests": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ModelCallRequestView"
+            },
+            "title": "Requests",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At"
+          },
+          "used_requests": {
+            "title": "Used Requests",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "run_id",
+          "max_requests",
+          "used_requests",
+          "remaining_requests",
+          "status"
+        ],
+        "title": "ModelCallAuthorizationView",
+        "type": "object"
+      },
+      "ModelCallRequestView": {
+        "additionalProperties": true,
+        "properties": {
+          "authorization_id": {
+            "title": "Authorization Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At"
+          },
+          "finished_at": {
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          },
+          "purpose": {
+            "title": "Purpose",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "request_key": {
+            "title": "Request Key",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "authorization_id",
+          "request_key",
+          "purpose",
+          "status"
+        ],
+        "title": "ModelCallRequestView",
+        "type": "object"
+      },
+      "ModelConnectionTestCheck": {
+        "additionalProperties": true,
+        "properties": {
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "ok"
+        ],
+        "title": "ModelConnectionTestCheck",
+        "type": "object"
+      },
+      "ModelConnectionTestRequest": {
+        "properties": {
+          "mode": {
+            "default": "config",
+            "enum": [
+              "config",
+              "inference"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "title": "ModelConnectionTestRequest",
+        "type": "object"
+      },
+      "ModelConnectionTestResult": {
+        "additionalProperties": true,
+        "properties": {
+          "checks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ModelConnectionTestCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "completion_tokens": {
+            "default": 0,
+            "title": "Completion Tokens",
+            "type": "integer"
+          },
+          "latency_ms": {
+            "default": 0,
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "max_requests": {
+            "default": 0,
+            "title": "Max Requests",
+            "type": "integer"
+          },
+          "memory_extraction": {
+            "default": false,
+            "title": "Memory Extraction",
+            "type": "boolean"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "prompt_tokens": {
+            "default": 0,
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "provider_id": {
+            "default": "",
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "provider_name": {
+            "default": "",
+            "title": "Provider Name",
+            "type": "string"
+          },
+          "reply": {
+            "default": "",
+            "title": "Reply",
+            "type": "string"
+          },
+          "retries": {
+            "default": 0,
+            "title": "Retries",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "mode",
+          "profile_id"
+        ],
+        "title": "ModelConnectionTestResult",
+        "type": "object"
+      },
       "ModelPrice": {
         "additionalProperties": true,
         "description": "One price version (the shape of ``_price()``).",
@@ -25806,6 +26216,16 @@
             ],
             "title": "Agent Id"
           },
+          "call_limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallLimitsRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "capability_context": {
             "anyOf": [
               {
@@ -25858,6 +26278,17 @@
             "minimum": 1.0,
             "title": "Limit",
             "type": "integer"
+          },
+          "memory_extraction": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Extraction"
           },
           "model_profile_id": {
             "anyOf": [
@@ -28545,6 +28976,101 @@
           "payload"
         ],
         "title": "RunEventEnvelope",
+        "type": "object"
+      },
+      "RunModelCallsView": {
+        "additionalProperties": true,
+        "properties": {
+          "authorizations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ModelCallAuthorizationView"
+            },
+            "title": "Authorizations",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "usage": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RunModelUsageRow"
+            },
+            "title": "Usage",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_id"
+        ],
+        "title": "RunModelCallsView",
+        "type": "object"
+      },
+      "RunModelUsageRow": {
+        "additionalProperties": true,
+        "properties": {
+          "cached_input_tokens": {
+            "default": 0,
+            "title": "Cached Input Tokens",
+            "type": "integer"
+          },
+          "completion_tokens": {
+            "default": 0,
+            "title": "Completion Tokens",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "latency_ms": {
+            "default": 0,
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          },
+          "prompt_tokens": {
+            "default": 0,
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "purpose": {
+            "title": "Purpose",
+            "type": "string"
+          },
+          "reasoning_tokens": {
+            "default": 0,
+            "title": "Reasoning Tokens",
+            "type": "integer"
+          },
+          "records": {
+            "default": 0,
+            "title": "Records",
+            "type": "integer"
+          },
+          "unknown_cost": {
+            "default": false,
+            "title": "Unknown Cost",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "purpose"
+        ],
+        "title": "RunModelUsageRow",
         "type": "object"
       },
       "RunTree": {
@@ -59713,6 +60239,72 @@
         "summary": "Update Profile"
       }
     },
+    "/api/model-profiles/{profile_id}/test-connection": {
+      "post": {
+        "description": "Check a model configuration; optionally send exactly one inference request.\n\nConfiguration mode is local-only. Inference mode never retries, never uses a\nfallback provider and never schedules memory extraction: one click = at most\none outbound request. A failure after dispatch is reported as a consumed\nattempt rather than retried.",
+        "operationId": "test_model_profile_connection_api_model_profiles__profile_id__test_connection_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelConnectionTestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelConnectionTestResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Model Profile Connection"
+      }
+    },
     "/api/model-providers": {
       "get": {
         "operationId": "list_model_providers_api_model_providers_get",
@@ -63860,6 +64452,62 @@
           }
         },
         "summary": "Get Run Events"
+      }
+    },
+    "/api/runs/{run_id}/model-calls": {
+      "get": {
+        "description": "This run's model-call authorization, ledger and per-purpose usage.",
+        "operationId": "get_run_model_calls_api_runs__run_id__model_calls_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunModelCallsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Run Model Calls"
       }
     },
     "/api/runs/{run_id}/traces": {

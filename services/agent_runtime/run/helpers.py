@@ -254,21 +254,25 @@ async def _stream_completion(
     不支持 ``stream`` 的客户端退回一次性 ``complete``——测试替身与旧适配器不必
     实现流式。全量 ``answer`` 事件仍会随后发出，客户端用定稿覆盖增量文本。
     """
+    from services.model_gateway.call_control import call_purpose
+
     stream = getattr(chat_client, "stream", None)
     if stream is None:
-        return chat_client.complete(messages, temperature=temperature, max_tokens=max_tokens)
+        with call_purpose("answer"):
+            return chat_client.complete(messages, temperature=temperature, max_tokens=max_tokens)
 
     async def once(msgs: list[dict[str, Any]], budget: int) -> Any:
         started_once = time.monotonic()
         stats: dict[str, Any] = {}
         parts: list[str] = []
-        async for chunk in stream(
-            msgs, temperature=temperature, max_tokens=budget, stats=stats
-        ):
-            if not chunk:
-                continue
-            parts.append(chunk)
-            await emit({"type": "delta", "run_id": run_id, "text": chunk})
+        with call_purpose("answer"):
+            async for chunk in stream(
+                msgs, temperature=temperature, max_tokens=budget, stats=stats
+            ):
+                if not chunk:
+                    continue
+                parts.append(chunk)
+                await emit({"type": "delta", "run_id": run_id, "text": chunk})
         return SimpleNamespace(
             text="".join(parts),
             model=str(stats.get("model") or getattr(chat_client, "model", "") or ""),

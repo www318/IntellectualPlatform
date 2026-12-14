@@ -21,6 +21,7 @@ from services.agent_runtime.run.helpers import (
 )
 from services.harness_plugins.rag_knowledge import KNOWLEDGE_SEARCH
 from services.model_gateway.budget import check_budget
+from services.model_gateway.call_control import ModelCallDenied
 
 
 async def compose_answer(
@@ -92,6 +93,8 @@ async def compose_answer(
                     item for item in (grounded.get("citations") or [])
                     if isinstance(item, dict)
                 ] or citations
+        except ModelCallDenied:
+            raise
         except Exception:
             logging.getLogger("ipx.agent").warning(
                 "knowledge answer fallback failed", exc_info=True,
@@ -246,6 +249,8 @@ async def compose_answer(
                     latency_ms=synthesis.latency_ms, run_id=run_id,
                     details={"mode": "tool_synthesis"},
                 )
+        except ModelCallDenied:
+            raise
         except Exception:
             # Tool execution already succeeded. Keep its inspectable result if
             # optional answer synthesis is unavailable or over budget.

@@ -132,7 +132,10 @@ export const ProcessTimeline = memo(function ProcessTimeline({
   const summary: string[] = [
     streaming ? "执行中" : waitingApproval ? "等待审批" : failed > 0 ? "已结束" : "已完成",
   ];
-  summary.push(actionable ? `${actionable} 步` : "正在规划步骤");
+  // "正在规划" is a live state only. A finished direct answer has no actionable
+  // steps, and must never keep claiming to be planning after the terminal event.
+  if (actionable) summary.push(`${actionable} 步`);
+  else if (streaming) summary.push("正在规划步骤");
   if (commandCount) summary.push(`命令 ${commandCount}`);
   if (counts.retrieval) summary.push(`RAG ${counts.retrieval}`);
   if (counts.mcp) summary.push(`MCP ${counts.mcp}`);
@@ -178,7 +181,13 @@ export const ProcessTimeline = memo(function ProcessTimeline({
             <span className="proc-index" aria-hidden="true">…</span>
             <div className="proc-body">
               <div className="proc-line">
-                <span className="proc-label">{waitingApproval ? "等待审批后继续执行" : "正在理解问题并规划步骤"}</span>
+                <span className="proc-label">
+                  {waitingApproval
+                    ? "等待审批后继续执行"
+                    : streaming
+                      ? "正在理解问题并规划步骤"
+                      : "未产生可展示的执行步骤"}
+                </span>
                 {streaming ? (
                   <span className="typing-dots" aria-hidden="true">
                     <i />

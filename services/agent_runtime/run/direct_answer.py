@@ -26,6 +26,7 @@ from services.agent_runtime.run.helpers import (
 )
 from services.harness_plugins.agent_native import DIRECT_ANSWER_PROMPT
 from services.model_gateway.budget import BudgetExceeded, check_budget
+from services.model_gateway.call_control import ModelCallDenied
 
 
 async def answer_directly(
@@ -56,6 +57,7 @@ async def answer_directly(
     audit_fn: Callable[..., None],
     snapshot_call: Callable[..., Awaitable[str | None]],
     mark_snapshot_dispatched: Callable[[str | None, Any], None],
+    memory_extraction: bool = True,
 ) -> dict[str, Any]:
     """Answer without a plan and return the final run result."""
     # 选了知识库、问题又不是寒暄或自我介绍时，零计划不等于“不需要资料”：
@@ -88,6 +90,8 @@ async def answer_directly(
             http_status=402,
             http_detail=str(error),
         )
+    except ModelCallDenied:
+        raise
     except Exception as error:
         knowledge_error = type(error).__name__
         logging.getLogger("ipx.agent").warning(
@@ -172,6 +176,12 @@ async def answer_directly(
                 run_id=run_id,
             )
             mark_snapshot_dispatched(answer_snapshot_id, reply)
+        except ModelCallDenied as error:
+            await fail_run(
+                db, tenant_id=auth["tenant"], run_id=run_id, user_id=auth["sub"], mode=mode,
+                message=str(error)[:1000], http_status=402,
+                http_detail=str(error), event_detail=str(error)[:1000],
+            )
         except Exception as error:
             await fail_run(
                 db, tenant_id=auth["tenant"], run_id=run_id, user_id=auth["sub"], mode=mode,
@@ -221,7 +231,7 @@ async def answer_directly(
             latency_ms=int(usage_payload.get("latency_ms") or 0),
             run_id=run_id, details={"mode": answer_mode},
         )
-    if not explicit_memories:
+    if memory_extraction and not explicit_memories:
         try:
             from services.agent_runtime.memory import schedule_run_extraction
 

@@ -24,6 +24,7 @@ import time
 from typing import Any, Callable
 
 from services.model_gateway.budget import check_budget
+from services.model_gateway.call_control import ModelCallDenied, call_purpose
 from services.model_gateway.client import ChatClient, get_chat_client
 from services.model_gateway.usage import record_usage
 
@@ -209,10 +210,15 @@ def make_llm_planner(
             from services.observability import span
 
             with span("ipx.llm.planner", {"ipx.tenant_id": tenant_id, "ipx.model": getattr(chat, "model", "")}) as current:
-                result = chat.complete(messages, temperature=0.0, max_tokens=700)
+                with call_purpose("planner"):
+                    result = chat.complete(messages, temperature=0.0, max_tokens=700)
                 if current is not None:
                     current.set_attribute("ipx.prompt_tokens", result.prompt_tokens)
                     current.set_attribute("ipx.completion_tokens", result.completion_tokens)
+        except ModelCallDenied:
+            # A denied authorization is not a reason to "degrade" into a rules
+            # plan: stop the run instead of quietly working around the cap.
+            raise
         except Exception as error:
             record_usage(
                 db, tenant_id, "planner", model=getattr(chat, "model", ""),

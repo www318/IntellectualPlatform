@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 
 import type { ModelProfile } from "../../../../types";
 import { initials } from "./text";
+import { modelPickerLabel } from "../chat-panel-utils";
 
 export function ModelPicker({
   models,
@@ -12,6 +13,7 @@ export function ModelPicker({
   onSelect,
   onAuto,
   onManage,
+  loading = false,
 }: {
   models: ModelProfile[];
   selectedId: string;
@@ -21,10 +23,17 @@ export function ModelPicker({
   onSelect: (id: string) => void;
   onAuto: () => void;
   onManage: () => void;
+  loading?: boolean;
 }) {
   const boxRef = useRef<HTMLDivElement | null>(null);
   const selected = models.find((profile) => profile.id === selectedId) ?? null;
-  const label = auto || !selected ? "Auto" : selected.model;
+  const label = !auto && loading ? "加载中…" : modelPickerLabel(auto, selectedId, models);
+  const invalid = !auto && !loading && label !== "Auto" && label !== (selected?.model ?? "");
+  const triggerTitle = selected
+    ? `${selected.name} · ${selected.model} · ${selected.provider_name}${selected.enabled ? "" : "（已停用）"}`
+    : invalid
+      ? label
+      : "选择模型";
 
   useEffect(() => {
     if (!open) return;
@@ -38,11 +47,11 @@ export function ModelPicker({
   return (
     <div className={`ws-model-picker${open ? " is-open" : ""}`} ref={boxRef}>
       <button
-        className="ws-model-trigger"
+        className={`ws-model-trigger${invalid ? " is-invalid" : ""}`}
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
-        title={selected ? `${selected.name} · ${selected.model} · ${selected.provider_name}` : "选择模型"}
+        title={triggerTitle}
         onClick={onToggle}
       >
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">

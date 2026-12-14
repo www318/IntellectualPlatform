@@ -1,6 +1,18 @@
 # IPX 开发进度
 
-更新日期：2026-12-14
+更新日期：2026-12-15
+
+## Pegasus 优化 P0：模型调用控制与桌面可靠性（2026-12-14～15）
+
+依据 [Pegasus 优化方案](desktop/pegasus-optimization-plan.md) 与 [P0 验收记录](desktop/pegasus-optimization-acceptance.md)。本轮只把 P0（M01–M04、U01–U03）做到可复验；B01–B03、R01 未执行，不能标通过。
+
+- **调用授权（V154）**：新增 `model_call_authorizations` / `model_call_requests`（RLS + `ipx_app` GRANT），`model_usage.authorization_id`；`services/model_gateway/call_control.py` 按 run 建授权（默认 max 16、TTL 3600s、允许 answer/planner/memory/tool），`claim_model_request()` 用短事务 `SELECT … FOR UPDATE` 原子扣减额度、登记 request_key，拒绝也留 `denied` 行。`OpenAIChatClient.complete/stream` 每次 attempt（含重试、备用 provider、后台记忆）先 claim；超时记 `unknown` 不退额度，`ModelCallDenied` 穿透 planner/direct_answer/synthesis 不被吞掉，不允许 fallback 时 `FallbackChatClient` 不切换。run 起始事件带 `model_authorization_id`、`model_call_limit`、允许用途、allow_fallback；新增 `GET /api/runs/{run_id}/model-calls` 汇总授权/请求/按用途用量，未知花费返回 `unknown_cost` 与 `cost_usd: null`。
+- **请求契约**：`QueryRequest` / `AgentRunRequest` / `HarnessRunRequest` 加 `call_limits`（1..100，用途白名单、fallback、TTL）和 `memory_extraction`；`direct_answer` / `finalize` 在关闭时跳过自动记忆提取。`contracts/openapi/ipx-api-v1.json` 重新导出（414 paths / 505 operations），架构文档版本号同步 V154。
+- **桌面调用控制 UI**：发送前可选本轮上限（1/4/8/16/32，默认 16）与“后台提取记忆（会额外调用模型）”开关，明确提示关闭只影响新的提取且不自动备用；普通会话会传 `memory_extraction` 与 `call_limits`。回复下显示“模型调用 N / M 次”、已用尽/记忆跳过原因、按用途/模型的 tokens 行、“费用未知”；`ChatTurn` 完成后拉 `/api/runs/{id}/model-calls`，历史加载也恢复。模型选择不再静默从失效 profile 切 Auto：显示“模型已失效/模型已停用”、给出“使用 Auto”动作并可重选；模型目录会重新拉取，停用模型服务端拒绝且 mock 网关外发为 0。`ModelsPage` 新增“检查配置”（不发推理请求）与“真实测试（1 次）”（service 单次 `complete`、不重试、不记忆），结束显示“已调用 1 次，记忆提取已跳过”；后端为 `POST /api/model-profiles/{id}/test-connection`（`mode=config|inference`）。
+- **断流与刷新一致性**：流必须以 `[DONE]` 或非空 `finish_reason` 结束，否则抛 `model gateway stream ended before completion` 并 fail run（不再把半截回答当 completed）；`GET /api/agent/conversations/{id}` 增加 `runs`（状态/错误/答案），前端重新打开历史时把失败 run 恢复为失败气泡（刷新后不丢失失败态、不重发）。
+- **桌面可靠性**：900×600 两主题实测 U01（Skills 筛选/任务 6 个筛选 tab 全可达、无横向溢出）；U02 在真实 Monaco 用专用工作区文件逐字节验证 ⌘A/⌘V/⌘S/⌘Z/⇧⌘Z 与工具栏全选/撤销/重做、搜索框 ⌘A 作用域；U03 在 `chat-stream.ts` 加终态守卫，完成后迟到的 planner/step_started 事件不再改回“正在规划”，`ProcessTimeline` 在无步骤的完成消息上不再显示“正在规划步骤”。
+- **验证**：`npm run typecheck` 通过；desktop vitest **64 files / 448 passed**；`npm run tauri build` 成功（`Pegasus.app` 26.84 MiB、dmg 11.11 MiB，00:09）。后端全量 **2414 passed / 13 skipped / 1 failed / 84 errors**：84 errors 是未构建 MCP 七语言示例（既有环境问题），唯一 failure `test_db_pool.py::test_returned_connection_is_reused` 在基线 f530338 worktree 同样复现（非本轮回归，已记入 `docs/quality/known-test-failures.md`）。调用控制定向（含 M01/M03/M04 与 stream）均通过；UI 证据见 `build/desktop/qa/` 与 `/tmp` 日志。
+- **未执行**：B01–B03 的计数器样例/失败自动修复/回滚冲突检测没有产品级闭环（browser task 只在 Tauri 内、ux31 无 device、restore 无冲突检测），R01 所需构建摘要/产物追溯也未实现，均按“未执行”记录，不伪造；真实 DeepSeek 供应商本轮未做 M01–M04 验收，只在本地模拟供应商 + 真实后端/桌面路径完成。
 
 ## 桌面端全功能巡检与修复（2026-12-14）
 

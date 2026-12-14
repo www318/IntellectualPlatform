@@ -1,4 +1,6 @@
-import { type ChatTurn } from "./chat-stream";
+import { useEffect, useRef } from "react";
+import { client } from "../../api";
+import { type ChatTurn, type RunModelCallsView } from "./chat-stream";
 import { type ContextSnapshotSummary } from "@ipx/ui-contract";
 import { NO_KB } from "./chat-panel-utils";
 
@@ -17,8 +19,32 @@ export function useChatPanelModel(props: ChatPanelProps) {
   const stream = useChatPanelStream(core);
   const actions = useChatPanelActions(core, stream);
   const history = useChatPanelHistory(core);
-  const { changedFiles, turns, agents, bases, activePath } = core;
+  const { changedFiles, turns, agents, bases, activePath, setTurns } = core;
   const { assistantLabels } = stream;
+  const modelCallsRequested = useRef<Set<string>>(new Set());
+
+  // 运行结束后补一份服务端账本：回答/规划/记忆/重试各用了什么、还剩多少额度。
+  // 历史轮次同样适用；拉取失败的 run 在下次 turns 变化时允许重试。
+  useEffect(() => {
+    for (const turn of turns) {
+      if (turn.role !== "assistant" || !turn.runId || turn.streaming || turn.modelCalls) continue;
+      const runId = turn.runId;
+      if (modelCallsRequested.current.has(runId)) continue;
+      modelCallsRequested.current.add(runId);
+      client
+        .request<RunModelCallsView>(`/runs/${encodeURIComponent(runId)}/model-calls`)
+        .then((summary) => {
+          setTurns((current) =>
+            current.map((item) =>
+              item.role === "assistant" && item.runId === runId ? { ...item, modelCalls: summary } : item,
+            ),
+          );
+        })
+        .catch(() => {
+          modelCallsRequested.current.delete(runId);
+        });
+    }
+  }, [turns, setTurns]);
 
   const changed = changedFiles ?? [];
   // 「实际使用」只展示最近一次运行的账单与回执；草稿清单不能冒充已发送内容。

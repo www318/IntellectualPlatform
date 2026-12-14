@@ -5,7 +5,7 @@ import { toast } from "../../../ui";
 import { applyEvent, type ChatFileContext, type ChatStreamEvent, type ChatTurn } from "./chat-stream";
 import { processFromRunEvents, processUsage } from "./process";
 import { type FrozenChatContext } from "@ipx/ui-contract";
-import { turnId, basename, sleep, explicitModelProfileId } from "./chat-panel-utils";
+import { turnId, basename, sleep, explicitModelProfileId, modelSelectionIssue, callLimitsPayload } from "./chat-panel-utils";
 
 import type { ChatPanelCore } from "./useChatPanelCore";
 
@@ -21,6 +21,10 @@ export function useChatPanelStream(core: ChatPanelCore) {
     permissionMode,
     modelAuto,
     modelProfileId,
+    modelsLoaded,
+    refreshModels,
+    memoryExtraction,
+    callLimit,
     skillMode,
     skillIds,
     setDraft,
@@ -374,6 +378,22 @@ export function useChatPanelStream(core: ChatPanelCore) {
 
   async function submitChatQuestion(question: string, frozen: FrozenChatContext): Promise<void> {
     if (busyRef.current) return;
+    if (!modelAuto) {
+      if (!modelsLoaded) {
+        toast("模型列表仍在加载，请稍后再发送", "warn");
+        return;
+      }
+      const issue = modelSelectionIssue(modelAuto, modelProfileId, models);
+      if (issue) {
+        toast(
+          issue === "disabled"
+            ? "所选模型已停用，请改选其他模型或切回 Auto 后再发送"
+            : "所选模型已失效，请改选其他模型或切回 Auto 后再发送",
+          "warn",
+        );
+        return;
+      }
+    }
     const labels = assistantLabels();
     const assistantId = turnId();
     const now = Date.now();
@@ -439,6 +459,9 @@ export function useChatPanelStream(core: ChatPanelCore) {
           agent_id: agentId || null,
           // Auto 交给 Agent 绑定与 Harness 默认；否则用对话框里选定的模型。
           model_profile_id: explicitModelId,
+          // 本轮模型调用预算：自动/显式模型、规划、工具与记忆提取共用同一个上限。
+          call_limits: callLimitsPayload(callLimit, memoryExtraction),
+          memory_extraction: memoryExtraction,
           skill_selection: {
             mode: skillIds.length ? "explicit" : skillMode,
             skill_ids: skillIds,
@@ -540,6 +563,9 @@ export function useChatPanelStream(core: ChatPanelCore) {
         busyRef.current = false;
         setBusy(false);
         setStartedAt(null);
+        // 本轮期间管理员可能已停用/删除所选模型；刷新目录后才能明示配置失效，
+        // 而不是保留旧列表继续发送一个服务端会拒绝的 profile id。
+        void refreshModels();
       }
     }
   }

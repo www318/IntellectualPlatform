@@ -28,6 +28,7 @@ import re
 from typing import Any, Callable
 
 from services.agent_runtime.orchestrator import Plan, PlanStep, is_placeholder
+from services.model_gateway.call_control import ModelCallDenied
 from services.agent_runtime.remote_mcp import validate_arguments
 from services.agent_runtime.tool_selector import (
     build_arguments,
@@ -516,6 +517,8 @@ def build_plan(
                     planner, question, raw, deferred, by_name,
                 )
                 tool_search.update(expansion)
+        except ModelCallDenied:
+            raise
         except Exception:
             raw = []
 

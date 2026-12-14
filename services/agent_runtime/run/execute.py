@@ -76,6 +76,7 @@ from services.harness_plugins.rag_knowledge import (
     answer as knowledge_rag_answer,
 )
 from services.model_gateway.budget import check_budget
+from services.model_gateway.call_control import ModelCallDenied
 from services.model_gateway.client import get_chat_client, profile_client
 
 HARNESS_ENGINE = HarnessEngine()
@@ -130,6 +131,11 @@ async def execute_agent_run(
     a dropped stream never drops the execution record.
     """
     run_id = existing_run_id or run_id_override or str(uuid.uuid4())
+    # Stored on the incoming body: a resume rebuilds ``body`` as a bare
+    # QueryRequest below, so read the per-request switches before that.
+    memory_extraction_value = getattr(body, "memory_extraction", None)
+    memory_extraction = True if memory_extraction_value is None else bool(memory_extraction_value)
+    call_limits = getattr(body, "call_limits", None)
     requested_mode = str(getattr(body, "permission_mode", "default") or "default").strip().lower()
     if requested_mode not in {"default", "auto", "read_only"}:
         raise HTTPException(422, "Unknown permission mode")
@@ -514,6 +520,19 @@ async def execute_agent_run(
         queue_only=queue_only,
         audit_fn=audit,
     )
+    # One authorization record caps every outbound model attempt of this run
+    # (planner, answer, retries, fallback providers and background memory
+    # extraction). It is committed before any model call can claim it.
+    from services.model_gateway.call_control import ensure_run_authorization, install_call_context
+
+    model_authorization = ensure_run_authorization(
+        db,
+        tenant_id=auth["tenant"], user_id=auth["sub"], run_id=run_id,
+        conversation_id=conversation_id,
+        explicit_model=bool(requested_model_profile_id),
+        limits=call_limits,
+    )
+    install_call_context(model_authorization, purpose="answer")
     # 结构化附件随 run 落进 checkpoint：队列、审批恢复与重试都从同一处还原，
     # 不需要每个调用方各自记住再传一遍。写入失败不影响本轮执行。
     if getattr(body, "context", None) is not None:
@@ -534,6 +553,12 @@ async def execute_agent_run(
         "harness_kind": harness_config.kind if harness_config else "native",
         "model_profile_id": model_profile_id,
         "model": getattr(chat_client, "model", None),
+        "model_authorization_id": str(model_authorization["id"]),
+        "model_call_limit": int(model_authorization["max_requests"]),
+        "model_call_allowed_purposes": [
+            item for item in str(model_authorization["allowed_purposes"]).split(",") if item
+        ],
+        "model_call_allow_fallback": bool(model_authorization["allow_fallback"]),
     })
     from services.agent_runtime.capabilities import render_selected
     from services.agent_runtime.run.bundle import prepare_bundle
@@ -752,6 +777,7 @@ async def execute_agent_run(
                 audit_fn=audit,
                 snapshot_call=snapshot_call,
                 mark_snapshot_dispatched=mark_snapshot_dispatched,
+                memory_extraction=memory_extraction,
             )
         await emit({
             "type": "plan",
@@ -1002,6 +1028,17 @@ async def execute_agent_run(
             resume_owner=resume_owner,
             emit=emit,
             run_is_cancelled=run_is_cancelled,
+            memory_extraction=memory_extraction,
+        )
+    except ModelCallDenied as error:
+        # A denied call is a visible terminal reason, not a generic model
+        # failure and never falls through to a rule-based workaround.
+        await fail_run(
+            db,
+            tenant_id=auth["tenant"], run_id=run_id, user_id=auth["sub"], mode=mode,
+            message=str(error)[:1000], http_status=402,
+            http_detail=str(error), event_detail=str(error)[:1000],
+            update_index=True,
         )
     finally:
         # Run 作用域覆盖装配后的完整处理：规划、直答持久化、执行与收尾。

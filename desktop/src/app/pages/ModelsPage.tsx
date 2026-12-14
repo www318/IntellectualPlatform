@@ -10,6 +10,34 @@ import { Button, EmptyState, ErrorState, Input, Insight, LoadingState, PageHead,
 
 const KINDS = ["openai-compatible", "anthropic", "custom"];
 
+interface ModelConnectionTestCheck {
+  key: string;
+  ok: boolean;
+  detail?: string;
+}
+
+interface ModelConnectionTestResult {
+  ok: boolean;
+  mode: "config" | "inference";
+  message: string;
+  checks?: ModelConnectionTestCheck[];
+  reply?: string;
+  latency_ms?: number;
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  max_requests?: number;
+  memory_extraction?: boolean;
+  retries?: number;
+}
+
+const CHECK_LABELS: Record<string, string> = {
+  profile: "Profile",
+  provider: "供应商",
+  model: "模型",
+  endpoint: "服务地址",
+  credential: "凭证",
+};
+
 /**
  * 模型服务（供应商 + Profile）。
  *
@@ -29,8 +57,27 @@ export function ModelsPage() {
   const [editingProvider, setEditingProvider] = useState<ModelProvider | null>(null);
   const [editingProfile, setEditingProfile] = useState<ModelProfile | null>(null);
   const [profileProviderId, setProfileProviderId] = useState("");
+  const [connectionBusy, setConnectionBusy] = useState<string | null>(null);
+  const [connectionResults, setConnectionResults] = useState<Record<string, ModelConnectionTestResult>>({});
 
   const canManage = (user?.roles ?? []).includes("admin");
+
+  async function testConnection(profileId: string, mode: "config" | "inference") {
+    if (connectionBusy) return;
+    setConnectionBusy(`${profileId}:${mode}`);
+    try {
+      const result = await client.request<ModelConnectionTestResult>(
+        `/model-profiles/${encodeURIComponent(profileId)}/test-connection`,
+        { method: "POST", body: { mode } },
+      );
+      setConnectionResults((current) => ({ ...current, [profileId]: result }));
+      toast(result.ok ? (mode === "inference" ? "真实连接测试通过（1 次调用）" : "配置检查通过（未调用模型）") : result.message, result.ok ? "ok" : "warn");
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : String(cause), "error");
+    } finally {
+      setConnectionBusy(null);
+    }
+  }
 
   const load = useCallback(async (alive: () => boolean = () => true) => {
     setLoading(true);
@@ -264,6 +311,24 @@ export function ModelsPage() {
                 </span>
                 {canManage ? (
                   <span className="model-profile-actions">
+                    <button
+                      className="link-btn"
+                      type="button"
+                      disabled={connectionBusy !== null}
+                      title="只检查配置字段，不发送任何推理请求"
+                      onClick={() => void testConnection(profile.id, "config")}
+                    >
+                      {connectionBusy === `${profile.id}:config` ? "检查中…" : "检查配置"}
+                    </button>
+                    <button
+                      className="link-btn"
+                      type="button"
+                      disabled={connectionBusy !== null}
+                      title="真实推理测试：最多 1 次模型调用，不启用记忆提取，不重试，不使用备用模型"
+                      onClick={() => void testConnection(profile.id, "inference")}
+                    >
+                      {connectionBusy === `${profile.id}:inference` ? "测试中…" : "真实测试（1 次）"}
+                    </button>
                     <button className="link-btn" type="button" onClick={() => openProfileEdit(profile)}>
                       编辑
                     </button>
@@ -278,6 +343,30 @@ export function ModelsPage() {
                     </button>
                   </span>
                 ) : null}
+                {connectionResults[profile.id] ? (() => {
+                  const result = connectionResults[profile.id];
+                  return (
+                    <div className={`model-profile-test-result${result.ok ? " ok" : " warn"}`} role="status">
+                      <strong>{result.ok ? (result.mode === "inference" ? "真实测试通过" : "配置检查通过") : "未通过"}</strong>
+                      <span>{result.message}</span>
+                      {result.mode === "inference" && result.ok ? (
+                        <span className="muted">
+                          {result.latency_ms ?? 0}ms · {result.prompt_tokens ?? 0}+{result.completion_tokens ?? 0} tokens
+                          {" · "}调用上限 {result.max_requests ?? 1} 次 · 重试 {result.retries ?? 0} 次
+                        </span>
+                      ) : null}
+                      {result.checks && result.checks.length > 0 ? (
+                        <ul>
+                          {result.checks.map((check) => (
+                            <li key={check.key} className={check.ok ? "" : "warn"}>
+                              {(CHECK_LABELS[check.key] ?? check.key)}{check.ok ? " ✓" : " ✗"} · {check.detail}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </div>
+                  );
+                })() : null}
               </div>
             ))}
           </div>

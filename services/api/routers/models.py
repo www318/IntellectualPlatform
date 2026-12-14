@@ -401,6 +401,22 @@ class ChatContextRequest(BaseModel):
     attachments: list[ChatContextAttachmentRequest] = Field(default_factory=list, max_length=10)
 
 
+class CallLimitsRequest(BaseModel):
+    """Upper bounds for one run's outbound model requests.
+
+    ``None`` on a request means the platform default. The authorization is
+    created when the run starts and every attempt (including retries, fallback
+    models and background memory extraction) claims against it atomically.
+    """
+
+    max_requests: int = Field(default=16, ge=1, le=100)
+    allowed_purposes: list[Literal["answer", "planner", "memory", "tool", "rerank"]] = Field(
+        default_factory=lambda: ["answer", "planner", "memory", "tool"], max_length=5,
+    )
+    allow_fallback: bool | None = None
+    ttl_seconds: int = Field(default=3600, ge=60, le=86400)
+
+
 class QueryRequest(BaseModel):
     text_only: bool = Field(default=False, description="只生成回答，跳过工具规划，限只读普通对话")
     question: str = Field(min_length=2, max_length=2000)
@@ -426,6 +442,10 @@ class QueryRequest(BaseModel):
     """仅用于展示的能力快照备注，不参与授权或技能选择。"""
     context: ChatContextRequest | None = None
     """本轮附带的结构化材料（问题与附件分开传输）。"""
+    call_limits: CallLimitsRequest | None = None
+    """本次运行的外部模型调用授权上限；缺省使用平台默认值。"""
+    memory_extraction: bool | None = None
+    """是否在回答完成后执行记忆提取（默认 true）；false 时不下发后台模型调用。"""
 
     @field_validator("conversation_id", "agent_id", mode="before")
     @classmethod
@@ -451,6 +471,8 @@ class AgentRunRequest(BaseModel):
     capability_context: dict | None = None
     context: ChatContextRequest | None = None
     """排队/恢复路径同样携带结构化材料，重建运行时不丢失附件。"""
+    call_limits: CallLimitsRequest | None = None
+    memory_extraction: bool | None = None
 
 
 class TaskPreviewRequest(BaseModel):
@@ -496,6 +518,8 @@ class HarnessRunRequest(BaseModel):
     task_id: str | None = None
     permission_mode: Literal["default", "auto", "read_only"] = "default"
     model_profile_id: str | None = Field(default=None, max_length=64)
+    call_limits: CallLimitsRequest | None = None
+    memory_extraction: bool | None = None
 
 
 class AgentDelegateRequest(BaseModel):

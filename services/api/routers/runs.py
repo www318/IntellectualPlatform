@@ -508,9 +508,73 @@ async def get_run_events(
     )
 
 
+class ModelCallRequestView(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    authorization_id: str
+    request_key: str
+    purpose: str
+    model: str = ""
+    status: str
+    reason: str = ""
+    created_at: Any = None
+    finished_at: Any = None
+
+
+class ModelCallAuthorizationView(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    run_id: str
+    conversation_id: str | None = None
+    max_requests: int
+    used_requests: int
+    remaining_requests: int
+    allowed_purposes: list[str] = []
+    allow_fallback: bool = False
+    status: str
+    expires_at: Any = None
+    created_at: Any = None
+    updated_at: Any = None
+    requests: list[ModelCallRequestView] = []
+
+
+class RunModelUsageRow(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    purpose: str
+    model: str = ""
+    records: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    cached_input_tokens: int = 0
+    reasoning_tokens: int = 0
+    latency_ms: int = 0
+    cost_usd: float | None = None
+    unknown_cost: bool = False
+
+
+class RunModelCallsView(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    run_id: str
+    authorizations: list[ModelCallAuthorizationView] = []
+    usage: list[RunModelUsageRow] = []
+
+
 class ChangeDecisionRequest(BaseModel):
     decision: str
     note: str = ""
+
+
+@router.get("/api/runs/{run_id}/model-calls", response_model=RunModelCallsView, response_model_exclude_unset=True)
+def get_run_model_calls(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
+    """This run's model-call authorization, ledger and per-purpose usage."""
+    _authorized_run(db, auth, run_id)
+    from services.model_gateway.call_control import run_model_call_summary
+
+    return run_model_call_summary(db, auth["tenant"], run_id)
 
 
 @router.get("/api/runs/{run_id}/changes", response_model=ChangeSet, response_model_exclude_unset=True)

@@ -150,6 +150,19 @@ def map_event(
                 attributes[key] = str(event[key])
         if event.get("question_id"):
             attributes["question_id"] = str(event["question_id"])
+        # The per-run model-call authorization is part of the run record: the UI
+        # needs the same budget after a reload (the SSE event alone is ephemeral).
+        if event.get("model_authorization_id"):
+            attributes["model_authorization_id"] = str(event["model_authorization_id"])
+        if event.get("model_call_limit") is not None:
+            attributes["model_call_limit"] = max(0, int(event["model_call_limit"]))
+        if event.get("model_call_allowed_purposes") is not None:
+            attributes["model_call_allowed_purposes"] = [
+                str(item)[:40] for item in (event.get("model_call_allowed_purposes") or [])
+                if isinstance(item, str)
+            ]
+        if event.get("model_call_allow_fallback") is not None:
+            attributes["model_call_allow_fallback"] = bool(event["model_call_allow_fallback"])
     elif kind == "harness_started":
         event_type = "execution.harness.started"
         attributes.update({

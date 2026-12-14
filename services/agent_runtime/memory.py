@@ -621,12 +621,23 @@ def _extract_run_memories_task(tenant_id: str, user_id: str, agent_id: str | Non
 
     db = database.connect(tenant_id)
     try:
-        client = profile_client(db, tenant_id, model_profile_id) if model_profile_id else None
-        client = client or get_chat_client()
-        count = extract_run_memories(db, tenant_id, user_id, agent_id, conversation_id, run_id, client)
+        from services.model_gateway.call_control import ModelCallDenied, authorization_scope_for_run
+
+        # Background threads do not inherit the run task's ContextVar: re-attach
+        # the same authorization (purpose=memory) so extraction cannot spend
+        # more external calls than the answer's authorization allows.
+        with authorization_scope_for_run(db, tenant_id, run_id, purpose="memory"):
+            client = profile_client(db, tenant_id, model_profile_id) if model_profile_id else None
+            client = client or get_chat_client()
+            count = extract_run_memories(db, tenant_id, user_id, agent_id, conversation_id, run_id, client)
         if count:
             logger.info("stored %d memories for completed run %s", count, run_id)
         return count
+    except ModelCallDenied as denied:
+        # The rejection is recorded in model_call_requests; skipping memory is
+        # an optional enrichment failure and must not change the answer state.
+        logger.info("automatic memory extraction skipped for run %s: %s", run_id, denied)
+        return 0
     except Exception:
         logger.warning("automatic memory extraction failed for run %s", run_id, exc_info=True)
         return 0

@@ -3,7 +3,7 @@ import { type ConversationMessage, type ConversationSummary, type RunEventPage }
 import { toast } from "../../../ui";
 import { type ChatTurn } from "./chat-stream";
 import { contextBillFromRunEvents, contextSnapshotsFromRunEvents, processFromRunEvents, processUsage } from "./process";
-import { NO_KB, HISTORY_RUN_LIMIT, chatClock, chatDuration, stripContext, turnViewState } from "./chat-panel-utils";
+import { NO_KB, HISTORY_RUN_LIMIT, chatClock, chatDuration, restoreConversationTurns, stripContext, turnViewState } from "./chat-panel-utils";
 
 import type { ChatPanelCore } from "./useChatPanelCore";
 
@@ -117,23 +117,16 @@ export function useChatPanelHistory(core: ChatPanelCore) {
         title: string;
         knowledge_base_id: string | null;
         messages: ConversationMessage[];
+        runs?: Array<{
+          id: string;
+          status: string;
+          answer?: string | null;
+          error?: string | null;
+          created_at?: string | null;
+        }>;
       }>(`/agent/conversations/${encodeURIComponent(id)}`);
       if (request !== conversationRequestRef.current) return;
-      const restored: ChatTurn[] = (detail.messages ?? []).map((message, index) => {
-        const createdAt = message.created_at ? Date.parse(message.created_at) : undefined;
-        const text = message.role === "user" ? stripContext(message.content) : message.content;
-        if (message.role === "user") {
-          return { id: `h${index}`, role: "user", text, prompt: text, createdAt };
-        }
-        return {
-          id: `h${index}`,
-          role: "assistant",
-          text,
-          citations: message.citations ?? [],
-          runId: message.run_id ?? undefined,
-          createdAt,
-        };
-      });
+      const restored: ChatTurn[] = restoreConversationTurns(detail.messages ?? [], detail.runs ?? []);
       conversationRef.current = detail.id;
       setActiveConversationId(detail.id);
       // 必须对齐会话原本的知识库：服务端会校验 conversation 与 kb_id 一致，

@@ -69,6 +69,13 @@ def record_usage(
         pass
     usage_id = str(uuid.uuid4())
     try:
+        from services.model_gateway.call_control import current_call_context
+
+        call_context = current_call_context()
+        authorization_id = call_context.authorization_id if call_context is not None else None
+    except Exception:
+        authorization_id = None
+    try:
         # Accounting runs inside savepoints so a pricing or insert failure is
         # contained: the caller's transaction survives, the usage row keeps its
         # fact, and the gap is queryable through ``cost_status`` instead of
@@ -78,14 +85,14 @@ def record_usage(
             "INSERT INTO model_usage"
             "(id,tenant_id,purpose,model,provider,prompt_tokens,completion_tokens,"
             "cached_input_tokens,reasoning_tokens,cache_write_tokens,latency_ms,status,"
-            "run_id,agent_execution_id,step_id) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "run_id,agent_execution_id,step_id,authorization_id) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 usage_id, tenant_id, purpose[:40], model[:160], provider[:80],
                 int(prompt_tokens or 0), int(completion_tokens or 0),
                 int(cached_input_tokens or 0), int(reasoning_tokens or 0), int(cache_write_tokens or 0),
                 int(latency_ms or 0), status[:24],
-                run_id, agent_execution_id, (step_id or "")[:64] or None,
+                run_id, agent_execution_id, (step_id or "")[:64] or None, authorization_id,
             ),
         )
         if price:

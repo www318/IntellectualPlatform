@@ -1,9 +1,10 @@
+import { useState } from "react";
 import type { ChatPanelModel } from "./useChatPanelModel";
 import { type PermissionMode } from "../../../types";
 import { formatBytes } from "./chat-format";
 import { ComposerSelect } from "./chat/ComposerSelect";
 import { ModelPicker } from "./chat/ModelPicker";
-import { PERMISSION_OPTIONS, basename } from "./chat-panel-utils";
+import { PERMISSION_OPTIONS, basename, modelSelectionIssue, CALL_LIMIT_OPTIONS } from "./chat-panel-utils";
 
 
 /** 从 ChatPanel 原 JSX 原样拆出的ChatPanelComposer视图。 */
@@ -12,6 +13,7 @@ export function ChatPanelComposer({ model }: { model: ChatPanelModel }) {
     bases,
     agents,
     models,
+    modelsLoaded,
     kbId,
     setKbId,
     agentId,
@@ -22,6 +24,10 @@ export function ChatPanelComposer({ model }: { model: ChatPanelModel }) {
     setModelAuto,
     modelProfileId,
     setModelProfileId,
+    memoryExtraction,
+    setMemoryExtraction,
+    callLimit,
+    setCallLimit,
     modelMenuOpen,
     setModelMenuOpen,
     currentFileAttachmentId,
@@ -58,6 +64,17 @@ export function ChatPanelComposer({ model }: { model: ChatPanelModel }) {
     agentOptions,
     kbOptions,
   } = model;
+  const [budgetMenuOpen, setBudgetMenuOpen] = useState(false);
+  const modelIssue = modelAuto ? null : modelSelectionIssue(modelAuto, modelProfileId, models);
+  const modelIssueText = modelAuto
+    ? null
+    : !modelsLoaded
+      ? "模型列表仍在加载，稍后才能发送。"
+      : modelIssue === "disabled"
+        ? "所选模型已停用。请打开模型菜单改选，或手动切回 Auto。"
+        : modelIssue
+          ? "所选模型已失效或尚未选择。请打开模型菜单选择，或手动切回 Auto。"
+          : null;
 
   return (
           <div
@@ -185,6 +202,20 @@ export function ChatPanelComposer({ model }: { model: ChatPanelModel }) {
                       <path d="M12 3l2.1 4.7 5.1.6-3.8 3.5 1 5-4.4-2.4-4.4 2.4 1-5-3.8-3.5 5.1-.6z" />
                     </svg>
                   </button>
+                  <button
+                    className={`ws-agent-btn${budgetMenuOpen ? " on" : ""}${memoryExtraction ? "" : " is-muted"}`}
+                    type="button"
+                    aria-haspopup="dialog"
+                    aria-expanded={budgetMenuOpen}
+                    aria-label="本轮模型调用授权"
+                    title={`模型调用授权：本轮最多 ${callLimit} 次；后台记忆提取${memoryExtraction ? "开启" : "关闭"}`}
+                    onClick={() => setBudgetMenuOpen((open) => !open)}
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z" />
+                      <path d="m9 12 2 2 4-4" />
+                    </svg>
+                  </button>
                   <ComposerSelect
                     icon={(
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -247,6 +278,7 @@ export function ChatPanelComposer({ model }: { model: ChatPanelModel }) {
                   <ModelPicker
                     models={models}
                     selectedId={modelProfileId}
+                    loading={!modelsLoaded}
                     auto={modelAuto}
                     open={modelMenuOpen}
                     onToggle={() => setModelMenuOpen((open) => !open)}
@@ -284,6 +316,63 @@ export function ChatPanelComposer({ model }: { model: ChatPanelModel }) {
                 </div>
               </div>
             </div>
+            {modelIssueText ? (
+              <div className="ws-model-warning" role="alert">
+                <span>{modelIssueText}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModelAuto(true);
+                    setModelMenuOpen(false);
+                  }}
+                >
+                  使用 Auto
+                </button>
+              </div>
+            ) : null}
+            {budgetMenuOpen ? (
+              <div className="ws-budget-pop" role="dialog" aria-label="本轮模型调用授权">
+                <div className="ws-budget-head">
+                  <strong>本轮模型调用授权</strong>
+                  <button type="button" aria-label="关闭模型调用授权" onClick={() => setBudgetMenuOpen(false)}>
+                    ×
+                  </button>
+                </div>
+                <label className="ws-budget-check">
+                  <input
+                    type="checkbox"
+                    checked={memoryExtraction}
+                    onChange={(event) => setMemoryExtraction(event.target.checked)}
+                  />
+                  <span>后台提取记忆（会额外调用模型）</span>
+                </label>
+                <p className="ws-budget-note">
+                  {memoryExtraction
+                    ? "关闭本轮记忆提取不会影响已有记忆被检索；只是不再为本轮排队新的提取调用。"
+                    : "已关闭本轮记忆提取：不会排队额外模型调用；历史记忆仍可用于回答。"}
+                </p>
+                <div className="ws-budget-limit">
+                  <span>本轮最多调用</span>
+                  <div role="group" aria-label="本轮最多调用次数">
+                    {CALL_LIMIT_OPTIONS.map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={callLimit === value}
+                        className={callLimit === value ? "is-active" : ""}
+                        onClick={() => setCallLimit(value)}
+                      >
+                        {value}
+                      </button>
+                    ))}
+                  </div>
+                  <span>次</span>
+                </div>
+                <p className="ws-budget-note">
+                  回答、规划、重试、工具与记忆提取共用这个上限；达到上限后任务会失败并给出原因。本轮不允许自动切换备用模型。
+                </p>
+              </div>
+            ) : null}
             {skillMenuOpen ? (
               <div className="ws-skill-pop" role="dialog" aria-label="选择技能">
                 <div className="ws-skill-pop-head">

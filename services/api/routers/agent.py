@@ -698,6 +698,18 @@ class AgentMessage(BaseModel):
     created_at: Any = None
 
 
+class AgentConversationRun(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    status: str
+    answer: str | None = None
+    error: str | None = None
+    question: str | None = None
+    created_at: Any = None
+    updated_at: Any = None
+
+
 class AgentConversationDetail(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -707,6 +719,10 @@ class AgentConversationDetail(BaseModel):
     created_at: Any = None
     updated_at: Any = None
     messages: list[AgentMessage] = Field(default_factory=list)
+    # Failed/cancelled runs do not always have an assistant message row.  Keep
+    # their terminal state here so reopening a conversation cannot silently
+    # drop a failure and look as if the question is still unanswered.
+    runs: list[AgentConversationRun] = Field(default_factory=list)
 
 
 @router.get("/api/agent/tools", response_model=AgentBuiltinToolsResponse, response_model_exclude_unset=True)
@@ -1900,6 +1916,8 @@ async def create_agent_run(body: AgentRunRequest, auth=Depends(current_user), db
         model_profile_id=body.model_profile_id,
         skill_selection=body.skill_selection,
         capability_context=body.capability_context,
+        call_limits=body.call_limits,
+        memory_extraction=body.memory_extraction,
     )
     policy = {"allowed_tools": body.allowed_tools, "max_risk_level": body.max_risk_level}
     temporal_address = os.getenv("IPX_TEMPORAL_ADDRESS", "").strip()
@@ -2541,7 +2559,16 @@ def get_agent_conversation(conversation_id: str, auth=Depends(current_user), db=
     if not conversation:
         raise HTTPException(404, "Conversation not found")
     messages = db.execute("SELECT id,run_id,role,content,citations_json,created_at FROM agent_messages WHERE conversation_id=? ORDER BY sequence_no", (conversation_id,)).fetchall()
-    return {**dict(conversation), "messages": [{**dict(message), "citations": json.loads(message["citations_json"])} for message in messages]}
+    runs = db.execute(
+        "SELECT id,status,answer,error,question,created_at,updated_at FROM agent_runs "
+        "WHERE tenant_id=? AND user_id=? AND conversation_id=? ORDER BY created_at,id",
+        (auth["tenant"], auth["sub"], conversation_id),
+    ).fetchall()
+    return {
+        **dict(conversation),
+        "messages": [{**dict(message), "citations": json.loads(message["citations_json"])} for message in messages],
+        "runs": [dict(run) for run in runs],
+    }
 
 
 @router.delete("/api/agent/conversations/{conversation_id}")

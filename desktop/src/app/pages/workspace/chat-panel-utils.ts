@@ -1,4 +1,4 @@
-import type { ModelProfile, PermissionMode, ToolApproval } from "../../../types";
+import type { ConversationMessage, ModelProfile, PermissionMode, ToolApproval } from "../../../types";
 import { estimateTokens, type FrozenChatContext } from "@ipx/ui-contract";
 import type { ChatTurn } from "./chat-stream";
 
@@ -14,6 +14,10 @@ export const TEXT_FILE_NAMES = /^(?:dockerfile|makefile|readme|license|\.env)/i;
 
 export const MODEL_KEY = "ipx.desktop.chat.model";
 export const MODEL_AUTO_KEY = "ipx.desktop.chat.model.auto";
+export const MEMORY_EXTRACTION_KEY = "ipx.desktop.chat.memory";
+export const CALL_LIMIT_KEY = "ipx.desktop.chat.callLimit";
+export const DEFAULT_CALL_LIMIT = 16;
+export const CALL_LIMIT_OPTIONS = [1, 4, 8, 16, 32] as const;
 export const INSPECTOR_TAB_KEY = "ipx.desktop.workspace.inspector";
 /** 打开历史会话时最多补齐多少个 Run 的执行过程与账单。 */
 export const HISTORY_RUN_LIMIT = 8;
@@ -35,6 +39,50 @@ export function explicitModelProfileId(
   if (auto || !selectedId) return null;
   const selected = models.find((profile) => profile.id === selectedId);
   return selected?.enabled ? selectedId : null;
+}
+
+/**
+ * Why an explicit model selection can no longer be sent.
+ *
+ * The picker must not quietly fall back to Auto when the user explicitly picked a
+ * provider: that would spend money on a different model. Callers surface this
+ * reason and require the user to pick another model or confirm Auto.
+ */
+export function modelSelectionIssue(
+  auto: boolean,
+  selectedId: string,
+  models: readonly Pick<ModelProfile, "id" | "enabled">[],
+): "missing" | "disabled" | null {
+  if (auto) return null;
+  if (!selectedId) return "missing";
+  const selected = models.find((profile) => profile.id === selectedId);
+  if (!selected) return "missing";
+  return selected.enabled ? null : "disabled";
+}
+
+/** The call budget sent with each chat turn; memory is only an allowed purpose when enabled. */
+export function callLimitsPayload(maxRequests: number, memoryExtraction: boolean) {
+  return {
+    max_requests: maxRequests,
+    allowed_purposes: memoryExtraction
+      ? ["answer", "planner", "memory", "tool"]
+      : ["answer", "planner", "tool"],
+    ttl_seconds: 3600,
+    allow_fallback: false,
+  };
+}
+
+/** Human label for the model trigger; never display "Auto" for a broken explicit choice. */
+export function modelPickerLabel(
+  auto: boolean,
+  selectedId: string,
+  models: readonly Pick<ModelProfile, "id" | "model" | "enabled">[],
+): string {
+  if (auto) return "Auto";
+  if (!selectedId) return "选择模型";
+  const selected = models.find((profile) => profile.id === selectedId);
+  if (!selected) return "模型已失效";
+  return selected.enabled ? selected.model : "模型已停用";
 }
 
 export const PERMISSION_OPTIONS: { value: PermissionMode; label: string; title: string }[] = [
@@ -173,6 +221,72 @@ export const CONTEXT_MARKER = "\n\n以下是用户从工作区引用的文件，
 export function stripContext(text: string): string {
   const index = text.indexOf(CONTEXT_MARKER);
   return (index >= 0 ? text.slice(0, index) : text).trim();
+}
+
+/** A conversation can contain runs whose failure never produced an assistant message. */
+export interface ConversationRunState {
+  id: string;
+  status: string;
+  answer?: string | null;
+  error?: string | null;
+  question?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+/**
+ * Rebuild a conversation's display turns from persisted messages.  A failed
+ * run has only the user's message row; re-open must still show its failure
+ * instead of leaving an apparently unanswered question.
+ */
+export function restoreConversationTurns(
+  messages: readonly ConversationMessage[],
+  runs: readonly ConversationRunState[] = [],
+): ChatTurn[] {
+  const runById = new Map(runs.map((run) => [run.id, run]));
+  const answeredRunIds = new Set(
+    messages.filter((message) => message.role === "assistant" && message.run_id).map((message) => message.run_id as string),
+  );
+  const restored: ChatTurn[] = [];
+  messages.forEach((message, index) => {
+    const createdAt = message.created_at ? Date.parse(message.created_at) : undefined;
+    const text = message.role === "user" ? stripContext(message.content) : message.content;
+    if (message.role === "user") {
+      restored.push({ id: `h${index}`, role: "user", text, prompt: text, createdAt });
+    } else {
+      restored.push({
+        id: `h${index}`,
+        role: "assistant",
+        text,
+        citations: message.citations ?? [],
+        runId: message.run_id ?? undefined,
+        createdAt,
+      });
+    }
+    if (message.role !== "user" || !message.run_id) return;
+    const run = runById.get(message.run_id);
+    if (!run || answeredRunIds.has(run.id)) return;
+    if (run.status === "failed") {
+      restored.push({
+        id: `h${index}-failed`,
+        role: "assistant",
+        text: run.answer ?? "",
+        error: run.error || "运行失败",
+        runId: run.id,
+        createdAt: run.created_at ? Date.parse(run.created_at) : createdAt,
+      });
+    } else if (run.status === "cancelled") {
+      restored.push({
+        id: `h${index}-cancelled`,
+        role: "assistant",
+        text: "",
+        cancelled: true,
+        runId: run.id,
+        createdAt: run.created_at ? Date.parse(run.created_at) : createdAt,
+      });
+    }
+  });
+  return restored;
 }
 
 export function historyTime(value?: string | null): string {

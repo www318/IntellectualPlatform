@@ -4,10 +4,13 @@ import json
 import logging
 import os
 import time
+import uuid
 from dataclasses import dataclass
 from typing import AsyncIterator, Protocol
 
 import httpx
+
+from services.model_gateway import call_control
 
 logger = logging.getLogger("ipx.model_gateway")
 
@@ -85,7 +88,11 @@ class OpenAIChatClient:
         }
         started = time.monotonic()
         last_error: Exception | None = None
+        logical_id = uuid.uuid4().hex
         for attempt in range(self.max_retries + 1):
+            claim = call_control.claim_model_request(
+                f"complete:{logical_id}:{attempt}", model=self.model,
+            )
             try:
                 with httpx.Client(timeout=self.timeout, transport=self.transport) as client:
                     response = client.post(f"{self.base_url}/chat/completions", headers=headers, json=body)
@@ -106,6 +113,8 @@ class OpenAIChatClient:
                 usage = payload.get("usage") or {}
                 prompt_details = usage.get("prompt_tokens_details") or {}
                 completion_details = usage.get("completion_tokens_details") or {}
+                if claim is not None:
+                    claim.finish("completed")
                 return ChatResult(
                     text=text,
                     model=str(payload.get("model") or self.model),
@@ -117,7 +126,11 @@ class OpenAIChatClient:
                     latency_ms=int((time.monotonic() - started) * 1000),
                     reasoning=reasoning,
                 )
+            except call_control.ModelCallDenied:
+                raise
             except Exception as error:
+                if claim is not None:
+                    claim.finish(call_control.failure_status(error), str(error)[:500])
                 last_error = error
                 if attempt >= self.max_retries:
                     break
@@ -149,30 +162,58 @@ class OpenAIChatClient:
             "stream": True,
         }
         started = time.monotonic()
-        async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
-            async with client.stream("POST", f"{self.base_url}/chat/completions", headers=headers, json=body) as response:
-                if response.status_code in {429, 500, 502, 503, 504}:
-                    raise RuntimeError(f"model gateway returned HTTP {response.status_code}")
-                response.raise_for_status()
-                async for line in response.aiter_lines():
-                    if not line or not line.startswith("data:"):
-                        continue
-                    payload = line[len("data:"):].strip()
-                    if payload == "[DONE]":
-                        break
-                    try:
-                        chunk = json.loads(payload)
-                    except json.JSONDecodeError:
-                        continue
-                    if stats is not None:
-                        _absorb_stream_stats(chunk, stats)
-                    choices = chunk.get("choices") or [{}]
-                    delta = (choices[0].get("delta") or {}).get("content")
-                    if delta:
-                        yield str(delta)
-        if stats is not None:
-            stats.setdefault("model", self.model)
-            stats["latency_ms"] = int((time.monotonic() - started) * 1000)
+        claim = call_control.claim_model_request(
+            f"stream:{uuid.uuid4().hex}", model=self.model,
+        )
+        completed = False
+        saw_terminal = False
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
+                async with client.stream("POST", f"{self.base_url}/chat/completions", headers=headers, json=body) as response:
+                    if response.status_code in {429, 500, 502, 503, 504}:
+                        raise RuntimeError(f"model gateway returned HTTP {response.status_code}")
+                    response.raise_for_status()
+                    async for line in response.aiter_lines():
+                        if not line or not line.startswith("data:"):
+                            continue
+                        payload = line[len("data:"):].strip()
+                        if payload == "[DONE]":
+                            saw_terminal = True
+                            break
+                        try:
+                            chunk = json.loads(payload)
+                        except json.JSONDecodeError:
+                            continue
+                        if stats is not None:
+                            _absorb_stream_stats(chunk, stats)
+                        choices = chunk.get("choices") or [{}]
+                        if any(isinstance(choice, dict) and choice.get("finish_reason") for choice in choices):
+                            saw_terminal = True
+                        delta = (choices[0].get("delta") or {}).get("content")
+                        if delta:
+                            yield str(delta)
+            if not saw_terminal:
+                # A TCP/HTTP close after a few deltas is not a finished answer.
+                # Treating this as success would mark the run completed with a
+                # truncated reply and schedule follow-up (paid) work on it.
+                raise RuntimeError("model gateway stream ended before completion")
+            completed = True
+            if stats is not None:
+                stats.setdefault("model", self.model)
+                stats["latency_ms"] = int((time.monotonic() - started) * 1000)
+        except call_control.ModelCallDenied:
+            raise
+        except Exception as error:
+            if claim is not None:
+                claim.finish(call_control.failure_status(error), str(error)[:500])
+            raise
+        finally:
+            # A claim is never refunded: a closed/broken stream may already
+            # have consumed provider tokens, so only its outcome is recorded.
+            if claim is not None and not completed:
+                claim.finish("failed", "stream closed before completion")
+        if claim is not None:
+            claim.finish("completed")
 
 
 def _absorb_stream_stats(chunk: dict, stats: dict) -> None:
@@ -212,9 +253,16 @@ class FallbackChatClient:
 
     def complete(self, messages: list[dict[str, str]], *, temperature: float | None = None, max_tokens: int | None = None) -> ChatResult:
         last_error: Exception | None = None
-        for client in self.clients:
+        for index, client in enumerate(self.clients):
+            if index and not call_control.fallback_allowed():
+                raise RuntimeError(
+                    "model gateway request failed; fallback is not allowed by this authorization: "
+                    f"{last_error}"
+                )
             try:
                 return client.complete(messages, temperature=temperature, max_tokens=max_tokens)
+            except call_control.ModelCallDenied:
+                raise
             except Exception as error:
                 last_error = error
                 logger.warning("model %s failed; trying the next provider: %s", getattr(client, "model", ""), error)
@@ -236,13 +284,20 @@ class FallbackChatClient:
         answers.
         """
         last_error: Exception | None = None
-        for client in self.clients:
+        for index, client in enumerate(self.clients):
+            if index and not call_control.fallback_allowed():
+                raise RuntimeError(
+                    "model gateway request failed; fallback is not allowed by this authorization: "
+                    f"{last_error}"
+                )
             produced = False
             try:
                 async for chunk in client.stream(messages, temperature=temperature, max_tokens=max_tokens, stats=stats):
                     produced = True
                     yield chunk
                 return
+            except call_control.ModelCallDenied:
+                raise
             except Exception as error:
                 if produced:
                     raise

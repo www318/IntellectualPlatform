@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import re
 import uuid
-from typing import Any
+import os
+import time
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -311,3 +313,176 @@ def delete_profile(profile_id: str, auth=Depends(current_user), db=Depends(get_d
     audit(db, auth, "model_profile.delete", "model_profile", profile_id, {})
     db.commit()
     return None
+
+
+# ---------------------------------------------------------------------------
+# Model connection checks and the opt-in single-request inference test.
+# ---------------------------------------------------------------------------
+
+
+class ModelConnectionTestRequest(BaseModel):
+    #: ``config`` performs only local checks and never opens a network request.
+    mode: Literal["config", "inference"] = "config"
+
+
+class ModelConnectionTestCheck(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    key: str
+    ok: bool
+    detail: str = ""
+
+
+class ModelConnectionTestResult(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    ok: bool
+    mode: str
+    profile_id: str
+    provider_id: str = ""
+    provider_name: str = ""
+    model: str = ""
+    checks: list[ModelConnectionTestCheck] = []
+    message: str = ""
+    reply: str = ""
+    latency_ms: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    #: A real inference test is capped at exactly one request, with no memory
+    #: extraction and no retries. These fields make the bound visible to the UI.
+    max_requests: int = 0
+    memory_extraction: bool = False
+    retries: int = 0
+
+
+def _profile_connection_checks(db, tenant_id: str, profile_id: str):
+    row = db.execute(
+        "SELECT p.id, p.name, p.model, p.enabled, p.provider_id, "
+        "v.name AS provider_name, v.base_url AS provider_base_url, "
+        "v.auth_ref AS auth_ref, v.status AS provider_status "
+        "FROM model_profiles p JOIN model_providers v "
+        "ON v.id=p.provider_id AND v.tenant_id=p.tenant_id "
+        "WHERE p.id=? AND p.tenant_id=?",
+        (profile_id, tenant_id),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Model profile not found")
+    base_url = str(row["provider_base_url"] or "").strip() or os.getenv("IPX_CHAT_BASE_URL", "").strip()
+    auth_ref = str(row["auth_ref"] or "").strip()
+    credential_ok = not auth_ref or bool(os.getenv(auth_ref, "").strip())
+    checks = [
+        ModelConnectionTestCheck(
+            key="profile",
+            ok=bool(row["enabled"]),
+            detail="Profile 已启用" if row["enabled"] else "Profile 已停用",
+        ),
+        ModelConnectionTestCheck(
+            key="provider",
+            ok=str(row["provider_status"] or "") == "active",
+            detail="供应商启用" if str(row["provider_status"] or "") == "active" else "供应商已停用",
+        ),
+        ModelConnectionTestCheck(
+            key="model",
+            ok=bool(str(row["model"] or "").strip()),
+            detail=str(row["model"] or "未填写模型名"),
+        ),
+        ModelConnectionTestCheck(
+            key="endpoint",
+            ok=bool(base_url),
+            detail=base_url or "未配置服务地址（且无平台默认地址）",
+        ),
+        ModelConnectionTestCheck(
+            key="credential",
+            ok=credential_ok,
+            detail="未配置凭证引用" if not auth_ref else (
+                f"凭证 {auth_ref} 已配置" if credential_ok else f"凭证 {auth_ref} 对应环境变量为空"
+            ),
+        ),
+    ]
+    return row, checks, base_url
+
+
+@router.post(
+    "/api/model-profiles/{profile_id}/test-connection",
+    response_model=ModelConnectionTestResult,
+    response_model_exclude_unset=True,
+)
+def test_model_profile_connection(
+    profile_id: str,
+    body: ModelConnectionTestRequest,
+    auth=Depends(current_user),
+    db=Depends(get_db),
+):
+    """Check a model configuration; optionally send exactly one inference request.
+
+    Configuration mode is local-only. Inference mode never retries, never uses a
+    fallback provider and never schedules memory extraction: one click = at most
+    one outbound request. A failure after dispatch is reported as a consumed
+    attempt rather than retried.
+    """
+    require_admin(db, auth)
+    row, checks, _base_url = _profile_connection_checks(db, auth["tenant"], profile_id)
+    checks_ok = all(check.ok for check in checks)
+    base = {
+        "ok": checks_ok,
+        "mode": body.mode,
+        "profile_id": profile_id,
+        "provider_id": str(row["provider_id"] or ""),
+        "provider_name": str(row["provider_name"] or ""),
+        "model": str(row["model"] or ""),
+        "checks": checks,
+    }
+    if body.mode == "config":
+        return {
+            **base,
+            "message": "配置检查通过；未发送推理请求。" if checks_ok else "配置检查未通过；未发送推理请求。",
+        }
+    if not checks_ok:
+        return {**base, "ok": False, "message": "配置不可用，未发送推理请求。", "max_requests": 1}
+
+    from services.model_gateway.client import profile_client
+
+    # The single-profile client is intentional: no FallbackChatClient and
+    # max_retries=0. There is no memory/planner step in this endpoint at all.
+    client = profile_client(db, auth["tenant"], profile_id, timeout=15.0, max_retries=0)
+    if client is None:
+        return {**base, "ok": False, "message": "配置不完整，未发送推理请求。", "max_requests": 1}
+    started = time.monotonic()
+    try:
+        result = client.complete(
+            [{"role": "user", "content": "只回复：OK"}],
+            temperature=0.0,
+            max_tokens=8,
+        )
+    except Exception as error:  # noqa: BLE001 - shown to the operator as a test result
+        elapsed = int((time.monotonic() - started) * 1000)
+        return {
+            **base,
+            "ok": False,
+            "mode": "inference",
+            "message": f"真实推理失败：已调用 1 次（不重试，可能已计费）。{type(error).__name__}: {str(error)[:300]}",
+            "latency_ms": elapsed,
+            "max_requests": 1,
+            "memory_extraction": False,
+            "retries": 0,
+        }
+    latency_ms = int(getattr(result, "latency_ms", 0) or int((time.monotonic() - started) * 1000))
+    try:
+        audit(db, auth, "model_profile.test_connection", "model_profile", profile_id,
+              {"mode": "inference", "model": str(row["model"] or "")})
+        db.commit()
+    except Exception:
+        db.rollback()
+    return {
+        **base,
+        "ok": True,
+        "mode": "inference",
+        "message": "已调用 1 次，记忆提取已跳过（真实测试不启用记忆与重试）。",
+        "reply": str(result.text or "")[:500],
+        "latency_ms": latency_ms,
+        "prompt_tokens": int(getattr(result, "prompt_tokens", 0) or 0),
+        "completion_tokens": int(getattr(result, "completion_tokens", 0) or 0),
+        "max_requests": 1,
+        "memory_extraction": False,
+        "retries": 0,
+    }

@@ -55,6 +55,7 @@ async def finalize_run(
     resume_owner,
     emit,
     run_is_cancelled,
+    memory_extraction: bool = True,
 ):
             cancelled = run_is_cancelled()
             if cancelled:
@@ -191,7 +192,7 @@ async def finalize_run(
                 await verify_answer_guidance(
                     answer_text or summarize(outcomes), bundle=bundle, emit=emit
                 )
-                if not explicit_memories:
+                if memory_extraction and not explicit_memories:
                     try:
                         from services.agent_runtime.memory import schedule_run_extraction
 

@@ -83,6 +83,8 @@ async def create_harness_run(
         task_id=body.task_id,
         permission_mode=body.permission_mode,
         model_profile_id=body.model_profile_id,
+        call_limits=body.call_limits,
+        memory_extraction=body.memory_extraction,
     )
     policy = {"allowed_tools": body.allowed_tools, "max_risk_level": body.max_risk_level}
     return await execute_agent_run(

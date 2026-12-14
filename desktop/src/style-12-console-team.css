@@ -594,3 +594,31 @@
   outline-offset: 2px;
 }
 
+
+/* 模型连接测试：结果与检查项都在 Profile 行内展开，窄窗口自动换行。 */
+.model-profile-row { flex-wrap: wrap; }
+.model-profile-test-result {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+  margin: 2px 0 4px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--ipx-surface-2);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.model-profile-test-result.ok strong { color: var(--ipx-ok); }
+.model-profile-test-result.warn { color: var(--ipx-warn); }
+.model-profile-test-result ul {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.model-profile-test-result li.warn { color: var(--ipx-warn); }
