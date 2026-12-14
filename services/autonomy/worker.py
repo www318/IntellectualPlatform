@@ -16,6 +16,7 @@ import httpx
 
 from services.api import identity
 from services.api.database import connect, set_tenant_context
+from services.api.secrets import validate_startup
 
 logger = logging.getLogger("ipx.autonomy")
 
@@ -120,6 +121,9 @@ def main() -> None:
     if not enabled() and not args.once:
         logger.info("autonomy worker disabled (IPX_AUTONOMY_ENABLED)")
         return
+    # 派发时经 identity.service_token 签名，需要 IPX_INTERNAL_HMAC_SECRET。
+    # 未启用时进程不读任何密钥，所以校验放在这个早退之后。
+    validate_startup(required=("IPX_INTERNAL_HMAC_SECRET",))
     tick = max(5, int(os.getenv("IPX_AUTONOMY_TICK_SECONDS", "30")))
     while True:
         results = run_once(args.limit)

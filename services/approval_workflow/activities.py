@@ -23,7 +23,6 @@ from services.agent_runtime.durable import record_completed_call
 from services.agent_runtime.redaction import redact_json
 from services.agent_runtime.mcp_gateway import dispatch_remote_tool
 from services.api.secrets import secret
-from services.device_gateway import protocol
 
 
 def _audit(db, tenant_id: str, actor_id: str | None, action: str, execution_id: str, details: dict) -> None:
@@ -318,13 +317,18 @@ async def resume_agent_run(request: dict) -> str:
         return "NO_RUN"
 
     base = os.getenv("IPX_API_URL", "http://api:8000").rstrip("/")
+    path = f"/api/internal/agent/runs/{run_id}/resume"
     try:
-        headers = {"X-IPX-Internal": protocol.internal_token()}
+        # 内部恢复端点要求 HMAC 签名：把租户与 run_id（在 path 里）绑定在一起，
+        # 共享密钥持有者不能换租户名续跑别处的运行。
+        from services.api.internal_auth import signed_headers
+
+        headers = signed_headers("POST", path, tenant_id=request["tenant_id"], body=b"")
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(connect=5.0, read=30.0, write=10.0, pool=5.0)
         ) as client:
             response = await client.post(
-                f"{base}/api/internal/agent/runs/{run_id}/resume",
+                f"{base}{path}",
                 params={"tenant_id": request["tenant_id"]},
                 headers=headers,
             )

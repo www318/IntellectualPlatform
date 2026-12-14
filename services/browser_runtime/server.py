@@ -1,7 +1,8 @@
 """Browser Runtime 的内部 HTTP 服务。
 
 仅监听容器内部网络；CDP 端口不会从 nginx 暴露。所有业务接口要求
-``X-IPX-Internal-Token``（配置 ``IPX_INTERNAL_TOKEN`` 时）。
+``X-IPX-Internal-Token``（``IPX_INTERNAL_TOKEN`` 或 ``IPX_INTERNAL_TOKEN_FILE``）。
+未配置令牌时一律 403：放行等于把浏览器运行时裸露给容器网络里的任何进程。
 """
 from __future__ import annotations
 
@@ -40,8 +41,14 @@ def _authorize(token: str | None) -> None:
     expected = os.getenv("IPX_INTERNAL_TOKEN", "").strip()
     token_file = os.getenv("IPX_INTERNAL_TOKEN_FILE", "").strip()
     if token_file:
-        expected = Path(token_file).read_text(encoding="utf-8").strip()
-    if expected and token != expected:
+        try:
+            expected = Path(token_file).read_text(encoding="utf-8").strip()
+        except OSError:
+            # 挂载缺失时按"未配置"拒绝，而不是让请求以 500 结束。
+            expected = ""
+    if not expected:
+        raise HTTPException(status_code=403, detail="internal token is not configured")
+    if token != expected:
         raise HTTPException(status_code=403, detail="invalid internal token")
 
 

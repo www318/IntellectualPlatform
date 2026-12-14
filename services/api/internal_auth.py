@@ -20,7 +20,8 @@ Method + Path + SHA256(Body)**。任何字段被篡改（含把 body 里的 tena
 来源可信），再做 4、5、6。``verify_signed_request`` 是测试/便捷用的一步式
 封装。
 
-secret 取 ``IPX_INTERNAL_HMAC_SECRET``（缺省回退 ``IPX_SECRET_KEY``）。
+secret 取 ``IPX_INTERNAL_HMAC_SECRET``（缺省回退 ``IPX_SECRET_KEY``），
+文件优先（``<NAME>_FILE``），与其他读取点一致。
 body 一律按**原始字节**签名（``canonical_body`` 仅在调用方持有 dict 时提供
 键排序 JSON 规范化，客户端与服务端必须用同一种形式）。
 
@@ -44,6 +45,7 @@ from services.mcp_server.auth import (
     McpContext,
     canonical_signature,
 )
+from services.api.secrets import secret as _file_first_secret
 
 SIGNATURE_HEADER = HEADER_SIGNATURE
 TIMESTAMP_HEADER = HEADER_TIMESTAMP
@@ -87,12 +89,18 @@ class InternalAuthError(Exception):
 
 
 def _secret() -> str:
-    secret = os.getenv("IPX_INTERNAL_HMAC_SECRET") or os.getenv("IPX_SECRET_KEY")
-    if not secret:
+    # File first, like every other secret reader. Production mounts
+    # ``IPX_INTERNAL_HMAC_SECRET_FILE`` and blanks the environment variable, so
+    # reading only the environment here made the verifier check signatures
+    # against the repository's public compose default: callers that sign with
+    # the mounted file were rejected, and anyone who knew the default could
+    # forge a signature.
+    value = _file_first_secret("IPX_INTERNAL_HMAC_SECRET") or _file_first_secret("IPX_SECRET_KEY")
+    if not value:
         raise RuntimeError(
             "the internal HMAC channel requires IPX_INTERNAL_HMAC_SECRET"
         )
-    return secret
+    return value
 
 
 def canonical_body(body: bytes | str | dict | None) -> bytes:
@@ -248,11 +256,11 @@ def claim_nonce(
 ) -> None:
     """验证顺序第 3 步：nonce 原子认领。重复使用即重放，抛 ``replay``。"""
     current = time.time() if now is None else now
-    seen_at = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(current))
+    # PostgreSQL converts epoch seconds to an absolute timestamptz in any session zone.
     claimed = db.execute(
         "INSERT INTO internal_request_nonces(nonce,tenant_id,method,path,seen_at) "
-        "VALUES(?,?,?,?,?) ON CONFLICT (nonce) DO NOTHING RETURNING nonce",
-        (nonce, str(tenant_id), method.upper(), path, seen_at),
+        "VALUES(?,?,?,?,to_timestamp(?)) ON CONFLICT (nonce) DO NOTHING RETURNING nonce",
+        (nonce, str(tenant_id), method.upper(), path, current),
     ).fetchone()
     db.execute(
         "DELETE FROM internal_request_nonces WHERE seen_at < now() - interval '"

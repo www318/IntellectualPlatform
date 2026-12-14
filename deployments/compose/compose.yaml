@@ -7,7 +7,7 @@ services:
       args:
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     environment:
-      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${IPX_DB_APP_PASSWORD:-${POSTGRES_PASSWORD:-change-this-local-password}}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_SECRET_KEY: ${IPX_SECRET_KEY:-local-compose-change-this-secret}
       IPX_JWT_SECRET: ${IPX_JWT_SECRET:-replace-this-local-secret-with-32-bytes-minimum}
       # The API verifies tokens; it does not issue them.
@@ -94,7 +94,7 @@ services:
       # Browser Runtime：Agent 通过内部 HTTP 调用独立浏览器服务，不在 API 进程内启动 Moli。
       IPX_BROWSER_RUNTIME_ENABLED: ${IPX_BROWSER_RUNTIME_ENABLED:-true}
       IPX_BROWSER_RUNTIME_URL: http://browser-runtime:8000
-      IPX_INTERNAL_TOKEN: ${IPX_INTERNAL_TOKEN:-}
+      IPX_INTERNAL_TOKEN: ${IPX_INTERNAL_TOKEN:-local-compose-internal-token-change-this}
       # Agent 工作区：本地目录隔离；api / mcp-server / agent-worker 共用同一卷。
       IPX_WORKSPACE_ROOT: /var/lib/ipx/workspaces
       IPX_WORKSPACE_MAX_FILES: ${IPX_WORKSPACE_MAX_FILES:-200}
@@ -184,7 +184,7 @@ services:
     command: ["python", "-m", "services.device_gateway.server"]
     restart: unless-stopped
     environment:
-      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${IPX_DB_APP_PASSWORD:-${POSTGRES_PASSWORD:-change-this-local-password}}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
       IPX_DEVICE_GATEWAY_PORT: "8110"
       IPX_LOG_LEVEL: ${IPX_LOG_LEVEL:-INFO}
@@ -222,7 +222,7 @@ services:
       DATABASE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-ipx}
       # Non-superuser on purpose: the tenant isolation guarantee is RLS.
       DATABASE_USER: ${IPX_DB_APP_USER:-ipx_app}
-      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-change-this-local-password}
+      DATABASE_PASSWORD: ${IPX_DB_APP_PASSWORD:-${POSTGRES_PASSWORD:-change-this-local-password}}
       IPX_JWT_SECRET: ${IPX_JWT_SECRET:-replace-this-local-secret-with-32-bytes-minimum}
       # Shared secret for the service-to-service token exchange.
       IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
@@ -260,6 +260,9 @@ services:
       # The application connects as a non-superuser role so that RLS is
       # actually enforced; a superuser bypasses row level security.
       IPX_DB_APP_USER: ${IPX_DB_APP_USER:-ipx_app}
+      # Read by ../postgres/init/01-create-app-role.sh inside this container; it
+      # must stay in sync with the password in the IPX_DATABASE_URL DSNs.
+      IPX_DB_APP_PASSWORD: ${IPX_DB_APP_PASSWORD:-${POSTGRES_PASSWORD:-change-this-local-password}}
     # Internal services bind to loopback by default; the edge is the only public port.
     ports: ["127.0.0.1:${IPX_POSTGRES_PORT:-55432}:5432"]
     volumes:
@@ -360,7 +363,7 @@ services:
       args:
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     environment:
-      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${IPX_DB_APP_PASSWORD:-${POSTGRES_PASSWORD:-change-this-local-password}}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
       IPX_MCP_ALLOWED_HOSTS: mcp-server:8104,localhost:8104
       IPX_DOCUMENT_IR: ${IPX_DOCUMENT_IR:-off}
@@ -544,7 +547,7 @@ services:
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     command: ["python", "-m", "services.feishu_connector.worker"]
     environment:
-      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${IPX_DB_APP_PASSWORD:-${POSTGRES_PASSWORD:-change-this-local-password}}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_SECRET_KEY: ${IPX_SECRET_KEY:-local-compose-change-this-secret}
       IPX_JWT_SECRET: ${IPX_JWT_SECRET:-replace-this-local-secret-with-32-bytes-minimum}
       IPX_API_URL: http://api:8000
@@ -576,7 +579,7 @@ services:
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     command: ["python", "-m", "services.ingestion_worker.worker"]
     environment:
-      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${IPX_DB_APP_PASSWORD:-${POSTGRES_PASSWORD:-change-this-local-password}}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_DOCUMENT_IR: ${IPX_DOCUMENT_IR:-off}
       # IPX Context：摄取后抽取时序事实；检索时把当前事实交给模型。
       IPX_CONTEXT_FACTS: ${IPX_CONTEXT_FACTS:-false}
@@ -631,7 +634,7 @@ services:
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     command: ["python", "-m", "services.knowledge_graph.worker"]
     environment:
-      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${IPX_DB_APP_PASSWORD:-${POSTGRES_PASSWORD:-change-this-local-password}}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_GRAPH_ENABLED: ${IPX_GRAPH_ENABLED:-false}
       IPX_GRAPH_MAX_ENTITIES: ${IPX_GRAPH_MAX_ENTITIES:-64}
       IPX_CONTEXT_FACTS: ${IPX_CONTEXT_FACTS:-false}
@@ -658,7 +661,7 @@ services:
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     command: ["python", "-m", "services.outbox_relay.relay"]
     environment:
-      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${IPX_DB_APP_PASSWORD:-${POSTGRES_PASSWORD:-change-this-local-password}}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_OUTBOX_RELAY_ENABLED: ${IPX_OUTBOX_RELAY_ENABLED:-true}
       IPX_OUTBOX_POLL_INTERVAL_SECONDS: ${IPX_OUTBOX_POLL_INTERVAL_SECONDS:-2}
       IPX_OUTBOX_BATCH_SIZE: ${IPX_OUTBOX_BATCH_SIZE:-20}
@@ -689,7 +692,7 @@ services:
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     command: ["python", "-m", "services.ingestion_worker.experience_jobs"]
     environment:
-      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${IPX_DB_APP_PASSWORD:-${POSTGRES_PASSWORD:-change-this-local-password}}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_EXPERIENCE_QUEUE: ${IPX_EXPERIENCE_QUEUE:-ipx.experience.events}
       IPX_RABBITMQ_HOST: rabbitmq
       IPX_RABBITMQ_USER: ${RABBITMQ_USER:-ipx}
@@ -710,7 +713,7 @@ services:
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     command: ["python", "-m", "services.ingestion_worker.reconcile"]
     environment:
-      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${IPX_DB_APP_PASSWORD:-${POSTGRES_PASSWORD:-change-this-local-password}}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_VECTOR_BACKEND: ${IPX_VECTOR_BACKEND:-qdrant}
       IPX_QDRANT_URL: ${IPX_QDRANT_URL:-http://qdrant:6333}
       IPX_QDRANT_COLLECTION: ${IPX_QDRANT_COLLECTION:-ipx_chunks_1024}
@@ -840,7 +843,7 @@ services:
     environment:
       IPX_TEMPORAL_ADDRESS: temporal:7233
       IPX_TEMPORAL_TASK_QUEUE: ipx-approvals
-      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${IPX_DB_APP_PASSWORD:-${POSTGRES_PASSWORD:-change-this-local-password}}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_MCP_ALLOWED_HOSTS: ${IPX_MCP_ALLOWED_HOSTS:-mcp-server,localhost}
       IPX_MCP_TOKEN_DEMO: ${IPX_MCP_TOKEN_DEMO:-}
       IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
@@ -858,7 +861,7 @@ services:
     command: ["python", "-m", "services.plugin_platform.worker"]
     restart: unless-stopped
     environment:
-      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${IPX_DB_NAME:-ipx}}
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${IPX_DB_APP_PASSWORD:-${POSTGRES_PASSWORD:-change-this-local-password}}@postgres:5432/${IPX_DB_NAME:-ipx}}
       IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
       IPX_PLUGIN_DATA_DIR: /app/data/plugins
       IPX_PLUGIN_CONTAINER_ENABLED: ${IPX_PLUGIN_CONTAINER_ENABLED:-false}
@@ -879,7 +882,7 @@ services:
     environment:
       IPX_TEMPORAL_ADDRESS: temporal:7233
       IPX_AGENT_TASK_QUEUE: ipx-agent-runs
-      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${IPX_DB_APP_PASSWORD:-${POSTGRES_PASSWORD:-change-this-local-password}}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_MCP_SERVER_URL: http://mcp-server:8104/mcp
       IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
       IPX_MCP_ALLOWED_HOSTS: ${IPX_MCP_ALLOWED_HOSTS:-mcp-server,localhost}
@@ -921,7 +924,7 @@ services:
     command: ["python", "-m", "services.autonomy.worker"]
     restart: unless-stopped
     environment:
-      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${IPX_DB_APP_PASSWORD:-${POSTGRES_PASSWORD:-change-this-local-password}}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_IDENTITY_URL: http://identity:8081
       IPX_INTERNAL_HMAC_SECRET: ${IPX_INTERNAL_HMAC_SECRET:-local-compose-hmac-change-this}
       IPX_AUTONOMY_ENABLED: ${IPX_AUTONOMY_ENABLED:-false}
@@ -942,7 +945,7 @@ services:
     restart: unless-stopped
     environment:
       IPX_TEMPORAL_ADDRESS: temporal:7233
-      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${IPX_DB_APP_PASSWORD:-${POSTGRES_PASSWORD:-change-this-local-password}}@postgres:5432/${POSTGRES_DB:-ipx}}
     volumes: ["ipx-data:/app/data"]
     depends_on:
       temporal: { condition: service_started }
@@ -958,7 +961,7 @@ services:
     command: ["python", "-m", "services.team.worker"]
     restart: unless-stopped
     environment:
-      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${IPX_DB_APP_PASSWORD:-${POSTGRES_PASSWORD:-change-this-local-password}}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_TEMPORAL_ADDRESS: temporal:7233
       IPX_COLLABORATION_TASK_QUEUE: ${IPX_COLLABORATION_TASK_QUEUE:-ipx-collaboration}
       # 协作运行会调用模型汇总结果，同样需要平台默认模型配置。
@@ -984,7 +987,7 @@ services:
     command: ["python", "-m", "services.team.dispatch_worker"]
     restart: unless-stopped
     environment:
-      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${IPX_DB_APP_PASSWORD:-${POSTGRES_PASSWORD:-change-this-local-password}}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_COLLABORATION_POLL_SECONDS: ${IPX_COLLABORATION_POLL_SECONDS:-2}
       IPX_COLLABORATION_LEASE_SECONDS: ${IPX_COLLABORATION_LEASE_SECONDS:-120}
       # Worker 直接调用 Agent，需要与 API 相同的平台模型配置。
@@ -1009,7 +1012,7 @@ services:
     command: ["python", "-m", "services.connector_hub.worker"]
     restart: unless-stopped
     environment:
-      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${IPX_DB_APP_PASSWORD:-${POSTGRES_PASSWORD:-change-this-local-password}}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_TEMPORAL_ADDRESS: temporal:7233
       IPX_TEMPORAL_TASK_QUEUE: ipx-connector-sync
       IPX_CONNECTOR_INGEST: ${IPX_CONNECTOR_INGEST:-dispatch}
@@ -1179,7 +1182,7 @@ services:
       IPX_BROWSER_RUNTIME_OBEY_ROBOTS: "true"
       IPX_BROWSER_RUNTIME_ALLOW_PRIVATE_HOSTS: "false"
       IPX_BROWSER_RUNTIME_TENANT_BUDGET: ${IPX_BROWSER_RUNTIME_TENANT_BUDGET:-60}
-      IPX_INTERNAL_TOKEN: ${IPX_INTERNAL_TOKEN:-}
+      IPX_INTERNAL_TOKEN: ${IPX_INTERNAL_TOKEN:-local-compose-internal-token-change-this}
       IPX_REDIS_URL: redis://redis:6379/0
     expose: ["8000", "9222"]
     volumes: ["browser-profiles:/var/lib/ipx/browser-profiles"]
@@ -1202,12 +1205,12 @@ services:
     command: ["python", "-m", "services.browser_runtime.worker"]
     restart: unless-stopped
     environment:
-      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/${POSTGRES_DB:-ipx}}
+      IPX_DATABASE_URL: ${IPX_DATABASE_URL:-postgresql://${IPX_DB_APP_USER:-ipx_app}:${IPX_DB_APP_PASSWORD:-${POSTGRES_PASSWORD:-change-this-local-password}}@postgres:5432/${POSTGRES_DB:-ipx}}
       IPX_TEMPORAL_ADDRESS: temporal:7233
       IPX_WEB_CRAWL_TASK_QUEUE: ipx-web-crawl
       IPX_BROWSER_RUNTIME_ENABLED: "true"
       IPX_BROWSER_RUNTIME_URL: http://browser-runtime:8000
-      IPX_INTERNAL_TOKEN: ${IPX_INTERNAL_TOKEN:-}
+      IPX_INTERNAL_TOKEN: ${IPX_INTERNAL_TOKEN:-local-compose-internal-token-change-this}
       IPX_REDIS_URL: redis://redis:6379/0
       IPX_CONNECTOR_INGEST: ${IPX_CONNECTOR_INGEST:-dispatch}
       IPX_CONNECTOR_MAX_BYTES: ${IPX_CONNECTOR_MAX_BYTES:-20971520}

@@ -32,6 +32,7 @@ from services.device_gateway.registry import (
     registry,
 )
 from services.agent_runtime import device_catalog
+from services.api.secrets import validate_startup
 
 logger = logging.getLogger("ipx.device_gateway")
 
@@ -445,6 +446,8 @@ def main() -> None:
     import uvicorn
 
     logging.basicConfig(level=os.getenv("IPX_LOG_LEVEL", "INFO"))
+    # 设备令牌与内部令牌都由 IPX_INTERNAL_HMAC_SECRET 派生（见 protocol._key）。
+    validate_startup(required=("IPX_INTERNAL_HMAC_SECRET",))
     uvicorn.run(
         "services.device_gateway.server:app",
         host=os.getenv("IPX_DEVICE_GATEWAY_HOST", "0.0.0.0"),

@@ -17,6 +17,9 @@ SECRET = "security-test-internal-secret"
 
 @pytest.fixture(autouse=True)
 def _secret(monkeypatch):
+    # 文件优先：开发机上若残留 *_FILE 变量会盖掉这里的测试密钥。
+    monkeypatch.delenv("IPX_INTERNAL_HMAC_SECRET_FILE", raising=False)
+    monkeypatch.delenv("IPX_SECRET_KEY_FILE", raising=False)
     monkeypatch.setenv("IPX_INTERNAL_HMAC_SECRET", SECRET)
 
 
@@ -43,6 +46,63 @@ def test_begin_verification_accepts_valid_signature():
     assert signed_tenant == tenant_id
     assert nonce == headers["x-ipx-nonce"]
     assert identity.agent_id == "context-worker"
+
+
+def _resign(headers: dict, secret: str, method: str, path: str, body: bytes) -> dict:
+    """用指定密钥重签一组已有的签名头。"""
+    from services.api.internal_auth import SIGNATURE_HEADER, _context_from_headers, canonical_body
+    from services.mcp_server.auth import canonical_signature
+
+    context = _context_from_headers(headers)
+    return {
+        **headers,
+        SIGNATURE_HEADER: canonical_signature(secret, context, method, path, canonical_body(body)),
+    }
+
+
+def test_file_secret_wins_over_the_public_env_default(tmp_path, monkeypatch):
+    """生产形态：密钥来自挂载文件，env 里留着仓库公开的 compose 默认值。
+
+    用文件密钥签的请求必须通过；用公开默认值伪造的签名必须被拒。
+    """
+    from services.api.internal_auth import InternalAuthError, begin_verification, signed_headers
+
+    file_secret = "file-mounted-internal-secret-at-least-32b"
+    secret_file = tmp_path / "ipx_internal_hmac_secret"
+    secret_file.write_text(file_secret + "\n", encoding="utf-8")
+    monkeypatch.setenv("IPX_INTERNAL_HMAC_SECRET_FILE", str(secret_file))
+    monkeypatch.setenv("IPX_INTERNAL_HMAC_SECRET", "local-compose-hmac-change-this")
+
+    tenant_id = str(uuid.uuid4())
+    body = b'{"hello":"world"}'
+    path = "/internal/context/extractions"
+
+    headers = signed_headers("POST", path, tenant_id=tenant_id, body=body)
+    signed_tenant, _, _ = begin_verification("POST", path, tenant_id="", body=body, headers=headers)
+    assert signed_tenant == tenant_id
+
+    forged = _resign(headers, "local-compose-hmac-change-this", "POST", path, body)
+    with pytest.raises(InternalAuthError) as excinfo:
+        begin_verification("POST", path, tenant_id="", body=body, headers=forged)
+    assert excinfo.value.reason == "bad_signature"
+
+
+def test_file_secret_works_without_any_env_value(tmp_path, monkeypatch):
+    """env 里完全没有密钥时，只靠 *_FILE 也能完成签名与验签。"""
+    from services.api.internal_auth import begin_verification, signed_headers
+
+    secret_file = tmp_path / "ipx_internal_hmac_secret"
+    secret_file.write_text("file-only-internal-secret-at-least-32-bytes", encoding="utf-8")
+    monkeypatch.setenv("IPX_INTERNAL_HMAC_SECRET_FILE", str(secret_file))
+    monkeypatch.delenv("IPX_INTERNAL_HMAC_SECRET", raising=False)
+    monkeypatch.delenv("IPX_SECRET_KEY", raising=False)
+
+    tenant_id = str(uuid.uuid4())
+    body = b"{}"
+    path = "/internal/context/facts/extract"
+    headers = signed_headers("POST", path, tenant_id=tenant_id, body=body)
+    signed_tenant, _, _ = begin_verification("POST", path, tenant_id="", body=body, headers=headers)
+    assert signed_tenant == tenant_id
 
 
 @pytest.mark.parametrize("tamper", ["method", "path", "body", "signature"])

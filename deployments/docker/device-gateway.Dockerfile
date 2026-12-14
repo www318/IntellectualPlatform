@@ -13,7 +13,8 @@ WORKDIR /app
 RUN pip install --no-cache-dir \
     "fastapi>=0.115,<1" \
     "uvicorn[standard]>=0.30,<1" \
-    "psycopg[binary]>=3.2,<4" \
+    # pool：services/api/database.py 用 psycopg_pool 做连接池，缺了会在懒加载时报错。
+    "psycopg[binary,pool]>=3.2,<4" \
     "httpx>=0.27,<1"
 
 # 网关只用到 services/device_gateway、services/api 里的 database/secrets，

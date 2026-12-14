@@ -9,9 +9,13 @@ from temporalio.worker import Worker
 
 from services.approval_workflow.workflow import ApprovalWorkflow
 from services.approval_workflow.activities import finish_approval, resume_agent_run
+from services.api.secrets import validate_startup
 
 
 async def main() -> None:
+    # 审批通过的 MCP 调用与运行恢复都用 IPX_INTERNAL_HMAC_SECRET 签名。放在
+    # Temporal 重连循环之前：strict 模式下缺密钥直接退出，而不是重试 60 次。
+    validate_startup(required=("IPX_INTERNAL_HMAC_SECRET",))
     client = None
     for attempt in range(60):
         try:

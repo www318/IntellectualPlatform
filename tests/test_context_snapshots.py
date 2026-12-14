@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import uuid
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import register_account
+from conftest import register_account, runtime_app_connection, runtime_connection
 from services.api import database
 from services.api.main import app
 from services.context_engine.attachments import normalize_attachments
@@ -258,3 +259,217 @@ def test_purge_only_clears_expired_bodies(account):
         assert item["bytes"] > 0
     finally:
         db.close()
+
+
+# ---------------------------------------------------------------------------
+# V152：三张租户表补 RLS + 补 ipx_app 授权 + 跨租户清理函数。
+#
+# 测试套件默认以超级用户连接（旁路 RLS 便于布置数据），所以隔离必须切到运行时
+# 角色 ipx_app 来验证：``runtime_connection`` 是裸 psycopg 连接，``runtime_app_connection``
+# 套了服务层的 ``?`` 占位符与字典行。
+# ---------------------------------------------------------------------------
+
+_TENANT_TABLES = ("context_snapshots", "context_snapshot_items", "agent_skill_bindings")
+
+
+def _bind_skill(db, tenant_id: str) -> str:
+    binding_id = str(uuid.uuid4())
+    db.execute(
+        "INSERT INTO agent_skill_bindings(id,tenant_id,agent_id,skill_id,version,enabled) "
+        "VALUES(?,?,?,?,1,TRUE)",
+        (binding_id, tenant_id, str(uuid.uuid4()), str(uuid.uuid4())),
+    )
+    db.commit()
+    return binding_id
+
+
+def _seed_tenant_rows(account: dict) -> dict:
+    """给一个租户各布置一行快照、快照条目、技能绑定与 nonce。"""
+    tenant_id, user_id = _tenant(account), account["user"]["id"]
+    nonce = f"nonce-{uuid.uuid4().hex}"
+    db = database.connect(tenant_id)
+    try:
+        summary = _make_snapshot(db, tenant_id, user_id, str(uuid.uuid4()))
+        binding_id = _bind_skill(db, tenant_id)
+        db.execute(
+            "INSERT INTO internal_request_nonces(nonce,tenant_id,method,path) "
+            "VALUES(?,?,'POST','/internal/context/facts/extract')",
+            (nonce, tenant_id),
+        )
+        db.commit()
+    finally:
+        db.close()
+    return {
+        "tenant_id": tenant_id,
+        "snapshot_id": summary["snapshot_id"],
+        "binding_id": binding_id,
+        "nonce": nonce,
+    }
+
+
+def _seed_expired_snapshot(account: dict) -> str:
+    """一份正文已到保留期的快照；返回 snapshot_id。"""
+    tenant_id, user_id = _tenant(account), account["user"]["id"]
+    db = database.connect(tenant_id)
+    try:
+        summary = _make_snapshot(db, tenant_id, user_id, str(uuid.uuid4()))
+        db.execute(
+            "UPDATE context_snapshot_items SET content_retained_until=now() - interval '1 day' "
+            "WHERE tenant_id=? AND snapshot_id=? AND kind='file'",
+            (tenant_id, summary["snapshot_id"]),
+        )
+        db.commit()
+    finally:
+        db.close()
+    return summary["snapshot_id"]
+
+
+def _expired_bodies_left() -> int:
+    db = database.connect()
+    try:
+        return int(
+            db.execute(
+                "SELECT count(*) FROM context_snapshot_items "
+                "WHERE content IS NOT NULL AND content_retained_until IS NOT NULL "
+                "AND content_retained_until <= now()"
+            ).fetchone()[0]
+        )
+    finally:
+        db.close()
+
+
+def test_rls_hides_every_tenant_row_without_a_context():
+    """不带租户上下文时三张表都读不到行（fail-closed）。"""
+    rows = [
+        _seed_tenant_rows(register_account("Snapshot RLS Tenant A")),
+        _seed_tenant_rows(register_account("Snapshot RLS Tenant B")),
+    ]
+    assert len({entry["tenant_id"] for entry in rows}) == 2
+
+    with runtime_connection() as runtime:
+        for table in _TENANT_TABLES:
+            assert runtime.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0, table
+        # internal_request_nonces 按设计不加 RLS：跨租户防重放与清理必须看得见。
+        assert runtime.execute("SELECT count(*) FROM internal_request_nonces").fetchone()[0] == 2
+
+
+def test_rls_scopes_rows_to_the_connected_tenant():
+    """带租户上下文也只能读到本租户的行，即使 SQL 不写 tenant_id 过滤。"""
+    rows = [
+        _seed_tenant_rows(register_account("Snapshot RLS Tenant A")),
+        _seed_tenant_rows(register_account("Snapshot RLS Tenant B")),
+    ]
+
+    with runtime_connection() as runtime:
+        for entry in rows:
+            runtime.execute(
+                "SELECT set_config('app.tenant_id', %s::text, false)", (entry["tenant_id"],)
+            )
+            runtime.commit()
+            for table in _TENANT_TABLES:
+                visible = {
+                    row[0]
+                    for row in runtime.execute(
+                        f"SELECT DISTINCT tenant_id::text FROM {table}"
+                    ).fetchall()
+                }
+                assert visible == {entry["tenant_id"]}, table
+            # 拿着另一个租户的主键也查不到。
+            other = next(item for item in rows if item is not entry)
+            assert runtime.execute(
+                "SELECT count(*) FROM agent_skill_bindings WHERE id=%s", (other["binding_id"],)
+            ).fetchone()[0] == 0
+
+
+def test_runtime_role_can_read_and_write_bindings_and_nonces():
+    """V102/V100 缺的 GRANT：ipx_app 角色下两张表可读写。"""
+    account = register_account("Snapshot Grant Tenant")
+    other = register_account("Snapshot Grant Other")
+    tenant_id, other_tenant_id = _tenant(account), _tenant(other)
+
+    with runtime_app_connection() as db:
+        db.set_tenant_context(tenant_id)
+        binding_id = _bind_skill(db, tenant_id)
+        db.execute(
+            "UPDATE agent_skill_bindings SET enabled=?,version=? WHERE id=? AND tenant_id=?",
+            (False, 3, binding_id, tenant_id),
+        )
+        row = db.execute(
+            "SELECT enabled,version FROM agent_skill_bindings WHERE id=? AND tenant_id=?",
+            (binding_id, tenant_id),
+        ).fetchone()
+        assert row["enabled"] is False and int(row["version"]) == 3
+
+        # WITH CHECK：不能顶着当前租户上下文写另一个租户的行。
+        with pytest.raises(psycopg.Error):
+            db.execute(
+                "INSERT INTO agent_skill_bindings(id,tenant_id,agent_id,skill_id,version,enabled) "
+                "VALUES(?,?,?,?,1,TRUE)",
+                (str(uuid.uuid4()), other_tenant_id, str(uuid.uuid4()), str(uuid.uuid4())),
+            )
+        db.rollback()
+
+        db.execute("DELETE FROM agent_skill_bindings WHERE id=? AND tenant_id=?", (binding_id, tenant_id))
+        assert db.execute(
+            "SELECT count(*) FROM agent_skill_bindings WHERE id=?", (binding_id,)
+        ).fetchone()[0] == 0
+        db.commit()
+
+    # nonce 是全局表：认领（INSERT ... ON CONFLICT）、读取与清理都不需要租户上下文。
+    with runtime_app_connection() as db:
+        nonce = f"nonce-{uuid.uuid4().hex}"
+        claimed = db.execute(
+            "INSERT INTO internal_request_nonces(nonce,tenant_id,method,path) "
+            "VALUES(?,?,'POST','/internal/context/facts/extract') "
+            "ON CONFLICT (nonce) DO NOTHING RETURNING nonce",
+            (nonce, tenant_id),
+        ).fetchone()
+        assert claimed is not None
+        replay = db.execute(
+            "INSERT INTO internal_request_nonces(nonce,tenant_id,method,path) "
+            "VALUES(?,?,'POST','/internal/context/facts/extract') "
+            "ON CONFLICT (nonce) DO NOTHING RETURNING nonce",
+            (nonce, other_tenant_id),
+        ).fetchone()
+        assert replay is None
+        assert db.execute(
+            "SELECT count(*) FROM internal_request_nonces WHERE nonce=?", (nonce,)
+        ).fetchone()[0] == 1
+        db.execute("DELETE FROM internal_request_nonces WHERE nonce=?", (nonce,))
+        db.commit()
+        assert db.execute(
+            "SELECT count(*) FROM internal_request_nonces WHERE nonce=?", (nonce,)
+        ).fetchone()[0] == 0
+
+
+def test_purge_clears_expired_bodies_on_any_connection():
+    """清理函数跨租户执行：带与不带租户上下文的连接都必须真的清掉过期正文。"""
+    account_a = register_account("Snapshot Purge Tenant A")
+    account_b = register_account("Snapshot Purge Tenant B")
+
+    # 无租户上下文（scripts/purge_context_snapshots.py 的调用方式）。
+    _seed_expired_snapshot(account_a)
+    _seed_expired_snapshot(account_b)
+    assert _expired_bodies_left() == 2
+    with runtime_app_connection() as db:
+        assert purge_expired_contents(db, apply=False) == {"expired": 2, "purged": 0}
+        assert _expired_bodies_left() == 2
+        assert purge_expired_contents(db, apply=True) == {"expired": 2, "purged": 2}
+    assert _expired_bodies_left() == 0
+
+    # 带租户上下文：直接 UPDATE 被 RLS 钳在本租户（只清得掉自己的那一行），
+    # SECURITY DEFINER 函数则跨租户清掉全部过期正文。
+    _seed_expired_snapshot(account_a)
+    _seed_expired_snapshot(account_b)
+    with runtime_app_connection() as db:
+        db.set_tenant_context(_tenant(account_a))
+        scoped = db.execute(
+            "UPDATE context_snapshot_items SET content=NULL "
+            "WHERE content IS NOT NULL AND content_retained_until IS NOT NULL "
+            "AND content_retained_until <= now()"
+        )
+        assert scoped.rowcount == 1
+        db.rollback()
+        assert _expired_bodies_left() == 2
+        assert purge_expired_contents(db, apply=True) == {"expired": 2, "purged": 2}
+    assert _expired_bodies_left() == 0

@@ -353,22 +353,25 @@ def purge_expired_contents(db, *, apply: bool = False) -> dict[str, int]:
 
     正文过期后仍可显示「谁、多少、为什么」，但不能恢复原文；因此这里只把
     ``content`` 置空，不删除行，也不改写 ``content_hash``。
+
+    清理是跨租户的保留期任务：``scripts/purge_context_snapshots.py`` 用不带
+    租户上下文的连接调用本函数，而 V152 给 ``context_snapshot_items`` 开了
+    FORCE RLS，以 ipx_app 身份直接读写只能看到本租户的行（不带上下文时一行也
+    看不到），清理会静默变成 0 行。因此这里不再自己拼 SQL，而是调用 V152 里的
+    ``ipx_purge_expired_context_snapshot_contents``：它由迁移用户（Flyway 用的
+    超级用户）持有并以 SECURITY DEFINER 执行，旁路 RLS，ipx_app 只有 EXECUTE
+    权限。调用方带不带租户上下文结果一致。返回值语义不变：``expired`` 是到期
+    正文行数，``purged`` 是本次真正置空的行数（``apply=False`` 时恒为 0）。
     """
-    expired = db.execute(
-        "SELECT count(*) AS total FROM context_snapshot_items "
-        "WHERE content IS NOT NULL AND content_retained_until IS NOT NULL "
-        "AND content_retained_until <= now()"
+    row = db.execute(
+        "SELECT expired,purged FROM ipx_purge_expired_context_snapshot_contents(?)",
+        (bool(apply),),
     ).fetchone()
-    total = int(expired["total"] or 0) if expired else 0
-    if not apply or total == 0:
-        return {"expired": total, "purged": 0}
-    db.execute(
-        "UPDATE context_snapshot_items SET content=NULL "
-        "WHERE content IS NOT NULL AND content_retained_until IS NOT NULL "
-        "AND content_retained_until <= now()"
-    )
-    db.commit()
-    return {"expired": total, "purged": total}
+    expired = int(row["expired"] or 0) if row else 0
+    purged = int(row["purged"] or 0) if row else 0
+    if apply:
+        db.commit()
+    return {"expired": expired, "purged": purged}
 
 
 def _snapshot_row(row: Any) -> dict[str, Any]:

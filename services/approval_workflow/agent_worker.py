@@ -19,9 +19,13 @@ from services.approval_workflow.parent_agent_workflow import (
     finalize_parent_activity,
     reserve_child_run_activity,
 )
+from services.api.secrets import validate_startup
 
 
 async def main() -> None:
+    # execute_agent_run 用 IPX_INTERNAL_HMAC_SECRET 给 MCP 调用签名。放在
+    # Temporal 重连循环之前：strict 模式下缺密钥直接退出，而不是重试 60 次。
+    validate_startup(required=("IPX_INTERNAL_HMAC_SECRET",))
     client = None
     for attempt in range(60):
         try:

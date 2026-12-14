@@ -29,7 +29,7 @@ from services.mcp_server.auth import (
 )
 from services.agent_runtime.approval_gate import needs_approval
 from services.agent_runtime.redaction import redact_json
-from services.api.secrets import secret
+from services.api.secrets import secret, validate_startup
 
 Principal = dict[str, str]
 current_principal: ContextVar[Principal | None] = ContextVar("ipx_mcp_principal", default=None)
@@ -461,6 +461,9 @@ async def health(_: Request):
 
 @asynccontextmanager
 async def lifespan(_):
+    # 每个 MCP 请求都用 IPX_INTERNAL_HMAC_SECRET 验签：密钥缺失或不安全时在
+    # 启动阶段就失败，而不是让服务起来之后每个请求都 401。
+    validate_startup(required=("IPX_INTERNAL_HMAC_SECRET",))
     async with mcp.session_manager.run():
         yield
 

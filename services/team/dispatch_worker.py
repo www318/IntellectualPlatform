@@ -29,6 +29,7 @@ from services.api.collaboration_executor import (
     run_agent,
 )
 from services.api.collaboration_store import CollaborationConflict, CollaborationNotFound
+from services.api.secrets import validate_startup
 
 logger = logging.getLogger("ipx.collaboration.worker")
 
@@ -42,6 +43,10 @@ def worker_owner() -> str:
 
 
 async def main() -> None:
+    # 经 collaboration_executor.run_agent 调用 Agent，Agent 的 MCP 签名需要
+    # IPX_INTERNAL_HMAC_SECRET。放在轮询循环之外：strict 模式下缺密钥直接退出，
+    # 不能被单次轮询的 `except Exception` 吞掉。
+    validate_startup(required=("IPX_INTERNAL_HMAC_SECRET",))
     owner = worker_owner()
     logger.info("collaboration dispatch worker started owner=%s lease=%ss poll=%ss",
                 owner, LEASE_SECONDS, POLL_SECONDS)

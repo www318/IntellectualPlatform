@@ -7,12 +7,15 @@ environment without baking values into the container spec.
 
 ``IPX_ENV=prod`` (or ``IPX_STRICT_SECRETS=true``) turns weak or missing secrets
 into a startup failure instead of a warning — a production API must not boot
-with the compose defaults.
+with the compose defaults. ``problems()``/``validate_startup()`` take the names
+of the secrets a process actually reads, so a worker can check its own key
+without being held to the API's full set.
 """
 from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Iterable
 
 logger = logging.getLogger("ipx.secrets")
 
@@ -51,10 +54,43 @@ def strict() -> bool:
     )
 
 
-def problems() -> list[str]:
-    """Everything wrong with the current secret configuration."""
+def _unusable_file(name: str) -> str | None:
+    """Why ``<NAME>_FILE`` cannot supply ``name``, or ``None`` when it is fine.
+
+    ``secret()`` falls back to the environment when the file is missing,
+    unreadable or empty, which is what a caller that only needs *a* value
+    wants. In production the file is the source of truth: a failed mount must
+    not be papered over by a plaintext environment variable that happens to
+    still be set, so strict mode reports it instead.
+    """
+    path = os.getenv(f"{name}_FILE", "").strip()
+    if not path:
+        return None
+    try:
+        with open(path, encoding="utf-8") as handle:
+            value = handle.read().strip()
+    except (OSError, UnicodeDecodeError) as error:
+        return f"{name}_FILE is set but {path} could not be read: {error}"
+    if not value:
+        return f"{name}_FILE is set but {path} is empty"
+    return None
+
+
+def problems(required: Iterable[str] = REQUIRED_IN_PRODUCTION) -> list[str]:
+    """Everything wrong with the current secret configuration.
+
+    ``required`` defaults to the API's three production keys; pass the names a
+    worker really reads to check only those.
+    """
     found: list[str] = []
-    for name in REQUIRED_IN_PRODUCTION:
+    strict_mode = strict()
+    for name in required:
+        if strict_mode:
+            file_problem = _unusable_file(name)
+            if file_problem:
+                # 不再回退到环境变量：文件密钥挂载失败必须显式失败。
+                found.append(file_problem)
+                continue
         value = secret(name)
         if not value:
             found.append(f"{name} is not set")
@@ -65,9 +101,12 @@ def problems() -> list[str]:
     return found
 
 
-def validate_startup() -> list[str]:
-    """Fail closed in production, warn in development. Returns the problems."""
-    found = problems()
+def validate_startup(required: Iterable[str] = REQUIRED_IN_PRODUCTION) -> list[str]:
+    """Fail closed in production, warn in development. Returns the problems.
+
+    ``required=()`` checks nothing and never fails.
+    """
+    found = problems(required)
     if not found:
         return []
     if strict():

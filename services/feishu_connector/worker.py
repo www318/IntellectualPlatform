@@ -18,6 +18,7 @@ from typing import Any
 import httpx
 from services.api.database import connect, set_tenant_context
 from services.api import identity
+from services.api.secrets import validate_startup
 from services.feishu_connector.cards import build_answer_card, clean_filename
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -703,6 +704,11 @@ def _event_callback(channel, method, properties, body):
 
 
 def main() -> None:
+    # 用户令牌经 identity.service_token 签发，需要 IPX_INTERNAL_HMAC_SECRET。
+    # 必须放在重连循环之外：strict 模式下缺密钥要让进程直接退出，不能被下面
+    # 的 `except Exception` 吞掉后无限重试。
+    validate_startup(required=("IPX_INTERNAL_HMAC_SECRET",))
+
     import pika
 
     url = os.getenv("RABBITMQ_URL", "amqp://ipx:ipx-local-change-me@rabbitmq:5672/")

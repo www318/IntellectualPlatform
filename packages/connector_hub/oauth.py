@@ -5,12 +5,16 @@
 - 支持 refresh_token 刷新；
 - 令牌使用 ``IPX_SECRET_KEY`` 派生的 Fernet 密钥加密后落库；
 - provider 元数据在代码内注册，客户端凭证只引用环境变量名。
+
+密钥读取顺序与 ``services.api.secrets.secret`` 一致（``<NAME>_FILE`` 优先，再
+环境变量）。这里不直接复用那个函数：packages 不应反向依赖 services。
 """
 from __future__ import annotations
 
 import base64
 import hashlib
 import json
+import logging
 import os
 import secrets
 import time
@@ -18,6 +22,8 @@ from dataclasses import dataclass, field
 from urllib.parse import urlencode
 
 import httpx
+
+logger = logging.getLogger(__name__)
 
 
 class OAuthError(RuntimeError):
@@ -94,8 +100,31 @@ def _fernet(secret: str):
     return Fernet(key)
 
 
+def _read_secret(name: str) -> str:
+    """Read ``<NAME>_FILE`` when present, otherwise ``<NAME>``.
+
+    File-based injection is what Docker/Kubernetes secrets use, and production
+    only supplies the key that way. A file that is set but unreadable or empty
+    is logged and then falls back to the environment, exactly like
+    ``services.api.secrets.secret``; in strict mode the worker's startup
+    validation refuses to start in that situation.
+    """
+    path = os.getenv(f"{name}_FILE", "").strip()
+    if path:
+        try:
+            with open(path, encoding="utf-8") as handle:
+                value = handle.read().strip()
+        except OSError as error:
+            logger.error("could not read secret file for %s: %s", name, error)
+        else:
+            if value:
+                return value
+            logger.error("secret file for %s is empty: %s", name, path)
+    return os.getenv(name, "").strip()
+
+
 def secret_key() -> str:
-    value = os.getenv("IPX_SECRET_KEY", "").strip() or os.getenv("IPX_JWT_SECRET", "").strip()
+    value = _read_secret("IPX_SECRET_KEY") or _read_secret("IPX_JWT_SECRET")
     if not value:
         raise OAuthError("IPX_SECRET_KEY is required to encrypt OAuth tokens")
     return value

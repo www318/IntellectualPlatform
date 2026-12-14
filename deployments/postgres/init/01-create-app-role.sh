@@ -10,10 +10,17 @@
 set -euo pipefail
 
 APP_USER="${IPX_DB_APP_USER:-ipx_app}"
-APP_PASSWORD="${POSTGRES_PASSWORD:-change-this-local-password}"
+# The application role gets its own password. It falls back to POSTGRES_PASSWORD
+# only so existing development setups keep working; in production the two must
+# differ, because whoever holds the application password would otherwise also
+# hold the superuser password, and a superuser bypasses row level security.
+APP_PASSWORD="${IPX_DB_APP_PASSWORD:-${POSTGRES_PASSWORD:-change-this-local-password}}"
 BOOTSTRAP_USER="${POSTGRES_USER:-postgres}"
 BOOTSTRAP_DB="${POSTGRES_DB:-ipx}"
 
+# This script only runs when the data volume is initialised for the first time.
+# For a volume that already exists, run once as the superuser:
+#   ALTER ROLE ipx_app PASSWORD '<IPX_DB_APP_PASSWORD>';
 # The heredoc is quoted on purpose: the SQL contains dollar quoting and must
 # not be expanded by the shell. The values are passed as psql variables.
 #

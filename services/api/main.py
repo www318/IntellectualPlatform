@@ -17,12 +17,13 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 import services.metrics as metrics
 from services.api import ratelimit
 from services.api.database import initialize
 from services.api.routers import ROUTERS
-from services.api.secrets import validate_startup
+from services.api.secrets import strict, validate_startup
 from services.observability import setup_tracing
 
 # Re-exported: callers outside the API module import these names from here.
@@ -66,7 +67,25 @@ async def lifespan(_: FastAPI):
         await a2a_gateway.aclose()
 
 
-app = FastAPI(title="IPX API", version="0.1.0", description="Enterprise Knowledge & Agent Platform", lifespan=lifespan)
+def _docs_urls() -> dict[str, str | None]:
+    """Interactive docs and the raw schema are development affordances.
+
+    Production serves neither. The published contract is the snapshot under
+    ``contracts/openapi``, exported through ``app.openapi()`` — that keeps
+    working when the URLs are disabled.
+    """
+    if strict():
+        return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    return {"docs_url": "/docs", "redoc_url": "/redoc", "openapi_url": "/openapi.json"}
+
+
+app = FastAPI(
+    title="IPX API",
+    version="0.1.0",
+    description="Enterprise Knowledge & Agent Platform",
+    lifespan=lifespan,
+    **_docs_urls(),
+)
 
 
 class RateLimitAndMetricsMiddleware:
@@ -93,7 +112,7 @@ class RateLimitAndMetricsMiddleware:
         remaining: int | None = None
 
         if not ratelimit.is_exempt(path) and ratelimit.limit_per_minute() > 0:
-            allowed, remaining, retry_after = ratelimit.check(_rate_scope(scope))
+            allowed, remaining, retry_after = await run_in_threadpool(_check_rate_limit, scope)
             if not allowed:
                 metrics.inc("ipx_ratelimited_total")
                 response = JSONResponse(
@@ -141,6 +160,15 @@ def _rate_scope(scope) -> str:
     host = client[0] if client else "unknown"
     forwarded = headers.get("x-forwarded-for", "").split(",")[0].strip()
     return f"{tenant or 'anon'}:{forwarded or host}"
+
+
+def _check_rate_limit(scope) -> tuple[bool, int, int]:
+    """Token decode and the Redis counter run off the event loop.
+
+    ``ratelimit.check`` keeps its fail-open policy: a Redis outage still lets
+    the request through.
+    """
+    return ratelimit.check(_rate_scope(scope))
 
 
 def _record_request(scope, status: int, started: float) -> None:

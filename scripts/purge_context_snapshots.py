@@ -4,6 +4,11 @@
 「当时放了多少、为什么省略」，但不能恢复原文，因此只把 ``content`` 置空，
 不删行、不改 ``content_hash``。默认 dry-run。
 
+清理跨租户执行：这里的连接不带租户上下文（``connect()``），V152 给
+``context_snapshot_items`` 开了 FORCE RLS 之后，以 ipx_app 身份直接读写会
+静默变成 0 行。真正的读写在 V152 的 SECURITY DEFINER 函数
+``ipx_purge_expired_context_snapshot_contents`` 里，由迁移用户执行。
+
 用法::
 
     python -m scripts.purge_context_snapshots            # 只统计
