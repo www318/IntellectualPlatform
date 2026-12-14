@@ -5,7 +5,7 @@ import { toast } from "../../../ui";
 import { applyEvent, type ChatFileContext, type ChatStreamEvent, type ChatTurn } from "./chat-stream";
 import { processFromRunEvents, processUsage } from "./process";
 import { type FrozenChatContext } from "@ipx/ui-contract";
-import { turnId, basename, sleep } from "./chat-panel-utils";
+import { turnId, basename, sleep, explicitModelProfileId } from "./chat-panel-utils";
 
 import type { ChatPanelCore } from "./useChatPanelCore";
 
@@ -424,6 +424,9 @@ export function useChatPanelStream(core: ChatPanelCore) {
     // 没收到 done/error 就结束的流不是"完成"：必须按运行记录核对真实结果。
     let sawTerminal = false;
     let streamRunId: string | undefined;
+    // 模型目录可能还没加载完；自动路由或已选模型在当前租户不可用时必须发 null，
+    // 不能把 localStorage 里遗留的 profile id 当成显式选择交给服务端。
+    const explicitModelId = explicitModelProfileId(modelAuto, modelProfileId, models);
     try {
       for await (const frame of client.stream(path, {
         method: "POST",
@@ -435,7 +438,7 @@ export function useChatPanelStream(core: ChatPanelCore) {
           permission_mode: permissionMode,
           agent_id: agentId || null,
           // Auto 交给 Agent 绑定与 Harness 默认；否则用对话框里选定的模型。
-          model_profile_id: modelAuto ? null : modelProfileId || null,
+          model_profile_id: explicitModelId,
           skill_selection: {
             mode: skillIds.length ? "explicit" : skillMode,
             skill_ids: skillIds,

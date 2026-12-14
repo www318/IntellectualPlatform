@@ -8,7 +8,7 @@ import { toast } from "../../../ui";
 import { type ChatStreamEvent, type ChatTurn } from "./chat-stream";
 import { type ContextPreview } from "@ipx/ui-contract";
 import { useChatContext } from "../../hooks/useChatContext";
-import { NO_KB, MODEL_KEY, MODEL_AUTO_KEY, INSPECTOR_TAB_KEY, type ChatTab, type ChatPanelProps, readPref, writePref, basename } from "./chat-panel-utils";
+import { NO_KB, MODEL_KEY, MODEL_AUTO_KEY, INSPECTOR_TAB_KEY, type ChatTab, type ChatPanelProps, readPref, writePref, basename, explicitModelProfileId } from "./chat-panel-utils";
 
 
 export type ChatPanelCore = ReturnType<typeof useChatPanelCore>;
@@ -43,6 +43,7 @@ export function useChatPanelCore(props: ChatPanelProps) {
   const [bases, setBases] = useState<KnowledgeBase[]>([]);
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const [models, setModels] = useState<ModelProfile[]>([]);
+  const [modelsLoaded, setModelsLoaded] = useState(false);
   // 默认：默认审批、默认 Agent（自动路由）、不使用知识库（RAG）。
   // 这三项不再记忆上次选择，新建/重开对话都从默认值开始；打开历史会话时会恢复该会话的知识库。
   const [kbId, setKbId] = useState<string>(NO_KB);
@@ -151,7 +152,10 @@ export function useChatPanelCore(props: ChatPanelProps) {
     client
       .request<ModelProfile[]>("/model-profiles")
       .then((list) => {
-        if (alive) setModels(list);
+        if (alive) {
+          setModels(list);
+          setModelsLoaded(true);
+        }
       })
       .catch(() => undefined);
     return () => {
@@ -163,6 +167,17 @@ export function useChatPanelCore(props: ChatPanelProps) {
   useEffect(() => writePref(MODEL_KEY, modelProfileId), [modelProfileId]);
   useEffect(() => writePref(MODEL_AUTO_KEY, modelAuto ? "1" : "0"), [modelAuto]);
   useEffect(() => writePref(INSPECTOR_TAB_KEY, tab), [tab]);
+
+  // 切换租户或模型被删除/停用后，localStorage 里可能还留着已经失效的模型 id。
+  // 这时模型选择器找不到选中项会显示 Auto，但发送时仍会把旧的 id 当显式模型，
+  // 服务端于是返回 404「Model profile not found」。模型目录加载完成后清掉这类
+  // 失效选择并回到自动路由（与界面显示的 Auto 保持一致）。
+  useEffect(() => {
+    if (!modelsLoaded || modelAuto) return;
+    if (explicitModelProfileId(modelAuto, modelProfileId, models)) return;
+    setModelProfileId("");
+    setModelAuto(true);
+  }, [modelsLoaded, models, modelAuto, modelProfileId]);
 
   // 历史/大纲弹层：点菜单外或切换到上下文标签时关闭。
   useEffect(() => {

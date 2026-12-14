@@ -1,4 +1,4 @@
-import type { PermissionMode, ToolApproval } from "../../../types";
+import type { ModelProfile, PermissionMode, ToolApproval } from "../../../types";
 import { estimateTokens, type FrozenChatContext } from "@ipx/ui-contract";
 import type { ChatTurn } from "./chat-stream";
 
@@ -17,6 +17,25 @@ export const MODEL_AUTO_KEY = "ipx.desktop.chat.model.auto";
 export const INSPECTOR_TAB_KEY = "ipx.desktop.workspace.inspector";
 /** 打开历史会话时最多补齐多少个 Run 的执行过程与账单。 */
 export const HISTORY_RUN_LIMIT = 8;
+
+/**
+ * 真正要作为显式模型发给服务端的 Profile id。
+ *
+ * `ipx.desktop.chat.model` 会跨会话（也跨租户）留在 localStorage 里；切换租户或
+ * 删除/停用模型后，旧 id 在模型目录里已经找不到。此时 ModelPicker 会显示 Auto，
+ * 但若仍把旧 id 当显式选择发送，服务端 resolve_run_model 会返回 404
+ * 「Model profile not found」。所以只有自动路由关闭且选中的 Profile 仍存在并启用时
+ * 才发送 id，否则交给服务端自动路由。
+ */
+export function explicitModelProfileId(
+  auto: boolean,
+  selectedId: string,
+  models: readonly Pick<ModelProfile, "id" | "enabled">[],
+): string | null {
+  if (auto || !selectedId) return null;
+  const selected = models.find((profile) => profile.id === selectedId);
+  return selected?.enabled ? selectedId : null;
+}
 
 export const PERMISSION_OPTIONS: { value: PermissionMode; label: string; title: string }[] = [
   { value: "default", label: "默认审批", title: "默认审批：高风险工具先审批" },
