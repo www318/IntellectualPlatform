@@ -220,4 +220,30 @@ describe("AgentBoardPage", () => {
     expect(runList.textContent).toContain("部分完成");
     expect(screen.queryByText("存在缺口")).toBeNull();
   });
+
+  it("缺失运行元数据时显示未提供，不猜测 Agent、知识库或模型", async () => {
+    mockBoard({
+      agents: [directoryAgent("agent-1", "知识助手")],
+      runs: [{
+        ...run("bare", "completed"),
+        agent_id: null,
+        agent_name: null,
+        knowledge_base_id: "",
+        knowledge_base_name: null,
+        model: null,
+        model_profile_name: null,
+      }],
+    });
+
+    render(<AgentBoardPage />);
+
+    const card = (await screen.findByText("问答 bare")).closest(".agent-card") as HTMLElement;
+    const meta = Array.from(
+      card.querySelectorAll(".agent-card-meta > span:not(.agent-card-sep)"),
+    ).map((node) => node.textContent);
+    expect(meta).toEqual(["未提供", "未提供", "未提供"]);
+    expect(card.textContent).not.toContain("自动路由");
+    expect(card.textContent).not.toContain("全部知识库");
+    expect(card.textContent).not.toContain("默认模型");
+  });
 });

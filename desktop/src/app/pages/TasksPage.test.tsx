@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentRunSummary } from "../../types";
+import type { TaskControlSnapshot } from "../api";
 
 const navigate = vi.fn();
 vi.mock("../router", () => ({ useNavigate: () => navigate }));
@@ -15,6 +16,7 @@ vi.mock("../api", () => ({
 }));
 
 const { TasksPage } = await import("./TasksPage");
+const { listControlTasks } = await import("../api");
 
 function run(index: number): AgentRunSummary {
   return {
@@ -35,6 +37,7 @@ function run(index: number): AgentRunSummary {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.mocked(listControlTasks).mockResolvedValue([]);
 });
 
 describe("TasksPage 分页", () => {
@@ -85,4 +88,35 @@ it("partial 任务显示为部分完成，计入统计并可按该状态筛选",
   fireEvent.click(screen.getByRole("tab", { name: "部分完成" }));
   expect(screen.getByText("部分完成的任务")).toBeTruthy();
   expect(screen.queryByText("已完成的任务")).toBeNull();
+});
+
+it("缺失 Agent 的运行行与任务树都显示未提供，而不是自动路由", async () => {
+  request.mockResolvedValue([{
+    ...run(1),
+    agent_id: null,
+    agent_name: null,
+    question: "列表中的缺失 Agent",
+  }]);
+  const task: TaskControlSnapshot = {
+    id: "task-missing-agent",
+    kind: "agent.run",
+    status: "completed",
+    created_at: "2026-12-05T00:00:00Z",
+    next_sequence: 0,
+    question_preview: "任务树中的缺失 Agent",
+    actions: {},
+  };
+  vi.mocked(listControlTasks).mockResolvedValue([task]);
+
+  render(<TasksPage />);
+
+  const runTitle = await screen.findByText("列表中的缺失 Agent");
+  const runRow = runTitle.closest("tr") as HTMLElement;
+  expect(runRow.textContent).toContain("未提供");
+  expect(runRow.textContent).not.toContain("自动路由");
+
+  const taskTitle = await screen.findByText("任务树中的缺失 Agent");
+  const taskRow = taskTitle.closest(".trow") as HTMLElement;
+  expect(taskRow.querySelector(".who")?.textContent).toBe("未提供");
+  expect(taskRow.textContent).not.toContain("自动路由");
 });

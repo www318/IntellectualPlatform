@@ -212,9 +212,9 @@ function RunCard({
   const active = isActiveRunStatus(run.status);
   const duration = formatRunDuration(run.created_at, active ? null : run.updated_at);
   const meta = [
-    run.agent_name || "自动路由",
-    run.knowledge_base_name || "全部知识库",
-    run.model || "默认模型",
+    run.agent_name?.trim() || run.agent_id?.trim() || "未提供",
+    run.knowledge_base_name?.trim() || run.knowledge_base_id?.trim() || "未提供",
+    run.model?.trim() || run.model_profile_name?.trim() || "未提供",
   ];
 
   return (

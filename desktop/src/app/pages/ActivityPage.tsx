@@ -50,7 +50,7 @@ export function ActivityPage() {
     })),
     ...runs.map((run) => ({
       id: `run-${run.id}`, kind: "run", title: run.question || "（无问题描述）",
-      detail: `${run.agent_name || "自动路由"} · ${run.step_count} 步`, at: run.created_at,
+      detail: `${run.agent_name?.trim() || run.agent_id?.trim() || "未提供"} · ${run.step_count} 步`, at: run.created_at,
       runId: run.id, approval: false,
     })),
   ].filter((item) => filter === "all" || item.kind === filter)

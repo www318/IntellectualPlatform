@@ -44,7 +44,7 @@ const RUN_COLUMNS: DataTableColumn<AgentRunSummary>[] = [
       </>
     ),
   },
-  { key: "agent", header: "Agent", width: 140, render: (run) => run.agent_name || "自动路由" },
+  { key: "agent", header: "Agent", width: 140, render: (run) => run.agent_name?.trim() || run.agent_id?.trim() || "未提供" },
   { key: "status", header: "状态", width: 90, render: (run) => <RunStatusChip status={run.status} /> },
   { key: "created_at", header: "创建时间", width: 120, render: (run) => fmtTime(run.created_at) },
 ];
@@ -224,7 +224,7 @@ export function TasksPage() {
                         {`${task.id.slice(0, 8)} · ${task.kind} · ${task.answer_preview || "等待结果"}`}
                       </span>
                     </span>
-                    <span className="who">{task.agent?.agent_name || "自动路由"}</span>
+                    <span className="who">{task.agent?.agent_name?.trim() || task.agent?.id?.trim() || "未提供"}</span>
                     <RunStatusChip status={task.status} />
                     <button
                       className="btn sm"
