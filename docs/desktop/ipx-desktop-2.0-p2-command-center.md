@@ -1,6 +1,6 @@
 # IPX Desktop 2.0 — P2 Agent Command Center
 
-日期：2026-12-15。状态：**进行中，已完成 Run Context Bar 的第一刀（操作分层与信息密度）**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置主题与组件契约见 [P1 Design System](ipx-desktop-2.0-p1-design-system.md)。
+日期：2026-12-15。状态：**进行中，已完成 Run Context Bar 两刀（操作分层与信息密度；真实长标题/多 Agent 回退修正）**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置主题与组件契约见 [P1 Design System](ipx-desktop-2.0-p1-design-system.md)。
 
 ## 1. 这刀改什么
 
@@ -11,7 +11,7 @@
 改动：
 
 - `desktop/src/app/pages/AgentCommandCenterPage.tsx:91` 增加 `layoutMenuAnchor` 状态；`:458` 的 `header.acc-contextbar[aria-label="当前运行"]` 保留标题、运行状态、指标与三个主操作。移除 context bar 内的「聚焦」按钮（`focusMode` 状态与 AgentTreeCanvas 工具栏那个按钮不变）；把「收起任务导航」「收起 Agent 详情」「重置布局」收进 `面板布局 ▾` 按钮（`:501` `aria-haspopup="dialog"` / `aria-expanded`），点击后打开 `Popover`，菜单项执行原来的 `setNavCollapsed`、`setInspectorCollapsed` 与 `resetLayout`，并关闭菜单。菜单里的状态说明是 `aria-hidden` 的 `<small>`，不改变按钮的可访问名。
-- `desktop/src/herdr-19-ipx-refresh.css:559-568`：`.acc-ctx-stats` 占剩余空间并保持单行；`.ctx-stat` 从纵向小卡改成 30px 横向胶囊（label 在上、value 在下原来占 47px）；`.acc-ctx-actions` 三个按钮统一 30px 高。`:683` 仅对 1081–1320px 收窄 gap/padding 并禁止操作组被压到内容以下，避免 1280 下操作再次折行。1024 以下原有 1080 断点的导航/检查器单列堆叠不变。
+- `desktop/src/herdr-19-ipx-refresh.css:559-568`：`.acc-ctx-stats` 占剩余空间并保持单行且不被压缩（`flex:1 0 auto`）；`.ctx-stat` 从纵向小卡改成 30px 横向胶囊（label 在上、value 在下原来占 47px）；`.acc-ctx-actions` 三个按钮统一 30px 高且保持单行（`flex-wrap:nowrap; flex-shrink:0`）。`:683` 对 ≤1320px 收窄 gap/padding；`:684` 在 ≤1279px 改为整条 context bar 换行，让标题保持可读；1080 以下原有导航/检查器单列堆叠不变。真实长标题场景的回归见 §5。
 - `desktop/src/app/pages/AgentCommandCenterPage.test.tsx` 的「四区面板可收起并恢复」补真实菜单路径的断言：打开 context bar 的 `面板布局`，aria-expanded 从 false→true，点收起再恢复 inspector；同时断言 context bar 只有一个（画布上的）`聚焦`，不再重复。Focus 按钮最终在页面只剩 1 个。
 
 设计判断：Command Center 的顶栏首先回答“这是谁的任务、现在到哪一步、值多少”，因此指标排成紧凑的一行；可用的主动作只有打开 Run 与取消运行，其余全局的“收起/重置”不应当和 Run 控制抢同一视觉层级。画布聚焦属于画布，不应该是 Run 级动作。
@@ -27,7 +27,7 @@
 | 1440×900 | light | **60px** | 1132px | false | 单行，全部 primary actions 可见 |
 | 1440×900 | dark | **60px** | 1132px | false | 与 light 对齐 |
 | 1280×800 | light | **60px** | 972px | false | 同一行，三个操作不再折行 |
-| 1024×768 | light | **102px** | 744px | false | 保留 <=1080 的原有单列与换行，无裁切 |
+| 1024×768 | light | **98px** | 744px | false | 保留 <=1080 的原有单列与换行，无裁切 |
 
 以 1440×900 light 为例，改后：`contextbar` `{x:308,y:100,w:1132,h:60,bottom:160}`；主 body `nav 236×714`、`main 542×714`、`inspector 340×714` 从 y=160 开始；`canvas 542×461`（y=160…621）、`timeline 542×248`（y=626…874）。相比改前主 body 从 y≈218 开始，**纵向多出 52px 真正可见的画布/时间线空间**；右侧 Inspector 与左侧任务导航的尺寸和拖拽逻辑未变。三个按钮宽度 67 / 66 / 77px（30px 高）；context bar 内按钮字符串只有「打开 Run」「取消运行」「面板布局 ▾」。
 
@@ -43,12 +43,37 @@
 
 ## 4. 回归与证据
 
-- `cd desktop && npm run -s test`：**72 files / 489 tests passed**，5.19s（其中该页测试 7 passed）。
+- `cd desktop && npm run -s test`：**72 files / 490 tests passed**（`style-guard.test.ts` 15 passed；其中该页测试 7 passed）。
 - `npm run -s typecheck`：RC0（日志为空）。
-- `npm run -s build`：RC0，built **14.08s**；仍有既存的大 chunk warning（index 1.90MB / editor 4.14MB），非本轮引入。
-- 证据在 `build/desktop/qa/desktop-2.0/p2/`：`command-center-before-1440x900.png`、`command-center-after-1440x900.png`、`command-center-after-dark-1440x900.png`、`command-center-after-1280x800.png`、`command-center-after-1024x768.png`、`command-center-layout-menu-1440x900.png`、`command-center-contextbar.json`、`check-command-center-contextbar.cjs`、`vitest.log`、`typecheck.log`、`desktop-build.log`、`check-command-center-contextbar.log`。截图 1440×900 light 的 sha256 为 `c9d319f189b2b6cd59b7942b667302da5b2d026edf945460214676600572b839`。
+- `npm run -s build`：RC0，built **12.60s**；仍有既存的大 chunk warning（index 1.90MB / editor 4.14MB），非本轮引入。
+- 证据在 `build/desktop/qa/desktop-2.0/p2/`：`command-center-before-1440x900.png`、`command-center-after-1440x900.png`、`command-center-after-dark-1440x900.png`、`command-center-after-1280x800.png`、`command-center-after-1024x768.png`、`command-center-layout-menu-1440x900.png`、`command-center-contextbar.json`、`check-command-center-contextbar.cjs`、`vitest-long-title.log`、`typecheck-long-title.log`、`desktop-build-long-title.log`、`check-command-center-contextbar.log`、`style-guard-long-title.log`、`command-center-long-title-*.png`、`command-center-long-title.json`、`check-command-center-long-title.cjs`、`command-center-long-title-before.json`。首刀截图 1440×900 light 的当前 sha256 为 `e0dd91b65c55a631ea24feba340c0c6d47eb18b345aacdf6580c67efd7f47c0b`。
 - 复跑：`node build/desktop/qa/desktop-2.0/p2/check-command-center-contextbar.cjs`（需要本地 Vite 1420/API 18000 已启动并使用本机测试租户登录）。
 
-## 5. 边界
+## 5. 第二轮：真实长标题 + 多 Agent 数据的回退修正
 
-这只是 P2 的第一刀，不等同 P2 完成：Agent Command Center 的任务树/Agent Tree/依赖 DAG 展开、节点边交互、Inspector 的数据覆盖、时间线过滤与回放、多 Run 切换、事件 SSE 去重/重连、长时运行性能、网格拖拽/键盘完整路径仍未在这轮重做；P1 的完整组件 token/density 与逐页验收也仍未完成。无新后端接口，无权限边界变化。
+首刀交付后继续用真实多 Agent 数据核对，发现 60px 只对短的「汇总今天的变更」标题成立。真实根运行 `fe75ca7a-85fc-4d68-b709-483c1024bade`（Browser QA Fix Loop，2 个 Browser QA Agent）的标题为「第12.1轮 R03：后台运行期间关闭桌面再重开，重连接原 Team Run（只读等待验证）」；在这个数据下首刀 CSS 的 context bar 又回到 **85px**。根因不是标题本身占两行，而是 `.acc-ctx-actions` 继承基础的 `flex-wrap:wrap` 且可收缩：stats 挤到 464px 时操作组从 222px 缩到 211px，第三个「面板布局」被折到第二行（实测按钮 x=1285/1358/1347，第三按钮 y=145）。同时 stats 被压到 453px 而内容需要 488px，存在内部裁切；这解释了为什么短标题的 60px 通过并不足够。
+
+第二轮改动仍只落在 `desktop/src/herdr-19-ipx-refresh.css`：`.acc-ctx-actions` 不换行也不收缩；`.acc-ctx-stats` 改为 `flex:1 0 auto`，拒绝压到内容以下，让标题的既有 ellipsis 承担窄宽度收缩；新增 `@media (max-width:1279px)` 整条 header 换行，避免标题被挤到 105/33px 仍无人可读；≤1320 的 gap/padding 压缩覆盖到 1080 以下，让 1024 少 4px 高度。`style-guard.test.ts` 新增 1 项守护（no-wrap/no-shrink/flex:1 0 auto/1279 断点），共 15 项通过。
+
+真实 Chrome（同一 R03 数据、light、10 个宽度）最终测量（完整数据 `command-center-long-title.json`，检查 flags 全 true：无 stats 裁切、无横向溢出、操作组 1 行、无 console/page error）：
+
+| viewport | context bar 高 | stats 内容 | 标题宽 | 备注 |
+|---|---:|---:|---:|---|
+| 1440×900 | **60** | 488/488 | 305 | 一行，真实长标题数据 |
+| 1366×768 | 60 | 488/488 | 231 | 一行 |
+| 1321×800 | 60 | 488/488 | 186 | 一行 |
+| 1280×800 | 60 | 488/488 | 185 | 一行，标题省略但可读 |
+| 1200×800 | 96 | 658/658 | 340 | 整条换行，标题完整 |
+| 1100×800 | 96 | 586/586 | 340 | 整条换行 |
+| 1080×800 | 98 | 574/574 | 340 | 整条换行 |
+| 1024×768 | 98 | 518/518 | 340 | 整条换行，较首刀 102→98 |
+| 900×700 | 136 | 616/616 | 340 | 更窄，换行但无裁切 |
+| 640×700 | 136 | 564/564 | 340 | 更窄，换行但无裁切 |
+
+前 4 行和 1280 的 stats 宽/内容宽相等，标题可省略但不会挤掉 stats；≤1279 改为让整条 header 换行，不再出现“标题只剩「第12.1轮 R03：后…」却仍是一行”。修复前截图 `command-center-long-title-before-1440x900.png`（h85）与修复后 `command-center-long-title-1440x900.png`（h60，sha256 `685306050d74de2d6c358b927510b371cd1d9e59511edc4a91818e98e2bca92a`）可直接对照。复跑：`node build/desktop/qa/desktop-2.0/p2/check-command-center-long-title.cjs`（真实登录、选 R03 的第一个 root、遍历十档 viewport）。
+
+同一轮也观察到 Task Navigator 的真实边界：`fetchActiveRootRuns(limit=20)` 只从 `/agent/runs?limit=100` 最新 100 条中截 20 个 root，搜「修复闭环」返回 0 个；更早的 3 节点 fix-loop 不在这个窗口里。它不是本轮 context bar 的修改范围，后续需要服务端搜索/分页后再补，不能把它宣称为已解决。
+
+## 6. 边界
+
+当前两刀仍只是 P2 的开头，不等同 P2 完成：Agent Command Center 的任务树/Agent Tree/依赖 DAG 展开、节点边交互、Inspector 的数据覆盖、时间线过滤与回放、多 Run 切换、事件 SSE 去重/重连、长时运行性能、网格拖拽/键盘完整路径仍未在这轮重做；P1 的完整组件 token/density 与逐页验收也仍未完成。无新后端接口，无权限边界变化。

@@ -129,6 +129,17 @@ describe("design token guard", () => {
     expect(block).toMatch(/height:\s*var\(--ipx-control-h-xs\)/);
     expect(block).toMatch(/min-height:\s*var\(--ipx-control-h-xs\)/);
   });
+
+  it("Run Context Bar 的长标题只会收缩标题，不会挤压操作组或统计内容", () => {
+    const text = readFileSync(join(root, "herdr-19-ipx-refresh.css"), "utf8");
+    const actions = text.match(/\.acc-ctx-actions\s*\{([^}]*)\}/)?.[1] ?? "";
+    const stats = text.match(/\.acc-ctx-stats\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(actions).toMatch(/flex-wrap:\s*nowrap/);
+    expect(actions).toMatch(/flex-shrink:\s*0/);
+    expect(stats).toMatch(/flex:\s*1\s+0\s+auto/);
+    // Narrower than the one-line budget: wrap the whole header rather than clipping its contents.
+    expect(text).toContain("@media (max-width:1279px) { .acc-contextbar { flex-wrap:wrap; min-height:0; } }");
+  });
 });
 
 describe("ui kit guard", () => {
