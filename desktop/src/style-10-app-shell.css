@@ -1,8 +1,8 @@
 /* ---------------- inspector ---------------- */
 
 .inspector {
-  background: var(--panel);
-  border-left: 1px solid var(--line);
+  background: var(--ipx-surface);
+  border-left: 1px solid var(--ipx-line);
   overflow-y: auto;
   min-height: 0;
 }
@@ -27,13 +27,13 @@
   margin-bottom: 8px;
   font-size: 11px;
   font-weight: 600;
-  color: var(--ink-3);
+  color: var(--ipx-ink-3);
 }
 
 .insp-section > h3 .count {
   margin-left: auto;
   font-size: 11px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font-weight: 500;
 }
 
@@ -47,7 +47,7 @@
   display: block;
   margin-top: 1px;
   font-size: 11px;
-  color: var(--muted);
+  color: var(--ipx-muted);
   overflow-wrap: anywhere;
 }
 
@@ -61,7 +61,7 @@
 .tool-line .name {
   font-family: var(--mono);
   font-size: 11px;
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -69,7 +69,7 @@
 
 .tool-line .ms {
   margin-left: auto;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font-size: 11px;
   white-space: nowrap;
 }
@@ -81,9 +81,9 @@
   align-items: center;
   gap: 12px;
   padding: 0 14px;
-  background: var(--panel-soft);
-  border-top: 1px solid var(--line);
-  color: var(--muted);
+  background: var(--ipx-surface-2);
+  border-top: 1px solid var(--ipx-line);
+  color: var(--ipx-muted);
 }
 
 .statusbar .seg {
@@ -95,7 +95,7 @@
 .statusbar .sep {
   width: 1px;
   height: 12px;
-  background: var(--line);
+  background: var(--ipx-line);
 }
 
 /* IPX Desktop shell surfaces (UI-02). Shell geometry lives in first-session.css
@@ -258,7 +258,7 @@
 .login-hint {
   margin: 4px 0 16px;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--ipx-muted);
   line-height: 1.7;
 }
 
@@ -294,14 +294,14 @@
   margin-bottom: 4px;
   font-size: 11px;
   font-weight: 600;
-  color: var(--ink-3);
+  color: var(--ipx-ink-3);
 }
 
 .field input {
   width: 100%;
   height: 34px;
   padding: 0 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 8px;
   background: var(--ipx-surface-2);
   font-size: 13px;
@@ -309,7 +309,7 @@
 }
 
 .field input:focus {
-  border-color: var(--brand-line);
+  border-color: var(--ipx-brand-line);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.08);
 }
 
@@ -317,8 +317,8 @@
   margin-bottom: 10px;
   padding: 8px 10px;
   border-radius: 8px;
-  background: var(--danger-soft);
-  color: var(--danger);
+  background: var(--ipx-danger-soft);
+  color: var(--ipx-danger);
   font-size: 12px;
 }
 
@@ -331,7 +331,7 @@
   margin-top: 12px;
   text-align: center;
   font-size: 11px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
 }
 
 /* ---------------- command palette ---------------- */
@@ -356,9 +356,9 @@
   max-width: calc(100vw - 40px);
   border-radius: 14px;
   overflow: hidden;
-  background: var(--panel);
+  background: var(--ipx-surface);
   border: 1px solid rgba(15, 23, 42, 0.1);
-  box-shadow: var(--shadow-lg), 0 40px 90px -30px rgba(15, 23, 42, 0.5);
+  box-shadow: var(--ipx-shadow-overlay);
 }
 
 .palette input {
@@ -366,14 +366,14 @@
   height: 48px;
   padding: 0 16px;
   border: 0;
-  border-bottom: 1px solid var(--line-2);
+  border-bottom: 1px solid var(--ipx-line);
   outline: 0;
   font-size: 13px;
   background: transparent;
-  color: var(--ink);
+  color: var(--ipx-ink);
 }
 .palette input::placeholder {
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
 }
 
 .palette-list {
@@ -390,14 +390,14 @@
   height: 36px;
   padding: 0 10px;
   border-radius: 8px;
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
   text-align: left;
 }
 
 .palette-item:hover,
 .palette-item.hover {
-  background: var(--brand-soft);
-  color: var(--brand-deep);
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand-hover);
 }
 
 .palette-ico {
@@ -407,8 +407,8 @@
   display: grid;
   place-items: center;
   border-radius: 6px;
-  background: var(--panel-soft);
-  color: var(--ink-3);
+  background: var(--ipx-surface-2);
+  color: var(--ipx-ink-3);
 }
 .palette-ico svg {
   width: 13px;
@@ -417,7 +417,7 @@
 .palette-item:hover .palette-ico,
 .palette-item.hover .palette-ico {
   background: var(--ipx-surface);
-  color: var(--brand);
+  color: var(--ipx-brand);
 }
 
 .palette-label {
@@ -428,7 +428,7 @@
 }
 .palette-label mark {
   background: transparent;
-  color: var(--brand);
+  color: var(--ipx-brand);
 }
 
 .palette-item .tag {
@@ -438,7 +438,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: 11px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   white-space: nowrap;
 }
 
@@ -446,7 +446,7 @@
   padding: 24px 12px;
   text-align: center;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .palette-foot {
@@ -454,18 +454,18 @@
   align-items: center;
   gap: 14px;
   padding: 8px 14px;
-  border-top: 1px solid var(--line-2);
+  border-top: 1px solid var(--ipx-line);
   font-size: 11px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
 }
 .palette-foot kbd {
   padding: 1px 4px;
   border-radius: 4px;
-  border: 1px solid var(--line);
-  background: var(--panel-soft);
+  border: 1px solid var(--ipx-line);
+  background: var(--ipx-surface-2);
   font-family: var(--font);
   font-size: 11px;
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 /* ============================================================
@@ -631,37 +631,37 @@
 
 /* The desktop dashboard keeps task creation, work in progress and resources in one scan. */
 .dash-intro h1 { margin: 4px 0 4px; font-size: clamp(21px, 2vw, 28px); line-height: 1.2; letter-spacing: -.025em; }
-.dash-intro p, .dash-summary small, .dash-resource-copy small { color: var(--muted); }
+.dash-intro p, .dash-summary small, .dash-resource-copy small { color: var(--ipx-muted); }
 .dash-intro p { font-size: 12px; }
-.dash-summary button { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; min-width: 0; padding: 16px 18px; border-right: 1px solid var(--line-2); text-align: left; }
+.dash-summary button { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; min-width: 0; padding: 16px 18px; border-right: 1px solid var(--ipx-line); text-align: left; }
 .dash-summary button:last-child { border-right: 0; }
-.dash-summary button:hover { background: var(--brand-soft); }
-.dash-summary button > span { color: var(--ink-2); font-size: 12px; font-weight: 600; }
+.dash-summary button:hover { background: var(--ipx-brand-soft); }
+.dash-summary button > span { color: var(--ipx-ink-2); font-size: 12px; font-weight: 600; }
 .dash-summary strong { grid-row: span 2; font-size: 24px; font-variant-numeric: tabular-nums; line-height: 1; }
 .dash-summary small { font-size: 11px; }
 .dash-resources .panel { min-width: 0; }
 .desktop-dashboard .panel-head { align-items: flex-start; padding: 16px 16px 12px; }
 .desktop-dashboard .panel-head h2 { font-size: 13px; }
-.desktop-dashboard .panel-head p { margin-top: 4px; color: var(--muted); font-size: 11px; }
+.desktop-dashboard .panel-head p { margin-top: 4px; color: var(--ipx-muted); font-size: 11px; }
 .dash-compose-panel .panel-head { border-bottom: 0; }
 .dash-compose-panel .composer textarea { display: block; min-height: 64px; height: auto; resize: vertical; }
-.dash-quick button { color: var(--brand-deep); font-size: 11px; }
+.dash-quick button { color: var(--ipx-brand-hover); font-size: 11px; }
 .dash-quick button:hover { text-decoration: underline; }
 .dash-recent .task-row { grid-template-columns: 24px minmax(0, 1fr) auto auto; padding: 12px 16px; }
 .dash-recent .task-row-copy { min-width: 0; }
 .dash-recent .task-name { margin-bottom: 4px; }
-.dash-resource-row .agent-ava, .dash-knowledge-icon { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 8px; background: var(--brand-soft); color: var(--brand-deep); font-size: 13px; font-weight: 600; }
+.dash-resource-row .agent-ava, .dash-knowledge-icon { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 8px; background: var(--ipx-brand-soft); color: var(--ipx-brand-hover); font-size: 13px; font-weight: 600; }
 .dash-resource-copy strong, .dash-resource-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dash-resource-copy strong { font-size: 12px; }
 .dash-resource-copy small { font-size: 11px; }
 .insp-next-task strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; font-size: 12px; line-height: 1.5; }
-.insp-next-task small { color: var(--muted); font-size: 11px; }
-.insp-shortcut span { color: var(--brand-deep); }
+.insp-next-task small { color: var(--ipx-muted); font-size: 11px; }
+.insp-shortcut span { color: var(--ipx-brand-hover); }
 
 @media (max-width: 760px) {
   .dash-summary button:nth-child(2) { border-right: 0; }
   .dash-summary button:nth-child(3) { grid-column: span 2; border-right: 0; }
-  .dash-summary button:nth-child(-n+2) { border-bottom: 1px solid var(--line-2); }
+  .dash-summary button:nth-child(-n+2) { border-bottom: 1px solid var(--ipx-line); }
   .dash-recent .task-row { grid-template-columns: 24px minmax(0, 1fr) auto; }
   .dash-recent .task-time { display: none; }
 }
@@ -748,7 +748,7 @@
   }
   .stat-cell:nth-child(1),
   .stat-cell:nth-child(2) {
-    border-bottom: 1px solid var(--line-2);
+    border-bottom: 1px solid var(--ipx-line);
   }
   .trow .col-steps {
     display: none;
@@ -795,4 +795,3 @@
     display: none;
   }
 }
-

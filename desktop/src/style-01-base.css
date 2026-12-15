@@ -1,51 +1,5 @@
-:root {
-  /* Legacy aliases for component styles; canonical values live in tokens.css. */
-  --brand-light: var(--ipx-brand);
-  --brand-ring: rgba(37, 99, 235, 0.2);
-  --line-2: var(--ipx-line);
-  --violet: #7c3aed;
-  --cyan: #0ea5e9;
-  --radius-xs: 6px;
-  --radius-sm: 8px;
-  --radius: 10px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
-  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 4px 12px -6px rgba(15, 23, 42, 0.06);
-  --shadow-md: 0 8px 24px -12px rgba(15, 23, 42, 0.18);
-  --shadow-lg: 0 24px 48px -24px rgba(15, 23, 42, 0.28);
-  --shadow-brand: 0 8px 20px -10px rgba(37, 99, 235, 0.55);
-  --brand: var(--ipx-brand);
-  --brand-deep: var(--ipx-brand-hover);
-  --brand-strong: var(--ipx-brand-active);
-  --brand-soft: var(--ipx-brand-soft);
-  --brand-line: var(--ipx-brand-line);
-  --ink: var(--ipx-ink);
-  --ink-2: var(--ipx-ink-2);
-  --ink-3: var(--ipx-ink-3);
-  --muted: var(--ipx-muted);
-  --muted-2: var(--ipx-muted-2);
-  --line: var(--ipx-line);
-  --surface: var(--ipx-bg);
-  --panel: var(--ipx-surface);
-  --panel-soft: var(--ipx-surface-2);
-  --ok: var(--ipx-ok);
-  --ok-soft: var(--ipx-ok-soft);
-  --warn: var(--ipx-warn);
-  --warn-soft: var(--ipx-warn-soft);
-  --danger: var(--ipx-danger);
-  --danger-soft: var(--ipx-danger-soft);
-  --info: var(--ipx-info);
-  --info-soft: var(--ipx-info-soft);
-  --space-1: var(--ipx-space-1);
-  --space-2: var(--ipx-space-2);
-  --space-3: var(--ipx-space-3);
-  --space-4: var(--ipx-space-4);
-  --space-5: var(--ipx-space-5);
-  --space-6: var(--ipx-space-6);
-  --space-8: var(--ipx-space-8);
-  --space-10: var(--ipx-space-10);
-}
+/* Canonical design tokens live in tokens.css and the final desktop layer.
+   Legacy token aliases were retired by the P1 token migration. */
 
 * {
   box-sizing: border-box;
@@ -66,8 +20,8 @@ body {
   font-family: var(--font);
   font-size: 13px;
   line-height: 1.55;
-  color: var(--ink);
-  background: var(--surface);
+  color: var(--ipx-ink);
+  background: var(--ipx-bg);
   overflow: hidden;
 }
 
@@ -109,7 +63,7 @@ code {
   font-size: 11px;
   padding: 1px 4px;
   border-radius: 4px;
-  color: var(--ink-3);
+  color: var(--ipx-ink-3);
 }
 
 ::selection {
@@ -122,7 +76,7 @@ code {
   height: 100vh;
   display: grid;
   grid-template-rows: 40px minmax(0, 1fr) 30px;
-  background: var(--panel);
+  background: var(--ipx-surface);
 }
 
 .titlebar {
@@ -130,8 +84,8 @@ code {
   align-items: center;
   gap: 14px;
   padding: 0 12px 0 78px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
+  background: var(--ipx-bg);
+  border-bottom: 1px solid var(--ipx-line);
 }
 
 .titlebar-title {
@@ -139,13 +93,13 @@ code {
   align-items: center;
   gap: 10px;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--ipx-muted);
   letter-spacing: 0.01em;
   white-space: nowrap;
 }
 
 .titlebar-title strong {
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
 }
 
 .titlebar-right {
@@ -171,8 +125,8 @@ code {
   flex-direction: column;
   min-height: 0;
   padding: 14px 10px 10px;
-  background: var(--panel);
-  border-right: 1px solid var(--line);
+  background: var(--ipx-surface);
+  border-right: 1px solid var(--ipx-line);
   overflow-y: auto;
 }
 
@@ -190,7 +144,7 @@ code {
   border-radius: 8px;
   display: grid;
   place-items: center;
-  background: var(--brand);
+  background: var(--ipx-brand);
   box-shadow: 0 6px 14px -8px rgba(37, 99, 235, 0.8);
 }
 
@@ -202,7 +156,7 @@ code {
 
 .brand-text small {
   display: block;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
@@ -219,8 +173,8 @@ code {
   gap: 8px;
   height: 32px;
   padding: 0 8px;
-  border-radius: var(--radius-sm);
-  color: var(--ink-3);
+  border-radius: var(--ipx-radius-md);
+  color: var(--ipx-ink-3);
   text-align: left;
   transition: background 0.14s, color 0.14s;
 }
@@ -231,19 +185,19 @@ code {
 }
 
 .nav-item:hover {
-  background: var(--surface);
-  color: var(--ink);
+  background: var(--ipx-bg);
+  color: var(--ipx-ink);
 }
 
 .nav-item.active {
-  background: var(--brand-soft);
-  color: var(--brand-deep);
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand-hover);
   font-weight: 600;
 }
 
 .nav-item.active svg {
   opacity: 1;
-  color: var(--brand);
+  color: var(--ipx-brand);
 }
 
 .nav-item .count {
@@ -254,7 +208,7 @@ code {
   display: grid;
   place-items: center;
   border-radius: 9px;
-  background: var(--brand);
+  background: var(--ipx-brand);
   color: var(--ipx-surface);
   font-weight: 600;
 }
@@ -262,7 +216,7 @@ code {
 .sidebar-foot {
   margin-top: 12px;
   padding-top: 10px;
-  border-top: 1px solid var(--line-2);
+  border-top: 1px solid var(--ipx-line);
 }
 
 .runtime-card strong {
@@ -274,20 +228,20 @@ code {
 .runtime-card small {
   display: block;
   font-size: 11px;
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--ok);
-  box-shadow: 0 0 0 3px var(--ok-soft);
+  background: var(--ipx-ok);
+  box-shadow: 0 0 0 3px var(--ipx-ok-soft);
   flex: none;
 }
 
 .dot.idle {
-  background: var(--muted-2);
+  background: var(--ipx-muted-2);
   box-shadow: 0 0 0 3px var(--ipx-line);
 }
 
@@ -306,7 +260,7 @@ code {
   display: grid;
   place-items: center;
   overflow: hidden;
-  color: var(--brand-deep);
+  color: var(--ipx-brand-hover);
   font-size: 11px;
   font-weight: 600;
 }
@@ -342,7 +296,7 @@ code {
 .profile-row small {
   display: block;
   font-size: 11px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -354,13 +308,13 @@ code {
   border-radius: 7px;
   display: grid;
   place-items: center;
-  color: var(--muted);
+  color: var(--ipx-muted);
   flex: none;
 }
 
 .icon-btn:hover {
   background: var(--ipx-hover);
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
 }
 
 .app-body.collapsed .brand-text,

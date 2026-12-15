@@ -1,6 +1,6 @@
 # IPX Desktop 2.0 — P1 Design System
 
-日期：2026-12-15。状态：**进行中，已完成主题域、对比度和旧 root 覆盖收敛；组件 token 与逐页验收待续**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置工程审计见 [P0 基线与深审计](ipx-desktop-2.0-p0-baseline.md)。
+日期：2026-12-15。状态：**进行中，已完成主题域、对比度、旧 root 覆盖收敛与 legacy alias 退休；组件 token 与逐页验收待续**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置工程审计见 [P0 基线与深审计](ipx-desktop-2.0-p0-baseline.md)。
 
 ## 1. 为什么先修主题域
 
@@ -53,7 +53,17 @@
 - 在 `herdr-19` 的两个 root 块里成对定义 `--ipx-focus`、`--ipx-selected`、`--ipx-rail`、`--ipx-sidebar`：focus ring 从半透明旧蓝改成 `--ipx-surface` 2px halo + 实心新 brand 环（light brand 对 surface 5.23:1，dark 7.31:1，均 ≥3:1）；selected 使用新 brand 的透明度；rail/sidebar 使用新的 Aurora 中性层。`docs/design/COLOR_TOKENS.md` 的覆盖归属从已经失效的 `style.css` 改成最终层 `herdr-19-ipx-refresh.css`。
 - **验证**：`theme-after-convergence.json` 显示 93 个 `--ipx-*` computed token 仍在；final light/dark root/window 一致性 29/29；对比度仍 **90/90**；CSS 审计：24,769→24,611 行，3,939→3,934 rules，13,780→13,676 declarations，303→302 个 duplicate selector key（713→708 处），多处定义 custom property 51→47，`!important` 仍 17（下一轮再收）；只读审计输出 `code-health-after-convergence.json`。Vitest **72 files / 487 passed**（5.10s），typecheck、build（15.22s）通过。对比度快照是在最终层改完后重新由真 Chrome computed style 抓的，不是手写值。
 
-## 5. 复验命令与证据
+## 5. 退休 legacy alias（第三轮）
+
+第二轮删掉旧 palette 覆盖后，`style-01-base.css` 顶部的 45 个 `:root` legacy alias 还在；它们把 `--brand`、`--ink`、`--muted`、`--line`、`--surface`、`--panel`、`--ok` 等旧名称映射到 `--ipx-*`。这与“不要造一套新 Token 名然后各处照旧用 alias”的目标相反，也让审计误以为旧 token 仍是正式 API。
+
+- 逐项映射 36 个有引用的旧名到规范 token，并对桌面 `*.css` / `*.ts` / `*.tsx` 做精确替换：共 **758 处引用（20 个文件 + base 内 29 处）**；`--radius`→`--ipx-radius-lg`（同为 10px）、`--radius-sm`→`--ipx-radius-md`（同为 8px）保持数值；`--shadow-xs`→`--ipx-shadow-xs`，命令面板的旧两层 `--shadow-lg` 改为 `--ipx-shadow-overlay` 并去掉重复的 90px 黑色阴影。其余 9 个未使用 alias（如 `--violet`/`--cyan`/`--brand-ring`）直接移除，`style-01-base.css` 的整个 legacy `:root` 块删除，其余 base 规则保留。
+- 在 `desktop/src/app/style-guard.test.ts` 新增护栏：平台 CSS 与页面源码不得再引用这些旧别名（`(?![-\w])` 边界避免误伤 `--line-soft` 回退）；测试数 487→488。
+- **验证**：`theme-after-token-migration.json` 与 `theme-after-convergence.json` 的 93 个 computed token 逐项比较 light/dark 均无差异；1440×900 截图逐像素比较两主题均无差异（ImageChops bbox None）；`contrast-after-token-migration.json` 仍 90/90；style guard 13/13，Vitest **72 files / 488 tests passed**（4.84s），typecheck 与 build（13.54s）通过。CSS 审计：24,611→24,564 行，3,934→3,933 rules，13,676→13,631 declarations，custom prop 定义 149→104，multiply-defined 仍 47，`!important` 17；证据 `code-health-after-token-migration.json`、`legacy-token-migration.json`、`theme-after-token-migration-{light,dark}-1440x900.png`。
+
+**仍未完成**：还有 104 个 custom property 定义、47 个多重定义（含 `--ipx-*` 与 `--acc-*` 组件局部值）、17 个 `!important`、hard-coded 旧颜色字面量；组件 token/状态契约、密度、逐页七项验收都未做。不要把本轮“alias 退休”说成 Design System 已完成。
+
+## 6. 复验命令与证据
 
 ```bash
 # Chrome 读取真实 computed token，切 light/dark（本地 Vite 1420 + API 18000）
@@ -78,12 +88,13 @@ cd desktop && npm run -s typecheck && npm run -s test && npm run -s build
 - `contrast-after.json`、`desktop-build.log`、`vitest.log`
 - `theme-after-convergence.json`、`theme-after-convergence-{light,dark}-1440x900.png`、`contrast-after-convergence.json`、`code-health-after-convergence.json`
 - `vitest-convergence.log`、`desktop-build-convergence.log`、`typecheck-convergence.log`
+- `legacy-token-migration.json`（36 个旧名 → canonical 映射、758 处替换、逐文件计数）、`style-guard-legacy-migration.log`、`theme-after-token-migration.json`、`theme-after-token-migration-{light,dark}-1440x900.png`、`theme-after-token-migration.cjs`、`contrast-after-token-migration.{json,log}`、`code-health-after-token-migration.json`、`vitest-token-migration.log`、`desktop-build-token-migration.log`、`typecheck-token-migration.log`
 
 对比度脚本见 [scripts/audit_design_contrast.py](../../scripts/audit_design_contrast.py)；它是只读检查，不修改源代码。
 
-## 6. 还没有做（P1 继续）
+## 7. 还没有做（P1 继续）
 
-- 旧 palette 覆盖已移除，但 `style-01-base.css` 的 legacy alias（`--brand`、`--ink`、`--surface` 等旧类名）仍在；共享 token、桌面语义 token、组件 token 的三层命名/归属尚未彻底收敛。
+- legacy palette/alias 已退休；仍待收敛的是 47 个多重定义 custom property（尤其 `--acc-*` 组件局部值 vs 最终层）、hard-coded 旧颜色字面量与组件 token 的三层命名/归属。
 - 还没有建立组件 token 与组件状态（hover/active/destructive/disabled）、密度、focus ring、typography scale 的正式契约；`herdr-19` 仍是过渡样式层。
 - 也还没有逐页七项验收（PageHead、操作栏、Loading/Empty/Error/Success、键盘可达、真实 API 权限、响应式、两种主题）；这部分需要 P1 后续和 P2/P3 联动。
 - 本轮未改 backend，也未改变权限或安全边界。

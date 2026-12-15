@@ -12,7 +12,7 @@
 .ws-body.dir-right .ws-file-panel {
   grid-area: files;
   border-right: 0;
-  border-left: 1px solid var(--line, var(--ipx-line));
+  border-left: 1px solid var(--ipx-line, var(--ipx-line));
 }
 
 .ws-body.dir-right .ws-main {
@@ -46,7 +46,7 @@
 .ws-body.chat-center .inspector {
   grid-area: inspector;
   border-left: 0;
-  border-right: 1px solid var(--line);
+  border-right: 1px solid var(--ipx-line);
 }
 
 .ws-body.chat-center [data-resize="inspector"] {
@@ -92,7 +92,7 @@
   flex-direction: column;
   min-height: 0;
   overflow: visible;
-  border-right: 1px solid var(--line, var(--ipx-line));
+  border-right: 1px solid var(--ipx-line, var(--ipx-line));
   background: var(--ipx-surface-2);
 }
 
@@ -127,7 +127,7 @@
   gap: 6px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--line-soft, var(--ipx-line));
-  color: var(--ink-2, var(--ipx-ink-3));
+  color: var(--ipx-ink-2, var(--ipx-ink-3));
   font-size: 12px;
   font-weight: 600;
 }
@@ -184,7 +184,7 @@
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--ink-3, var(--ipx-muted-2));
+  color: var(--ipx-ink-3, var(--ipx-muted-2));
   font: inherit;
   font-size: 15px;
   line-height: 1;
@@ -193,7 +193,7 @@
 
 .ws-file-panel-close:hover {
   background: var(--ipx-line);
-  color: var(--ink, var(--ipx-ink));
+  color: var(--ipx-ink, var(--ipx-ink));
 }
 
 .ws-file-panel-list {
@@ -384,7 +384,7 @@
   border: 0;
   border-radius: 5px;
   background: transparent;
-  color: var(--ink-2, var(--ipx-ink-3));
+  color: var(--ipx-ink-2, var(--ipx-ink-3));
   font: inherit;
   font-size: 12px;
   text-align: left;
@@ -459,7 +459,7 @@
   flex: 0 0 10px;
   width: 10px;
   height: 10px;
-  color: var(--ink-3, var(--ipx-muted-2));
+  color: var(--ipx-ink-3, var(--ipx-muted-2));
 }
 
 .ws-file-row.dir .ws-file-chev {
@@ -477,7 +477,7 @@
 
 .ws-file-loading {
   padding: 4px 8px;
-  color: var(--ink-3, var(--ipx-muted-2));
+  color: var(--ipx-ink-3, var(--ipx-muted-2));
   font-size: 11px;
 }
 

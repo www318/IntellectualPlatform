@@ -14,7 +14,7 @@
   flex-direction: column;
   gap: 6px;
   overflow-y: auto;
-  border-right: 1px solid var(--line);
+  border-right: 1px solid var(--ipx-line);
   padding-right: 10px;
 }
 
@@ -24,20 +24,20 @@
   gap: 3px;
   text-align: left;
   padding: 8px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 8px;
   background: transparent;
   cursor: pointer;
-  color: var(--ink);
+  color: var(--ipx-ink);
 }
 
 .ws-browser-task-item:hover {
-  border-color: var(--brand);
+  border-color: var(--ipx-brand);
 }
 
 .ws-browser-task-item.active {
-  border-color: var(--brand);
-  background: color-mix(in srgb, var(--brand) 8%, transparent);
+  border-color: var(--ipx-brand);
+  background: color-mix(in srgb, var(--ipx-brand) 8%, transparent);
 }
 
 .ws-browser-task-goal {
@@ -52,7 +52,7 @@
   justify-content: space-between;
   gap: 6px;
   font-size: 11px;
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .ws-browser-task-detail {
@@ -70,15 +70,15 @@
   padding: 1px 7px;
   border-radius: 999px;
   font-size: 11px;
-  border: 1px solid var(--line);
-  color: var(--muted);
+  border: 1px solid var(--ipx-line);
+  color: var(--ipx-muted);
   flex: none;
 }
 
 .ws-browser-task-chip.running,
 .ws-browser-task-chip.recovering {
-  color: var(--brand);
-  border-color: var(--brand);
+  color: var(--ipx-brand);
+  border-color: var(--ipx-brand);
 }
 
 .ws-browser-task-chip.waitingApproval,
@@ -107,7 +107,7 @@
 .ws-browser-task-goal-title {
   font-size: 13px;
   font-weight: 600;
-  color: var(--ink);
+  color: var(--ipx-ink);
   flex: 1;
   min-width: 0;
 }
@@ -137,7 +137,7 @@
 
 .ws-browser-approval-reason {
   font-size: 11px;
-  color: var(--ink);
+  color: var(--ipx-ink);
 }
 
 .ws-browser-step {
@@ -145,7 +145,7 @@
   align-items: baseline;
   gap: 8px;
   padding: 6px 8px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--ipx-line);
   font-size: 11px;
 }
 
@@ -155,7 +155,7 @@
 
 .ws-browser-step-seq {
   flex: none;
-  color: var(--muted);
+  color: var(--ipx-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -167,7 +167,7 @@
 .ws-browser-step-summary {
   flex: 1;
   min-width: 0;
-  color: var(--muted);
+  color: var(--ipx-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -193,20 +193,20 @@
   flex-direction: column;
   gap: 3px;
   font-size: 11px;
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .ws-browser-budget-bar {
   height: 4px;
   border-radius: 2px;
-  background: var(--line);
+  background: var(--ipx-line);
   overflow: hidden;
 }
 
 .ws-browser-budget-bar > span {
   display: block;
   height: 100%;
-  background: var(--brand);
+  background: var(--ipx-brand);
 }
 
 .ws-browser-budget-bar > span.over {
@@ -214,7 +214,7 @@
 }
 
 .ws-browser-task-result {
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 8px;
   padding: 8px;
   font-size: 11px;
@@ -222,14 +222,14 @@
   word-break: break-all;
   max-height: 260px;
   overflow-y: auto;
-  color: var(--ink);
-  background: color-mix(in srgb, var(--ink) 3%, transparent);
+  color: var(--ipx-ink);
+  background: color-mix(in srgb, var(--ipx-ink) 3%, transparent);
 }
 
 .ws-browser-task-section-title {
   font-size: 11px;
   font-weight: 600;
-  color: var(--muted);
+  color: var(--ipx-muted);
   margin-top: 4px;
 }
 
@@ -239,7 +239,7 @@
   margin: 4px 0 0;
   font-size: 11px;
   line-height: 1.5;
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .ws-browser-egress {
@@ -253,7 +253,7 @@
   padding: 10px;
   font-size: 12px;
   line-height: 1.5;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
 }
 
 .ws-browser-egress-status.ok {
@@ -273,7 +273,7 @@
   align-items: baseline;
   gap: 8px;
   padding: 6px 8px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--ipx-line);
   font-size: 11px;
 }
 
@@ -284,7 +284,7 @@
 .ws-browser-egress-kind {
   flex: none;
   font-family: var(--mono, ui-monospace, monospace);
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .ws-browser-egress-target {
@@ -298,7 +298,7 @@
 .ws-browser-egress-reason {
   flex: none;
   max-width: 40%;
-  color: var(--muted);
+  color: var(--ipx-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

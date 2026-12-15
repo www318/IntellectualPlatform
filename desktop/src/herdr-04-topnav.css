@@ -225,7 +225,7 @@
 
 .app-body.chat-left .inspector {
   border-left: 0;
-  border-right: 1px solid var(--line);
+  border-right: 1px solid var(--ipx-line);
 }
 
 /* AI 对话框居中：面板已移入工作区网格，应用壳右侧不再预留列 */

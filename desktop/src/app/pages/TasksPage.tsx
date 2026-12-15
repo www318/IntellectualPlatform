@@ -152,7 +152,7 @@ export function TasksPage() {
           <div className="stat-cell"><span>已完成</span><strong>{completed}</strong></div>
           <div className="stat-cell">
             <span>失败</span>
-            <strong style={{ color: "var(--danger)" }}>{failed}</strong>
+            <strong style={{ color: "var(--ipx-danger)" }}>{failed}</strong>
           </div>
         </div>
       ) : null}

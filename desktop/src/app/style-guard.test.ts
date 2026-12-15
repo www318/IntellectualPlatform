@@ -91,6 +91,19 @@ describe("design token guard", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("平台样式和页面源码不再引用已退休的旧别名", () => {
+    const legacy = /var\(\s*--(?:brand(?:-[a-z-]+)?|ink(?:-[23])?|muted(?:-2)?|line(?:-2)?|surface|panel(?:-soft)?|ok(?:-soft)?|warn(?:-soft)?|danger(?:-soft)?|info(?:-soft)?|radius(?:-(?:xs|sm|lg|xl))?|shadow(?:-(?:xs|sm|md|lg|brand))?|space-(?:1|2|3|4|5|6|8|10)|violet|cyan)(?![-\w])/g;
+    const offenders: string[] = [];
+    for (const { file, text } of platformCss) {
+      for (const match of text.matchAll(legacy)) offenders.push(`${file}: ${match[0]}`);
+    }
+    for (const file of sources) {
+      const text = readFileSync(file, "utf8");
+      for (const match of text.matchAll(legacy)) offenders.push(`${file.slice(APP_DIR.length)}: ${match[0]}`);
+    }
+    expect(offenders).toEqual([]);
+  });
+
   it("引用的 CSS 变量必须已定义，或带显式回退", () => {
     const files = readdirSync(root).filter((entry) => entry.endsWith(".css"));
     const defined = new Set<string>();

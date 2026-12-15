@@ -4,14 +4,14 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   margin-bottom: 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border: 1px solid var(--ipx-line);
+  border-radius: var(--ipx-radius-lg);
   overflow: hidden;
 }
 
 .stat-cell {
   padding: 12px 14px;
-  border-right: 1px solid var(--line-2);
+  border-right: 1px solid var(--ipx-line);
 }
 
 .stat-cell:last-child {
@@ -22,7 +22,7 @@
   display: block;
   font-size: 11px;
   font-weight: 500;
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .stat-cell strong {
@@ -82,7 +82,7 @@
   width: 100%;
   padding: 12px 14px;
   border: 0;
-  border-bottom: 1px solid var(--line-2);
+  border-bottom: 1px solid var(--ipx-line);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -103,9 +103,9 @@
 }
 
 .trow:focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--ipx-brand);
   outline-offset: -2px;
-  background: var(--brand-soft);
+  background: var(--ipx-brand-soft);
 }
 
 .trow:last-child {
@@ -114,7 +114,7 @@
 
 .trow .who {
   font-size: 11px;
-  color: var(--muted);
+  color: var(--ipx-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -122,7 +122,7 @@
 
 .trow .time {
   font-size: 11px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -130,7 +130,7 @@
 .table-foot {
   margin-top: 10px;
   font-size: 11px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
 }
 
 /* ---------------- task detail ---------------- */
@@ -151,7 +151,7 @@
 .detail-head p {
   margin-top: 4px;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--ipx-muted);
   overflow-wrap: anywhere;
 }
 
@@ -218,11 +218,11 @@
 }
 
 .kv dt {
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .kv dd {
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
   overflow-wrap: anywhere;
 }
 
@@ -233,7 +233,7 @@
 .kv dd.mono {
   font-family: var(--mono);
   font-size: 11px;
-  color: var(--ink-3);
+  color: var(--ipx-ink-3);
 }
 
 .tbl {
@@ -244,16 +244,16 @@
 
 .tbl th {
   text-align: left;
-  border-bottom: 1px solid var(--line-2);
+  border-bottom: 1px solid var(--ipx-line);
   font-size: 11px;
   font-weight: 600;
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .tbl td {
   padding: 8px 14px;
-  border-bottom: 1px solid var(--line-2);
-  color: var(--ink-2);
+  border-bottom: 1px solid var(--ipx-line);
+  color: var(--ipx-ink-2);
   vertical-align: top;
 }
 
@@ -264,7 +264,7 @@
 .tbl .mono {
   font-family: var(--mono);
   font-size: 11px;
-  color: var(--ink-3);
+  color: var(--ipx-ink-3);
   overflow-wrap: anywhere;
 }
 
@@ -280,7 +280,7 @@
   top: 4px;
   bottom: 4px;
   width: 1px;
-  background: var(--line);
+  background: var(--ipx-line);
 }
 
 .tl-item {
@@ -302,35 +302,35 @@
   height: 7px;
   border-radius: 50%;
   background: var(--ipx-surface);
-  border: 1.5px solid var(--brand);
+  border: 1.5px solid var(--ipx-brand);
 }
 
 .tl-item.done::before {
-  background: var(--brand);
+  background: var(--ipx-brand);
 }
 
 .tl-item.failed::before {
-  background: var(--danger);
-  border-color: var(--danger);
+  background: var(--ipx-danger);
+  border-color: var(--ipx-danger);
 }
 
 /* 结果未知：动作可能已生效，既不是成功也不是失败，用警告色单独成态。 */
 .tl-item.uncertain::before {
-  background: var(--warn);
-  border-color: var(--warn);
+  background: var(--ipx-warn);
+  border-color: var(--ipx-warn);
 }
 
 .tl-item strong {
   display: block;
   font-size: 12px;
   font-weight: 600;
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
 }
 
 .tl-item small {
   display: block;
   font-size: 11px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   overflow-wrap: anywhere;
 }
 
@@ -338,25 +338,25 @@
   float: right;
   font-size: 11px;
   font-weight: 500;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font-variant-numeric: tabular-nums;
 }
 
 .io-block {
   padding: 8px 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 8px;
   background: var(--ipx-surface-2);
   font-size: 12px;
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
 
 .io-block.danger {
   border-color: var(--ipx-danger-soft);
-  background: var(--danger-soft);
-  color: var(--danger);
+  background: var(--ipx-danger-soft);
+  color: var(--ipx-danger);
 }
 
 /* ---------------- knowledge ---------------- */
@@ -393,11 +393,11 @@
 }
 
 .kb-item:hover {
-  background: var(--surface);
+  background: var(--ipx-bg);
 }
 
 .kb-item.active {
-  background: var(--brand-soft);
+  background: var(--ipx-brand-soft);
 }
 
 .kb-icon {
@@ -408,12 +408,12 @@
   display: grid;
   place-items: center;
   background: var(--ipx-raised);
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .kb-item.active .kb-icon {
   background: var(--ipx-brand-soft);
-  color: var(--brand-deep);
+  color: var(--ipx-brand-hover);
 }
 
 .kb-item .kb-meta {
@@ -432,7 +432,7 @@
 .kb-item small {
   display: block;
   font-size: 11px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
 }
 
 .knowledge-main {
@@ -446,7 +446,7 @@
   align-items: flex-start;
   gap: 12px;
   padding: 12px 14px;
-  border-bottom: 1px solid var(--line-2);
+  border-bottom: 1px solid var(--ipx-line);
 }
 
 .knowledge-kb-head h2 {
@@ -457,7 +457,7 @@
 .knowledge-kb-head p {
   margin-top: 2px;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--ipx-muted);
   overflow-wrap: anywhere;
 }
 
@@ -489,7 +489,7 @@
   min-width: 0;
   height: var(--ipx-control-h);
   padding: 0 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 8px;
   background: var(--ipx-surface-2);
   outline: 0;
@@ -497,18 +497,18 @@
 }
 
 .knowledge-search input:focus {
-  border-color: var(--brand-line);
+  border-color: var(--ipx-brand-line);
   box-shadow: var(--ipx-focus);
 }
 
 .knowledge-search input:disabled {
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   background: var(--ipx-surface-2);
 }
 
 .knowledge-result {
   padding: 2px 14px 14px;
-  border-top: 1px solid var(--line-2);
+  border-top: 1px solid var(--ipx-line);
 }
 
 .result-head {
@@ -517,7 +517,7 @@
   gap: 8px;
   padding: 10px 0 8px;
   font-size: 11px;
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .result-head .result-q {
@@ -529,7 +529,7 @@
 .result-head .ms {
   margin-left: auto;
   font-size: 11px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   white-space: nowrap;
 }
 
@@ -543,14 +543,14 @@
   display: block;
   width: 100%;
   padding: 8px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 8px;
   background: var(--ipx-surface-2);
   text-align: left;
 }
 
 button.cite-card:hover {
-  border-color: var(--brand-line);
+  border-color: var(--ipx-brand-line);
   background: var(--ipx-surface);
 }
 
@@ -571,7 +571,7 @@ button.cite-card:hover {
 .cite-top .score {
   margin-left: auto;
   font-size: 11px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -579,7 +579,7 @@ button.cite-card:hover {
 .cite-card p {
   margin-top: 4px;
   font-size: 11px;
-  color: var(--muted);
+  color: var(--ipx-muted);
   line-height: 1.6;
 }
 
@@ -592,13 +592,13 @@ button.cite-card:hover {
 }
 
 .kdoc-row.selected td {
-  background: var(--brand-soft);
+  background: var(--ipx-brand-soft);
 }
 
 .doc-name {
   font-size: 12px;
   font-weight: 500;
-  color: var(--ink);
+  color: var(--ipx-ink);
   overflow-wrap: anywhere;
 }
 
@@ -619,7 +619,7 @@ button.cite-card:hover {
 
 .doc-sub {
   font-size: 11px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
 }
 
 .tbl .num {
@@ -662,11 +662,11 @@ button.cite-card:hover {
 }
 
 .agent-item:hover {
-  background: var(--surface);
+  background: var(--ipx-bg);
 }
 
 .agent-item.active {
-  background: var(--brand-soft);
+  background: var(--ipx-brand-soft);
 }
 
 .agent-item .meta {
@@ -685,7 +685,7 @@ button.cite-card:hover {
 .agent-item small {
   display: block;
   font-size: 11px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
 }
 
 .agent-detail {
@@ -717,7 +717,7 @@ button.cite-card:hover {
 .agent-hero p {
   margin-top: 2px;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--ipx-muted);
   overflow-wrap: anywhere;
 }
 
@@ -749,7 +749,7 @@ button.cite-card:hover {
 
 .tool-desc {
   font-size: 11px;
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .run-list {
@@ -762,7 +762,7 @@ button.cite-card:hover {
   gap: 8px;
   width: 100%;
   padding: 8px 12px;
-  border-top: 1px solid var(--line-2);
+  border-top: 1px solid var(--ipx-line);
   text-align: left;
 }
 
@@ -774,7 +774,7 @@ button.cite-card:hover {
   flex: 1;
   min-width: 0;
   font-size: 12px;
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

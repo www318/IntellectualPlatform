@@ -3,7 +3,7 @@
 .main {
   min-width: 0;
   overflow-y: auto;
-  background: var(--surface);
+  background: var(--ipx-bg);
 }
 
 .view {
@@ -29,7 +29,7 @@
 
 .page-head p {
   font-size: 12px;
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .page-head .actions {
@@ -46,20 +46,20 @@
   gap: 6px;
   height: var(--ipx-control-h-sm);
   padding: 0 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
-  color: var(--ink-2);
+  border-radius: var(--ipx-radius-md);
+  border: 1px solid var(--ipx-line);
+  color: var(--ipx-ink-2);
   font-size: 12px;
   white-space: nowrap;
 }
 
 .btn:hover {
-  border-color: var(--brand-line);
-  color: var(--brand-deep);
+  border-color: var(--ipx-brand-line);
+  color: var(--ipx-brand-hover);
 }
 
 .btn.primary {
-  background: var(--brand);
+  background: var(--ipx-brand);
   border-color: transparent;
   box-shadow: 0 8px 16px -12px rgba(37, 99, 235, 0.9);
 }
@@ -72,7 +72,7 @@
 .btn.ghost {
   background: transparent;
   border-color: transparent;
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .btn.sm {
@@ -93,20 +93,20 @@
   height: 21px;
   padding: 0 8px;
   border-radius: 6px;
-  color: var(--ink-3);
+  color: var(--ipx-ink-3);
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
 }
 
 .chip.brand {
-  background: var(--brand-soft);
-  color: var(--brand-deep);
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand-hover);
 }
 
 .chip.ok {
-  background: var(--ok-soft);
-  color: var(--ok);
+  background: var(--ipx-ok-soft);
+  color: var(--ipx-ok);
 }
 
 /* 状态胶囊：主机能力可用时带一个同色圆点，避免只靠底色传达状态。 */
@@ -123,19 +123,19 @@
 }
 
 .chip.warn {
-  background: var(--warn-soft);
-  color: var(--warn);
+  background: var(--ipx-warn-soft);
+  color: var(--ipx-warn);
 }
 
 .chip.danger {
-  background: var(--danger-soft);
-  color: var(--danger);
+  background: var(--ipx-danger-soft);
+  color: var(--ipx-danger);
 }
 
 .panel {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  background: var(--ipx-surface);
+  border: 1px solid var(--ipx-line);
+  border-radius: var(--ipx-radius-lg);
 }
 
 .panel-head {
@@ -143,7 +143,7 @@
   align-items: center;
   gap: 10px;
   padding: 12px 14px;
-  border-bottom: 1px solid var(--line-2);
+  border-bottom: 1px solid var(--ipx-line);
 }
 
 .panel-head h2 {
@@ -153,7 +153,7 @@
 .panel-head .more {
   margin-left: auto;
   font-size: 11px;
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 /* 面板标题右侧的操作组：计数 + 批量按钮 */
@@ -169,7 +169,7 @@
 }
 
 .panel-head .more:hover {
-  color: var(--brand-deep);
+  color: var(--ipx-brand-hover);
 }
 
 .panel-body {
@@ -178,7 +178,7 @@
 
 .muted-box {
   font-size: 12px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   line-height: 1.7;
 }
 
@@ -192,7 +192,7 @@
 .greet p {
   margin-top: 4px;
   font-size: 13px;
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .composer textarea {
@@ -216,7 +216,7 @@
   border-radius: 8px;
   display: grid;
   place-items: center;
-  background: var(--brand);
+  background: var(--ipx-brand);
 }
 
 .send[disabled] {
@@ -230,7 +230,7 @@
   gap: 10px;
   align-items: center;
   padding: 10px 14px;
-  border-bottom: 1px solid var(--line-2);
+  border-bottom: 1px solid var(--ipx-line);
   cursor: pointer;
 }
 
@@ -244,13 +244,13 @@
   border-radius: 6px;
   display: grid;
   place-items: center;
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .task-name {
   font-size: 13px;
   font-weight: 500;
-  color: var(--ink);
+  color: var(--ipx-ink);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -258,7 +258,7 @@
 
 .task-sub {
   font-size: 11px;
-  color: var(--muted);
+  color: var(--ipx-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -266,7 +266,7 @@
 
 .task-time {
   font-size: 11px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -283,7 +283,7 @@
 }
 
 .agent-line + .agent-line {
-  border-top: 1px solid var(--line-2);
+  border-top: 1px solid var(--ipx-line);
 }
 
 .agent-ava {
@@ -295,7 +295,7 @@
   place-items: center;
   font-size: 11px;
   font-weight: 600;
-  color: var(--brand-deep);
+  color: var(--ipx-brand-hover);
   background: var(--ipx-brand-soft);
 }
 
@@ -308,11 +308,11 @@
 .agent-line small {
   display: block;
   font-size: 11px;
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .stat-line span {
-  color: var(--muted);
+  color: var(--ipx-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

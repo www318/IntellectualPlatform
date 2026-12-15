@@ -46,7 +46,7 @@ body {
 .brand-mark {
   background: var(--ipx-brand);
   border: 1px solid transparent;
-  box-shadow: var(--shadow-xs);
+  box-shadow: var(--ipx-shadow-xs);
 }
 
 .brand-text strong {

@@ -89,8 +89,8 @@
   container-type: inline-size;
   min-width: 0;
   min-height: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border: 1px solid var(--ipx-line);
+  border-radius: var(--ipx-radius-lg);
   background: var(--ipx-surface);
 }
 
@@ -269,20 +269,20 @@
 .ws-browser-head {
   gap: 6px;
   padding: 8px 10px;
-  border-bottom: 1px solid var(--line-2);
+  border-bottom: 1px solid var(--ipx-line);
 }
 
 .ws-browser-url {
   height: 28px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   font-family: ui-monospace, Menlo, monospace;
   font-size: 11px;
-  color: var(--ink);
+  color: var(--ipx-ink);
 }
 
 .ws-browser-url:focus {
   outline: none;
-  border-color: var(--brand);
+  border-color: var(--ipx-brand);
 }
 
 .ws-browser-body {
@@ -322,7 +322,7 @@
   flex: none;
   padding: 0 10px;
   overflow-x: auto;
-  border-bottom: 1px solid var(--line-2);
+  border-bottom: 1px solid var(--ipx-line);
 }
 
 .ws-term-tab {
@@ -334,19 +334,19 @@
   height: 30px;
   padding: 0 4px 0 8px;
   font-size: 11px;
-  color: var(--muted);
+  color: var(--ipx-muted);
   border-bottom: 2px solid transparent;
   cursor: pointer;
   white-space: nowrap;
 }
 
 .ws-term-tab:hover {
-  color: var(--ink);
+  color: var(--ipx-ink);
 }
 
 .ws-term-tab.active {
-  color: var(--brand-deep);
-  border-bottom-color: var(--brand);
+  color: var(--ipx-brand-hover);
+  border-bottom-color: var(--ipx-brand);
 }
 
 .ws-term-tab.exited .ws-term-tab-label {
@@ -367,12 +367,12 @@
   border-radius: 4px;
   font-size: 12px;
   line-height: 1;
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .ws-term-tab-close:hover {
-  color: var(--ink);
-  background: var(--line-2);
+  color: var(--ipx-ink);
+  background: var(--ipx-line);
 }
 
 .ws-term-new {
@@ -380,12 +380,12 @@
   width: 28px;
   height: 30px;
   font-size: 13px;
-  color: var(--muted);
+  color: var(--ipx-muted);
   border-bottom: 2px solid transparent;
 }
 
 .ws-term-new:hover {
-  color: var(--brand-deep);
+  color: var(--ipx-brand-hover);
 }
 
 .ws-terminal-state {
@@ -396,7 +396,7 @@
   gap: 10px;
   height: 100%;
   font-size: 11px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
 }
 
 .ws-terminal-body {
@@ -413,8 +413,8 @@
 }
 
 .ws-tab.active {
-  color: var(--brand-deep);
-  border-bottom-color: var(--brand);
+  color: var(--ipx-brand-hover);
+  border-bottom-color: var(--ipx-brand);
 }
 
 .ws-search input,
@@ -423,7 +423,7 @@
   min-width: 0;
   height: 28px;
   padding: 0 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 6px;
   background: var(--ipx-surface-2);
   outline: 0;
@@ -432,7 +432,7 @@
 
 .ws-search input:focus,
 .ws-create input:focus {
-  border-color: var(--brand-line);
+  border-color: var(--ipx-brand-line);
 }
 
 .ws-new .btn {
@@ -440,8 +440,8 @@
 }
 
 .ws-row.active {
-  background: var(--brand-soft);
-  color: var(--brand-deep);
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand-hover);
 }
 
 .ws-row.dir {
@@ -449,7 +449,7 @@
 }
 
 button.ws-result:hover {
-  background: var(--surface);
+  background: var(--ipx-bg);
 }
 
 .ws-result.static {
@@ -464,7 +464,7 @@ button.ws-result:hover {
   gap: 4px 6px;
   flex: none;
   padding: 8px 10px;
-  border-bottom: 1px solid var(--line-2);
+  border-bottom: 1px solid var(--ipx-line);
   font-size: 11px;
 }
 
@@ -477,17 +477,17 @@ button.ws-result:hover {
   flex: none;
   height: 20px;
   padding: 0 6px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 5px;
   background: transparent;
-  color: var(--muted);
+  color: var(--ipx-muted);
   font-size: 11px;
   cursor: pointer;
 }
 
 .ws-git-head-btn:hover:not(:disabled) {
-  border-color: var(--brand-line);
-  color: var(--brand-deep);
+  border-color: var(--ipx-brand-line);
+  color: var(--ipx-brand-hover);
 }
 
 .ws-git-head-btn:disabled {
@@ -497,7 +497,7 @@ button.ws-result:hover {
 
 .ws-git-branch-state {
   flex: none;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font-size: 11px;
   white-space: nowrap;
 }
@@ -529,11 +529,11 @@ button.ws-result:hover {
 }
 
 .ws-git-file:hover {
-  background: var(--surface);
+  background: var(--ipx-bg);
 }
 
 .ws-git-file.active {
-  background: var(--brand-soft);
+  background: var(--ipx-brand-soft);
 }
 
 .ws-git-main {
@@ -570,16 +570,16 @@ button.ws-result:hover {
 .ws-git-op {
   height: 20px;
   padding: 0 6px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 5px;
   background: var(--ipx-surface);
-  color: var(--muted);
+  color: var(--ipx-muted);
   font-size: 11px;
 }
 
 .ws-git-op:hover:not(:disabled) {
-  border-color: var(--brand-line);
-  color: var(--brand-deep);
+  border-color: var(--ipx-brand-line);
+  color: var(--ipx-brand-hover);
 }
 
 .ws-git-op:disabled {
@@ -589,7 +589,7 @@ button.ws-result:hover {
 
 .ws-git-branch {
   overflow: hidden;
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
   font-family: var(--mono);
   font-size: 11px;
   text-overflow: ellipsis;
@@ -598,7 +598,7 @@ button.ws-result:hover {
 
 .ws-git-count {
   flex: none;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font-family: var(--mono);
   font-size: 11px;
 }
@@ -612,26 +612,26 @@ button.ws-result:hover {
   align-items: center;
   gap: 6px;
   padding: 6px 6px 3px;
-  color: var(--muted);
+  color: var(--ipx-muted);
   font-size: 10.5px;
   font-weight: 600;
 }
 
 .ws-git-group-head span {
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font: 10px var(--mono);
   font-variant-numeric: tabular-nums;
 }
 
 .ws-git-group-empty {
   padding: 3px 8px 5px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font-size: 10.5px;
 }
 
 .ws-git-name {
   flex: 1;
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
   font-size: 12px;
 }
 
@@ -644,7 +644,7 @@ button.ws-result:hover {
 
 .ws-git-dir {
   overflow: hidden;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font: 10px var(--mono);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -653,14 +653,14 @@ button.ws-result:hover {
 .ws-git-op.staged {
   border: 0;
   background: transparent;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font: 9.5px var(--mono);
   cursor: default;
 }
 
 .ws-git-op.danger:hover:not(:disabled) {
-  border-color: var(--danger);
-  color: var(--danger);
+  border-color: var(--ipx-danger);
+  color: var(--ipx-danger);
 }
 
 .ws-git-commit {
@@ -669,7 +669,7 @@ button.ws-result:hover {
   flex-direction: column;
   gap: 6px;
   padding: 8px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--ipx-line);
 }
 
 .ws-git-commit-input {
@@ -678,24 +678,24 @@ button.ws-result:hover {
   max-height: 120px;
   padding: 7px 8px;
   resize: vertical;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 6px;
   background: var(--ipx-surface);
-  color: var(--ink);
+  color: var(--ipx-ink);
   font: 11.5px/1.5 inherit;
   outline: 0;
 }
 
 .ws-git-commit-input:focus {
-  border-color: var(--brand-line);
-  box-shadow: 0 0 0 2px var(--brand-soft);
+  border-color: var(--ipx-brand-line);
+  box-shadow: 0 0 0 2px var(--ipx-brand-soft);
 }
 
 .ws-git-commit-btn {
   height: 28px;
-  border: 1px solid var(--brand);
+  border: 1px solid var(--ipx-brand);
   border-radius: 6px;
-  background: var(--brand);
+  background: var(--ipx-brand);
   color: var(--ipx-on-brand);
   font-size: 11px;
   font-weight: 500;
@@ -711,28 +711,28 @@ button.ws-result:hover {
   height: 24px;
   max-width: 150px;
   padding: 0 6px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 6px;
   background: var(--ipx-surface);
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
   font-family: var(--mono);
   font-size: 11px;
   outline: 0;
 }
 
 .ws-branch:focus {
-  border-color: var(--brand-line);
+  border-color: var(--ipx-brand-line);
 }
 
 .btn.danger {
   border-color: var(--ipx-danger-soft);
-  color: var(--danger);
+  color: var(--ipx-danger);
 }
 
 .btn.danger:hover {
-  border-color: var(--danger);
-  background: var(--danger-soft);
-  color: var(--danger);
+  border-color: var(--ipx-danger);
+  background: var(--ipx-danger-soft);
+  color: var(--ipx-danger);
 }
 
 .ws-git-name {
@@ -747,7 +747,7 @@ button.ws-result:hover {
   width: 100%;
   min-height: 50px;
   padding: 8px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 7px;
   background: var(--ipx-surface-2);
   outline: 0;

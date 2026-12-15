@@ -26,20 +26,20 @@
 
 .chat-rail-head {
   padding: 10px 12px;
-  border-bottom: 1px solid var(--line-2);
+  border-bottom: 1px solid var(--ipx-line);
   font-size: 11px;
   font-weight: 600;
-  color: var(--ink-3);
+  color: var(--ipx-ink-3);
 }
 
 .conv-item.active {
-  background: var(--brand-soft);
-  color: var(--brand-deep);
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand-hover);
 }
 
 .conv-item small {
   font-size: 11px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -57,7 +57,7 @@
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--line-2);
+  border-bottom: 1px solid var(--ipx-line);
   /* 历史对话与消息大纲弹层以头部为定位基准。 */
   position: relative;
 }
@@ -66,21 +66,21 @@
   height: 26px;
   max-width: 200px;
   padding: 0 6px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 7px;
   font-size: 12px;
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
 }
 
 .chat-select:focus {
   outline: 0;
-  border-color: var(--brand-line);
+  border-color: var(--ipx-brand-line);
 }
 
 .chat-hint {
   margin-left: auto;
   font-size: 11px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
 }
 
 .chat-scroll {
@@ -103,7 +103,7 @@
   max-width: 380px;
   margin: 6px auto 0;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--ipx-muted);
   line-height: 1.7;
 }
 
@@ -117,7 +117,7 @@
   max-width: 62%;
   padding: 8px 12px;
   border-radius: 11px 11px 3px 11px;
-  background: var(--brand);
+  background: var(--ipx-brand);
   color: var(--ipx-surface);
   font-size: 13px;
   line-height: 1.6;
@@ -140,7 +140,7 @@
   flex: none;
   display: grid;
   place-items: center;
-  background: var(--brand);
+  background: var(--ipx-brand);
   color: var(--ipx-surface);
   font-size: 11px;
   font-weight: 600;
@@ -157,13 +157,13 @@
   gap: 8px;
   margin-bottom: 6px;
   font-size: 11px;
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .msg-meta strong {
   font-size: 12px;
   font-weight: 600;
-  color: var(--ink);
+  color: var(--ipx-ink);
 }
 
 .msg-link {
@@ -174,12 +174,12 @@
   padding: 0 8px;
   border-radius: 6px;
   font-size: 11px;
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .msg-link:hover {
-  background: var(--brand-soft);
-  color: var(--brand-deep);
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand-hover);
 }
 
 .citation-list {
@@ -192,11 +192,11 @@
 
 .citation-label {
   font-size: 11px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
 }
 
 .steps {
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 9px;
   background: var(--ipx-surface-2);
   padding: 8px 12px;
@@ -207,7 +207,7 @@
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: var(--ink-3);
+  color: var(--ipx-ink-3);
 }
 
 .step .tick {
@@ -217,15 +217,15 @@
   flex: none;
   display: grid;
   place-items: center;
-  background: var(--brand-soft);
-  color: var(--brand-deep);
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand-hover);
   font-size: 10px;
 }
 
 .answer {
   font-size: 13px;
   line-height: 1.75;
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
 }
 
 .answer p + p {
@@ -233,7 +233,7 @@
 }
 
 .answer.danger {
-  color: var(--danger);
+  color: var(--ipx-danger);
 }
 
 /* Markdown answers: headings, lists, tables and inline code. */
@@ -261,7 +261,7 @@
 .answer.markdown-body h3,
 .answer.markdown-body h4 {
   margin: 14px 0 8px;
-  color: var(--ink);
+  color: var(--ipx-ink);
   font-weight: 600;
   line-height: 1.4;
 }
@@ -286,12 +286,12 @@
 }
 
 .answer.markdown-body strong {
-  color: var(--ink);
+  color: var(--ipx-ink);
   font-weight: 600;
 }
 
 .answer.markdown-body a {
-  color: var(--brand-deep);
+  color: var(--ipx-brand-hover);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -299,16 +299,16 @@
 .answer.markdown-body hr {
   margin: 12px 0;
   border: 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--ipx-line);
 }
 
 .answer.markdown-body blockquote {
   margin: 8px 0;
   padding: 8px 12px;
-  border-left: 3px solid var(--brand-line);
+  border-left: 3px solid var(--ipx-brand-line);
   border-radius: 0 7px 7px 0;
   background: var(--ipx-surface-2);
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .answer.markdown-body blockquote p:last-child {
@@ -323,7 +323,7 @@
   padding: 1px 4px;
   border-radius: 5px;
   background: var(--ipx-line);
-  color: var(--ink);
+  color: var(--ipx-ink);
   font-size: 12px;
 }
 
@@ -337,14 +337,14 @@
 .answer.markdown-body th,
 .answer.markdown-body td {
   padding: 4px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   text-align: left;
   vertical-align: top;
 }
 
 .answer.markdown-body thead th {
   background: var(--ipx-surface-2);
-  color: var(--ink);
+  color: var(--ipx-ink);
   font-weight: 600;
 }
 
@@ -459,13 +459,13 @@
   padding: 0 8px;
   border-radius: 6px;
   background: var(--ipx-raised);
-  color: var(--muted);
+  color: var(--ipx-muted);
   font-size: 11px;
 }
 
 .msg-action:hover {
-  background: var(--brand-soft);
-  color: var(--brand-deep);
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand-hover);
 }
 
 .msg-action.copied {
@@ -511,7 +511,7 @@
 
 .msg-elapsed {
   margin-left: auto;
-  color: var(--muted);
+  color: var(--ipx-muted);
   font-size: 10px;
 }
 
@@ -519,7 +519,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  color: var(--muted);
+  color: var(--ipx-muted);
   font-size: 12.5px;
 }
 

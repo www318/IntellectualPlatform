@@ -1,10 +1,10 @@
 .ws-commit textarea:focus {
-  border-color: var(--brand-line);
+  border-color: var(--ipx-brand-line);
 }
 
 .ws-hint {
   font-size: 11px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   line-height: 1.5;
 }
 
@@ -16,7 +16,7 @@
 }
 
 .ws-hint.danger {
-  color: var(--danger);
+  color: var(--ipx-danger);
 }
 
 .ws-stash-push {
@@ -30,14 +30,14 @@
   min-width: 0;
   height: 26px;
   padding: 0 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 5px;
   outline: 0;
   font-size: 11px;
 }
 
 .ws-stash-push input:focus {
-  border-color: var(--brand-line);
+  border-color: var(--ipx-brand-line);
 }
 
 .ws-stash-row {
@@ -49,7 +49,7 @@
 }
 
 .ws-stash-row:hover {
-  background: var(--line-2);
+  background: var(--ipx-line);
 }
 
 .ws-stash-row.busy {
@@ -70,7 +70,7 @@
   flex: none;
   font-family: ui-monospace, Menlo, monospace;
   font-size: 11px;
-  color: var(--brand-deep);
+  color: var(--ipx-brand-hover);
 }
 
 .ws-stash-msg {
@@ -78,7 +78,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 11px;
-  color: var(--ink);
+  color: var(--ipx-ink);
 }
 
 .ws-stash-ops {
@@ -92,14 +92,14 @@
   min-width: 0;
   height: 26px;
   padding: 0 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 5px;
   outline: 0;
   font-size: 11px;
 }
 
 .ws-worktree-form input:focus {
-  border-color: var(--brand-line);
+  border-color: var(--ipx-brand-line);
 }
 
 .ws-worktree-row.busy,
@@ -134,21 +134,21 @@
   gap: 4px;
   flex: none;
   padding: 6px 10px;
-  border-top: 1px solid var(--line-2);
+  border-top: 1px solid var(--ipx-line);
 }
 
 .ws-git-track {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font: 10px var(--mono, monospace);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .ws-git-track b {
-  color: var(--muted);
+  color: var(--ipx-muted);
   font-weight: 600;
 }
 
@@ -156,17 +156,17 @@
   flex: none;
   height: 20px;
   padding: 0 6px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 5px;
   background: transparent;
-  color: var(--muted);
+  color: var(--ipx-muted);
   font-size: 11px;
   cursor: pointer;
 }
 
 .ws-git-sync-btn:hover:not(:disabled) {
-  border-color: var(--brand-line);
-  color: var(--brand-deep);
+  border-color: var(--ipx-brand-line);
+  color: var(--ipx-brand-hover);
 }
 
 .ws-git-sync-btn:disabled {
@@ -179,7 +179,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--brand-deep);
+  color: var(--ipx-brand-hover);
   font-size: 11px;
   cursor: pointer;
 }
@@ -200,7 +200,7 @@
   flex: none;
   gap: 4px 10px;
   padding: 5px 8px;
-  border-bottom: 1px solid var(--line-2);
+  border-bottom: 1px solid var(--ipx-line);
 }
 
 .ws-git-tool-group {
@@ -211,7 +211,7 @@
 }
 
 .ws-git-tool-group-label {
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font-size: 11px;
   white-space: nowrap;
 }
@@ -223,7 +223,7 @@
   border: 1px solid transparent;
   border-radius: 5px;
   background: transparent;
-  color: var(--muted);
+  color: var(--ipx-muted);
   font-size: 11px;
   white-space: nowrap;
   cursor: pointer;
@@ -231,20 +231,20 @@
 
 .ws-git-tool span {
   margin-left: 3px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font: 9.5px var(--mono, monospace);
   font-variant-numeric: tabular-nums;
 }
 
 .ws-git-tool:hover {
-  background: var(--surface);
-  color: var(--ink-2);
+  background: var(--ipx-bg);
+  color: var(--ipx-ink-2);
 }
 
 .ws-git-tool.active {
-  border-color: var(--brand-line);
-  background: var(--brand-soft);
-  color: var(--brand-deep);
+  border-color: var(--ipx-brand-line);
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand-hover);
 }
 
 .ws-git-tool-view {
@@ -261,29 +261,29 @@
   gap: 6px;
   flex: none;
   padding: 6px 10px;
-  border-bottom: 1px solid var(--line-2);
+  border-bottom: 1px solid var(--ipx-line);
   font-size: 11px;
 }
 
 .ws-git-tool-view-head strong {
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
   font-weight: 600;
 }
 
 .ws-git-back {
   height: 20px;
   padding: 0 6px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 5px;
   background: var(--ipx-surface);
-  color: var(--muted);
+  color: var(--ipx-muted);
   font-size: 11px;
   cursor: pointer;
 }
 
 .ws-git-back:hover {
-  border-color: var(--brand-line);
-  color: var(--brand-deep);
+  border-color: var(--ipx-brand-line);
+  color: var(--ipx-brand-hover);
 }
 
 .ws-git-tool-status,
@@ -294,13 +294,13 @@
 }
 
 .ws-git-tool-status {
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
 }
 
 .ws-git-tool-error {
-  border-bottom: 1px solid var(--line-2);
-  background: var(--danger-soft);
-  color: var(--danger);
+  border-bottom: 1px solid var(--ipx-line);
+  background: var(--ipx-danger-soft);
+  color: var(--ipx-danger);
 }
 
 .ws-git-tool-panel {
@@ -313,9 +313,9 @@
 }
 
 .ws-git-review.active {
-  border-color: var(--brand-line);
-  background: var(--brand-soft);
-  color: var(--brand-deep);
+  border-color: var(--ipx-brand-line);
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand-hover);
 }
 
 .ws-review {
@@ -326,14 +326,14 @@
 
 .ws-review-scope {
   padding: 7px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 6px;
   background: var(--ipx-surface);
 }
 
 .ws-review-scope-head {
   margin-bottom: 3px;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -343,16 +343,16 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 8px;
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
   font-size: 10.5px;
 }
 
 .ws-review .add {
-  color: var(--ok);
+  color: var(--ipx-ok);
 }
 
 .ws-review .del {
-  color: var(--danger);
+  color: var(--ipx-danger);
 }
 
 .ws-review-model {
@@ -362,7 +362,7 @@
 }
 
 .ws-review-model-label {
-  color: var(--muted);
+  color: var(--ipx-muted);
   font-size: 11px;
 }
 
@@ -370,23 +370,23 @@
   width: 100%;
   height: 26px;
   padding: 0 6px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 5px;
   background: var(--ipx-surface);
-  color: var(--ink);
+  color: var(--ipx-ink);
   font-size: 11px;
   outline: 0;
 }
 
 .ws-review-model-select:focus {
-  border-color: var(--brand-line);
+  border-color: var(--ipx-brand-line);
 }
 
 .ws-review-inline-error {
   display: flex;
   align-items: flex-start;
   gap: 6px;
-  color: var(--danger);
+  color: var(--ipx-danger);
   font-size: 11px;
   line-height: 1.5;
 }
@@ -404,27 +404,27 @@
 }
 
 .ws-review-running {
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font-size: 11px;
 }
 
 .ws-review-error,
 .ws-review-stale {
   padding: 7px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 6px;
   background: var(--ipx-surface);
 }
 
 .ws-review-error {
-  border-color: color-mix(in srgb, var(--danger) 35%, var(--line));
-  background: var(--danger-soft);
+  border-color: color-mix(in srgb, var(--ipx-danger) 35%, var(--ipx-line));
+  background: var(--ipx-danger-soft);
 }
 
 .ws-review-error strong,
 .ws-review-stale strong {
   display: block;
-  color: var(--danger);
+  color: var(--ipx-danger);
   font-size: 11px;
 }
 
@@ -435,7 +435,7 @@
 .ws-review-error p,
 .ws-review-stale p {
   margin: 3px 0 6px;
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
   font-size: 11px;
   line-height: 1.55;
   white-space: pre-wrap;
@@ -454,13 +454,13 @@
 }
 
 .ws-review-result-head strong {
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
   font-size: 11px;
 }
 
 .ws-review-meta {
   margin-left: auto;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font: 9.5px var(--mono, monospace);
   text-align: right;
 }
@@ -468,9 +468,9 @@
 .ws-review-note {
   margin: 0;
   padding: 5px 7px;
-  border-left: 2px solid var(--brand-line);
-  background: var(--brand-soft);
-  color: var(--brand-deep);
+  border-left: 2px solid var(--ipx-brand-line);
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand-hover);
   font-size: 11px;
   line-height: 1.5;
 }
@@ -488,14 +488,14 @@
 
 .ws-review-group-title {
   min-width: 0;
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
   font-size: 11px;
   font-weight: 600;
 }
 
 .ws-review-group-stat {
   margin-left: auto;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font: 9.5px var(--mono, monospace);
   white-space: nowrap;
 }
@@ -506,7 +506,7 @@
 
 .ws-review-summary {
   margin: 3px 0 5px;
-  color: var(--muted);
+  color: var(--ipx-muted);
   font-size: 11px;
   line-height: 1.55;
 }
@@ -532,12 +532,12 @@
 }
 
 .ws-review-file:hover {
-  background: var(--surface);
+  background: var(--ipx-bg);
 }
 
 .ws-review-file-path {
   overflow: hidden;
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
   font: 10px var(--mono, monospace);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -545,7 +545,7 @@
 
 .ws-review-file-stat {
   flex: none;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font: 9.5px var(--mono, monospace);
   white-space: nowrap;
 }
@@ -569,7 +569,7 @@
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
   font: 10.5px var(--mono, monospace);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -591,16 +591,16 @@
   min-width: 0;
   height: 26px;
   padding: 0 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 5px;
   background: var(--ipx-surface);
-  color: var(--ink);
+  color: var(--ipx-ink);
   font-size: 11px;
   outline: 0;
 }
 
 .ws-git-form input:focus {
-  border-color: var(--brand-line);
+  border-color: var(--ipx-brand-line);
 }
 
 .ws-git-form select {
@@ -608,16 +608,16 @@
   min-width: 0;
   height: 26px;
   padding: 0 6px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 5px;
   background: var(--ipx-surface);
-  color: var(--ink);
+  color: var(--ipx-ink);
   font-size: 11px;
   outline: 0;
 }
 
 .ws-git-form select:focus {
-  border-color: var(--brand-line);
+  border-color: var(--ipx-brand-line);
 }
 
 .ws-git-branch-row {
@@ -629,7 +629,7 @@
 }
 
 .ws-git-branch-row:hover {
-  background: var(--line-2);
+  background: var(--ipx-line);
 }
 
 .ws-git-branch-row .ws-stash-main {
@@ -641,14 +641,14 @@
 .ws-git-branch-name {
   max-width: 100%;
   overflow: hidden;
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
   font: 11px var(--mono, monospace);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .ws-git-branch-row.current .ws-git-branch-name {
-  color: var(--ink);
+  color: var(--ipx-ink);
   font-weight: 600;
 }
 
@@ -668,11 +668,11 @@
 }
 
 .ws-history-row:hover {
-  background: var(--line-2);
+  background: var(--ipx-line);
 }
 
 .ws-history-row.active {
-  background: var(--brand-soft);
+  background: var(--ipx-brand-soft);
 }
 
 .ws-history-line {
@@ -684,7 +684,7 @@
 
 .ws-history-hash {
   flex: none;
-  color: var(--brand-deep);
+  color: var(--ipx-brand-hover);
   font: 10px var(--mono, monospace);
 }
 
@@ -692,7 +692,7 @@
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -700,7 +700,7 @@
 
 .ws-history-meta {
   overflow: hidden;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font: 9.5px var(--mono, monospace);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -738,18 +738,18 @@
 
 .ws-ref {
   padding: 0 4px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 4px;
-  background: var(--surface);
-  color: var(--muted);
+  background: var(--ipx-bg);
+  color: var(--ipx-muted);
   font: 9px var(--mono, monospace);
   line-height: 13px;
 }
 
 .ws-ref.head {
-  border-color: var(--brand-line);
-  background: var(--brand-soft);
-  color: var(--brand-deep);
+  border-color: var(--ipx-brand-line);
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand-hover);
 }
 
 .ws-ref.tag {
@@ -767,7 +767,7 @@
 }
 
 .ws-tag-row:hover {
-  background: var(--line-2);
+  background: var(--ipx-line);
 }
 
 .ws-tag-row .ws-stash-main {
@@ -784,7 +784,7 @@
 .ws-tag-name {
   max-width: 100%;
   overflow: hidden;
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
   font: 11px var(--mono, monospace);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -793,7 +793,7 @@
 .ws-tag-meta {
   max-width: 100%;
   overflow: hidden;
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font: 9.5px var(--mono, monospace);
   text-overflow: ellipsis;
   white-space: nowrap;
