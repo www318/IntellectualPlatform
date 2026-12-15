@@ -64,10 +64,11 @@ export function fetchRunChildren(
 /**
  * 正在执行的根运行，作为指挥中心的任务入口列表。
  *
- * `/agent/runs` 按最近更新返回，子运行也占名额；只取 `limit` 条再过滤会把
+ * `/agent/runs` 默认按最近更新返回，子运行也占名额；只取 `limit` 条再过滤会把
  * 根运行挤出列表。服务端会同时返回 lineage（老服务端没有时退回 parent_run_id），
- * 这里统一只取根运行并拿到最大窗口，再按更新时间截断，让任务导航可以按需展开
- * 超出首屏的历史任务。有 query 时由同一账号范围的 API 扫描历史匹配并只返回根运行。
+ * 这里统一只取根运行并拿到最大窗口。没有 query 时按更新时间截断，让任务导航
+ * 可以按需展开超出首屏的历史任务。有 query 时由同一账号范围的 API 扫描历史匹配
+ * 并按相关度返回根运行，这里必须保留服务端顺序，不能再按更新时间重排。
  * 取满一个 100 条的窗口之后，用 offset 沿同一排序继续读更早的一页。
  */
 export async function fetchActiveRootRuns(
@@ -81,13 +82,18 @@ export async function fetchActiveRootRuns(
   const raw = await client.request<Record<string, unknown>[]>(
     `/agent/runs?limit=100${search}&roots_only=true${paging}`,
   );
-  return (raw ?? [])
+  const roots = (raw ?? [])
     .map(normalizeRun)
     .filter(
       (run) =>
         run.root_run_id === run.run_id || (!run.root_run_id && !run.parent_run_id),
+    );
+  if (text) return roots.slice(0, limit);
+  return roots
+    .sort(
+      (a, b) =>
+        timestamp(b.updated_at ?? b.created_at) - timestamp(a.updated_at ?? a.created_at),
     )
-    .sort((a, b) => timestamp(b.updated_at ?? b.created_at) - timestamp(a.updated_at ?? a.created_at))
     .slice(0, limit);
 }
 

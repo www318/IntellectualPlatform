@@ -102,6 +102,28 @@ describe("agent-command-center api", () => {
     expect(runs.map((run) => run.run_id)).toEqual(["root"]);
   });
 
+  it("历史任务搜索保留服务端按相关度返回的顺序", async () => {
+    request.mockResolvedValue([
+      {
+        id: "exact",
+        status: "completed",
+        root_run_id: "exact",
+        question: "验收报告",
+        updated_at: "2026-12-01T10:00:00Z",
+      },
+      {
+        id: "partial",
+        status: "completed",
+        root_run_id: "partial",
+        question: "请查看验收报告",
+        updated_at: "2026-12-05T10:00:00Z",
+      },
+    ]);
+
+    const runs = await fetchActiveRootRuns(20, "验收报告");
+    expect(runs.map((run) => run.run_id)).toEqual(["exact", "partial"]);
+  });
+
   it("根运行列表在展开后按服务器 offset 请求后一页", async () => {
     request.mockResolvedValue([
       { id: "older-root", status: "completed", root_run_id: "older-root" },

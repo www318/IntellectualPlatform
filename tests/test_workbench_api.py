@@ -290,3 +290,135 @@ def test_agent_run_list_pages_past_the_first_hundred_roots_without_duplicates():
         assert client.get(
             "/api/agent/runs?roots_only=true&limit=100&offset=-1", headers=headers
         ).status_code == 422
+
+
+def test_agent_run_search_ranks_exact_and_prefix_questions_before_newer_partial_matches():
+    from fastapi.testclient import TestClient
+
+    from conftest import register_account, seed_agent, seed_root_run
+    from services.api.main import app
+
+    account = register_account("Task Navigator Relevance")
+    tenant_id = account["user"]["tenant_id"]
+    user_id = account["user"]["id"]
+    db = database.connect(tenant_id)
+    try:
+        agent_id = seed_agent(db, tenant_id, user_id, "Relevance Worker")
+
+        def seed(question: str, minutes_ago: int) -> str:
+            root_id = seed_root_run(db, tenant_id, user_id, agent_id)
+            db.execute(
+                "UPDATE agent_runs SET question=?, created_at=now() - make_interval(mins => ?) "
+                "WHERE id=?",
+                (question, minutes_ago, root_id),
+            )
+            return root_id
+
+        exact_id = seed("验收报告", 5)
+        prefix_newer_id = seed("验收报告：最终版", 2)
+        prefix_older_id = seed("验收报告：历史版", 4)
+        partial_newer_id = seed("请查看验收报告并确认", 1)
+        partial_older_id = seed("请跟进验收报告", 3)
+        db.commit()
+    finally:
+        db.close()
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/agent/runs?q=验收报告&roots_only=true&limit=20", headers=_headers(account)
+        )
+        assert response.status_code == 200
+        assert [item["id"] for item in response.json()] == [
+            exact_id,
+            prefix_newer_id,
+            prefix_older_id,
+            partial_newer_id,
+            partial_older_id,
+        ]
+
+
+def test_agent_run_search_ranks_exact_agent_name_ahead_of_newer_question_mention():
+    from fastapi.testclient import TestClient
+
+    from conftest import register_account, seed_agent, seed_root_run
+    from services.api.main import app
+
+    account = register_account("Task Navigator Agent Relevance")
+    tenant_id = account["user"]["tenant_id"]
+    user_id = account["user"]["id"]
+    db = database.connect(tenant_id)
+    try:
+        exact_agent_id = seed_agent(db, tenant_id, user_id, "验收 Agent")
+        other_agent_id = seed_agent(db, tenant_id, user_id, "Other Worker")
+        exact_id = seed_root_run(db, tenant_id, user_id, exact_agent_id)
+        mention_id = seed_root_run(db, tenant_id, user_id, other_agent_id)
+        db.execute(
+            "UPDATE agent_runs SET created_at=now() - make_interval(mins => 5) WHERE id=?",
+            (exact_id,),
+        )
+        db.execute(
+            "UPDATE agent_runs SET question=?, created_at=now() - make_interval(mins => 1) "
+            "WHERE id=?",
+            ("请确认验收 Agent 的回复", mention_id),
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/agent/runs", params={"q": "验收 Agent", "roots_only": "true", "limit": 20},
+            headers=_headers(account),
+        )
+        assert response.status_code == 200
+        assert [item["id"] for item in response.json()] == [exact_id, mention_id]
+
+
+def test_agent_run_search_ranks_direct_matches_ahead_of_delegated_child_matches():
+    from fastapi.testclient import TestClient
+
+    from conftest import register_account, seed_agent, seed_child_run, seed_root_run
+    from services.api.main import app
+
+    account = register_account("Task Navigator Child Relevance")
+    tenant_id = account["user"]["tenant_id"]
+    user_id = account["user"]["id"]
+    db = database.connect(tenant_id)
+    try:
+        direct_agent_id = seed_agent(db, tenant_id, user_id, "Direct Worker")
+        delegated_agent_id = seed_agent(db, tenant_id, user_id, "Delegated Worker")
+        direct_id = seed_root_run(db, tenant_id, user_id, direct_agent_id)
+        delegated_root_id = seed_root_run(db, tenant_id, user_id, delegated_agent_id)
+        child_id = seed_child_run(
+            db,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            agent_id=delegated_agent_id,
+            parent_run_id=delegated_root_id,
+            root_run_id=delegated_root_id,
+            step_id="relevance-child",
+        )
+        db.execute(
+            "UPDATE agent_runs SET question=?, created_at=now() - make_interval(mins => 5) "
+            "WHERE id=?",
+            ("直接命中 的根问题", direct_id),
+        )
+        db.execute(
+            "UPDATE agent_runs SET question=?, created_at=now() - make_interval(mins => 1) "
+            "WHERE id=?",
+            ("普通根任务", delegated_root_id),
+        )
+        db.execute(
+            "UPDATE agent_runs SET question=? WHERE id=?",
+            ("直接命中 的子问题", child_id),
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/agent/runs?q=直接命中&roots_only=true&limit=20", headers=_headers(account)
+        )
+        assert response.status_code == 200
+        assert [item["id"] for item in response.json()] == [direct_id, delegated_root_id]

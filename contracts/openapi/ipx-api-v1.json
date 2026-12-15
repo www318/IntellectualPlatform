@@ -40606,7 +40606,7 @@
     },
     "/api/agent/runs": {
       "get": {
-        "description": "The signed-in user's recent runs, newest first.\n\nThe workbench shows this as 最近任务；admin views use /api/tool-executions\nand the audit log instead, so this endpoint never widens to the tenant.\nOptional `q` and `roots_only` power Command Center's historical task search\nwithout changing the default recent-task response. `offset` walks older\npages until a short page says there is nothing more to load.",
+        "description": "The signed-in user's recent runs, newest first unless searching.\n\nThe workbench shows this as 最近任务；admin views use /api/tool-executions\nand the audit log instead, so this endpoint never widens to the tenant.\nOptional `q` and `roots_only` power Command Center's historical task search\nwithout changing the default recent-task response. With `q`, relevant\nmatches come first: exact root run id, then exact question or owning Agent\nname, prefix matches, substring matches, root id fragments, and finally runs\nfound only through a delegated child. Ties stay newest first and `offset`\nwalks the same ranked order until a short page says there is nothing more.",
         "operationId": "list_agent_runs_api_agent_runs_get",
         "parameters": [
           {

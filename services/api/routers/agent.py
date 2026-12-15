@@ -2532,19 +2532,26 @@ def list_agent_runs(limit: int = Query(default=20, ge=1, le=100),
                     roots_only: bool = Query(default=False),
                     offset: int = Query(default=0, ge=0),
                     auth=Depends(current_user), db=Depends(get_db)):
-    """The signed-in user's recent runs, newest first.
+    """The signed-in user's recent runs, newest first unless searching.
 
     The workbench shows this as 最近任务；admin views use /api/tool-executions
     and the audit log instead, so this endpoint never widens to the tenant.
     Optional `q` and `roots_only` power Command Center's historical task search
-    without changing the default recent-task response. `offset` walks older
-    pages until a short page says there is nothing more to load.
+    without changing the default recent-task response. With `q`, relevant
+    matches come first: exact root run id, then exact question or owning Agent
+    name, prefix matches, substring matches, root id fragments, and finally runs
+    found only through a delegated child. Ties stay newest first and `offset`
+    walks the same ranked order until a short page says there is nothing more.
     """
     where = ["r.tenant_id=?", "r.user_id=?"]
     params: list = [auth["tenant"], auth["sub"]]
     keyword = q.strip()
+    rank_case = ""
+    rank_params: list = []
     if keyword:
         escaped = keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        prefix_pattern = f"{escaped}%"
+        contains_pattern = f"%{escaped}%"
         # A TeamRun is also searchable by the agent a delegated child ran as.
         where.append(
             "(r.question ILIKE ? ESCAPE '\\' OR r.id::text ILIKE ? ESCAPE '\\' OR a.name ILIKE ? ESCAPE '\\' "
@@ -2556,6 +2563,31 @@ def list_agent_runs(limit: int = Query(default=20, ge=1, le=100),
             "AND (c.question ILIKE ? ESCAPE '\\' OR c.id::text ILIKE ? ESCAPE '\\' OR ca.name ILIKE ? ESCAPE '\\')))"
         )
         params.extend([f"%{escaped}%"] * 6)
+        # Rank in SQL before LIMIT so page one holds the best matches and offset
+        # walks one stable order. Every pattern is escaped and parameterized.
+        rank_case = (
+            "CASE "
+            "WHEN r.id::text ILIKE ? ESCAPE '\\' THEN 0 "
+            "WHEN btrim(r.question) ILIKE ? ESCAPE '\\' "
+            "OR btrim(a.name) ILIKE ? ESCAPE '\\' THEN 1 "
+            "WHEN btrim(r.question) ILIKE ? ESCAPE '\\' "
+            "OR btrim(a.name) ILIKE ? ESCAPE '\\' THEN 2 "
+            "WHEN r.question ILIKE ? ESCAPE '\\' OR a.name ILIKE ? ESCAPE '\\' THEN 3 "
+            "WHEN r.id::text ILIKE ? ESCAPE '\\' THEN 4 "
+            "WHEN r.id::text ILIKE ? ESCAPE '\\' THEN 5 "
+            "ELSE 6 END"
+        )
+        rank_params = [
+            escaped,
+            escaped,
+            escaped,
+            prefix_pattern,
+            prefix_pattern,
+            contains_pattern,
+            contains_pattern,
+            prefix_pattern,
+            contains_pattern,
+        ]
     if roots_only:
         where.append("(r.root_run_id = r.id OR (r.root_run_id IS NULL AND r.parent_run_id IS NULL))")
     rows = db.execute(
@@ -2565,8 +2597,9 @@ def list_agent_runs(limit: int = Query(default=20, ge=1, le=100),
         "FROM agent_runs r "
         "LEFT JOIN agent_definitions a ON a.id=r.agent_id AND a.tenant_id=r.tenant_id "
         "LEFT JOIN knowledge_bases k ON k.id=r.knowledge_base_id AND k.tenant_id=r.tenant_id "
-        f"WHERE {' AND '.join(where)} ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?",
-        (*params, limit, offset),
+        f"WHERE {' AND '.join(where)} ORDER BY {rank_case + ', ' if rank_case else ''}"
+        "r.created_at DESC, r.id DESC LIMIT ? OFFSET ?",
+        (*params, *rank_params, limit, offset),
     ).fetchall()
     result = []
     for row in rows:
