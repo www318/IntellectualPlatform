@@ -5,6 +5,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const request = vi.fn();
 const navigate = vi.fn();
 let realtimeItems: Array<Record<string, unknown>> = [];
+let realtimeConnection:
+  | "idle"
+  | "connecting"
+  | "live"
+  | "reconnecting"
+  | "polling"
+  | "closed"
+  | "failed" = "idle";
+let realtimeError = "";
+const realtimeReconnect = vi.fn();
 
 vi.mock("../api", () => ({
   client: { request: (...args: unknown[]) => request(...args) },
@@ -19,11 +29,11 @@ vi.mock("../router", () => ({
 vi.mock("../realtime/useRealtimeEvents", () => ({
   useRealtimeEvents: () => ({
     items: realtimeItems,
-    connection: "idle",
-    error: "",
+    connection: realtimeConnection,
+    error: realtimeError,
     cursor: 0,
     terminal: true,
-    reconnect: vi.fn(),
+    reconnect: realtimeReconnect,
   }),
 }));
 vi.mock("./RunDeliveries", () => ({ RunDeliveries: () => null }));
@@ -88,6 +98,9 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.useRealTimers();
   realtimeItems = [];
+  realtimeConnection = "idle";
+  realtimeError = "";
+  realtimeReconnect.mockClear();
 });
 
 describe("TeamsPage run status", () => {
@@ -267,5 +280,77 @@ describe("TeamsPage run status", () => {
       await Promise.resolve();
     });
     expect(screen.getByText("修复验收问题")).not.toBeNull();
+  });
+
+  it("keeps replay events visible when the stream fails and offers reconnect", async () => {
+    mockBoard();
+    realtimeItems = [
+      {
+        event_id: "e1",
+        event_type: "execution.team.started",
+        tenant_id: "tenant-1",
+        source: "ipx.execution",
+        aggregate_id: "team-1",
+        aggregate_version: 1,
+        occurred_at: "2026-12-15T01:30:04Z",
+        payload: {},
+      },
+      {
+        event_id: "e2",
+        event_type: "execution.task.started",
+        tenant_id: "tenant-1",
+        source: "ipx.execution",
+        aggregate_id: "team-1",
+        aggregate_version: 2,
+        occurred_at: "2026-12-15T01:30:05Z",
+        payload: { task_key: "regression", title: "回归验收" },
+      },
+    ];
+    realtimeConnection = "failed";
+    realtimeError = "事件流 HTTP 403";
+
+    render(<TeamsPage initialRunId="team-1" />);
+    expect(await screen.findByText("修复验收问题")).not.toBeNull();
+    expect(document.querySelectorAll(".replay-event")).toHaveLength(2);
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("事件流连接失败");
+    expect(alert.textContent).toContain("事件流 HTTP 403");
+
+    fireEvent.click(screen.getByRole("button", { name: "重新连接" }));
+    expect(realtimeReconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports an automatic recovery without hiding replay events or claiming an error", async () => {
+    mockBoard();
+    realtimeItems = [
+      {
+        event_id: "e1",
+        event_type: "execution.team.started",
+        tenant_id: "tenant-1",
+        source: "ipx.execution",
+        aggregate_id: "team-1",
+        aggregate_version: 1,
+        occurred_at: "2026-12-15T01:30:04Z",
+        payload: {},
+      },
+    ];
+    realtimeConnection = "reconnecting";
+    realtimeError = "事件流 HTTP 503";
+
+    const view = render(<TeamsPage initialRunId="team-1" />);
+    expect(await screen.findByText("修复验收问题")).not.toBeNull();
+    expect(screen.getByText("正在重连事件流")).not.toBeNull();
+    expect(screen.queryByText("事件流连接失败")).toBeNull();
+    expect(document.querySelectorAll(".replay-event")).toHaveLength(1);
+
+    realtimeConnection = "polling";
+    view.rerender(<TeamsPage initialRunId="team-1" />);
+    expect(screen.getByText("正在重连事件流")).not.toBeNull();
+    expect(document.querySelectorAll(".replay-event")).toHaveLength(1);
+
+    realtimeItems = [];
+    realtimeConnection = "closed";
+    view.rerender(<TeamsPage initialRunId="team-1" />);
+    expect(screen.getByText("该运行没有事件记录（可能是升级前创建的旧运行）")).not.toBeNull();
   });
 });

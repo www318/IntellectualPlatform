@@ -233,7 +233,8 @@ export function TeamsPage(props: { initialRunId?: string | null }) {
   const eventsLoading =
     Boolean(selectedRunId) &&
     (runEvents.connection === "connecting" || runEvents.connection === "live");
-  const eventsError = runEvents.error || null;
+  const eventsReconnecting =
+    runEvents.connection === "reconnecting" || runEvents.connection === "polling";
 
   const eventsRef = useRef(events);
   eventsRef.current = events;
@@ -561,26 +562,42 @@ export function TeamsPage(props: { initialRunId?: string | null }) {
                     </button>
                   ))}
                 </div>
-                {eventsError ? (
-                  <div className="panel-body muted-box">{eventsError}</div>
-                ) : eventsLoading ? (
+                {runEvents.connection === "failed" ? (
+                  <div className="panel-body">
+                    <ErrorState
+                      title="事件流连接失败"
+                      message={runEvents.error || "实时事件订阅已停止，无法接收后续事件。"}
+                      retry={runEvents.reconnect}
+                      retryLabel="重新连接"
+                    />
+                  </div>
+                ) : eventsReconnecting ? (
+                  <div className="panel-body muted-box" role="status">
+                    正在重连事件流
+                  </div>
+                ) : null}
+                {eventsLoading ? (
                   <div className="panel-body muted-box">正在读取事件…</div>
-                ) : events.length === 0 ? (
+                ) : !eventsReconnecting &&
+                  runEvents.connection !== "failed" &&
+                  events.length === 0 ? (
                   <div className="panel-body muted-box">该运行没有事件记录（可能是升级前创建的旧运行）</div>
                 ) : (
-                  <div className="replay-list">
-                    {events.map((event, index) => (
-                      <EventLine
-                        key={`${event.event_id}-${index}`}
-                        event={event}
-                        active={index === replay.index}
-                        onJump={() => {
-                          stopPlayback();
-                          applyIndex(Number(event.aggregate_version) - 1);
-                        }}
-                      />
-                    ))}
-                  </div>
+                  events.length > 0 && (
+                    <div className="replay-list">
+                      {events.map((event, index) => (
+                        <EventLine
+                          key={`${event.event_id}-${index}`}
+                          event={event}
+                          active={index === replay.index}
+                          onJump={() => {
+                            stopPlayback();
+                            applyIndex(Number(event.aggregate_version) - 1);
+                          }}
+                        />
+                      ))}
+                    </div>
+                  )
                 )}
               </section>
             </>
