@@ -140,6 +140,7 @@ export interface AgentRunDetail {
   pending_approval_id?: string | null;
   approval_count?: number;
   resume_count?: number;
+  verification_summary?: string | null;
 }
 
 /** 一轮运行中被 Agent 写过的本地文件与人工审阅结论。 */

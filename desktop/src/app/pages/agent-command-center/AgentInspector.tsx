@@ -34,6 +34,7 @@ import type {
 import { isFailed } from "./layout";
 import { parseAllowedTools } from "./allowedTools";
 import { runModelFromDefinition } from "./runDefinition";
+import { verificationSummaryLabel } from "./verificationSummary";
 
 const TABS = [
   { id: "overview", label: "概览" },
@@ -49,13 +50,6 @@ const PERMISSION_LABEL: Record<string, string> = {
   default: "默认（按策略审批）",
   auto: "自动执行",
   read_only: "只读",
-};
-
-const VERIFICATION_SUMMARY_LABEL: Record<string, string> = {
-  passed: "通过",
-  failed: "未通过",
-  mixed: "部分通过",
-  not_run: "未运行",
 };
 
 const SNAPSHOT_ITEM_STATUS_LABEL: Record<string, string> = {
@@ -877,10 +871,6 @@ function formatInt(value: number): string {
 
 function permissionLabel(mode: string): string {
   return PERMISSION_LABEL[mode] ?? mode;
-}
-
-function verificationSummaryLabel(summary: string): string {
-  return VERIFICATION_SUMMARY_LABEL[summary] ?? summary;
 }
 
 /**

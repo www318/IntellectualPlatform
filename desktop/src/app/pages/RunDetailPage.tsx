@@ -26,6 +26,7 @@ import { RunTree } from "./agent-command-center/RunTree";
 import type { AgentNode } from "./agent-command-center/types";
 import { parseAllowedTools } from "./agent-command-center/allowedTools";
 import { runModelFromDefinition, runNameFromDefinition } from "./agent-command-center/runDefinition";
+import { verificationSummaryLabel } from "./agent-command-center/verificationSummary";
 import { RunDeliveries } from "./RunDeliveries";
 import { runDetailTraceEntry } from "./runDetailTrace";
 
@@ -595,6 +596,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
     detail.allowed_tools == null
       ? "运行详情未提供 allowed_tools"
       : "运行详情 allowed_tools 无法解析";
+  const verificationSummary = detail.verification_summary?.trim() || null;
   const connectionMeta = CONNECTION_META[connection];
   const eventsError = error ?? runEvents.error;
   const elapsed = fmtDuration(detail.created_at, detail.updated_at);
@@ -1093,6 +1095,16 @@ export function RunDetailPage({ runId }: { runId: string }) {
                 <dt>运行状态</dt>
                 <dd>
                   <RunStatusChip status={detail.status} />
+                </dd>
+                <dt>验证摘要</dt>
+                <dd>
+                  {verificationSummary ? (
+                    <span title="运行详情中的 verification_summary">
+                      {verificationSummaryLabel(verificationSummary)}
+                    </span>
+                  ) : (
+                    <span title="运行详情未提供 verification_summary">未提供</span>
+                  )}
                 </dd>
                 <dt>成功步骤</dt>
                 <dd>{steps.filter((step) => stepSucceeded(step.status) && !step.error).length}</dd>

@@ -666,3 +666,71 @@ describe("RunDetailPage basic information", () => {
     expect(infoTitle(container, "任务")).toBe("运行详情未提供 task_id");
   });
 });
+
+describe("RunDetailPage verification summary", () => {
+  function verificationField(container: HTMLElement, label: string): Element | null {
+    const section = [...container.querySelectorAll("section.panel")].find(
+      (panel) => panel.querySelector("h2")?.textContent === "状态分布",
+    );
+    const dt = [...(section?.querySelectorAll("dt") ?? [])].find(
+      (item) => item.textContent?.trim() === label,
+    );
+    return dt?.nextElementSibling ?? null;
+  }
+
+  function mockVerificationDetail(verification_summary?: unknown) {
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/agent/runs/run-1") return { ...detail, verification_summary };
+      if (url === "/runs/run-1/changes") return { run_id: "run-1", status: "none", files: [] };
+      if (url === "/runs/run-1/deliveries") return [];
+      if (url === "/runs/run-1/events?format=json&after=0&limit=500") return { events: [] };
+      if (url === "/costs?execution_id=run-1&limit=500") return [];
+      throw new Error(`未预期的请求 ${url}`);
+    });
+  }
+
+  it("shows the persisted verification summary, its label and its source field", async () => {
+    const states: Array<[string, string]> = [
+      ["passed", "通过"],
+      ["failed", "未通过"],
+      ["mixed", "部分通过"],
+      ["not_run", "未运行"],
+    ];
+    for (const [value, label] of states) {
+      mockVerificationDetail(value);
+      const view = render(<RunDetailPage runId="run-1" />);
+      await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+      await waitFor(() => expect(verificationField(view.container, "验证摘要")?.textContent).toBe(label));
+      expect(verificationField(view.container, "验证摘要")?.querySelector("[title]")?.getAttribute("title")).toBe(
+        "运行详情中的 verification_summary",
+      );
+      view.unmount();
+    }
+  });
+
+  it("shows unavailable or unknown verification summaries without inventing a result", async () => {
+    mockVerificationDetail(undefined);
+    const missing = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+    await waitFor(() => expect(verificationField(missing.container, "验证摘要")?.textContent).toBe("未提供"));
+    expect(verificationField(missing.container, "验证摘要")?.querySelector("[title]")?.getAttribute("title")).toBe(
+      "运行详情未提供 verification_summary",
+    );
+    missing.unmount();
+
+    mockVerificationDetail("quorum_lost");
+    const unknown = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+    await waitFor(() => expect(verificationField(unknown.container, "验证摘要")?.textContent).toBe("quorum_lost"));
+    expect(verificationField(unknown.container, "验证摘要")?.querySelector("[title]")?.getAttribute("title")).toBe(
+      "运行详情中的 verification_summary",
+    );
+    unknown.unmount();
+
+    mockVerificationDetail("   ");
+    const blank = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+    await waitFor(() => expect(verificationField(blank.container, "验证摘要")?.textContent).toBe("未提供"));
+  });
+});
