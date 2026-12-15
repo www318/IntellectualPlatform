@@ -10,7 +10,7 @@ import type {
   RunEventItem,
 } from "../../types";
 import type { GitFile } from "../../workspace";
-import { fmtBytes, fmtDuration, fmtTime, statusMeta, toast } from "../../ui";
+import { fmtBytes, fmtDuration, fmtTime, runStatusMeta, statusMeta, toast } from "../../ui";
 import { openFileDiff, revertLocalWrite, showRevertConflict } from "../../file-history";
 import { client, answerControlTask, cancelControlTask, getControlTask, getControlTaskEvents, resumeControlTask } from "../api";
 import type { TaskControlSnapshot } from "../api";
@@ -145,6 +145,11 @@ function collectChangedFiles(steps: AgentRunStep[]): ChangedFile[] {
 
 function StatusChip({ status }: { status: string }) {
   const { label, tone } = statusMeta(status);
+  return <span className={`chip${tone ? ` ${tone}` : ""}`}>{label}</span>;
+}
+
+export function RunStatusChip({ status }: { status: string }) {
+  const { label, tone } = runStatusMeta(status);
   return <span className={`chip${tone ? ` ${tone}` : ""}`}>{label}</span>;
 }
 
@@ -515,7 +520,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
   const workspaceFiles = workspaceChanges.filter(
     (file) => !changeFiles.some((change) => change.path === file.path),
   );
-  const meta = statusMeta(detail.status);
+  const meta = runStatusMeta(detail.status);
   const controlStatus = control?.status || detail.status;
   const terminal = ["succeeded", "failed", "cancelled"].includes(controlStatus);
   const title = detail.question?.trim() || "（无问题描述）";
@@ -541,7 +546,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
               {connectionMeta.label}
             </span>
           ) : null}
-          <StatusChip status={detail.status} />
+          <RunStatusChip status={detail.status} />
           {control?.actions.cancel?.supported && !terminal ? (
             <button
               className="btn sm"
@@ -950,7 +955,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
               <dl className="kv">
                 <dt>运行状态</dt>
                 <dd>
-                  <StatusChip status={detail.status} />
+                  <RunStatusChip status={detail.status} />
                 </dd>
                 <dt>成功步骤</dt>
                 <dd>{steps.filter((step) => stepSucceeded(step.status) && !step.error).length}</dd>
