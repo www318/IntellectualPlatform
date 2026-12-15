@@ -126,6 +126,12 @@ export interface AgentRunDetail {
   project_id?: string | null;
   task_id?: string | null;
   conversation_id?: string | null;
+  /** 持久化的委派血缘与子运行序号；旧运行可能没有记录。 */
+  root_run_id?: string | null;
+  parent_run_id?: string | null;
+  delegation_depth?: number | null;
+  child_sequence?: number | null;
+  delegation_step_id?: string | null;
   /** Persisted tool-name allowlist; empty means no name restriction, not unrestricted execution. */
   allowed_tools?: string | string[] | null;
   permission_mode?: PermissionMode;

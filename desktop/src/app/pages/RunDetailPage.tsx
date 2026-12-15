@@ -642,6 +642,11 @@ export function RunDetailPage({ runId }: { runId: string }) {
     detail.definition_snapshot == null
       ? "运行详情未提供 definition_snapshot"
       : "运行详情 definition_snapshot 无法解析";
+  const rootRunId = detail.root_run_id?.trim() || null;
+  const parentRunId = detail.parent_run_id?.trim() || null;
+  const delegationDepth = detail.delegation_depth ?? null;
+  const childSequence = detail.child_sequence ?? null;
+  const delegationStepId = detail.delegation_step_id?.trim() || null;
   const connectionMeta = CONNECTION_META[connection];
   const eventsError = error ?? runEvents.error;
   const elapsed = fmtDuration(detail.created_at, detail.updated_at);
@@ -1324,6 +1329,70 @@ export function RunDetailPage({ runId }: { runId: string }) {
               ) : (
                 <div className="muted-box">该运行没有父/子运行记录。</div>
               )}
+              <dl className="kv two detail-block" aria-label="委派元数据">
+                <dt>委派层级</dt>
+                <dd>
+                  {delegationDepth == null ? (
+                    <span title="运行详情未提供 delegation_depth">未提供</span>
+                  ) : (
+                    <span title="运行详情中的 delegation_depth">{delegationDepth}</span>
+                  )}
+                </dd>
+                <dt>子运行序号</dt>
+                <dd>
+                  {childSequence == null ? (
+                    <span title="运行详情未提供 child_sequence">未提供</span>
+                  ) : (
+                    <span title="运行详情中的 child_sequence">{childSequence}</span>
+                  )}
+                </dd>
+                <dt>根运行</dt>
+                <dd>
+                  {rootRunId ? (
+                    rootRunId === runId ? (
+                      <code title="运行详情中的 root_run_id">{rootRunId}</code>
+                    ) : (
+                      <button
+                        type="button"
+                        className="linklike"
+                        title="运行详情中的 root_run_id"
+                        onClick={() => navigate("task-detail", rootRunId)}
+                      >
+                        {rootRunId}
+                      </button>
+                    )
+                  ) : (
+                    <span title="运行详情未提供 root_run_id">未提供</span>
+                  )}
+                </dd>
+                <dt>父运行</dt>
+                <dd>
+                  {parentRunId ? (
+                    parentRunId === runId ? (
+                      <code title="运行详情中的 parent_run_id">{parentRunId}</code>
+                    ) : (
+                      <button
+                        type="button"
+                        className="linklike"
+                        title="运行详情中的 parent_run_id"
+                        onClick={() => navigate("task-detail", parentRunId)}
+                      >
+                        {parentRunId}
+                      </button>
+                    )
+                  ) : (
+                    <span title="运行详情中的 parent_run_id 为空">根运行</span>
+                  )}
+                </dd>
+                <dt>委派步骤</dt>
+                <dd>
+                  {delegationStepId ? (
+                    <code title="运行详情中的 delegation_step_id">{delegationStepId}</code>
+                  ) : (
+                    <span title="运行详情未提供 delegation_step_id">未提供</span>
+                  )}
+                </dd>
+              </dl>
             </div>
           </section>
 

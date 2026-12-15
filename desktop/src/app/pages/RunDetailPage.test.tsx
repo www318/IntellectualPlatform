@@ -395,6 +395,26 @@ describe("RunDetailPage basic information", () => {
     return dt?.nextElementSibling?.querySelector("[title]")?.getAttribute("title") ?? null;
   }
 
+  function lineageValue(container: HTMLElement, label: string): string | null {
+    const section = [...container.querySelectorAll("section.panel")].find(
+      (panel) => panel.querySelector("h2")?.textContent === "运行血缘",
+    );
+    const dt = [...(section?.querySelectorAll("dt") ?? [])].find(
+      (item) => item.textContent?.trim() === label,
+    );
+    return dt?.nextElementSibling?.textContent?.replace(/\s+/g, " ").trim() ?? null;
+  }
+
+  function lineageTitle(container: HTMLElement, label: string): string | null {
+    const section = [...container.querySelectorAll("section.panel")].find(
+      (panel) => panel.querySelector("h2")?.textContent === "运行血缘",
+    );
+    const dt = [...(section?.querySelectorAll("dt") ?? [])].find(
+      (item) => item.textContent?.trim() === label,
+    );
+    return dt?.nextElementSibling?.querySelector("[title]")?.getAttribute("title") ?? null;
+  }
+
   function mockDetail(
     overrides: Record<string, unknown>,
     metricResponses: { events?: Record<string, unknown>[]; costs?: Record<string, unknown>[]; reject?: boolean } = {},
@@ -803,7 +823,76 @@ describe("RunDetailPage basic information", () => {
     await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
     await waitFor(() => expect(infoValue(empty.container, "Files Scope")).toContain("无允许路径"));
     expect(infoValue(empty.container, "Files Scope")).toContain("Read off · Write off · Delete off");
-    expect(infoValue(empty.container, "Files Scope")).toContain("无拒绝路径");
+      expect(infoValue(empty.container, "Files Scope")).toContain("无拒绝路径");
+  });
+
+  it("shows the persisted delegation roots, depth, child sequence and source links", async () => {
+    const root = "root-run-00000001";
+    const parent = "parent-run-0002";
+    mockDetail({
+      root_run_id: root,
+      parent_run_id: parent,
+      delegation_depth: 1,
+      child_sequence: 0,
+      delegation_step_id: "delegation-step-7",
+    });
+    const { container } = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    await waitFor(() => expect(lineageValue(container, "根运行")).toBe(root));
+    expect(lineageValue(container, "父运行")).toBe(parent);
+    expect(lineageValue(container, "委派层级")).toBe("1");
+    expect(lineageValue(container, "子运行序号")).toBe("0");
+    expect(lineageValue(container, "委派步骤")).toBe("delegation-step-7");
+    expect(lineageTitle(container, "根运行")).toBe("运行详情中的 root_run_id");
+    expect(lineageTitle(container, "父运行")).toBe("运行详情中的 parent_run_id");
+    expect(lineageTitle(container, "委派层级")).toBe("运行详情中的 delegation_depth");
+    expect(lineageTitle(container, "子运行序号")).toBe("运行详情中的 child_sequence");
+    expect(lineageTitle(container, "委派步骤")).toBe("运行详情中的 delegation_step_id");
+
+    fireEvent.click(screen.getByRole("button", { name: root }));
+    expect(navigate).toHaveBeenCalledWith("task-detail", root);
+    fireEvent.click(screen.getByRole("button", { name: parent }));
+    expect(navigate).toHaveBeenCalledWith("task-detail", parent);
+  });
+
+  it("shows zero delegation values and keeps absent lineage fields unavailable", async () => {
+    mockDetail({
+      root_run_id: "run-1",
+      parent_run_id: null,
+      delegation_depth: 0,
+      child_sequence: 0,
+      delegation_step_id: null,
+    });
+    const root = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    await waitFor(() => expect(lineageValue(root.container, "委派层级")).toBe("0"));
+    expect(lineageValue(root.container, "子运行序号")).toBe("0");
+    expect(lineageValue(root.container, "根运行")).toBe("run-1");
+    expect(lineageValue(root.container, "父运行")).toBe("根运行");
+    expect(lineageTitle(root.container, "父运行")).toBe("运行详情中的 parent_run_id 为空");
+    expect(lineageValue(root.container, "委派步骤")).toBe("未提供");
+    expect(lineageTitle(root.container, "委派步骤")).toBe("运行详情未提供 delegation_step_id");
+    expect(screen.queryByRole("button", { name: "run-1" })).toBeNull();
+    root.unmount();
+
+    mockDetail({
+      root_run_id: null,
+      parent_run_id: null,
+      delegation_depth: undefined,
+      child_sequence: undefined,
+      delegation_step_id: undefined,
+    });
+    const missing = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+    await waitFor(() => expect(lineageValue(missing.container, "根运行")).toBe("未提供"));
+    expect(lineageTitle(missing.container, "根运行")).toBe("运行详情未提供 root_run_id");
+    expect(lineageValue(missing.container, "委派层级")).toBe("未提供");
+    expect(lineageTitle(missing.container, "委派层级")).toBe("运行详情未提供 delegation_depth");
+    expect(lineageValue(missing.container, "子运行序号")).toBe("未提供");
+    expect(lineageTitle(missing.container, "子运行序号")).toBe("运行详情未提供 child_sequence");
+    expect(lineageValue(missing.container, "父运行")).toBe("根运行");
   });
 });
 
