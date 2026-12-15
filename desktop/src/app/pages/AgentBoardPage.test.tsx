@@ -190,4 +190,34 @@ describe("AgentBoardPage", () => {
 
     expect(await screen.findByText("问答 working")).toBeTruthy();
   });
+
+  it("把 partial 运行放回已结束列，并在运行卡、目录与最近运行中使用部分完成", async () => {
+    const partialAgent = {
+      ...directoryAgent("agent-1", "知识助手"),
+      last_run_status: "partial",
+    };
+    mockBoard({
+      agents: [partialAgent],
+      runs: [run("partial", "partial"), run("finished", "completed")],
+    });
+
+    render(<AgentBoardPage />);
+
+    const partialCard = (await screen.findByText("问答 partial")).closest(".agent-card") as HTMLElement;
+    expect(partialCard.textContent).toContain("部分完成");
+    expect(partialCard.textContent).not.toContain("存在缺口");
+
+    const statRow = screen.getByText("需要你处理").closest(".stat-row") as HTMLElement;
+    const statValues = Array.from(statRow.querySelectorAll(".stat-cell strong")).map(
+      (node) => node.textContent,
+    );
+    expect(statValues).toEqual(["0", "0", "0", "2"]);
+    expect(document.querySelector(".agent-board-agent-last")?.textContent).toContain("部分完成");
+
+    fireEvent.click(screen.getByRole("tab", { name: "最近运行 2" }));
+    const runList = document.querySelector(".agent-board-run-list") as HTMLElement;
+    expect(runList.querySelectorAll(":scope > button").length).toBe(2);
+    expect(runList.textContent).toContain("部分完成");
+    expect(screen.queryByText("存在缺口")).toBeNull();
+  });
 });
