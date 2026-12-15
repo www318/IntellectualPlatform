@@ -34,6 +34,7 @@ function toItem(envelope: Envelope, sequence: number): RunEventItem {
 
 const NEEDS_STATUSES = new Set(["waiting_approval", "waiting_input", "paused"]);
 const WORKING_STATUSES = new Set(["queued", "running", "in_progress"]);
+const ACTIVE_RUN_REFRESH_MS = 8_000;
 
 function isActiveRunStatus(status: string | null | undefined): boolean {
   if (!status) return false;
@@ -535,7 +536,9 @@ function DetailPanel({
           <div className="agent-current">
             <span className="agent-current-label">当前活动</span>
             <span className="agent-current-text">{currentActivity(detail, events)}</span>
-            <span className="agent-current-state">{terminal ? "事件流已结束" : "实时刷新中"}</span>
+            <span className="agent-current-state">
+              {active && !terminal ? "实时刷新中" : "事件流已结束"}
+            </span>
           </div>
 
           <section className="panel">
@@ -616,6 +619,7 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
   const [error, setError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [pollTick, setPollTick] = useState(0);
 
   const runEvents = useRealtimeEvents<RunEventItem, Envelope>(
     runId
@@ -633,6 +637,19 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
   );
   const events = runEvents.items;
   const terminal = runEvents.terminal;
+  const hasActiveRun = runs.some((run) => isActiveRunStatus(run.status));
+
+  // The page promises an eight-second refresh for active runs. Keep the SSE
+  // subscription untouched and re-read only the list, detail, ledger and cost
+  // snapshots; a poll must not reset the cursor or the user's event history.
+  useEffect(() => {
+    if (!hasActiveRun) return;
+    const timer = window.setInterval(
+      () => setPollTick((value) => value + 1),
+      ACTIVE_RUN_REFRESH_MS,
+    );
+    return () => window.clearInterval(timer);
+  }, [hasActiveRun]);
 
   useEffect(() => {
     let alive = true;
@@ -654,7 +671,7 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
     return () => {
       alive = false;
     };
-  }, [reloadKey]);
+  }, [reloadKey, pollTick]);
 
   useEffect(() => {
     if (!runId) {
@@ -681,7 +698,7 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
     return () => {
       alive = false;
     };
-  }, [runId, reloadKey]);
+  }, [runId, reloadKey, pollTick]);
 
   const retry = useCallback(async (id: string) => {
     try {
