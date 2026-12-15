@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const request = vi.fn();
@@ -148,6 +148,104 @@ describe("AgentTimelinePage run status", () => {
       await vi.advanceTimersByTimeAsync(8_000);
     });
     expect(request.mock.calls.length).toBe(calls);
+  });
+
+  it("does not show the previous run's detail while the next run is loading", async () => {
+    const second = {
+      ...summary,
+      id: "supervisor-2",
+      question: "第二条运行",
+      status: "completed",
+      step_count: 2,
+    };
+    let resolveDetail: ((value: unknown) => void) | undefined;
+    const secondDetail = new Promise((resolve) => {
+      resolveDetail = resolve;
+    });
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/agent/runs?limit=50") return [summary, second];
+      if (url === "/agent/runs/supervisor-1") {
+        return { ...summary, steps: [], answer: "旧运行的答案", error: null };
+      }
+      if (url === "/agent/runs/supervisor-2") return secondDetail;
+      if (url === "/agent/runs/supervisor-1/tool-executions") {
+        return { run_id: "supervisor-1", executions: [], uncertain_count: 0 };
+      }
+      if (url === "/agent/runs/supervisor-2/tool-executions") {
+        return { run_id: "supervisor-2", executions: [], uncertain_count: 0 };
+      }
+      if (url === "/costs?limit=200") return [];
+      throw new Error(`未预期的请求 ${url}`);
+    });
+
+    const { rerender } = render(<AgentTimelinePage runId="supervisor-1" />);
+    expect(await screen.findByText("旧运行的答案")).toBeTruthy();
+    expect(document.querySelector(".agent-timeline-actions .chip")?.textContent).toBe("部分完成");
+
+    rerender(<AgentTimelinePage runId="supervisor-2" />);
+    expect(screen.getByRole("heading", { name: "第二条运行" })).toBeTruthy();
+    expect(screen.getByText("正在读取运行详情与事件…")).toBeTruthy();
+    expect(screen.queryByText("旧运行的答案")).toBeNull();
+    expect(document.querySelector(".agent-timeline-actions .chip")?.textContent).toBe("已完成");
+
+    await act(async () => {
+      resolveDetail?.({
+        ...second,
+        steps: [
+          {
+            step_index: 1,
+            tool_name: "new_tool",
+            status: "succeeded",
+            arguments: {},
+            result: null,
+            error: null,
+            created_at: "2026-12-15T01:32:00Z",
+            completed_at: "2026-12-15T01:32:01Z",
+          },
+        ],
+        answer: "新运行的答案",
+        error: null,
+      });
+    });
+
+    expect(await screen.findByText("新运行的答案")).toBeTruthy();
+    expect(screen.queryByText("正在读取运行详情与事件…")).toBeNull();
+    expect(screen.queryByText("旧运行的答案")).toBeNull();
+  });
+
+  it("keeps the current run detail visible while a manual refresh is in flight", async () => {
+    let detailCalls = 0;
+    let resolveDetail: ((value: unknown) => void) | undefined;
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/agent/runs?limit=50") return [summary];
+      if (url === "/agent/runs/supervisor-1") {
+        detailCalls += 1;
+        if (detailCalls === 1) return { ...summary, steps: [], answer: "当前答案", error: null };
+        return new Promise((resolve) => {
+          resolveDetail = resolve;
+        });
+      }
+      if (url === "/agent/runs/supervisor-1/tool-executions") {
+        return { run_id: "supervisor-1", executions: [], uncertain_count: 0 };
+      }
+      if (url === "/costs?limit=200") return [];
+      throw new Error(`未预期的请求 ${url}`);
+    });
+
+    render(<AgentTimelinePage runId="supervisor-1" />);
+    expect(await screen.findByText("当前答案")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "刷新" }));
+
+    expect(detailCalls).toBe(2);
+    expect(screen.getByText("当前答案")).toBeTruthy();
+    expect(screen.queryByText("正在读取运行详情与事件…")).toBeNull();
+
+    await act(async () => {
+      resolveDetail?.({ ...summary, steps: [], answer: "刷新后的答案", error: null });
+    });
+    expect(await screen.findByText("刷新后的答案")).toBeTruthy();
   });
 
   it("recovers missed timeline events from the control-task snapshot and can reconnect", async () => {

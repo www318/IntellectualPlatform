@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState, type FormEvent } from "react";
 
 import type {
   AgentRunDetail,
@@ -616,6 +616,7 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
   const [ledger, setLedger] = useState<AgentToolLedger | null>(null);
   const [costs, setCosts] = useState<CostEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [detailLoading, setDetailLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -684,11 +685,24 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
     };
   }, [reloadKey, pollTick]);
 
+  // Picking another run keeps this page mounted. Clear its run-scoped snapshot
+  // before paint so the new title can never be paired with the previous
+  // outcome, answer, steps or error. Polling and manual refresh stay on this
+  // page for the same run and deliberately skip this reset.
+  useLayoutEffect(() => {
+    setDetail(null);
+    setLedger(null);
+    setCosts([]);
+    setError(null);
+    setDetailLoading(true);
+  }, [runId]);
+
   useEffect(() => {
     if (!runId) {
       setDetail(null);
       setLedger(null);
       setCosts([]);
+      setDetailLoading(false);
       return;
     }
     let alive = true;
@@ -705,6 +719,9 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
       })
       .catch((cause: unknown) => {
         if (alive) setError(cause instanceof Error ? cause.message : String(cause));
+      })
+      .finally(() => {
+        if (alive) setDetailLoading(false);
       });
     return () => {
       alive = false;
@@ -787,7 +804,7 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
               events={events}
               terminal={terminal}
               costs={costs}
-              loading={loading}
+              loading={detailLoading}
               error={error}
               onRetry={() => void retry(runId)}
               onDetail={() => navigate("task-detail", runId)}
