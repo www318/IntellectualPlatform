@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiError } from "@ipx/ui-contract";
 
 import type { RunEventItem, TeamBoard, TeamRunSummary, TeamTask } from "../../types";
@@ -243,6 +243,14 @@ export function TeamsPage(props: { initialRunId?: string | null }) {
   useEffect(() => {
     if (initialRunId) setSelectedRunId(initialRunId);
   }, [initialRunId]);
+
+  // Selecting another run invalidates its board before paint. Keep this keyed
+  // to selectedRunId only so manual refresh and polling can retain the current
+  // board while their request is in flight.
+  useLayoutEffect(() => {
+    setBoard(null);
+    setError(null);
+  }, [selectedRunId]);
 
   // An active run polls its board; that refresh must not rewind a replay the
   // user is stepping through or clear the task they selected.

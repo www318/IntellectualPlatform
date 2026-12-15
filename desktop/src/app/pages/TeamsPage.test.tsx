@@ -178,4 +178,94 @@ describe("TeamsPage run status", () => {
       "regression",
     );
   });
+
+  it("clears the previous board while another selected Team Run is loading", async () => {
+    const nextRun = {
+      ...partialRun,
+      id: "team-2",
+      objective: "第二个团队目标",
+      status: "completed",
+      error: null,
+      completed_at: "2026-12-15T01:32:11Z",
+    };
+    const nextBoard = {
+      run: nextRun,
+      columns: [],
+      stats: { total: 1, pending: 0, running: 0, succeeded: 1, failed: 0 },
+      tasks: [
+        {
+          id: "task-3",
+          task_key: "next",
+          title: "第二个任务",
+          agent_name: "Workspace Coder",
+          status: "SUCCEEDED",
+          column: "succeeded",
+          depends_on: [],
+        },
+      ],
+    };
+    let releaseNextBoard = () => {};
+    request.mockImplementation((path: unknown) => {
+      const url = String(path);
+      if (url === "/team-runs?limit=30") return Promise.resolve([partialRun, nextRun]);
+      if (url === "/team-runs/team-1/board") return Promise.resolve(board);
+      if (url === "/team-runs/team-2/board") {
+        return new Promise((resolve) => {
+          releaseNextBoard = () => resolve(nextBoard);
+        });
+      }
+      return Promise.reject(new Error(`未预期的请求 ${url}`));
+    });
+
+    render(<TeamsPage initialRunId="team-1" />);
+    expect(await screen.findByText("修复验收问题")).not.toBeNull();
+    expect(await screen.findByText("第二个团队目标")).not.toBeNull();
+
+    fireEvent.click(document.querySelectorAll(".team-run")[1]);
+
+    expect(document.querySelector(".team-run.active .team-run-objective")?.textContent).toBe(
+      "第二个团队目标",
+    );
+    expect(screen.queryByText("修复验收问题")).toBeNull();
+    expect(document.querySelector(".team-board-panel")).toBeNull();
+    expect(screen.getByText("正在读取看板…")).not.toBeNull();
+
+    await act(async () => {
+      releaseNextBoard();
+      await Promise.resolve();
+    });
+    expect(await screen.findByText("第二个任务")).not.toBeNull();
+    expect(screen.queryByText("修复验收问题")).toBeNull();
+  });
+
+  it("keeps the current board visible while a manual refresh is in flight", async () => {
+    let boardCalls = 0;
+    let releaseRefresh = () => {};
+    request.mockImplementation((path: unknown) => {
+      const url = String(path);
+      if (url === "/team-runs?limit=30") return Promise.resolve([partialRun]);
+      if (url === "/team-runs/team-1/board") {
+        boardCalls += 1;
+        if (boardCalls === 1) return Promise.resolve(board);
+        return new Promise((resolve) => {
+          releaseRefresh = () => resolve(board);
+        });
+      }
+      return Promise.reject(new Error(`未预期的请求 ${url}`));
+    });
+
+    render(<TeamsPage initialRunId="team-1" />);
+    expect(await screen.findByText("修复验收问题")).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "刷新" }));
+    expect(boardCalls).toBe(2);
+    expect(screen.getByText("修复验收问题")).not.toBeNull();
+    expect(screen.queryByText("正在读取看板…")).toBeNull();
+
+    await act(async () => {
+      releaseRefresh();
+      await Promise.resolve();
+    });
+    expect(screen.getByText("修复验收问题")).not.toBeNull();
+  });
 });
