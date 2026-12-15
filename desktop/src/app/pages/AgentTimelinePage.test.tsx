@@ -841,4 +841,29 @@ describe("AgentTimelinePage run status", () => {
     expect(document.body.textContent).not.toContain("平台默认模型");
     expect(document.body.textContent).not.toContain("全部知识库");
   });
+
+  it("按 execution_id 汇总成本，不被旧 agent_run_id 字段误导", async () => {
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/agent/runs?limit=50") return [summary];
+      if (url === "/agent/runs/supervisor-1") {
+        return { ...summary, steps: [], answer: null, error: null };
+      }
+      if (url === "/agent/runs/supervisor-1/tool-executions") {
+        return { run_id: "supervisor-1", executions: [], uncertain_count: 0 };
+      }
+      if (url === "/costs?limit=200") {
+        return [
+          { execution_id: "supervisor-1", agent_run_id: null, amount: 0.0123, currency: "USD" },
+          { execution_id: "other-run", agent_run_id: "supervisor-1", amount: 5, currency: "USD" },
+        ];
+      }
+      throw new Error(`未预期的请求 ${url}`);
+    });
+
+    render(<AgentTimelinePage runId="supervisor-1" />);
+
+    expect(await screen.findByText("$0.01")).toBeTruthy();
+    expect(screen.queryByText("$5.00")).toBeNull();
+  });
 });

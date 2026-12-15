@@ -264,18 +264,20 @@ export async function fetchRunEventSummary(
 /**
  * 该运行的成本。
  *
- * 成本账本按 `agent_run_id` 归集，但现有接口只支持按 execution_id 过滤，所以
- * 读取最近一页后在前端筛选。没有匹配条目时返回 null，明确表示“账本未记录”，
- * 不把它当成 0 成本。
+ * 模型调用把 Agent Run 的 id 写入成本账本的 execution_id；agent_run_id 是
+ * 额外的归因字段，普通 Agent 调用通常为空。直接让账本按 execution_id 过滤，
+ * 不再拿最近一页的 agent_run_id 当运行归属。没有匹配条目时返回 null，明确
+ * 表示“账本未记录”，不把它当成 0 成本。
  */
 export async function fetchRunCost(
   runId: string,
   options: RequestOptions = {},
 ): Promise<number | null> {
-  const rows = await client.request<Record<string, unknown>[]>("/costs?limit=500", {
-    signal: options.signal,
-  });
-  const matches = (rows ?? []).filter((row) => String(row.agent_run_id ?? "") === runId);
+  const rows = await client.request<Record<string, unknown>[]>(
+    `/costs?execution_id=${encodeURIComponent(runId)}&limit=500`,
+    { signal: options.signal },
+  );
+  const matches = (rows ?? []).filter((row) => String(row.execution_id ?? "") === runId);
   if (!matches.length) return null;
   return matches.reduce((sum, row) => sum + Number(row.amount ?? 0), 0);
 }

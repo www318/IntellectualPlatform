@@ -74,7 +74,7 @@ export interface CanvasNodeLayout {
  * 单个运行的真实指标。
  *
  * Token 来自 `execution.usage.reported` 事件，成本来自 cost_entries（按
- * agent_run_id 归集），权限与模型来自运行详情，文件访问来自 file_scope_audit。
+ * execution_id 归集），权限与模型来自运行详情，文件访问来自 file_scope_audit。
  * 任何一项取不到都保留 null，由 UI 显示「未提供」，不能用 0 冒充真实值。
  */
 export interface RunMetrics {

@@ -68,7 +68,7 @@ function mockRunDetail() {
     if (url === "/runs/run-1/changes") return { run_id: "run-1", status: "none", files: [] };
     if (url === "/runs/run-1/deliveries") return [];
     if (url === "/runs/run-1/events?format=json&after=0&limit=500") return { events: [] };
-    if (url === "/costs?limit=500") return [];
+    if (url === "/costs?execution_id=run-1&limit=500") return [];
     throw new Error(`未预期的请求 ${url}`);
   });
 }
@@ -117,7 +117,7 @@ describe("RunDetailPage timeline recovery", () => {
       if (url === "/runs/run-1/changes") return { run_id: "run-1", status: "none", files: [] };
       if (url === "/runs/run-1/deliveries") return [];
       if (url === "/runs/run-1/events?format=json&after=0&limit=500") return { events: [] };
-      if (url === "/costs?limit=500") return [];
+      if (url === "/costs?execution_id=run-1&limit=500") return [];
       if (url === "/task-control/tasks/run-1/events?after=3") return page(firstPage, 203);
       if (url === "/task-control/tasks/run-1/events?after=203") return page(lastPage, 205);
       if (url === "/task-control/tasks/run-1/events?after=205") return page([], null);
@@ -250,7 +250,7 @@ describe("RunDetailPage timeline recovery", () => {
       if (url === "/agent/runs/run-1") return detail;
       if (url === "/agent/runs/run-2") return { ...detail, id: "run-2", question: "第二条运行" };
       if (url.includes("/events?format=json&after=0&limit=500")) return { events: [] };
-      if (url === "/costs?limit=500") return [];
+      if (url.startsWith("/costs?execution_id=")) return [];
       if (url.startsWith("/runs/")) return url.endsWith("/deliveries") ? [] : { run_id: "run-1", status: "none", files: [] };
       throw new Error(`未预期的请求 ${url}`);
     });
@@ -301,7 +301,7 @@ describe("RunDetailPage timeline recovery", () => {
       if (url === "/agent/runs/run-1") return { ...detail, status: "failed" };
       if (url === "/agent/runs/run-2") return { ...detail, id: "run-2", question: "第二条运行" };
       if (url.includes("/events?format=json&after=0&limit=500")) return { events: [] };
-      if (url === "/costs?limit=500") return [];
+      if (url.startsWith("/costs?execution_id=")) return [];
       if (url.startsWith("/runs/")) {
         return url.endsWith("/deliveries") ? [] : { run_id: "run-1", status: "none", files: [] };
       }
@@ -398,7 +398,7 @@ describe("RunDetailPage basic information", () => {
         if (metricResponses.reject) throw new Error("events failed");
         return { events: metricResponses.events ?? [] };
       }
-      if (url === "/costs?limit=500") {
+      if (url === "/costs?execution_id=run-1&limit=500") {
         if (metricResponses.reject) throw new Error("costs failed");
         return metricResponses.costs ?? [];
       }
@@ -515,9 +515,9 @@ describe("RunDetailPage basic information", () => {
           },
         ],
         costs: [
-          { agent_run_id: "run-1", amount: 0.0123, currency: "USD" },
-          { agent_run_id: "run-other", amount: 5, currency: "USD" },
-          { agent_run_id: "run-1", amount: 0.0012, currency: "USD" },
+          { execution_id: "run-1", agent_run_id: null, amount: 0.0123, currency: "USD" },
+          { execution_id: "run-other", agent_run_id: "run-1", amount: 5, currency: "USD" },
+          { execution_id: "run-1", agent_run_id: "reviewer-exec", amount: 0.0012, currency: "USD" },
         ],
       },
     );
@@ -532,7 +532,7 @@ describe("RunDetailPage basic information", () => {
       expect.objectContaining({ signal: expect.anything() }),
     );
     expect(request).toHaveBeenCalledWith(
-      "/costs?limit=500",
+      "/costs?execution_id=run-1&limit=500",
       expect.objectContaining({ signal: expect.anything() }),
     );
   });

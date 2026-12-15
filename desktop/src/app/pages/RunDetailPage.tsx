@@ -692,7 +692,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
                 <dt>Token</dt>
                 <dd title="该运行全部 execution.usage.reported 的 prompt + completion">{tokenLabel}</dd>
                 <dt>成本</dt>
-                <dd title="按 agent_run_id 归集的成本账本">{costLabel}</dd>
+                <dd title="按 execution_id 归集的成本账本">{costLabel}</dd>
                 <dt>暂停能力</dt>
                 <dd>{currentControl?.actions.pause?.reason || "当前 Harness 不支持运行中暂停"}</dd>
               </dl>
@@ -1132,7 +1132,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
             </div>
             <div className="panel-body muted-box">
               Token 为 execution.usage.reported 事件中 prompt + completion
-              的合计，成本按 agent_run_id 汇总成本账本；没有记录时显示「未提供」，不按 0
+              的合计，成本按 execution_id 汇总成本账本；没有记录时显示「未提供」，不按 0
               计算。生成文件来自本轮工具回执与工作区状态。
             </div>
           </section>

@@ -300,8 +300,8 @@ export function AgentInspector({
           missing={!metricsLoading && metrics?.costUsd == null}
           title={
             metrics?.costUsd == null
-              ? "成本账本没有记录该 agent_run_id"
-              : "按 agent_run_id 归集的真实成本"
+              ? "成本账本没有记录该 execution_id"
+              : "按 execution_id 归集的真实成本"
           }
         />
         <Metric

@@ -126,11 +126,11 @@ function mockCenter(options: { events?: unknown[]; childEvents?: unknown[] } = {
     if (url.startsWith("/runs/child-1/events")) {
       return { events: childEvents, next_after: childEvents.length, terminal: true };
     }
-    if (url === "/costs?limit=500") {
-      return [
-        { agent_run_id: "root-1", amount: 0.0123, currency: "USD" },
-        { agent_run_id: "child-1", amount: 0.004, currency: "USD" },
-      ];
+    if (url === "/costs?execution_id=root-1&limit=500") {
+      return [{ execution_id: "root-1", agent_run_id: null, amount: 0.0123, currency: "USD" }];
+    }
+    if (url === "/costs?execution_id=child-1&limit=500") {
+      return [{ execution_id: "child-1", agent_run_id: null, amount: 0.004, currency: "USD" }];
     }
     throw new Error(`未预期的请求 ${url}`);
   });
@@ -161,7 +161,7 @@ describe("AgentCommandCenterPage", () => {
     expect(screen.getByText("完成 0")).toBeTruthy();
     expect(screen.getByText("失败 0")).toBeTruthy();
 
-    // 真实指标：Token 来自用量事件，成本来自按 agent_run_id 归集的账本。
+    // 真实指标：Token 来自用量事件，成本账本按本次执行的 execution_id 归集。
     expect((await screen.findAllByText("160")).length).toBeGreaterThan(0);
     expect((await screen.findAllByText("$0.0123")).length).toBeGreaterThan(0);
     expect(screen.getAllByText("默认（按策略审批）").length).toBeGreaterThan(0);

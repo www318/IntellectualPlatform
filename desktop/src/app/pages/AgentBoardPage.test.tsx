@@ -82,13 +82,14 @@ const CONFIG: AgentConfig = {
 function mockBoard(payload: {
   runs: AgentRunSummary[];
   agents: AgentDirectoryEntry[];
+  costs?: Array<Record<string, unknown>>;
 }): void {
   request.mockImplementation(async (path: unknown) => {
     const url = String(path);
     if (url.startsWith("/agent/runs")) return payload.runs;
     if (url === "/tool-approvals") return [];
     if (url.startsWith("/tool-executions")) return [];
-    if (url.startsWith("/costs")) return [];
+    if (url.startsWith("/costs")) return payload.costs ?? [];
     if (url === "/agents/directory") return payload.agents;
     if (url === "/harnesses") return [];
     if (url === "/model-profiles") return [];
@@ -245,5 +246,22 @@ describe("AgentBoardPage", () => {
     expect(card.textContent).not.toContain("自动路由");
     expect(card.textContent).not.toContain("全部知识库");
     expect(card.textContent).not.toContain("默认模型");
+  });
+
+  it("按 execution_id 把成本归到运行卡，不只依赖旧 agent_run_id 字段", async () => {
+    mockBoard({
+      agents: [directoryAgent("agent-1", "知识助手")],
+      runs: [run("run-cost", "completed")],
+      costs: [
+        { execution_id: "run-cost", agent_run_id: null, amount: 0.0123, currency: "USD" },
+        { execution_id: "other-run", agent_run_id: "run-cost", amount: 5, currency: "USD" },
+      ],
+    });
+
+    render(<AgentBoardPage />);
+
+    const card = (await screen.findByText("问答 run-cost")).closest(".agent-card") as HTMLElement;
+    expect(card.textContent).toContain("$0.01");
+    expect(card.textContent).not.toContain("$5.00");
   });
 });

@@ -100,11 +100,11 @@ function formatRunDuration(
 function costByRun(costs: CostEntry[]): Map<string, { amount: number; currency: string }> {
   const totals = new Map<string, { amount: number; currency: string }>();
   for (const entry of costs) {
-    if (!entry.agent_run_id) continue;
-    const current = totals.get(entry.agent_run_id) ?? { amount: 0, currency: entry.currency || "" };
+    if (!entry.execution_id) continue;
+    const current = totals.get(entry.execution_id) ?? { amount: 0, currency: entry.currency || "" };
     current.amount += Number(entry.amount) || 0;
     if (!current.currency && entry.currency) current.currency = entry.currency;
-    totals.set(entry.agent_run_id, current);
+    totals.set(entry.execution_id, current);
   }
   return totals;
 }
@@ -921,7 +921,7 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
         if (!alive) return;
         setDetail(runDetail);
         setLedger(toolLedger);
-        setCosts(entries.filter((entry) => entry.agent_run_id === runId));
+        setCosts(entries.filter((entry) => entry.execution_id === runId));
       })
       .catch((cause: unknown) => {
         if (alive) setError(cause instanceof Error ? cause.message : String(cause));

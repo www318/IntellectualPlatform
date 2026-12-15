@@ -69,11 +69,11 @@ function latestExecutionByRun(executions: ToolExecution[]): Map<string, ToolExec
 function costByRun(costs: CostEntry[]): Map<string, { amount: number; currency: string }> {
   const totals = new Map<string, { amount: number; currency: string }>();
   for (const entry of costs) {
-    if (!entry.agent_run_id) continue;
-    const current = totals.get(entry.agent_run_id) ?? { amount: 0, currency: entry.currency || "" };
+    if (!entry.execution_id) continue;
+    const current = totals.get(entry.execution_id) ?? { amount: 0, currency: entry.currency || "" };
     current.amount += Number(entry.amount) || 0;
     if (!current.currency && entry.currency) current.currency = entry.currency;
-    totals.set(entry.agent_run_id, current);
+    totals.set(entry.execution_id, current);
   }
   return totals;
 }

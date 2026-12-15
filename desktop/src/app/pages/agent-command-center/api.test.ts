@@ -6,6 +6,7 @@ vi.mock("../../api", () => ({ client: { request } }));
 import {
   fetchActiveRootRuns,
   fetchRunChildren,
+  fetchRunCost,
   fetchRunEvents,
   fetchRunEventSummary,
   fetchRunLineageTree,
@@ -271,7 +272,7 @@ describe("agent-command-center api", () => {
     request.mockImplementation(async (url: string) => {
       if (url === "/agent/runs/run-1") return { id: "run-1", status: "completed" };
       if (url === "/runs/run-1/events?format=json&after=0&limit=500") return { events: [] };
-      if (url === "/costs?limit=500") return [];
+      if (url === "/costs?execution_id=run-1&limit=500") return [];
       if (url === "/agent/runs/run-1/files-scope-audit") return [];
       if (url === "/agent/runs/run-1/context-snapshots") {
         return { run_id: "run-1", snapshots: [latest, older], count: 2 };
@@ -303,7 +304,7 @@ describe("agent-command-center api", () => {
       if (url === "/runs/run-1/events?format=json&after=0&limit=500") {
         return { events: [{ event_type: "execution.usage.reported", payload: { prompt_tokens: 7 } }] };
       }
-      if (url === "/costs?limit=500") return [];
+      if (url === "/costs?execution_id=run-1&limit=500") return [];
       if (url === "/agent/runs/run-1/files-scope-audit") return [];
       if (url === "/agent/runs/run-1/context-snapshots") throw new Error("快照接口不可用");
       throw new Error(`未预期的请求 ${url}`);
@@ -315,6 +316,26 @@ describe("agent-command-center api", () => {
     expect(result.tokens).toBe(7);
     expect(result.contextSnapshots).toBeNull();
     expect(result.error).toBe("部分指标不可用：上下文快照");
+  });
+
+  it("按 execution_id 读取一个运行的成本，不被旧 agent_run_id 字段误归因", async () => {
+    request.mockResolvedValue([
+      { execution_id: "run-1", agent_run_id: null, amount: 0.0123, currency: "USD" },
+      { execution_id: "run-other", agent_run_id: "run-1", amount: 5, currency: "USD" },
+      { execution_id: "run-1", agent_run_id: "reviewer-exec", amount: 0.0012, currency: "USD" },
+    ]);
+    const signal = new AbortController().signal;
+
+    const total = await fetchRunCost("run-1", { signal });
+
+    expect(total).toBeCloseTo(0.0135, 10);
+    expect(request).toHaveBeenCalledWith("/costs?execution_id=run-1&limit=500", { signal });
+  });
+
+  it("运行没有成本账本条目时返回 null 而不是零成本", async () => {
+    request.mockResolvedValue([]);
+
+    await expect(fetchRunCost("run-missing")).resolves.toBeNull();
   });
 });
 
