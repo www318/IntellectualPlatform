@@ -236,6 +236,8 @@ function AgentTreeCanvasInner({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [zoom, setZoom] = useState(1);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  // 用户手动缩放后不再随容器尺寸自动改比例；点「适配」或按 0 恢复跟随。
+  const autoFit = useRef(true);
 
   // 父 → 子映射只依赖运行列表；折叠与聚焦都复用它，不重复遍历。
   const childrenMap = useMemo(() => {
@@ -282,6 +284,7 @@ function AgentTreeCanvasInner({
   }, [layout.nodes]);
 
   const zoomBy = useCallback((delta: number) => {
+    autoFit.current = false;
     setZoom((current) => clampZoom(current + delta));
   }, []);
 
@@ -296,7 +299,13 @@ function AgentTreeCanvasInner({
     setZoom(clampZoom(next));
   }, [layout.width, layout.height]);
 
+  const fitAndFollow = useCallback(() => {
+    autoFit.current = true;
+    fit();
+  }, [fit]);
+
   const resetView = useCallback(() => {
+    autoFit.current = false;
     setZoom(1);
     const element = scrollRef.current;
     if (element) scrollTo(element, { left: 0, top: 0, behavior: "auto" });
@@ -326,6 +335,7 @@ function AgentTreeCanvasInner({
   useEffect(() => {
     const key = visibleRuns[0]?.root_run_id ?? visibleRuns[0]?.run_id ?? "";
     if (!key || fittedKey.current === key) return undefined;
+    autoFit.current = true;
     const element = scrollRef.current;
     if (!element) return undefined;
 
@@ -350,6 +360,19 @@ function AgentTreeCanvasInner({
     observer.observe(element);
     return () => observer.disconnect();
   }, [visibleRuns, fit]);
+
+  // 容器宽度会随窗口和两侧面板变化。自动适配不是一次性动作：用户还没手动
+  // 缩放之前，尺寸变化后重新把当前拓扑放进视口；一旦用户缩放 / 重置 / 拖动，
+  // 保留他选的比例，直到重新点「适配」或按 0。
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(() => {
+      if (autoFit.current && fittedKey.current) fit();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [fit]);
 
   const centerOn = useCallback(
     (runId: string, behavior: ScrollBehavior = "smooth") => {
@@ -404,6 +427,7 @@ function AgentTreeCanvasInner({
     if (target.closest(".acc-node, .acc-canvas-toolbar")) return;
     const element = scrollRef.current;
     if (!element) return;
+    autoFit.current = false;
     event.preventDefault();
     const start = { x: event.clientX, y: event.clientY, left: element.scrollLeft, top: element.scrollTop };
     setPanning(true);
@@ -431,10 +455,10 @@ function AgentTreeCanvasInner({
         zoomBy(-ZOOM_STEP);
       } else if (event.key === "0") {
         event.preventDefault();
-        fit();
+        fitAndFollow();
       }
     },
-    [fit, zoomBy],
+    [fitAndFollow, zoomBy],
   );
 
   // 键盘纵向移动按视觉位置排序，而不是按接口返回顺序。
@@ -540,7 +564,7 @@ function AgentTreeCanvasInner({
         >
           ＋
         </Button>
-        <Button size="sm" onClick={fit}>适配</Button>
+        <Button size="sm" onClick={fitAndFollow}>适配</Button>
         <Button size="sm" onClick={resetView}>重置</Button>
         <Button
           size="sm"

@@ -1,6 +1,6 @@
 # IPX Desktop 2.0 — P2 Agent Command Center
 
-日期：2026-12-15。状态：**进行中，已完成 Run Context Bar 两刀（操作分层与信息密度；真实长标题/多 Agent 回退修正）与 Team Run → 指挥中心深链接修正**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置主题与组件契约见 [P1 Design System](ipx-desktop-2.0-p1-design-system.md)。
+日期：2026-12-15。状态：**进行中，已完成 Run Context Bar 两刀（操作分层与信息密度；真实长标题/多 Agent 回退修正）、Team Run → 指挥中心深链接修正与画布容器自适应**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置主题与组件契约见 [P1 Design System](ipx-desktop-2.0-p1-design-system.md)。
 
 ## 1. 这刀改什么
 
@@ -92,6 +92,28 @@
 
 证据在 `build/desktop/qa/desktop-2.0/p2/`：`deeplink-{before,after-root,after-teams-navigation,after-child}.json`、`command-center-deeplink-{before,after,teams-after}-1440x900.png`、`check-command-center-deeplink-{root,teams,child}.cjs`、`vitest-deeplink.log`、`desktop-build-deeplink.log`。复跑脚本需要 Vite 1420/API 18000 与本机测试租户登录（`check-command-center-deeplink-teams.cjs` 还会从真实 team-runs 列表定位该旧 TeamRun）。
 
-## 7. 边界
+## 7. 第四轮：画布随容器尺寸自动适配
 
-当前三刀仍只是 P2 的开头，不等同 P2 完成：Agent Command Center 的任务树/Agent Tree/依赖 DAG 展开、节点边交互、Inspector 的数据覆盖、时间线过滤与回放、多 Run 切换、事件 SSE 去重/重连、长时运行性能、网格拖拽/键盘完整路径仍未在这轮重做；P1 的完整组件 token/density 与逐页验收也仍未完成。无新后端接口，无权限边界变化。Task Navigator 的搜索/浏览仍只取最新 `/agent/runs?limit=100` 的前 20 个 root（搜「修复闭环」仍为 0），旧运行现在可凭显式深链（例如 Team Run 的「打开指挥中心」）到达，但未加服务端搜索/分页；直接以 child id 进入指挥中心时地址仍保留 child id，画面显示其归属根 TeamRun，当前选中项为根节点。
+在 1440 打开包含 3 个节点的旧 TeamRun（`d424c017…`）后把视口缩到 1280，画布仍停在 **100%**，右侧 Browser QA 节点被 `.acc-canvas-scroll` 视口裁掉。根因是 `AgentTreeCanvas` 只按新任务树 key 在首次获得宽高时做一次 `fit()` 然后 `observer.disconnect()`：窗口或两侧面板改变尺寸后不再 re-fit。用户调过缩放后不应被抢比例，但自动模式应该继续把当前拓扑放进视口。
+
+本轮只改 `desktop/src/app/pages/agent-command-center/AgentTreeCanvas.tsx` 并新增了组件测试（无后端/路由/权限变化）：
+
+- `autoFit` ref 区分自动模式与用户接管：新 root key、点击「适配」或按 `0` 开启跟随；点 ± 缩放、重置、开始拖动画布后关闭跟随（`AgentTreeCanvas.tsx:240,287,302-309,338,364-376,430,458,567`）。容器 ResizeObserver 只在 `autoFit && fittedKey` 时调用同一个 `fit()`；手动缩放后 resize 不再覆盖比例。原有「同一棵树的 5 秒刷新不重置缩放」保持不变。
+- 新增 `desktop/src/app/pages/agent-command-center/AgentTreeCanvas.test.tsx` 3 例：容器 600→432 时 100%→80% 并在视口内；手动放大到 90% 后 432→552 的 resize 保持 90%，按「适配」回 100% 并重新跟随（再窄化变 80%）；切换到新 root 后恢复自动适配（之前的手动 90% 被新树 fit 覆盖）。
+
+真实 Chrome（light、旧 TeamRun `d424c017-0fcd-4c7d-88f1-4a017dac0a05` 三节点、layout 宽 504；脚本 `check-command-center-canvas-resize.cjs`，数据 `command-center-canvas-resize.json`，全部 flags true、console/page errors 为空）：
+
+| 步骤 | viewport | zoom | scroll client | 节点全部在视口 |
+|---|---:|---:|---:|---|
+| 首次打开 | 1440×900 | 100% | 542×389 | true |
+| 窄化窗口 | 1280×800 | **80%** | 432×289 | true |
+| 手动「放大」 | 1280×800 | 90% | 432×289 | true |
+| 手动后继续窄化 | 1100×800 | 90%（保留） | 280×231 | false（可滚动，符合手动缩放意图） |
+| 点击「适配」 | 1100×800 | **50%** | 280×231 | true |
+| 重新变宽并自动跟随 | 1440×900 | 100% | 542×389 | true |
+
+自动适配验证通过并不意味着 tree 布局在任意宽度下都无遮挡；手动缩放导致的视口外节点仍可通过滚动到达。真实浏览器证据截图：`command-center-canvas-resize-initial-1440x900.png`、`command-center-canvas-resize-after-1440x900.png`。自动化为 `npx vitest run src/app/pages/agent-command-center/AgentTreeCanvas.test.tsx`（3 passed）；全量 Vitest **73 files / 494 tests passed**（`vitest-canvas-resize.log`），typecheck RC0（`typecheck-canvas-resize.log`），build RC0 12.53s（`desktop-build-canvas-resize.log`，既有大 chunk warning）。
+
+## 8. 边界
+
+当前四刀仍只是 P2 的开头，不等同 P2 完成：Agent Command Center 的任务树/Agent Tree/依赖 DAG 展开、节点边交互、Inspector 的数据覆盖、时间线过滤与回放、多 Run 切换、事件 SSE 去重/重连、长时运行性能、网格拖拽/键盘完整路径仍未在这轮重做；P1 的完整组件 token/density 与逐页验收也仍未完成。无新后端接口，无权限边界变化。Task Navigator 的搜索/浏览仍只取最新 `/agent/runs?limit=100` 的前 20 个 root（搜「修复闭环」仍为 0），旧运行现在可凭显式深链（例如 Team Run 的「打开指挥中心」）到达，但未加服务端搜索/分页；直接以 child id 进入指挥中心时地址仍保留 child id，画面显示其归属根 TeamRun，当前选中项为根节点。Canvas 自动适配现在覆盖容器尺寸变化（用户手动缩放/重置/拖动优先，点「适配」或按 `0` 恢复跟随），本轮没有新增拖拽节点坐标或自动聚焦。
