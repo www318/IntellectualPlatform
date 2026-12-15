@@ -244,6 +244,13 @@ export function TeamsPage(props: { initialRunId?: string | null }) {
     if (initialRunId) setSelectedRunId(initialRunId);
   }, [initialRunId]);
 
+  // An active run polls its board; that refresh must not rewind a replay the
+  // user is stepping through or clear the task they selected.
+  useEffect(() => {
+    setReplay({ index: 0, playing: false, speed: replayRef.current.speed });
+    setTaskFilter(null);
+  }, [selectedRunId, reloadKey]);
+
   const lastEventSeq = events.reduce(
     (max, event) => Math.max(max, Number(event.aggregate_version) || 0),
     0,
@@ -302,8 +309,6 @@ export function TeamsPage(props: { initialRunId?: string | null }) {
       return;
     }
     let live = true;
-    setReplay({ index: 0, playing: false, speed: replayRef.current.speed });
-    setTaskFilter(null);
 
     client
       .request<TeamBoard>(`/team-runs/${encodeURIComponent(selectedRunId)}/board`)

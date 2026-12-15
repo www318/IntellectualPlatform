@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const request = vi.fn();
 const navigate = vi.fn();
+let realtimeItems: Array<Record<string, unknown>> = [];
 
 vi.mock("../api", () => ({
   client: { request: (...args: unknown[]) => request(...args) },
@@ -17,7 +18,7 @@ vi.mock("../router", () => ({
 }));
 vi.mock("../realtime/useRealtimeEvents", () => ({
   useRealtimeEvents: () => ({
-    items: [],
+    items: realtimeItems,
     connection: "idle",
     error: "",
     cursor: 0,
@@ -85,6 +86,8 @@ function mockBoard() {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.useRealTimers();
+  realtimeItems = [];
 });
 
 describe("TeamsPage run status", () => {
@@ -103,5 +106,76 @@ describe("TeamsPage run status", () => {
       "已成功",
       "失败",
     ]);
+  });
+
+  it("keeps replay position and task filter when a running board polls", async () => {
+    vi.useFakeTimers();
+    const runningRun = { ...partialRun, status: "running", completed_at: null };
+    const runningBoard = { ...board, run: { ...board.run, ...runningRun } };
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/team-runs?limit=30") return [runningRun];
+      if (url === "/team-runs/team-1/board") return runningBoard;
+      throw new Error(`未预期的请求 ${url}`);
+    });
+    realtimeItems = [
+      {
+        event_id: "e1",
+        event_type: "execution.team.started",
+        tenant_id: "tenant-1",
+        source: "ipx.execution",
+        aggregate_id: "team-1",
+        aggregate_version: 1,
+        occurred_at: "2026-12-15T01:30:04Z",
+        payload: {},
+      },
+      {
+        event_id: "e2",
+        event_type: "execution.task.started",
+        tenant_id: "tenant-1",
+        source: "ipx.execution",
+        aggregate_id: "team-1",
+        aggregate_version: 2,
+        occurred_at: "2026-12-15T01:30:05Z",
+        payload: { task_key: "regression", title: "回归验收" },
+      },
+      {
+        event_id: "e3",
+        event_type: "execution.task.completed",
+        tenant_id: "tenant-1",
+        source: "ipx.execution",
+        aggregate_id: "team-1",
+        aggregate_version: 3,
+        occurred_at: "2026-12-15T01:30:06Z",
+        payload: {},
+      },
+    ];
+
+    render(<TeamsPage initialRunId="team-1" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    const next = screen.getByRole("button", { name: "下一步" });
+    fireEvent.click(next);
+    expect(document.querySelector(".replay-event.active .event-seq")?.textContent).toBe("#2");
+    expect(document.querySelector(".board-card.highlight")?.getAttribute("data-task-key")).toBe(
+      "regression",
+    );
+    const boardCalls = request.mock.calls.filter(([path]) => String(path).endsWith("/board")).length;
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2600);
+      await Promise.resolve();
+    });
+
+    // The running board polls again, but the user's replay position and filter must survive.
+    expect(
+      request.mock.calls.filter(([path]) => String(path).endsWith("/board")).length,
+    ).toBeGreaterThan(boardCalls);
+    expect(document.querySelector(".replay-event.active .event-seq")?.textContent).toBe("#2");
+    expect(document.querySelector(".board-card.highlight")?.getAttribute("data-task-key")).toBe(
+      "regression",
+    );
   });
 });
