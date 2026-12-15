@@ -7,6 +7,7 @@ import {
   fetchActiveRootRuns,
   fetchRunChildren,
   fetchRunEvents,
+  fetchRunEventSummary,
   fetchRunLineageTree,
   fetchRunMetrics,
   fetchRunTree,
@@ -158,6 +159,84 @@ describe("agent-command-center api", () => {
     expect(result.nextAfter).toBe(12);
     expect(result.terminal).toBe(false);
     expect(result.entries[0]).toMatchObject({ sequence: 12, type: "step_finished", tool: "grep" });
+  });
+
+  it("汇总事件按 next_after 翻完所有页，再合计 Token 与事件数", async () => {
+    const signal = new AbortController().signal;
+    const firstPage = Array.from({ length: 500 }, (_, index) => ({
+      sequence: index + 1,
+      event_type: index === 0 ? "execution.usage.reported" : "execution.step.started",
+      payload: index === 0 ? { prompt_tokens: 1200, completion_tokens: 300 } : {},
+    }));
+    request.mockImplementation(async (url: string) => {
+      if (url === "/runs/run-1/events?format=json&after=0&limit=500") {
+        return { events: firstPage, next_after: 500 };
+      }
+      if (url === "/runs/run-1/events?format=json&after=500&limit=500") {
+        return {
+          events: [
+            {
+              sequence: 501,
+              event_type: "execution.usage.reported",
+              payload: { prompt_tokens: 800, completion_tokens: 0 },
+            },
+            { sequence: 502, event_type: "execution.step.succeeded", payload: {} },
+          ],
+          next_after: 502,
+        };
+      }
+      if (url === "/runs/run-1/events?format=json&after=502&limit=500") {
+        return { events: [], next_after: null };
+      }
+      throw new Error(`未预期的请求 ${url}`);
+    });
+
+    const summary = await fetchRunEventSummary("run-1", { signal });
+
+    expect(summary).toEqual({ tokens: 2300, eventCount: 502 });
+    expect(request.mock.calls.map((call) => call[0])).toEqual([
+      "/runs/run-1/events?format=json&after=0&limit=500",
+      "/runs/run-1/events?format=json&after=500&limit=500",
+      "/runs/run-1/events?format=json&after=502&limit=500",
+    ]);
+    expect(request.mock.calls.every((call) => call[1]?.signal === signal)).toBe(true);
+  });
+
+  it("跨页都没有用量事件时仍返回未记录，而不是零 Token", async () => {
+    request
+      .mockResolvedValueOnce({
+        events: [{ sequence: 1, event_type: "execution.step.started", payload: {} }],
+        next_after: 1,
+      })
+      .mockResolvedValueOnce({
+        events: [{ sequence: 2, event_type: "execution.run.succeeded", payload: {} }],
+        next_after: 2,
+      })
+      .mockResolvedValueOnce({ events: [], next_after: null });
+
+    await expect(fetchRunEventSummary("run-1")).resolves.toEqual({
+      tokens: null,
+      eventCount: 2,
+    });
+  });
+
+  it("遇到不前进的 next_after 会停止翻页，保留已统计的用量", async () => {
+    request.mockResolvedValue({
+      events: [
+        {
+          sequence: 1,
+          event_type: "execution.usage.reported",
+          payload: { prompt_tokens: 400, completion_tokens: 0 },
+        },
+      ],
+      next_after: 0,
+    });
+
+    await expect(fetchRunEventSummary("run-1")).resolves.toEqual({
+      tokens: 400,
+      eventCount: 1,
+    });
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it("运行指标读取最新上下文快照的详情，并保留最早快照的位置", async () => {

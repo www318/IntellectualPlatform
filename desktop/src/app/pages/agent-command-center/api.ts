@@ -223,27 +223,42 @@ export function fetchRunDetail(runId: string, options: RequestOptions = {}): Pro
 /**
  * 一次运行的全部事件快照，用于汇总 Token 与事件数。
  *
- * Token 按既有约定从 `execution.usage.reported` 累加；没有任何用量事件时返回
- * null，而不是 0——0 会被误读成“确实没有消耗”。
+ * 按服务端的 `next_after` 翻完所有页，不能只统计第一页 500 条。Token 按既有
+ * 约定从 `execution.usage.reported` 累加；没有任何用量事件时返回 null，而不是
+ * 0——0 会被误读成“确实没有消耗”。
  */
 export async function fetchRunEventSummary(
   runId: string,
   options: RequestOptions = {},
 ): Promise<{ tokens: number | null; eventCount: number }> {
-  const page = await client.request<{ events?: Record<string, unknown>[] }>(
-    `${BASE}/${encodeURIComponent(runId)}/events?format=json&after=0&limit=500`,
-    { signal: options.signal },
-  );
-  const events = page.events ?? [];
   let tokens = 0;
   let reported = false;
-  for (const event of events) {
-    if (String(event.event_type ?? "") !== "execution.usage.reported") continue;
-    const payload = (event.payload ?? {}) as Record<string, unknown>;
-    tokens += Number(payload.prompt_tokens ?? 0) + Number(payload.completion_tokens ?? 0);
-    reported = true;
+  let eventCount = 0;
+  let after = 0;
+  for (;;) {
+    const page = await client.request<{
+      events?: Record<string, unknown>[];
+      next_after?: number | null;
+    }>(`${BASE}/${encodeURIComponent(runId)}/events?format=json&after=${after}&limit=500`, {
+      signal: options.signal,
+    });
+    const events = page.events ?? [];
+    eventCount += events.length;
+    for (const event of events) {
+      if (String(event.event_type ?? "") !== "execution.usage.reported") continue;
+      const payload = (event.payload ?? {}) as Record<string, unknown>;
+      tokens += Number(payload.prompt_tokens ?? 0) + Number(payload.completion_tokens ?? 0);
+      reported = true;
+    }
+    const lastSequence = events.length ? Number(events[events.length - 1].sequence) : NaN;
+    const nextAfter = page.next_after === undefined ? lastSequence : page.next_after;
+    // 空页、没有游标、或游标没有前进（坏响应）都必须停下来，不能无限翻页。
+    if (events.length === 0 || nextAfter === null || !Number.isFinite(nextAfter) || nextAfter <= after) {
+      break;
+    }
+    after = nextAfter;
   }
-  return { tokens: reported ? tokens : null, eventCount: events.length };
+  return { tokens: reported ? tokens : null, eventCount };
 }
 
 /**
