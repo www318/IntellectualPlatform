@@ -48,6 +48,13 @@ const PERMISSION_LABEL: Record<string, string> = {
   read_only: "只读",
 };
 
+const VERIFICATION_SUMMARY_LABEL: Record<string, string> = {
+  passed: "通过",
+  failed: "未通过",
+  mixed: "部分通过",
+  not_run: "未运行",
+};
+
 const RISK_ORDER: Record<string, number> = {
   LOW: 1,
   MEDIUM: 2,
@@ -184,6 +191,7 @@ export function AgentInspector({
   const activeLabel = TABS.find((item) => item.id === tab)?.label ?? "";
   const detail = metrics?.detail ?? null;
   const permission = detail?.permission_mode ? permissionLabel(detail.permission_mode) : null;
+  const verificationSummary = detail?.verification_summary?.trim() || null;
   const runModel =
     detail?.model?.trim() ||
     detail?.model_profile_name?.trim() ||
@@ -575,14 +583,28 @@ export function AgentInspector({
         ) : null}
 
         {tab === "results" ? (
-          node.answer ? (
-            <pre className="acc-answer">{node.answer}</pre>
-          ) : (
-            <EmptyState
-              title={isFailed(node.status) ? "该 Agent 未产出结果" : "尚未产出结果"}
-              description="任务完成后，最终交付内容会显示在这里。"
-            />
-          )
+          <>
+            <dl className="acc-kv">
+              <dt>验证摘要</dt>
+              <dd title="运行详情中的 verification_summary">
+                {metricsLoading ? (
+                  "…"
+                ) : verificationSummary ? (
+                  verificationSummaryLabel(verificationSummary)
+                ) : (
+                  <Missing title="运行详情未提供 verification_summary" />
+                )}
+              </dd>
+            </dl>
+            {node.answer ? (
+              <pre className="acc-answer">{node.answer}</pre>
+            ) : (
+              <EmptyState
+                title={isFailed(node.status) ? "该 Agent 未产出结果" : "尚未产出结果"}
+                description="任务完成后，最终交付内容会显示在这里。"
+              />
+            )}
+          </>
         ) : null}
       </div>
 
@@ -749,6 +771,10 @@ function formatInt(value: number): string {
 
 function permissionLabel(mode: string): string {
   return PERMISSION_LABEL[mode] ?? mode;
+}
+
+function verificationSummaryLabel(summary: string): string {
+  return VERIFICATION_SUMMARY_LABEL[summary] ?? summary;
 }
 
 /**

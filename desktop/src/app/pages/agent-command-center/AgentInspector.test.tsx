@@ -307,3 +307,48 @@ describe("AgentInspector run model coverage", () => {
     await waitFor(() => expect(kvValue(blank.container, "运行模型")).toBe("未提供"));
   });
 });
+
+describe("AgentInspector verification summary", () => {
+  function renderResults(detail: RunDetail) {
+    fetchRunMetrics.mockResolvedValue(metrics(detail));
+    const result = render(
+      <AgentInspector
+        node={node({ answer: "已完成" })}
+        rootRunId="run-1"
+        runs={[node()]}
+        entries={[]}
+        connection="live"
+        streamError={null}
+        teamBoard={null}
+        onOpenRun={vi.fn()}
+        onOpenTrace={vi.fn()}
+        onSelectRun={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "结果" }));
+    return result;
+  }
+
+  it("shows every persisted verification summary on the results tab", async () => {
+    const states: Array<[string, string]> = [
+      ["passed", "通过"],
+      ["failed", "未通过"],
+      ["mixed", "部分通过"],
+      ["not_run", "未运行"],
+    ];
+    for (const [verification_summary, expected] of states) {
+      const view = renderResults({ id: "run-1", status: "completed", verification_summary });
+      await waitFor(() => expect(kvValue(view.container, "验证摘要")).toBe(expected));
+      view.unmount();
+    }
+  });
+
+  it("keeps an absent verification summary honest and preserves unknown values", async () => {
+    const missing = renderResults({ id: "run-1", status: "completed" });
+    await waitFor(() => expect(kvValue(missing.container, "验证摘要")).toBe("未提供"));
+    missing.unmount();
+
+    const unknown = renderResults({ id: "run-1", status: "completed", verification_summary: "quorum_lost" });
+    await waitFor(() => expect(kvValue(unknown.container, "验证摘要")).toBe("quorum_lost"));
+  });
+});

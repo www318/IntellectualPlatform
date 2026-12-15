@@ -105,6 +105,8 @@ export interface RunDetail {
   updated_at?: string | null;
   approval_count?: number;
   resume_count?: number;
+  /** 运行收尾时按步骤验证结果汇总的 passed / failed / mixed / not_run。 */
+  verification_summary?: string | null;
   /** 运行记录里保存的风险上限；可能还被 sandbox/read-only 进一步收紧。 */
   max_risk_level?: string | null;
   sandbox_profile?: string | null;
