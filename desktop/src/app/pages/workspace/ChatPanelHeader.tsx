@@ -16,6 +16,9 @@ export function ChatPanelHeader({ model }: { model: ChatPanelModel }) {
     history,
     historyLoading,
     historyError,
+    historyNextOffset,
+    historyLoadingMore,
+    historyMoreError,
     historyDeletingId,
     activeTurnId,
     onClose,
@@ -28,6 +31,7 @@ export function ChatPanelHeader({ model }: { model: ChatPanelModel }) {
     dirty,
     newSession,
     fetchHistory,
+    loadMoreHistory,
     deleteHistoryItem,
     toggleHistory,
     toggleOutline,
@@ -164,48 +168,69 @@ export function ChatPanelHeader({ model }: { model: ChatPanelModel }) {
             ) : history.length === 0 ? (
               <div className="ws-chat-history-state">还没有历史对话。发送第一条消息后会自动记录。</div>
             ) : (
-              <div className="ws-chat-history-list">
-                {history.map((item) => {
-                  const title = stripContext(item.title || item.last_message || "") || "未命名对话";
-                  const deleting = historyDeletingId === item.id;
-                  return (
-                    <div
-                      className={`ws-chat-history-row${item.id === activeConversationId ? " is-current" : ""}`}
-                      key={item.id}
-                    >
-                      <button
-                        className={`ws-chat-history-item${item.id === activeConversationId ? " is-current" : ""}`}
-                        type="button"
-                        title={item.title || item.last_message || "未命名对话"}
-                        onClick={() => void loadConversation(item.id)}
+              <>
+                <div className="ws-chat-history-list">
+                  {history.map((item) => {
+                    const title = stripContext(item.title || item.last_message || "") || "未命名对话";
+                    const deleting = historyDeletingId === item.id;
+                    return (
+                      <div
+                        className={`ws-chat-history-row${item.id === activeConversationId ? " is-current" : ""}`}
+                        key={item.id}
                       >
-                        <span className="ws-chat-history-title">{title}</span>
-                        <span className="ws-chat-history-meta">
-                          {[
-                            historyTime(item.updated_at),
-                            `${item.message_count} 条`,
-                            item.knowledge_base_name,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </span>
-                      </button>
+                        <button
+                          className={`ws-chat-history-item${item.id === activeConversationId ? " is-current" : ""}`}
+                          type="button"
+                          title={item.title || item.last_message || "未命名对话"}
+                          onClick={() => void loadConversation(item.id)}
+                        >
+                          <span className="ws-chat-history-title">{title}</span>
+                          <span className="ws-chat-history-meta">
+                            {[
+                              historyTime(item.updated_at),
+                              `${item.message_count} 条`,
+                              item.knowledge_base_name,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                        </button>
+                        <button
+                          className="ws-chat-history-delete"
+                          type="button"
+                          disabled={deleting}
+                          title={deleting ? "删除中…" : "删除这条历史对话"}
+                          aria-label={`删除历史对话「${title}」`}
+                          onClick={() => void deleteHistoryItem(item)}
+                        >
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13" />
+                          </svg>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+                {historyNextOffset !== null || historyMoreError ? (
+                  <div className="ws-chat-history-more">
+                    {historyMoreError ? (
+                      <div className="ws-chat-history-state danger" role="alert">
+                        {historyMoreError}
+                      </div>
+                    ) : null}
+                    {historyNextOffset !== null ? (
                       <button
-                        className="ws-chat-history-delete"
+                        className="ws-chat-history-retry"
                         type="button"
-                        disabled={deleting}
-                        title={deleting ? "删除中…" : "删除这条历史对话"}
-                        aria-label={`删除历史对话「${title}」`}
-                        onClick={() => void deleteHistoryItem(item)}
+                        disabled={historyLoadingMore}
+                        onClick={() => void loadMoreHistory()}
                       >
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13" />
-                        </svg>
+                        {historyLoadingMore ? "正在加载更多……" : "加载更多历史对话"}
                       </button>
-                    </div>
-                  );
-                })}
-              </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </>
             )}
           </div>
         ) : null}

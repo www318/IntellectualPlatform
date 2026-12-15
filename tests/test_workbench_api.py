@@ -106,6 +106,62 @@ def test_conversations_and_runs_are_scoped_to_the_caller():
         db.close()
 
 
+def test_agent_conversation_list_supports_offset_and_stable_order():
+    from fastapi.testclient import TestClient
+
+    from conftest import register_account
+    from services.api.main import app
+
+    account = register_account("Workbench Conversation Pages")
+    tenant_id = account["user"]["tenant_id"]
+    user_id = account["user"]["id"]
+    db = database.connect(tenant_id)
+    expected_ids: list[str] = []
+    try:
+        kb_id = str(uuid.uuid4())
+        db.execute(
+            "INSERT INTO knowledge_bases(id,tenant_id,name,description,created_by) VALUES(?,?,'会话分页知识库','',?)",
+            (kb_id, tenant_id, user_id),
+        )
+        for index in range(5):
+            conversation_id = str(uuid.uuid4())
+            expected_ids.append(conversation_id)
+            db.execute(
+                "INSERT INTO agent_conversations(id,tenant_id,user_id,knowledge_base_id,title,updated_at) "
+                "VALUES(?,?,?,?,?, now() - make_interval(mins => ?))",
+                (conversation_id, tenant_id, user_id, kb_id, f"会话 {index}", index),
+            )
+        db.commit()
+    finally:
+        db.close()
+
+    with TestClient(app) as client:
+        first = client.get("/api/agent/conversations?limit=2", headers=_headers(account))
+        assert first.status_code == 200
+        assert [item["id"] for item in first.json()] == expected_ids[:2]
+
+        second = client.get(
+            "/api/agent/conversations?limit=2&offset=2", headers=_headers(account)
+        )
+        assert second.status_code == 200
+        assert [item["id"] for item in second.json()] == expected_ids[2:4]
+
+        last = client.get(
+            "/api/agent/conversations?limit=2&offset=4", headers=_headers(account)
+        )
+        assert last.status_code == 200
+        assert [item["id"] for item in last.json()] == expected_ids[4:]
+
+        beyond = client.get(
+            "/api/agent/conversations?limit=2&offset=5", headers=_headers(account)
+        )
+        assert beyond.status_code == 200
+        assert beyond.json() == []
+        assert client.get(
+            "/api/agent/conversations?offset=-1", headers=_headers(account)
+        ).status_code == 422
+
+
 def test_agent_run_list_exposes_lineage_for_command_center_root_filter():
     from fastapi.testclient import TestClient
 

@@ -2636,6 +2636,7 @@ def list_agent_runs(limit: int = Query(default=20, ge=1, le=100),
     response_model_exclude_unset=True,
 )
 def list_agent_conversations(limit: int = Query(default=20, ge=1, le=100),
+                             offset: int = Query(default=0, ge=0),
                              auth=Depends(current_user), db=Depends(get_db)):
     """Conversation list for the workbench sidebar, with a last-message preview."""
     rows = db.execute(
@@ -2645,8 +2646,8 @@ def list_agent_conversations(limit: int = Query(default=20, ge=1, le=100),
         "AS last_role,(SELECT COUNT(*) FROM agent_messages m WHERE m.conversation_id=c.id) AS message_count "
         "FROM agent_conversations c "
         "LEFT JOIN knowledge_bases k ON k.id=c.knowledge_base_id AND k.tenant_id=c.tenant_id "
-        "WHERE c.tenant_id=? AND c.user_id=? ORDER BY c.updated_at DESC LIMIT ?",
-        (auth["tenant"], auth["sub"], limit),
+        "WHERE c.tenant_id=? AND c.user_id=? ORDER BY c.updated_at DESC, c.id DESC LIMIT ? OFFSET ?",
+        (auth["tenant"], auth["sub"], limit, offset),
     ).fetchall()
     return [dict(row) for row in rows]
 

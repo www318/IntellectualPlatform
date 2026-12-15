@@ -394,6 +394,22 @@
   color: var(--ipx-brand);
 }
 
+.ws-chat-history-more {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 4px 6px 2px;
+}
+
+.ws-chat-history-more .ws-chat-history-state {
+  padding: 4px 2px;
+}
+
+.ws-chat-history-more .ws-chat-history-retry {
+  margin: 0;
+}
+
 /* 本会话记录：复用历史对话下拉的骨架，按轮次列出问题并标注回答状态。 */
 .ws-chat-outline-item {
   display: flex;
@@ -457,4 +473,3 @@
 .ws-chat-meta .spacer {
   flex: 1;
 }
-

@@ -1,3 +1,5 @@
+import { useRef, useState } from "react";
+
 import { client } from "../../api";
 import { type ConversationMessage, type ConversationSummary } from "../../../types";
 import { toast } from "../../../ui";
@@ -7,6 +9,8 @@ import { contextBillFromRunEvents, contextSnapshotsFromRunEvents, processFromRun
 import { NO_KB, HISTORY_RUN_LIMIT, chatClock, chatDuration, restoreConversationTurns, stripContext, turnViewState } from "./chat-panel-utils";
 
 import type { ChatPanelCore } from "./useChatPanelCore";
+
+const HISTORY_PAGE_SIZE = 20;
 
 /** 历史会话列表、加载/删除、消息定位与复制。原 ChatPanel 历史逻辑迁出。 */
 export function useChatPanelHistory(core: ChatPanelCore) {
@@ -36,17 +40,57 @@ export function useChatPanelHistory(core: ChatPanelCore) {
     confirm,
     chatContext,
   } = core;
+  const [historyNextOffset, setHistoryNextOffset] = useState<number | null>(null);
+  const [historyLoadingMore, setHistoryLoadingMore] = useState(false);
+  const [historyMoreError, setHistoryMoreError] = useState<string | null>(null);
+  const historyRequestRef = useRef(0);
+
   /** 读取历史对话列表；每次展开都刷新，保证刚结束的会话能出现。 */
   async function fetchHistory(): Promise<void> {
+    const request = ++historyRequestRef.current;
     setHistoryLoading(true);
     setHistoryError(null);
+    setHistoryMoreError(null);
+    setHistoryLoadingMore(false);
     try {
-      const list = await client.request<ConversationSummary[]>("/agent/conversations?limit=20");
+      const list = await client.request<ConversationSummary[]>(
+        `/agent/conversations?limit=${HISTORY_PAGE_SIZE}`,
+      );
+      if (request !== historyRequestRef.current) return;
       setHistory(list);
+      setHistoryNextOffset(list.length === HISTORY_PAGE_SIZE ? list.length : null);
     } catch (cause) {
-      setHistoryError(cause instanceof Error ? cause.message : String(cause));
+      if (request === historyRequestRef.current) {
+        setHistoryError(cause instanceof Error ? cause.message : String(cause));
+      }
     } finally {
-      setHistoryLoading(false);
+      if (request === historyRequestRef.current) setHistoryLoading(false);
+    }
+  }
+
+  /** 已加载的历史只是第一页；继续读取更早对话，失败时保留当前列表供重试。 */
+  async function loadMoreHistory(): Promise<void> {
+    if (historyLoadingMore || historyNextOffset === null) return;
+    const offset = historyNextOffset;
+    const request = ++historyRequestRef.current;
+    setHistoryLoadingMore(true);
+    setHistoryMoreError(null);
+    try {
+      const page = await client.request<ConversationSummary[]>(
+        `/agent/conversations?limit=${HISTORY_PAGE_SIZE}&offset=${offset}`,
+      );
+      if (request !== historyRequestRef.current) return;
+      setHistory((current) => {
+        const known = new Set(current.map((item) => item.id));
+        return [...current, ...page.filter((item) => !known.has(item.id))];
+      });
+      setHistoryNextOffset(page.length === HISTORY_PAGE_SIZE ? offset + page.length : null);
+    } catch (cause) {
+      if (request === historyRequestRef.current) {
+        setHistoryMoreError(cause instanceof Error ? cause.message : String(cause));
+      }
+    } finally {
+      if (request === historyRequestRef.current) setHistoryLoadingMore(false);
     }
   }
 
@@ -254,6 +298,10 @@ export function useChatPanelHistory(core: ChatPanelCore) {
 
   return {
     fetchHistory,
+    loadMoreHistory,
+    historyNextOffset,
+    historyLoadingMore,
+    historyMoreError,
     deleteHistoryItem,
     toggleHistory,
     toggleOutline,

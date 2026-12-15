@@ -2,7 +2,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { RunEventItem } from "../../../types";
+import type { ConversationSummary, RunEventItem } from "../../../types";
 import type { ChatTurn } from "./chat-stream";
 import type { ChatPanelCore } from "./useChatPanelCore";
 import { useChatPanelHistory } from "./useChatPanelHistory";
@@ -245,5 +245,143 @@ describe("useChatPanelHistory event restore", () => {
       eventUrl(0),
       eventUrl(500),
     ]);
+  });
+});
+
+function conversationSummary(index: number): ConversationSummary {
+  return {
+    id: `conversation-${index}`,
+    title: `历史对话 ${index}`,
+    knowledge_base_id: null,
+    knowledge_base_name: null,
+    last_message: null,
+    last_role: null,
+    message_count: 1,
+    created_at: "2026-12-15T00:00:00Z",
+    updated_at: "2026-12-15T00:00:00Z",
+  };
+}
+
+function conversationPage(start: number, count: number): ConversationSummary[] {
+  return Array.from({ length: count }, (_, offset) => conversationSummary(start + offset));
+}
+
+function paginatedHistoryCore() {
+  const state = { history: [] as ConversationSummary[] };
+  const setHistory = vi.fn(
+    (next: ConversationSummary[] | ((current: ConversationSummary[]) => ConversationSummary[])) => {
+      state.history = typeof next === "function" ? next(state.history) : next;
+    },
+  );
+  const core = { ...historyCore(vi.fn()), setHistory } as unknown as ChatPanelCore;
+  return { core, state };
+}
+
+describe("useChatPanelHistory conversation pagination", () => {
+  beforeEach(() => {
+    api.request.mockReset();
+  });
+
+  it("loads older conversations by server offset until a short page", async () => {
+    const all = conversationPage(0, 43);
+    api.request.mockImplementation(async (path: string) => {
+      if (path === "/agent/conversations?limit=20") return all.slice(0, 20);
+      if (path === "/agent/conversations?limit=20&offset=20") return all.slice(20, 40);
+      if (path === "/agent/conversations?limit=20&offset=40") return all.slice(40);
+      throw new Error(`unexpected request: ${path}`);
+    });
+    const { core, state } = paginatedHistoryCore();
+    const { result } = renderHook(() => useChatPanelHistory(core));
+
+    await act(async () => {
+      await result.current.fetchHistory();
+    });
+    expect(state.history.map((item) => item.id)).toEqual(
+      all.slice(0, 20).map((item) => item.id),
+    );
+    expect(result.current.historyNextOffset).toBe(20);
+
+    await act(async () => {
+      await result.current.loadMoreHistory();
+    });
+    expect(state.history.map((item) => item.id)).toEqual(
+      all.slice(0, 40).map((item) => item.id),
+    );
+    expect(result.current.historyNextOffset).toBe(40);
+
+    await act(async () => {
+      await result.current.loadMoreHistory();
+    });
+    expect(state.history.map((item) => item.id)).toEqual(all.map((item) => item.id));
+    expect(result.current.historyNextOffset).toBeNull();
+    expect(api.request.mock.calls.map(([path]) => path)).toEqual([
+      "/agent/conversations?limit=20",
+      "/agent/conversations?limit=20&offset=20",
+      "/agent/conversations?limit=20&offset=40",
+    ]);
+  });
+
+  it("keeps loaded conversations and retries when loading older history fails", async () => {
+    const all = conversationPage(0, 25);
+    let secondPageAttempts = 0;
+    api.request.mockImplementation(async (path: string) => {
+      if (path === "/agent/conversations?limit=20") return all.slice(0, 20);
+      if (path === "/agent/conversations?limit=20&offset=20") {
+        secondPageAttempts += 1;
+        if (secondPageAttempts === 1) throw new Error("历史对话读取失败");
+        return all.slice(20);
+      }
+      throw new Error(`unexpected request: ${path}`);
+    });
+    const { core, state } = paginatedHistoryCore();
+    const { result } = renderHook(() => useChatPanelHistory(core));
+
+    await act(async () => {
+      await result.current.fetchHistory();
+    });
+    await act(async () => {
+      await result.current.loadMoreHistory();
+    });
+    expect(state.history).toHaveLength(20);
+    expect(result.current.historyNextOffset).toBe(20);
+    expect(result.current.historyMoreError).toBe("历史对话读取失败");
+    expect(result.current.historyLoadingMore).toBe(false);
+
+    await act(async () => {
+      await result.current.loadMoreHistory();
+    });
+    expect(state.history.map((item) => item.id)).toEqual(all.map((item) => item.id));
+    expect(result.current.historyNextOffset).toBeNull();
+    expect(result.current.historyMoreError).toBeNull();
+    expect(secondPageAttempts).toBe(2);
+  });
+
+  it("resets the loaded window to the newest page when history is reopened", async () => {
+    const all = conversationPage(0, 45);
+    api.request.mockImplementation(async (path: string) => {
+      if (path === "/agent/conversations?limit=20") return all.slice(0, 20);
+      if (path === "/agent/conversations?limit=20&offset=20") return all.slice(20, 40);
+      throw new Error(`unexpected request: ${path}`);
+    });
+    const { core, state } = paginatedHistoryCore();
+    const { result } = renderHook(() => useChatPanelHistory(core));
+
+    await act(async () => {
+      await result.current.fetchHistory();
+    });
+    await act(async () => {
+      await result.current.loadMoreHistory();
+    });
+    expect(state.history).toHaveLength(40);
+    expect(result.current.historyNextOffset).toBe(40);
+
+    await act(async () => {
+      await result.current.fetchHistory();
+    });
+    expect(state.history.map((item) => item.id)).toEqual(
+      all.slice(0, 20).map((item) => item.id),
+    );
+    expect(result.current.historyNextOffset).toBe(20);
+    expect(result.current.historyMoreError).toBeNull();
   });
 });
