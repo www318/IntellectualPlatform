@@ -33,6 +33,8 @@ const FILTERS = [
   { key: "failed", label: "失败" },
 ];
 
+const RUN_PAGE_SIZE = 100;
+
 const RUN_COLUMNS: DataTableColumn<AgentRunSummary>[] = [
   {
     key: "question",
@@ -54,6 +56,9 @@ export function TasksPage() {
   const [filter, setFilter] = useState("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [nextRunOffset, setNextRunOffset] = useState<number | null>(null);
+  const [loadingMoreRuns, setLoadingMoreRuns] = useState(false);
+  const [moreRunsError, setMoreRunsError] = useState<string | null>(null);
   const [controlRows, setControlRows] = useState<TaskControlSnapshot[]>([]);
   const [controlChildren, setControlChildren] = useState<Record<string, TaskControlSnapshot[]>>({});
   const [controlBusy, setControlBusy] = useState<string | null>(null);
@@ -61,10 +66,12 @@ export function TasksPage() {
 
   const load = useCallback(async (alive: () => boolean) => {
     setLoading(true);
+    setMoreRunsError(null);
     try {
-      const rows = await client.request<AgentRunSummary[]>("/agent/runs?limit=100");
+      const rows = await client.request<AgentRunSummary[]>(`/agent/runs?limit=${RUN_PAGE_SIZE}`);
       if (alive()) {
         setRuns(rows);
+        setNextRunOffset(rows.length === RUN_PAGE_SIZE ? rows.length : null);
         setError(null);
       }
     } catch (cause) {
@@ -91,6 +98,27 @@ export function TasksPage() {
 
   function refresh() {
     void load(() => true);
+  }
+
+  async function loadMoreRuns() {
+    if (loadingMoreRuns || nextRunOffset === null) return;
+    const offset = nextRunOffset;
+    setLoadingMoreRuns(true);
+    setMoreRunsError(null);
+    try {
+      const rows = await client.request<AgentRunSummary[]>(
+        `/agent/runs?limit=${RUN_PAGE_SIZE}&offset=${offset}`,
+      );
+      setRuns((current) => {
+        const known = new Set(current.map((run) => run.id));
+        return [...current, ...rows.filter((run) => !known.has(run.id))];
+      });
+      setNextRunOffset(rows.length === RUN_PAGE_SIZE ? offset + rows.length : null);
+    } catch (cause) {
+      setMoreRunsError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setLoadingMoreRuns(false);
+    }
   }
 
   async function toggleChildren(taskId: string) {
@@ -188,6 +216,25 @@ export function TasksPage() {
           }
           pagination={paged.pagination}
         />
+        {nextRunOffset !== null || moreRunsError ? (
+          <div className="task-load-more">
+            {nextRunOffset !== null ? (
+              <button
+                className="btn sm"
+                type="button"
+                disabled={loadingMoreRuns}
+                onClick={() => void loadMoreRuns()}
+              >
+                {loadingMoreRuns ? "正在加载更多任务…" : "加载更多任务"}
+              </button>
+            ) : null}
+            {moreRunsError ? (
+              <span className="task-load-more-error" role="alert">
+                加载更多任务失败：{moreRunsError}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
       </section>
 
       <section className="panel task-table">

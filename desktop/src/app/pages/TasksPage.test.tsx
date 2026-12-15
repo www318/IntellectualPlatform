@@ -58,6 +58,91 @@ describe("TasksPage 分页", () => {
   });
 });
 
+describe("TasksPage 服务端翻页", () => {
+  it("只加载首 100 条时可按 offset 继续加载完剩余 33 条", async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) => run(index + 1));
+    const secondPage = Array.from({ length: 33 }, (_, index) => run(index + 101));
+    request.mockImplementation((path: string) => {
+      if (path === "/agent/runs?limit=100") return Promise.resolve(firstPage);
+      if (path === "/agent/runs?limit=100&offset=100") return Promise.resolve(secondPage);
+      return Promise.reject(new Error(`unexpected request ${path}`));
+    });
+
+    render(<TasksPage />);
+
+    expect(await screen.findByText("任务 1")).toBeTruthy();
+    expect(screen.getByText(/共 100 条 · 第 1\/5 页/)).toBeTruthy();
+    expect(screen.queryByText("任务 101")).toBeNull();
+    expect(screen.getByText(/最近 100 条记录/)).toBeTruthy();
+    expect(request).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "加载更多任务" }));
+
+    expect(await screen.findByText(/共 133 条 · 第 1\/7 页/)).toBeTruthy();
+    expect(screen.getByText(/最近 133 条记录/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "加载更多任务" })).toBeNull();
+    expect(request).toHaveBeenNthCalledWith(2, "/agent/runs?limit=100&offset=100");
+
+    for (let index = 0; index < 6; index += 1) {
+      fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    }
+    expect(await screen.findByText("任务 133")).toBeTruthy();
+  });
+
+  it("每页正好 100 条时继续用 offset 加载下一页，并在短页停止", async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) => run(index + 1));
+    const secondPage = Array.from({ length: 100 }, (_, index) => run(index + 101));
+    const thirdPage = Array.from({ length: 5 }, (_, index) => run(index + 201));
+    request.mockImplementation((path: string) => {
+      if (path === "/agent/runs?limit=100") return Promise.resolve(firstPage);
+      if (path === "/agent/runs?limit=100&offset=100") return Promise.resolve(secondPage);
+      if (path === "/agent/runs?limit=100&offset=200") return Promise.resolve(thirdPage);
+      return Promise.reject(new Error(`unexpected request ${path}`));
+    });
+
+    render(<TasksPage />);
+
+    expect(await screen.findByText("任务 1")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "加载更多任务" }));
+    expect(await screen.findByText(/共 200 条 · 第 1\/10 页/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "加载更多任务" }));
+    expect(await screen.findByText(/共 205 条 · 第 1\/11 页/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "加载更多任务" })).toBeNull();
+    expect(request.mock.calls.map(([path]) => path)).toEqual([
+      "/agent/runs?limit=100",
+      "/agent/runs?limit=100&offset=100",
+      "/agent/runs?limit=100&offset=200",
+    ]);
+  });
+
+  it("加载更多失败时保留已加载任务，并可重试成功", async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) => run(index + 1));
+    const secondPage = Array.from({ length: 33 }, (_, index) => run(index + 101));
+    let attempts = 0;
+    request.mockImplementation((path: string) => {
+      if (path === "/agent/runs?limit=100") return Promise.resolve(firstPage);
+      if (path === "/agent/runs?limit=100&offset=100") {
+        attempts += 1;
+        if (attempts === 1) return Promise.reject(new Error("第二页读取失败"));
+        return Promise.resolve(secondPage);
+      }
+      return Promise.reject(new Error(`unexpected request ${path}`));
+    });
+
+    render(<TasksPage />);
+
+    expect(await screen.findByText("任务 1")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "加载更多任务" }));
+    expect(await screen.findByText(/加载更多任务失败：第二页读取失败/)).toBeTruthy();
+    expect(screen.getByText(/共 100 条 · 第 1\/5 页/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "加载更多任务" }));
+    expect(await screen.findByText(/共 133 条 · 第 1\/7 页/)).toBeTruthy();
+    expect(screen.queryByText(/加载更多任务失败/)).toBeNull();
+    expect(attempts).toBe(2);
+  });
+});
+
 it("运行中、排队中和待审批分别显示与状态一致的任务", async () => {
   const states = ["running", "queued", "waiting_approval"];
   request.mockResolvedValue(states.map((status, i) => ({ ...run(i), status })));
