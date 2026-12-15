@@ -141,6 +141,9 @@ export interface AgentRunDetail {
   approval_count?: number;
   resume_count?: number;
   verification_summary?: string | null;
+  /** 运行落库时记录的风险上限与沙箱档位；实际生效上限还可能被只读/restricted 收紧。 */
+  max_risk_level?: string | null;
+  sandbox_profile?: string | null;
 }
 
 /** 一轮运行中被 Agent 写过的本地文件与人工审阅结论。 */

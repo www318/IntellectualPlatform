@@ -665,6 +665,72 @@ describe("RunDetailPage basic information", () => {
     expect(infoValue(container, "任务")).toBe("未提供");
     expect(infoTitle(container, "任务")).toBe("运行详情未提供 task_id");
   });
+
+  it("shows the effective risk ceiling, sandbox profile and lifecycle counters", async () => {
+    mockDetail({
+      max_risk_level: "CRITICAL",
+      sandbox_profile: "restricted",
+      permission_mode: "default",
+      approval_count: 2,
+      resume_count: 1,
+    });
+    const { container } = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    await waitFor(() =>
+      expect(infoValue(container, "风险天花板")).toBe("MEDIUM由restricted 沙箱收紧（记录 CRITICAL）"),
+    );
+    expect(infoTitle(container, "风险天花板")).toBe(
+      "生效上限=MEDIUM；运行记录 max_risk_level=CRITICAL；由restricted 沙箱进一步收紧",
+    );
+    expect(infoValue(container, "沙箱档位")).toBe("restricted");
+    expect(infoTitle(container, "沙箱档位")).toBe("运行详情中的 sandbox_profile");
+    expect(infoValue(container, "审批次数")).toBe("2");
+    expect(infoTitle(container, "审批次数")).toBe("运行详情中的 approval_count");
+    expect(infoValue(container, "续跑次数")).toBe("1");
+    expect(infoTitle(container, "续跑次数")).toBe("运行详情中的 resume_count");
+  });
+
+  it("tightens a read-only risk ceiling to LOW and still shows zero counters", async () => {
+    mockDetail({
+      max_risk_level: "CRITICAL",
+      sandbox_profile: "standard",
+      permission_mode: "read_only",
+      approval_count: 0,
+      resume_count: 0,
+    });
+    const { container } = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    await waitFor(() => expect(infoValue(container, "风险天花板")).toBe("LOW由只读模式收紧（记录 CRITICAL）"));
+    expect(infoTitle(container, "风险天花板")).toBe(
+      "生效上限=LOW；运行记录 max_risk_level=CRITICAL；由只读模式进一步收紧",
+    );
+    expect(infoValue(container, "沙箱档位")).toBe("standard");
+    expect(infoTitle(container, "沙箱档位")).toBe("运行详情中的 sandbox_profile");
+    expect(infoValue(container, "审批次数")).toBe("0");
+    expect(infoValue(container, "续跑次数")).toBe("0");
+  });
+
+  it("keeps missing policy fields and counters unavailable instead of inventing zeros", async () => {
+    mockDetail({
+      max_risk_level: undefined,
+      sandbox_profile: "   ",
+      approval_count: undefined,
+      resume_count: null,
+    });
+    const { container } = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    await waitFor(() => expect(infoValue(container, "风险天花板")).toBe("未提供"));
+    expect(infoTitle(container, "风险天花板")).toBe("运行详情未提供 max_risk_level");
+    expect(infoValue(container, "沙箱档位")).toBe("未提供");
+    expect(infoTitle(container, "沙箱档位")).toBe("运行详情未提供 sandbox_profile");
+    expect(infoValue(container, "审批次数")).toBe("未提供");
+    expect(infoTitle(container, "审批次数")).toBe("运行详情未提供 approval_count");
+    expect(infoValue(container, "续跑次数")).toBe("未提供");
+    expect(infoTitle(container, "续跑次数")).toBe("运行详情未提供 resume_count");
+  });
 });
 
 describe("RunDetailPage verification summary", () => {

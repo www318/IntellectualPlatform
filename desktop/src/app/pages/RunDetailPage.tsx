@@ -25,6 +25,7 @@ import { fetchRunCost, fetchRunEventSummary, fetchRunLineageTree } from "./agent
 import { RunTree } from "./agent-command-center/RunTree";
 import type { AgentNode } from "./agent-command-center/types";
 import { parseAllowedTools } from "./agent-command-center/allowedTools";
+import { effectiveRiskCeiling } from "./agent-command-center/riskPolicy";
 import { runModelFromDefinition, runNameFromDefinition } from "./agent-command-center/runDefinition";
 import { verificationSummaryLabel } from "./agent-command-center/verificationSummary";
 import { RunDeliveries } from "./RunDeliveries";
@@ -596,6 +597,11 @@ export function RunDetailPage({ runId }: { runId: string }) {
     detail.allowed_tools == null
       ? "运行详情未提供 allowed_tools"
       : "运行详情 allowed_tools 无法解析";
+  const recordedRisk = detail.max_risk_level?.trim().toUpperCase() || null;
+  const riskCeiling = effectiveRiskCeiling(detail, null);
+  const riskTightened = Boolean(riskCeiling && recordedRisk && riskCeiling !== recordedRisk);
+  const riskTightenedBy = detail.permission_mode === "read_only" ? "只读模式" : "restricted 沙箱";
+  const sandboxProfile = detail.sandbox_profile?.trim() || null;
   const verificationSummary = detail.verification_summary?.trim() || null;
   const connectionMeta = CONNECTION_META[connection];
   const eventsError = error ?? runEvents.error;
@@ -706,6 +712,49 @@ export function RunDetailPage({ runId }: { runId: string }) {
                     <span title="运行详情 allowed_tools 为空：不按工具名称设置白名单；仍受风险上限与沙箱约束">
                       未限制（空名单）
                     </span>
+                  )}
+                </dd>
+                <dt>风险天花板</dt>
+                <dd>
+                  {riskCeiling ? (
+                    <span
+                      title={`生效上限=${riskCeiling}；运行记录 max_risk_level=${recordedRisk ?? "未提供"}${
+                        riskTightened ? `；由${riskTightenedBy}进一步收紧` : ""
+                      }`}
+                    >
+                      {riskCeiling}
+                      {riskTightened ? (
+                        <small className="acc-kv-hint">
+                          由{riskTightenedBy}收紧（记录 {recordedRisk}）
+                        </small>
+                      ) : null}
+                    </span>
+                  ) : (
+                    <span title="运行详情未提供 max_risk_level">未提供</span>
+                  )}
+                </dd>
+                <dt>沙箱档位</dt>
+                <dd>
+                  {sandboxProfile ? (
+                    <code title="运行详情中的 sandbox_profile">{sandboxProfile}</code>
+                  ) : (
+                    <span title="运行详情未提供 sandbox_profile">未提供</span>
+                  )}
+                </dd>
+                <dt>审批次数</dt>
+                <dd>
+                  {detail.approval_count == null ? (
+                    <span title="运行详情未提供 approval_count">未提供</span>
+                  ) : (
+                    <span title="运行详情中的 approval_count">{detail.approval_count}</span>
+                  )}
+                </dd>
+                <dt>续跑次数</dt>
+                <dd>
+                  {detail.resume_count == null ? (
+                    <span title="运行详情未提供 resume_count">未提供</span>
+                  ) : (
+                    <span title="运行详情中的 resume_count">{detail.resume_count}</span>
                   )}
                 </dd>
                 <dt>Agent 版本</dt>
