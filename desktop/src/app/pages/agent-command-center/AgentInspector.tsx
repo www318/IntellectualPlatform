@@ -25,6 +25,7 @@ import type {
   AgentNode,
   RunCapabilitySnapshot,
   RunDetail,
+  RunFilesScope,
   RunMetrics,
   RunStep,
   TimelineEntry,
@@ -201,8 +202,14 @@ export function AgentInspector({
       ? "未提供"
       : `$${metrics.costUsd.toFixed(4)}`;
   const audit = metrics?.filesAudit ?? [];
-  const worktree = teamTask?.worktree?.branch ?? uniqueValue(audit.map((item) => item.worktree_id));
-  const device = uniqueValue(audit.map((item) => item.device_id));
+  const detailScope = parseFilesScope(detail?.files_scope);
+  const filesScope = teamBoard?.run.files_scope ?? detailScope;
+  const worktree =
+    teamTask?.worktree?.branch ??
+    uniqueValue(audit.map((item) => item.worktree_id)) ??
+    detail?.worktree_id ??
+    null;
+  const device = uniqueValue(audit.map((item) => item.device_id)) ?? detail?.device_id ?? null;
   const steps = detail?.steps ?? [];
   const blocked = audit.filter((item) => item.decision === "deny");
 
@@ -299,11 +306,23 @@ export function AgentInspector({
 
             <dt className="acc-kv-section">执行环境</dt>
             <dt>Worktree</dt>
-            <dd>{worktree ? <code>{worktree}</code> : <Missing title="Team Run 任务或文件审计未提供 Worktree" />}</dd>
+            <dd>
+              {worktree ? (
+                <code>{worktree}</code>
+              ) : (
+                <Missing title="Team Run、文件审计与运行记录未提供 Worktree" />
+              )}
+            </dd>
             <dt>Files Scope</dt>
-            <dd>{renderScope(teamBoard)}</dd>
+            <dd>{renderScope(filesScope)}</dd>
             <dt>设备</dt>
-            <dd>{device ? <code>{device}</code> : <Missing title="文件访问审计未记录设备" />}</dd>
+            <dd>
+              {device ? (
+                <code>{device}</code>
+              ) : (
+                <Missing title="文件访问审计与运行记录未记录设备" />
+              )}
+            </dd>
             <dt>运行模型</dt>
             <dd>{metricsLoading ? "…" : detail?.model || detail?.model_profile_name || <Missing />}</dd>
             <dt>Harness</dt>
@@ -443,11 +462,23 @@ export function AgentInspector({
           <>
             <dl className="acc-kv">
               <dt>Worktree</dt>
-              <dd>{worktree ? <code>{worktree}</code> : <Missing title="Team Run 任务或文件审计未提供 Worktree" />}</dd>
+              <dd>
+                {worktree ? (
+                  <code>{worktree}</code>
+                ) : (
+                  <Missing title="Team Run、文件审计与运行记录未提供 Worktree" />
+                )}
+              </dd>
               <dt>设备</dt>
-              <dd>{device ? <code>{device}</code> : <Missing title="文件访问审计未记录设备" />}</dd>
+              <dd>
+                {device ? (
+                  <code>{device}</code>
+                ) : (
+                  <Missing title="文件访问审计与运行记录未记录设备" />
+                )}
+              </dd>
               <dt>Files Scope</dt>
-              <dd>{renderScope(teamBoard)}</dd>
+              <dd>{renderScope(filesScope)}</dd>
               <dt>沙箱档位</dt>
               <dd>{node.sandbox_profile || <Missing />}</dd>
               <dt>权限模式</dt>
@@ -613,12 +644,12 @@ function Missing({ title = "运行记录未提供该字段" }: { title?: string 
   );
 }
 
-function renderScope(board: TeamBoard | null) {
-  const scope = board?.run.files_scope;
+function renderScope(scope: RunFilesScope | null) {
   if (!scope) {
-    return <Missing title="该运行没有关联 Team Run，或任务未配置 Files Scope" />;
+    return <Missing title="运行记录与 Team Run 都未配置 Files Scope" />;
   }
   const allowed = scope.allowed_paths?.length ? scope.allowed_paths.join("、") : "无允许路径";
+  const denied = scope.denied_paths?.length ? scope.denied_paths.join("、") : "无拒绝路径";
   return (
     <>
       <code>{allowed}</code>
@@ -626,8 +657,22 @@ function renderScope(board: TeamBoard | null) {
         Read {scope.read_permissions ? "on" : "off"} · Write {scope.write_permissions ? "on" : "off"} · Delete{" "}
         {scope.delete_permissions ? "on" : "off"}
       </small>
+      <small className="acc-kv-hint">拒绝 {denied}</small>
     </>
   );
+}
+
+function parseFilesScope(raw: RunDetail["files_scope"]): RunFilesScope | null {
+  if (!raw) return null;
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      return parsed && typeof parsed === "object" ? (parsed as RunFilesScope) : null;
+    } catch {
+      return null;
+    }
+  }
+  return typeof raw === "object" ? raw : null;
 }
 
 function renderSkills(capability: RunCapabilitySnapshot | null, loading: boolean) {

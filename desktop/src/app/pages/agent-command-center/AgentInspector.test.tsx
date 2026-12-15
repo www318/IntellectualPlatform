@@ -108,6 +108,32 @@ describe("AgentInspector Context policy", () => {
     expect(kvValue(container, "风险天花板")).toContain("CRITICAL");
     expect(kvValue(container, "委派工具")).toBe("未提供");
   });
+
+  it("shows the run's persisted files scope, worktree, and device without a Team Run or file audit", async () => {
+    const { container } = renderContext({
+      id: "run-1",
+      status: "completed",
+      files_scope: JSON.stringify({
+        version: 1,
+        allowed_paths: ["**"],
+        denied_paths: ["**/*.bak"],
+        read_permissions: true,
+        write_permissions: true,
+        delete_permissions: false,
+      }),
+      worktree_id: "worktree-from-run",
+      device_id: "device-from-run",
+    });
+
+    await waitFor(() => expect(kvValue(container, "Worktree")).toBe("worktree-from-run"));
+    expect(kvValue(container, "设备")).toBe("device-from-run");
+    expect(kvValue(container, "Files Scope")).toContain("**");
+    expect(kvValue(container, "Files Scope")).toContain("Read on");
+    expect(kvValue(container, "Files Scope")).toContain("Write on");
+    expect(kvValue(container, "Files Scope")).toContain("Delete off");
+    expect(kvValue(container, "Files Scope")).toContain("**/*.bak");
+    expect(container.textContent).not.toContain("该运行没有关联 Team Run");
+  });
 });
 
 describe("Inspector policy helpers", () => {

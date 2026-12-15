@@ -108,8 +108,22 @@ export interface RunDetail {
   sandbox_profile?: string | null;
   /** 运行落库时的能力快照（技能 / 工具），JSON 字符串；缺失表示旧运行没有记录。 */
   capability_snapshot_json?: string | null;
+  /** 运行记录保存的受控文件访问范围；接口按 JSON 字符串返回。 */
+  files_scope?: string | RunFilesScope | null;
+  /** 运行绑定到的 worktree / 设备；Team Run 或审计没有记录时仍可从这里显示。 */
+  worktree_id?: string | null;
+  device_id?: string | null;
   /** 运行步骤；`/agent/runs/{id}` 额外返回的只读列表。 */
   steps?: RunStep[];
+}
+
+export interface RunFilesScope {
+  version?: number;
+  allowed_paths?: string[];
+  denied_paths?: string[];
+  read_permissions?: boolean;
+  write_permissions?: boolean;
+  delete_permissions?: boolean;
 }
 
 /** agent_run_steps 的一步；工具名、状态与变更文件都用于「执行」页签。 */
