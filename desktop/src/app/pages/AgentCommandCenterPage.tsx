@@ -110,6 +110,7 @@ export function AgentCommandCenterPage() {
   const [listError, setListError] = useState<string | null>(null);
   const [treeError, setTreeError] = useState<string | null>(null);
   const [childStreams, setChildStreams] = useState<Record<string, ChildStream>>({});
+  const [childReconnectToken, setChildReconnectToken] = useState(0);
   const [liveRunId, setLiveRunId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [searchRoots, setSearchRoots] = useState<AgentNode[] | null>(null);
@@ -206,6 +207,17 @@ export function AgentCommandCenterPage() {
     },
     [],
   );
+
+  /**
+   * 手动重新读取本页订阅的所有事件流。
+   *
+   * 根流由本组件持有；每个子流各自在 RunEventCollector 内订阅。用同一个
+   * token 通知所有在挂载的收集器，避免只重连根流却留下已经失败的子运行。
+   */
+  const reconnectStreams = useCallback(() => {
+    stream.reconnect();
+    setChildReconnectToken((value) => value + 1);
+  }, [stream.reconnect]);
 
   const timelineEntries = useMemo(() => {
     const known = new Set(runs.map((run) => run.run_id));
@@ -551,7 +563,16 @@ export function AgentCommandCenterPage() {
       run.status === "partially_completed",
   ).length;
   const failedCount = runs.filter((run) => isFailedStatus(run.status)).length;
-  const conn = CONNECTION_META[stream.connection];
+  const childConnections = streamRunIds.map((runId) => childStreams[runId]?.connection);
+  const streamConnection: RealtimeConnection =
+    stream.connection === "failed" || childConnections.includes("failed")
+      ? "failed"
+      : stream.connection === "reconnecting" ||
+          stream.connection === "polling" ||
+          childConnections.some((connection) => connection === "reconnecting" || connection === "polling")
+        ? "reconnecting"
+        : stream.connection;
+  const conn = CONNECTION_META[streamConnection];
   const childError = streamRunIds
     .map((runId) => childStreams[runId]?.error)
     .find((error) => Boolean(error));
@@ -930,8 +951,9 @@ export function AgentCommandCenterPage() {
             scope={scope}
             onScopeChange={setScope}
             selectedRunId={selectedRunId}
-            connection={stream.connection}
+            connection={streamConnection}
             error={stream.error || childError || null}
+            onReconnect={reconnectStreams}
           />
         </main>
 
@@ -963,7 +985,12 @@ export function AgentCommandCenterPage() {
       </div>
 
       {streamRunIds.map((runId) => (
-        <RunEventCollector key={runId} runId={runId} onUpdate={handleChildUpdate} />
+        <RunEventCollector
+          key={runId}
+          runId={runId}
+          reconnectToken={childReconnectToken}
+          onUpdate={handleChildUpdate}
+        />
       ))}
     </section>
   );
@@ -977,9 +1004,11 @@ export function AgentCommandCenterPage() {
  */
 function RunEventCollector({
   runId,
+  reconnectToken,
   onUpdate,
 }: {
   runId: string;
+  reconnectToken: number;
   onUpdate: (
     runId: string,
     items: TimelineEntry[],
@@ -994,6 +1023,14 @@ function RunEventCollector({
     keyOf: timelineKey,
     recover: (after, signal) => recoverTimeline(runId, after, signal),
   });
+
+  // 挂载时记录当前 token：之后页面手动重连才会触发一次新的订阅。
+  const handledReconnectToken = useRef(reconnectToken);
+  useEffect(() => {
+    if (handledReconnectToken.current === reconnectToken) return;
+    handledReconnectToken.current = reconnectToken;
+    stream.reconnect();
+  }, [reconnectToken, stream.reconnect]);
 
   useEffect(() => {
     onUpdate(runId, stream.items, stream.connection, stream.error);

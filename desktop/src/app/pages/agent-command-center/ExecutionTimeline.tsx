@@ -30,6 +30,7 @@ interface Props {
   selectedRunId: string | null;
   connection: RealtimeConnection;
   error: string | null;
+  onReconnect: () => void;
 }
 
 const FILTERS: Array<{ key: "all" | "errors" | "tools"; label: string }> = [
@@ -73,6 +74,7 @@ export function ExecutionTimeline({
   selectedRunId,
   connection,
   error,
+  onReconnect,
 }: Props) {
   const names = useMemo(() => {
     const map = new Map<string, string>();
@@ -214,9 +216,14 @@ export function ExecutionTimeline({
       </header>
 
       {error ? (
-        <p className="acc-timeline-note" role="status">
-          事件连接异常：{error}。已收到的事件仍保留，连接恢复后会按 sequence 续传。
-        </p>
+        <div className="acc-timeline-note" role="alert">
+          <span>
+            事件连接异常：{error}。已收到的事件仍保留；重新连接会重新读取运行事件。
+          </span>
+          <Button size="sm" variant="secondary" onClick={onReconnect}>
+            重新连接
+          </Button>
+        </div>
       ) : null}
 
       {domain && lanes.length ? (

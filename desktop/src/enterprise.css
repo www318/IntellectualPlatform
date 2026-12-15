@@ -2671,11 +2671,27 @@
 }
 
 .acc-timeline-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
   margin: 0;
   padding: 5px 12px;
   border-bottom: 1px solid var(--ipx-line);
   color: var(--ipx-danger);
   font-size: 10.5px;
+}
+
+.acc-timeline-note span {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.acc-timeline-note .btn {
+  flex: none;
+  height: 23px;
+  padding: 0 8px;
+  font-size: 10px;
 }
 
 .acc-timeline-lanes {

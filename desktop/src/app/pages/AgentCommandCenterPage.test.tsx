@@ -329,6 +329,82 @@ describe("AgentCommandCenterPage", () => {
     expect(child.status).toBe("running");
   });
 
+  it("根事件流失败后保留已收到事件，并可手动重新连接", async () => {
+    const received = event(1, "tool_call", {
+      tool: "search_docs",
+      detail: "失败前已收到的事件",
+      duration_ms: 120,
+    });
+    mockCenter({ events: [received], childEvents: [] });
+    const success = stream.getMockImplementation()!;
+    let rootOpens = 0;
+    stream.mockImplementation((path: unknown) => {
+      if (String(path).includes("/runs/root-1/events")) {
+        rootOpens += 1;
+        if (rootOpens === 1) {
+          return (async function* () {
+            yield { data: JSON.stringify(received) };
+            throw Object.assign(new Error("事件流 HTTP 403"), { status: 403 });
+          })();
+        }
+      }
+      return success(path);
+    });
+
+    render(<AgentCommandCenterPage />);
+
+    const timeline = await screen.findByRole("region", { name: "执行时间线" });
+    expect(await within(timeline).findByText("失败前已收到的事件")).toBeTruthy();
+    const alert = await within(timeline).findByRole("alert");
+    expect(alert.textContent).toContain("事件流 HTTP 403");
+    expect(within(timeline).getByText("连接失败")).toBeTruthy();
+    expect(within(timeline).getByText("失败前已收到的事件")).toBeTruthy();
+
+    fireEvent.click(within(timeline).getByRole("button", { name: "重新连接" }));
+
+    await waitFor(() => expect(within(timeline).queryByRole("alert")).toBeNull());
+    expect(await within(timeline).findByText("失败前已收到的事件")).toBeTruthy();
+    expect(rootOpens).toBe(2);
+  });
+
+  it("子运行事件流失败时保留时间线事件，重新连接会恢复根流与子流", async () => {
+    const childReceived = event(1, "tool_call", {
+      tool: "aggregate",
+      detail: "子流失败前的事件",
+    }, "child-1");
+    mockCenter({ childEvents: [childReceived] });
+    const success = stream.getMockImplementation()!;
+    let childOpens = 0;
+    stream.mockImplementation((path: unknown) => {
+      if (String(path).includes("/runs/child-1/events")) {
+        childOpens += 1;
+        if (childOpens === 1) {
+          return (async function* () {
+            yield { data: JSON.stringify(childReceived) };
+            throw Object.assign(new Error("子事件流 HTTP 403"), { status: 403 });
+          })();
+        }
+      }
+      return success(path);
+    });
+
+    render(<AgentCommandCenterPage />);
+
+    const timeline = await screen.findByRole("region", { name: "执行时间线" });
+    expect(await within(timeline).findByText("子流失败前的事件")).toBeTruthy();
+    const alert = await within(timeline).findByRole("alert");
+    expect(alert.textContent).toContain("子事件流 HTTP 403");
+    expect(within(timeline).getByText("连接失败")).toBeTruthy();
+    expect(within(timeline).getByRole("button", { name: "重新连接" })).toBeTruthy();
+    expect(within(timeline).getByText("子流失败前的事件")).toBeTruthy();
+
+    fireEvent.click(within(timeline).getByRole("button", { name: "重新连接" }));
+
+    await waitFor(() => expect(within(timeline).queryByRole("alert")).toBeNull());
+    expect(await within(timeline).findByText("子流失败前的事件")).toBeTruthy();
+    expect(childOpens).toBe(2);
+  });
+
   it("时间线可在全部/当前 Agent 间切换，并点击泳道与画布联动", async () => {
     mockCenter();
 
