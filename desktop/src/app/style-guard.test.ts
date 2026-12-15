@@ -44,7 +44,7 @@ describe("style guard", () => {
       const text = readFileSync(file, "utf8");
       const imports = text.match(/import\s+"[^"]+\.css"/g) ?? [];
       for (const line of imports) {
-        expect(line).toMatch(/^import "(\.\.\/)+(tokens|style|herdr|enterprise|first-session|change-review|context-workspace|admin-workspace)\.css"$|^import "\.\/mount\.css"$/);
+        expect(line).toMatch(/^import "(\.\.\/)+(tokens|style|herdr|enterprise|first-session|change-review|context-workspace|admin-workspace|herdr-19-ipx-refresh)\.css"$|^import "\.\/mount\.css"$/);
       }
     }
   });
