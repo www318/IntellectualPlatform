@@ -8,7 +8,7 @@
 
 责任人：lead（本轮 P0 实现与验证）
 
-本记录只覆盖实际执行并有证据的条目。P0（M01–M04、U01–U03）与 B03 冲突回滚机制已通过；B01/B02 先做了真实 BrowserTask/WKWebView 执行层子集（§7），第 5 轮又用 `delivery.mjs` 在干净临时项目目录完成写源码→启动项目脚本→真实 BrowserTask→注入缺陷→最小源码修复→重启后全量重跑，并把三次尝试写入正式记录（§11）。因此 B01/B02 本次升级为 **通过（样例级）**：由验收脚本充当编排器，不是产品内置的自动修复/交付功能。P2 R01 在原重启恢复机制子集（§8）之上追加了项目归属 run、3 次交付/构建摘要与真实应用重启的一致性验证（§12），也达到 **通过（样例级）**；它仍由验收脚本组合前后端证据，不是产品内置编排。第 4 轮新增的交付尝试记录见 §10（schema V155）。
+本记录只覆盖实际执行并有证据的条目。P0（M01–M04、U01–U03）与 B03 冲突回滚机制已通过（第 11 轮新增真实交付备份隔离回放，见 §18）；B01/B02 先做了真实 BrowserTask/WKWebView 执行层子集（§7），第 5 轮又用 `delivery.mjs` 在干净临时项目目录完成写源码→启动项目脚本→真实 BrowserTask→注入缺陷→最小源码修复→重启后全量重跑，并把三次尝试写入正式记录（§11）。因此 B01/B02 本次升级为 **通过（样例级）**：由验收脚本充当编排器，不是产品内置的自动修复/交付功能。P2 R01 在原重启恢复机制子集（§8）之上追加了项目归属 run、3 次交付/构建摘要与真实应用重启的一致性验证（§12），也达到 **通过（样例级）**；它仍由验收脚本组合前后端证据，不是产品内置编排。第 4 轮新增的交付尝试记录见 §10（schema V155）。
 
 第 6 轮打通真实 Workspace Coder 的写入链路（§13）：修复了规划参数校验、规划 token 上限、审批恢复丢失 worktree 上下文与 `RunLease` 自锁。真实 run `d7425340-e7cd-403e-89fb-1a57ab55b563` 在绑定 worktree 中写入 2353-byte `public/index.html`，真实 Tauri BrowserTask `bt_1797269763965_40` 14/14 通过，并写入正式 attempt `115b1d96-…`（digest `db973db9…`）。这仍是验收操作驱动 run、项目服务器、BrowserTask 与记录，不是产品内置编排；B02 的自动修复编排与 R01 的产品级恢复仍未完成。
 
@@ -45,7 +45,7 @@
 | U03 | 通过 | 浏览器级 route 注入 SSE：`run` → `planner` → `delta` → `done completed`，随后迟到 `planner(step_id=p-late)` 与 `step_started(s-late)`。 | 完成后 1.5s 页面仍显示“已完成回答”和“已完成”，文本中不出现“正在规划”，终态不被覆盖；`ERRORS 0`。相关单测覆盖“完成后迟到事件不能改回 streaming”。 | `build/desktop/qa/u03-late-planner.png`；`/tmp/desktop-u03.log`；`desktop/src/app/pages/workspace/chat/ProcessTimeline.test.tsx`；lead |
 | B01 | 通过（样例级：验收脚本编排；第 6/7 轮真实 Workspace Coder 写入+浏览器验证见 §13、§14） | `delivery.mjs` 在干净临时目录生成 `package.json`/`server.mjs`/`public/index.html`；启动 `node server.mjs` 并解析实际随机端口；在真实 Tauri debug + WKWebView 的 BrowserTask 中执行 14 步（读页、断言、加加、减、重置）。 | `delivery-b01` 任务 `bt_1797267381032_29` completed 14/14；页面按 0→1→2→1→0，重新加载仍为 0；正式记录 attempt 1 id `3fc159cd-…` passed，构建 `counter-delivery.b01` sha256 `84c1f189…39895`。 | `build/desktop/qa/p1/delivery-sample/`（`delivery-report.json` 18/18、`delivery-b01.json`、`delivery-attempts.json`、`ipx-delivery-sample.log`）；§11、§13；lead |
 | B02 | 通过（第 9 轮产品级 fix-loop 见 §16，第 10 轮自动交付记录见 §17；第 7 轮样例级链见 §14） | 从 B01 的同一项目把减号处理器 `if (false) return;` 改为 `if (true) return;`，重启项目；首轮 BrowserTask 准确失败后，对同一 `public/index.html` 做最小补丁改回，重启并全量重跑同一 14 步计划；第 9 轮由产品 fix-loop API 重走真实 Browser QA→Coder→Regression QA。 | 首轮 `bt_1797267383927_54` failed（第 11 步 verify 连续 3 次失败：“结果验证失败：页面内容不包含「计数：1」”，`连续失败达到 3 次，任务中止`，页面停在计数：2）；修复后 `bt_1797267385963_72` completed 14/14，页面 0。正式记录 attempt 2 `f986cffc…` failed、attempt 3 `0b6ea886…` passed 且 parent 指向 attempt 2；构建 `counter-delivery.b02-defect` → `counter-delivery.b02-fixed`。第 7 轮真实 Workspace Coder 链：attempt 2 缺陷失败 → attempt 3 首次修复规格失败 → attempt 4 最小 1 行修复后 `bt_1797270842631_53` completed 14/14（§14）。第 9 轮真实 QA verdict `7ca558d3…` FAIL → Coder child `d2ba3ac7…` 用 `local_apply_patch` 改成 `count - 1` → 回归 task `bt_1797276645244_351` 7/7 PASS、verdict `fc7982cb…`（§16）。第 10 轮产品 fix-loop 完成后自动写交付 attempt `bb8873ec…` passed（attempt 1、digest `ca1938…`），build `fix-loop-b97ca877` sha256 `700a56a5…`、manifest 文件 `public/index.html` 2409 bytes sha256 `eb978b01…`，Team Run UI 直接显示该记录（§17）。 | `build/desktop/qa/p1/delivery-sample/delivery-b02-attempt-1.json`、`delivery-b02-attempt-2.json`、`delivery-b02-minimal-patch.json`、`delivery-attempts.json`；`build/desktop/qa/p9/`、`build/desktop/qa/p10/r10e/`；§11、§16、§17；lead |
-| B03 | 通过（机制级：冲突检出 + 三方差异 + 本机撤销接线；未在 B02 自动修复进程内复验） | 本地 `write_file`/`delete_file` 写入（sidecar 记录 after_sha256），手工改写/重建当前文件后调用 `revert_file_checked`；浏览器级以 `revert_local_file` 返回 conflict 的 Tauri mock 驱动 `RunDetailPage` 的“撤销”与“全部撤销”。 | Rust：冲突时返回 `status=conflict`（含 before/agent/current 三版），不写盘、人工内容保留，`revert_file` 报 Conflict，错误目标 InvalidArgument 拒绝；成功匹配才回滚。UI：点击撤销/全部撤销弹出“回滚已暂停”，列出“① 原始→② Agent 后 / ②→③ 当前（手工）”，不 POST 决策、仍保留待决与撤销按钮；全流程 revert 调用 2 次、POST 0 次。 | `desktop/runtime/src/tools.rs` 3 个新测试；`desktop/src/file-history.ts`；`desktop/src/app/pages/RunDetailPage.tsx`；`build/desktop/qa/b03-conflict.png`；`/tmp/desktop-b03-ui.log`；lead |
+| B03 | 通过（机制及真实交付隔离回放，见 §18；未在运行中的 B02 进程内注入冲突） | 本地 `write_file`/`delete_file` 写入（sidecar 记录 after_sha256），手工改写/重建当前文件后调用 `revert_file_checked`；浏览器级以 `revert_local_file` 返回 conflict 的 Tauri mock 驱动 `RunDetailPage` 的“撤销”与“全部撤销”。 | Rust：冲突时返回 `status=conflict`（含 before/agent/current 三版），不写盘、人工内容保留，`revert_file` 报 Conflict，错误目标 InvalidArgument 拒绝；成功匹配才回滚。UI：点击撤销/全部撤销弹出“回滚已暂停”，列出“① 原始→② Agent 后 / ②→③ 当前（手工）”，不 POST 决策、仍保留待决与撤销按钮；全流程 revert 调用 2 次、POST 0 次。 | `desktop/runtime/src/tools.rs` 3 个新测试；`desktop/src/file-history.ts`；`desktop/src/app/pages/RunDetailPage.tsx`；`build/desktop/qa/b03-conflict.png`；`/tmp/desktop-b03-ui.log`；lead |
 | R01 | 通过（样例级：验收脚本组合真实应用重启 + 项目/交付 API 对照；非产品内置恢复编排） | 项目归属 run `78b5deb9-3901-4a92-a128-a7d5c9e1b71a`（`project_id=61bdcc31-7b88-4561-aa00-6b21dcc8d5a6`，`桌面验收项目`）已有 3 次交付尝试与构建摘要；真实 debug 应用打开 `/counter?r01=before`，创建仅含 3 个 `wait` 的 BrowserTask，在第 1 步 running、attempts=1 时 SIGTERM 退出应用，再用同一 app data 冷启动，并在前后读取项目/run/交付记录及任务。 | 重启前项目关联与 3 次尝试正确；任务 `bt_1797267771198_37` 从 running、第 1 步 attempts=1 续跑到 completed 3/3、第 1 步 attempts=2；任务记录 36→37（新建 1 条），重启后仍 37 条、无复制；恢复过程新夹具请求 0；旧 B01 及样例 B02 失败/修复任务仍在；重启前后项目名/run 关联/三条 attempts 的 id、digest、build `counter-delivery.b01`/`b02-defect`/`b02-fixed` sha256 完全一致；13/13 断言通过。之后 UI 打开该 run 仍显示 3 张交付卡与失败轮明细。 | `desktop/e2e-macos/restart.mjs`、`scenarios/delivery.mjs`；`build/desktop/qa/p1/r01-project/r01-restart.json`、`ipx-r01-project.log`、`delivery-sample-records.png`；`build/desktop/qa/p1/delivery-sample-r01/`；§8、§12；lead |
 
 补充：M01–M04 的本轮对象是隔离租户内的本地模拟供应商；真实 DeepSeek 供应商只做过此前的普通对话验证，未纳入本轮调用控制验收。P0-A 的关键安全断言（越权外发为零）由 `tests/test_model_call_control.py`
@@ -53,7 +53,7 @@
 
 ## 3. 各轮边界（第 5–8 轮当时；第 9–10 轮最终状态见 §16、§17）
 
-- **第 10 轮更新（最终）**：产品 fix-loop 成功后自动写 `run_delivery_attempts`（含真实文件内容摘要的 `build`）并在 Team Run UI 展示（§17）；第 9 轮“修复未自动写交付 attempt/构建摘要”的限制解除。仍未覆盖：源 QA 由操作者发起、高风险工具按现有模型人工审批、B03 未在该闭环内复验、R01 仍为样例级、原生 macOS 编辑菜单与真实 DeepSeek 未单独复验。全自动“一句需求到交付”的编排仍未实现。
+- **第 10 轮更新（历史）**：产品 fix-loop 成功后自动写 `run_delivery_attempts`（含真实文件内容摘要的 `build`）并在 Team Run UI 展示（§17）；第 9 轮“修复未自动写交付 attempt/构建摘要”的限制解除。仍未覆盖：源 QA 由操作者发起、高风险工具按现有模型人工审批、B03 未在该闭环内复验、R01 仍为样例级、原生 macOS 编辑菜单与真实 DeepSeek 未单独复验。全自动“一句需求到交付”的编排仍未实现。
 - **第 9 轮更新（历史）**：产品 `fix-loops` 已用真实 Browser QA verdict 启动并完成 Coder 修复 + Regression QA 回归（§16），第 8 轮及之前“没有产品内 Browser QA→Coder→Regression QA 闭环”的阻塞解除。下面保留的是第 5–8 轮当时的边界；该轮仍未覆盖：源 QA 由操作者发起、高风险工具按现有模型人工审批、修复尚未自动写交付 attempt/构建摘要、B03 未在该闭环内复验、R01 仍为样例级、原生 macOS 编辑菜单与真实 DeepSeek 未单独复验。
 - B01、B02 已按 §11 的验收脚本样例升级为“通过（样例级）”：覆盖干净源码目录、真实项目脚本随机端口、BrowserTask 验证、修改源码注入缺陷、最小补丁、重启后全量重跑以及正式交付尝试记录。**仍未内置为产品级编排**：没有自动把需求变成计划/补丁/修复的 Agent 或执行器，四次 attempt 由验收操作者通过公开 API 写入，B03 也未在同一条自动修复进程内复验（§6）。第 6/7 轮已把“真实 Workspace Coder 规划→审批写入绑定 worktree→回读→真实 BrowserTask→真实 Coder 两次修复→全量回归”跑通（§13、§14），但项目服务启动、审批、BrowserTask、失败后的下一轮和交付记录仍由验收操作/脚本串联。
 - R01 已达到样例级（§12）：真实应用退出重开恢复在途 BrowserTask，并在重启前后读取同一项目归属 run 的 3 次交付与构建摘要（id/digest/sha 一致、无重复尝试），重启后 UI 仍显示 3 张记录卡。仍未达到产品级：项目/交付记录本就在服务端持久化，前后读取由验收脚本通过公开 API 完成；没有在重启的主应用 UI 自动恢复“当前项目及最新交付”的独立验证，构建摘要也仍由验收脚本写入（见 §9）。
@@ -244,3 +244,32 @@
 - **自动交付记录**：`GET /api/runs/b97ca877-c6f4-43d5-a541-86dab14adc37/deliveries` 返回 **1 条**：id **`bb8873ec-e2e6-4941-a6c3-220659ce745f`**，attempt_no 1，status passed，digest **`ca1938b1f1899d5f6a058ec252082bd30c03f32c2f0724903e373a9172dc1b85`**。`build`: version `fix-loop-b97ca877`，sha256 **`700a56a5921ff003577f97511f73e104ca55c2b80a3b93e7357229395e0e3ad6`**，algorithm `sha256-stable-json(manifest)`，bytes 2409，baseCommit `44b193614339366a38ac8cdd89db38f5f95e187a`，branch `ipx/fix-loop-r10e`，worktreeId `544be469-…`；manifest files = `[{"path":"public/index.html","bytes":2409,"sha256":"eb978b01…"}]`；changes[0] before/after sha256 与上述对应（`afterSha256` 非空），diff hunk `start_line 89`（1 added / 1 removed）；plan 含 `browserTaskIds=["bt_1797298916300_525"]`、source/regression verdict ids、tasks 与 worktrees；evidence 9 条（team run、两个 child run、source/reg verdict、source report、reg report、reg screenshot、`browser-task:…`）。此前 r10d attempt `696b96af-…` 因 after hash 为空，只作中间验证，最终以 r10e 为准。
 - **Team Run UI**：`desktop/src/app/pages/TeamsPage.tsx` 在 team board 后挂 `<RunDeliveries runId={board.run.id} revision={...status+completed_at...} />`；`RunDeliveries` 的 effect 依赖 `revision`，完成/状态变更时重新拉取。`/tmp/desktop-p10e-teams-delivery.mjs`（真实 Vite + API，1440×1000）点开含源 QA run `c962da24` 的 team run，10 项检查全 true（标题“编程交付记录”、1 次尝试、通过、构建 `fix-loop-b97ca877`/sha 前缀、目标、c1/PASS、digest、GET 200、无横向溢出、默认展开），2 次 GET 均 200、consoleErrors `[]`，`P10_TEAM_DELIVERY_OK true`；截图 `build/desktop/qa/p10/p10-team-delivery.png`，日志 `build/desktop/qa/p10/r10e/team-delivery-ui.log`。
 - **验证与边界**：定向 pytest **35 passed in 18.77s**（`tests/unit/test_fix_loop.py`、`tests/test_run_delivery_attempts.py`、`tests/test_team_api.py`、`tests/unit/test_team_runtime.py`）；desktop `npm run typecheck` 通过、vitest **65 files / 454 tests passed**。仍需要管理员发起源 QA、对写入/浏览器工具进行现有审批；没有全自动“一句需求→交付”，B03 未在该闭环内复验，R01 仍为样例级，`build` 是 Coder 落盘文件的 manifest 摘要而非独立编译流水线产物。证据入口：`build/desktop/qa/p10/r10e/` 的 `verification-summary.json`、`qa-run.json`、`qa-run.log`、`fix-run.json`、`reg-run.json`、`fixloop-response.json`、`fixloop.log`、`deliveries.json`、`worktrees.json`、`context.json`、`source-verdict.json`、`regression-verdict.json`、`source-report.json`、`regression-report.json`、`regression-screenshot.png`、`p10e-pytest-targeted.log`、`p10e-typecheck.log`、`p10e-vitest.log`、`team-delivery.png`、`team-delivery-ui.log`、`fixed-public-index.html`、`build.log`、`up.log`、`health.json`。日志与证据均为本机 `build/` 快照（被 .gitignore 忽略），源码改动可复跑。
+
+## 18. 第 11 轮 B03 真实交付备份与补丁隔离回放
+
+2026-12-15，基线 `55c3bfb`。结论为**真实交付样例的运行时回放通过**。原工作树和第 10 轮记录只读。没有重新调用模型、启动浏览器或在执行中的 Team Run 注入变更。
+
+### 证据对应关系
+
+从交付 `bb8873ec…` 核对 Team Run `b97ca877…`、Coder `dcab7779…` 的 evidence 引用与工作树 ID。按第 10 轮的稳定 JSON 字段顺序重算 manifest 摘要 `700a56a5…`。从 Coder 步骤读取备份凭证，核对写前文件摘要 `43febbcb…` 和交付文件 `public/index.html` 的 2409 字节及摘要 `eb978b01…`。复验后原工作树文件仍与交付摘要一致。
+
+| 检查 | 实验和结果 |
+|---|---|
+| 第 10 轮恢复点 | 复制原备份、v1 写后记录和已交付文件到独立临时目录。追加含中文和 CRLF 的人工编辑，桌面运行时返回 conflict，三版内容准确，Agent 撤销被拒绝，人工文件逐字节不变。 |
+| 第 11 轮恢复点 | 以原备份为输入，按真实 Coder 的 local_apply_patch 参数重新执行，产物与交付文件完全一致。v2 恢复点重复上述实验，人工版本摘要同为 `525e7801…`。 |
+| 无冲突对照 | 在副本内重新放入未被修改的交付文件，成功恢复原始内容，再次撤销被拒绝。连续两次修改可逆序恢复，旧恢复点不能越过新修改。 |
+| 校验异常 | 新备份增加写前 SHA-256，恢复前校验写后文本和摘要。缺失、损坏或未知版本均停止自动覆盖。无校验记录的历史备份仍可读取和手动合并。v1 只能校验写后状态。 |
+
+### 复跑方法
+
+从仓库根目录执行。第一组包含常规 B03 测试。第二组需要同一机器上保留第 10 轮工作树、系统临时目录的备份和原始交付证据，默认跳过时不计为通过。
+
+```sh
+cargo test --offline --locked --manifest-path desktop/runtime/Cargo.toml
+IPX_B03_EVIDENCE="$PWD/build/desktop/qa/p10/r10e" cargo test --offline --locked --manifest-path desktop/runtime/Cargo.toml --test fix_loop_rollback replay_delivery -- --ignored --nocapture
+(cd desktop && npm test -- src/file-history.test.ts --minWorkers=1 --maxWorkers=1)
+```
+
+运行时 90 项单测、3 项常规 B03 和 3 项握手测试通过。另行指定证据回放 1 项通过，桌面文件历史单测 5 项通过。初次受限环境中 8 项命令测试失败，在本机重新执行通过。日志和摘要位于本机 `build/desktop/qa/p11/` 下的 `runtime-final.log`、`replay.log`、`history.log` 和 `verification-summary.json`。
+
+边界包括未落盘的编辑器草稿、校验与原子重命名之间的并发写入、新建文件删除、多文件事务回滚及完整原生 UI 联调。该证据仅验证已有文本文件在撤销前已经落盘的人工改动。尚未重新打包或替换运行中的设备端。

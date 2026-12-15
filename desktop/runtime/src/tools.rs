@@ -557,7 +557,8 @@ fn delete_file(
     let bytes = metadata.len();
     let backup = backup_existing(workspace, &path, requested, limits)?;
     fs::remove_file(&path).map_err(|source| io_error(&path, source))?;
-    remember_backup_after(workspace, backup.as_deref(), &path, None);
+    remember_backup_after(workspace, backup.as_ref(), &path, None);
+    let backup = backup.map(|(token, _)| token);
     Ok(json!({
         "path": workspace.display_path(&path),
         "bytes": bytes,
@@ -914,10 +915,8 @@ fn write_with_backup(
 ) -> Result<Option<String>, ToolError> {
     let backup = backup_existing(workspace, path, requested, limits)?;
     write_atomically(path, bytes)?;
-    if let Some(token) = backup.as_deref() {
-        remember_backup_after(workspace, Some(token), path, Some(bytes));
-    }
-    Ok(backup)
+    remember_backup_after(workspace, backup.as_ref(), path, Some(bytes));
+    Ok(backup.map(|(token, _)| token))
 }
 
 /// 按工作区根目录的构建文件探测可用的验证命令。
@@ -1444,7 +1443,7 @@ fn backup_existing(
     path: &Path,
     requested: &str,
     limits: &Limits,
-) -> Result<Option<String>, ToolError> {
+) -> Result<Option<(String, String)>, ToolError> {
     let metadata = match fs::metadata(path) {
         Ok(metadata) => metadata,
         Err(source) if source.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -1468,11 +1467,21 @@ fn backup_existing(
         .file_name()
         .map(|name| name.to_string_lossy().to_string())
         .unwrap_or_else(|| "file".to_string());
-    let token = format!("{stamp}-{base}.bak");
-    let backup = directory.join(&token);
-    fs::write(&backup, &bytes).map_err(|source| io_error(&backup, source))?;
-    prune_history(&directory);
-    Ok(Some(token))
+    // 同毫秒写入同名文件时也不能覆盖上一轮的恢复点。
+    use std::io::Write;
+    for sequence in 0..1000 {
+        let token = format!("{stamp}-{sequence:03}-{base}.bak");
+        let backup = directory.join(&token);
+        let mut file = match fs::File::create_new(&backup) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(io_error(&backup, error)),
+        };
+        file.write_all(&bytes).map_err(|source| io_error(&backup, source))?;
+        prune_history(&directory);
+        return Ok(Some((token, sha256_hex(&bytes))));
+    }
+    Err(ToolError::InvalidArgument("无法分配独立备份，已停止写入".into()))
 }
 
 /// 每个工作区只保留最近 50 份历史，避免临时目录无限增长。
@@ -1494,17 +1503,17 @@ fn prune_history(directory: &Path) {
 }
 
 /// 备份的“写入后状态”。只在本次进程真正写成功后写入；旧版本留下的备份没有
-/// 这份元数据，仍保持原来的回滚行为（不能凭猜测认定发生冲突）。
+/// 这份元数据，只能查看差异，禁止无校验覆盖。
 ///
 /// 内容放在 history_dir 下、由已校验的备份 token 派生，不进入用户仓库。
 /// 保存写入后的文本是为了在冲突时给界面展示三方差异，而不是只给一句报错。
 fn remember_backup_after(
     workspace: &Workspace,
-    token: Option<&str>,
+    snapshot: Option<&(String, String)>,
     path: &Path,
     after: Option<&[u8]>,
 ) {
-    let Some(token) = token else { return };
+    let Some((token, before_sha)) = snapshot else { return };
     let Ok(backup) = backup_path(workspace, token) else { return };
     let mut name = backup.file_name().unwrap_or_default().to_os_string();
     name.push(".expectation.json");
@@ -1512,14 +1521,16 @@ fn remember_backup_after(
     let target = workspace.display_path(path);
     let value = match after {
         Some(bytes) => json!({
-            "version": 1,
+            "version": 2,
+            "before_sha256": before_sha,
             "target": target,
             "after_present": true,
             "after_sha256": sha256_hex(bytes),
             "after_text": String::from_utf8_lossy(bytes),
         }),
         None => json!({
-            "version": 1,
+            "version": 2,
+            "before_sha256": before_sha,
             "target": target,
             "after_present": false,
             "after_sha256": Value::Null,
@@ -1579,7 +1590,7 @@ pub fn read_backup(workspace: &Workspace, token: &str) -> Result<Value, ToolErro
 /// 如果备份记录了“Agent 写入后”的状态，而目标文件现在又不是那个状态，说明
 /// 有人在那之后继续编辑过它：拒绝覆盖并返回冲突详情。设备工具调用需要把冲突
 /// 当成错误交给 Agent；桌面端用 [`revert_file_checked`] 拿到结构化结果并展示
-/// 三方差异。对没有元数据的旧备份保持原先行为。
+/// 三方差异。没有写后状态时保留备份供手动恢复。
 pub fn revert_file(workspace: &Workspace, token: &str, target: &str) -> Result<Value, ToolError> {
     let outcome = revert_file_checked(workspace, token, target)?;
     if outcome.get("status").and_then(Value::as_str) == Some("conflict") {
@@ -1607,7 +1618,15 @@ pub fn revert_file_checked(
     let path = resolve_target(workspace, target)?;
     let display_path = workspace.display_path(&path);
 
-    if let Some(expectation) = read_backup_expectation(workspace, token)? {
+    {
+        let expectation = read_backup_expectation(workspace, token)?.ok_or_else(|| {
+            ToolError::InvalidArgument("缺少写后校验记录，已停止撤销。请查看备份并手动合并。".into())
+        })?;
+        match expectation["version"].as_u64() {
+            Some(1) => {} // 已生成的 v1 备份只有写后摘要。
+            Some(2) if expectation["before_sha256"] == sha256_hex(&bytes) => {}
+            _ => return Err(ToolError::InvalidArgument("备份版本未知或内容校验失败，已停止撤销".into())),
+        }
         let expected_target = expectation
             .get("target")
             .and_then(Value::as_str)
@@ -1625,11 +1644,24 @@ pub fn revert_file_checked(
         let after_present = expectation
             .get("after_present")
             .and_then(Value::as_bool)
-            .unwrap_or(true);
+            .ok_or_else(|| ToolError::InvalidArgument("备份缺少写后状态，已停止撤销".into()))?;
         let expected_sha = expectation
             .get("after_sha256")
             .and_then(Value::as_str)
             .unwrap_or_default();
+        let valid_state = if after_present {
+            expectation["after_text"]
+                .as_str()
+                .is_some_and(|text| sha256_hex(text.as_bytes()) == expected_sha)
+        } else {
+            expectation.get("after_text") == Some(&Value::Null)
+                && expectation.get("after_sha256") == Some(&Value::Null)
+        };
+        if !valid_state {
+            return Err(ToolError::InvalidArgument(
+                "备份写后内容与校验记录不一致，已停止撤销".into(),
+            ));
+        }
         let unchanged = match current.as_deref() {
             Some(bytes) => after_present && sha256_hex(bytes) == expected_sha,
             None => !after_present,
