@@ -1,51 +1,90 @@
 /*
  * IPX Desktop visual refresh.
  *
- * Desktop-only shell refinements. Shared semantic tokens remain owned by
- * packages/design-tokens; this layer only tunes the desktop brand, chrome,
- * spacing and component surfaces. Business pages and their data flows are
- * intentionally unchanged.
+ * Desktop-only final override layer. Shared semantic tokens remain generated
+ * from packages/design-tokens; this file scopes its palette to the desktop
+ * window and login surface so the web application keeps its own appearance.
  */
-
-:root {
-  --ipx-brand: #2b82e7;
-  --ipx-brand-hover: #216fc9;
-  --ipx-brand-active: #1c5da9;
-  --ipx-brand-soft: #eaf3ff;
-  --ipx-brand-line: #c9def8;
+.window {
+  --ipx-bg: #f4f7fb;
+  --ipx-surface: #ffffff;
+  --ipx-surface-2: #f5f8fc;
+  --ipx-raised: #ffffff;
+  --ipx-hover: #e9f0f8;
+  --ipx-line: #e1e9f2;
+  --ipx-line-strong: #cbd8e7;
+  --ipx-ink: #17283d;
+  --ipx-ink-2: #3b5069;
+  --ipx-ink-3: #5e7188;
+  --ipx-muted: #71839a;
+  --ipx-muted-2: #94a4b8;
+  --ipx-brand: #2786e8;
+  --ipx-brand-hover: #1c73d0;
+  --ipx-brand-active: #185da9;
+  --ipx-brand-soft: #eaf4ff;
+  --ipx-brand-line: #c5e0ff;
   --ipx-header-h: 56px;
   --ipx-tabbar-h: 44px;
   --ipx-sidebar-w: 248px;
   --ipx-radius-control: 8px;
   --ipx-radius-card: 12px;
-  --ipx-aurora-accent: #22b9c8;
+  --ipx-aurora-accent: #21b7c5;
   --ipx-shadow-overlay: 0 18px 48px -22px rgba(20, 45, 80, 0.26);
+  background: var(--ipx-bg);
 }
 
-:root[data-theme="dark"] {
-  --ipx-bg: #101722;
-  --ipx-surface: #151f2d;
-  --ipx-surface-2: #1a2738;
-  --ipx-raised: #202e42;
-  --ipx-hover: #26374d;
-  --ipx-line: #2b3c52;
-  --ipx-line-strong: #3c526d;
-  --ipx-ink: #e8eef7;
-  --ipx-ink-2: #c8d3e2;
-  --ipx-ink-3: #a5b4c8;
-  --ipx-muted: #91a2b8;
-  --ipx-muted-2: #71859e;
-  --ipx-brand: #69aaff;
-  --ipx-brand-hover: #83b9ff;
-  --ipx-brand-active: #a5ceff;
-  --ipx-brand-soft: rgba(78, 151, 242, 0.15);
-  --ipx-brand-line: rgba(105, 170, 255, 0.34);
-  --ipx-aurora-accent: #43c6cf;
+:root[data-theme="dark"] .window {
+  --ipx-bg: #101a27;
+  --ipx-surface: #152235;
+  --ipx-surface-2: #1a2a40;
+  --ipx-raised: #20334c;
+  --ipx-hover: #263b56;
+  --ipx-line: #2b4059;
+  --ipx-line-strong: #405a77;
+  --ipx-ink: #edf4fc;
+  --ipx-ink-2: #c7d6e8;
+  --ipx-ink-3: #a5bad2;
+  --ipx-muted: #91a8c2;
+  --ipx-muted-2: #7089a5;
+  --ipx-brand: #71b3ff;
+  --ipx-brand-hover: #91c4ff;
+  --ipx-brand-active: #b3d8ff;
+  --ipx-brand-soft: rgba(82, 159, 246, 0.16);
+  --ipx-brand-line: rgba(113, 179, 255, 0.34);
+  --ipx-aurora-accent: #45c8d0;
   --ipx-shadow-overlay: 0 20px 54px -20px rgba(0, 0, 0, 0.58);
 }
 
-.window {
-  background: var(--ipx-bg);
+.login-screen {
+  --ipx-bg: #f4f7fb;
+  --ipx-surface: #ffffff;
+  --ipx-surface-2: #f5f8fc;
+  --ipx-line: #e1e9f2;
+  --ipx-line-strong: #cbd8e7;
+  --ipx-ink: #17283d;
+  --ipx-ink-2: #3b5069;
+  --ipx-muted: #71839a;
+  --ipx-brand: #2786e8;
+  --ipx-brand-soft: #eaf4ff;
+  --ipx-brand-line: #c5e0ff;
+  --ipx-aurora-accent: #21b7c5;
+  --ipx-shadow-overlay: 0 18px 48px -22px rgba(20, 45, 80, 0.26);
+}
+
+:root[data-theme="dark"] .login-screen {
+  --ipx-bg: #101a27;
+  --ipx-surface: #152235;
+  --ipx-surface-2: #1a2a40;
+  --ipx-line: #2b4059;
+  --ipx-line-strong: #405a77;
+  --ipx-ink: #edf4fc;
+  --ipx-ink-2: #c7d6e8;
+  --ipx-muted: #91a8c2;
+  --ipx-brand: #71b3ff;
+  --ipx-brand-soft: rgba(82, 159, 246, 0.16);
+  --ipx-brand-line: rgba(113, 179, 255, 0.34);
+  --ipx-aurora-accent: #45c8d0;
+  --ipx-shadow-overlay: 0 20px 54px -20px rgba(0, 0, 0, 0.58);
 }
 
 .titlebar {
