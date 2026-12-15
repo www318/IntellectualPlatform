@@ -70,6 +70,21 @@ function mockTimeline() {
   });
 }
 
+function timelineRun(index: number) {
+  return {
+    ...summary,
+    id: `timeline-run-${String(index).padStart(3, "0")}`,
+    question: `历史运行 ${index}`,
+    status: "completed",
+    created_at: new Date(Date.UTC(2026, 11, 1, 0, 0, 0) - index * 60_000).toISOString(),
+    updated_at: new Date(Date.UTC(2026, 11, 1, 0, 0, 0) - index * 60_000).toISOString(),
+  };
+}
+
+const firstTimelinePage = Array.from({ length: 50 }, (_, index) => timelineRun(index + 1));
+const secondTimelinePage = Array.from({ length: 50 }, (_, index) => timelineRun(index + 51));
+const lastTimelinePage = Array.from({ length: 34 }, (_, index) => timelineRun(index + 101));
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -894,5 +909,93 @@ describe("AgentTimelinePage run status", () => {
       .filter((url) => url.startsWith("/costs?"));
     expect(costRequests).toContain("/costs?execution_id=supervisor-1&limit=500");
     expect(costRequests).not.toContain("/costs?limit=200");
+  });
+
+  it("按服务器 offset 加载更早的运行，并在最后一页停止", async () => {
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/agent/runs?limit=50") return firstTimelinePage;
+      if (url === "/agent/runs?limit=50&offset=50") return secondTimelinePage;
+      if (url === "/agent/runs?limit=50&offset=100") return lastTimelinePage;
+      throw new Error(`未预期的请求 ${url}`);
+    });
+
+    render(<AgentTimelinePage runId={null} />);
+    expect(await screen.findByText("历史运行 1")).toBeTruthy();
+
+    fireEvent.click(await screen.findByRole("button", { name: "加载更多运行" }));
+    expect(await screen.findByText("历史运行 51")).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "加载更多运行" })).toBeTruthy(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "加载更多运行" }));
+    expect(await screen.findByText("历史运行 134")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "加载更多运行" })).toBeNull());
+    expect(document.querySelector(".agent-run-list-head span:last-child")?.textContent).toBe("134");
+    expect(
+      request.mock.calls.filter(([path]) => String(path).startsWith("/agent/runs?limit=50&offset=")),
+    ).not.toHaveLength(0);
+  });
+
+  it("加载更多失败时保留已加载运行，并可重试成功", async () => {
+    let offsetCalls = 0;
+    const shortenedSecondPage = secondTimelinePage.slice(0, 30);
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/agent/runs?limit=50") return firstTimelinePage;
+      if (url === "/agent/runs?limit=50&offset=50") {
+        offsetCalls += 1;
+        if (offsetCalls === 1) throw new Error("第二页读取失败");
+        return shortenedSecondPage;
+      }
+      if (url === "/agent/runs?limit=50&offset=100") return [];
+      throw new Error(`未预期的请求 ${url}`);
+    });
+
+    render(<AgentTimelinePage runId={null} />);
+    expect(await screen.findByText("历史运行 1")).toBeTruthy();
+
+    fireEvent.click(await screen.findByRole("button", { name: "加载更多运行" }));
+    expect(await screen.findByText("加载更多运行失败：第二页读取失败")).toBeTruthy();
+    expect(screen.getByText("历史运行 1")).toBeTruthy();
+    expect(screen.queryByText("历史运行 51")).toBeNull();
+    expect(screen.getByRole("button", { name: "加载更多运行" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "加载更多运行" }));
+    expect(await screen.findByText("历史运行 80")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(/加载更多运行失败/)).toBeNull());
+    expect(document.querySelector(".agent-run-list-head span:last-child")?.textContent).toBe("80");
+    expect(offsetCalls).toBe(2);
+  });
+
+  it("加载更早运行后刷新页面仍保留已加载的整个窗口", async () => {
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/agent/runs?limit=50") return firstTimelinePage;
+      if (url === "/agent/runs?limit=50&offset=50") return secondTimelinePage;
+      if (url === "/agent/runs?limit=50&offset=100") return lastTimelinePage;
+      throw new Error(`未预期的请求 ${url}`);
+    });
+    const offset100Calls = () =>
+      request.mock.calls.filter(([path]) => path === "/agent/runs?limit=50&offset=100").length;
+
+    render(<AgentTimelinePage runId={null} />);
+    expect(await screen.findByText("历史运行 1")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "加载更多运行" }));
+    expect(await screen.findByText("历史运行 51")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "加载更多运行" }));
+    expect(await screen.findByText("历史运行 134")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "加载更多运行" })).toBeNull());
+    const beforeRefresh = offset100Calls();
+
+    fireEvent.click(screen.getByRole("button", { name: "刷新" }));
+    await waitFor(() => expect(offset100Calls()).toBeGreaterThan(beforeRefresh));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.getByText("历史运行 134")).toBeTruthy();
+    expect(document.querySelector(".agent-run-list-head span:last-child")?.textContent).toBe("134");
+    expect(screen.queryByRole("button", { name: "加载更多运行" })).toBeNull();
   });
 });

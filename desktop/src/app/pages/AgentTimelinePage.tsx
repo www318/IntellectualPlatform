@@ -37,6 +37,7 @@ function toItem(envelope: Envelope, sequence: number): RunEventItem {
 const NEEDS_STATUSES = new Set(["waiting_approval", "waiting_input", "paused"]);
 const WORKING_STATUSES = new Set(["queued", "running", "in_progress"]);
 const ACTIVE_RUN_REFRESH_MS = 8_000;
+const TIMELINE_RUN_PAGE_SIZE = 50;
 const FAILURE_EVENT_PARTS = new Set([
   "failed",
   "error",
@@ -815,6 +816,10 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
   const [pollTick, setPollTick] = useState(0);
   const [eventQuery, setEventQuery] = useState("");
   const [eventScope, setEventScope] = useState<EventScope>("all");
+  const [runListWindow, setRunListWindow] = useState(TIMELINE_RUN_PAGE_SIZE);
+  const [hasMoreRuns, setHasMoreRuns] = useState(false);
+  const [loadingMoreRuns, setLoadingMoreRuns] = useState(false);
+  const [moreRunsError, setMoreRunsError] = useState<string | null>(null);
 
   const runEvents = useRealtimeEvents<RunEventItem, Envelope>(
     runId
@@ -870,24 +875,60 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
   useEffect(() => {
     let alive = true;
     setLoading(true);
-    client
-      .request<AgentRunSummary[]>("/agent/runs?limit=50")
-      .then((rows) => {
+    async function loadRunList() {
+      const collected: AgentRunSummary[] = [];
+      const known = new Set<string>();
+      let offset = 0;
+      let hasMore = false;
+      for (;;) {
+        const path =
+          offset === 0
+            ? `/agent/runs?limit=${TIMELINE_RUN_PAGE_SIZE}`
+            : `/agent/runs?limit=${TIMELINE_RUN_PAGE_SIZE}&offset=${offset}`;
+        const page = await client.request<AgentRunSummary[]>(path);
         if (!alive) return;
-        setRuns(rows);
-        setUpdatedAt(Date.now());
-        setError(null);
-      })
+        for (const run of page) {
+          if (known.has(run.id)) continue;
+          known.add(run.id);
+          collected.push(run);
+        }
+        if (page.length < TIMELINE_RUN_PAGE_SIZE) {
+          hasMore = false;
+          break;
+        }
+        offset += page.length;
+        hasMore = true;
+        if (offset >= runListWindow) break;
+      }
+      setRuns(collected);
+      setHasMoreRuns(hasMore);
+      setUpdatedAt(Date.now());
+      setError(null);
+      setMoreRunsError(null);
+    }
+    loadRunList()
       .catch((cause: unknown) => {
-        if (alive) setError(cause instanceof Error ? cause.message : String(cause));
+        if (!alive) return;
+        const message = cause instanceof Error ? cause.message : String(cause);
+        if (runListWindow > TIMELINE_RUN_PAGE_SIZE) setMoreRunsError(message);
+        else setError(message);
       })
       .finally(() => {
-        if (alive) setLoading(false);
+        if (!alive) return;
+        setLoading(false);
+        setLoadingMoreRuns(false);
       });
     return () => {
       alive = false;
     };
-  }, [reloadKey, pollTick]);
+  }, [reloadKey, pollTick, runListWindow]);
+
+  function loadMoreRuns() {
+    if (loading || loadingMoreRuns || !hasMoreRuns) return;
+    setLoadingMoreRuns(true);
+    setMoreRunsError(null);
+    setRunListWindow((value) => value + TIMELINE_RUN_PAGE_SIZE);
+  }
 
   // Picking another run keeps this page mounted. Clear its run-scoped snapshot
   // before paint so the new title can never be paired with the previous
@@ -1002,6 +1043,25 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
               runId={runId}
               onPick={(id) => navigate("agent-timeline", id)}
             />
+            {hasMoreRuns || moreRunsError ? (
+              <div className="agent-run-list-more">
+                {hasMoreRuns ? (
+                  <button
+                    className="btn sm"
+                    type="button"
+                    disabled={loading || loadingMoreRuns}
+                    onClick={loadMoreRuns}
+                  >
+                    {loadingMoreRuns ? "正在加载更多运行…" : "加载更多运行"}
+                  </button>
+                ) : null}
+                {moreRunsError ? (
+                  <span className="agent-run-list-more-error" role="alert">
+                    加载更多运行失败：{moreRunsError}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
           </aside>
           {runId ? (
             <DetailPanel
