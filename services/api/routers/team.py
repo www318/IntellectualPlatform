@@ -143,6 +143,7 @@ class TeamBoardRunModel(BaseModel):
 
     id: str
     team_id: str
+    project_id: str | None = None
     team_name: str | None = None
     supervisor_run_id: str | None = None
     objective: str
@@ -979,6 +980,7 @@ def get_team_board(run_id: str, auth=Depends(current_user), db=Depends(get_db)):
         "run": {
             "id": str(run["id"]),
             "team_id": str(run["team_id"]),
+            "project_id": str(run["project_id"]) if run["project_id"] else None,
             "team_name": run["team_name"],
             "supervisor_run_id": str(run["supervisor_run_id"]) if run["supervisor_run_id"] else None,
             "objective": run["objective"],

@@ -34713,6 +34713,17 @@
             "title": "Objective",
             "type": "string"
           },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
           "status": {
             "title": "Status",
             "type": "string"

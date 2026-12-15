@@ -4,6 +4,8 @@ import { ApiError } from "@ipx/ui-contract";
 import type { RunEventItem, TeamBoard, TeamRunSummary, TeamTask } from "../../types";
 import { fmtTime, statusMeta } from "../../ui";
 import { client } from "../api";
+import { useAuth } from "../auth";
+import { notifyRecoveryChanged, rememberRecoveryEntry } from "../recovery";
 import { openRunEventStream } from "../realtime/run-events";
 import type { RunEventEnvelope as Envelope } from "../realtime/run-events";
 import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
@@ -169,11 +171,13 @@ function EventLine({ event, active, onJump }: { event: RunEventItem; active: boo
  * 回放按事件序号推进：每一帧把 `payload.task_key` 反映到 `taskFilter`，
  * 看板高亮到"当时正在处理的任务"。播放节奏由 `replayDelay(speed)` 决定。
  */
-export function TeamsPage() {
+export function TeamsPage(props: { initialRunId?: string | null }) {
+  const { initialRunId = null } = props;
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [runs, setRuns] = useState<TeamRunSummary[]>([]);
   const [board, setBoard] = useState<TeamBoard | null>(null);
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(initialRunId);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [replay, setReplay] = useState<TeamReplayState>({ index: 0, playing: false, speed: 1 });
@@ -217,6 +221,31 @@ export function TeamsPage() {
   eventsRef.current = events;
   const replayRef = useRef(replay);
   replayRef.current = replay;
+
+  useEffect(() => {
+    if (initialRunId) setSelectedRunId(initialRunId);
+  }, [initialRunId]);
+
+  const lastEventSeq = events.reduce(
+    (max, event) => Math.max(max, Number(event.aggregate_version) || 0),
+    0,
+  );
+
+  useEffect(() => {
+    if (!board || !user) return;
+    rememberRecoveryEntry(
+      window.localStorage,
+      { tenant_id: user.tenant_id, user_id: user.id },
+      {
+        project_id: board.run.project_id ?? null,
+        run_id: board.run.id,
+        view: "teams",
+        last_event_seq: lastEventSeq > 0 ? lastEventSeq : null,
+        last_status: board.run.status,
+      },
+    );
+    notifyRecoveryChanged();
+  }, [board, lastEventSeq, user?.id, user?.tenant_id]);
 
   const applyIndex = useCallback((next: number) => {
     const list = eventsRef.current;
@@ -386,7 +415,10 @@ export function TeamsPage() {
                   key={run.id}
                   run={run}
                   selected={run.id === selectedRunId}
-                  onSelect={() => setSelectedRunId(run.id)}
+                  onSelect={() => {
+                    setSelectedRunId(run.id);
+                    navigate("teams", run.id);
+                  }}
                 />
               ))}
             </div>
@@ -531,7 +563,7 @@ export function TeamsPage() {
       <CreateTeamRunDialog
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        onRun={(runId) => { setCreateOpen(false); setSelectedRunId(runId); setBoard(null); setBoardPoll((value) => value + 1); }}
+        onRun={(runId) => { setCreateOpen(false); setSelectedRunId(runId); navigate("teams", runId); setBoard(null); setBoardPoll((value) => value + 1); }}
         onError={(message) => setError(message)}
         onRefresh={() => { setReloadKey((key) => key + 1); setBoardPoll((value) => value + 1); }}
       />

@@ -151,6 +151,7 @@ def test_team_run_executes_tasks_in_restricted_child_runs(monkeypatch):
         assert board.status_code == 200, board.text
         supervisor_id = board.json()["run"]["supervisor_run_id"]
         assert supervisor_id == run["supervisor_run_id"]
+        assert board.json()["run"]["project_id"] == run["project_id"]
         tree = client.get(f"/api/runs/{supervisor_id}/tree", headers=_headers(account))
         assert tree.status_code == 200, tree.text
         assert any(node["run_id"] == task["child_run_id"] for node in tree.json()["runs"])

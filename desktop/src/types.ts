@@ -1068,6 +1068,7 @@ export interface TeamSummary {
 export interface TeamRunSummary {
   id: string;
   team_id: string;
+  project_id?: string | null;
   team_name: string;
   objective: string;
   status: string;
@@ -1098,6 +1099,7 @@ export interface TeamBoard {
   run: {
     id: string;
     team_id: string;
+    project_id?: string | null;
     team_name: string;
     supervisor_run_id: string | null;
     objective: string;

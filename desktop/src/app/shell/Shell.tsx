@@ -29,11 +29,15 @@ export function Shell({
   id,
   children,
   onNavigate,
+  recoveryCount = 0,
+  onOpenRecovery,
 }: {
   view: ViewName;
   id: string | null;
   children: ReactNode;
   onNavigate(view: ViewName, id?: string | null): void;
+  recoveryCount?: number;
+  onOpenRecovery?: () => void;
 }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<HTMLButtonElement | null>(null);
@@ -110,6 +114,17 @@ export function Shell({
         </div>
 
         <div className="titlebar-right">
+          {onOpenRecovery && recoveryCount > 0 ? (
+            <button
+              className="recovery-trigger"
+              type="button"
+              aria-label={`恢复上次工作，${recoveryCount} 条记录`}
+              onClick={onOpenRecovery}
+            >
+              恢复上次工作
+              {recoveryCount > 1 ? <span className="recovery-trigger-count">{recoveryCount}</span> : null}
+            </button>
+          ) : null}
           <button
             className="search-trigger"
             type="button"
