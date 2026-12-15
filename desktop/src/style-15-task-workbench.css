@@ -304,60 +304,6 @@
   white-space: nowrap;
 }
 
-/* ===========================================================================
-   Pegasus graphite theme (UX-23)
-
-   tokens.css 是跨端生成物；这里只对桌面端做覆盖：中性石墨底色 + Pegasus 蓝，
-   去掉旧版偏蓝灰、多层叠色带来的「企业管理后台」观感。
-   语义色（ok / warn / danger / info）仍沿用共享 Token，不在此重定义。
-   =========================================================================== */
-
-:root[data-theme="dark"] {
-  --ipx-bg: #18191b;
-  --ipx-surface: #202124;
-  --ipx-surface-2: #27282c;
-  --ipx-raised: #2c2d31;
-  --ipx-hover: #2c2d31;
-  --ipx-line: #2d2e32;
-  --ipx-line-strong: #3a3b40;
-  --ipx-ink: #e5e5e7;
-  --ipx-ink-2: #b7b8bd;
-  --ipx-ink-3: #8b8c92;
-  --ipx-muted: #8b8c92;
-  --ipx-muted-2: #66676d;
-  --ipx-brand: #5b9bea;
-  --ipx-brand-hover: #7db2f2;
-  --ipx-brand-active: #7db2f2;
-  --ipx-brand-soft: rgba(91, 155, 234, 0.14);
-  --ipx-brand-line: rgba(91, 155, 234, 0.36);
-  --ipx-selected: rgba(91, 155, 234, 0.16);
-  --ipx-rail: #131416;
-  --ipx-sidebar: #17181a;
-}
-
-:root[data-theme="light"] {
-  --ipx-bg: #f6f6f7;
-  --ipx-surface: #ffffff;
-  --ipx-surface-2: #f4f4f6;
-  --ipx-raised: #ffffff;
-  --ipx-hover: #e7e7eb;
-  --ipx-line: #dedee3;
-  --ipx-line-strong: #c9c9d0;
-  --ipx-ink: #1a1b1e;
-  --ipx-ink-2: #47484e;
-  --ipx-ink-3: #5d5e65;
-  --ipx-muted: #6d6e75;
-  --ipx-muted-2: #94959c;
-  --ipx-brand: #2f76cf;
-  --ipx-brand-hover: #1f63b8;
-  --ipx-brand-active: #1a56a3;
-  --ipx-brand-soft: rgba(47, 118, 207, 0.10);
-  --ipx-brand-line: rgba(47, 118, 207, 0.30);
-  --ipx-selected: rgba(47, 118, 207, 0.08);
-  --ipx-rail: #ececee;
-  --ipx-sidebar: #f0f0f2;
-}
-
 .titlebar {
   background: var(--ipx-bg);
 }

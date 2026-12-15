@@ -5,7 +5,7 @@
 ## 双端共享与平台覆盖
 
 - **共享 Foundation（两端必须一致）**：中性色、语义色 `--ipx-ok / --ipx-warn / --ipx-danger / --ipx-info` 及对应 `-soft`、字体栈、字号阶梯、间距、圆角、阴影、布局基准。改动只发生在 `packages/design-tokens/tokens.css`，再通过 `scripts/sync_design_tokens.py` 下发到两端。
-- **Desktop 允许覆盖**：品牌色（浅色 `#397ed8`、深色 `#5b9bea`）、桌面中性表面与深色底（配合本地打包的 Inter / JetBrains Mono）、外壳与控件尺寸（`--ipx-sidebar-w`、`--ipx-inspector-w`、`--ipx-header-h`、`--ipx-control-h*` 等）。这些写在 `desktop/src/style.css` 的覆盖块，浅色/深色必须成对维护。
+- **Desktop 允许覆盖**：Aurora Blue 品牌色、桌面中性表面与深色底（配合本地打包的 Inter / JetBrains Mono）、外壳与控件尺寸（`--ipx-sidebar-w`、`--ipx-inspector-w`、`--ipx-header-h`、`--ipx-control-h*` 等）以及 focus/selected 主题语义。这些集中在 `desktop/src/herdr-19-ipx-refresh.css` 的最终主题层（`desktop/src/app/main.tsx` 最后加载，定义在 `:root` 以便 portal 继承）；浅色/深色必须成对维护。`style-01-base.css` 只保留旧类名到 canonical `--ipx-*` 的 legacy alias，不再另存一套 palette。
 - **禁止**：
   1. 在平台样式里重定义语义四色及其 `-soft`；
   2. 新增共享阶梯以外的字号（字号只取 11/12/13/15/20/24）；

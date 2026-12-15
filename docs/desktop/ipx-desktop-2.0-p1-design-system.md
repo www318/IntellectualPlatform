@@ -1,6 +1,6 @@
 # IPX Desktop 2.0 — P1 Design System
 
-日期：2026-12-15。状态：**进行中，本轮只完成主题域和对比度这一小步**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置工程审计见 [P0 基线与深审计](ipx-desktop-2.0-p0-baseline.md)。
+日期：2026-12-15。状态：**进行中，已完成主题域、对比度和旧 root 覆盖收敛；组件 token 与逐页验收待续**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置工程审计见 [P0 基线与深审计](ipx-desktop-2.0-p0-baseline.md)。
 
 ## 1. 为什么先修主题域
 
@@ -15,7 +15,7 @@
 
 ## 2. 本轮改动
 
-文件：`desktop/src/herdr-19-ipx-refresh.css`（仅 CSS；未改共享 token 源或页面业务代码）。
+文件：`desktop/src/herdr-19-ipx-refresh.css`（仅 CSS；未改共享 token 源或页面业务代码）。第二轮的旧 root 覆盖收敛见第 4 节。
 
 1. 把 light palette 从 `.window { ... }` 提到 `:root, :root[data-theme="light"] { ... }`，把 dark palette 从 `:root[data-theme="dark"] .window { ... }` 提到 `:root[data-theme="dark"] { ... }`。
 2. 删除与之重复的 `.login-screen` 与 `:root[data-theme="dark"] .login-screen` token 块；登录页现在从同一个 root 主题继承。
@@ -42,7 +42,18 @@
 - 代表性结果（light / dark）：brand 对 surface `5.23 / 7.31`，on-brand 对 brand `5.23 / 7.85`，muted-2 对 bg `4.59 / 5.52`，line-strong 对 surface `3.46 / 3.86`。完整逐对结果和失败项在 `contrast-before.json` / `contrast-after.json`。
 - 这是 **token 级**的对比度审计，不替代真实组件的背景、透明度、hover、disabled、图像上的文字等逐页验证，也不把“90/90”说成 WCAG 全界面合规。
 
-## 4. 复验命令与证据
+## 4. 收敛旧 `:root` 覆盖（第二轮）
+
+主题域和调色修好后，旧变量块仍然在后面被加载、只是被最终的 `herdr-19` 覆盖：`style-01-base.css` 的 `:root` / `:root[data-theme="dark"]` 和 `style-15-task-workbench.css` 的 `:root[data-theme="light"]` / `[data-theme="dark"]` 还写着两套 graphite palette、旧 focus/selected 和旧尺寸。只要 import 顺序变化，界面就会翻回旧主题；静态审计里也有 51 个 custom property 被多处定义。
+
+本轮做了：
+
+- 删除 `style-01-base.css` 的旧桌面 palette 块（含旧 metrics、font override、data 色覆盖）和 `style-15-task-workbench.css` 的整套 Pegasus graphite token 块；共享语义色不再被桌面样式重复定义。
+- 把不属于 palette 的桌面常量（Inter/JetBrains Mono、`--ipx-fs-*` alias、control heights、inspector 宽度）移入最终层的 light root 块；desktop `--ipx-data-1..4` 回到共享 token 的浅/深值。
+- 在 `herdr-19` 的两个 root 块里成对定义 `--ipx-focus`、`--ipx-selected`、`--ipx-rail`、`--ipx-sidebar`：focus ring 从半透明旧蓝改成 `--ipx-surface` 2px halo + 实心新 brand 环（light brand 对 surface 5.23:1，dark 7.31:1，均 ≥3:1）；selected 使用新 brand 的透明度；rail/sidebar 使用新的 Aurora 中性层。`docs/design/COLOR_TOKENS.md` 的覆盖归属从已经失效的 `style.css` 改成最终层 `herdr-19-ipx-refresh.css`。
+- **验证**：`theme-after-convergence.json` 显示 93 个 `--ipx-*` computed token 仍在；final light/dark root/window 一致性 29/29；对比度仍 **90/90**；CSS 审计：24,769→24,611 行，3,939→3,934 rules，13,780→13,676 declarations，303→302 个 duplicate selector key（713→708 处），多处定义 custom property 51→47，`!important` 仍 17（下一轮再收）；只读审计输出 `code-health-after-convergence.json`。Vitest **72 files / 487 passed**（5.10s），typecheck、build（15.22s）通过。对比度快照是在最终层改完后重新由真 Chrome computed style 抓的，不是手写值。
+
+## 5. 复验命令与证据
 
 ```bash
 # Chrome 读取真实 computed token，切 light/dark（本地 Vite 1420 + API 18000）
@@ -55,20 +66,24 @@ cd desktop && npm run -s typecheck && npm run -s test && npm run -s build
 
 本轮结果：对比度 90/90（退出码 0）；desktop typecheck 通过；Vitest **72 files / 487 tests passed**（5.04s）；`vite build` 成功（12.83s，仍有既有的大 chunk 警告）。
 
+收敛后复验：`node desktop/scripts/audit-desktop-2.0.mjs --out build/desktop/qa/desktop-2.0/p1/code-health-after-convergence.json`；`python3 scripts/audit_design_contrast.py --snapshot .../theme-after-convergence.json --out .../contrast-after-convergence.json` → 90/90。Vitest 72 files / 487 passed（5.10s）；typecheck、build（15.22s）通过。
+
 证据目录：`build/desktop/qa/desktop-2.0/p1/`。
 
 - `verification-summary.json`（本轮状态、修改前后数、检查项与全部证据文件 sha256）
 - `theme-before.json`、`theme-before-contrast.json`、`contrast-before.json`（修复前；brief snapshot 只录了 27 个桌面 token，其余未改动的共享语义 token 用同版本 `tokens.css` 的值补齐后对比）
 - `theme-after-scope.json`、`theme-after-scope-{light,dark}-1440x900.png`（只做主题域提升后）
-- `theme-after-contrast.json`、`theme-after-contrast-{light,dark}-1440x900.png`（本次最终）
+- `theme-after-contrast.json`、`theme-after-contrast-{light,dark}-1440x900.png`（第一轮调色后）
 - `theme-parity-after.json`（最终调色后 root/window 29 项一致性的补验）
 - `contrast-after.json`、`desktop-build.log`、`vitest.log`
+- `theme-after-convergence.json`、`theme-after-convergence-{light,dark}-1440x900.png`、`contrast-after-convergence.json`、`code-health-after-convergence.json`
+- `vitest-convergence.log`、`desktop-build-convergence.log`、`typecheck-convergence.log`
 
 对比度脚本见 [scripts/audit_design_contrast.py](../../scripts/audit_design_contrast.py)；它是只读检查，不修改源代码。
 
-## 5. 还没有做（P1 继续）
+## 6. 还没有做（P1 继续）
 
-- 旧 `style-01-base.css` / `style-15-task-workbench.css` 的 `:root` 覆盖和 legacy alias 仍在；共享 token、桌面语义 token、组件 token 的三层命名/归属尚未彻底收敛。
+- 旧 palette 覆盖已移除，但 `style-01-base.css` 的 legacy alias（`--brand`、`--ink`、`--surface` 等旧类名）仍在；共享 token、桌面语义 token、组件 token 的三层命名/归属尚未彻底收敛。
 - 还没有建立组件 token 与组件状态（hover/active/destructive/disabled）、密度、focus ring、typography scale 的正式契约；`herdr-19` 仍是过渡样式层。
 - 也还没有逐页七项验收（PageHead、操作栏、Loading/Empty/Error/Success、键盘可达、真实 API 权限、响应式、两种主题）；这部分需要 P1 后续和 P2/P3 联动。
 - 本轮未改 backend，也未改变权限或安全边界。
