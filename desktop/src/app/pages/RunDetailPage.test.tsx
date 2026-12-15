@@ -312,4 +312,50 @@ describe("RunDetailPage timeline recovery", () => {
     expect(screen.queryByRole("button", { name: "恢复运行" })).toBeNull();
     expect(screen.getByRole("heading", { level: 1, name: "第二条运行" })).toBeTruthy();
   });
+
+  it("expands one event's raw payload without changing the event list", async () => {
+    realtime.items = [
+      {
+        event_id: "evt-1",
+        event_type: "execution.run.started",
+        aggregate_version: 1,
+        occurred_at: "2026-12-15T01:30:04Z",
+        payload: { tool: "alpha" },
+      },
+      {
+        event_id: "evt-2",
+        event_type: "execution.step.failed",
+        aggregate_version: 2,
+        occurred_at: "2026-12-15T01:30:05Z",
+        payload: { tool: "beta", error: "boom" },
+      },
+      {
+        event_id: "evt-3",
+        event_type: "execution.step.succeeded",
+        aggregate_version: 3,
+        occurred_at: "2026-12-15T01:30:06Z",
+        payload: { tool: "beta" },
+      },
+    ];
+    mockRunDetail();
+    render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    const eventPanel = () =>
+      [...document.querySelectorAll(".panel")].find(
+        (panel) => panel.querySelector("h2")?.textContent === "执行事件",
+      )!;
+    expect(eventPanel().querySelectorAll(".trace-row")).toHaveLength(3);
+    expect(screen.queryByRole("region", { name: "事件 #2 原始载荷" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "查看 #2 事件详情" }));
+    const detail = screen.getByRole("region", { name: "事件 #2 原始载荷" });
+    expect(detail.textContent).toContain("evt-2");
+    expect(detail.textContent).toContain('"error": "boom"');
+    expect(eventPanel().querySelectorAll(".trace-row")).toHaveLength(3);
+    expect(eventPanel().querySelector(".panel-head .more")?.textContent).toBe("3 条 · #3");
+
+    fireEvent.click(screen.getByRole("button", { name: "收起 #2 事件详情" }));
+    expect(screen.queryByRole("region", { name: "事件 #2 原始载荷" })).toBeNull();
+  });
 });

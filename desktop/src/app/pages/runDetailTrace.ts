@@ -24,5 +24,6 @@ export function runDetailTraceEntry(event: RunEventItem): TraceEntry {
     type: event.event_type,
     detail,
     durationMs: typeof payload.latency_ms === "number" ? payload.latency_ms : null,
+    payload: event.payload,
   };
 }

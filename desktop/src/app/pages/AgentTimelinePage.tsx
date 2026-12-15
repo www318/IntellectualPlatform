@@ -243,6 +243,7 @@ function EventsPanel({ events, filtered = false }: { events: RunEventItem[]; fil
         timestamp: event.occurred_at,
         type: event.event_type,
         detail: eventSummary(event),
+        payload: event.payload,
       }))}
       showSequence
       scrollable

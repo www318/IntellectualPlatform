@@ -642,4 +642,59 @@ describe("AgentTimelinePage run status", () => {
     expect(screen.getByRole("button", { name: "回放事件" })).toBeTruthy();
     expect(document.querySelectorAll(".trace-row")).toHaveLength(3);
   });
+
+  it("expands an event's raw payload and closes it when the event leaves the filtered list", async () => {
+    realtime.items = [
+      {
+        event_id: "evt-1",
+        event_type: "execution.run.started",
+        aggregate_version: 1,
+        occurred_at: "2026-12-15T01:30:04Z",
+        payload: { tool: "alpha" },
+      },
+      {
+        event_id: "evt-2",
+        event_type: "execution.step.failed",
+        aggregate_version: 2,
+        occurred_at: "2026-12-15T01:30:05Z",
+        payload: { tool: "beta", error: "boom", arguments: { path: "README.md" } },
+      },
+      {
+        event_id: "evt-3",
+        event_type: "execution.step.succeeded",
+        aggregate_version: 3,
+        occurred_at: "2026-12-15T01:30:06Z",
+        payload: { tool: "beta" },
+      },
+    ];
+    mockTimeline();
+    render(<AgentTimelinePage runId="supervisor-1" />);
+    await screen.findByText("执行事件");
+
+    expect(screen.queryByRole("region", { name: "事件 #2 原始载荷" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "查看 #2 事件详情" }));
+    const detail = screen.getByRole("region", { name: "事件 #2 原始载荷" });
+    expect(detail.textContent).toContain("evt-2");
+    expect(detail.textContent).toContain("execution.step.failed");
+    expect(detail.textContent).toContain('"error": "boom"');
+    expect(detail.textContent).toContain('"path": "README.md"');
+    expect(
+      screen.getByRole("button", { name: "收起 #2 事件详情" }).getAttribute("aria-expanded"),
+    ).toBe("true");
+    expect(document.querySelectorAll(".trace-row")).toHaveLength(3);
+
+    fireEvent.click(screen.getByRole("button", { name: "查看 #1 事件详情" }));
+    expect(screen.queryByRole("region", { name: "事件 #2 原始载荷" })).toBeNull();
+    expect(screen.getByRole("region", { name: "事件 #1 原始载荷" })).toBeTruthy();
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "搜索执行事件" }), {
+      target: { value: "beta" },
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "事件 #1 原始载荷" })).toBeNull(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
+    expect(screen.queryByRole("region", { name: "事件 #1 原始载荷" })).toBeNull();
+    expect(screen.getByRole("button", { name: "查看 #1 事件详情" })).toBeTruthy();
+  });
 });

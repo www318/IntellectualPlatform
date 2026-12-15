@@ -25,6 +25,8 @@ export interface TraceEntry {
   lane?: string | null;
   laneId?: string | null;
   status?: string | null;
+  /** Structured event data. When present the row can expose the original payload. */
+  payload?: unknown;
 }
 
 export interface TraceFeedProps {
@@ -58,6 +60,7 @@ export function TraceFeed({
   const previousLength = useRef(entries.length);
   const [following, setFollowing] = useState(true);
   const [unseen, setUnseen] = useState(0);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   useEffect(() => {
     const element = listRef.current;
@@ -71,6 +74,12 @@ export function TraceFeed({
       setUnseen((count) => count + added);
     }
   }, [entries.length, following]);
+
+  useEffect(() => {
+    if (expandedId && !entries.some((entry) => entry.id === expandedId)) {
+      setExpandedId(null);
+    }
+  }, [entries, expandedId]);
 
   if (!entries.length) {
     return <EmptyState title={emptyTitle} description={emptyDescription} />;
@@ -104,10 +113,12 @@ export function TraceFeed({
       >
         {entries.map((entry) => {
           const tone = toneOf(entry.type, entry.status);
+          const expandable = entry.payload !== undefined;
+          const expanded = expandedId === entry.id;
           return (
             <li
               key={entry.id}
-              className={`trace-row${tone ? ` is-${tone}` : ""}${
+              className={`trace-row${expandable ? " has-detail" : ""}${tone ? ` is-${tone}` : ""}${
                 activeLaneId && entry.laneId === activeLaneId ? " is-active" : ""
               }`}
             >
@@ -136,6 +147,33 @@ export function TraceFeed({
               {entry.durationMs ? <span className="trace-ms">{entry.durationMs}ms</span> : null}
               {entry.status ? (
                 <span className={`chip${tone ? ` ${tone}` : ""}`}>{statusMeta(entry.status).label}</span>
+              ) : null}
+              {expandable ? (
+                <button
+                  type="button"
+                  className="trace-event-toggle"
+                  aria-expanded={expanded}
+                  aria-label={`${expanded ? "收起" : "查看"} #${entry.sequence ?? entry.id} 事件详情`}
+                  onClick={() => setExpandedId(expanded ? null : entry.id)}
+                >
+                  {expanded ? "收起" : "详情"}
+                </button>
+              ) : null}
+              {expanded ? (
+                <div
+                  className="trace-event-detail"
+                  role="region"
+                  aria-label={`事件 #${entry.sequence ?? entry.id} 原始载荷`}
+                >
+                  <div className="trace-event-detail-meta">
+                    <span>事件 ID</span>
+                    <code>{entry.id}</code>
+                    <span>事件类型</span>
+                    <code>{entry.type}</code>
+                    <span>事件发生时的原始载荷</span>
+                  </div>
+                  <pre>{JSON.stringify(entry.payload, null, 2)}</pre>
+                </div>
               ) : null}
             </li>
           );
