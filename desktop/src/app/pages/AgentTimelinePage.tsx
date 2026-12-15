@@ -915,7 +915,9 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
     void Promise.all([
       client.request<AgentRunDetail>(`/agent/runs/${encodeURIComponent(runId)}`),
       client.request<AgentToolLedger>(`/agent/runs/${encodeURIComponent(runId)}/tool-executions`),
-      client.request<CostEntry[]>("/costs?limit=200"),
+      // The ledger endpoint has no cursor, so request the selected run's rows by
+      // its real execution_id instead of filtering the tenant's latest 200 rows.
+      client.request<CostEntry[]>(`/costs?execution_id=${encodeURIComponent(runId)}&limit=500`),
     ])
       .then(([runDetail, toolLedger, entries]) => {
         if (!alive) return;

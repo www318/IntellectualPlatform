@@ -65,7 +65,7 @@ function mockTimeline() {
     if (url === "/agent/runs/supervisor-1/tool-executions") {
       return { run_id: "supervisor-1", executions: [], uncertain_count: 0 };
     }
-    if (url === "/costs?limit=200") return [];
+    if (url.startsWith("/costs?execution_id=")) return [];
     throw new Error(`未预期的请求 ${url}`);
   });
 }
@@ -105,7 +105,7 @@ describe("AgentTimelinePage run status", () => {
       if (url === "/agent/runs/supervisor-1/tool-executions") {
         return { run_id: "supervisor-1", executions: [], uncertain_count: 0 };
       }
-      if (url === "/costs?limit=200") return [];
+      if (url.startsWith("/costs?execution_id=")) return [];
       throw new Error(`未预期的请求 ${url}`);
     });
 
@@ -185,7 +185,7 @@ describe("AgentTimelinePage run status", () => {
       if (url === "/agent/runs/supervisor-2/tool-executions") {
         return { run_id: "supervisor-2", executions: [], uncertain_count: 0 };
       }
-      if (url === "/costs?limit=200") return [];
+      if (url.startsWith("/costs?execution_id=")) return [];
       throw new Error(`未预期的请求 ${url}`);
     });
 
@@ -240,7 +240,7 @@ describe("AgentTimelinePage run status", () => {
       if (url === "/agent/runs/supervisor-1/tool-executions") {
         return { run_id: "supervisor-1", executions: [], uncertain_count: 0 };
       }
-      if (url === "/costs?limit=200") return [];
+      if (url.startsWith("/costs?execution_id=")) return [];
       throw new Error(`未预期的请求 ${url}`);
     });
 
@@ -268,7 +268,7 @@ describe("AgentTimelinePage run status", () => {
       if (url === "/agent/runs/supervisor-1/tool-executions") {
         return { run_id: "supervisor-1", executions: [], uncertain_count: 0 };
       }
-      if (url === "/costs?limit=200") return [];
+      if (url.startsWith("/costs?execution_id=")) return [];
       if (url === "/task-control/tasks/supervisor-1/events?after=3") {
         return {
           task_id: "supervisor-1",
@@ -362,7 +362,7 @@ describe("AgentTimelinePage run status", () => {
       if (url === "/agent/runs/supervisor-1/tool-executions") {
         return { run_id: "supervisor-1", executions: [], uncertain_count: 0 };
       }
-      if (url === "/costs?limit=200") return [];
+      if (url.startsWith("/costs?execution_id=")) return [];
       if (url === "/task-control/tasks/supervisor-1/events?after=3") {
         return page(firstPage, 203);
       }
@@ -487,7 +487,7 @@ describe("AgentTimelinePage run status", () => {
       if (url.endsWith("/tool-executions")) {
         return { run_id: "supervisor", executions: [], uncertain_count: 0 };
       }
-      if (url === "/costs?limit=200") return [];
+      if (url.startsWith("/costs?execution_id=")) return [];
       throw new Error(`未预期的请求 ${url}`);
     });
 
@@ -619,7 +619,7 @@ describe("AgentTimelinePage run status", () => {
       if (url.endsWith("/tool-executions")) {
         return { run_id: "supervisor", executions: [], uncertain_count: 0 };
       }
-      if (url === "/costs?limit=200") return [];
+      if (url.startsWith("/costs?execution_id=")) return [];
       throw new Error(`未预期的请求 ${url}`);
     });
 
@@ -731,7 +731,7 @@ describe("AgentTimelinePage run status", () => {
       if (url === "/agent/runs/supervisor-1/tool-executions") {
         return { run_id: "supervisor-1", executions: [], uncertain_count: 0 };
       }
-      if (url === "/costs?limit=200") return [];
+      if (url.startsWith("/costs?execution_id=")) return [];
       throw new Error(`未预期的请求 ${url}`);
     });
     realtime.connection = "reconnecting";
@@ -780,7 +780,7 @@ describe("AgentTimelinePage run status", () => {
       if (url === "/agent/runs/supervisor-1/tool-executions") {
         return { run_id: "supervisor-1", executions: [], uncertain_count: 0 };
       }
-      if (url === "/costs?limit=200") return [];
+      if (url.startsWith("/costs?execution_id=")) return [];
       throw new Error(`未预期的请求 ${url}`);
     });
 
@@ -826,7 +826,7 @@ describe("AgentTimelinePage run status", () => {
       if (url === "/agent/runs/supervisor-1/tool-executions") {
         return { run_id: "supervisor-1", executions: [], uncertain_count: 0 };
       }
-      if (url === "/costs?limit=200") return [];
+      if (url.startsWith("/costs?execution_id=")) return [];
       throw new Error(`未预期的请求 ${url}`);
     });
 
@@ -852,7 +852,7 @@ describe("AgentTimelinePage run status", () => {
       if (url === "/agent/runs/supervisor-1/tool-executions") {
         return { run_id: "supervisor-1", executions: [], uncertain_count: 0 };
       }
-      if (url === "/costs?limit=200") {
+      if (url === "/costs?execution_id=supervisor-1&limit=500") {
         return [
           { execution_id: "supervisor-1", agent_run_id: null, amount: 0.0123, currency: "USD" },
           { execution_id: "other-run", agent_run_id: "supervisor-1", amount: 5, currency: "USD" },
@@ -865,5 +865,34 @@ describe("AgentTimelinePage run status", () => {
 
     expect(await screen.findByText("$0.01")).toBeTruthy();
     expect(screen.queryByText("$5.00")).toBeNull();
+  });
+
+  it("reads the selected run's cost by execution_id when it is outside the latest tenant ledger page", async () => {
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/agent/runs?limit=50") return [summary];
+      if (url === "/agent/runs/supervisor-1") {
+        return { ...summary, steps: [], answer: null, error: null };
+      }
+      if (url === "/agent/runs/supervisor-1/tool-executions") {
+        return { run_id: "supervisor-1", executions: [], uncertain_count: 0 };
+      }
+      if (url === "/costs?limit=200") {
+        return [{ execution_id: "other-run", agent_run_id: null, amount: 5, currency: "USD" }];
+      }
+      if (url === "/costs?execution_id=supervisor-1&limit=500") {
+        return [{ execution_id: "supervisor-1", agent_run_id: null, amount: 0.0123, currency: "USD" }];
+      }
+      throw new Error(`未预期的请求 ${url}`);
+    });
+
+    render(<AgentTimelinePage runId="supervisor-1" />);
+
+    expect(await screen.findByText("$0.01")).toBeTruthy();
+    const costRequests = request.mock.calls
+      .map(([path]) => String(path))
+      .filter((url) => url.startsWith("/costs?"));
+    expect(costRequests).toContain("/costs?execution_id=supervisor-1&limit=500");
+    expect(costRequests).not.toContain("/costs?limit=200");
   });
 });
