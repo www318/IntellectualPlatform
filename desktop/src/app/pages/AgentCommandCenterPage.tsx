@@ -63,6 +63,7 @@ import type { AgentNode, TimelineEntry, TimelineScope } from "./agent-command-ce
 
 const REFRESH_MS = 5_000;
 const MAX_CHILD_STREAMS = 8;
+const ROOT_PAGE_SIZE = 20;
 
 interface ChildStream {
   items: TimelineEntry[];
@@ -109,6 +110,7 @@ export function AgentCommandCenterPage() {
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchNonce, setSearchNonce] = useState(0);
+  const [rootLimit, setRootLimit] = useState(ROOT_PAGE_SIZE);
   const [focusMode, setFocusMode] = useState(false);
   const [teamBoard, setTeamBoard] = useState<TeamBoard | null>(null);
   const [layoutMenuAnchor, setLayoutMenuAnchor] = useState<HTMLElement | null>(null);
@@ -261,7 +263,7 @@ export function AgentCommandCenterPage() {
     setLoading(true);
     setListError(null);
     try {
-      const list = await fetchActiveRootRuns(20);
+      const list = await fetchActiveRootRuns(100);
       let linkedRoot: AgentNode | null = null;
       if (initialRunId && !list.some((run) => run.run_id === initialRunId)) {
         try {
@@ -276,7 +278,7 @@ export function AgentCommandCenterPage() {
       let nextRoots = list;
       if (linkedRoot) {
         const linkedId = linkedRoot.run_id;
-        nextRoots = [linkedRoot, ...list.filter((run) => run.run_id !== linkedId)].slice(0, 20);
+        nextRoots = [linkedRoot, ...list.filter((run) => run.run_id !== linkedId)].slice(0, 100);
       }
       setRoots(nextRoots);
       const first = linkedRoot ?? nextRoots.find((run) => run.run_id === initialRunId) ?? nextRoots[0];
@@ -306,10 +308,12 @@ export function AgentCommandCenterPage() {
 
   const searchText = query.trim();
   const visibleRoots = searchText ? (searchRoots ?? []) : roots;
+  const displayedRoots = visibleRoots.slice(0, rootLimit);
   const searchBusy =
     Boolean(searchText) && !searchError && (searching || searchRoots === null);
 
   useEffect(() => {
+    setRootLimit(ROOT_PAGE_SIZE);
     if (!searchText) {
       searchRequestRef.current += 1;
       setSearchRoots(null);
@@ -321,7 +325,7 @@ export function AgentCommandCenterPage() {
     setSearching(true);
     setSearchError(null);
     const timer = window.setTimeout(() => {
-      void fetchActiveRootRuns(20, searchText)
+      void fetchActiveRootRuns(100, searchText)
         .then((list) => {
           if (request !== searchRequestRef.current) return;
           setSearchRoots(list);
@@ -686,7 +690,7 @@ export function AgentCommandCenterPage() {
                 <>
                   <div className="acc-nav-label">TEAM RUNS <b>{visibleRoots.length}</b></div>
                   <ul className="acc-nav-list">
-                    {visibleRoots.map((root) => {
+                    {displayedRoots.map((root) => {
                       const meta = runStatusMeta(root.status);
                       return (
                         <li key={root.run_id}>
@@ -711,6 +715,17 @@ export function AgentCommandCenterPage() {
                       );
                     })}
                   </ul>
+                  {displayedRoots.length < visibleRoots.length ? (
+                    <div className="acc-nav-more">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => setRootLimit((limit) => limit + ROOT_PAGE_SIZE)}
+                      >
+                        显示更多（还有 {visibleRoots.length - displayedRoots.length} 条）
+                      </Button>
+                    </div>
+                  ) : null}
                 </>
               ) : null}
 

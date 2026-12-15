@@ -69,14 +69,14 @@ describe("agent-command-center api", () => {
     expect(request).toHaveBeenCalledTimes(2);
   });
 
-  it("根运行列表先取最大窗口，子运行不会挤掉根", async () => {
+  it("根运行列表先请求最大窗口的根运行，子运行不会挤掉根", async () => {
     request.mockResolvedValue([
       { id: "child-1", status: "running", parent_run_id: "root" },
       { id: "child-2", status: "running", parent_run_id: "root" },
       { id: "root", status: "running", updated_at: "2026-12-05T10:00:00Z" },
     ]);
     const runs = await fetchActiveRootRuns(5);
-    expect(request).toHaveBeenCalledWith("/agent/runs?limit=100");
+    expect(request).toHaveBeenCalledWith("/agent/runs?limit=100&roots_only=true");
     expect(runs.map((run) => run.run_id)).toEqual(["root"]);
   });
 

@@ -1508,6 +1508,15 @@
   gap: 1px;
 }
 
+.acc-nav-more {
+  padding: 7px 4px 3px;
+}
+
+.acc-nav-more .btn {
+  width: 100%;
+  justify-content: center;
+}
+
 .acc-nav .ui-loading {
   padding: 12px;
 }

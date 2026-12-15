@@ -25,8 +25,10 @@
 
 **第二十一轮 Agent Timeline 运行中每 8 秒刷新**：AgentTimeline 页脚原本写“运行中每 8 秒刷新”，但页面只有首次读取、没有计时器；在真实 completed run `b0bb7221…`（4 steps、21 events）的列表/详情响应中只把 status 先设为 running、6 秒后设回 completed（其余字段与 API 不改）验证，修前状态一直停在运行中，修后约 8141ms 自动读到已完成。`AgentTimelinePage.tsx` 增加 `ACTIVE_RUN_REFRESH_MS = 8_000`，仅当 `runs.some(isActiveRunStatus)` 时以 `setInterval` 递增 pollTick，列表及 detail/ledger/cost effect 依赖 pollTick（不改变 SSE key/cursor）；当前活动提示改为 `active && !terminal ? "实时刷新中" : "事件流已结束"`，因为 Agent Run SSE 无 done 事件、terminal 不更新。新增 2 个 fake-timer 用例（运行中 8 秒后读取新结果并停止；终态不启动轮询），目标 3 passed；全量 **79 files / 524 passed**（5.47s），typecheck RC0、build 13.95s。真实 Chrome 1440×900 light：after 初始 `运行中`/`实时刷新中`，轮询后 `已完成`/`事件流已结束`，list/detail/SSE 计数 2/2/2→3/3/2，轮询间隔 8141ms，之后不再请求；before 始终 2/2/2、停在运行中；after 15/15 checks，before 6 项 false，无横向溢出、console/page errors 空。边界：只补页脚的 8 秒 active-run 刷新及状态文案，不改 API/SSE/权限/运行控制，验证用真实终态 run 的受控 status。
 
+**第二十二轮 Task Navigator 按 20 条分批展开**：Task Navigator 最近列表与搜索结果原来取回后一律截成 20 条且没有更多入口。`fetchActiveRootRuns` 现在无条件请求 `roots_only=true` 的最大 100 条窗口，`AgentCommandCenterPage` 用 `rootLimit=20` 只渲染前 20 条、`显示更多（还有 N 条）` 每次加 20；`.acc-nav-count`/`TEAM RUNS` 显示已取回的全部根数，搜索文本变化或清空时重置到 20。真实 Chrome 1440×900 light、不改 API 响应：all-root 100 条、q=Workspace Coder 28 条；after 初始 100/20 条、4 次展开 20→40→60→80→100，搜索 28/20 条再展开至 28，清空回 100/20 条且 active 不变，19/19 checks true；before 9 项 false（计数只 20、无 more、无 roots_only 请求等）。目标 2 files / 23 tests，全量 **79 files / 526 passed**（5.62s），typecheck RC0、build 12.57s。边界：只改取数窗口与前端分批展开，无新增端点/服务端 offset、无相关度排序，服务端仍最多 100 个根，超过 100 的更早结果仍截断；不代表 P2 完成。
 
-**边界**：只是 P2 前面的二十一刀，Task Navigator 已可服务端 q 搜索账号历史运行，但每次最多取 100 个匹配根、界面再显示 20 条，仍无分页/翻页或相关度排序；DAG/节点交互、Inspector 数据覆盖、Timeline 过滤/回放、多 Run 切换、SSE 去重/重连、性能、P1 组件/density/逐页验收与 P3–P5 均未完成，不是 P2 完成或 2.0 交付；本轮不新增端点，不改租户/用户 scope 或权限边界；第二十一轮只给 Agent Timeline 的 active Run 补 8 秒 HTTP 刷新并改正结束提示，终态停止、不重启 SSE、不改 API/权限。
+
+**边界**：只是 P2 前面的二十二刀，Task Navigator 已可服务端 q 搜索账号历史运行，界面按 20 条分批展开已取回最多 100 个根；服务端仍一次最多 100 条、无 offset/游标，无相关度排序，DAG/节点交互、Inspector 数据覆盖、Timeline 过滤/回放、多 Run 切换、SSE 去重/重连、性能、P1 组件/density/逐页验收与 P3–P5 均未完成，不是 P2 完成或 2.0 交付；本轮不新增端点，不改租户/用户 scope 或权限边界；第二十一轮只给 Agent Timeline 的 active Run 补 8 秒 HTTP 刷新并改正结束提示，终态停止、不重启 SSE、不改 API/权限。
 
 ## Pegasus 优化 P0：模型调用控制与桌面可靠性（2026-12-14～15）
 

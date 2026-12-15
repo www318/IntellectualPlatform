@@ -19,6 +19,7 @@ const { AgentCommandCenterPage } = await import("./AgentCommandCenterPage");
 
 interface RunOverrides {
   parent_run_id?: string | null;
+  root_run_id?: string | null;
   agent_name?: string;
   status?: string;
   question?: string;
@@ -98,7 +99,7 @@ function mockCenter(options: { events?: unknown[]; childEvents?: unknown[] } = {
   ];
   request.mockImplementation(async (path: unknown) => {
     const url = String(path);
-    if (url === "/agent/runs?limit=100") return [root];
+    if (url === "/agent/runs?limit=100&roots_only=true") return [root];
     if (url === "/agent/runs/root-1") return detail("root-1", "running");
     if (url === "/agent/runs/child-1") return detail("child-1", "running");
     if (url === "/agent/runs/root-1/files-scope-audit") {
@@ -220,7 +221,7 @@ describe("AgentCommandCenterPage", () => {
     const nav = await screen.findByRole("navigation", { name: "多 Agent 任务" });
     const active = await within(nav).findByRole("button", { name: /历史团队任务/ });
     expect(active.getAttribute("aria-current")).toBe("true");
-    expect(request).toHaveBeenCalledWith("/agent/runs?limit=100");
+    expect(request).toHaveBeenCalledWith("/agent/runs?limit=100&roots_only=true");
     expect(await screen.findByText("Agent Run #old-root · Browser QA")).toBeTruthy();
     const canvas = await screen.findByRole("group", { name: "Agent 任务拓扑" });
     expect(await within(canvas).findByRole("button", { name: /历史子任务/ })).toBeTruthy();
@@ -440,6 +441,81 @@ describe("AgentCommandCenterPage", () => {
     expect(within(nav).queryByRole("button", { name: /分析财报/ })).toBeNull();
   });
 
+  it("任务导航先显示 20 条最近运行，并可按需展开其余运行", async () => {
+    mockCenter();
+    const fallback = request.getMockImplementation()!;
+    const otherRoots = Array.from({ length: 24 }, (_, index) =>
+      run(`recent-${index}`, {
+        root_run_id: `recent-${index}`,
+        question: `最近任务 ${index}`,
+        status: "completed",
+      }),
+    );
+    const listUrl = "/agent/runs?limit=100&roots_only=true";
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === listUrl) {
+        return [
+          run("root-1", { root_run_id: "root-1", question: "分析财报" }),
+          ...otherRoots,
+        ];
+      }
+      return fallback(path);
+    });
+
+    render(<AgentCommandCenterPage />);
+
+    const nav = await screen.findByRole("navigation", { name: "多 Agent 任务" });
+    await within(nav).findByRole("button", { name: /最近任务 18/ });
+    expect(nav.querySelector(".acc-nav-count")?.textContent).toBe("25");
+    expect(nav.querySelectorAll(".acc-run-item")).toHaveLength(20);
+    expect(within(nav).queryByRole("button", { name: /最近任务 20/ })).toBeNull();
+
+    fireEvent.click(within(nav).getByRole("button", { name: /显示更多（还有 5 条）/ }));
+
+    expect(nav.querySelectorAll(".acc-run-item")).toHaveLength(25);
+    expect(within(nav).getByRole("button", { name: /最近任务 23/ })).toBeTruthy();
+    expect(within(nav).queryByRole("button", { name: /显示更多/ })).toBeNull();
+  });
+
+  it("历史搜索匹配超过 20 条时按批展开，并按完整的 28 条计数", async () => {
+    mockCenter();
+    const fallback = request.getMockImplementation()!;
+    const matches = Array.from({ length: 28 }, (_, index) =>
+      run(`match-${index}`, {
+        root_run_id: `match-${index}`,
+        question: `历史匹配 ${index}`,
+        agent_name: "Browser QA",
+        status: "completed",
+      }),
+    );
+    const searchUrl = `/agent/runs?limit=100&q=${encodeURIComponent("历史匹配")}&roots_only=true`;
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === searchUrl) return matches;
+      return fallback(path);
+    });
+
+    render(<AgentCommandCenterPage />);
+
+    const nav = await screen.findByRole("navigation", { name: "多 Agent 任务" });
+    await within(nav).findByRole("button", { name: /分析财报/ });
+    fireEvent.change(within(nav).getByRole("searchbox", { name: "搜索任务或 Agent" }), {
+      target: { value: "历史匹配" },
+    });
+
+    await within(nav).findByRole("button", { name: /历史匹配 19/ });
+    expect(nav.querySelector(".acc-nav-count")?.textContent).toBe("28");
+    expect(nav.querySelectorAll(".acc-run-item")).toHaveLength(20);
+    expect(within(nav).queryByRole("button", { name: /历史匹配 20/ })).toBeNull();
+
+    fireEvent.click(within(nav).getByRole("button", { name: /显示更多（还有 8 条）/ }));
+
+    expect(nav.querySelectorAll(".acc-run-item")).toHaveLength(28);
+    expect(within(nav).getByRole("button", { name: /历史匹配 27/ })).toBeTruthy();
+    expect(within(nav).queryByRole("button", { name: /显示更多/ })).toBeNull();
+  });
+
   it("TeamRun 的 partial 状态按运行语义显示，并计入独立的统计", async () => {
     mockCenter();
     const fallback = request.getMockImplementation()!;
@@ -458,7 +534,7 @@ describe("AgentCommandCenterPage", () => {
     });
     request.mockImplementation(async (path: unknown) => {
       const url = String(path);
-      if (url === "/agent/runs?limit=100") return [root];
+      if (url === "/agent/runs?limit=100&roots_only=true") return [root];
       if (url === "/runs/root-1/tree") {
         return { root_run_id: "root-1", runs: [root, child], count: 2 };
       }
