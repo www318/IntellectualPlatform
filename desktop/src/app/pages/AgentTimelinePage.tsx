@@ -11,7 +11,7 @@ import type {
   RunEventItem,
 } from "../../types";
 import { fmtDuration, fmtTime, runStatusMeta, statusMeta } from "../../ui";
-import { client } from "../api";
+import { client, getControlTaskEvents } from "../api";
 import { eventLabel } from "../event-labels";
 import { openRunEventStream } from "../realtime/run-events";
 import type { RunEventEnvelope as Envelope } from "../realtime/run-events";
@@ -631,7 +631,18 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
             return { item: toItem(envelope, next), cursor: next, terminal: envelope.event_type === "done" };
           },
           keyOf: (item) => item.event_id,
-          reconnect: false,
+          // SSE 的断开不是运行结束：先用任务事件快照补齐缺失序号，再继续续传。
+          // terminal 只在快照明确报告运行时才会结束订阅。
+          recover: async (after) => {
+            const page = await getControlTaskEvents(runId, after);
+            return {
+              items: (page.events as unknown as Envelope[]).map((event, index) =>
+                toItem(event, after + index + 1),
+              ),
+              cursor: page.next_after ?? after,
+              terminal: page.terminal,
+            };
+          },
         }
       : null,
   );

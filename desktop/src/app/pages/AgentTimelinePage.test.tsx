@@ -4,20 +4,34 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const request = vi.fn();
 const navigate = vi.fn();
+interface CapturedSource {
+  reconnect?: boolean;
+  recover?: (after: number, signal: AbortSignal) => Promise<{
+    items: Array<Record<string, unknown>>;
+    cursor: number;
+    terminal?: boolean;
+  }>;
+}
+const realtime = vi.hoisted(() => ({ source: null as CapturedSource | null }));
 
 vi.mock("../api", () => ({
   client: { request: (...args: unknown[]) => request(...args) },
+  getControlTaskEvents: (taskId: string, after = 0) =>
+    request(`/task-control/tasks/${encodeURIComponent(taskId)}/events?after=${after}`),
 }));
 vi.mock("../router", () => ({ useNavigate: () => navigate }));
 vi.mock("../realtime/useRealtimeEvents", () => ({
-  useRealtimeEvents: () => ({
-    items: [],
-    connection: "idle",
-    error: "",
-    cursor: 0,
-    terminal: false,
-    reconnect: vi.fn(),
-  }),
+  useRealtimeEvents: (source: CapturedSource) => {
+    realtime.source = source;
+    return {
+      items: [],
+      connection: "idle",
+      error: "",
+      cursor: 0,
+      terminal: false,
+      reconnect: vi.fn(),
+    };
+  },
 }));
 
 const { AgentTimelinePage } = await import("./AgentTimelinePage");
@@ -54,6 +68,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.useRealTimers();
+  realtime.source = null;
 });
 
 describe("AgentTimelinePage run status", () => {
@@ -133,5 +148,61 @@ describe("AgentTimelinePage run status", () => {
       await vi.advanceTimersByTimeAsync(8_000);
     });
     expect(request.mock.calls.length).toBe(calls);
+  });
+
+  it("recovers missed timeline events from the control-task snapshot and can reconnect", async () => {
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/agent/runs?limit=50") return [summary];
+      if (url === "/agent/runs/supervisor-1") {
+        return { ...summary, steps: [], answer: null, error: null };
+      }
+      if (url === "/agent/runs/supervisor-1/tool-executions") {
+        return { run_id: "supervisor-1", executions: [], uncertain_count: 0 };
+      }
+      if (url === "/costs?limit=200") return [];
+      if (url === "/task-control/tasks/supervisor-1/events?after=3") {
+        return {
+          task_id: "supervisor-1",
+          status: "completed",
+          events: [
+            {
+              event_id: "evt-4",
+              event_type: "step.completed",
+              aggregate_version: 4,
+              occurred_at: "2026-12-15T01:30:04Z",
+              payload: { step_name: "核验页面" },
+            },
+            {
+              event_id: "evt-5",
+              event_type: "run.completed",
+              aggregate_version: 5,
+              occurred_at: "2026-12-15T01:30:05Z",
+              payload: {},
+            },
+          ],
+          next_after: 5,
+          terminal: true,
+          sse_url: "/api/runs/supervisor-1/events?after=5",
+        };
+      }
+      throw new Error(`未预期的请求 ${url}`);
+    });
+
+    render(<AgentTimelinePage runId="supervisor-1" />);
+    await screen.findByText(/已结束 · 部分完成/);
+
+    const source = realtime.source;
+    expect(source).not.toBeNull();
+    expect(source?.reconnect).not.toBe(false);
+    expect(source?.recover).toBeTypeOf("function");
+
+    const page = await source!.recover!(3, new AbortController().signal);
+    expect(request).toHaveBeenCalledWith("/task-control/tasks/supervisor-1/events?after=3");
+    expect(page.cursor).toBe(5);
+    expect(page.terminal).toBe(true);
+    expect(page.items.map((item) => item.event_id)).toEqual(["evt-4", "evt-5"]);
+    expect(page.items.map((item) => item.aggregate_version)).toEqual([4, 5]);
+    expect(page.items[0].event_type).toBe("step.completed");
   });
 });
