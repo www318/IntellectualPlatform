@@ -1,0 +1,74 @@
+# IPX Desktop 2.0 — P1 Design System
+
+日期：2026-12-15。状态：**进行中，本轮只完成主题域和对比度这一小步**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置工程审计见 [P0 基线与深审计](ipx-desktop-2.0-p0-baseline.md)。
+
+## 1. 为什么先修主题域
+
+修复前，桌面主题实际分成两套：
+
+- `tokens.css`、`style-01-base.css`、`style-15-task-workbench.css` 在 `:root` 上写共享/旧色板；
+- `herdr-19-ipx-refresh.css` 的 Aurora Blue 只在 `.window`（以及重复的一份 `.login-screen`）里覆盖。
+
+`Dialog`、`Drawer`、`Popover` 用 `createPortal(..., document.body)` 渲染，在 `.window` 之外。因此同一屏的主界面拿 Aurora palette，弹层却继承 `:root` 的旧 graphite palette。只改某个按钮或某个弹层解决不了这个层级错位。
+
+2026-12-15 修复前的真实 Chrome 计算值：`.window` 的 light `--ipx-brand` 是 `#2786e8`，`:root` 是 `#2f76cf`；dark 分别是 `#71b3ff` 和 `#5b9bea`。27 个比较的桌面 token 中，light 只有 6 个、dark 只有 5 个在 `:root` 与 `.window` 完全一致。
+
+## 2. 本轮改动
+
+文件：`desktop/src/herdr-19-ipx-refresh.css`（仅 CSS；未改共享 token 源或页面业务代码）。
+
+1. 把 light palette 从 `.window { ... }` 提到 `:root, :root[data-theme="light"] { ... }`，把 dark palette 从 `:root[data-theme="dark"] .window { ... }` 提到 `:root[data-theme="dark"] { ... }`。
+2. 删除与之重复的 `.login-screen` 与 `:root[data-theme="dark"] .login-screen` token 块；登录页现在从同一个 root 主题继承。
+3. 保留 `.window { background: var(--ipx-bg); }`，避免把原本由 `.window` 承担的 canvas 背景丢掉。
+4. 调整无法满足 WCAG 2.x 对比度的 Aurora token：
+
+| Token | light 修改前 → 后 | dark 修改前 → 后 |
+|---|---|---|
+| `--ipx-muted` | `#71839a` → `#5a6c83` | 不变 `#91a8c2` |
+| `--ipx-muted-2` | `#94a4b8` → `#5f7289` | `#7089a5` → `#7a93af` |
+| `--ipx-brand` | `#2786e8` → `#1a6cc7` | 不变 `#71b3ff` |
+| `--ipx-brand-hover` | `#1c73d0` → `#155eb0` | 不变 `#91c4ff` |
+| `--ipx-brand-active` | `#185da9` → `#124f96` | 不变 `#b3d8ff` |
+| `--ipx-line-strong` | `#cbd8e7` → `#758ca7` | `#405a77` → `#5880a8` |
+| `--ipx-on-brand` | 保持 `#ffffff` | 新增 `#061c33`（浅色 brand 使用白色文字） |
+
+上表“修改前”的 light 是 `.window` 的 Aurora 值（修复前根节点实际上还是旧 graphite 值）；这张表的先后对比用于说明替换的调色曲线。源文件中的实际 diff 包含前面的 token 域提升和删除重复块。
+
+## 3. 计算值与对比度结果
+
+- 修复后在 `theme-after-scope.json` 的 27 个比较桌面 token 中，light/dark 都是 `:root` 与 `.window` 27/27 一致；完成最终对比度调色后再用 29 项复验，light/dark 仍为 29/29（`theme-parity-after.json`）。`:root` 的 `--ipx-brand` 与 portal 能继承到的 body 值一致。
+- 对比度检查覆盖 **90 个 token 对**：ink/muted × bg/surface/surface-2；brand × 3 surfaces/brand-soft；on-brand × 3 brand 背景；ok/warn/danger/info × 自己的 soft/surface/bg；line-strong × 3 surfaces。半透明 soft 背景先与对应 surface 合成再算，不把 alpha 直接当背景。
+- **修复前：70 / 90 通过，20 失败；修复后：90 / 90 通过，0 失败。**
+- 代表性结果（light / dark）：brand 对 surface `5.23 / 7.31`，on-brand 对 brand `5.23 / 7.85`，muted-2 对 bg `4.59 / 5.52`，line-strong 对 surface `3.46 / 3.86`。完整逐对结果和失败项在 `contrast-before.json` / `contrast-after.json`。
+- 这是 **token 级**的对比度审计，不替代真实组件的背景、透明度、hover、disabled、图像上的文字等逐页验证，也不把“90/90”说成 WCAG 全界面合规。
+
+## 4. 复验命令与证据
+
+```bash
+# Chrome 读取真实 computed token，切 light/dark（本地 Vite 1420 + API 18000）
+python3 scripts/audit_design_contrast.py \
+  --snapshot build/desktop/qa/desktop-2.0/p1/theme-after-contrast.json \
+  --out build/desktop/qa/desktop-2.0/p1/contrast-after.json
+
+cd desktop && npm run -s typecheck && npm run -s test && npm run -s build
+```
+
+本轮结果：对比度 90/90（退出码 0）；desktop typecheck 通过；Vitest **72 files / 487 tests passed**（5.04s）；`vite build` 成功（12.83s，仍有既有的大 chunk 警告）。
+
+证据目录：`build/desktop/qa/desktop-2.0/p1/`。
+
+- `verification-summary.json`（本轮状态、修改前后数、检查项与全部证据文件 sha256）
+- `theme-before.json`、`theme-before-contrast.json`、`contrast-before.json`（修复前；brief snapshot 只录了 27 个桌面 token，其余未改动的共享语义 token 用同版本 `tokens.css` 的值补齐后对比）
+- `theme-after-scope.json`、`theme-after-scope-{light,dark}-1440x900.png`（只做主题域提升后）
+- `theme-after-contrast.json`、`theme-after-contrast-{light,dark}-1440x900.png`（本次最终）
+- `theme-parity-after.json`（最终调色后 root/window 29 项一致性的补验）
+- `contrast-after.json`、`desktop-build.log`、`vitest.log`
+
+对比度脚本见 [scripts/audit_design_contrast.py](../../scripts/audit_design_contrast.py)；它是只读检查，不修改源代码。
+
+## 5. 还没有做（P1 继续）
+
+- 旧 `style-01-base.css` / `style-15-task-workbench.css` 的 `:root` 覆盖和 legacy alias 仍在；共享 token、桌面语义 token、组件 token 的三层命名/归属尚未彻底收敛。
+- 还没有建立组件 token 与组件状态（hover/active/destructive/disabled）、密度、focus ring、typography scale 的正式契约；`herdr-19` 仍是过渡样式层。
+- 也还没有逐页七项验收（PageHead、操作栏、Loading/Empty/Error/Success、键盘可达、真实 API 权限、响应式、两种主题）；这部分需要 P1 后续和 P2/P3 联动。
+- 本轮未改 backend，也未改变权限或安全边界。
