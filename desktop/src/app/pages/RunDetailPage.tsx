@@ -18,7 +18,7 @@ import { CONNECTION_META } from "../realtime/labels";
 import { openRunEventStream } from "../realtime/run-events";
 import type { RunEventEnvelope as Envelope } from "../realtime/run-events";
 import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
-import { RunStatusChip, TraceFeed } from "../ui";
+import { EventReplayBar, RunStatusChip, TraceFeed, useEventReplay } from "../ui";
 import { goBack, useNavigate } from "../router";
 import { currentWorkspaceRoot } from "../workspace-root";
 import { fetchRunLineageTree } from "./agent-command-center/api";
@@ -269,6 +269,10 @@ export function RunDetailPage({ runId }: { runId: string }) {
   });
   const events = runEvents.items;
   const connection = runEvents.connection;
+  const eventReplay = useEventReplay(events.length, runId);
+  const replayActive = eventReplay.replayActive;
+  const replayIndex = eventReplay.replayIndex;
+  const displayedEvents = replayActive ? events.slice(0, replayIndex + 1) : events;
 
   useEffect(() => {
     let alive = true;
@@ -980,18 +984,37 @@ export function RunDetailPage({ runId }: { runId: string }) {
             <div className="panel-head">
               <h2>执行事件</h2>
               <span className="more">
-                {events.length > 0
-                  ? `${events.length} 条 · #${events[events.length - 1].aggregate_version}`
-                  : "无记录"}
+                {replayActive
+                  ? `${replayIndex + 1} / ${events.length} 条`
+                  : events.length > 0
+                    ? `${events.length} 条 · #${events[events.length - 1].aggregate_version}`
+                    : "无记录"}
               </span>
             </div>
             {events.length > 0 ? (
-              <TraceFeed
-                entries={events.slice(-200).map(runDetailTraceEntry)}
-                showSequence
-                scrollable
-                maxHeight={300}
-              />
+              <>
+                <div className="panel-body run-detail-event-replay">
+                  <EventReplayBar
+                    active={replayActive}
+                    index={replayIndex}
+                    playing={eventReplay.replay.playing}
+                    speed={eventReplay.replay.speed}
+                    total={events.length}
+                    hint="按当前事件逐步回放；不会改变运行状态。"
+                    onStart={eventReplay.start}
+                    onStep={eventReplay.step}
+                    onTogglePlay={eventReplay.togglePlay}
+                    onSpeedChange={eventReplay.setSpeed}
+                    onExit={eventReplay.exit}
+                  />
+                </div>
+                <TraceFeed
+                  entries={displayedEvents.slice(-200).map(runDetailTraceEntry)}
+                  showSequence
+                  scrollable
+                  maxHeight={300}
+                />
+              </>
             ) : (
               <div className="panel-body muted-box">
                 {eventsError

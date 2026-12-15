@@ -9,6 +9,13 @@ export {
 } from "./DataTable";
 export { Dialog, type DialogProps } from "./Dialog";
 export { Drawer, type DrawerProps } from "./Drawer";
+export {
+  EventReplayBar,
+  EVENT_REPLAY_SPEEDS,
+  eventReplayDelay,
+  useEventReplay,
+  type EventReplayState,
+} from "./EventReplayBar";
 export { Input, type InputProps } from "./Input";
 export { Insight, type InsightProps, type InsightTone } from "./Insight";
 export { PageHead, Toolbar, type PageHeadProps, type ToolbarProps } from "./PageHead";

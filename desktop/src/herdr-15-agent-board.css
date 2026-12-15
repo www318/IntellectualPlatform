@@ -558,3 +558,7 @@
   height: 28px;
   padding: 0 7px;
 }
+
+.run-detail-event-replay {
+  padding-bottom: 0;
+}

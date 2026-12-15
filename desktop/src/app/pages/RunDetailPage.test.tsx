@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const request = vi.fn();
@@ -11,7 +11,10 @@ interface CapturedSource {
     terminal?: boolean;
   }>;
 }
-const realtime = vi.hoisted(() => ({ source: null as CapturedSource | null }));
+const realtime = vi.hoisted(() => ({
+  source: null as CapturedSource | null,
+  items: [] as Array<Record<string, unknown>>,
+}));
 
 vi.mock("../api", () => ({
   client: { request: (...args: unknown[]) => request(...args) },
@@ -27,7 +30,7 @@ vi.mock("../realtime/useRealtimeEvents", () => ({
   useRealtimeEvents: (source: CapturedSource) => {
     realtime.source = source;
     return {
-      items: [],
+      items: realtime.items,
       connection: "idle",
       error: "",
       cursor: 0,
@@ -65,7 +68,9 @@ function mockRunDetail() {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.useRealTimers();
   realtime.source = null;
+  realtime.items = [];
 });
 
 describe("RunDetailPage timeline recovery", () => {
@@ -122,5 +127,133 @@ describe("RunDetailPage timeline recovery", () => {
     expect(request).toHaveBeenCalledWith("/task-control/tasks/run-1/events?after=3", { signal });
     expect(request).toHaveBeenCalledWith("/task-control/tasks/run-1/events?after=203", { signal });
     expect(request).toHaveBeenCalledWith("/task-control/tasks/run-1/events?after=205", { signal });
+  });
+
+  it("replays loaded events step by step, auto-plays at the selected speed, and exits cleanly", async () => {
+    vi.useFakeTimers();
+    realtime.items = [
+      {
+        event_id: "evt-1",
+        event_type: "execution.run.started",
+        aggregate_version: 1,
+        occurred_at: "2026-12-15T01:30:04Z",
+        payload: { tool: "alpha" },
+      },
+      {
+        event_id: "evt-2",
+        event_type: "execution.step.failed",
+        aggregate_version: 2,
+        occurred_at: "2026-12-15T01:30:05Z",
+        payload: { tool: "beta", error: "boom" },
+      },
+      {
+        event_id: "evt-3",
+        event_type: "execution.step.succeeded",
+        aggregate_version: 3,
+        occurred_at: "2026-12-15T01:30:06Z",
+        payload: { tool: "beta" },
+      },
+    ];
+    mockRunDetail();
+    render(<RunDetailPage runId="run-1" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    const eventPanel = () =>
+      [...document.querySelectorAll(".panel")].find(
+        (panel) => panel.querySelector("h2")?.textContent === "执行事件",
+      )!;
+    const rows = () => eventPanel().querySelectorAll(".trace-row");
+    const count = () => eventPanel().querySelector(".panel-head .more")?.textContent;
+    expect(rows()).toHaveLength(3);
+    expect(count()).toBe("3 条 · #3");
+
+    fireEvent.click(screen.getByRole("button", { name: "回放事件" }));
+    expect(rows()).toHaveLength(1);
+    expect(count()).toBe("1 / 3 条");
+    expect((screen.getByRole("button", { name: "上一步" }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
+    expect(rows()).toHaveLength(2);
+    expect(rows()[1].textContent).toContain("boom");
+    expect(count()).toBe("2 / 3 条");
+
+    fireEvent.click(screen.getByRole("button", { name: "4x" }));
+    fireEvent.click(screen.getByRole("button", { name: "播放" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(225);
+    });
+    expect(rows()).toHaveLength(3);
+    expect(count()).toBe("3 / 3 条");
+    expect(screen.getByRole("button", { name: "暂停" })).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(225);
+    });
+    expect(screen.getByRole("button", { name: "播放" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: "下一步" }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "上一步" }));
+    expect(rows()).toHaveLength(2);
+    expect(count()).toBe("2 / 3 条");
+
+    fireEvent.click(screen.getByRole("button", { name: "退出回放" }));
+    expect(rows()).toHaveLength(3);
+    expect(count()).toBe("3 条 · #3");
+    expect(screen.queryByRole("group", { name: "事件回放" })).toBeNull();
+    expect(screen.getByRole("button", { name: "回放事件" })).toBeTruthy();
+  });
+
+  it("resets replay state after selecting another run", async () => {
+    vi.useFakeTimers();
+    realtime.items = [
+      {
+        event_id: "evt-1",
+        event_type: "execution.run.started",
+        aggregate_version: 1,
+        occurred_at: "2026-12-15T01:30:04Z",
+        payload: {},
+      },
+      {
+        event_id: "evt-2",
+        event_type: "execution.step.succeeded",
+        aggregate_version: 2,
+        occurred_at: "2026-12-15T01:30:05Z",
+        payload: {},
+      },
+      {
+        event_id: "evt-3",
+        event_type: "execution.run.succeeded",
+        aggregate_version: 3,
+        occurred_at: "2026-12-15T01:30:06Z",
+        payload: {},
+      },
+    ];
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/agent/runs/run-1") return detail;
+      if (url === "/agent/runs/run-2") return { ...detail, id: "run-2", question: "第二条运行" };
+      if (url.startsWith("/runs/")) return url.endsWith("/deliveries") ? [] : { run_id: "run-1", status: "none", files: [] };
+      throw new Error(`未预期的请求 ${url}`);
+    });
+
+    const { rerender } = render(<RunDetailPage runId="run-1" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "回放事件" }));
+    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
+    expect(document.querySelectorAll(".trace-row")).toHaveLength(2);
+    expect(screen.getByRole("group", { name: "事件回放" })).toBeTruthy();
+
+    rerender(<RunDetailPage runId="run-2" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByRole("heading", { level: 1, name: "第二条运行" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "事件回放" })).toBeNull();
+    expect(screen.getByRole("button", { name: "回放事件" })).toBeTruthy();
+    expect(document.querySelectorAll(".trace-row")).toHaveLength(3);
   });
 });
