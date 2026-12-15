@@ -24,6 +24,7 @@ import { currentWorkspaceRoot } from "../workspace-root";
 import { fetchRunLineageTree } from "./agent-command-center/api";
 import { RunTree } from "./agent-command-center/RunTree";
 import type { AgentNode } from "./agent-command-center/types";
+import { runModelFromDefinition, runNameFromDefinition } from "./agent-command-center/runDefinition";
 import { RunDeliveries } from "./RunDeliveries";
 import { runDetailTraceEntry } from "./runDetailTrace";
 
@@ -538,6 +539,13 @@ export function RunDetailPage({ runId }: { runId: string }) {
   const controlStatus = currentControl?.status || detail.status;
   const terminal = ["succeeded", "failed", "cancelled"].includes(controlStatus);
   const title = detail.question?.trim() || "（无问题描述）";
+  const agentName = runNameFromDefinition(detail);
+  const agentLabel = agentName || detail.agent_id?.trim() || "未提供";
+  const agentSubtitle = agentName || (detail.agent_id?.trim() ? detail.agent_id.trim().slice(0, 8) : "未提供");
+  const modelLabel =
+    detail.model?.trim() || detail.model_profile_name?.trim() || runModelFromDefinition(detail) || "未提供";
+  const knowledgeBaseId = detail.knowledge_base_id?.trim() || null;
+  const knowledgeBaseSubtitle = knowledgeBaseId ? knowledgeBaseId.slice(0, 8) : "未提供";
   const connectionMeta = CONNECTION_META[connection];
   const eventsError = error ?? runEvents.error;
 
@@ -552,7 +560,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
         </button>
         <div style={{ minWidth: 0 }}>
           <h1>{title.length > 72 ? `${title.slice(0, 72)}…` : title}</h1>
-          <p>{`${detail.id.slice(0, 8)} · 自动路由 · 全部知识库 · ${fmtTime(null)}`}</p>
+          <p>{`${detail.id.slice(0, 8)} · ${agentSubtitle} · ${knowledgeBaseSubtitle} · ${fmtTime(detail.created_at)}`}</p>
         </div>
         <div className="actions">
           {connection ? (
@@ -601,15 +609,15 @@ export function RunDetailPage({ runId }: { runId: string }) {
                 <dt>步骤数</dt>
                 <dd>{steps.length}</dd>
                 <dt>Agent</dt>
-                <dd>自动路由</dd>
+                <dd title={detail.agent_id ? `Agent ID: ${detail.agent_id}` : undefined}>{agentLabel}</dd>
                 <dt>模型</dt>
-                <dd title="">平台默认模型</dd>
+                <dd>{modelLabel}</dd>
                 <dt>知识库</dt>
-                <dd>—</dd>
+                <dd className={knowledgeBaseId ? "mono" : undefined}>{knowledgeBaseId || "未提供"}</dd>
                 <dt>开始</dt>
-                <dd>{fmtTime(null)}</dd>
+                <dd>{fmtTime(detail.created_at)}</dd>
                 <dt>更新</dt>
-                <dd>{fmtTime(null)}</dd>
+                <dd>{fmtTime(detail.updated_at)}</dd>
                 <dt>会话</dt>
                 <dd className="mono">{detail.conversation_id || "—"}</dd>
                 <dt>权限模式</dt>

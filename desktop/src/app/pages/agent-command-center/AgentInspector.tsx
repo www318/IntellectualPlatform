@@ -31,6 +31,7 @@ import type {
   TimelineEntry,
 } from "./types";
 import { isFailed } from "./layout";
+import { runModelFromDefinition } from "./runDefinition";
 
 const TABS = [
   { id: "overview", label: "概览" },
@@ -733,22 +734,6 @@ function parseCapability(raw: string | null | undefined): RunCapabilitySnapshot 
   } catch {
     return null;
   }
-}
-
-function runModelFromDefinition(detail: RunDetail | null): string | null {
-  const raw = detail?.definition_snapshot;
-  if (!raw) return null;
-  let snapshot: unknown = raw;
-  if (typeof raw === "string") {
-    try {
-      snapshot = JSON.parse(raw);
-    } catch {
-      return null;
-    }
-  }
-  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return null;
-  const value = (snapshot as Record<string, unknown>).run_model;
-  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 function uniqueValue(values: Array<string | null | undefined>): string | null {

@@ -121,12 +121,16 @@ export interface AgentRunDetail {
   answer?: string | null;
   error?: string | null;
   agent_id?: string | null;
-  knowledge_base_id?: string;
+  knowledge_base_id?: string | null;
   conversation_id?: string | null;
   permission_mode?: PermissionMode;
   model_profile_name?: string | null;
   model?: string | null;
   model_provider_name?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  /** Persisted definition snapshot (including the actual name and run_model chosen for this run). */
+  definition_snapshot?: string | Record<string, unknown> | null;
   steps: AgentRunStep[];
   pending_approval_id?: string | null;
   approval_count?: number;

@@ -359,3 +359,79 @@ describe("RunDetailPage timeline recovery", () => {
     expect(screen.queryByRole("region", { name: "事件 #2 原始载荷" })).toBeNull();
   });
 });
+
+describe("RunDetailPage basic information", () => {
+  function infoValue(container: HTMLElement, label: string): string | null {
+    const section = [...container.querySelectorAll("section.panel")].find(
+      (panel) => panel.querySelector("h2")?.textContent === "基本信息",
+    );
+    const dt = [...(section?.querySelectorAll("dt") ?? [])].find(
+      (item) => item.textContent?.trim() === label,
+    );
+    return dt?.nextElementSibling?.textContent?.replace(/\s+/g, " ").trim() ?? null;
+  }
+
+  function mockDetail(overrides: Record<string, unknown>) {
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/agent/runs/run-1") return { ...detail, ...overrides };
+      if (url === "/runs/run-1/changes") return { run_id: "run-1", status: "none", files: [] };
+      if (url === "/runs/run-1/deliveries") return [];
+      throw new Error(`未预期的请求 ${url}`);
+    });
+  }
+
+  it("shows the persisted agent, model, knowledge base and timestamps instead of placeholders", async () => {
+    mockDetail({
+      agent_id: "agent-real-12345678",
+      knowledge_base_id: "kb-real-12345678",
+      definition_snapshot: JSON.stringify({
+        name: "Code Explorer",
+        run_model: "deepseek-flash",
+      }),
+    });
+    const { container } = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    await waitFor(() => expect(infoValue(container, "Agent")).toBe("Code Explorer"));
+    expect(infoValue(container, "模型")).toBe("deepseek-flash");
+    expect(infoValue(container, "知识库")).toBe("kb-real-12345678");
+    expect(infoValue(container, "开始")).not.toBe("—");
+    expect(infoValue(container, "更新")).not.toBe("—");
+    expect(container.textContent).not.toContain("自动路由");
+    expect(container.textContent).not.toContain("平台默认模型");
+
+    const subtitle = container.querySelector(".detail-head p")?.textContent ?? "";
+    expect(subtitle).toContain("Code Explorer");
+    expect(subtitle).toContain("kb-real-");
+  });
+
+  it("keeps explicit model fields ahead of the snapshot and does not invent missing details", async () => {
+    mockDetail({
+      model: "flash-direct",
+      model_profile_name: "profile-ignored",
+      definition_snapshot: JSON.stringify({ name: "Code Explorer", run_model: "snapshot-model" }),
+    });
+    const explicit = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+    await waitFor(() => expect(infoValue(explicit.container, "模型")).toBe("flash-direct"));
+    explicit.unmount();
+
+    mockDetail({
+      model: null,
+      model_profile_name: "profile-pinned",
+      definition_snapshot: JSON.stringify({ name: "Code Explorer", run_model: "snapshot-model" }),
+    });
+    const profile = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+    await waitFor(() => expect(infoValue(profile.container, "模型")).toBe("profile-pinned"));
+    profile.unmount();
+
+    mockDetail({ definition_snapshot: "{not-json" });
+    const malformed = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+    expect(infoValue(malformed.container, "Agent")).toBe("未提供");
+    expect(infoValue(malformed.container, "模型")).toBe("未提供");
+    expect(infoValue(malformed.container, "知识库")).toBe("未提供");
+  });
+});
