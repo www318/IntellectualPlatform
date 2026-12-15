@@ -19,6 +19,7 @@ import type { RealtimeConnection } from "../realtime/realtime";
 import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
 import { useNavigate } from "../router";
 import { EmptyState, ErrorState, EventReplayBar, PageHead, RunStatusChip, TraceFeed, useEventReplay } from "../ui";
+import { runModelFromDefinition, runNameFromDefinition } from "./agent-command-center/runDefinition";
 
 function toItem(envelope: Envelope, sequence: number): RunEventItem {
   return {
@@ -208,7 +209,7 @@ function RunList({
             <span className="agent-run-main">
               <span className="agent-run-title">{title}</span>
               <span className="agent-run-sub">
-                {run.agent_name || "自动路由"} · {fmtTime(run.updated_at)}
+                {run.agent_name?.trim() || "未提供"} · {fmtTime(run.updated_at)}
               </span>
             </span>
           </button>
@@ -589,6 +590,25 @@ function DetailPanel({
   const summary = runs.find((run) => run.id === runId);
   const title = summary?.question?.trim() || detail?.question?.trim() || "（无问题描述）";
   const status = detail?.status ?? summary?.status ?? "";
+  const agentLabel =
+    runNameFromDefinition(detail) ||
+    summary?.agent_name?.trim() ||
+    detail?.agent_id?.trim() ||
+    summary?.agent_id?.trim() ||
+    "未提供";
+  const modelLabel =
+    detail?.model?.trim() ||
+    detail?.model_profile_name?.trim() ||
+    runModelFromDefinition(detail) ||
+    summary?.model?.trim() ||
+    summary?.model_profile_name?.trim() ||
+    "未提供";
+  const knowledgeBaseLabel =
+    summary?.knowledge_base_name?.trim() ||
+    detail?.knowledge_base_id?.trim() ||
+    summary?.knowledge_base_id?.trim() ||
+    "未提供";
+  const createdAt = summary?.created_at || detail?.created_at;
   const active = isActiveRunStatus(status);
   const tokens = usageTotals(events);
   const cost = runId ? costByRun(costs).get(runId) : undefined;
@@ -621,9 +641,8 @@ function DetailPanel({
         <div className="agent-timeline-title">
           <h2>{title}</h2>
           <p>
-            {(runId ?? "").slice(0, 8)} · {summary?.agent_name || "自动路由"} ·{" "}
-            {summary?.model || "平台默认模型"} · {summary?.knowledge_base_name || "全部知识库"}
-            {summary ? ` · ${fmtTime(summary.created_at)}` : ""}
+            {(runId ?? "").slice(0, 8)} · {agentLabel} · {modelLabel} · {knowledgeBaseLabel}
+            {createdAt ? ` · ${fmtTime(createdAt)}` : ""}
           </p>
         </div>
         <div className="agent-timeline-actions">

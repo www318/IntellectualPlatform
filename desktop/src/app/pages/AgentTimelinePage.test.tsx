@@ -50,11 +50,11 @@ const summary = {
   updated_at: "2026-12-15T01:31:11Z",
   conversation_id: null,
   agent_id: null,
-  agent_name: null,
+  agent_name: "Knowledge Assistant",
   knowledge_base_id: "kb-1",
-  knowledge_base_name: "全部知识库",
+  knowledge_base_name: "UX31 Seed",
   step_count: 0,
-  model: "平台默认模型",
+  model: "deepseek-flash",
 };
 
 function mockTimeline() {
@@ -742,5 +742,103 @@ describe("AgentTimelinePage run status", () => {
 
     expect(document.querySelector(".agent-current-state")?.textContent).toBe("正在重连事件流");
     expect(screen.queryByRole("button", { name: "重新连接" })).toBeNull();
+  });
+
+  it("uses the real detail definition snapshot when the list summary has no run metadata", async () => {
+    const detail = {
+      id: "supervisor-1",
+      question: summary.question,
+      status: "partial",
+      created_at: summary.created_at,
+      updated_at: summary.updated_at,
+      agent_id: "agent-detail-1234",
+      knowledge_base_id: "kb-detail-5678",
+      definition_snapshot: JSON.stringify({
+        name: "Knowledge Assistant",
+        run_model: "deepseek-flash",
+      }),
+      steps: [],
+      answer: null,
+      error: null,
+    };
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/agent/runs?limit=50") {
+        return [
+          {
+            ...summary,
+            agent_id: null,
+            agent_name: null,
+            knowledge_base_id: "",
+            knowledge_base_name: null,
+            model: null,
+            model_profile_name: null,
+          },
+        ];
+      }
+      if (url === "/agent/runs/supervisor-1") return detail;
+      if (url === "/agent/runs/supervisor-1/tool-executions") {
+        return { run_id: "supervisor-1", executions: [], uncertain_count: 0 };
+      }
+      if (url === "/costs?limit=200") return [];
+      throw new Error(`未预期的请求 ${url}`);
+    });
+
+    render(<AgentTimelinePage runId="supervisor-1" />);
+    await waitFor(() =>
+      expect(document.querySelector(".agent-timeline-title p")?.textContent).toContain(
+        "Knowledge Assistant",
+      ),
+    );
+    const meta = document.querySelector(".agent-timeline-title p")?.textContent ?? "";
+    expect(meta).toContain("deepseek-flash");
+    expect(meta).toContain("kb-detail-5678");
+    expect(document.body.textContent).not.toContain("自动路由");
+    expect(document.body.textContent).not.toContain("平台默认模型");
+    expect(document.body.textContent).not.toContain("全部知识库");
+  });
+
+  it("labels missing run metadata as unavailable instead of guessing defaults", async () => {
+    const noMeta = {
+      ...summary,
+      agent_id: null,
+      agent_name: null,
+      knowledge_base_id: "",
+      knowledge_base_name: null,
+      model: null,
+      model_profile_name: null,
+    };
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/agent/runs?limit=50") return [noMeta];
+      if (url === "/agent/runs/supervisor-1") {
+        return {
+          id: "supervisor-1",
+          question: summary.question,
+          status: "partial",
+          created_at: summary.created_at,
+          updated_at: summary.updated_at,
+          steps: [],
+          answer: null,
+          error: null,
+        };
+      }
+      if (url === "/agent/runs/supervisor-1/tool-executions") {
+        return { run_id: "supervisor-1", executions: [], uncertain_count: 0 };
+      }
+      if (url === "/costs?limit=200") return [];
+      throw new Error(`未预期的请求 ${url}`);
+    });
+
+    render(<AgentTimelinePage runId="supervisor-1" />);
+    await waitFor(() =>
+      expect(document.querySelector(".agent-timeline-title p")?.textContent).toContain("未提供"),
+    );
+    const meta = document.querySelector(".agent-timeline-title p")?.textContent ?? "";
+    expect(meta).toContain("未提供 · 未提供 · 未提供");
+    expect(document.querySelector(".agent-run-sub")?.textContent).toContain("未提供");
+    expect(document.body.textContent).not.toContain("自动路由");
+    expect(document.body.textContent).not.toContain("平台默认模型");
+    expect(document.body.textContent).not.toContain("全部知识库");
   });
 });
