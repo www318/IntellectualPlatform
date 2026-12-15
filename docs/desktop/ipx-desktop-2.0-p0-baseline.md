@@ -1,6 +1,6 @@
 # IPX Desktop 2.0 — P0 工程验收基线
 
-日期：2026-12-15。阶段：**P0 / 阶段 0 工程审计**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)。
+日期：2026-12-15。阶段：**P0 / 阶段 0 工程审计**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)；依赖、CSS 冲突、API/权限深审计见 [P0 深审计](ipx-desktop-2.0-p0-deep-audit.md)。
 
 **结论：本地工程基线可复验通过；GitHub Actions 基线仍未通过，原因是外部计费阻塞而不是代码步骤失败。P0 不宣布完整通过，P1 之前需要恢复 Actions 并重跑。**
 
@@ -107,9 +107,9 @@ flowchart LR
   P4 --> P5["P5 Release<br/>E2E · 安全 · 性能 · macOS 安装包"]
 ```
 
-已满足：页面/路由清单、CSS 解析与选择器审计、本地 build/test/Rust/原生启动 smoke、Actions 失败归因。
+已满足：页面/路由清单、CSS 解析与选择器审计、本地 build/test/Rust/原生启动 smoke、Actions 失败归因；2026-12-15 深审计补齐组件依赖图、CSS 冲突来源、API 与权限静态映射和可重复生成脚本（`desktop/scripts/audit-desktop-2.0.mjs`、`scripts/audit_desktop_permissions.py`）。
 
-未满足（P0 退出前）：Actions 需恢复并重跑；为清单/计数加可重复生成检查；补组件依赖分析、CSS 冲突来源分层、API 与权限映射、完整技术债优先级。**这些不能因为本地测试全绿而跳过。**
+仍未满足（P0 退出前）：GitHub Actions 需 owner 恢复计费后在同一 head 重跑；深审计已补齐 P0 本地产出物，**不能因为本地测试全绿而跳过 Actions 结论**。
 
 ## 8. 边界
 
