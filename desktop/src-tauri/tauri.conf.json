@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Pegasus",
+  "productName": "IPX",
   "version": "0.1.0",
   "identifier": "ai.ipx.desktop",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Pegasus",
+        "title": "IPX · Enterprise AI Workspace",
         "width": 1440,
         "height": 900,
         "minWidth": 900,
@@ -21,7 +21,10 @@
         "resizable": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": { "x": 14, "y": 27 }
+        "trafficLightPosition": {
+          "x": 14,
+          "y": 27
+        }
       }
     ],
     "security": {
