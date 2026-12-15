@@ -36,6 +36,15 @@ describe("agent-command-center api", () => {
     expect(runs.map((run) => run.run_id)).toEqual(["root"]);
   });
 
+  it("根运行列表按服务端 root_run_id 排除被当作 root 返回的子运行", async () => {
+    request.mockResolvedValue([
+      { id: "child", status: "completed", parent_run_id: "root", root_run_id: "root" },
+      { id: "root", status: "completed", root_run_id: "root", updated_at: "2026-12-05T10:00:00Z" },
+    ]);
+    const runs = await fetchActiveRootRuns(20);
+    expect(runs.map((run) => run.run_id)).toEqual(["root"]);
+  });
+
   it("事件分页保留 after / limit 与 next_after", async () => {
     request.mockResolvedValue({
       events: [

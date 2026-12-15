@@ -104,3 +104,38 @@ def test_conversations_and_runs_are_scoped_to_the_caller():
                           ).fetchone()["n"] == 1
     finally:
         db.close()
+
+
+def test_agent_run_list_exposes_lineage_for_command_center_root_filter():
+    from fastapi.testclient import TestClient
+
+    from conftest import register_account, seed_agent, seed_child_run, seed_root_run
+    from services.api.main import app
+
+    account = register_account("Task Navigator Lineage")
+    tenant_id = account["user"]["tenant_id"]
+    user_id = account["user"]["id"]
+    db = database.connect(tenant_id)
+    try:
+        agent_id = seed_agent(db, tenant_id, user_id, "Lineage Worker")
+        root_id = seed_root_run(db, tenant_id, user_id, agent_id)
+        child_id = seed_child_run(
+            db,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            agent_id=agent_id,
+            parent_run_id=root_id,
+            root_run_id=root_id,
+            step_id="lineage-1",
+        )
+    finally:
+        db.close()
+
+    with TestClient(app) as client:
+        rows = client.get("/api/agent/runs?limit=10", headers=_headers(account))
+        assert rows.status_code == 200
+        by_id = {item["id"]: item for item in rows.json()}
+        assert by_id[root_id]["parent_run_id"] is None
+        assert by_id[root_id]["root_run_id"] == root_id
+        assert by_id[child_id]["parent_run_id"] == root_id
+        assert by_id[child_id]["root_run_id"] == root_id

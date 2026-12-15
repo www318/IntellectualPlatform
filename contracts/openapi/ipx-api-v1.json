@@ -1712,6 +1712,17 @@
             ],
             "title": "Model Provider Name"
           },
+          "parent_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Run Id"
+          },
           "permission_mode": {
             "title": "Permission Mode",
             "type": "string"
@@ -1719,6 +1730,17 @@
           "question": {
             "title": "Question",
             "type": "string"
+          },
+          "root_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Root Run Id"
           },
           "status": {
             "title": "Status",

@@ -642,6 +642,8 @@ class AgentRunListItem(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     id: str
+    parent_run_id: str | None = None
+    root_run_id: str | None = None
     question: str
     status: str
     created_at: Any = None
@@ -2533,7 +2535,7 @@ def list_agent_runs(limit: int = Query(default=20, ge=1, le=100),
     and the audit log instead, so this endpoint never widens to the tenant.
     """
     rows = db.execute(
-        "SELECT r.id,r.question,r.status,r.created_at,r.updated_at,r.conversation_id,r.agent_id,"
+        "SELECT r.id,r.parent_run_id,r.root_run_id,r.question,r.status,r.created_at,r.updated_at,r.conversation_id,r.agent_id,"
         "r.knowledge_base_id,r.permission_mode,r.definition_snapshot,a.name AS agent_name,k.name AS knowledge_base_name,"
         "(SELECT COUNT(*) FROM agent_run_steps s WHERE s.run_id=r.id) AS step_count "
         "FROM agent_runs r "

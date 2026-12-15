@@ -1,6 +1,6 @@
 # IPX Desktop 2.0 — P2 Agent Command Center
 
-日期：2026-12-15。状态：**进行中，已完成 Run Context Bar 两刀（操作分层与信息密度；真实长标题/多 Agent 回退修正）、Team Run → 指挥中心深链接修正与画布容器自适应**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置主题与组件契约见 [P1 Design System](ipx-desktop-2.0-p1-design-system.md)。
+日期：2026-12-15。状态：**进行中，已完成五刀：Run Context Bar 操作分层与信息密度、真实长标题/多 Agent 回退修正、Team Run → 指挥中心深链接修正、画布容器自适应，以及 Task Navigator 根运行过滤**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置主题与组件契约见 [P1 Design System](ipx-desktop-2.0-p1-design-system.md)。
 
 ## 1. 这刀改什么
 
@@ -114,6 +114,19 @@
 
 自动适配验证通过并不意味着 tree 布局在任意宽度下都无遮挡；手动缩放导致的视口外节点仍可通过滚动到达。真实浏览器证据截图：`command-center-canvas-resize-initial-1440x900.png`、`command-center-canvas-resize-after-1440x900.png`。自动化为 `npx vitest run src/app/pages/agent-command-center/AgentTreeCanvas.test.tsx`（3 passed）；全量 Vitest **73 files / 494 tests passed**（`vitest-canvas-resize.log`），typecheck RC0（`typecheck-canvas-resize.log`），build RC0 12.53s（`desktop-build-canvas-resize.log`，既有大 chunk warning）。
 
-## 8. 边界
+## 8. 第五轮：Task Navigator 的 TEAM RUNS 只显示根运行
 
-当前四刀仍只是 P2 的开头，不等同 P2 完成：Agent Command Center 的任务树/Agent Tree/依赖 DAG 展开、节点边交互、Inspector 的数据覆盖、时间线过滤与回放、多 Run 切换、事件 SSE 去重/重连、长时运行性能、网格拖拽/键盘完整路径仍未在这轮重做；P1 的完整组件 token/density 与逐页验收也仍未完成。无新后端接口，无权限边界变化。Task Navigator 的搜索/浏览仍只取最新 `/agent/runs?limit=100` 的前 20 个 root（搜「修复闭环」仍为 0），旧运行现在可凭显式深链（例如 Team Run 的「打开指挥中心」）到达，但未加服务端搜索/分页；直接以 child id 进入指挥中心时地址仍保留 child id，画面显示其归属根 TeamRun，当前选中项为根节点。Canvas 自动适配现在覆盖容器尺寸变化（用户手动缩放/重置/拖动优先，点「适配」或按 `0` 恢复跟随），本轮没有新增拖拽节点坐标或自动聚焦。
+用真实的多 Agent Team Run 复核 Task Navigator 时发现：`TEAM RUNS` 列表来自 `/agent/runs` 最新 100 条，再由客户端筛选后取前 20。但该接口原先既没有 SELECT、也没有在 `AgentRunListItem` 暴露 `parent_run_id` / `root_run_id`，于是 `fetchActiveRootRuns` 的“只保留 root”条件对所有行都为真。真实租户的 100 条窗口里有 **29 条委派子运行**；旧投影 top20 只有 **15 条根**，混入 5 条 child（`32a6fc80`、`1f4bc283`、`15ac2ff5`、`287ed431`、`f630e4e7`），点中它们会把子运行当成独立 Team Run 显示。
+
+本轮不新增路由，不改租户/用户 scope：
+
+- 服务端 `services/api/routers/agent.py:641` 的 `AgentRunListItem` 增补可空的 `parent_run_id` / `root_run_id`；`list_agent_runs`（`:2529`，SELECT 在 `:2538`）读取 `r.parent_run_id,r.root_run_id` 并回传；生成的 `contracts/openapi/ipx-api-v1.json` 同步这两个 optional 字段。
+- 客户端 `desktop/src/app/pages/agent-command-center/api.ts:50` 的 `fetchActiveRootRuns` 只保留 `root_run_id === run_id` 的真根运行；老服务端未返回 lineage 时仅退回既有的 `!root_run_id && !parent_run_id`，不把未知状态误判为 child。`desktop/src/app/pages/agent-command-center/api.test.ts:39` 增加子/根混排的回归；`tests/test_workbench_api.py:109` 增加真实 FastAPI + DB 测试，确认 root 的 `parent_run_id` 为空、`root_run_id` 自指，child 的两个 lineage 字段都指向 root。
+
+真实 Chrome（1440×900、light、本地 Compose API 更新后）对 100 条窗口的计算：**71 条根**（52 条 `root_run_id == id` + 19 条旧数据两个字段都为空）、29 条 child。修改后 Task Navigator 显示 20 项，显示 ID 与按新规则算出的 `expectedRootIds` 完全一致，旧投影会混入的 5 条 child 全部不再出现；点第 10 行多 Agent 根 `fe75ca7a…` 后，header 显示 R03 标题，画布为 2 个 Browser QA 节点。`command-center-task-roots.json` 的 10 个 checks 全为 true，console/page errors 为空；截图 `command-center-task-roots-1440x900.png`，脚本 `check-command-center-task-roots.cjs`，日志 `command-center-task-roots.log`。
+
+自动化：`npx vitest run src/app/pages/agent-command-center/api.test.ts` → **6 passed**（`vitest-root-lineage-targeted.log`）；`pytest -q tests/test_workbench_api.py` → **2 passed**（`pytest-root-lineage.log`）；全量 Vitest **73 files / 495 tests passed**（`vitest-root-lineage.log`），typecheck RC0（`typecheck-root-lineage.log`），build RC0 11.68s（`desktop-build-root-lineage.log`，既有大 chunk warning）。
+
+## 9. 边界
+
+当前五刀仍只是 P2 的开头，不等同 P2 完成：Agent Command Center 的任务树/Agent Tree/依赖 DAG 展开、节点边交互、Inspector 的数据覆盖、时间线过滤与回放、多 Run 切换、事件 SSE 去重/重连、长时运行性能、网格拖拽/键盘完整路径仍未在这轮重做；P1 的完整组件 token/density 与逐页验收也仍未完成。本轮没有新增端点，不改变 tenant/user scope 或权限边界；只给既有 `/api/agent/runs` 响应增加可选 lineage 字段。Task Navigator 的搜索/浏览仍只取最新 `/agent/runs?limit=100` 这一个窗口、再按更新时间取 20 个 root：现在不会再混入 child，但仍没有服务端搜索、分页或更大窗口；旧运行可凭显式深链（例如 Team Run 的「打开指挥中心」）到达。直接以 child id 进入指挥中心时地址仍保留 child id，画面显示其归属根 TeamRun，当前选中项为根节点。Canvas 自动适配现在覆盖容器尺寸变化（用户手动缩放/重置/拖动优先，点「适配」或按 `0` 恢复跟随），本轮没有新增拖拽节点坐标或自动聚焦。

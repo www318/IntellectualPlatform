@@ -44,13 +44,17 @@ export function fetchRunChildren(
  * 正在执行的根运行，作为指挥中心的任务入口列表。
  *
  * `/agent/runs` 按最近更新返回，子运行也占名额；只取 `limit` 条再过滤会把
- * 根运行挤出列表。这里先取可用的最大窗口，过滤后再按更新时间截断。
+ * 根运行挤出列表。服务端会同时返回 lineage（老服务端没有时退回 parent_run_id），
+ * 这里先取可用最大窗口，只用 root 行，再按更新时间截断。
  */
 export async function fetchActiveRootRuns(limit = 20): Promise<AgentNode[]> {
   const raw = await client.request<Record<string, unknown>[]>(`/agent/runs?limit=100`);
   return (raw ?? [])
     .map(normalizeRun)
-    .filter((run) => !run.parent_run_id)
+    .filter(
+      (run) =>
+        run.root_run_id === run.run_id || (!run.root_run_id && !run.parent_run_id),
+    )
     .sort((a, b) => timestamp(b.updated_at ?? b.created_at) - timestamp(a.updated_at ?? a.created_at))
     .slice(0, limit);
 }
