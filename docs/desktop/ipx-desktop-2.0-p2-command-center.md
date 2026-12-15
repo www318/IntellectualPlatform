@@ -1,6 +1,6 @@
 # IPX Desktop 2.0 — P2 Agent Command Center
 
-日期：2026-12-15。状态：**进行中，已完成 Run Context Bar 两刀（操作分层与信息密度；真实长标题/多 Agent 回退修正）**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置主题与组件契约见 [P1 Design System](ipx-desktop-2.0-p1-design-system.md)。
+日期：2026-12-15。状态：**进行中，已完成 Run Context Bar 两刀（操作分层与信息密度；真实长标题/多 Agent 回退修正）与 Team Run → 指挥中心深链接修正**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置主题与组件契约见 [P1 Design System](ipx-desktop-2.0-p1-design-system.md)。
 
 ## 1. 这刀改什么
 
@@ -74,6 +74,24 @@
 
 同一轮也观察到 Task Navigator 的真实边界：`fetchActiveRootRuns(limit=20)` 只从 `/agent/runs?limit=100` 最新 100 条中截 20 个 root，搜「修复闭环」返回 0 个；更早的 3 节点 fix-loop 不在这个窗口里。它不是本轮 context bar 的修改范围，后续需要服务端搜索/分页后再补，不能把它宣称为已解决。
 
-## 6. 边界
+## 6. 第三轮：Team Run → Agent 指挥中心的深链接
 
-当前两刀仍只是 P2 的开头，不等同 P2 完成：Agent Command Center 的任务树/Agent Tree/依赖 DAG 展开、节点边交互、Inspector 的数据覆盖、时间线过滤与回放、多 Run 切换、事件 SSE 去重/重连、长时运行性能、网格拖拽/键盘完整路径仍未在这轮重做；P1 的完整组件 token/density 与逐页验收也仍未完成。无新后端接口，无权限边界变化。
+前两刀修完顶栏后，用真实旧 Team Run 核对「打开指挥中心」时发现：`TeamsPage` 的按钮传了 `board.run.supervisor_run_id`，但地址跳转后页面仍然显示最新的一条 Code Explorer run，而不是该 Team Run 的 supervisor。
+
+真实复现（1440×900 Chrome，`deeplink-before.json`）：打开 `#/app/agent-command-center/d424c017-0fcd-4c7d-88f1-4a017dac0a05`，hash 保留了这个 id，页面标题却是「汇总今天的变更 / Agent Run #1abf4b7a · Code Explorer」；截图 `command-center-deeplink-before-1440x900.png`。根因有两层，必须一起修：
+
+1. `desktop/src/router.ts:199` 的 `ID_VIEWS` 漏了 `"agent-command-center"`。`parseRoute` 因而不解析第二段 id，`routeHash` 也不追加 id；`TeamsPage` 的 `navigate("agent-command-center", supervisor_run_id)` 在真实点击中从未把 supervisor id 写进地址。把该 view 加进 `ID_VIEWS` 后，`desktop/src/app/router.test.ts:79` 的 `ID_CASES` 也覆盖了它的往返序列化/解析。
+2. `desktop/src/app/pages/AgentCommandCenterPage.tsx:254` 的 `loadRoots` 只拿 `fetchActiveRootRuns(20)`，id 不在最近 20 个 root 时就静默落到 `list[0]`。新增 `resolveLinkedRoot(initialRunId)`（`:77`）：调用 `fetchRunTree(initialRunId)`，若传入的是委派子运行（`root_run_id` 与当前 `tree.root_run_id` 不同），再按 `root_run_id` 取真正的根树，优先返回 `tree.root_run_id` 对应节点。`loadRoots` 在 id 不在最近列表时调用它；加载失败给出「无法打开指定运行：…」而不是展示无关运行，成功则把 linked root 放到 roots 第一位并选中。不会修改 Team Run 数据或权限边界。
+
+真实数据：旧 TeamRun `b97ca877-c6f4-43d5-a541-86dab14adc37`（01:41:42Z）的 supervisor 是 `d424c017-0fcd-4c7d-88f1-4a017dac0a05`，有 3 个节点（Browser QA → Workspace Coder + Browser QA）。该 TeamRun 不在 `/agent/runs` 最新 100 条 root 的 top20 内（19 个 TeamRun 中 13 个如此）。本轮实测：
+
+- **Teams 页面真实点击**（`deeplink-after-teams-navigation.json`）：打开 `#/app/teams/b97ca877…`，点「打开指挥中心」→ `#/app/agent-command-center/d424c017…`，标题是「[修复闭环] 源 QA run c962da24…：B02 验收失败：点击减一后计数未减少。」，副标题「Browser QA Fix Loop · Team Run #b97ca877」，画布 3 个节点，errors 为空；截图 `command-center-deeplink-teams-after-1440x900.png`。
+- **直接 root 深链**（`deeplink-after-root.json`）：同一地址正确打开 d424；导航当前项是第一行 d424，随后才是最新 Code Explorer；errors 为空。
+- **委派子运行深链**（`deeplink-after-child.json`）：直接打开 Workspace Coder 子运行 `dcab7779…` 时，地址保留 id，页面显示它真正归属的 Team Run 根、当前项 d424、3 个节点，errors 为空。
+- 自动化：`AgentCommandCenterPage.test.tsx:184` 新增「深链接指向最近列表之外的 Team Run 时，不会被最新运行替换」，mock latest 列表只有 `root-1`、route id 为 `old-root`，断言当前导航为旧 Team、header 为 `Agent Run #old-root · Browser QA`、画布包含旧子节点；`router.test.ts` 的 ID_CASES 增加该 view。`npx vitest run src/app/router.test.ts src/app/pages/AgentCommandCenterPage.test.tsx` → **17 passed**；全量 Vitest **72 files / 491 tests passed**（`vitest-deeplink.log`），typecheck RC0，build RC0 12.42s（`desktop-build-deeplink.log`，既有大 chunk warning）。
+
+证据在 `build/desktop/qa/desktop-2.0/p2/`：`deeplink-{before,after-root,after-teams-navigation,after-child}.json`、`command-center-deeplink-{before,after,teams-after}-1440x900.png`、`check-command-center-deeplink-{root,teams,child}.cjs`、`vitest-deeplink.log`、`desktop-build-deeplink.log`。复跑脚本需要 Vite 1420/API 18000 与本机测试租户登录（`check-command-center-deeplink-teams.cjs` 还会从真实 team-runs 列表定位该旧 TeamRun）。
+
+## 7. 边界
+
+当前三刀仍只是 P2 的开头，不等同 P2 完成：Agent Command Center 的任务树/Agent Tree/依赖 DAG 展开、节点边交互、Inspector 的数据覆盖、时间线过滤与回放、多 Run 切换、事件 SSE 去重/重连、长时运行性能、网格拖拽/键盘完整路径仍未在这轮重做；P1 的完整组件 token/density 与逐页验收也仍未完成。无新后端接口，无权限边界变化。Task Navigator 的搜索/浏览仍只取最新 `/agent/runs?limit=100` 的前 20 个 root（搜「修复闭环」仍为 0），旧运行现在可凭显式深链（例如 Team Run 的「打开指挥中心」）到达，但未加服务端搜索/分页；直接以 child id 进入指挥中心时地址仍保留 child id，画面显示其归属根 TeamRun，当前选中项为根节点。

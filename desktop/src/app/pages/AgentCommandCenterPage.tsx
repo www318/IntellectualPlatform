@@ -70,6 +70,25 @@ interface ChildStream {
   error: string;
 }
 
+/**
+ * 深链接可能指向不在最近列表里的 Team Run，或传进了一个委派子运行。
+ * 用运行树找到它真正归属的根节点，不能静默落回最新一条完全不同的运行。
+ */
+async function resolveLinkedRoot(initialRunId: string): Promise<AgentNode | null> {
+  let tree = await fetchRunTree(initialRunId);
+  const linked = tree.runs.find((run) => run.run_id === initialRunId) ?? tree.runs[0];
+  const lineageRoot = linked?.root_run_id;
+  if (lineageRoot && lineageRoot !== tree.root_run_id) {
+    tree = await fetchRunTree(lineageRoot);
+  }
+  return (
+    tree.runs.find((run) => run.run_id === tree.root_run_id) ??
+    tree.runs.find((run) => !run.parent_run_id) ??
+    tree.runs[0] ??
+    null
+  );
+}
+
 export function AgentCommandCenterPage() {
   const navigate = useNavigate();
   const { id: initialRunId } = useRoute();
@@ -237,8 +256,24 @@ export function AgentCommandCenterPage() {
     setListError(null);
     try {
       const list = await fetchActiveRootRuns(20);
-      setRoots(list);
-      const first = list.find((run) => run.run_id === initialRunId) ?? list[0];
+      let linkedRoot: AgentNode | null = null;
+      if (initialRunId && !list.some((run) => run.run_id === initialRunId)) {
+        try {
+          linkedRoot = await resolveLinkedRoot(initialRunId);
+        } catch (cause) {
+          throw new Error(
+            `无法打开指定运行：${cause instanceof Error ? cause.message : String(cause)}`,
+          );
+        }
+        if (!linkedRoot) throw new Error("无法打开指定运行：运行树为空");
+      }
+      let nextRoots = list;
+      if (linkedRoot) {
+        const linkedId = linkedRoot.run_id;
+        nextRoots = [linkedRoot, ...list.filter((run) => run.run_id !== linkedId)].slice(0, 20);
+      }
+      setRoots(nextRoots);
+      const first = linkedRoot ?? nextRoots.find((run) => run.run_id === initialRunId) ?? nextRoots[0];
       if (!first) {
         setActiveRootId(null);
         setRuns([]);

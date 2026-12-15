@@ -76,6 +76,7 @@ describe("带 id 的视图", () => {
   const ID_CASES: ReadonlyArray<[ViewName, string]> = [
     ["task-detail", "run-1"],
     ["agent-timeline", "run-1"],
+    ["agent-command-center", "run-1"],
     ["teams", "team-run-1"],
     ["plugin-detail", "plugin-1"],
     ["change-review-session", "session-1"],

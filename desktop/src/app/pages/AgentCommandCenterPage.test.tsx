@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const navigate = vi.fn();
-vi.mock("../router", () => ({ useNavigate: () => navigate, useRoute: () => ({ id: null }) }));
+const route = vi.hoisted(() => ({ id: null as string | null }));
+vi.mock("../router", () => ({ useNavigate: () => navigate, useRoute: () => ({ id: route.id }) }));
 
 const request = vi.fn();
 const stream = vi.fn();
@@ -145,6 +146,7 @@ function mockCenter(options: { events?: unknown[]; childEvents?: unknown[] } = {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  route.id = null;
 });
 
 describe("AgentCommandCenterPage", () => {
@@ -177,6 +179,51 @@ describe("AgentCommandCenterPage", () => {
     expect(screen.getByRole("tab", { name: "事件" }).getAttribute("aria-selected")).toBe("true");
     const panel = screen.getByRole("tabpanel", { name: /事件/ });
     expect(within(panel).getByText("检索财报")).toBeTruthy();
+  });
+
+  it("深链接指向最近列表之外的 Team Run 时，不会被最新运行替换", async () => {
+    route.id = "old-root";
+    mockCenter();
+    const fallback = request.getMockImplementation()!;
+    const oldRoot = run("old-root", {
+      root_run_id: null,
+      question: "历史团队任务",
+      agent_name: "Browser QA",
+      status: "completed",
+    });
+    const oldChild = run("old-child", {
+      parent_run_id: "old-root",
+      root_run_id: "old-root",
+      child_sequence: 0,
+      delegation_depth: 1,
+      question: "历史子任务",
+      agent_name: "Browser QA",
+      status: "completed",
+    });
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/runs/old-root/tree") {
+        return { root_run_id: "old-root", runs: [oldRoot, oldChild], count: 2 };
+      }
+      if (url === "/agent/runs/old-root") {
+        return { ...detail("old-root", "completed"), question: "历史团队任务" };
+      }
+      if (url === "/agent/runs/old-root/files-scope-audit") return [];
+      if (url.startsWith("/runs/old-root/events")) {
+        return { events: [], next_after: 0, terminal: true };
+      }
+      return fallback(path);
+    });
+
+    render(<AgentCommandCenterPage />);
+
+    const nav = await screen.findByRole("navigation", { name: "多 Agent 任务" });
+    const active = await within(nav).findByRole("button", { name: /历史团队任务/ });
+    expect(active.getAttribute("aria-current")).toBe("true");
+    expect(request).toHaveBeenCalledWith("/agent/runs?limit=100");
+    expect(await screen.findByText("Agent Run #old-root · Browser QA")).toBeTruthy();
+    const canvas = await screen.findByRole("group", { name: "Agent 任务拓扑" });
+    expect(await within(canvas).findByRole("button", { name: /历史子任务/ })).toBeTruthy();
   });
 
   it("画布节点支持方向键在拓扑中移动并保持 roving tabIndex", async () => {
