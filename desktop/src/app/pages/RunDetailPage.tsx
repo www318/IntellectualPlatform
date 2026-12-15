@@ -246,13 +246,25 @@ export function RunDetailPage({ runId }: { runId: string }) {
       return { item, cursor: next, terminal: item.event_type === "done" };
     },
     keyOf: (item) => item.event_id,
-    recover: async (after) => {
-      const page = await getControlTaskEvents(runId, after);
-      return {
-        items: (page.events as unknown as Envelope[]).map((event) => toItem(event, after + 1)),
-        cursor: page.next_after ?? after,
-        terminal: page.terminal,
-      };
+    recover: async (after, signal) => {
+      const items: RunEventItem[] = [];
+      let cursor = after;
+      let terminal = false;
+      for (;;) {
+        const page = await getControlTaskEvents(runId, cursor, signal);
+        const pageStart = cursor;
+        terminal = page.terminal;
+        cursor = page.next_after ?? cursor;
+        items.push(
+          ...(page.events as unknown as Envelope[]).map((event, index) =>
+            toItem(event, pageStart + index + 1),
+          ),
+        );
+        // terminal 只说明 run 已结束，不代表这一页取完了全部事件。
+        // 终态快照继续翻页直到空页；非终态的尾部交给 SSE 从 cursor 续传。
+        if (!terminal || page.events.length === 0 || cursor <= pageStart) break;
+      }
+      return { items, cursor, terminal };
     },
   });
   const events = runEvents.items;
