@@ -777,6 +777,7 @@ async def run_fix_loop(team_id: str, body: TeamFixLoopRequest,
                     tasks=result.get("tasks", []),
                     attempt_no=attempt_no,
                 )
+                payload["operation_id"] = f"team-fix-loop:{result['id']}"
                 recorded = runs_router.record_run_delivery(
                     str(result["id"]), runs_router.DeliveryAttemptCreate.model_validate(payload),
                     auth=auth, db=db,
@@ -784,6 +785,7 @@ async def run_fix_loop(team_id: str, body: TeamFixLoopRequest,
                 result["delivery_attempt"] = {
                     "id": recorded["id"], "attempt_no": recorded["attempt_no"],
                     "status": recorded["status"], "digest": recorded["digest"],
+                    "operation_id": recorded.get("operation_id"),
                 }
         db.commit()
 

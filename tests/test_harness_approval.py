@@ -338,3 +338,143 @@ def test_same_approval_cannot_authorize_a_second_dispatch(env):
     first, second = asyncio.run(twice())
     assert first == second == {"ok": True}
     assert calls == ["workspace_write"], "账本已成功的步骤不得再次执行"
+
+
+# ---------------------------------------------------------------------------
+# 12.3 R08：审批等待中“进程消失”后，决策仍要按原绑定处理
+# ---------------------------------------------------------------------------
+
+
+def _simulate_waiter_gone(env, monkeypatch):
+    """停在等待审批，然后不带清理地取消 gate —— 模拟进程在轮询中消失。
+
+    真正崩溃不会执行 ``_abort_wait``，所以这里把该清理函数替成 no-op，让
+    数据库里留下一个仍为 pending 的审批；后续步骤改用新的数据库连接。
+    """
+    async def scenario():
+        gate = _gate(env, wait_seconds=30)
+        monkeypatch.setattr(gate, "_abort_wait", lambda *args: None)
+        task = _start(env, gate)
+        await asyncio.sleep(0.15)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        return _approval_for(env)
+
+    approval = asyncio.run(scenario())
+    assert approval is not None
+    assert str(approval["status"]) == "pending"
+    return approval
+
+
+def test_r08_pending_approval_survives_restart_and_rejection_prevents_execution(env, monkeypatch):
+    from fastapi import BackgroundTasks
+    from fastapi import HTTPException
+
+    from services.api.routers.agent import decide_tool_approval
+    from services.api.routers.models import ToolApprovalDecisionRequest
+
+    approval = _simulate_waiter_gone(env, monkeypatch)
+
+    fresh = database.connect(env["tenant"])
+    try:
+        still = fresh.execute(
+            "SELECT status FROM tool_approvals WHERE id=? AND tenant_id=?",
+            (approval["id"], env["tenant"]),
+        ).fetchone()
+        assert str(still["status"]) == "pending"
+
+        async def reject():
+            return await decide_tool_approval(
+                approval["id"],
+                ToolApprovalDecisionRequest(decision="rejected", reason="R08 重启后拒绝"),
+                BackgroundTasks(),
+                {"sub": env["approver"], "tenant": env["tenant"]},
+                fresh,
+            )
+
+        response = asyncio.run(reject())
+        assert response["status"] == "rejected"
+        # HARNESS 路径由等待的外部 broker 收回运行权；broker 已消失时审批
+        # 终态仍落库，但运行保持等待（没有有效授权，不能被别的路径放行）。
+        assert _run_status(env) == "waiting_approval"
+
+        rows = fresh.execute(
+            "SELECT a.status AS approval_status,e.status AS execution_status "
+            "FROM tool_approvals a JOIN tool_executions e ON e.id=a.execution_id WHERE a.id=?",
+            (approval["id"],),
+        ).fetchone()
+        assert (str(rows["approval_status"]), str(rows["execution_status"])) == ("rejected", "rejected")
+
+        # 已拒绝的审批不能被第二个窗口再次处理。
+        with pytest.raises(HTTPException) as caught:
+            asyncio.run(reject())
+        assert caught.value.status_code == 409
+    finally:
+        fresh.close()
+    assert _run_status(env) == "waiting_approval"
+
+    # 没有有效授权，旧 gate 或新 gate 都不能把这次写入放行。
+    from services.agent_runtime.harness_approval import verify_approval_grant
+    from services.agent_runtime.harness_approval import ApprovalGrant
+
+    fresh = database.connect(env["tenant"])
+    try:
+        assert not verify_approval_grant(
+            fresh,
+            ApprovalGrant(approval_id=str(approval["id"]), step_id=STEP_ID),
+            tenant_id=env["tenant"], run_id=env["run"], step_id=STEP_ID,
+            tool_name="workspace_write", tool_id=env["tool"],
+            identity=_identity(env), arguments=ARGUMENTS,
+        )
+    finally:
+        fresh.close()
+
+
+def test_r08_expired_pending_approval_is_closed_after_restart_and_never_executes(env, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from fastapi import BackgroundTasks
+    from fastapi import HTTPException
+
+    from services.api.routers.agent import decide_tool_approval
+    from services.api.routers.models import ToolApprovalDecisionRequest
+
+    approval = _simulate_waiter_gone(env, monkeypatch)
+
+    fresh = database.connect(env["tenant"])
+    try:
+        fresh.execute(
+            "UPDATE tool_approvals SET expires_at=? WHERE id=? AND tenant_id=?",
+            (datetime.now(UTC) - timedelta(minutes=1), approval["id"], env["tenant"]),
+        )
+        fresh.commit()
+
+        async def expired_decision():
+            return await decide_tool_approval(
+                approval["id"],
+                ToolApprovalDecisionRequest(decision="approved"),
+                BackgroundTasks(),
+                {"sub": env["approver"], "tenant": env["tenant"]},
+                fresh,
+            )
+
+        with pytest.raises(HTTPException) as caught:
+            asyncio.run(expired_decision())
+        assert caught.value.status_code == 410
+
+        row = fresh.execute(
+            "SELECT a.status AS approval_status,e.status AS execution_status "
+            "FROM tool_approvals a JOIN tool_executions e ON e.id=a.execution_id WHERE a.id=?",
+            (approval["id"],),
+        ).fetchone()
+        assert (str(row["approval_status"]), str(row["execution_status"])) == ("expired", "expired")
+        assert _run_status(env) == "waiting_approval"
+        # 已过期后重复确认仍被拒绝。
+        with pytest.raises(HTTPException) as again:
+            asyncio.run(expired_decision())
+        assert again.value.status_code == 409
+    finally:
+        fresh.close()

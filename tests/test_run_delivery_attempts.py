@@ -118,3 +118,74 @@ def test_delivery_attempt_validates_parent_and_attempt_number():
             assert missing_run.status_code == 404
     finally:
         db.close()
+
+
+def test_r10_delivery_operation_replays_committed_record_and_allows_a_new_round():
+    account, db, run_id = _make_run()
+    tenant = account["user"]["tenant_id"]
+    try:
+        with TestClient(app) as client:
+            headers = {"Authorization": f"Bearer {account['access_token']}"}
+            first_payload = _attempt(1, status="failed")
+            first_payload["operation_id"] = "r10-delivery-op-1"
+            first = client.post(
+                f"/api/runs/{run_id}/deliveries", headers=headers, json=first_payload
+            )
+            assert first.status_code == 201, first.text
+            committed = first.json()
+            assert committed["operation_id"] == "r10-delivery-op-1"
+
+            # The record is already committed while the caller lost the
+            # response. Retrying the same operation in a fresh API client must
+            # return that immutable record instead of inserting another row.
+            retried = client.post(
+                f"/api/runs/{run_id}/deliveries", headers=headers, json=first_payload
+            )
+            assert retried.status_code == 201, retried.text
+            replayed = retried.json()
+            assert replayed["id"] == committed["id"]
+            assert replayed["attempt_no"] == 1
+            assert replayed["operation_id"] == "r10-delivery-op-1"
+            assert replayed["digest"] == committed["digest"]
+
+            changed = dict(first_payload)
+            changed["summary"] = "同一 operation_id 的内容不能改变"
+            conflict = client.post(
+                f"/api/runs/{run_id}/deliveries", headers=headers, json=changed
+            )
+            assert conflict.status_code == 409
+            assert "different delivery attempt" in conflict.text
+
+            # A new round has a new operation_id and remains independently
+            # creatable, pointing at the prior failed attempt.
+            next_payload = _attempt(2, status="passed", parent=committed["id"])
+            next_payload["operation_id"] = "r10-delivery-op-2"
+            second = client.post(
+                f"/api/runs/{run_id}/deliveries", headers=headers, json=next_payload
+            )
+            assert second.status_code == 201, second.text
+            assert second.json()["attempt_no"] == 2
+            assert second.json()["operation_id"] == "r10-delivery-op-2"
+
+        fresh = database.connect(tenant)
+        try:
+            rows = fresh.execute(
+                "SELECT id,operation_id,attempt_no,digest FROM run_delivery_attempts "
+                "WHERE tenant_id=? AND run_id=? ORDER BY attempt_no",
+                (tenant, run_id),
+            ).fetchall()
+            assert [(row["attempt_no"], row["operation_id"]) for row in rows] == [
+                (1, "r10-delivery-op-1"),
+                (2, "r10-delivery-op-2"),
+            ]
+            assert str(rows[0]["id"]) == committed["id"]
+            audit_count = fresh.execute(
+                "SELECT COUNT(*) AS count FROM audit_logs "
+                "WHERE tenant_id=? AND action='run.delivery.record' AND resource_id=?",
+                (tenant, committed["id"]),
+            ).fetchone()
+            assert int(audit_count["count"]) == 1
+        finally:
+            fresh.close()
+    finally:
+        db.close()

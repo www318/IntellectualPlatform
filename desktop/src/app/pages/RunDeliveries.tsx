@@ -23,6 +23,7 @@ export interface RunDeliveryAttempt {
   id: string;
   run_id: string;
   attempt_no: number;
+  operation_id?: string | null;
   parent_attempt_id?: string | null;
   status: "passed" | "failed" | string;
   goal?: string;

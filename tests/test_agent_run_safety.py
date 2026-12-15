@@ -1367,3 +1367,173 @@ def test_execute_agent_run_behaviour_fingerprint(monkeypatch, tmp_path):
     finally:
         _drop_status_log(db)
         db.close()
+
+
+# ---------------------------------------------------------------------------
+# 12.3 R09：多窗口恢复的租约护栏
+# ---------------------------------------------------------------------------
+
+
+def test_r09_old_resume_exception_cannot_overwrite_a_new_lease(monkeypatch):
+    """旧执行者的异常返回不能把看门狗已接管的新执行改成 failed。"""
+    from services.api.routers import agent as agent_router
+
+    account = _account("R09 Old Failure Tenant", f"r09-old-failure-{uuid.uuid4().hex[:8]}@example.test")
+    tenant_id, user_id = account["user"]["tenant_id"], account["user"]["id"]
+    db = _db(tenant_id)
+    try:
+        agent_id = _agent_with_tools(
+            db, tenant_id=tenant_id, user_id=user_id, name="R09 Old Failure Agent", tools={},
+        )
+        run_id = _seed_leased_run(
+            db, tenant_id=tenant_id, user_id=user_id, agent_id=agent_id,
+            question="旧执行者的异常返回不应覆盖新租约", owner="resume:old", generation=3,
+        )
+        before = db.execute(
+            "SELECT error,resume_owner,lease_generation FROM agent_runs WHERE id=?", (run_id,),
+        ).fetchone()
+        _take_over_lease(
+            db, tenant_id=tenant_id, run_id=run_id, old_owner="resume:old",
+            old_generation=3, new_owner="watchdog:new",
+        )
+        event_count_before = _count(db, "run_events", "WHERE tenant_id=? AND run_id=?", (tenant_id, run_id))
+    finally:
+        db.close()
+
+    async def old_worker_raises(*args, **kwargs):
+        raise RuntimeError("old worker failed after losing its lease")
+
+    monkeypatch.setattr(agent_router, "execute_agent_run", old_worker_raises)
+    asyncio.run(agent_router.resume_run_in_background(
+        tenant_id, user_id, run_id, "resume:old", 3,
+    ))
+
+    db = _db(tenant_id)
+    try:
+        run = db.execute(
+            "SELECT status,error,resume_owner,lease_generation FROM agent_runs WHERE id=?", (run_id,),
+        ).fetchone()
+        index = db.execute(
+            "SELECT status,completed_at FROM execution_runs WHERE id=? AND tenant_id=?", (run_id, tenant_id),
+        ).fetchone()
+        event_count_after = _count(db, "run_events", "WHERE tenant_id=? AND run_id=?", (tenant_id, run_id))
+    finally:
+        db.close()
+
+    assert run["status"] == "running"
+    assert run["error"] == before["error"]
+    assert run["resume_owner"] == "watchdog:new"
+    assert int(run["lease_generation"]) == 4
+    assert index["status"] == "running" and index["completed_at"] is None
+    assert event_count_after == event_count_before
+
+
+def test_r09_stale_watchdog_failure_cannot_fail_a_new_lease(monkeypatch):
+    """看门狗在过期扫描后才发现异常，也不能覆盖期间已被别人接管的租约。"""
+    from services.api.routers import agent as agent_router
+
+    account = _account("R09 Stale Sweep Tenant", f"r09-stale-sweep-{uuid.uuid4().hex[:8]}@example.test")
+    tenant_id, user_id = account["user"]["tenant_id"], account["user"]["id"]
+    db = _db(tenant_id)
+    try:
+        agent_id = _agent_with_tools(
+            db, tenant_id=tenant_id, user_id=user_id, name="R09 Stale Sweep Agent", tools={},
+        )
+        run_id = _seed_leased_run(
+            db, tenant_id=tenant_id, user_id=user_id, agent_id=agent_id,
+            question="过期的看门狗扫描不应覆盖新的所有者", owner="resume:old", generation=3,
+        )
+        db.execute(
+            "UPDATE agent_runs SET resume_count=?,resume_lease_expires_at=? WHERE id=?",
+            (agent_router.MAX_RESUME_ROUNDS, datetime.now(UTC) - timedelta(minutes=1), run_id),
+        )
+        db.commit()
+        stale_row = dict(db.execute(
+            "SELECT id,user_id,resume_owner,resume_count,lease_generation FROM agent_runs WHERE id=?",
+            (run_id,),
+        ).fetchone())
+        _take_over_lease(
+            db, tenant_id=tenant_id, run_id=run_id, old_owner="resume:old",
+            old_generation=3, new_owner="watchdog:newer",
+        )
+    finally:
+        db.close()
+
+    asyncio.run(agent_router._recover_expired_resume(tenant_id, stale_row))
+
+    db = _db(tenant_id)
+    try:
+        run = db.execute(
+            "SELECT status,resume_owner,lease_generation FROM agent_runs WHERE id=?", (run_id,),
+        ).fetchone()
+        index = db.execute(
+            "SELECT status FROM execution_runs WHERE id=? AND tenant_id=?", (run_id, tenant_id),
+        ).fetchone()
+    finally:
+        db.close()
+
+    assert (run["status"], str(run["resume_owner"]), int(run["lease_generation"])) == (
+        "running", "watchdog:newer", 4,
+    )
+    assert index["status"] == "running"
+
+
+def test_r09_expired_lease_is_claimed_once_and_watchdog_gets_the_new_generation(monkeypatch):
+    """租约过期后只能被一个看门狗条件 claim 接管，并带着新代次调度一次。"""
+    from types import SimpleNamespace
+    from services.api.routers import agent as agent_router
+
+    account = _account("R09 Watchdog Claim Tenant", f"r09-watchdog-claim-{uuid.uuid4().hex[:8]}@example.test")
+    tenant_id, user_id = account["user"]["tenant_id"], account["user"]["id"]
+    db = _db(tenant_id)
+    try:
+        agent_id = _agent_with_tools(
+            db, tenant_id=tenant_id, user_id=user_id, name="R09 Watchdog Claim Agent", tools={},
+        )
+        run_id = _seed_leased_run(
+            db, tenant_id=tenant_id, user_id=user_id, agent_id=agent_id,
+            question="过期的租约只允许一个接管者", owner="resume:old", generation=3,
+        )
+        db.execute(
+            "UPDATE agent_runs SET resume_lease_expires_at=? WHERE id=?",
+            (datetime.now(UTC) - timedelta(minutes=1), run_id),
+        )
+        db.commit()
+        expired_row = dict(db.execute(
+            "SELECT id,user_id,resume_owner,resume_count,lease_generation FROM agent_runs WHERE id=?",
+            (run_id,),
+        ).fetchone())
+    finally:
+        db.close()
+
+    scheduled: list = []
+
+    def fake_create_task(coro):
+        scheduled.append(coro)
+        return None
+
+    monkeypatch.setattr(agent_router, "asyncio", SimpleNamespace(create_task=fake_create_task))
+    asyncio.run(agent_router._recover_expired_resume(tenant_id, expired_row))
+    asyncio.run(agent_router._recover_expired_resume(tenant_id, expired_row))
+
+    db = _db(tenant_id)
+    try:
+        run = db.execute(
+            "SELECT status,resume_owner,lease_generation,resume_lease_expires_at FROM agent_runs WHERE id=?",
+            (run_id,),
+        ).fetchone()
+        events = [str(row["event_type"]) for row in db.execute(
+            "SELECT event_type FROM run_events WHERE tenant_id=? AND run_id=? ORDER BY sequence",
+            (tenant_id, run_id),
+        ).fetchall()]
+    finally:
+        db.close()
+
+    assert len(scheduled) == 1
+    for coro in scheduled:
+        coro.close()
+    assert run["status"] == "running"
+    assert str(run["resume_owner"]).startswith("watchdog:")
+    assert int(run["lease_generation"]) == 4
+    assert run["resume_lease_expires_at"] is not None
+    assert events.count("execution.run.started") == 1

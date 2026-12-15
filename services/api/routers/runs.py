@@ -178,6 +178,7 @@ class DeliveryAttemptCreate(BaseModel):
     """
 
     attempt_no: int = Field(ge=1, le=1000)
+    operation_id: str | None = Field(default=None, min_length=1, max_length=200)
     parent_attempt_id: str | None = None
     status: Literal["passed", "failed"]
     goal: str = Field(min_length=1, max_length=2000)
@@ -213,6 +214,7 @@ def _delivery_from_row(row) -> dict[str, Any]:
         "id": str(row["id"]),
         "run_id": str(row["run_id"]),
         "attempt_no": int(row["attempt_no"]),
+        "operation_id": row["operation_id"],
         "parent_attempt_id": str(row["parent_attempt_id"]) if row["parent_attempt_id"] else None,
         "status": row["status"],
         "goal": row["goal"],
@@ -743,6 +745,34 @@ def record_run_delivery(
     if len(encoded) > 512 * 1024:
         raise HTTPException(413, "Delivery evidence is larger than 512 KB")
 
+    digest_payload = {
+        "run_id": run_id,
+        **body.model_dump(mode="json"),
+    }
+    # Keep the pre-V156 digest identical for callers that do not send the new
+    # optional field, so previously recorded digests remain reproducible.
+    if body.operation_id is None:
+        digest_payload.pop("operation_id", None)
+    digest = hashlib.sha256(
+        json.dumps(digest_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
+            "utf-8"
+        )
+    ).hexdigest()
+
+    if body.operation_id:
+        existing_operation = db.execute(
+            "SELECT * FROM run_delivery_attempts "
+            "WHERE tenant_id=? AND run_id=? AND operation_id=?",
+            (auth["tenant"], run_id, body.operation_id),
+        ).fetchone()
+        if existing_operation:
+            if existing_operation["digest"] != digest:
+                raise HTTPException(
+                    409,
+                    f"operation_id {body.operation_id} already belongs to a different delivery attempt",
+                )
+            return _delivery_from_row(existing_operation)
+
     if body.parent_attempt_id:
         parent = db.execute(
             "SELECT id FROM run_delivery_attempts "
@@ -759,27 +789,19 @@ def record_run_delivery(
     if existing:
         raise HTTPException(409, f"attempt_no {body.attempt_no} has already been recorded")
 
-    digest_payload = {
-        "run_id": run_id,
-        **body.model_dump(mode="json"),
-    }
-    digest = hashlib.sha256(
-        json.dumps(digest_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
-            "utf-8"
-        )
-    ).hexdigest()
     attempt_id = str(uuid.uuid4())
     try:
         db.execute(
             "INSERT INTO run_delivery_attempts("
-            "id,tenant_id,run_id,attempt_no,parent_attempt_id,status,goal,summary,"
+            "id,tenant_id,run_id,attempt_no,operation_id,parent_attempt_id,status,goal,summary,"
             "plan_json,build_json,changes_json,checks_json,unresolved_json,evidence_json,"
-            "digest,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "digest,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 attempt_id,
                 auth["tenant"],
                 run_id,
                 body.attempt_no,
+                body.operation_id,
                 body.parent_attempt_id,
                 body.status,
                 body.goal,
@@ -811,6 +833,19 @@ def record_run_delivery(
     except Exception as error:
         db.rollback()
         if is_integrity_error(error):
+            if body.operation_id:
+                raced = db.execute(
+                    "SELECT * FROM run_delivery_attempts "
+                    "WHERE tenant_id=? AND run_id=? AND operation_id=?",
+                    (auth["tenant"], run_id, body.operation_id),
+                ).fetchone()
+                if raced:
+                    if raced["digest"] == digest:
+                        return _delivery_from_row(raced)
+                    raise HTTPException(
+                        409,
+                        f"operation_id {body.operation_id} already belongs to a different delivery attempt",
+                    ) from None
             raise HTTPException(409, "This delivery attempt conflicts with an existing record") from None
         raise
 

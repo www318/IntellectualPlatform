@@ -1708,7 +1708,7 @@ async def _sweep_expired_resumes() -> int:
         db = connect(tenant_id)
         try:
             return db.execute(
-                "SELECT id,user_id,resume_owner,resume_count FROM agent_runs "
+                "SELECT id,user_id,resume_owner,resume_count,lease_generation FROM agent_runs "
                 "WHERE tenant_id=? AND status='running' AND resume_owner IS NOT NULL "
                 "AND resume_lease_expires_at IS NOT NULL AND resume_lease_expires_at < ?",
                 (tenant_id, cutoff),
@@ -1745,12 +1745,16 @@ async def _recover_expired_resume(tenant_id: str, row) -> None:
                 _fail_expired_resume(
                     db, tenant_id, run_id, user_id,
                     "本次运行在审批门上的恢复次数已达上限，请重新发起任务",
+                    expected_owner=str(row["resume_owner"]),
+                    expected_generation=int(row["lease_generation"] or 0),
                 )
                 return None
             if uncertain_calls(db, tenant_id, run_id):
                 _fail_expired_resume(
                     db, tenant_id, run_id, user_id,
                     "恢复中断且上一次工具调用的结果不确定，需人工核对后再继续",
+                    expected_owner=str(row["resume_owner"]),
+                    expected_generation=int(row["lease_generation"] or 0),
                 )
                 return None
             owner = _new_resume_owner("watchdog")
@@ -1782,12 +1786,29 @@ async def _recover_expired_resume(tenant_id: str, row) -> None:
     asyncio.create_task(resume_run_in_background(tenant_id, user_id, run_id, owner, generation))
 
 
-def _fail_expired_resume(db, tenant_id: str, run_id: str, user_id: str, message: str) -> None:
-    db.execute(
+def _fail_expired_resume(
+    db, tenant_id: str, run_id: str, user_id: str, message: str,
+    *, expected_owner: str | None = None, expected_generation: int | None = None,
+) -> bool:
+    """Fail a watchdog-owned run, but only while it still owns the same lease.
+
+    A sweep can race with another resume after its expired-run SELECT.  The
+    owner/generation predicate makes sure that a stale sweep cannot overwrite
+    a run which has since been claimed by a newer worker.
+    """
+    where = "id=? AND tenant_id=? AND status='running'"
+    params: list = [message, run_id, tenant_id]
+    if expected_owner is not None and expected_generation is not None:
+        where += " AND resume_owner=? AND lease_generation=?"
+        params.extend([expected_owner, expected_generation])
+    updated = db.execute(
         "UPDATE agent_runs SET status='failed',error=?,resume_owner=NULL,resume_lease_expires_at=NULL,"
-        "updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?",
-        (message, run_id, tenant_id),
-    )
+        "updated_at=CURRENT_TIMESTAMP WHERE " + where,
+        tuple(params),
+    ).rowcount
+    if not updated:
+        db.rollback()
+        return False
     db.execute(
         "UPDATE execution_runs SET status='failed',completed_at=now() WHERE id=? AND tenant_id=?",
         (run_id, tenant_id),
@@ -1796,6 +1817,7 @@ def _fail_expired_resume(db, tenant_id: str, run_id: str, user_id: str, message:
     append_run_event(
         tenant_id, run_id, {"type": "error", "detail": message}, created_by=user_id,
     )
+    return True
 
 
 @router.get("/api/model-usage", response_model=ModelUsageReport, response_model_exclude_unset=True)
@@ -2293,11 +2315,25 @@ async def resume_run_in_background(
         detail = f"回答已保存，但恢复运行失败：{error}"[:1000]
         try:
             db.rollback()
-            db.execute(
-                "UPDATE agent_runs SET status='failed',error=?,updated_at=CURRENT_TIMESTAMP "
-                "WHERE id=? AND tenant_id=? AND status='running'",
-                (detail, run_id, tenant_id),
-            )
+            if resume_owner is not None and lease_generation is not None:
+                update = db.execute(
+                    "UPDATE agent_runs SET status='failed',error=?,updated_at=CURRENT_TIMESTAMP "
+                    "WHERE id=? AND tenant_id=? AND status='running' "
+                    "AND resume_owner=? AND lease_generation=?",
+                    (detail, run_id, tenant_id, resume_owner, lease_generation),
+                )
+            else:
+                update = db.execute(
+                    "UPDATE agent_runs SET status='failed',error=?,updated_at=CURRENT_TIMESTAMP "
+                    "WHERE id=? AND tenant_id=? AND status='running'",
+                    (detail, run_id, tenant_id),
+                )
+            if update.rowcount == 0:
+                db.rollback()
+                logging.getLogger("ipx.agent").warning(
+                    "ignored background failure for run %s: resume lease is no longer held", run_id,
+                )
+                return
             db.execute(
                 "UPDATE execution_runs SET status='failed',completed_at=now() WHERE id=? AND tenant_id=?",
                 (run_id, tenant_id),
