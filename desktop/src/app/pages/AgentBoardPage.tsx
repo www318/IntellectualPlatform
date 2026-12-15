@@ -348,15 +348,24 @@ export function AgentBoardPage() {
   const load = useCallback(async (alive: () => boolean, silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const [runList, pending, ledger, spend, directory, harnessList, profileList] = await Promise.all([
+      const [runList, pending, ledger, directory, harnessList, profileList] = await Promise.all([
         client.request<AgentRunSummary[]>("/agent/runs?limit=50"),
         client.request<ToolApproval[]>("/tool-approvals"),
         client.request<ToolExecution[]>("/tool-executions?limit=50"),
-        client.request<CostEntry[]>("/costs?limit=100"),
         client.request<AgentDirectoryEntry[]>("/agents/directory"),
         client.request<Harness[]>("/harnesses"),
         client.request<ModelProfile[]>("/model-profiles"),
       ]);
+      // The ledger has no cursor; ask for each loaded run by its execution_id so
+      // cards are not limited to the tenant's latest 100 ledger entries.
+      const spendByRun = await Promise.all(
+        runList.map((run) =>
+          client.request<CostEntry[]>(
+            `/costs?execution_id=${encodeURIComponent(run.id)}&limit=500`,
+          ),
+        ),
+      );
+      const spend = spendByRun.flat();
       if (!alive()) return;
       setRuns(runList);
       setApprovals(pending);
