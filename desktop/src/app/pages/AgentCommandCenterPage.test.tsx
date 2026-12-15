@@ -283,14 +283,24 @@ describe("AgentCommandCenterPage", () => {
   it("四区面板可收起并恢复，不丢失中央画布", async () => {
     mockCenter();
 
-    render(<AgentCommandCenterPage />);
+    const { container } = render(<AgentCommandCenterPage />);
 
     expect(await screen.findByRole("complementary", { name: "Agent 详情" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "收起 Agent 详情" })).toBeNull();
+    const contextbar = container.querySelector(".acc-contextbar") as HTMLElement;
+    const layoutTrigger = within(contextbar).getByRole("button", { name: "面板布局" });
+    expect(layoutTrigger.getAttribute("aria-expanded")).toBe("false");
+    // Focus lives on the canvas toolbar; do not duplicate it in the run context bar.
+    expect(within(contextbar).queryByRole("button", { name: "聚焦" })).toBeNull();
 
+    fireEvent.click(layoutTrigger);
+    expect(layoutTrigger.getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "收起 Agent 详情" }));
     expect(screen.queryByRole("complementary", { name: "Agent 详情" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "收起 Agent 详情" })).toBeNull();
     expect(screen.getByRole("group", { name: "Agent 任务拓扑" })).toBeTruthy();
 
+    fireEvent.click(layoutTrigger);
     fireEvent.click(screen.getByRole("button", { name: "显示 Agent 详情" }));
     expect(await screen.findByRole("complementary", { name: "Agent 详情" })).toBeTruthy();
   });

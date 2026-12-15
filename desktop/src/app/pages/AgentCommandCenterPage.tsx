@@ -26,7 +26,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
-import { Button, EmptyState, ErrorState, LoadingState } from "../ui";
+import { Button, EmptyState, ErrorState, LoadingState, Popover } from "../ui";
 import { fmtDuration, statusMeta, toast } from "../../ui";
 import type { TeamBoard } from "../../types";
 import { CONNECTION_META } from "../realtime/labels";
@@ -88,6 +88,7 @@ export function AgentCommandCenterPage() {
   const [query, setQuery] = useState("");
   const [focusMode, setFocusMode] = useState(false);
   const [teamBoard, setTeamBoard] = useState<TeamBoard | null>(null);
+  const [layoutMenuAnchor, setLayoutMenuAnchor] = useState<HTMLElement | null>(null);
   const [prefs, setPrefs] = useState<CenterLayoutPrefs>(() => readCenterLayout());
   /** 只接受最新一次树请求的结果，避免快速切换根运行时旧响应回写。 */
   const treeRequestRef = useRef(0);
@@ -479,14 +480,6 @@ export function AgentCommandCenterPage() {
         <div className="acc-ctx-actions">
           <Button
             size="sm"
-            variant={focusMode ? "primary" : "secondary"}
-            aria-pressed={focusMode}
-            onClick={() => setFocusMode((value) => !value)}
-          >
-            聚焦
-          </Button>
-          <Button
-            size="sm"
             variant="secondary"
             disabled={!activeRootId}
             onClick={() => activeRootId && handleOpenRun(activeRootId)}
@@ -501,30 +494,63 @@ export function AgentCommandCenterPage() {
           >
             取消运行
           </Button>
-          <span className="acc-ctx-divider" aria-hidden="true" />
           <Button
             size="sm"
             variant="secondary"
-            aria-pressed={!prefs.navCollapsed}
-            onClick={() => setPrefs((current) => ({ ...current, navCollapsed: !current.navCollapsed }))}
+            aria-haspopup="dialog"
+            aria-expanded={layoutMenuAnchor !== null}
+            onClick={(event) => setLayoutMenuAnchor(event.currentTarget)}
           >
-            {prefs.navCollapsed ? "显示任务导航" : "收起任务导航"}
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            aria-pressed={!prefs.inspectorCollapsed}
-            onClick={() =>
-              setPrefs((current) => ({ ...current, inspectorCollapsed: !current.inspectorCollapsed }))
-            }
-          >
-            {prefs.inspectorCollapsed ? "显示 Agent 详情" : "收起 Agent 详情"}
-          </Button>
-          <Button size="sm" variant="secondary" onClick={resetLayout}>
-            重置布局
+            面板布局 <span aria-hidden="true">▾</span>
           </Button>
         </div>
       </header>
+
+      <Popover
+        open={layoutMenuAnchor !== null}
+        anchor={layoutMenuAnchor}
+        onClose={() => setLayoutMenuAnchor(null)}
+        className="layout-menu"
+      >
+        <div className="layout-menu-head">面板布局</div>
+        <button
+          className="layout-menu-item"
+          type="button"
+          onClick={() => {
+            setPrefs((current) => ({ ...current, navCollapsed: !current.navCollapsed }));
+            setLayoutMenuAnchor(null);
+          }}
+        >
+          {prefs.navCollapsed ? "显示任务导航" : "收起任务导航"}
+          <small aria-hidden="true">{prefs.navCollapsed ? "当前隐藏" : "当前显示"}</small>
+        </button>
+        <button
+          className="layout-menu-item"
+          type="button"
+          onClick={() => {
+            setPrefs((current) => ({
+              ...current,
+              inspectorCollapsed: !current.inspectorCollapsed,
+            }));
+            setLayoutMenuAnchor(null);
+          }}
+        >
+          {prefs.inspectorCollapsed ? "显示 Agent 详情" : "收起 Agent 详情"}
+          <small aria-hidden="true">{prefs.inspectorCollapsed ? "当前隐藏" : "当前显示"}</small>
+        </button>
+        <div className="layout-menu-sep" />
+        <button
+          className="layout-menu-item"
+          type="button"
+          onClick={() => {
+            resetLayout();
+            setLayoutMenuAnchor(null);
+          }}
+        >
+          重置布局
+          <small aria-hidden="true">恢复默认宽度</small>
+        </button>
+      </Popover>
 
       <div
         className={`acc-body${prefs.navCollapsed ? " nav-collapsed" : ""}${
