@@ -1,6 +1,7 @@
 import { client } from "../../api";
-import { type ConversationMessage, type ConversationSummary, type RunEventPage } from "../../../types";
+import { type ConversationMessage, type ConversationSummary } from "../../../types";
 import { toast } from "../../../ui";
+import { loadCompleteRunEvents } from "./chat-history-events";
 import { type ChatTurn } from "./chat-stream";
 import { contextBillFromRunEvents, contextSnapshotsFromRunEvents, processFromRunEvents, processUsage } from "./process";
 import { NO_KB, HISTORY_RUN_LIMIT, chatClock, chatDuration, restoreConversationTurns, stripContext, turnViewState } from "./chat-panel-utils";
@@ -147,10 +148,8 @@ export function useChatPanelHistory(core: ChatPanelCore) {
       if (runTurns.length) {
         const pages = await Promise.allSettled(
           runTurns.map(async (turn) => {
-            const page = await client.request<RunEventPage>(
-              `/runs/${encodeURIComponent(turn.runId ?? "")}/events?format=json&after=0&limit=500`,
-            );
-            return { turnId: turn.id, runId: turn.runId ?? "", events: page.events ?? [] };
+            const events = await loadCompleteRunEvents(turn.runId ?? "");
+            return { turnId: turn.id, runId: turn.runId ?? "", events };
           }),
         );
         const enriched = new Map<string, { runId: string; patch: Partial<ChatTurn> }>();
