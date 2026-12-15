@@ -141,6 +141,8 @@ export interface AgentRunDetail {
   approval_count?: number;
   resume_count?: number;
   verification_summary?: string | null;
+  /** 运行启动时保存的能力快照（工具可用性与选中的技能），JSON 字符串。 */
+  capability_snapshot_json?: string | null;
   /** 运行落库时记录的风险上限与沙箱档位；实际生效上限还可能被只读/restricted 收紧。 */
   max_risk_level?: string | null;
   sandbox_profile?: string | null;

@@ -31,6 +31,7 @@ import type {
 } from "./types";
 import { isFailed } from "./layout";
 import { parseAllowedTools } from "./allowedTools";
+import { parseCapability } from "./capabilitySnapshot";
 import { parseFilesScope, RunFilesScopeValue } from "./filesScope";
 import { effectiveRiskCeiling } from "./riskPolicy";
 import { runModelFromDefinition } from "./runDefinition";
@@ -806,21 +807,6 @@ function renderSkills(capability: RunCapabilitySnapshot | null, loading: boolean
       {capability.skills.length > 4 ? <small>+{capability.skills.length - 4}</small> : null}
     </span>
   );
-}
-
-function parseCapability(raw: string | null | undefined): RunCapabilitySnapshot | null {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as RunCapabilitySnapshot;
-    if (!parsed || typeof parsed !== "object") return null;
-    return {
-      ...parsed,
-      skills: Array.isArray(parsed.skills) ? parsed.skills : [],
-      tools: Array.isArray(parsed.tools) ? parsed.tools : [],
-    };
-  } catch {
-    return null;
-  }
 }
 
 function uniqueValue(values: Array<string | null | undefined>): string | null {

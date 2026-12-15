@@ -874,3 +874,127 @@ describe("RunDetailPage verification summary", () => {
     await waitFor(() => expect(verificationField(blank.container, "验证摘要")?.textContent).toBe("未提供"));
   });
 });
+
+describe("RunDetailPage capability snapshot", () => {
+  function mockCapabilityDetail(capability_snapshot_json: unknown) {
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/agent/runs/run-1") return { ...detail, capability_snapshot_json };
+      if (url === "/runs/run-1/changes") return { run_id: "run-1", status: "none", files: [] };
+      if (url === "/runs/run-1/deliveries") return [];
+      if (url === "/runs/run-1/events?format=json&after=0&limit=500") return { events: [] };
+      if (url === "/costs?execution_id=run-1&limit=500") return [];
+      throw new Error(`未预期的请求 ${url}`);
+    });
+  }
+
+  function capabilitySection(container: HTMLElement): Element | null {
+    return (
+      [...container.querySelectorAll("section.panel")].find(
+        (panel) => panel.querySelector("h2")?.textContent === "能力快照",
+      ) ?? null
+    );
+  }
+
+  function capabilityValue(container: HTMLElement, label: string): Element | null {
+    const section = capabilitySection(container);
+    const dt = [...(section?.querySelectorAll("dt") ?? [])].find(
+      (item) => item.textContent?.trim() === label,
+    );
+    return dt?.nextElementSibling ?? null;
+  }
+
+  it("shows the persisted capability mode, harness, skills and tool availability counts", async () => {
+    mockCapabilityDetail(
+      JSON.stringify({
+        generated_at: "2026-12-15T20:59:41.175358+00:00",
+        mode: "auto",
+        harness: "native",
+        skills: [
+          { id: "skill-1", name: "desktop-accept-skill", version: "1", pinned: true },
+          { id: "skill-2", name: "release-notes", version: "2", pinned: false },
+        ],
+        tools: [
+          { id: "tool-1", name: "knowledge_search", status: "available", reasons: [] },
+          { id: "tool-2", name: "browser_task_create", status: "requires_approval", reasons: [] },
+          { id: "tool-3", name: "local_write_file", status: "unavailable", reasons: ["not_bound"] },
+          { id: "tool-4", name: "artifact_list", status: "unavailable", reasons: ["not_bound"] },
+          { id: "tool-5", name: "future_tool", status: "experimental", reasons: [] },
+        ],
+        summary: { available: 99, requires_approval: 99, unavailable: 99, skills_selected: 99 },
+      }),
+    );
+    const { container } = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    await waitFor(() => expect(capabilityValue(container, "能力模式")?.textContent).toBe("auto"));
+    expect(capabilityValue(container, "能力模式")?.querySelector("[title]")?.getAttribute("title")).toBe(
+      "运行详情中的 capability_snapshot_json.mode",
+    );
+    expect(capabilityValue(container, "Harness")?.textContent).toBe("native");
+    expect(capabilityValue(container, "Harness")?.querySelector("[title]")?.getAttribute("title")).toBe(
+      "运行详情中的 capability_snapshot_json.harness",
+    );
+    expect(capabilityValue(container, "技能快照")?.textContent).toContain("desktop-accept-skill v1 · pinned");
+    expect(capabilityValue(container, "技能快照")?.textContent).toContain("release-notes v2");
+    expect(
+      capabilityValue(container, "技能快照")?.querySelector("code")?.getAttribute("title"),
+    ).toBe("skill-1");
+    expect(capabilityValue(container, "工具快照")?.textContent).toBe(
+      "可用 1 · 需审批 1 · 不可用 2 · 未知 1",
+    );
+    expect(
+      capabilityValue(container, "工具快照")?.querySelector("[title]")?.getAttribute("title"),
+    ).toBe("从 capability_snapshot_json.tools 逐项统计；不采用 summary 汇总");
+    expect(capabilitySection(container)?.querySelector(".more")?.textContent).toBe(
+      "5 项工具 · 2 项技能",
+    );
+  });
+
+  it("keeps an empty or malformed snapshot distinct from a missing capability record", async () => {
+    mockCapabilityDetail(JSON.stringify({}));
+    const empty = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    await waitFor(() => expect(capabilityValue(empty.container, "技能快照")?.textContent).toBe("无技能"));
+    expect(capabilityValue(empty.container, "能力模式")?.textContent).toBe("未提供");
+    expect(capabilityValue(empty.container, "能力模式")?.querySelector("[title]")?.getAttribute("title")).toBe(
+      "能力快照未提供 mode",
+    );
+    expect(capabilityValue(empty.container, "Harness")?.textContent).toBe("未提供");
+    expect(capabilityValue(empty.container, "Harness")?.querySelector("[title]")?.getAttribute("title")).toBe(
+      "能力快照未提供 harness",
+    );
+    expect(capabilityValue(empty.container, "技能快照")?.querySelector("[title]")?.getAttribute("title")).toBe(
+      "能力快照未包含 skills",
+    );
+    expect(capabilityValue(empty.container, "工具快照")?.textContent).toBe(
+      "可用 0 · 需审批 0 · 不可用 0 · 未知 0",
+    );
+    expect(capabilitySection(empty.container)?.querySelector(".more")?.textContent).toBe(
+      "0 项工具 · 0 项技能",
+    );
+    empty.unmount();
+
+    mockCapabilityDetail(undefined);
+    const missing = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+    await waitFor(() =>
+      expect(capabilitySection(missing.container)?.textContent).toContain(
+        "运行详情未提供 capability_snapshot_json",
+      ),
+    );
+    expect(capabilitySection(missing.container)?.querySelector(".more")?.textContent).toBe("未提供");
+    missing.unmount();
+
+    mockCapabilityDetail("{not-json");
+    const malformed = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+    await waitFor(() =>
+      expect(capabilitySection(malformed.container)?.textContent).toContain(
+        "运行详情 capability_snapshot_json 无法解析",
+      ),
+    );
+    expect(capabilitySection(malformed.container)?.querySelector(".more")?.textContent).toBe("未提供");
+  });
+});

@@ -25,6 +25,7 @@ import { fetchRunCost, fetchRunEventSummary, fetchRunLineageTree } from "./agent
 import { RunTree } from "./agent-command-center/RunTree";
 import type { AgentNode } from "./agent-command-center/types";
 import { parseAllowedTools } from "./agent-command-center/allowedTools";
+import { parseCapability, summarizeCapabilityTools } from "./agent-command-center/capabilitySnapshot";
 import { parseFilesScope, RunFilesScopeValue } from "./agent-command-center/filesScope";
 import { effectiveRiskCeiling } from "./agent-command-center/riskPolicy";
 import { runModelFromDefinition, runNameFromDefinition } from "./agent-command-center/runDefinition";
@@ -609,6 +610,14 @@ export function RunDetailPage({ runId }: { runId: string }) {
   const filesScopeMissingTitle =
     detail.files_scope == null ? "运行详情未提供 files_scope" : "运行详情 files_scope 无法解析";
   const verificationSummary = detail.verification_summary?.trim() || null;
+  const capability = parseCapability(detail.capability_snapshot_json);
+  const capabilityTools = capability ? summarizeCapabilityTools(capability) : null;
+  const capabilityMode = capability?.mode?.trim() || null;
+  const capabilityHarness = capability?.harness?.trim() || null;
+  const capabilityMissingTitle =
+    detail.capability_snapshot_json == null
+      ? "运行详情未提供 capability_snapshot_json"
+      : "运行详情 capability_snapshot_json 无法解析";
   const connectionMeta = CONNECTION_META[connection];
   const eventsError = error ?? runEvents.error;
   const elapsed = fmtDuration(detail.created_at, detail.updated_at);
@@ -823,6 +832,71 @@ export function RunDetailPage({ runId }: { runId: string }) {
                   {metricsError}。缺失的指标会明确显示为「未提供」。
                 </p>
               ) : null}
+            </div>
+          </section>
+
+          <section className="panel">
+            <div className="panel-head">
+              <h2>能力快照</h2>
+              <span className="more">
+                {capability
+                  ? `${capability.tools.length} 项工具 · ${capability.skills.length} 项技能`
+                  : "未提供"}
+              </span>
+            </div>
+            <div className="panel-body">
+              {capability && capabilityTools ? (
+                <dl className="kv two">
+                  <dt>能力模式</dt>
+                  <dd>
+                    {capabilityMode ? (
+                      <code title="运行详情中的 capability_snapshot_json.mode">{capabilityMode}</code>
+                    ) : (
+                      <span title="能力快照未提供 mode">未提供</span>
+                    )}
+                  </dd>
+                  <dt>Harness</dt>
+                  <dd>
+                    {capabilityHarness ? (
+                      <code title="运行详情中的 capability_snapshot_json.harness">{capabilityHarness}</code>
+                    ) : (
+                      <span title="能力快照未提供 harness">未提供</span>
+                    )}
+                  </dd>
+                  <dt>技能快照</dt>
+                  <dd>
+                    {capability.skills.length > 0 ? (
+                      <span
+                        className="acc-skill-list"
+                        title="运行详情中的 capability_snapshot_json.skills"
+                      >
+                        {capability.skills.slice(0, 4).map((skill, index) => (
+                          <code key={skill.id ?? skill.name ?? index} title={skill.id ?? undefined}>
+                            {skill.name || skill.id || "未命名技能"}
+                            {skill.version ? ` v${skill.version}` : ""}
+                            {skill.pinned ? " · pinned" : ""}
+                          </code>
+                        ))}
+                        {capability.skills.length > 4 ? (
+                          <small>+{capability.skills.length - 4}</small>
+                        ) : null}
+                      </span>
+                    ) : (
+                      <span title="能力快照未包含 skills">无技能</span>
+                    )}
+                  </dd>
+                  <dt>工具快照</dt>
+                  <dd>
+                    <span title="从 capability_snapshot_json.tools 逐项统计；不采用 summary 汇总">
+                      {`可用 ${capabilityTools.available} · 需审批 ${capabilityTools.requiresApproval} · 不可用 ${capabilityTools.unavailable} · 未知 ${capabilityTools.unknown}`}
+                    </span>
+                  </dd>
+                </dl>
+              ) : (
+                <div className="muted-box" title={capabilityMissingTitle}>
+                  {capabilityMissingTitle}
+                </div>
+              )}
             </div>
           </section>
 
