@@ -2530,13 +2530,15 @@ def get_agent_run_files_scope_audit(run_id: str, auth=Depends(current_user), db=
 def list_agent_runs(limit: int = Query(default=20, ge=1, le=100),
                     q: str = Query(default="", max_length=120),
                     roots_only: bool = Query(default=False),
+                    offset: int = Query(default=0, ge=0),
                     auth=Depends(current_user), db=Depends(get_db)):
     """The signed-in user's recent runs, newest first.
 
     The workbench shows this as 最近任务；admin views use /api/tool-executions
     and the audit log instead, so this endpoint never widens to the tenant.
     Optional `q` and `roots_only` power Command Center's historical task search
-    without changing the default recent-task response.
+    without changing the default recent-task response. `offset` walks older
+    pages until a short page says there is nothing more to load.
     """
     where = ["r.tenant_id=?", "r.user_id=?"]
     params: list = [auth["tenant"], auth["sub"]]
@@ -2563,8 +2565,8 @@ def list_agent_runs(limit: int = Query(default=20, ge=1, le=100),
         "FROM agent_runs r "
         "LEFT JOIN agent_definitions a ON a.id=r.agent_id AND a.tenant_id=r.tenant_id "
         "LEFT JOIN knowledge_bases k ON k.id=r.knowledge_base_id AND k.tenant_id=r.tenant_id "
-        f"WHERE {' AND '.join(where)} ORDER BY r.created_at DESC LIMIT ?",
-        (*params, limit),
+        f"WHERE {' AND '.join(where)} ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?",
+        (*params, limit, offset),
     ).fetchall()
     result = []
     for row in rows:

@@ -102,6 +102,17 @@ describe("agent-command-center api", () => {
     expect(runs.map((run) => run.run_id)).toEqual(["root"]);
   });
 
+  it("根运行列表在展开后按服务器 offset 请求后一页", async () => {
+    request.mockResolvedValue([
+      { id: "older-root", status: "completed", root_run_id: "older-root" },
+    ]);
+    const runs = await fetchActiveRootRuns(20, "  修复闭环  ", 100);
+    expect(request).toHaveBeenCalledWith(
+      `/agent/runs?limit=100&q=${encodeURIComponent("修复闭环")}&roots_only=true&offset=100`,
+    );
+    expect(runs.map((run) => run.run_id)).toEqual(["older-root"]);
+  });
+
   it("事件分页保留 after / limit 与 next_after", async () => {
     request.mockResolvedValue({
       events: [

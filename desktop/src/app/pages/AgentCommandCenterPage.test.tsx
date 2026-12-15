@@ -557,6 +557,109 @@ describe("AgentCommandCenterPage", () => {
     expect(within(nav).queryByRole("button", { name: /显示更多/ })).toBeNull();
   });
 
+  it("任务导航取满首批 100 条后，按服务器 offset 加载更早一页", async () => {
+    mockCenter();
+    const fallback = request.getMockImplementation()!;
+    const firstPage = [
+      run("root-1", { root_run_id: "root-1", question: "分析财报" }),
+      ...Array.from({ length: 99 }, (_, index) =>
+        run(`page-1-${index}`, {
+          root_run_id: `page-1-${index}`,
+          question: `第一页任务 ${index}`,
+          status: "completed",
+        }),
+      ),
+    ];
+    const secondPage = [
+      run("page-2-0", {
+        root_run_id: "page-2-0",
+        question: "更早的任务 100",
+        status: "completed",
+      }),
+    ];
+    const firstUrl = "/agent/runs?limit=100&roots_only=true";
+    const secondUrl = "/agent/runs?limit=100&roots_only=true&offset=100";
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === firstUrl) return firstPage;
+      if (url === secondUrl) return secondPage;
+      return fallback(path);
+    });
+
+    render(<AgentCommandCenterPage />);
+
+    const nav = await screen.findByRole("navigation", { name: "多 Agent 任务" });
+    await within(nav).findByRole("button", { name: /分析财报/ });
+    expect(nav.querySelector(".acc-nav-count")?.textContent).toBe("100");
+    expect(nav.querySelectorAll(".acc-run-item")).toHaveLength(20);
+
+    for (let index = 0; index < 4; index += 1) {
+      fireEvent.click(within(nav).getByRole("button", { name: /显示更多（还有/ }));
+    }
+    expect(nav.querySelectorAll(".acc-run-item")).toHaveLength(100);
+    const loadMore = within(nav).getByRole("button", { name: "加载更多任务" });
+    fireEvent.click(loadMore);
+
+    expect(await within(nav).findByRole("button", { name: /更早的任务 100/ })).toBeTruthy();
+    expect(request).toHaveBeenCalledWith(secondUrl);
+    expect(nav.querySelector(".acc-nav-count")?.textContent).toBe("101");
+    expect(nav.querySelectorAll(".acc-run-item")).toHaveLength(101);
+    expect(within(nav).queryByRole("button", { name: "加载更多任务" })).toBeNull();
+  });
+
+  it("历史搜索取满首批 100 条后，也能按关键词和 offset 继续加载", async () => {
+    mockCenter();
+    const fallback = request.getMockImplementation()!;
+    const matches = [
+      run("root-1", {
+        root_run_id: "root-1",
+        question: "搜索分页 0",
+        agent_name: "Browser QA",
+        status: "completed",
+      }),
+      ...Array.from({ length: 99 }, (_, index) =>
+        run(`search-page-1-${index}`, {
+          root_run_id: `search-page-1-${index}`,
+          question: `搜索分页 ${index + 1}`,
+          agent_name: "Browser QA",
+          status: "completed",
+        }),
+      ),
+    ];
+    const older = run("search-page-2-0", {
+      root_run_id: "search-page-2-0",
+      question: "搜索分页 100",
+      agent_name: "Browser QA",
+      status: "completed",
+    });
+    const searchUrl = `/agent/runs?limit=100&q=${encodeURIComponent("搜索分页")}&roots_only=true`;
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === searchUrl) return matches;
+      if (url === `${searchUrl}&offset=100`) return [older];
+      return fallback(path);
+    });
+
+    render(<AgentCommandCenterPage />);
+
+    const nav = await screen.findByRole("navigation", { name: "多 Agent 任务" });
+    await within(nav).findByRole("button", { name: /分析财报/ });
+    fireEvent.change(within(nav).getByRole("searchbox", { name: "搜索任务或 Agent" }), {
+      target: { value: "搜索分页" },
+    });
+    await within(nav).findByRole("button", { name: /搜索分页 19/ });
+    expect(nav.querySelector(".acc-nav-count")?.textContent).toBe("100");
+
+    for (let index = 0; index < 4; index += 1) {
+      fireEvent.click(within(nav).getByRole("button", { name: /显示更多（还有/ }));
+    }
+    fireEvent.click(within(nav).getByRole("button", { name: "加载更多任务" }));
+
+    expect(await within(nav).findByRole("button", { name: /搜索分页 100/ })).toBeTruthy();
+    expect(request).toHaveBeenCalledWith(`${searchUrl}&offset=100`);
+    expect(nav.querySelector(".acc-nav-count")?.textContent).toBe("101");
+  });
+
   it("TeamRun 的 partial 状态按运行语义显示，并计入独立的统计", async () => {
     mockCenter();
     const fallback = request.getMockImplementation()!;

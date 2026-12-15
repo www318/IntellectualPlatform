@@ -64,6 +64,12 @@ import type { AgentNode, TimelineEntry, TimelineScope } from "./agent-command-ce
 const REFRESH_MS = 5_000;
 const MAX_CHILD_STREAMS = 8;
 const ROOT_PAGE_SIZE = 20;
+const ROOT_SERVER_PAGE_SIZE = 100;
+
+function appendUniqueRoots(current: AgentNode[], page: AgentNode[]): AgentNode[] {
+  const known = new Set(current.map((run) => run.run_id));
+  return [...current, ...page.filter((run) => !known.has(run.run_id))];
+}
 
 interface ChildStream {
   items: TimelineEntry[];
@@ -112,6 +118,12 @@ export function AgentCommandCenterPage() {
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchNonce, setSearchNonce] = useState(0);
   const [rootLimit, setRootLimit] = useState(ROOT_PAGE_SIZE);
+  const [rootsCursor, setRootsCursor] = useState(0);
+  const [searchCursor, setSearchCursor] = useState(0);
+  const [rootsHasMore, setRootsHasMore] = useState(false);
+  const [searchHasMore, setSearchHasMore] = useState(false);
+  const [loadingMoreRoots, setLoadingMoreRoots] = useState(false);
+  const [moreRootsError, setMoreRootsError] = useState<string | null>(null);
   const [focusMode, setFocusMode] = useState(false);
   const [teamBoard, setTeamBoard] = useState<TeamBoard | null>(null);
   const [layoutMenuAnchor, setLayoutMenuAnchor] = useState<HTMLElement | null>(null);
@@ -122,6 +134,8 @@ export function AgentCommandCenterPage() {
   const teamRequestRef = useRef(0);
   /** 只接受最新一次历史任务搜索的结果，避免慢响应覆盖新关键词。 */
   const searchRequestRef = useRef(0);
+  /** 换关键词/重新载入列表后，旧的分页响应不能再追加到新列表。 */
+  const moreRootsRequestRef = useRef(0);
 
   useEffect(() => {
     writeCenterLayout(prefs);
@@ -263,8 +277,15 @@ export function AgentCommandCenterPage() {
   const loadRoots = useCallback(async () => {
     setLoading(true);
     setListError(null);
+    moreRootsRequestRef.current += 1;
+    setRootsHasMore(false);
+    setSearchHasMore(false);
+    setRootsCursor(0);
+    setSearchCursor(0);
+    setLoadingMoreRoots(false);
+    setMoreRootsError(null);
     try {
-      const list = await fetchActiveRootRuns(100);
+      const list = await fetchActiveRootRuns(ROOT_SERVER_PAGE_SIZE);
       let linkedRoot: AgentNode | null = null;
       if (initialRunId && !list.some((run) => run.run_id === initialRunId)) {
         try {
@@ -279,9 +300,11 @@ export function AgentCommandCenterPage() {
       let nextRoots = list;
       if (linkedRoot) {
         const linkedId = linkedRoot.run_id;
-        nextRoots = [linkedRoot, ...list.filter((run) => run.run_id !== linkedId)].slice(0, 100);
+        nextRoots = [linkedRoot, ...list.filter((run) => run.run_id !== linkedId)];
       }
       setRoots(nextRoots);
+      setRootsCursor(list.length);
+      setRootsHasMore(list.length >= ROOT_SERVER_PAGE_SIZE);
       const first = linkedRoot ?? nextRoots.find((run) => run.run_id === initialRunId) ?? nextRoots[0];
       if (!first) {
         setActiveRootId(null);
@@ -318,6 +341,11 @@ export function AgentCommandCenterPage() {
 
   useEffect(() => {
     setRootLimit(ROOT_PAGE_SIZE);
+    moreRootsRequestRef.current += 1;
+    setLoadingMoreRoots(false);
+    setMoreRootsError(null);
+    setSearchHasMore(false);
+    setSearchCursor(0);
     if (!searchText) {
       searchRequestRef.current += 1;
       setSearchRoots(null);
@@ -331,10 +359,12 @@ export function AgentCommandCenterPage() {
     setSearchError(null);
     setSearchRoots(null);
     const timer = window.setTimeout(() => {
-      void fetchActiveRootRuns(100, searchText)
+      void fetchActiveRootRuns(ROOT_SERVER_PAGE_SIZE, searchText)
         .then((list) => {
           if (request !== searchRequestRef.current) return;
           setSearchRoots(list);
+          setSearchCursor(list.length);
+          setSearchHasMore(list.length >= ROOT_SERVER_PAGE_SIZE);
           setSearchResultText(searchText);
           setSearching(false);
         })
@@ -346,6 +376,45 @@ export function AgentCommandCenterPage() {
     }, 250);
     return () => window.clearTimeout(timer);
   }, [searchNonce, searchText]);
+
+  const loadMoreRoots = useCallback(async () => {
+    const usingSearch = Boolean(searchText);
+    if (loadingMoreRoots || !(usingSearch ? searchHasMore : rootsHasMore)) return;
+    const request = ++moreRootsRequestRef.current;
+    const offset = usingSearch ? searchCursor : rootsCursor;
+    setLoadingMoreRoots(true);
+    setMoreRootsError(null);
+    try {
+      const page = await fetchActiveRootRuns(
+        ROOT_SERVER_PAGE_SIZE,
+        usingSearch ? searchText : "",
+        offset,
+      );
+      if (request !== moreRootsRequestRef.current) return;
+      if (usingSearch) {
+        setSearchRoots((current) => appendUniqueRoots(current ?? [], page));
+        setSearchCursor(offset + page.length);
+        setSearchHasMore(page.length >= ROOT_SERVER_PAGE_SIZE);
+      } else {
+        setRoots((current) => appendUniqueRoots(current, page));
+        setRootsCursor(offset + page.length);
+        setRootsHasMore(page.length >= ROOT_SERVER_PAGE_SIZE);
+      }
+      if (page.length) setRootLimit((limit) => limit + ROOT_PAGE_SIZE);
+    } catch (cause) {
+      if (request !== moreRootsRequestRef.current) return;
+      setMoreRootsError(cause instanceof Error ? cause.message : "加载更多任务失败");
+    } finally {
+      if (request === moreRootsRequestRef.current) setLoadingMoreRoots(false);
+    }
+  }, [
+    loadingMoreRoots,
+    rootsCursor,
+    rootsHasMore,
+    searchCursor,
+    searchHasMore,
+    searchText,
+  ]);
 
   // 子运行的状态变化不一定产生根事件，任务树与 Team Run 看板继续按固定间隔刷新。
   useEffect(() => {
@@ -722,15 +791,32 @@ export function AgentCommandCenterPage() {
                       );
                     })}
                   </ul>
-                  {displayedRoots.length < visibleRoots.length ? (
+                  {displayedRoots.length < visibleRoots.length ||
+                  (searchText ? searchHasMore : rootsHasMore) ? (
                     <div className="acc-nav-more">
                       <Button
                         size="sm"
                         variant="secondary"
-                        onClick={() => setRootLimit((limit) => limit + ROOT_PAGE_SIZE)}
+                        disabled={loadingMoreRoots}
+                        onClick={() => {
+                          if (displayedRoots.length < visibleRoots.length) {
+                            setRootLimit((limit) => limit + ROOT_PAGE_SIZE);
+                          } else {
+                            void loadMoreRoots();
+                          }
+                        }}
                       >
-                        显示更多（还有 {visibleRoots.length - displayedRoots.length} 条）
+                        {displayedRoots.length < visibleRoots.length
+                          ? `显示更多（还有 ${visibleRoots.length - displayedRoots.length} 条）`
+                          : loadingMoreRoots
+                            ? "正在加载更多任务…"
+                            : "加载更多任务"}
                       </Button>
+                      {moreRootsError ? (
+                        <p className="acc-nav-note" role="alert">
+                          加载更多任务失败：{moreRootsError}
+                        </p>
+                      ) : null}
                     </div>
                   ) : null}
                 </>

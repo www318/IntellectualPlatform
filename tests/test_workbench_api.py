@@ -223,3 +223,70 @@ def test_agent_run_search_is_scoped_to_roots_and_escapes_like_wildcards():
         assert client.get("/api/agent/runs?q=%25&limit=10", headers=headers).json() == []
         assert client.get("/api/agent/runs?q=_&limit=10", headers=headers).json() == []
         assert client.get("/api/agent/runs?q=_" + "x" * 121, headers=headers).status_code == 422
+
+
+def test_agent_run_list_pages_past_the_first_hundred_roots_without_duplicates():
+    from fastapi.testclient import TestClient
+
+    from conftest import register_account, seed_agent, seed_root_run
+    from services.api.main import app
+
+    account = register_account("Task Navigator Paging")
+    tenant_id = account["user"]["tenant_id"]
+    user_id = account["user"]["id"]
+    db = database.connect(tenant_id)
+    root_ids: list[str] = []
+    try:
+        agent_id = seed_agent(db, tenant_id, user_id, "Paging Worker")
+        for index in range(105):
+            root_id = seed_root_run(db, tenant_id, user_id, agent_id)
+            db.execute(
+                "UPDATE agent_runs SET question=?, created_at=now() - make_interval(mins => ?) "
+                "WHERE id=?",
+                (f"分页任务 {index}", index, root_id),
+            )
+            root_ids.append(root_id)
+        db.commit()
+    finally:
+        db.close()
+
+    with TestClient(app) as client:
+        headers = _headers(account)
+        first = client.get(
+            "/api/agent/runs?roots_only=true&limit=100&offset=0", headers=headers
+        )
+        second = client.get(
+            "/api/agent/runs?roots_only=true&limit=100&offset=100", headers=headers
+        )
+        assert first.status_code == 200
+        assert second.status_code == 200
+        first_ids = [item["id"] for item in first.json()]
+        second_ids = [item["id"] for item in second.json()]
+        assert len(first_ids) == 100
+        assert len(second_ids) == 5
+        assert set(first_ids).isdisjoint(second_ids)
+        assert set(first_ids) | set(second_ids) == set(root_ids)
+        assert first.json()[0]["question"] == "分页任务 0"
+        assert second.json()[-1]["question"] == "分页任务 104"
+
+        searched_first = client.get(
+            "/api/agent/runs", params={"q": "分页任务", "roots_only": "true", "limit": 100},
+            headers=headers,
+        )
+        searched_second = client.get(
+            "/api/agent/runs",
+            params={"q": "分页任务", "roots_only": "true", "limit": 100, "offset": 100},
+            headers=headers,
+        )
+        assert len(searched_first.json()) == 100
+        assert len(searched_second.json()) == 5
+        assert set(item["id"] for item in searched_first.json()) | set(
+            item["id"] for item in searched_second.json()
+        ) == set(root_ids)
+
+        assert client.get(
+            "/api/agent/runs?roots_only=true&limit=100&offset=200", headers=headers
+        ).json() == []
+        assert client.get(
+            "/api/agent/runs?roots_only=true&limit=100&offset=-1", headers=headers
+        ).status_code == 422
