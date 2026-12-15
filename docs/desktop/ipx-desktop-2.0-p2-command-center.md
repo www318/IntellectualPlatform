@@ -1,6 +1,6 @@
 # IPX Desktop 2.0 — P2 Agent Command Center
 
-日期：2026-12-15。状态：**进行中，已完成十一刀：Run Context Bar 操作分层与信息密度、真实长标题/多 Agent 回退修正、Team Run → 指挥中心深链接修正、画布容器自适应、Task Navigator 根运行过滤、服务端历史任务搜索、Inspector 上下文的真实风险/委派状态、Inspector 执行页签的真实直接子运行，时间线事件行不再把历史快照当作当前运行状态，任务详情的事件行同样不再把历史快照显示成当前状态，并让任务详情中的子运行显示其所属完整 TeamRun 血缘**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置主题与组件契约见 [P1 Design System](ipx-desktop-2.0-p1-design-system.md)。
+日期：2026-12-15。状态：**进行中，已完成十一刀：Run Context Bar 操作分层与信息密度、真实长标题/多 Agent 回退修正、Team Run → 指挥中心深链接修正、画布容器自适应、Task Navigator 根运行过滤、服务端历史任务搜索、Inspector 上下文的真实风险/委派状态、Inspector 执行页签的真实直接子运行，时间线事件行不再把历史快照当作当前运行状态，任务详情的事件行同样不再把历史快照显示成当前状态，并让任务详情中的子运行显示其所属完整 TeamRun 血缘、修复 RunDetail 右列因血缘 nowrap 文本撑宽的横向溢出**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置主题与组件契约见 [P1 Design System](ipx-desktop-2.0-p1-design-system.md)。
 
 ## 1. 这刀改什么
 
@@ -283,6 +283,33 @@
 
 9 项检查均通过（completed 详情、child tree 只含自己并指向 root、root tree 含 3 个 run、before 空、after 3 行且当前 child 选中、console/page errors 空）。证据：`run-detail-lineage-{before,after}.json`、`run-detail-lineage-panel-{before,after}.png`、`run-detail-lineage-{before,after}-1440x900.png`、`check-run-detail-lineage{.cjs,-before.log,-after.log}`、`vitest-run-lineage*.log`。
 
-## 15. 边界
+## 15. 第十二轮：RunDetail 的 nowrap 血缘文本不再撑宽单列网格
 
-当前十一刀仍只是 P2 的开头，不等同 P2 完成：Agent Command Center 的任务树/Agent Tree/依赖 DAG 展开、节点边交互、Inspector 的数据覆盖、时间线过滤与回放、多 Run 切换、事件 SSE 去重/重连、长时运行性能、网格拖拽/键盘完整路径仍未在这轮重做；P1 的完整组件 token/density 与逐页验收也仍未完成。本轮没有新增端点，不改变 tenant/user scope 或权限边界；只给既有 `/api/agent/runs` 增加可选搜索/过滤参数，以及三处纯前端展示修正（两处时间线状态和一处血缘）。Task Navigator 已可通过服务端 q 搜索账号历史运行，仍限制在每次最多返回 100 条匹配根运行并取 20 条，无分页/翻页；超大同词命中的更早结果仍会被截断，公开搜索路径也未做特殊按相关度排序。旧运行也可凭显式深链（例如 Team Run 的「打开指挥中心」）到达。直接以 child id 进入指挥中心时地址仍保留 child id，画面显示其归属根 TeamRun，当前选中项为根节点。Canvas 自动适配现在覆盖容器尺寸变化（用户手动缩放/重置/拖动优先，点「适配」或按 `0` 恢复跟随），本轮没有新增拖拽节点坐标或自动聚焦。Inspector 已让「风险天花板」「委派工具」「委派子运行」三项来自真实记录或 tree；其余数据覆盖、事件/文件审计和整页验收仍按 `未提供` 或真实记录展示，未新增服务端能力。第十轮之后，Task Navigator/Deep link/Canvas 等前九刀边界保持原样；当前四处 TraceFeed 调用点都不再把事件 payload.status 当作当前事件行状态。第十一轮只让 RunDetail 子运行的血缘解析到其真实根树，不改 API、权限或数据。
+第十一轮之后在真实 1440×900 页面复核 `a92a4014…` 时发现：右列的「运行血缘」「输入」等面板虽然绘制出来，右边界却到 x=1816，超出 1440 视口 376px；`.view[data-panel="task-detail"]` 宽 1132 但 `scrollWidth` 1508，`.detail-grid` 1046/1465，右 `.detail-col` 宽 421 但 `scrollWidth` 840。document 宽仍是 1440，溢出发生在 `.view` 的横向滚动里。1280/1024/768 三档同样：右列面板仍按 840px 渲染，父列只有 360/683/476px。
+
+根因是 `.detail-col` 的 `display:grid` 没有写 `grid-template-columns`，隐式 auto 轨道按 min-content 取宽；而该列中复用 Command Center 运行行的 `.acc-run-question`（`enterprise.css:2416`）设为 `white-space:nowrap; overflow:hidden; text-overflow:ellipsis`，它的 min-content 就是整条题目 840px。于是网格轨道突破列容器，并不是新的数据错误。
+
+改动：
+
+- `desktop/src/style-05-tasks-knowledge.css:173-178` 给 `.detail-col` 增加 `grid-template-columns: minmax(0, 1fr);`，让唯一一列轨道以可用宽度为上限收缩，原有省略号规则才会按列宽生效。未改 DOM、TS、RunDetail 数据请求、权限或后端。`.detail-col` 同时被 PluginDetailPage 使用，新增约束只把原来会溢出父列的隐式轨道限制到列内。
+- `desktop/src/app/style-guard.test.ts` 增加一项样式护栏：读取 `.detail-col` 规则块，断言 `grid-template-columns: minmax(0, 1fr)` 存在，防止隐式 auto 轨道回归。
+
+真实 Chrome（`check-run-detail-layout.cjs before|after`，1440/1280/1024/768 × 900，light）：
+
+| viewport | `.view` scrollWidth/clientWidth before → after | 右列内容 scrollWidth/clientWidth before → after | 右列 panel right before → after |
+|---|---|---|---|
+| 1440 | 1508/1132 → **1132/1132** | 840/421 → **421/421** | 1816 → **1397** |
+| 1280 | 1414/972 → **972/972** | 840/360 → **360/360** | 1722 → **1242** |
+| 1024 | 871/744 → **744/744** | 840/683 → **683/683** | 1151 → **993** |
+| 768 | 856/508 → **508/508** | 840/476 → **476/476** | 1116 → **752** |
+
+after 四档无横向溢出；1440 与 1280 的 lineage question 仍在（297/522、236/522），通过现有 ellipsis 截断，1024/768 单列下题目 559/559、352/522 正常。浏览器 8/8 checks true（lineageRowsAreThree、rightColumnPanelsFitAt1440、rightColumnPanelsFitAt1280、detailViewHasNoHorizontalOverflow、detailGridHasNoHorizontalOverflow、verticalContentStillRendered、noBrowserConsoleErrors、noBrowserPageErrors），console/page errors 空。before checks 里 4 项溢出检查 false，可对照 JSON。
+
+**自动化**：目标 style guard `npx vitest run src/app/style-guard.test.ts` → 16 tests passed（`vitest-run-detail-layout-targeted.log`）；全量 Vitest **75 files / 509 tests passed，5.02s**（`vitest-run-detail-layout.log`）；typecheck RC0（`typecheck-run-detail-layout.log`）；build RC0 **14.10s**（`desktop-build-run-detail-layout.log`，仅既有大 chunk warning）。证据：`check-run-detail-layout.cjs`、`run-detail-layout-{before,after}.json`、`check-run-detail-layout-{before,after}.log`、`run-detail-layout-{before,after}-{1440,1280,1024,768}x900.png`。
+
+**边界**：本轮只改 `.detail-col` 单列网格轨道与 guard；未改整体 `.detail-grid` 两列/单列断点、字号、字重或文本内容，未改 API/SSE/权限；未对 PluginDetailPage 做逐页截图验收，只能确认其复用的 `.detail-col` 规则被同一 track 约束。RunDetail 两处 detail-col 都受益。
+
+## 16. 边界
+
+
+当前十二刀仍只是 P2 的开头，不等同 P2 完成：Agent Command Center 的任务树/Agent Tree/依赖 DAG 展开、节点边交互、Inspector 的数据覆盖、时间线过滤与回放、多 Run 切换、事件 SSE 去重/重连、长时运行性能、网格拖拽/键盘完整路径仍未在这轮重做；P1 的完整组件 token/density 与逐页验收也仍未完成。本轮没有新增端点，不改变 tenant/user scope 或权限边界；只给既有 `/api/agent/runs` 增加可选搜索/过滤参数，以及三处纯前端展示修正（两处时间线状态和一处血缘）。Task Navigator 已可通过服务端 q 搜索账号历史运行，仍限制在每次最多返回 100 条匹配根运行并取 20 条，无分页/翻页；超大同词命中的更早结果仍会被截断，公开搜索路径也未做特殊按相关度排序。旧运行也可凭显式深链（例如 Team Run 的「打开指挥中心」）到达。直接以 child id 进入指挥中心时地址仍保留 child id，画面显示其归属根 TeamRun，当前选中项为根节点。Canvas 自动适配现在覆盖容器尺寸变化（用户手动缩放/重置/拖动优先，点「适配」或按 `0` 恢复跟随），本轮没有新增拖拽节点坐标或自动聚焦。Inspector 已让「风险天花板」「委派工具」「委派子运行」三项来自真实记录或 tree；其余数据覆盖、事件/文件审计和整页验收仍按 `未提供` 或真实记录展示，未新增服务端能力。第十轮之后，Task Navigator/Deep link/Canvas 等前九刀边界保持原样；当前四处 TraceFeed 调用点都不再把事件 payload.status 当作当前事件行状态。第十一轮只让 RunDetail 子运行的血缘解析到其真实根树，不改 API、权限或数据。 第十二轮只修 RunDetail/PluginDetail 共享 `.detail-col` 的隐式网格轨道溢出（`grid-template-columns: minmax(0, 1fr)`），未改 DOM、数据、API 或权限。

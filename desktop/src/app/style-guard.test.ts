@@ -140,6 +140,12 @@ describe("design token guard", () => {
     // Narrower than the one-line budget: wrap the whole header rather than clipping its contents.
     expect(text).toContain("@media (max-width:1279px) { .acc-contextbar { flex-wrap:wrap; min-height:0; } }");
   });
+
+  it("任务详情的单列卡片轨道可以被 nowrap 文本收缩，而不会撑破右列", () => {
+    const text = readFileSync(join(root, "style-05-tasks-knowledge.css"), "utf8");
+    const detailCol = text.match(/\.detail-col\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(detailCol).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  });
 });
 
 describe("ui kit guard", () => {
