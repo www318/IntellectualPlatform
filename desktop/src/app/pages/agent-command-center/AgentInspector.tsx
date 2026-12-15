@@ -213,6 +213,10 @@ export function AgentInspector({
   const activeLabel = TABS.find((item) => item.id === tab)?.label ?? "";
   const detail = metrics?.detail ?? null;
   const permission = detail?.permission_mode ? permissionLabel(detail.permission_mode) : null;
+  const allowedTools = parseAllowedTools(detail?.allowed_tools);
+  const allowedToolsMissingTitle = detail?.allowed_tools == null
+    ? "运行详情未提供 allowed_tools"
+    : "运行详情 allowed_tools 无法解析";
   const verificationSummary = detail?.verification_summary?.trim() || null;
   const knowledgeBaseId = detail?.knowledge_base_id?.trim() || null;
   const conversationId = detail?.conversation_id?.trim() || null;
@@ -598,6 +602,20 @@ export function AgentInspector({
               <dd>{node.sandbox_profile || <Missing />}</dd>
               <dt>权限模式</dt>
               <dd>{metricsLoading ? "…" : permission ?? <Missing />}</dd>
+              <dt>工具白名单</dt>
+              <dd>
+                {metricsLoading ? (
+                  "…"
+                ) : allowedTools === null ? (
+                  <Missing title={allowedToolsMissingTitle} />
+                ) : allowedTools.length ? (
+                  <code title="运行详情中的 allowed_tools">{allowedTools.join("、")}</code>
+                ) : (
+                  <span title="运行详情 allowed_tools 为空：不按工具名称设置白名单；仍受风险上限与沙箱约束">
+                    未限制（空名单）
+                  </span>
+                )}
+              </dd>
               <dt>风险天花板</dt>
               <dd
                 title={`生效上限=${riskCeiling ?? "未提供"}；运行记录 max_risk_level=${recordedRisk ?? "未提供"}${
@@ -836,6 +854,20 @@ function parseCapability(raw: string | null | undefined): RunCapabilitySnapshot 
   } catch {
     return null;
   }
+}
+
+function parseAllowedTools(raw: string | string[] | null | undefined): string[] | null {
+  if (raw == null) return null;
+  let parsed: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(parsed) || parsed.some((name) => typeof name !== "string")) return null;
+  return parsed.map((name: string) => name.trim()).filter(Boolean);
 }
 
 function uniqueValue(values: Array<string | null | undefined>): string | null {

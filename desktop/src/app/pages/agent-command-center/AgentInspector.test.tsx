@@ -669,3 +669,67 @@ describe("AgentInspector persisted references", () => {
     expect(kvTitle(container, "Agent 版本")).toBe("运行详情未提供 agent_version_id");
   });
 });
+
+describe("AgentInspector tool allowlist policy", () => {
+  function renderContextPolicy(detail: RunDetail) {
+    fetchRunMetrics.mockResolvedValue(metrics(detail));
+    const { container } = render(
+      <AgentInspector
+        node={node()}
+        rootRunId="run-1"
+        runs={[node()]}
+        entries={[]}
+        connection="live"
+        streamError={null}
+        teamBoard={null}
+        onOpenRun={vi.fn()}
+        onOpenTrace={vi.fn()}
+        onSelectRun={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "上下文" }));
+    return container;
+  }
+
+  it("shows the persisted tool names when the allowlist is non-empty", async () => {
+    const container = renderContextPolicy({
+      id: "run-1",
+      status: "completed",
+      allowed_tools: JSON.stringify(["knowledge_search", " local_list_dir "]),
+    });
+
+    await waitFor(() =>
+      expect(kvValue(container, "工具白名单")).toBe("knowledge_search、local_list_dir"),
+    );
+    expect(kvTitle(container, "工具白名单")).toBe("运行详情中的 allowed_tools");
+  });
+
+  it("labels an empty allowlist as unrestricted by name instead of missing", async () => {
+    const container = renderContextPolicy({
+      id: "run-1",
+      status: "completed",
+      allowed_tools: "[]",
+    });
+
+    await waitFor(() => expect(kvValue(container, "工具白名单")).toBe("未限制（空名单）"));
+    expect(kvTitle(container, "工具白名单")).toBe(
+      "运行详情 allowed_tools 为空：不按工具名称设置白名单；仍受风险上限与沙箱约束",
+    );
+  });
+
+  it("does not mistake a malformed or missing allowlist for unrestricted access", async () => {
+    const malformed = renderContextPolicy({
+      id: "run-1",
+      status: "completed",
+      allowed_tools: "not-json",
+    });
+
+    await waitFor(() => expect(kvValue(malformed, "工具白名单")).toBe("未提供"));
+    expect(kvTitle(malformed, "工具白名单")).toBe("运行详情 allowed_tools 无法解析");
+    malformed.remove();
+
+    const missing = renderContextPolicy({ id: "run-1", status: "completed" });
+    await waitFor(() => expect(kvValue(missing, "工具白名单")).toBe("未提供"));
+    expect(kvTitle(missing, "工具白名单")).toBe("运行详情未提供 allowed_tools");
+  });
+});

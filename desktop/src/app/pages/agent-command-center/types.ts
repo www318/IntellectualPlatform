@@ -134,6 +134,11 @@ export interface RunDetail {
   /** 运行时实际采用的 Agent 版本快照；旧记录可能没有记录。 */
   agent_version_id?: string | null;
   permission_mode?: string | null;
+  /**
+   * 本次运行按工具名称限制的白名单；接口通常按 JSON 字符串返回，空数组
+   * 表示不按名称限制（仍受风险上限、审批与沙箱策略约束）。
+   */
+  allowed_tools?: string | string[] | null;
   model?: string | null;
   model_profile_name?: string | null;
   model_provider_name?: string | null;
