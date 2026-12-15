@@ -2,7 +2,7 @@
 name = "ipx-desktop"
 version = "0.1.0"
 edition = "2021"
-description = "Pegasus: keeps the local device channel alive and runs read-only local tools"
+description = "IPX Enterprise AI Workspace desktop runtime"
 publish = false
 
 [lib]
