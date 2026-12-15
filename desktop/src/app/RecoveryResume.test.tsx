@@ -204,6 +204,20 @@ describe("RecoveryResume", () => {
     expect(await screen.findByText("原任务仍在后台运行")).toBeTruthy();
     await waitFor(() => expect(request).toHaveBeenCalledWith("/team-runs/run-2/board"));
   });
+
+  it("partial TeamRun 在恢复卡片中使用运行结果文案，并继续要求人工决定", async () => {
+    request.mockImplementation(async (path: string) => {
+      if (path === "/team-runs/run-1/board") return board("partial");
+      if (path === "/runs/run-1/deliveries") return [];
+      if (path === "/projects/project-1") return { id: "project-1", name: "计数器项目" };
+      throw new Error(`unexpected path ${path}`);
+    });
+    renderCard([{ ...entry, last_status: "partial" }]);
+
+    expect(await screen.findByText("运行状态 · 部分完成")).toBeTruthy();
+    expect(screen.getByText("需要决定：上次操作可能已经执行")).toBeTruthy();
+    expect(screen.queryByText(/存在缺口/)).toBeNull();
+  });
 });
 
 it("断网隐藏旧结论，重新联网后只读核对最新失败和历史通过", async () => {

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ApiError } from "@ipx/ui-contract";
 
 import type { Project, TeamBoard, TeamTask } from "../types";
-import { fmtTime, statusMeta } from "../ui";
+import { fmtTime, runStatusMeta } from "../ui";
 import { RecoveryFiles } from "./RecoveryFiles";
 import { client } from "./api";
 import type { RecoveryEntry, RecoveryPhase } from "./recovery";
@@ -211,7 +211,7 @@ export function RecoveryResume({
   const projectId = data?.board.run.project_id ?? selected?.project_id ?? null;
   const projectLabel = data?.projectName
     ?? (projectId ? `项目 ${projectId.slice(0, 8)}…` : "未关联项目");
-  const stateLabel = data ? statusMeta(String(data.board.run.status ?? "").toLowerCase()).label : "";
+  const stateLabel = data ? runStatusMeta(String(data.board.run.status ?? "").toLowerCase()).label : "";
   const fileCount = deliveryFileCount(latest);
   const latestFailed = phase === "needs-decision" && latest?.status === "failed";
 

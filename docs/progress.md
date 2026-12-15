@@ -15,7 +15,9 @@
 
 **第十六轮 Agent Board partial 运行**：真实 `/api/agent/runs?limit=50` 50 条中 46 completed、2 failed、2 partial（Browser QA）。`AgentBoardPage.tsx` 的 `DONE_STATUSES` 不含 partial，它不属于 Needs You/Working/Done 任一分组而被静默丢掉；本地 `StatusChip`、`activityText` 兜底和目录 `last_run_status` 也走通用 `statusMeta`，会显示账本词「存在缺口」。改 `DONE_STATUSES` 增加 partial，运行卡与最近运行改用共享 `RunStatusChip`，`activityText` 兜底与目录 last-run 改用 `runStatusMeta`，其他 task/tool/目录状态保持。新增 1 例（共 4）。真实 partial 按 updated_at 排第 33/37，浏览器用实时 API 四条真实记录的受控子集（2 completed + 2 partial，并把 Browser QA 目录 last-run 设为 partial）：before `已结束 2`、无 partial 卡、目录与最近运行「存在缺口」；after `已结束 4`、两张 partial 卡均「部分完成」、目录与最近运行「部分完成」、无「存在缺口」；12 项 checks 修后全 true、before 6 项 false，无 console/page error、documentWidth 1440。目标 4 passed，全量 **79 files / 518 passed**（5.09s），typecheck RC0、build 12.58s。边界：只改 Agent Board 的 partial 分类与运行显示，未改其他入口、后端/API/SSE/权限；浏览器 after 使用裁剪后的真实响应，不能替代完整 50 行页面验收。
 
-**边界**：只是 P2 前面的十六刀，Task Navigator 已可服务端 q 搜索账号历史运行，但每次最多取 100 个匹配根、界面再显示 20 条，仍无分页/翻页或相关度排序；DAG/节点交互、Inspector 数据覆盖、Timeline 过滤/回放、多 Run 切换、SSE 去重/重连、性能、P1 组件/density/逐页验收与 P3–P5 均未完成，不是 P2 完成或 2.0 交付；本轮不新增端点，不改租户/用户 scope 或权限边界。
+**第十七轮 Recovery 恢复卡片的 partial 状态**：真实 partial TeamRun `30071cf1…` 的 board `run.status=partial`，以一条由该真实 run 构造的 localStorage 恢复索引打开「恢复上次工作」后，修前 `RecoveryResume.tsx` 的 `stateLabel` 走通用 `statusMeta` 显示「运行状态 · 存在缺口」；改为 `runStatusMeta` 后显示「部分完成」。`recoveryPhase` 与按钮未变，partial 仍为 needs-decision，显示「需要决定：上次操作可能已经执行」和「暂不恢复 / 查看结果，必要时转人工处理」，不自动重试。真实 Chrome 1440×900：修前 runState 存在缺口、dialogHasLedgerGapLabel true；修后 runState 部分完成、dialogHasPartialLabel true、无存在缺口；10 项 checks 修后全 true、修前 2 项 false，25 个 API 请求均 GET、console/page errors 空，documentWidth 1440，对话框 520×402。新增 1 例（RecoveryResume 共 11 tests passed）；全量 **79 files / 519 passed**（5.00s）、typecheck RC0、build 12.45s。边界：仅改恢复卡片运行状态标签，不改 phase/索引/按钮/API/权限或其它状态语义，未测其它视口。
+
+**边界**：只是 P2 前面的十七刀，Task Navigator 已可服务端 q 搜索账号历史运行，但每次最多取 100 个匹配根、界面再显示 20 条，仍无分页/翻页或相关度排序；DAG/节点交互、Inspector 数据覆盖、Timeline 过滤/回放、多 Run 切换、SSE 去重/重连、性能、P1 组件/density/逐页验收与 P3–P5 均未完成，不是 P2 完成或 2.0 交付；本轮不新增端点，不改租户/用户 scope 或权限边界。
 
 ## Pegasus 优化 P0：模型调用控制与桌面可靠性（2026-12-14～15）
 
