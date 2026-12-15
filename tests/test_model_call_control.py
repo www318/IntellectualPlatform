@@ -975,3 +975,148 @@ def test_rate_limit_retry_consumes_the_shared_authorization_and_records_each_att
         assert used["used_requests"] == 2
     finally:
         db.close()
+
+
+def test_r04_real_process_restart_after_timeout_never_reaches_the_provider_again():
+    """The same guard holds when the first attempt ends in a distinct OS process."""
+    import json
+    import os
+    import subprocess
+    import sys
+    import textwrap
+    import threading
+    import time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from pathlib import Path
+
+    seen: list[str] = []
+
+    class SlowProvider(BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802 - BaseHTTPRequestHandler API
+            size = int(self.headers.get("Content-Length", "0"))
+            self.rfile.read(size)
+            seen.append(self.path)
+            # The provider has received the whole request. Let the client time
+            # out before answering, so the outcome is genuinely unknown.
+            time.sleep(0.8)
+            try:
+                body = b'{"choices":[{"message":{"content":"late"}}]}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def log_message(self, *_args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), SlowProvider)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}/v1"
+    db, tenant, _run_id, row = _setup(max_requests=5, allow_fallback=True)
+    script = textwrap.dedent(
+        """
+        import json
+        import os
+
+        from services.api import database
+        from services.model_gateway import call_control
+        from services.model_gateway.client import (
+            FallbackChatClient,
+            OpenAIChatClient,
+        )
+
+        db = database.connect(os.environ["IPX_R04_TENANT"])
+        try:
+            row = db.execute(
+                "SELECT * FROM model_call_authorizations WHERE id=?",
+                (os.environ["IPX_R04_AUTH_ID"],),
+            ).fetchone()
+            assert row is not None
+            call_control.install_call_context(row)
+
+            def client(model):
+                return OpenAIChatClient(
+                    os.environ["IPX_R04_BASE_URL"], "r04-test-key", model,
+                    timeout=0.25, max_retries=2,
+                )
+
+            chat = (
+                FallbackChatClient([client("primary"), client("backup")])
+                if os.environ.get("IPX_R04_FALLBACK") == "1"
+                else client("primary")
+            )
+            try:
+                chat.complete([{"role": "user", "content": "R04 real process restart"}])
+            except call_control.ModelCallDenied as error:
+                complete_error = error.code
+            else:
+                raise SystemExit("expected unknown_outcome to stop the call")
+
+            call_control.clear_call_context()
+            call_control.install_call_context(row, purpose="memory")
+            try:
+                call_control.claim_model_request(
+                    f"memory:after-unknown:{os.getpid()}", model="primary",
+                )
+            except call_control.ModelCallDenied as error:
+                memory_error = error.code
+            else:
+                memory_error = None
+            print(json.dumps({"complete": complete_error, "memory": memory_error}))
+        finally:
+            call_control.clear_call_context()
+            db.close()
+        """
+    )
+    root = Path(__file__).resolve().parents[1]
+    env = {
+        key: value for key, value in os.environ.items()
+        if "proxy" not in key.lower()
+    }
+    env.update({
+        "IPX_R04_TENANT": tenant,
+        "IPX_R04_AUTH_ID": str(row["id"]),
+        "IPX_R04_BASE_URL": base_url,
+    })
+    try:
+        first = subprocess.run(
+            [sys.executable, "-c", script], cwd=root, env=env,
+            capture_output=True, text=True, timeout=30,
+        )
+        assert first.returncode == 0, first.stderr
+        first_result = json.loads(first.stdout.strip().splitlines()[-1])
+        assert first_result == {"complete": "unknown_outcome", "memory": "unknown_outcome"}
+        assert len(seen) == 1, "the first process sends exactly one provider request"
+
+        # A brand-new interpreter/process reads the persisted authorization.
+        # It must not retry the primary, switch to the backup or add memory.
+        second_env = {**env, "IPX_R04_FALLBACK": "1"}
+        second = subprocess.run(
+            [sys.executable, "-c", script], cwd=root, env=second_env,
+            capture_output=True, text=True, timeout=30,
+        )
+        assert second.returncode == 0, second.stderr
+        second_result = json.loads(second.stdout.strip().splitlines()[-1])
+        assert second_result == {"complete": "unknown_outcome", "memory": "unknown_outcome"}
+        assert len(seen) == 1, "the restarted process makes no provider request"
+
+        statuses = [
+            item["status"] for item in db.execute(
+                "SELECT status FROM model_call_requests WHERE authorization_id=?",
+                (row["id"],),
+            ).fetchall()
+        ]
+        assert statuses.count("unknown") == 1
+        assert statuses.count("denied") >= 2
+        assert db.execute(
+            "SELECT used_requests FROM model_call_authorizations WHERE id=?", (row["id"],),
+        ).fetchone()["used_requests"] == 1
+    finally:
+        db.close()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)

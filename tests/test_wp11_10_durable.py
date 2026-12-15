@@ -242,3 +242,138 @@ def test_remote_mcp_receives_stable_idempotency_header():
     client = RemoteMcpClient("http://localhost:8201/mcp", "secret", allowed_hosts=["localhost"])
     headers = client._headers(b"{}", {"tenant_id": "tenant", "user_id": "user", "agent_id": "agent", "idempotency_key": key})
     assert headers["Idempotency-Key"] == key
+
+
+def test_r05_real_process_crash_after_write_does_not_receive_the_patch_twice(tmp_path):
+    """A process exit after the write leaves STARTED, not a false receipt."""
+    import hashlib
+    import os
+    import subprocess
+    import sys
+    import textwrap
+    from pathlib import Path
+
+    from services.agent_runtime.durable import uncertain_calls
+
+    db, tenant, run = _run_db(tmp_path, None)
+    target = tmp_path / "public" / "index.html"
+    target.parent.mkdir(parents=True)
+    before = "header\ncount = count;\nfooter\n"
+    after = "header\ncount = count - 1;\nfooter\n"
+    target.write_text(before, encoding="utf-8")
+    arguments = {
+        "path": "public/index.html",
+        "edits": [{"old": "count = count;", "new": "count = count - 1;"}],
+    }
+    script = textwrap.dedent(
+        """
+        import asyncio
+        import json
+        import os
+
+        from services.api import database
+        from services.agent_runtime.durable import durable_executor
+        from services.agent_runtime.orchestrator import PlanStep, TransientToolError
+
+        tenant = os.environ["IPX_R05_TENANT"]
+        run_id = os.environ["IPX_R05_RUN"]
+        target = os.environ["IPX_R05_TARGET"]
+        arguments = json.loads(os.environ["IPX_R05_ARGUMENTS"])
+        step = PlanStep("write1", "local_apply_patch", arguments)
+        db = database.connect(tenant)
+        mode = os.environ["IPX_R05_MODE"]
+
+        if mode == "crash":
+            async def write_then_crash(step, got):
+                with open(target, "wb") as stream:
+                    stream.write(os.environ["IPX_R05_AFTER"].encode("utf-8"))
+                # No exception handler, no receipt, no finally: process dies
+                # with the durable STARTED claim already committed.
+                os._exit(23)
+            asyncio.run(durable_executor(db, tenant, run_id, write_then_crash)(step, arguments))
+        else:
+            called = os.environ["IPX_R05_CALLED"]
+            async def should_not_be_called(step, got):
+                with open(called, "a", encoding="utf-8") as stream:
+                    stream.write("delegate-called\\n")
+                return {"unexpected": True}
+            try:
+                asyncio.run(
+                    durable_executor(db, tenant, run_id, should_not_be_called)(step, arguments)
+                )
+            except TransientToolError as error:
+                print(json.dumps({"reason": error.reason}))
+            else:
+                print(json.dumps({"reason": None}))
+        """
+    )
+    root = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    env.update({
+        "IPX_R05_TENANT": tenant,
+        "IPX_R05_RUN": run,
+        "IPX_R05_TARGET": str(target),
+        "IPX_R05_ARGUMENTS": json.dumps(arguments, ensure_ascii=False),
+        "IPX_R05_AFTER": after,
+    })
+    called = tmp_path / "delegate-called.txt"
+    try:
+        crashed = subprocess.run(
+            [sys.executable, "-c", script], cwd=root,
+            env={**env, "IPX_R05_MODE": "crash"},
+            capture_output=True, text=True, timeout=30,
+        )
+        assert crashed.returncode == 23, crashed.stderr
+        assert target.read_bytes() == after.encode("utf-8")
+        row = db.execute(
+            "SELECT status,attempt_count FROM agent_tool_executions WHERE run_id=?",
+            (run,),
+        ).fetchone()
+        assert row["status"] == "STARTED" and row["attempt_count"] == 1
+        assert uncertain_calls(db, tenant, run) == 1
+
+        resumed = subprocess.run(
+            [sys.executable, "-c", script], cwd=root,
+            env={**env, "IPX_R05_MODE": "resume", "IPX_R05_CALLED": str(called)},
+            capture_output=True, text=True, timeout=30,
+        )
+        assert resumed.returncode == 0, resumed.stderr
+        assert json.loads(resumed.stdout.strip().splitlines()[-1]) == {"reason": "uncertain"}
+        assert not called.exists(), "the restarted executor must stop before the delegate"
+        assert target.read_bytes() == after.encode("utf-8")
+
+        after_bytes = target.read_bytes()
+        after_sha256 = hashlib.sha256(after_bytes).hexdigest()
+        db.execute(
+            "UPDATE agent_tool_executions SET status='SUCCEEDED',result_json=?,"
+            "reconciliation_outcome='succeeded',reconciliation_note=?,"
+            "reconciled_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE run_id=?",
+            (
+                json.dumps({
+                    "path": "public/index.html",
+                    "bytes_after": len(after_bytes),
+                    "sha256": after_sha256,
+                }, ensure_ascii=False),
+                "写后 SHA-256 与预期补丁结果一致",
+                run,
+            ),
+        )
+        db.commit()
+        assert uncertain_calls(db, tenant, run) == 0
+
+        calls: list[dict] = []
+
+        async def should_not_run(step, got):
+            calls.append(got)
+            return {"unexpected": True}
+
+        replay = durable_executor(db, tenant, run, should_not_run)
+        replay_result = asyncio.run(replay(PlanStep("write1", "local_apply_patch", arguments), arguments))
+        assert replay_result == {
+            "path": "public/index.html",
+            "bytes_after": len(after_bytes),
+            "sha256": after_sha256,
+        }
+        assert calls == [] and target.read_bytes() == after_bytes
+    finally:
+        db.close()
