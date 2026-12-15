@@ -18,7 +18,7 @@ import { CONNECTION_META } from "../realtime/labels";
 import { openRunEventStream } from "../realtime/run-events";
 import type { RunEventEnvelope as Envelope } from "../realtime/run-events";
 import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
-import { EventReplayBar, RunStatusChip, TraceFeed, useEventReplay } from "../ui";
+import { ErrorState, EventReplayBar, RunStatusChip, TraceFeed, useEventReplay } from "../ui";
 import { goBack, useNavigate } from "../router";
 import { currentWorkspaceRoot } from "../workspace-root";
 import { fetchRunLineageTree } from "./agent-command-center/api";
@@ -595,6 +595,15 @@ export function RunDetailPage({ runId }: { runId: string }) {
         </div>
       </div>
 
+      {connection === "failed" ? (
+        <ErrorState
+          title="事件流连接失败"
+          message={runEvents.error || "实时事件订阅已停止，无法接收后续事件。"}
+          retry={runEvents.reconnect}
+          retryLabel="重新连接"
+        />
+      ) : null}
+
       <div className="detail-grid">
         <div className="detail-col">
           <section className="panel">
@@ -1028,9 +1037,11 @@ export function RunDetailPage({ runId }: { runId: string }) {
               </>
             ) : (
               <div className="panel-body muted-box">
-                {eventsError
-                  ? eventsError
-                  : connection === "connecting"
+                {connection === "failed"
+                  ? "事件流连接失败；重新连接后会重新读取执行事件。"
+                  : eventsError
+                    ? eventsError
+                    : connection === "connecting"
                     ? "正在读取持久化事件…"
                     : detail.status === "queued" ||
                         detail.status === "running" ||

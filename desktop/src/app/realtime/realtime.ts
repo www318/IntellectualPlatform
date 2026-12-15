@@ -195,6 +195,8 @@ export async function runRealtimeLoop<T, Raw>(
         if (!alive) return;
         for (const item of page.items) accept(item);
         advance(page.cursor);
+        // 补齐成功说明中断已恢复；不把刚才的临时网络错误留在页面上。
+        handlers.onError("");
         if (page.terminal) {
           settle();
           return;

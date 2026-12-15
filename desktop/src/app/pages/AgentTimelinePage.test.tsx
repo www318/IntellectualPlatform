@@ -15,6 +15,9 @@ interface CapturedSource {
 const realtime = vi.hoisted(() => ({
   source: null as CapturedSource | null,
   items: [] as Array<Record<string, unknown>>,
+  connection: "idle" as string,
+  error: "",
+  reconnect: vi.fn(),
 }));
 
 vi.mock("../api", () => ({
@@ -28,11 +31,11 @@ vi.mock("../realtime/useRealtimeEvents", () => ({
     realtime.source = source;
     return {
       items: realtime.items,
-      connection: "idle",
-      error: "",
+      connection: realtime.connection,
+      error: realtime.error,
       cursor: 0,
       terminal: false,
-      reconnect: vi.fn(),
+      reconnect: realtime.reconnect,
     };
   },
 }));
@@ -73,6 +76,9 @@ afterEach(() => {
   vi.useRealTimers();
   realtime.source = null;
   realtime.items = [];
+  realtime.connection = "idle";
+  realtime.error = "";
+  realtime.reconnect.mockReset();
 });
 
 describe("AgentTimelinePage run status", () => {
@@ -696,5 +702,45 @@ describe("AgentTimelinePage run status", () => {
     fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
     expect(screen.queryByRole("region", { name: "事件 #1 原始载荷" })).toBeNull();
     expect(screen.getByRole("button", { name: "查看 #1 事件详情" })).toBeTruthy();
+  });
+
+  it("reports a failed event stream instead of claiming a live refresh and offers reconnect", async () => {
+    mockTimeline();
+    realtime.connection = "failed";
+    realtime.error = "事件流 HTTP 403";
+
+    render(<AgentTimelinePage runId="supervisor-1" />);
+    await screen.findByText("执行事件");
+
+    expect(document.querySelector(".agent-current-state")?.textContent).toBe("事件流连接失败");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("事件流连接失败");
+    expect(alert.textContent).toContain("事件流 HTTP 403");
+
+    fireEvent.click(screen.getByRole("button", { name: "重新连接" }));
+    expect(realtime.reconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows reconnecting while an active run is recovering its event stream", async () => {
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/agent/runs?limit=50") return [{ ...summary, status: "running" }];
+      if (url === "/agent/runs/supervisor-1") {
+        return { ...summary, status: "running", steps: [], answer: null, error: null };
+      }
+      if (url === "/agent/runs/supervisor-1/tool-executions") {
+        return { run_id: "supervisor-1", executions: [], uncertain_count: 0 };
+      }
+      if (url === "/costs?limit=200") return [];
+      throw new Error(`未预期的请求 ${url}`);
+    });
+    realtime.connection = "reconnecting";
+    realtime.error = "Failed to fetch";
+
+    render(<AgentTimelinePage runId="supervisor-1" />);
+    await screen.findByText("执行事件");
+
+    expect(document.querySelector(".agent-current-state")?.textContent).toBe("正在重连事件流");
+    expect(screen.queryByRole("button", { name: "重新连接" })).toBeNull();
   });
 });

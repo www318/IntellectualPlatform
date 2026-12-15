@@ -15,9 +15,10 @@ import { client, getControlTaskEvents } from "../api";
 import { eventLabel } from "../event-labels";
 import { openRunEventStream } from "../realtime/run-events";
 import type { RunEventEnvelope as Envelope } from "../realtime/run-events";
+import type { RealtimeConnection } from "../realtime/realtime";
 import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
 import { useNavigate } from "../router";
-import { EmptyState, EventReplayBar, PageHead, RunStatusChip, TraceFeed, useEventReplay } from "../ui";
+import { EmptyState, ErrorState, EventReplayBar, PageHead, RunStatusChip, TraceFeed, useEventReplay } from "../ui";
 
 function toItem(envelope: Envelope, sequence: number): RunEventItem {
   return {
@@ -551,6 +552,9 @@ function DetailPanel({
   eventQuery,
   eventScope,
   terminal,
+  streamConnection,
+  streamError,
+  onReconnect,
   costs,
   loading,
   error,
@@ -569,6 +573,9 @@ function DetailPanel({
   eventQuery: string;
   eventScope: EventScope;
   terminal: boolean;
+  streamConnection: RealtimeConnection;
+  streamError: string;
+  onReconnect: () => void;
   costs: CostEntry[];
   loading: boolean;
   error: string | null;
@@ -597,6 +604,16 @@ function DetailPanel({
   );
   const { replayActive, replayIndex } = eventReplay;
   const displayedEvents = replayActive ? filteredEvents.slice(0, replayIndex + 1) : filteredEvents;
+  const streamState =
+    streamConnection === "failed"
+      ? "事件流连接失败"
+      : streamConnection === "reconnecting" || streamConnection === "polling"
+        ? "正在重连事件流"
+        : streamConnection === "connecting"
+          ? "正在连接事件流"
+          : active && !terminal
+            ? "实时刷新中"
+            : "事件流已结束";
 
   return (
     <div className="agent-timeline-main">
@@ -630,6 +647,15 @@ function DetailPanel({
 
       {error ? <div className="io-block danger admin-error">{error}</div> : null}
 
+      {streamConnection === "failed" ? (
+        <ErrorState
+          title="事件流连接失败"
+          message={streamError || "实时事件订阅已停止，无法接收后续事件。"}
+          retry={onReconnect}
+          retryLabel="重新连接"
+        />
+      ) : null}
+
       {loading && !detail ? (
         <div className="muted-box">正在读取运行详情与事件…</div>
       ) : (
@@ -656,9 +682,7 @@ function DetailPanel({
           <div className="agent-current">
             <span className="agent-current-label">当前活动</span>
             <span className="agent-current-text">{currentActivity(detail, events)}</span>
-            <span className="agent-current-state">
-              {active && !terminal ? "实时刷新中" : "事件流已结束"}
-            </span>
+            <span className="agent-current-state">{streamState}</span>
           </div>
 
           <section className="panel">
@@ -968,6 +992,9 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
               eventQuery={eventQuery}
               eventScope={eventScope}
               terminal={terminal}
+              streamConnection={runEvents.connection}
+              streamError={runEvents.error}
+              onReconnect={runEvents.reconnect}
               costs={costs}
               loading={detailLoading}
               error={error}

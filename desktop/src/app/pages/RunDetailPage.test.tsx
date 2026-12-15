@@ -14,6 +14,9 @@ interface CapturedSource {
 const realtime = vi.hoisted(() => ({
   source: null as CapturedSource | null,
   items: [] as Array<Record<string, unknown>>,
+  connection: "idle" as string,
+  error: "",
+  reconnect: vi.fn(),
 }));
 const getControlTask = vi.hoisted(() =>
   vi.fn(() => Promise.reject(new Error("control task unavailable"))),
@@ -34,11 +37,11 @@ vi.mock("../realtime/useRealtimeEvents", () => ({
     realtime.source = source;
     return {
       items: realtime.items,
-      connection: "idle",
-      error: "",
+      connection: realtime.connection,
+      error: realtime.error,
       cursor: 0,
       terminal: false,
-      reconnect: vi.fn(),
+      reconnect: realtime.reconnect,
     };
   },
 }));
@@ -74,6 +77,9 @@ afterEach(() => {
   vi.useRealTimers();
   realtime.source = null;
   realtime.items = [];
+  realtime.connection = "idle";
+  realtime.error = "";
+  realtime.reconnect.mockReset();
   getControlTask.mockReset();
   getControlTask.mockRejectedValue(new Error("control task unavailable"));
 });
@@ -433,5 +439,44 @@ describe("RunDetailPage basic information", () => {
     expect(infoValue(malformed.container, "Agent")).toBe("未提供");
     expect(infoValue(malformed.container, "模型")).toBe("未提供");
     expect(infoValue(malformed.container, "知识库")).toBe("未提供");
+  });
+
+  it("keeps loaded events visible when the event stream fails and offers a reconnect", async () => {
+    mockRunDetail();
+    realtime.items = [
+      {
+        event_id: "evt-1",
+        event_type: "execution.step.succeeded",
+        aggregate_version: 1,
+        occurred_at: "2026-12-15T01:30:04Z",
+        payload: {},
+      },
+    ];
+    realtime.connection = "failed";
+    realtime.error = "事件流 HTTP 403";
+
+    render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("事件流连接失败");
+    expect(alert.textContent).toContain("事件流 HTTP 403");
+    expect(document.querySelectorAll(".trace-row")).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "重新连接" }));
+    expect(realtime.reconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not report a reconnecting stream as a failure while automatic recovery is running", async () => {
+    mockRunDetail();
+    realtime.connection = "reconnecting";
+    realtime.error = "Failed to fetch";
+
+    render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    expect(document.querySelector(".detail-head")?.textContent).toContain("重连中");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "重新连接" })).toBeNull();
   });
 });
