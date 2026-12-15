@@ -132,6 +132,10 @@ export interface AgentRunDetail {
   delegation_depth?: number | null;
   child_sequence?: number | null;
   delegation_step_id?: string | null;
+  /** 续跑/接管的租约代次与当前持有者；完成后所有者与到期时间可能被清空。 */
+  lease_generation?: number | null;
+  resume_owner?: string | null;
+  resume_lease_expires_at?: string | null;
   /** Persisted tool-name allowlist; empty means no name restriction, not unrestricted execution. */
   allowed_tools?: string | string[] | null;
   permission_mode?: PermissionMode;

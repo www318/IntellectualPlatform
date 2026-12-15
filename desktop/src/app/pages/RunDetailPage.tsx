@@ -613,6 +613,9 @@ export function RunDetailPage({ runId }: { runId: string }) {
   const filesScope = parseFilesScope(detail.files_scope);
   const filesScopeMissingTitle =
     detail.files_scope == null ? "运行详情未提供 files_scope" : "运行详情 files_scope 无法解析";
+  const leaseGeneration = detail.lease_generation ?? null;
+  const resumeOwner = detail.resume_owner?.trim() || null;
+  const resumeLeaseExpiresAt = detail.resume_lease_expires_at?.trim() || null;
   const verificationSummary = detail.verification_summary?.trim() || null;
   const capability = parseCapability(detail.capability_snapshot_json);
   const capabilityTools = capability ? summarizeCapabilityTools(capability) : null;
@@ -799,6 +802,32 @@ export function RunDetailPage({ runId }: { runId: string }) {
                     <span title="运行详情未提供 resume_count">未提供</span>
                   ) : (
                     <span title="运行详情中的 resume_count">{detail.resume_count}</span>
+                  )}
+                </dd>
+                <dt>租约代次</dt>
+                <dd>
+                  {leaseGeneration == null ? (
+                    <span title="运行详情未提供 lease_generation">未提供</span>
+                  ) : (
+                    <span title="运行详情中的 lease_generation">{leaseGeneration}</span>
+                  )}
+                </dd>
+                <dt>租约持有者</dt>
+                <dd>
+                  {resumeOwner ? (
+                    <code title="运行详情中的 resume_owner">{resumeOwner}</code>
+                  ) : (
+                    <span title="运行详情未提供 resume_owner">未提供</span>
+                  )}
+                </dd>
+                <dt>租约到期</dt>
+                <dd>
+                  {resumeLeaseExpiresAt ? (
+                    <span title="运行详情中的 resume_lease_expires_at">
+                      {fmtTime(resumeLeaseExpiresAt)}
+                    </span>
+                  ) : (
+                    <span title="运行详情未提供 resume_lease_expires_at">未提供</span>
                   )}
                 </dd>
                 <dt>Agent 版本</dt>

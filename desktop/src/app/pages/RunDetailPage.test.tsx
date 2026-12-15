@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { fmtTime } from "../../ui";
 
 const request = vi.fn();
 const navigate = vi.fn();
@@ -893,6 +894,46 @@ describe("RunDetailPage basic information", () => {
     expect(lineageValue(missing.container, "子运行序号")).toBe("未提供");
     expect(lineageTitle(missing.container, "子运行序号")).toBe("运行详情未提供 child_sequence");
     expect(lineageValue(missing.container, "父运行")).toBe("根运行");
+  });
+
+  it("shows the persisted resume lease generation, owner and expiry", async () => {
+    const expires = "2026-12-15T01:30:00Z";
+    mockDetail({
+      lease_generation: 2,
+      resume_owner: "resume:holder-77",
+      resume_lease_expires_at: expires,
+    });
+    const { container } = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    await waitFor(() => expect(infoValue(container, "租约代次")).toBe("2"));
+    expect(infoValue(container, "租约持有者")).toBe("resume:holder-77");
+    expect(infoValue(container, "租约到期")).toBe(fmtTime(expires));
+    expect(infoTitle(container, "租约代次")).toBe("运行详情中的 lease_generation");
+    expect(infoTitle(container, "租约持有者")).toBe("运行详情中的 resume_owner");
+    expect(infoTitle(container, "租约到期")).toBe("运行详情中的 resume_lease_expires_at");
+  });
+
+  it("keeps generation zero and missing lease holder or expiry distinct", async () => {
+    mockDetail({ lease_generation: 0, resume_owner: "   ", resume_lease_expires_at: "" });
+    const unleased = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    await waitFor(() => expect(infoValue(unleased.container, "租约代次")).toBe("0"));
+    expect(infoTitle(unleased.container, "租约代次")).toBe("运行详情中的 lease_generation");
+    expect(infoValue(unleased.container, "租约持有者")).toBe("未提供");
+    expect(infoTitle(unleased.container, "租约持有者")).toBe("运行详情未提供 resume_owner");
+    expect(infoValue(unleased.container, "租约到期")).toBe("未提供");
+    expect(infoTitle(unleased.container, "租约到期")).toBe("运行详情未提供 resume_lease_expires_at");
+    unleased.unmount();
+
+    mockDetail({});
+    const missing = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+    await waitFor(() => expect(infoValue(missing.container, "租约代次")).toBe("未提供"));
+    expect(infoTitle(missing.container, "租约代次")).toBe("运行详情未提供 lease_generation");
+    expect(infoValue(missing.container, "租约持有者")).toBe("未提供");
+    expect(infoValue(missing.container, "租约到期")).toBe("未提供");
   });
 });
 
