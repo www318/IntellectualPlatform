@@ -18,7 +18,7 @@ import { CONNECTION_META } from "../realtime/labels";
 import { openRunEventStream } from "../realtime/run-events";
 import type { RunEventEnvelope as Envelope } from "../realtime/run-events";
 import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
-import { TraceFeed } from "../ui";
+import { RunStatusChip, TraceFeed } from "../ui";
 import { goBack, useNavigate } from "../router";
 import { currentWorkspaceRoot } from "../workspace-root";
 import { fetchRunLineageTree } from "./agent-command-center/api";
@@ -145,11 +145,6 @@ function collectChangedFiles(steps: AgentRunStep[]): ChangedFile[] {
 
 function StatusChip({ status }: { status: string }) {
   const { label, tone } = statusMeta(status);
-  return <span className={`chip${tone ? ` ${tone}` : ""}`}>{label}</span>;
-}
-
-export function RunStatusChip({ status }: { status: string }) {
-  const { label, tone } = runStatusMeta(status);
   return <span className={`chip${tone ? ` ${tone}` : ""}`}>{label}</span>;
 }
 

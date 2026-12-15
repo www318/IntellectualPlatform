@@ -10,14 +10,14 @@ import type {
   GuidanceScanReport,
   RunEventItem,
 } from "../../types";
-import { fmtDuration, fmtTime, statusMeta } from "../../ui";
+import { fmtDuration, fmtTime, runStatusMeta, statusMeta } from "../../ui";
 import { client } from "../api";
 import { eventLabel } from "../event-labels";
 import { openRunEventStream } from "../realtime/run-events";
 import type { RunEventEnvelope as Envelope } from "../realtime/run-events";
 import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
 import { useNavigate } from "../router";
-import { EmptyState, PageHead, TraceFeed } from "../ui";
+import { EmptyState, PageHead, RunStatusChip, TraceFeed } from "../ui";
 
 function toItem(envelope: Envelope, sequence: number): RunEventItem {
   return {
@@ -182,7 +182,7 @@ function currentActivity(detail: AgentRunDetail | null, events: RunEventItem[]):
     const summary = eventSummary(latest);
     return `${eventLabel(latest.event_type)}${summary ? ` · ${summary}` : ""}`;
   }
-  if (detail) return `已结束 · ${statusMeta(detail.status).label}`;
+  if (detail) return `已结束 · ${runStatusMeta(detail.status).label}`;
   return "等待事件";
 }
 
@@ -489,7 +489,7 @@ function DetailPanel({
           </p>
         </div>
         <div className="agent-timeline-actions">
-          {status ? <StatusChip status={status} /> : null}
+          {status ? <RunStatusChip status={status} /> : null}
           {retryable && runId ? (
             <button
               className="btn sm"

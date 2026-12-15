@@ -16,6 +16,7 @@ export { Panel, type PanelProps } from "./Panel";
 export { Popover, type PopoverPlacement, type PopoverProps } from "./Popover";
 export { BUTTON_SIZE_CLASS, BUTTON_VARIANT_CLASS, cn } from "./primitives";
 export type { ButtonSize, ButtonVariant } from "./primitives";
+export { RunStatusChip } from "./RunStatusChip";
 export { Select, type SelectOption, type SelectProps } from "./Select";
 export { StatsRow, type StatCell, type StatsRowProps } from "./StatsRow";
 export {
