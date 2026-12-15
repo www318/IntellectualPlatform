@@ -8,7 +8,7 @@
 
 责任人：lead（本轮 P0 实现与验证）
 
-本记录只覆盖实际执行并有证据的条目。P0（M01–M04、U01–U03）与 B03 冲突回滚机制已通过（第 11 轮新增真实交付备份隔离回放，见 §18）；B01/B02 先做了真实 BrowserTask/WKWebView 执行层子集（§7），第 5 轮又用 `delivery.mjs` 在干净临时项目目录完成写源码→启动项目脚本→真实 BrowserTask→注入缺陷→最小源码修复→重启后全量重跑，并把三次尝试写入正式记录（§11）。因此 B01/B02 本次升级为 **通过（样例级）**：由验收脚本充当编排器，不是产品内置的自动修复/交付功能。P2 R01 在原重启恢复机制子集（§8）之上追加了项目归属 run、3 次交付/构建摘要与真实应用重启的一致性验证（§12），也达到 **通过（样例级）**；此前它仍由验收脚本组合前后端证据，不是产品内置编排。第 12 轮补入产品内置只读恢复入口（§19）：真实浏览器（900×600）两次 page close→new page，以及真实原生 Tauri/WKWebView 调试进程（e2e identifier，默认 1440×900）两次关闭主窗口（`ps` 确认退出）→冷启后自动恢复同一交付；浏览器 E2E 抓取的全部请求为 GET，7 项数据库计数增量均为 0，**R01 的只读恢复验收通过**。第 12.1 轮继续按同一计划验证 R02（安全 wait 中断恢复）与 R03（后台运行期间关闭桌面再重开并重连原 Team Run），两项通过（§20）；第 12.2 轮补入 R04–R07 的机制验证与真实进程/浏览器补验（§21）：同授权的未知模型请求阻断后续外发、备用模型与记忆追加，写后回执丢失的补丁不重复应用，人工修改时撤销展示三方并保留当前字节，浏览器副作用回执丢失后挂起且不可重放；R04/R05 另有独立 Python 子进程证据，R07 另有真实 Tauri debug/WKWebView 表单 HTTP 提交 + 12s eval 超时 + SIGTERM 退出冷启证据；第 12.3 轮补入 R08–R10 的后端组件与真栈验证（§22）：等待端消失后待决审批仍能被新连接拒绝或以过期封存，watchdog/旧 worker 的失败写回受 owner+generation 围栏保护，交付记录用 V156 `operation_id` 实现同操作重放、异内容冲突和独立新轮（真实 Compose 上 attempts 2→4、audit 20→22）。**R11–R12、release 及计划 §07 每项独立测试项目全矩阵仍未执行**；R08/R09 只有真实 Postgres 后端组件测试（未做 desktop 重启或真实双窗口），R10 是真实 HTTP 响应体丢弃验证（非主机/网络断开、非并发竞态），R08 的拒绝/过期路径在 waiter 消失场景下仍让 run 停在 waiting_approval；原生验证仍是 debug 构建而非 release。第 4 轮新增的交付尝试记录见 §10（schema V155；第 12.3 轮已升 V156，见 §22）。
+本记录只覆盖实际执行并有证据的条目。P0（M01–M04、U01–U03）与 B03 冲突回滚机制已通过（第 11 轮新增真实交付备份隔离回放，见 §18）；B01/B02 先做了真实 BrowserTask/WKWebView 执行层子集（§7），第 5 轮又用 `delivery.mjs` 在干净临时项目目录完成写源码→启动项目脚本→真实 BrowserTask→注入缺陷→最小源码修复→重启后全量重跑，并把三次尝试写入正式记录（§11）。因此 B01/B02 本次升级为 **通过（样例级）**：由验收脚本充当编排器，不是产品内置的自动修复/交付功能。P2 R01 在原重启恢复机制子集（§8）之上追加了项目归属 run、3 次交付/构建摘要与真实应用重启的一致性验证（§12），也达到 **通过（样例级）**；此前它仍由验收脚本组合前后端证据，不是产品内置编排。第 12 轮补入产品内置只读恢复入口（§19）：真实浏览器（900×600）两次 page close→new page，以及真实原生 Tauri/WKWebView 调试进程（e2e identifier，默认 1440×900）两次关闭主窗口（`ps` 确认退出）→冷启后自动恢复同一交付；浏览器 E2E 抓取的全部请求为 GET，7 项数据库计数增量均为 0，**R01 的只读恢复验收通过**。第 12.1 轮继续按同一计划验证 R02（安全 wait 中断恢复）与 R03（后台运行期间关闭桌面再重开并重连原 Team Run），两项通过（§20）；第 12.2 轮补入 R04–R07 的机制验证与真实进程/浏览器补验（§21）：同授权的未知模型请求阻断后续外发、备用模型与记忆追加，写后回执丢失的补丁不重复应用，人工修改时撤销展示三方并保留当前字节，浏览器副作用回执丢失后挂起且不可重放；R04/R05 另有独立 Python 子进程证据，R07 另有真实 Tauri debug/WKWebView 表单 HTTP 提交 + 12s eval 超时 + SIGTERM 退出冷启证据；第 12.3 轮补入 R08–R10 的后端组件与真栈验证（§22）：等待端消失后待决审批仍能被新连接拒绝或以过期封存，watchdog/旧 worker 的失败写回受 owner+generation 围栏保护，交付记录用 V156 `operation_id` 实现同操作重放、异内容冲突和独立新轮（真实 Compose 上 attempts 2→4、audit 20→22）。第 12.3.1 与 12.4 轮（§23）补了 R08 无人等待时的拒绝/过期收尾、R11 离线身份重验与租户重挂载、R12 工作树与历史交付只读核对；第 12.5 轮（§24）抽验 macOS arm64 本地测试包与 R01 入口/R12 分支不匹配；第 12.6–12.7 轮（§25–§26）修复 R10 并发重试误报 409 并做真实本机部署的双请求/双实例只读恢复专项；第 13 轮（§27）验证单页静态交付包；第 14 轮（§28）验证本地计数器 QA 与发布条件。**正式签名 release、计划 §07 每项独立测试项目全矩阵、真实主机断网和真实双窗口租约竞争仍未执行**。R08/R09 的组件测试、R10 的并发/真栈验收及 R11–R12 的浏览器样例不能替代完整桌面矩阵；此前的 debug 构建也不是正式签名 release。第 4 轮新增的交付尝试记录见 §10（schema V155；第 12.3 轮已升 V156，见 §22）。
 
 第 6 轮打通真实 Workspace Coder 的写入链路（§13）：修复了规划参数校验、规划 token 上限、审批恢复丢失 worktree 上下文与 `RunLease` 自锁。真实 run `d7425340-e7cd-403e-89fb-1a57ab55b563` 在绑定 worktree 中写入 2353-byte `public/index.html`，真实 Tauri BrowserTask `bt_1797269763965_40` 14/14 通过，并写入正式 attempt `115b1d96-…`（digest `db973db9…`）。这仍是验收操作驱动 run、项目服务器、BrowserTask 与记录，不是产品内置编排；B02 的自动修复编排与 R01 的产品级恢复仍未完成。
 
@@ -28,7 +28,7 @@
 
 ## 1. 环境与数据
 
-- 后端：本地 Compose core，edge `127.0.0.1:18000`，桌面默认 `18080` 经本机转发；P0 验收时 schema `V154`，第 4 轮新增交付尝试记录后为 `V155`。
+- 后端：本地 Compose core，edge `127.0.0.1:18000`，桌面默认 `18080` 经本机转发；P0 验收时 schema `V154`，第 4 轮新增交付尝试记录后为 `V155`，第 12.3 轮 R10 幂等键后为 `V156`。
 - 桌面：Vite dev（`http://localhost:1420`）驱动真实 React 页面，Tauri 命令在浏览器测试中以明确标注的 mock 注入；release 原生窗口早前验证过登录、聊天、打开本地工作区（见 `docs/progress.md` 的 2026-12-14 段）。本文的 U02 为浏览器级真实 Monaco 验证，原生 macOS 菜单入口未单独复验。
 - 隔离租户：`ux31-test-20261214214548-85e512-3b0fc43f`（tenant `9e8a68ad-49a2-48dc-8196-26da2094cc44`）。
 - 本地模拟供应商 `/tmp/ipx-mock-llm.py`（`127.0.0.1:18765`，`/stats` 计数，`/mode` 可置 `break`、`limited`）：
@@ -57,9 +57,9 @@
 补充：M01–M04 的本轮对象是隔离租户内的本地模拟供应商；真实 DeepSeek 供应商只做过此前的普通对话验证，未纳入本轮调用控制验收。P0-A 的关键安全断言（越权外发为零）由 `tests/test_model_call_control.py`
 的用量、并发、重复 request_key、purpose 白名单、过期、fallback 测试共同覆盖；本轮全量回归结果见 §4。
 
-## 3. 各轮边界（第 5–8 轮当时；第 9–12.3 轮最终状态见 §16、§17、§19、§20、§21、§22）
+## 3. 各轮边界（第 5–8 轮当时；第 9–12.3 轮见 §16、§17、§19、§20、§21、§22，后续轮次见 §23–§28）
 
-- **第 12.3 轮更新**：R08 审批待决在 waiting 端中途消失、重新用 DB 连接读取后可被拒绝或过期封存，重复决定 409、过期决定 410，且没有 grant。R09 旧 worker 的异常写回和过期 watchdog 的 fail 写回都以 owner+generation 条件更新，失去租约者不能覆盖新 owner 的 running 状态；过期租约只有一个赢家拿到新 generation。R10 新增 V156 `operation_id`：同操作同内容重试返回同一交付记录，同操作不同内容 409，新 operation_id 仍是新一轮（attempt_no+1）；真实 Compose 上经响应体丢弃完成 attempts 2→4、audit 20→22。**未执行/边界**：R08/R09 是后端真实 Postgres 组件测试，未做 desktop 窗口重启/真实双窗口；R08 的拒绝/过期在 harness waiter 消失后让 run 留在 waiting_approval，尚无自动收尾；R10 无并发竞态与主机/网络断开；R11–R12、release 和 §07 每项独立测试项目全矩阵仍未执行。
+- **第 12.3 轮更新**：R08 审批待决在 waiting 端中途消失、重新用 DB 连接读取后可被拒绝或过期封存，重复决定 409、过期决定 410，且没有 grant。R09 旧 worker 的异常写回和过期 watchdog 的 fail 写回都以 owner+generation 条件更新，失去租约者不能覆盖新 owner 的 running 状态；过期租约只有一个赢家拿到新 generation。R10 新增 V156 `operation_id`：同操作同内容重试返回同一交付记录，同操作不同内容 409，新 operation_id 仍是新一轮（attempt_no+1）；真实 Compose 上经响应体丢弃完成 attempts 2→4、audit 20→22。**未执行/边界**：R08/R09 是后端真实 Postgres 组件测试，未做 desktop 窗口重启/真实双窗口；R08 的拒绝/过期在 harness waiter 消失后让 run 留在 waiting_approval，尚无自动收尾；R10 无并发竞态与主机/网络断开；当时 R11–R12、release 和 §07 每项独立测试项目全矩阵尚未执行（后续 12.3.1/12.4–14 轮见 §23–§28）。
 - **第 12.2 轮更新**：R04 模型请求结果未知后阻断同授权的新外发/备用模型/记忆追加与自动重试；R05 写后回执丢失保持 `UNCERTAIN`、不重复应用补丁；R06 撤销遇人工修改显示三方差异并保留当前字节；R07 副作用步骤结果未知时任务停下且不可重放（§21）。R04/R05 补了独立 Python 子进程 + 真实 Postgres/文件证据，R07 补了真实 Tauri debug/WKWebView + HTTP 表单提交计数 + SIGTERM 退出冷启证据（13/13）；R06 仍为组件级 UI。**未执行计划 §07 的每项独立测试项目全矩阵、真实外部供应商/计费核对和 45s 外层步骤超时**；R08–R12、release 原生与全量正式异常恢复矩阵未执行，不能据此外推。
 - **第 12.1 轮更新**：R02（安全 `wait` 中断恢复）与 R03（后台运行期间关闭桌面→重开→回原 Team Run，并续完既有 wait）已按计划 §07 通过（§20）；这是真实 Tauri debug 进程 + 本地 fixture 的机制验证。R04–R12 未执行，未开放模型/写入重试；自动续跑仅覆盖已验证的安全 wait 恢复。第 12 轮的“R02–R12 未执行”是当时边界。
 - **第 12 轮更新**：R01 的产品内置只读恢复索引、恢复卡片和 Team Run 路由已实现；真实 Vite 前端/API 在 900×600 下完成两次 page close→new page 验收，另在真实原生 Tauri debug 进程（e2e identifier，默认 1440×900）中两次关闭主窗并确认退出、冷启均自动恢复同一交付，数据库 7 项计数全 delta 0（§19）。R01 的只读恢复范围通过；R02–R12 正式矩阵、release 原生构建、键盘关闭焦点返回等未执行；此前“R01 只有样例级/由脚本组合”的边界保留为历史。
@@ -138,7 +138,7 @@
 - P0 已实现；B01/B02 现为验收脚本编排的干净项目样例（含构建摘要、失败修复与全量重跑、正式交付尝试记录），B03 是机制级冲突回滚；产品仍未内置“从需求→规划→修改→启动→验证→自动修复→回归→交付”的编排器。`delivery.mjs` 的缺陷与补丁是样例硬编码，不能外推为任意项目自动修复或“自动回滚”承诺。
 - 第 6 轮的真实 Workspace Coder 样例（§13）只完成了“真实规划→审批写入 worktree→真实 BrowserTask 验证→正式交付记录”；启动项目服务器、BrowserTask 与 attempt 写入仍由验收操作/脚本串联，B02 的自动诊断/修复轮次未在该真实 Agent run 上执行，R01 也没有重复验证。
 - 第 7 轮真实 Workspace Coder B02（§14）仍是验收操作者/脚本编排的样例：任务、worktree、修复题面、审批、BrowserTask、下一轮与 attempt 写入都由操作者/脚本串起，没有产品自动诊断、自动判定规格或自动进入下一轮。第一次 Coder 修复发生了整页重写并丢失 `计数：` 显示前缀，被真实 BrowserTask 拦下后才做最小 1 行修复，说明模型输出仍需人工规格门。另修正了验收脚本的 1×1 视口缺陷（`resetTabs→userNavigate` 后未对新建 tab 调用 `panel_show`）；先前 1×1 下得到的 E2E 结果已被 `*-fixedviewport` 重跑替代，不再作为最终证据。
-- **第 12 轮更新**：R01 已补产品内置只读恢复入口，真实 Vite 前端/API 900×600 两次页面重开、真实原生 Tauri debug 进程两次退出冷启均通过（§19）。**第 12.1 轮更新**：R02 安全 wait 中断恢复、R03 后台运行重连已通过（§20）。**第 12.2 轮更新**：R04–R07 通过机制范围验证，其中 R04/R05 补了真实独立子进程证据、R07 补了真实 Tauri debug/WKWebView 表单 HTTP 提交 + 12s eval 超时 + SIGTERM 退出冷启证据（§21）；R06 仍为组件级 UI。**第 12.3 轮更新**：R08 审批中断、R09 旧执行者并发写回、R10 交付幂等（V156 `operation_id`）通过组件/真栈范围验证（§22）；R08/R09 未做真实桌面窗口重启或双窗口，R10 为 HTTP 响应体丢失而非主机断网/并发。计划 §07 每项独立测试项目全矩阵、R11–R12、release 原生与真实外部模型供应商/计费核对仍未执行，模型/写入自动重试仍未开放。以下旧 R01 样例级记录保留为历史。
+- **第 12 轮更新**：R01 已补产品内置只读恢复入口，真实 Vite 前端/API 900×600 两次页面重开、真实原生 Tauri debug 进程两次退出冷启均通过（§19）。**第 12.1 轮更新**：R02 安全 wait 中断恢复、R03 后台运行重连已通过（§20）。**第 12.2 轮更新**：R04–R07 通过机制范围验证，其中 R04/R05 补了真实独立子进程证据、R07 补了真实 Tauri debug/WKWebView 表单 HTTP 提交 + 12s eval 超时 + SIGTERM 退出冷启证据（§21）；R06 仍为组件级 UI。**第 12.3 轮更新**：R08 审批中断、R09 旧执行者并发写回、R10 交付幂等（V156 `operation_id`）通过组件/真栈范围验证（§22）；R08/R09 未做真实桌面窗口重启或双窗口，R10 为 HTTP 响应体丢失而非主机断网/并发。第 12.3.1/12.4 及后续轮次（§23–§28）已补 R08 收尾、R11–R12 浏览器样例、R10 并发/本机部署与本地打包/QA 抽验；正式签名 release、计划 §07 每项独立测试项目全矩阵与真实外部模型供应商/计费核对仍未执行，模型/写入自动重试仍未开放。以下旧 R01 样例级记录保留为历史。
 - R01 现为样例级通过（§12）：重启前后同一项目归属 run 的 3 次交付/构建摘要在 API 与详情 UI 中一致，BrowserTask 安全续跑且无重复页面请求。但项目/交付记录仍由服务端保存、由验收脚本读取比对，构建摘要由脚本写入；没有产品自动生成/绑定 latest attempt 或在重启后自动打开对应项目的流程。
 - 原生 macOS 编辑菜单入口、全屏最小窗口的原生滚动、以及跨平台（Windows/Linux）行为未覆盖。
 
@@ -354,3 +354,141 @@ IPX_B03_EVIDENCE="$PWD/build/desktop/qa/p10/r10e" cargo test --offline --locked 
 
 - **验证**：`tests/test_harness_approval.py -k r08_` → 2 passed / 10 deselected in 11.90s；`tests/test_agent_run_safety.py -k r09_` → 3 passed / 12 deselected in 11.60s；`tests/test_run_delivery_attempts.py -k r10_` → 1 passed / 2 deselected in 13.17s；最终 7 个 pytest 文件 **37 passed in 26.03s**；`npm --prefix desktop run typecheck` 通过；desktop vitest **70 文件 / 477 passed**。证据：`build/desktop/qa/p12/r123/`（`verification-summary.json`、`r08-selected.log`、`r09-selected.log`、`r10-selected.log`、`final-regression.log`、`typecheck.log`、`vitest.log`、`r10-live-*.json/txt`、`r10-live-probe.py`、`db-migrate-v156.log`、`api-build.log`、`api-up.log`）。修改：`services/api/routers/agent.py`、`runs.py`、`team.py`、`services/api/database.py`、两个 `V156__run_delivery_operation_id.sql`、k8s ConfigMap、`contracts/openapi/ipx-api-v1.json`、`docs/architecture/overview.md`（V156）、`desktop/src/app/pages/RunDeliveries.tsx` 和上述 3 个测试文件。
 - **未执行与边界**：R11 离线恢复与租户隔离、R12 工作树丢失/历史状态恢复、release 正式包、计划 §07 每项独立测试项目的完整桌面矩阵未执行。R08/R09 未做真实 desktop 关闭重启/双窗口联调；R10 是非并发真栈 HTTP 丢响应检查，不是真实主机断电/网络断开，未重跑完整 fix-loop E2E；以上通过只覆盖本轮组件与真栈范围，不能外推为整套恢复矩阵或 release 通过。
+
+## 23. 第 12.3.1 与 12.4 轮
+
+2026-12-15，基线 `ad7be79`，本地源码验证。以下结果补充 §22，不改变此前运行记录。
+
+### R08 拒绝与过期收尾
+
+Harness 等待时按审批编号持有 PostgreSQL 会话锁，轮询提交不会释放该锁。拒绝或过期后，决策端通过非阻塞事务锁判断能否接手。仍有等待端时，由原 gate 处理拒绝并继续原流程。无人等待且运行仍为 waiting_approval、没有其他待批执行时，将运行标为 failed，清理恢复租约、同步执行记录并发送运行事件。重复决策仍拒绝。批准路径不自动重放工具。
+
+API 启动的租约 watchdog 同时扫描最新 Harness 审批，处理无人提交决定的过期记录，以及等待端退出后遗留的拒绝或过期状态。已取消的任务不会恢复。测试覆盖新连接拒绝、过期、重复扫描、存活等待端和取消。使用真实 PostgreSQL 与异步等待任务，未强杀生产进程。部署要求等待期间保持同一 PostgreSQL 会话，升级前应排空旧版未持锁的等待端；连接仍存活但进程卡死、已批准后执行者消失均不属于本次自动接手范围。
+
+### R11 离线和身份隔离
+
+离线启动保留本机会话，身份确认前不展示原项目。联网事件或“重新连接原会话”触发身份查询，重复重连合并。401 清除失效凭据。切换租户或用户重新挂载工作区，关闭旧请求的展示路径。断网时恢复卡片隐藏旧结论，联网后核对看板、交付和项目。看板归属不符或交付串入其他运行时，不显示错误的通过结论。
+
+### R12 工作树与历史交付
+
+按尝试编号区分最新失败和历史通过。服务端工作树已移除、待清理或分支不匹配时显示原因，不自动创建、切换或写入目录。在桌面端显式点击“只读核对当前目录”才使用已打开工作区的 Git 和文件读取接口。对比当前分支、清单中文件的字节数和 SHA-256，结束前再次检查路径、分支与 HEAD。仅支持至多 100 个、每个不超过 2 MiB 的文本文件。该核对不涵盖未保存草稿、未列入清单的文件、物理设备身份或独立构建产物，不能证明当前目录已通过回归。
+
+### 验证与复跑
+
+- 后端独立 PostgreSQL 测试库 9 个文件 52 项通过。桌面 typecheck、Vite 构建通过，Vitest 72 文件 487 项通过。前端构建仍有大资源分块警告。
+- 构建后的浏览器页面在 Chromium 900×600 下，模拟首次身份查询失败、恢复联网、已移除工作树、再次断网、最新交付失败及更换租户。捕获到的业务请求均为 GET，页面错误为零。仅模拟接口和浏览器网络状态，未切断主机网络。原生工作区桥接使用单测替身，未做真实 WKWebView 或 Release 验收。
+- 本机证据目录 `build/desktop/qa/p12/r124/` 包含 verification-summary.json、backend-final.log、vitest.log、typecheck.log、build.log、browser.py、browser.json、offline.png 和 missing.png。该目录由 Git 忽略。未调用外部模型，未部署运行中的 API。
+
+从仓库根目录复跑核心测试，后端需要本机 PostgreSQL 测试服务。浏览器脚本依赖本机证据目录与 Playwright Chromium。
+
+```sh
+env -u IPX_TEST_DATABASE_URL python3 -m pytest -q tests/test_agent_run_safety.py tests/test_harness_approval.py tests/test_run_delivery_attempts.py tests/test_schema_version.py tests/test_team_api.py tests/test_approval_resume.py tests/test_approval_workflow.py tests/test_agent_approval_handoff.py tests/test_approval_worktree_context.py
+(cd desktop && npm run typecheck && npm test -- --minWorkers=1 --maxWorkers=4)
+Q="$PWD/build/desktop/qa/p12/r124"
+(cd desktop && npm run build -- --outDir "$Q/dist")
+python3 "$Q/browser.py"
+```
+
+## 24. 第 12.5 轮 macOS arm64 本地 Release 抽验
+
+2026-12-15，基线 ad7be79 加本地修改。构建时显式指定 VITE_API_ORIGIN=http://127.0.0.1:18080，与默认值和 Tauri CSP 一致。依赖本机代理和后端，未随包分发。GET /api/health/ready 返回 ready，未登录 /api/auth/me 返回 401。
+
+- 交付文件为 build/desktop/qa/p12/r125/Pegasus-R125-arm64.dmg，SHA-256 为 951c8f1a77e2e4f5defbd6dd6779661ae7e6116e8c3e39f474eb558fbb82d178。Tauri 原包严格签名检查失败，改用 ditto 复制应用、codesign --force --sign - 对副本临时签名，再用 hdiutil create 生成 UDZO。映像校验、只读挂载、包内 codesign --verify --deep --strict 与主程序 cmp 均通过。仅供本机测试，无 Developer ID 签名及公证。
+- 修复 check-release-no-e2e.sh 在 pipefail 下漏报、无产物仍通过和生产符号误报。对 stage/Pegasus.app/Contents/MacOS/ipx-desktop 扫描未命中专用标记。此检查只覆盖指定字符串。
+- Release 进程路径已核实。浅色界面已连接 ipx-api 0.1.0。选中 b97ca877，发送退出快捷键后再次访问出现恢复卡片。点击只读核对提示当前目录或分支不匹配。查看交付与证据返回 b97ca877-c6f4-43d5-a541-86dab14adc37，同一 fix-loop-b97ca877，摘要 700a56a5921ff003…，1 次交付。没有采集退出前后 PID 对照和数据库增量。
+- 仅抽验 R01 入口和 R12 分支不匹配。R02–R11 未在此包重跑，工作树删除、最新失败与历史通过并存、独立项目全链路、真实断网和双窗口未验。未重部署后端，未调用外部模型。
+
+## 25. 第 12.6 轮交付并发与浏览器恢复专项
+
+2026-12-15，本地源码。R10 两个 API 请求通过线程事件固定提交顺序。后到的请求先提交，先到的请求已查过 operation_id，旧实现随后按 attempt_no 误报 409。修正后由数据库唯一约束裁决，冲突回滚后按操作编号与摘要回放。实测两个响应均为 201，ID 与摘要一致，只有一条交付和一条审计。不同内容冲突及下一轮创建用例继续通过。未带操作编号的请求保留原逻辑。
+
+后端独立 PostgreSQL 测试库共 97 项通过，包含 R04/R05 子进程、R08 审批、R09 租约、R10 交付及 fix-loop 组件。复现命令如下。
+
+```sh
+env -u IPX_TEST_DATABASE_URL python3 -m pytest -q tests/test_run_delivery_attempts.py tests/test_agent_run_safety.py tests/test_harness_approval.py tests/unit/test_fix_loop.py tests/test_model_call_control.py tests/test_wp11_10_durable.py tests/test_step_recovery.py tests/test_change_review_delivery_recovery.py
+(cd desktop && npm run build)
+python3 desktop/scripts/check-recovery-browser.py
+```
+
+Chromium 900×600 使用隔离配置，冷启动请求转至本机无响应套接字，后续使用模拟 API 和浏览器离线事件。12 项检查通过，涵盖两个同源页面、Tab 焦点、Escape 单页关闭、渲染进程崩溃事件、重开、租户切换与历史交付。记录的非预检 API 请求均为 GET，无页面 JS 错误。证据在 build/desktop/qa/p12/r126/ 的 before.log、backend.log、browser.json、recheck.log、offline.png、missing.png。
+
+本轮未重新部署 API。R01–R03、R06–R07 未按独立项目中断条件重验。R04–R05、R08–R10 为后端测试，R11–R12 为浏览器样例。未断开整机网络、未执行原生双窗口抢租约、未调用外部模型或启动独立项目完整 AI 修复闭环。不可据此签收完整矩阵。
+
+## 26. 第 12.7 轮本机部署、并发交付和双实例异常退出
+
+2026-12-15，基线 ad7be79 加本地修改。更新前无有效恢复租约，2 条 pending 审批已过期且运行已失败，未手工修改历史数据。使用 deployments/compose/compose.yaml 构建并仅重建 api、agent-worker、approval-worker。三者运行中，抽查重启次数 0。4 个改动的 Python 文件在各容器内与本地 SHA-256 一致。桌面地址 127.0.0.1:18080 的 /api/health/ready 返回 ready。原镜像 ID 不能重新标记，回退镜像使用新依赖和旧容器的 services、packages、scripts 程序目录，标签分别为 ipx-api:pre-r127-3bcc0b4a1f、ipx-agent-worker:pre-r127-ea83733de5、ipx-approval-worker:pre-r127-8e4ab6a701。未做回退演练。
+
+- R10 真实接口。刷新已有 QA 会话，两个 Chromium 隔离上下文同时向测试运行 7373b976… 提交 r127-browser-pair。两次 201，均返回 dad4b792-5734-43be-9cd4-cf059f34d543 和摘要 49052a98…，同编号改内容返回 409。尝试从 4 到 5，SQL 确认该记录关联一条审计。第 5 条仅表示组件回归通过。临时会话文件已清理。
+- 原生 Release 双进程。保留原窗口 99742，第二实例 8335 → 10584 → 12855，两次 SIGKILL 后重开。两轮均观察到身份查询 401 后 200、b97ca877… 的 board 和 deliveries 返回 200。首次全库模型记录 +3、步骤 +2，同期其他租户有活动，该次不计全库零增量。第二次按目标租户比较，模型用量记录 335、运行 123、步骤 417、交付 23、目标交付 1 均不变，attempt bb8873ec… 和记录 digest ca1938b1… 一致。关闭额外进程后再核对仍一致，原窗口保留。
+- 本地证据在 build/desktop/qa/p12/r127/，含 services.txt、三个 sha256 文件、race.json、audit.txt、native-* 和 tenant-*。进程及请求日志仅覆盖只读恢复，未检查两个窗口同时接管执行租约，也未完成独立项目 R01–R12 或新一轮真实模型闭环。本轮没有主动发起模型请求。
+
+## 27. 第 13 轮单页静态交付包核验
+
+2026-12-15，本地独立打包命令 static-html-zip-v1。沿用第 10 轮通过的 b97ca877… 运行，基线提交 44b19361…，从第 12.7 轮数据库记录独立取得交付 digest。第 10 轮单页快照为唯一源码输入，未检出整个 Git 项目。工具核对交付记录、状态、源码清单、文件长度和内容后，以固定条目顺序、时间、权限、无压缩的 ZIP 存储 index.html 与 build.json。依赖为 CPython 3.11.8 标准库，脚本不运行项目指令。候选包和发布包均使用新路径，已有目标拒绝覆盖。发布时从原始输入重新生成，逐字节核对候选包，只输出校验过的字节。
+
+| 对象 | SHA-256 |
+|---|---|
+| 交付记录 | ca1938b1f1899d5f6a058ec252082bd30c03f32c2f0724903e373a9172dc1b85 |
+| 源码清单 | 700a56a5921ff003577f97511f73e104ca55c2b80a3b93e7357229395e0e3ad6 |
+| public/index.html（2409 字节） | eb978b01ebc0b8598689e05bb2232c50b4b623b64ecb86c471ac3a3e6f37921a |
+| counter-release.zip（3028 字节） | 2390547e6ad8004c5f564e6cc6933344bd92cc79f92f09d64981552af4687219 |
+
+两个空目录内重建一致。修改候选包第 65 个字节后，--promote 返回 artifact mismatch，未创建目标。原包通过核验。Chromium 148.0.7778.96 通过隔离路由从候选包和发布包分别加载 HTML，各自通过初始、两次加一、减一、重置、负数和再次重置 7 项检查，无额外页面请求和 JS 错误。Python 单测 5 项通过，桌面 typecheck 及 72 个文件 487 项测试通过。Team Run 与恢复卡片对旧清单摘要增加“源码清单”标识。
+
+### 本地复现
+
+需要已有第 10 轮证据、Python Playwright 和 Chromium。实际应用时从受信 API 或数据库读取交付摘要，禁止直接信任候选包附带的哈希。
+
+```sh
+set -e
+src=build/desktop/qa/p10/r10e
+out=$(mktemp -d)
+digest=ca1938b1f1899d5f6a058ec252082bd30c03f32c2f0724903e373a9172dc1b85
+python3 -I scripts/static_delivery.py "$src/deliveries.json" "$src/fixed-public-index.html" "$out/candidate.zip" --digest "$digest"
+python3 desktop/scripts/check-counter-zip.py "$out/candidate.zip" --sha256 2390547e6ad8004c5f564e6cc6933344bd92cc79f92f09d64981552af4687219 --out "$out/checks"
+python3 -I scripts/static_delivery.py "$src/deliveries.json" "$src/fixed-public-index.html" "$out/release.zip" --digest "$digest" --promote "$out/candidate.zip"
+python3 -m pytest --noconftest -q tests/unit/test_static_delivery.py
+```
+
+证据位于 build/desktop/qa/p13/static/。范围限单个 public/index.html，最大 2 MiB。脚本只核对内容一致性，浏览器检查另行执行。尚未接入服务端自动发布、任意项目依赖安装、独立编译和双窗口执行接管。本轮未修改历史交付或开启自动派发。
+
+桌面测试包 build/desktop/qa/p13/Pegasus-R13-arm64.dmg 的 SHA-256 为 3753d65a37efa8fd88a835b50d2ef9d195eb79bb4e9dddc9fcfc4026de1b94d3。Release 使用本机 18080 地址。调试桥标记扫描、hdiutil verify、只读挂载后 codesign --verify --deep --strict 与主程序 cmp 通过。使用本机临时签名，未公证、未安装替换、未对新 DMG 做原生窗口验收。
+
+## 28. 第 14 轮本地计数器 QA 与发布条件验证
+
+2026-12-15，入口为 `python3 -m scripts.counter_qa`，从仓库根目录执行。单次前台运行，无后台队列，模型预算固定为零，不写入项目工作树。仅对受信的独立计数器 HTML 样例使用。每次在新 Chromium 中测试初始值、两次加一、从 2 减到 1、重置、从 0 减到 -1、再重置。输出 JSON 包含目标、逐步预期与观察值、输入摘要、权限、预算和次数。
+
+### 复现首轮失败
+
+```sh
+src=build/desktop/qa/p10/r10e
+python3 -m scripts.counter_qa "$src/served-qa-defect.html" \
+  --source-sha256 43febbcb89af42d64e0b14da59e8516d35181beebcb71d2198b484f80cb4cac0 \
+  --repair-budget 1
+```
+
+缺陷页面实测 c4 显示 2，c6 显示 0，均不符合预期。复用产品 parse_verdict 与 build_fix_tasks 生成 fix → regression 任务描述。没有候选修复时返回 needs_repair，不向团队或模型发送任务。仅做 QA 时无需已有交付记录。命令通过时退出码为 0，停止等待或检查未通过时不得继续发布。
+
+### 审阅与回归
+
+将下列参数追加到同一命令可审阅已存在的历史修复。实际操作需独立取得可信记录摘要，确认候选源码和输出位置。输出目录需已存在，ZIP 必须是新文件。
+
+```sh
+--records "$src/deliveries.json" \
+--digest ca1938b1f1899d5f6a058ec252082bd30c03f32c2f0724903e373a9172dc1b85 \
+--candidate "$src/fixed-public-index.html" \
+--release-to build/desktop/qa/p14/reviewed.zip
+```
+
+缺省修复预算 0，最多允许 1 次。缺少确认返回 needs_approval。审阅通过后由操作者显式添加 `--approve <reviewDigest>`，复核初始文件、候选、失败项、计划、预算和路径是否一致。摘要只用于本机确认内容，不提供身份认证、持久化撤销或跨进程一次性授权。不得把摘要自动回填作为真实高风险审批。禁止把本地脚本当作服务端授权入口。只有显式指定 --release-to 才允许生成新 ZIP。
+
+| 场景 | 实际结果 |
+|---|---|
+| 缺陷页，预算为零 | budget_exhausted，无 ZIP |
+| 未提供确认、拒绝确认 | needs_approval、denied，无 ZIP |
+| 改动来源、输出位置、回归失败、包内失败 | 单元测试分别阻止发布 |
+| 测试程序模拟确认，复用第 10 轮修复 | 修复页及内存 ZIP 分别 7/7，输出与第 13 轮 ZIP 逐字节一致 |
+
+证据在 build/desktop/qa/p14/。qa-only.json、pending.json、denied.json、exhausted.json 为浏览器测试输出，simulation.json 和 replayed.zip 仅为模拟确认路径。没有触发真实模型、生产审批、自动修改源码或真实团队派发。桌面端编程完成事件接入、跨任务预算与审批持久化仍待验证。
+
+定向 pytest 73 项通过（32.86 秒），覆盖 test_harness_approval、test_model_call_control、test_run_delivery_attempts、unit/test_static_delivery 与 unit/test_fix_loop。

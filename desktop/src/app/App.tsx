@@ -19,42 +19,6 @@ import { Shell } from "./shell/Shell";
 
 export default function App() {
   const { ready, user } = useAuth();
-  const route = useRoute();
-  const navigate = useNavigate();
-  const scope: RecoveryScope | null = user ? { tenant_id: user.tenant_id, user_id: user.id } : null;
-  const scopeKey = scope ? `${scope.tenant_id}:${scope.user_id}` : "";
-  const [recoveryEntries, setRecoveryEntries] = useState<RecoveryEntry[]>([]);
-  const [recoveryOpen, setRecoveryOpen] = useState(false);
-  const autoCheckedScopes = useRef(new Set<string>());
-
-  useEffect(() => {
-    if (!scope) {
-      setRecoveryEntries([]);
-      setRecoveryOpen(false);
-      return;
-    }
-    const load = () => {
-      const dismissed = new Set(readDismissedRecoveryIds(window.sessionStorage, scope));
-      const entries = readRecoveryEntries(window.localStorage, scope).filter(
-        (entry) => !dismissed.has(entry.run_id),
-      );
-      setRecoveryEntries(entries);
-      // 只在本次应用会话第一次看到该账号时主动打开；在页面中刚产生的新记录
-      // 只进入标题栏入口，不打断用户当前操作。
-      if (!autoCheckedScopes.current.has(scopeKey)) {
-        autoCheckedScopes.current.add(scopeKey);
-        if (entries.length > 0) setRecoveryOpen(true);
-      }
-    };
-    load();
-    window.addEventListener(RECOVERY_CHANGED_EVENT, load);
-    window.addEventListener("storage", load);
-    return () => {
-      window.removeEventListener(RECOVERY_CHANGED_EVENT, load);
-      window.removeEventListener("storage", load);
-    };
-  }, [scopeKey]);
-
   if (!ready) {
     return (
       <div className="login-screen">
@@ -65,8 +29,43 @@ export default function App() {
 
   if (!user) return <LoginPage />;
 
+  const scope = { tenant_id: user.tenant_id, user_id: user.id };
+  // Remount before rendering another identity, including in-flight read-only requests.
+  return <AccountWorkspace key={JSON.stringify(scope)} scope={scope} />;
+}
+
+function AccountWorkspace({ scope }: { scope: RecoveryScope }) {
+  const route = useRoute();
+  const navigate = useNavigate();
+  const { tenant_id, user_id } = scope;
+  const [recoveryEntries, setRecoveryEntries] = useState<RecoveryEntry[]>([]);
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const autoChecked = useRef(false);
+
+  useEffect(() => {
+    const load = () => {
+      const dismissed = new Set(readDismissedRecoveryIds(window.sessionStorage, scope));
+      const entries = readRecoveryEntries(window.localStorage, scope).filter(
+        (entry) => !dismissed.has(entry.run_id),
+      );
+      setRecoveryEntries(entries);
+      // 只在本次应用会话第一次看到该账号时主动打开；在页面中刚产生的新记录
+      // 只进入标题栏入口，不打断用户当前操作。
+      if (!autoChecked.current) {
+        autoChecked.current = true;
+        if (entries.length > 0) setRecoveryOpen(true);
+      }
+    };
+    load();
+    window.addEventListener(RECOVERY_CHANGED_EVENT, load);
+    window.addEventListener("storage", load);
+    return () => {
+      window.removeEventListener(RECOVERY_CHANGED_EVENT, load);
+      window.removeEventListener("storage", load);
+    };
+  }, [tenant_id, user_id]);
+
   function dismissRecoveryPrompt() {
-    if (!scope) return;
     dismissRecovery(
       window.sessionStorage,
       scope,
@@ -97,18 +96,16 @@ export default function App() {
           renderView(route.view, route.id)
         )}
       </Shell>
-      {scope ? (
-        <RecoveryResume
-          open={recoveryOpen}
-          entries={recoveryEntries}
-          onClose={() => setRecoveryOpen(false)}
-          onDismiss={dismissRecoveryPrompt}
-          onOpenRun={(runId) => {
-            setRecoveryOpen(false);
-            navigate("teams", runId);
-          }}
-        />
-      ) : null}
+      <RecoveryResume
+        open={recoveryOpen}
+        entries={recoveryEntries}
+        onClose={() => setRecoveryOpen(false)}
+        onDismiss={dismissRecoveryPrompt}
+        onOpenRun={(runId) => {
+          setRecoveryOpen(false);
+          navigate("teams", runId);
+        }}
+      />
     </>
   );
 }

@@ -4,7 +4,7 @@ import { API_ORIGIN, readTenantSlug } from "../api";
 import { useAuth } from "../auth";
 
 export function LoginPage() {
-  const { login, error } = useAuth();
+  const { login, error, offlineSession, reconnect } = useAuth();
   const [slug, setSlug] = useState(readTenantSlug);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -89,6 +89,11 @@ export function LoginPage() {
           <p className="login-error" role="alert">
             {localError ?? error}
           </p>
+        )}
+        {offlineSession && (
+          <button type="button" className="btn wide" disabled={busy} onClick={() => void reconnect()}>
+            重新连接原会话
+          </button>
         )}
         <button className="btn primary wide" type="submit" disabled={busy}>
           {busy ? "登录中…" : "登录"}

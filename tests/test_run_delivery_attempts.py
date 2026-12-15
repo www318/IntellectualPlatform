@@ -189,3 +189,46 @@ def test_r10_delivery_operation_replays_committed_record_and_allows_a_new_round(
             fresh.close()
     finally:
         db.close()
+
+
+def test_r10_retry_when_peer_commits_between_operation_and_attempt_lookup(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    account, db, run_id = _make_run()
+    headers = {"Authorization": f"Bearer {account['access_token']}"}
+    payload = dict(_attempt(1, status="passed"), operation_id="r10-peer")
+    path = f"/api/runs/{run_id}/deliveries"
+    paused, committed = Event(), Event()
+    execute = type(db).execute
+
+    def interleave(conn, sql, *args, **kwargs):
+        cursor = execute(conn, sql, *args, **kwargs)
+        if "FROM run_delivery_attempts" in sql and "operation_id=?" in sql and not paused.is_set():
+            paused.set()
+            assert committed.wait(10)
+        return cursor
+
+    monkeypatch.setattr(type(db), "execute", interleave)
+    try:
+        with TestClient(app) as client, ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(client.post, path, headers=headers, json=payload)
+            try:
+                assert paused.wait(10)
+                peer = client.post(path, headers=headers, json=payload)
+                assert peer.status_code == 201, peer.text
+            finally:
+                committed.set()
+            retry = pending.result(timeout=10)
+            assert retry.status_code == 201, retry.text
+            assert retry.json()["id"] == peer.json()["id"]
+            assert retry.json()["digest"] == peer.json()["digest"]
+            assert len(client.get(path, headers=headers).json()) == 1
+            count = db.execute(
+                "SELECT COUNT(*) AS n FROM audit_logs WHERE tenant_id=? "
+                "AND action='run.delivery.record' AND resource_id=?",
+                (account["user"]["tenant_id"], peer.json()["id"]),
+            ).fetchone()
+            assert count["n"] == 1
+    finally:
+        db.close()

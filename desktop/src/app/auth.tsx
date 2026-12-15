@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "@ipx/ui-contract";
 
 import type { AuthResult, User } from "../types";
@@ -9,6 +9,8 @@ interface AuthValue {
   /** false 直到 hydration 完成：避免登录页闪一下又被 me 替换。 */
   ready: boolean;
   error: string | null;
+  offlineSession: boolean;
+  reconnect(): Promise<void>;
   login(slug: string, email: string, password: string): Promise<void>;
   logout(): Promise<void>;
   /** 重新拉取当前用户资料，用于头像/显示名等资料更新后同步到整个外壳。 */
@@ -22,15 +24,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [offlineSession, setOfflineSession] = useState(false);
+  const generation = useRef(0);
+  const retrying = useRef(false);
+
   const logout = useCallback(async () => {
-    await session.clear();
+    generation.current++;
+    setOfflineSession(false);
     setUser(null);
+    await session.clear();
   }, []);
 
   const refresh = useCallback(async () => {
+    const version = generation.current;
     const me = await client.request<User>("/auth/me");
+    if (version !== generation.current) return;
+    setOfflineSession(false);
+    setError(null);
     setUser(me);
   }, []);
+
+  const reconnect = useCallback(async () => {
+    if (!offlineSession || retrying.current || !session.token()) return;
+    retrying.current = true;
+    const version = generation.current;
+    try {
+      await refresh();
+    } catch (cause) {
+      if (version !== generation.current) return;
+      if (cause instanceof ApiError && cause.status === 401) await logout();
+      else setError("仍无法验证身份，已保留本机会话。");
+    } finally {
+      retrying.current = false;
+    }
+  }, [offlineSession, refresh, logout]);
+
+  useEffect(() => {
+    if (!offlineSession) return;
+    const online = () => void reconnect();
+    window.addEventListener("online", online);
+    return () => window.removeEventListener("online", online);
+  }, [offlineSession, reconnect]);
 
   useEffect(() => {
     client.setUnauthorizedHandler(() => {
@@ -58,7 +92,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (cause instanceof ApiError && cause.status === 401) {
           await session.clear();
         } else if (!cancelled) {
-          setError(cause instanceof Error ? cause.message : String(cause));
+          setOfflineSession(true);
+          setError("暂时无法验证身份，已保留本机会话。联网后将重新核对。");
         }
       } finally {
         if (!cancelled) setReady(true);
@@ -70,6 +105,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(async (slug: string, email: string, password: string) => {
+    const version = ++generation.current;
+    setOfflineSession(false);
     setError(null);
     try {
       const result = await client.request<AuthResult>("/auth/login", {
@@ -77,10 +114,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         body: { tenant_slug: slug, email, password },
         anonymous: true,
       });
+      if (version !== generation.current) return;
       await session.set(result.access_token, result.refresh_token);
       writeTenantSlug(slug);
       const me = await client.request<User>("/auth/me");
-      setUser(me);
+      if (version === generation.current) setUser(me);
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
       setError(message);
@@ -89,8 +127,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<AuthValue>(
-    () => ({ user, ready, error, login, logout, refresh }),
-    [user, ready, error, login, logout, refresh],
+    () => ({ user, ready, error, login, logout, refresh, offlineSession, reconnect }),
+    [user, ready, error, login, logout, refresh, offlineSession, reconnect],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

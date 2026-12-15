@@ -782,12 +782,15 @@ def record_run_delivery(
         if not parent:
             raise HTTPException(422, "parent_attempt_id must reference an attempt of this run")
 
-    existing = db.execute(
-        "SELECT id FROM run_delivery_attempts WHERE tenant_id=? AND run_id=? AND attempt_no=?",
-        (auth["tenant"], run_id, body.attempt_no),
-    ).fetchone()
-    if existing:
-        raise HTTPException(409, f"attempt_no {body.attempt_no} has already been recorded")
+    # With an operation ID a peer may have committed since the lookup above.
+    # Let the unique constraints arbitrate and replay the winner after rollback.
+    if not body.operation_id:
+        existing = db.execute(
+            "SELECT id FROM run_delivery_attempts WHERE tenant_id=? AND run_id=? AND attempt_no=?",
+            (auth["tenant"], run_id, body.attempt_no),
+        ).fetchone()
+        if existing:
+            raise HTTPException(409, f"attempt_no {body.attempt_no} has already been recorded")
 
     attempt_id = str(uuid.uuid4())
     try:

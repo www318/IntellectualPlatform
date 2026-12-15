@@ -186,29 +186,39 @@ class HarnessApprovalGate:
                 False, code="tool_proxy.approval_unavailable",
                 reason="当前租户没有可用的第二名管理员，无法创建审批",
             )
-        claimed = self.db.execute(
-            "UPDATE agent_runs SET status='waiting_approval',updated_at=CURRENT_TIMESTAMP "
-            "WHERE id=? AND tenant_id=? AND status='running'",
-            (self.run_id, self.tenant_id),
-        ).rowcount
-        if claimed != 1:
-            self._expire(approval_id)
-            self.db.commit()
-            return ApprovalOutcome(False, code="tool_proxy.run_cancelled",
-                                   reason="Run 在等待审批前已结束或已取消")
-        self.db.commit()
-        if self.on_waiting is not None:
-            try:
-                self.on_waiting(approval_id, tool_name, step_id)
-            except Exception:
-                # Observability must never turn a pending approval into a failure.
-                pass
-
+        # The gate keeps its database session across polling commits. PostgreSQL
+        # drops this lock on process loss; a decision must never block on it.
+        key = f"harness-wait:{approval_id}"
+        self.db.execute("SELECT pg_advisory_lock(hashtextextended(?, 0))", (key,))
         try:
-            return await self._wait(approval_id, step_id, tool_id, tool_name, arguments)
-        except asyncio.CancelledError:
-            self._abort_wait(approval_id, "Run ended while waiting for approval")
-            raise
+            claimed = self.db.execute(
+                "UPDATE agent_runs SET status='waiting_approval',updated_at=CURRENT_TIMESTAMP "
+                "WHERE id=? AND tenant_id=? AND status='running' "
+                "AND EXISTS (SELECT 1 FROM tool_approvals WHERE id=? AND tenant_id=? AND status='pending')",
+                (self.run_id, self.tenant_id, approval_id, self.tenant_id),
+            ).rowcount
+            if claimed != 1:
+                self._expire(approval_id)
+                self.db.commit()
+                return ApprovalOutcome(False, code="tool_proxy.run_cancelled",
+                                       reason="Run 在等待审批前已结束或已取消")
+            self.db.commit()
+            if self.on_waiting is not None:
+                try:
+                    self.on_waiting(approval_id, tool_name, step_id)
+                except Exception:
+                    # Observability must never turn a pending approval into a failure.
+                    pass
+
+            try:
+                return await self._wait(approval_id, step_id, tool_id, tool_name, arguments)
+            except asyncio.CancelledError:
+                self._abort_wait(approval_id, "Run ended while waiting for approval")
+                raise
+        finally:
+            self.db.rollback()
+            self.db.execute("SELECT pg_advisory_unlock(hashtextextended(?, 0))", (key,))
+            self.db.commit()
 
     async def _wait(self, approval_id: str, step_id: str, tool_id: str, tool_name: str,
                     arguments: dict[str, Any]) -> ApprovalOutcome:

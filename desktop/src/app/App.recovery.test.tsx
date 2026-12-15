@@ -151,3 +151,23 @@ describe("App recovery entry", () => {
     expect(readDismissedRecoveryIds(session, scope)).toEqual(["run-1"]);
   });
 });
+
+it("切换租户或用户时立即销毁上一个账号的恢复入口", async () => {
+  rememberRecoveryEntry(local, scope, { project_id: "p", run_id: "a", last_status: "running" });
+  const original = auth.user;
+  const view = render(<App />);
+  try {
+    await screen.findByTestId("recovery-open");
+    for (const other of [{ tenant_id: "tenant-b" }, { id: "user-b" }]) {
+      auth.user = { ...original, ...other };
+      view.rerender(<App />);
+      expect(screen.queryByTestId("recovery-open")).toBeNull();
+      expect(screen.getByTestId("recovery-count").textContent).toBe("0");
+      auth.user = original;
+      view.rerender(<App />);
+      await screen.findByTestId("recovery-open");
+    }
+  } finally {
+    auth.user = original;
+  }
+});

@@ -397,9 +397,7 @@ def test_r08_pending_approval_survives_restart_and_rejection_prevents_execution(
 
         response = asyncio.run(reject())
         assert response["status"] == "rejected"
-        # HARNESS 路径由等待的外部 broker 收回运行权；broker 已消失时审批
-        # 终态仍落库，但运行保持等待（没有有效授权，不能被别的路径放行）。
-        assert _run_status(env) == "waiting_approval"
+        assert _run_status(env) == "failed"
 
         rows = fresh.execute(
             "SELECT a.status AS approval_status,e.status AS execution_status "
@@ -414,7 +412,7 @@ def test_r08_pending_approval_survives_restart_and_rejection_prevents_execution(
         assert caught.value.status_code == 409
     finally:
         fresh.close()
-    assert _run_status(env) == "waiting_approval"
+    assert _run_status(env) == "failed"
 
     # 没有有效授权，旧 gate 或新 gate 都不能把这次写入放行。
     from services.agent_runtime.harness_approval import verify_approval_grant
@@ -471,10 +469,76 @@ def test_r08_expired_pending_approval_is_closed_after_restart_and_never_executes
             (approval["id"],),
         ).fetchone()
         assert (str(row["approval_status"]), str(row["execution_status"])) == ("expired", "expired")
-        assert _run_status(env) == "waiting_approval"
+        assert _run_status(env) == "failed"
         # 已过期后重复确认仍被拒绝。
         with pytest.raises(HTTPException) as again:
             asyncio.run(expired_decision())
         assert again.value.status_code == 409
     finally:
         fresh.close()
+
+
+def test_abandoned_expiry_swept_once_without_decision(env, monkeypatch):
+    from services.approval_workflow.decision import sweep_harness_waits
+
+    approval = _simulate_waiter_gone(env, monkeypatch)
+    db = env["db"]
+    db.execute("UPDATE tool_approvals SET expires_at=now()-interval '1 minute' WHERE id=?", (approval["id"],))
+    db.execute("UPDATE agent_runs SET resume_owner='stale',resume_lease_expires_at=now() WHERE id=?", (env["run"],))
+    db.commit()
+    events = []
+    def emit(tenant, run, event, **kwargs):
+        events.append((tenant, run, event["status"]))
+
+    assert sweep_harness_waits(db, env["tenant"], emit) == 1
+    assert sweep_harness_waits(db, env["tenant"], emit) == 0
+    row = db.execute("SELECT status,resume_owner,resume_lease_expires_at FROM agent_runs WHERE id=?", (env["run"],)).fetchone()
+    assert row["status"] == "failed"
+    assert row["resume_owner"] is None and row["resume_lease_expires_at"] is None
+    assert _approval_for(env)["status"] == "expired"
+    assert events == [(env["tenant"], env["run"], "failed")]
+
+
+def test_live_gate_keeps_control_on_rejection(env):
+    from fastapi import BackgroundTasks
+    from services.api.routers.agent import decide_tool_approval
+    from services.api.routers.models import ToolApprovalDecisionRequest
+
+    async def scenario():
+        task = _start(env, _gate(env, wait_seconds=5))
+        await asyncio.sleep(0.15)
+        approval = _approval_for(env)
+        with database.connect(env["tenant"]) as fresh:
+            await decide_tool_approval(
+                approval["id"], ToolApprovalDecisionRequest(decision="rejected", reason="denied"),
+                BackgroundTasks(), {"sub": env["approver"], "tenant": env["tenant"]}, fresh,
+            )
+        assert _run_status(env) == "waiting_approval"
+        return await asyncio.wait_for(task, timeout=3)
+
+    assert asyncio.run(scenario()).code == "tool_proxy.approval_rejected"
+    assert _run_status(env) == "running"
+
+
+def test_sweep_does_not_take_over_live_gate_or_revive_cancelled_run(env):
+    from services.approval_workflow.decision import sweep_harness_waits
+
+    async def scenario():
+        task = _start(env, _gate(env, wait_seconds=5))
+        await asyncio.sleep(0.15)
+        approval = _approval_for(env)
+        with database.connect(env["tenant"]) as fresh:
+            fresh.execute("UPDATE tool_approvals SET expires_at=now()-interval '1 second' WHERE id=?",
+                          (approval["id"],))
+            fresh.commit()
+            assert sweep_harness_waits(fresh, env["tenant"], pytest.fail) == 0
+            assert _run_status(env) == "waiting_approval"
+        return await asyncio.wait_for(task, timeout=3)
+
+    assert asyncio.run(scenario()).code == "tool_proxy.approval_expired"
+    assert _run_status(env) == "running"
+    db = env["db"]
+    db.execute("UPDATE agent_runs SET status='cancelled' WHERE id=?", (env["run"],))
+    db.commit()
+    assert sweep_harness_waits(db, env["tenant"], pytest.fail) == 0
+    assert _run_status(env) == "cancelled"

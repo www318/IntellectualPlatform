@@ -1705,8 +1705,15 @@ async def _sweep_expired_resumes() -> int:
             admin.close()
 
     def expired_runs(tenant_id: str) -> list:
+        from services.approval_workflow.decision import sweep_harness_waits
+
         db = connect(tenant_id)
         try:
+            try:
+                sweep_harness_waits(db, tenant_id, append_run_event)
+            except Exception:
+                db.rollback()
+                logging.getLogger("ipx.agent").exception("approval recovery sweep failed")
             return db.execute(
                 "SELECT id,user_id,resume_owner,resume_count,lease_generation FROM agent_runs "
                 "WHERE tenant_id=? AND status='running' AND resume_owner IS NOT NULL "

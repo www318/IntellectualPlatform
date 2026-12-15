@@ -322,6 +322,10 @@
   font-size: 12px;
 }
 
+.login-card .btn.wide + .btn.wide {
+  margin-top: 8px;
+}
+
 .login-foot {
   display: block;
   margin-top: 12px;

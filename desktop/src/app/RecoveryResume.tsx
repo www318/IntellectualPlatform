@@ -3,6 +3,7 @@ import { ApiError } from "@ipx/ui-contract";
 
 import type { Project, TeamBoard, TeamTask } from "../types";
 import { fmtTime, statusMeta } from "../ui";
+import { RecoveryFiles } from "./RecoveryFiles";
 import { client } from "./api";
 import type { RecoveryEntry, RecoveryPhase } from "./recovery";
 import {
@@ -101,11 +102,25 @@ export function RecoveryResume({
   onOpenRun: (runId: string) => void;
 }) {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(entries[0]?.run_id ?? null);
-  const [data, setData] = useState<RecoveryData | null>(null);
+  const [loaded, setData] = useState<RecoveryData | null>(null);
   const [error, setError] = useState<RecoveryError | null>(null);
   const [loading, setLoading] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
 
+  const [offline, setOffline] = useState(() => navigator.onLine === false);
+  useEffect(() => {
+    const disconnected = () => setOffline(true);
+    const connected = () => {
+      setOffline(false);
+      setRefreshKey(key => key + 1);
+    };
+    window.addEventListener("offline", disconnected);
+    window.addEventListener("online", connected);
+    return () => {
+      window.removeEventListener("offline", disconnected);
+      window.removeEventListener("online", connected);
+    };
+  }, []);
   useEffect(() => {
     if (!entries.some((entry) => entry.run_id === selectedRunId)) {
       setSelectedRunId(entries[0]?.run_id ?? null);
@@ -121,6 +136,12 @@ export function RecoveryResume({
       setLoading(false);
       return;
     }
+    if (offline) {
+      setData(null);
+      setLoading(false);
+      setError({ kind: "connection", message: "当前离线，联网后将只读核对原任务。" });
+      return;
+    }
     let alive = true;
     setData(null);
     setError(null);
@@ -130,16 +151,27 @@ export function RecoveryResume({
         const board = await client.request<TeamBoard>(
           `/team-runs/${encodeURIComponent(selected.run_id)}/board`,
         );
+        if (!alive) return;
+        if (board.run.id !== selected.run_id ||
+            (selected.project_id && board.run.project_id !== selected.project_id)) {
+          throw new ApiError("运行或项目关联不一致", 403);
+        }
         let attempts: RunDeliveryAttempt[] = [];
         let deliveriesUnavailable = false;
         try {
           const rows = await client.request<RunDeliveryAttempt[]>(
             `/runs/${encodeURIComponent(selected.run_id)}/deliveries`,
           );
-          attempts = Array.isArray(rows) ? rows : [];
+          if (!Array.isArray(rows) || rows.some(row =>
+            row.run_id !== selected.run_id || !Number.isSafeInteger(row.attempt_no) || row.attempt_no < 1
+          ) || new Set(rows.map(row => row.attempt_no)).size !== rows.length) {
+            throw new Error("交付记录与原运行不匹配");
+          }
+          attempts = rows;
         } catch {
           deliveriesUnavailable = true;
         }
+        if (!alive) return;
         let projectName: string | null = null;
         const projectId = board.run.project_id ?? selected.project_id;
         if (projectId) {
@@ -147,7 +179,7 @@ export function RecoveryResume({
             const project = await client.request<Pick<Project, "id" | "name">>(
               `/projects/${encodeURIComponent(projectId)}`,
             );
-            projectName = project.name || null;
+            projectName = project.id === projectId ? project.name || null : null;
           } catch {
             // 项目名只是辅助信息；名称读不到不影响运行与交付的核对。
           }
@@ -165,24 +197,31 @@ export function RecoveryResume({
     return () => {
       alive = false;
     };
-  }, [open, selected, refreshKey]);
+  }, [open, selected, refreshKey, offline]);
 
+  // A new choice can render before effect cleanup. Never pair an old result with a new action.
+  const data = !offline && loaded?.board.run.id === selected?.run_id ? loaded : null;
   const phase = data ? recoveryPhase(data.board, data.attempts) : null;
   const latest = data ? latestDeliveryAttempt(data.attempts) : null;
   const latestPassed = data ? latestPassedDeliveryAttempt(data.attempts) : null;
   const lastTask = data ? latestSucceededTask(data.board.tasks) : null;
   const lastTaskTitle = lastTask ? lastTask.title || lastTask.task_key : "尚无已完成步骤";
-  const branch = data?.board.tasks.find((task) => task.worktree?.branch)?.worktree?.branch ?? null;
+  const branch = typeof latest?.build?.branch === "string" ? latest.build.branch
+    : data?.board.tasks.find((task) => task.worktree?.branch)?.worktree?.branch ?? null;
   const projectId = data?.board.run.project_id ?? selected?.project_id ?? null;
   const projectLabel = data?.projectName
     ?? (projectId ? `项目 ${projectId.slice(0, 8)}…` : "未关联项目");
   const stateLabel = data ? statusMeta(String(data.board.run.status ?? "").toLowerCase()).label : "";
   const fileCount = deliveryFileCount(latest);
+  const latestFailed = phase === "needs-decision" && latest?.status === "failed";
 
   let primaryLabel = "重新验证";
-  let primaryAction = () => setRefreshKey((key) => key + 1);
+  let primaryAction = () => {
+    setOffline(false);
+    setRefreshKey((key) => key + 1);
+  };
   if (phase) {
-    primaryLabel = PHASE_ACTION[phase];
+    primaryLabel = latestFailed ? "查看失败记录" : PHASE_ACTION[phase];
     primaryAction = () => {
       if (selected) onOpenRun(selected.run_id);
     };
@@ -259,13 +298,13 @@ export function RecoveryResume({
             <span aria-hidden="true">·</span>
             <span className="mono">{branch ?? "未记录分支"}</span>
             <span aria-hidden="true">·</span>
-            <span>{stateLabel}</span>
+            <span>运行状态 · {stateLabel}</span>
             <span aria-hidden="true">·</span>
             <span>上次同步 {selected ? fmtTime(selected.last_synced_at) : "—"}</span>
           </div>
           <div className="recovery-state">
-            <strong>{PHASE_TITLE[phase ?? "needs-decision"]}</strong>
-            <p>{PHASE_HINT[phase ?? "needs-decision"]}</p>
+            <strong>{latestFailed ? "最新交付未通过" : PHASE_TITLE[phase ?? "needs-decision"]}</strong>
+            <p>{latestFailed ? "请查看失败检查和证据。恢复不会重新执行任务。" : PHASE_HINT[phase ?? "needs-decision"]}</p>
           </div>
           <dl className="recovery-facts">
             <div>
@@ -274,7 +313,7 @@ export function RecoveryResume({
             </div>
             <div>
               <dt>待处理动作</dt>
-              <dd>{PHASE_ACTION[phase ?? "needs-decision"]}</dd>
+              <dd>{primaryLabel}</dd>
             </div>
             <div>
               <dt>运行编号</dt>
@@ -296,8 +335,12 @@ export function RecoveryResume({
                 {`最近通过为尝试 ${latestPassed.attempt_no}，但最新尝试 ${latest.attempt_no} 未通过；不会把旧通过当作本轮结果。`}
               </p>
             ) : null}
+            {latest && <RecoveryFiles key={latest.id} board={data.board} attempt={latest} />}
             {data.deliveriesUnavailable ? (
-              <p className="recovery-note">交付记录读取失败，无法确认最新尝试；请重新核对。</p>
+              <div className="recovery-note">
+                <p>交付记录读取失败，无法确认最新尝试；请重新核对。</p>
+                <Button onClick={() => setRefreshKey(key => key + 1)}>重新核对交付</Button>
+              </div>
             ) : null}
           </div>
         </div>

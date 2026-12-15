@@ -53,7 +53,8 @@ export function deliveryBuildText(build: Record<string, unknown> | undefined): s
   if (!build) return "未记录构建摘要";
   const version = typeof build.version === "string" && build.version.trim() ? build.version.trim() : "版本未记录";
   const sha = typeof build.sha256 === "string" && build.sha256 ? `sha256 ${build.sha256.slice(0, 16)}…` : "摘要未记录";
-  return `${version} · ${sha}`;
+  const label = build.algorithm === "sha256-stable-json(manifest)" ? "源码清单 " : "";
+  return `${version} · ${label}${sha}`;
 }
 
 export function deliveryParentText(file: RunDeliveryAttempt, attempts: readonly RunDeliveryAttempt[]): string | null {

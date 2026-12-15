@@ -19,6 +19,70 @@ from services.agent_runtime.orchestrator import tool_result_summary
 from services.approval_workflow.approved_device import approved_device_context
 
 
+def _finish_abandoned_wait(db, approval, reason: str) -> bool:
+    """Only take over a terminal decision when no live broker owns the wait."""
+    if not approval["run_id"]:
+        return False
+    free = db.execute(
+        "SELECT pg_try_advisory_xact_lock(hashtextextended(?, 0)) AS acquired",
+        (f"harness-wait:{approval['id']}",),
+    ).fetchone()
+    if not free["acquired"]:
+        return False
+    changed = db.execute(
+        "UPDATE agent_runs SET status='failed',error=?,resume_owner=NULL,"
+        "resume_lease_expires_at=NULL,updated_at=CURRENT_TIMESTAMP "
+        "WHERE id=? AND tenant_id=? AND status='waiting_approval' "
+        "AND NOT EXISTS (SELECT 1 FROM tool_executions e WHERE e.run_id=agent_runs.id "
+        "AND e.tenant_id=agent_runs.tenant_id AND e.status='waiting_approval')",
+        (reason[:1000], approval["run_id"], approval["tenant_id"]),
+    ).rowcount
+    if changed:
+        db.execute(
+            "UPDATE execution_runs SET status='failed',completed_at=now() "
+            "WHERE id=? AND tenant_id=? AND status NOT IN ('completed','cancelled','failed')",
+            (approval["run_id"], approval["tenant_id"]),
+        )
+    return changed == 1
+
+
+def sweep_harness_waits(db, tenant_id, emit):
+    """Close abandoned waits even when nobody submits a late decision."""
+    rows = db.execute(
+        "SELECT a.*,e.run_id FROM agent_runs r "
+        "JOIN tool_executions e ON e.run_id=r.id AND e.tenant_id=r.tenant_id "
+        "JOIN tool_approvals a ON a.execution_id=e.id AND a.tenant_id=e.tenant_id "
+        "WHERE r.tenant_id=? AND r.status='waiting_approval' AND e.step_id LIKE ? "
+        "AND (a.status IN ('expired','rejected') OR (a.status='pending' AND a.expires_at<=now())) "
+        "AND NOT EXISTS (SELECT 1 FROM tool_executions other JOIN tool_approvals newer "
+        "ON newer.execution_id=other.id AND newer.tenant_id=other.tenant_id "
+        "WHERE other.run_id=r.id AND other.tenant_id=r.tenant_id "
+        "AND (newer.created_at,newer.id)>(a.created_at,a.id)) "
+        "FOR UPDATE OF a, r SKIP LOCKED",
+        (tenant_id, "harness:%"),
+    ).fetchall()
+    closed = []
+    for row in rows:
+        if row["status"] == "pending":
+            db.execute(
+                "UPDATE tool_approvals SET status='expired',resolved_at=now() WHERE id=? AND status='pending'",
+                (row["id"],),
+            )
+            db.execute(
+                "UPDATE tool_executions SET status='expired',completed_at=now() "
+                "WHERE id=? AND tenant_id=? AND status='waiting_approval'",
+                (row["execution_id"], tenant_id),
+            )
+        reason = (row["reason"] or "人工审批已拒绝") if row["status"] == "rejected" else "审批已过期"
+        if _finish_abandoned_wait(db, row, reason):
+            closed.append((str(row["run_id"]), reason, str(row["requested_by"])))
+    db.commit()
+    for run_id, reason, requester in closed:
+        emit(tenant_id, run_id, {"type": "run", "run_id": run_id, "status": "failed",
+                                 "error": reason}, created_by=requester)
+    return len(closed)
+
+
 async def decide_tool_approval(
     approval_id: str,
     body,
@@ -62,8 +126,18 @@ async def decide_tool_approval(
     if not authorized:
         raise HTTPException(409, "Agent tool authorization was revoked before approval execution")
     if deps.db_datetime(approval["expires_at"]) < datetime.now(UTC):
-        db.execute("UPDATE tool_approvals SET status='expired',resolved_by=?,resolved_at=CURRENT_TIMESTAMP WHERE id=?", (auth["sub"], approval_id))
-        db.execute("UPDATE tool_executions SET status='expired',completed_at=CURRENT_TIMESTAMP WHERE id=?", (approval["execution_id"],))
+        changed = db.execute(
+            "UPDATE tool_approvals SET status='expired',resolved_by=?,resolved_at=CURRENT_TIMESTAMP "
+            "WHERE id=? AND tenant_id=? AND status='pending'", (auth["sub"], approval_id, auth["tenant"]),
+        ).rowcount
+        if changed != 1:
+            db.rollback()
+            raise HTTPException(409, "Approval has already been resolved")
+        db.execute(
+            "UPDATE tool_executions SET status='expired',completed_at=CURRENT_TIMESTAMP "
+            "WHERE id=? AND tenant_id=? AND status='waiting_approval'",
+            (approval["execution_id"], auth["tenant"]),
+        )
         if approval["run_id"] and not harness_approval:
             if approval["step_id"]:
                 db.execute(
@@ -82,8 +156,9 @@ async def decide_tool_approval(
                 "WHERE id=? AND tenant_id=? AND status='waiting_approval'",
                 (approval["run_id"], auth["tenant"]),
             )
+        closed = harness_approval and _finish_abandoned_wait(db, approval, "Approval expired before a decision")
         db.commit()
-        if approval["run_id"] and not harness_approval:
+        if approval["run_id"] and (not harness_approval or closed):
             deps.append_run_event(
                 auth["tenant"], str(approval["run_id"]),
                 {"type": "step_finished", "step_id": str(approval["step_id"] or ""),
@@ -118,7 +193,15 @@ async def decide_tool_approval(
             )
             deps.audit(db, auth, "tool.approval.rejected", "tool_execution", approval["execution_id"],
                   {"approval_id": approval_id, "reason": body.reason, "source": "external_harness"})
+            reason = body.reason or "人工审批已拒绝"
+            closed = _finish_abandoned_wait(db, approval, reason)
             db.commit()
+            if closed:
+                deps.append_run_event(
+                    auth["tenant"], str(approval["run_id"]),
+                    {"type": "run", "run_id": str(approval["run_id"]), "status": "failed",
+                     "error": reason[:1000]}, created_by=auth["sub"],
+                )
             return {"approval_id": approval_id, "status": "rejected", "pending_execution": False}
         changed = db.execute(
             "UPDATE tool_approvals SET status='approved',resolved_by=?,reason=?,resolved_at=CURRENT_TIMESTAMP "

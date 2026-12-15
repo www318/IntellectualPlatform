@@ -134,9 +134,9 @@ describe("RecoveryResume", () => {
     });
     renderCard();
 
-    expect(await screen.findByText("需要决定：上次操作可能已经执行")).toBeTruthy();
+    expect(await screen.findByText("最新交付未通过")).toBeTruthy();
     expect(screen.getByText(/最近通过为尝试 1，但最新尝试 2 未通过/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "查看结果，必要时转人工处理" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "查看失败记录" })).toBeTruthy();
   });
 
   it("原运行 404 时说明不可用，重试会重新只读核对", async () => {
@@ -204,4 +204,58 @@ describe("RecoveryResume", () => {
     expect(await screen.findByText("原任务仍在后台运行")).toBeTruthy();
     await waitFor(() => expect(request).toHaveBeenCalledWith("/team-runs/run-2/board"));
   });
+});
+
+it("断网隐藏旧结论，重新联网后只读核对最新失败和历史通过", async () => {
+  let failed = false;
+  request.mockImplementation(async (path: string) => {
+    if (path.endsWith("/board")) return board();
+    if (path.endsWith("/deliveries")) {
+      const previous = attempt(1, "passed", "2026-12-14");
+      return failed ? [attempt(2, "failed", "2026-12-15"), previous] : [previous];
+    }
+    return { id: entry.project_id, name: "原项目" };
+  });
+  renderCard();
+  await screen.findByText("上次交付已通过");
+  fireEvent(window, new Event("offline"));
+  await screen.findByText(/当前离线/);
+  expect(screen.queryByText("原项目")).toBeNull();
+  failed = true;
+  fireEvent(window, new Event("online"));
+  await screen.findByText(/最近通过为尝试 1，但最新尝试 2 未通过/);
+  expect(screen.queryByText("上次交付已通过")).toBeNull();
+  expect(request.mock.calls.every(([, options]) => options === undefined)).toBe(true);
+});
+
+it("项目关联不一致时不读取其他项目或交付", async () => {
+  const team = board();
+  team.run.project_id = "wrong-project";
+  request.mockResolvedValue(team);
+  renderCard();
+  await screen.findByText("当前账号无权查看这条运行");
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("已移除的工作树只展示历史，不会创建目录", async () => {
+  const team = board();
+  team.tasks[0].worktree!.status = "removed";
+  const delivery = attempt(1, "passed", "2026-12-15");
+  delivery.build!.worktreeId = "worktree-1";
+  request.mockResolvedValueOnce(team).mockResolvedValueOnce([delivery]).mockResolvedValueOnce({});
+  renderCard();
+  await screen.findByText(/原工作树已移除/);
+  expect(screen.queryByText("只读核对当前目录")).toBeNull();
+});
+
+it("交付记录串入其他运行时隐藏内容并允许重新核对", async () => {
+  const wrong = { ...attempt(1, "passed", "2026-12-15"), run_id: "other" };
+  request.mockResolvedValueOnce(board()).mockResolvedValueOnce([wrong]).mockResolvedValueOnce({})
+    .mockResolvedValueOnce(board()).mockResolvedValueOnce([attempt(2, "passed", "2026-12-15")])
+    .mockResolvedValueOnce({});
+  renderCard();
+  const retry = await screen.findByRole("button", { name: "重新核对交付" });
+  expect(screen.queryByText(/fix-loop-1/)).toBeNull();
+  fireEvent.click(retry);
+  await screen.findByText(/最新尝试 2 · 通过/);
 });

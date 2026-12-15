@@ -47,6 +47,8 @@ describe("delivery presentation helpers", () => {
     expect(deliveryBuildText({ version: "0.1.0+counter.1", sha256: "1234567890abcdef" })).toBe(
       "0.1.0+counter.1 · sha256 1234567890abcdef…",
     );
+    expect(deliveryBuildText({ version: "demo", algorithm: "sha256-stable-json(manifest)", sha256: "a".repeat(64) }))
+      .toBe("demo · 源码清单 sha256 aaaaaaaaaaaaaaaa…");
     expect(deliveryBuildText(undefined)).toBe("未记录构建摘要");
     expect(deliveryBuildText({})).toBe("版本未记录 · 摘要未记录");
   });
