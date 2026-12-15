@@ -46,9 +46,12 @@ export function fetchRunChildren(
  * `/agent/runs` 按最近更新返回，子运行也占名额；只取 `limit` 条再过滤会把
  * 根运行挤出列表。服务端会同时返回 lineage（老服务端没有时退回 parent_run_id），
  * 这里先取可用最大窗口，只用 root 行，再按更新时间截断。
+ * 有 query 时由同一账号范围的 API 扫描历史匹配并只返回根运行。
  */
-export async function fetchActiveRootRuns(limit = 20): Promise<AgentNode[]> {
-  const raw = await client.request<Record<string, unknown>[]>(`/agent/runs?limit=100`);
+export async function fetchActiveRootRuns(limit = 20, query = ""): Promise<AgentNode[]> {
+  const text = query.trim();
+  const search = text ? `&q=${encodeURIComponent(text)}&roots_only=true` : "";
+  const raw = await client.request<Record<string, unknown>[]>(`/agent/runs?limit=100${search}`);
   return (raw ?? [])
     .map(normalizeRun)
     .filter(

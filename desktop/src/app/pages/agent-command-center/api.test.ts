@@ -45,6 +45,19 @@ describe("agent-command-center api", () => {
     expect(runs.map((run) => run.run_id)).toEqual(["root"]);
   });
 
+  it("历史任务搜索把关键词和 roots_only 交给 API 并继续排除非根运行", async () => {
+    request.mockResolvedValue([
+      { id: "child", status: "completed", parent_run_id: "root", root_run_id: "root" },
+      { id: "root", question: "修复闭环 & QA", status: "completed", root_run_id: "root" },
+    ]);
+    const query = "修复闭环 & QA";
+    const runs = await fetchActiveRootRuns(20, `  ${query}  `);
+    expect(request).toHaveBeenCalledWith(
+      `/agent/runs?limit=100&q=${encodeURIComponent(query)}&roots_only=true`,
+    );
+    expect(runs.map((run) => run.run_id)).toEqual(["root"]);
+  });
+
   it("事件分页保留 after / limit 与 next_after", async () => {
     request.mockResolvedValue({
       events: [

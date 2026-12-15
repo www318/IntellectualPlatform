@@ -1,6 +1,6 @@
 # IPX Desktop 2.0 — P2 Agent Command Center
 
-日期：2026-12-15。状态：**进行中，已完成五刀：Run Context Bar 操作分层与信息密度、真实长标题/多 Agent 回退修正、Team Run → 指挥中心深链接修正、画布容器自适应，以及 Task Navigator 根运行过滤**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置主题与组件契约见 [P1 Design System](ipx-desktop-2.0-p1-design-system.md)。
+日期：2026-12-15。状态：**进行中，已完成六刀：Run Context Bar 操作分层与信息密度、真实长标题/多 Agent 回退修正、Team Run → 指挥中心深链接修正、画布容器自适应、Task Navigator 根运行过滤，以及服务端历史任务搜索**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置主题与组件契约见 [P1 Design System](ipx-desktop-2.0-p1-design-system.md)。
 
 ## 1. 这刀改什么
 
@@ -127,6 +127,24 @@
 
 自动化：`npx vitest run src/app/pages/agent-command-center/api.test.ts` → **6 passed**（`vitest-root-lineage-targeted.log`）；`pytest -q tests/test_workbench_api.py` → **2 passed**（`pytest-root-lineage.log`）；全量 Vitest **73 files / 495 tests passed**（`vitest-root-lineage.log`），typecheck RC0（`typecheck-root-lineage.log`），build RC0 11.68s（`desktop-build-root-lineage.log`，既有大 chunk warning）。
 
-## 9. 边界
+## 9. 第六轮：Task Navigator 的服务端历史搜索
 
-当前五刀仍只是 P2 的开头，不等同 P2 完成：Agent Command Center 的任务树/Agent Tree/依赖 DAG 展开、节点边交互、Inspector 的数据覆盖、时间线过滤与回放、多 Run 切换、事件 SSE 去重/重连、长时运行性能、网格拖拽/键盘完整路径仍未在这轮重做；P1 的完整组件 token/density 与逐页验收也仍未完成。本轮没有新增端点，不改变 tenant/user scope 或权限边界；只给既有 `/api/agent/runs` 响应增加可选 lineage 字段。Task Navigator 的搜索/浏览仍只取最新 `/agent/runs?limit=100` 这一个窗口、再按更新时间取 20 个 root：现在不会再混入 child，但仍没有服务端搜索、分页或更大窗口；旧运行可凭显式深链（例如 Team Run 的「打开指挥中心」）到达。直接以 child id 进入指挥中心时地址仍保留 child id，画面显示其归属根 TeamRun，当前选中项为根节点。Canvas 自动适配现在覆盖容器尺寸变化（用户手动缩放/重置/拖动优先，点「适配」或按 `0` 恢复跟随），本轮没有新增拖拽节点坐标或自动聚焦。
+第五轮修掉子运行混入之后仍有一个明确的入口缺口：搜索框只对当前 top20 根运行做本地 `matchesRun` 过滤，最近 100 条窗口之外的历史 Team Run 不可达。用真实租户旧 root `e9f72c89-7cac-49f5-b8ae-9f2a450aeaea`（updated_at 2026-12-15T01:33:32Z，问题为「[修复闭环] 源 QA run 10358c4b…：B02 验收失败：点击减一后计数未减少。」）复核：该 root 不在初始 20 个 root 中；修复前搜索框没有可发往服务端的历史查询路径。
+
+本轮仍在同一个带登录态的 `/api/agent/runs` 上做增量，不新增端点、不改 tenant/user scope：
+
+- `services/api/routers/agent.py:2530` 的 `list_agent_runs` 新增可选 `q`（≤120 字符，默认空）与 `roots_only`（默认 false）。`q` 对 `r.question`、`r.id::text`、`a.name`（Agent 名称）做不区分大小写匹配，并把 `%`、`_`、`\` 先转义后使用 `ESCAPE '\'`；`roots_only` 只保留 `root_run_id = id` 或旧数据两字段都为空的根。租户/用户 WHERE 条件原样保留。`r.id::text` 的 cast 是必须的：第一次 pytest 真实报 `psycopg.errors.UndefinedFunction: operator does not exist: uuid ~~* text`，补 cast 后通过。OpenAPI `contracts/openapi/ipx-api-v1.json` 已重新导出并新增这两个可选参数。
+- `desktop/src/app/pages/agent-command-center/api.ts:50` 的 `fetchActiveRootRuns(limit=20, query="")` 在 query 非空时请求 `/agent/runs?limit=100&q=<encodeURIComponent(q)>&roots_only=true`；无 query 时仍请求原来的 `/agent/runs?limit=100`，继续做 lineage 根过滤与更新时间排序。搜索的会话状态独立于初始最近列表。
+- `desktop/src/app/pages/AgentCommandCenterPage.tsx:108` 新增 `searchRoots`、`searching`、`searchError`、`searchNonce` 与 `searchRequestRef`；`:307` 的 `searchText` 驱动 250ms 防抖的 `fetchActiveRootRuns(20, searchText)`，旧响应按 request ref 丢弃。搜索时显示 `正在搜索历史运行…`（`role=status`，容器 `aria-busy`），出错显示「搜索任务失败」并可重试，空结果显示「没有匹配的历史任务」与「清除搜索」；`:641` 的输入标签/placeholder 改为「搜索任务或 Agent（含历史）」，计数和 `TEAM RUNS` 使用可见的搜索结果。清空关键词会取消未完成的搜索并恢复初始最近列表；初始 list error/空态在搜索时不会误显。没有改画布、Inspector、时间线、Run 控制或后端权限逻辑。
+
+真实 Chrome（1440×900、light、本地 Vite + 更新后的 Compose API）：
+- 初始 UI 20 个根，第一个 `1abf4b7a`，不包含历史 root `e9f72c89…`；
+- 输入完整运行 ID 后观察到 `正在搜索历史运行…`，请求 URL 为 `/api/agent/runs?limit=100&q=e9f72c89-7cac-49f5-b8ae-9f2a450aeaea&roots_only=true`，结果恰为 1 条 `e9f72c89`，`TEAM RUNS 1`，无错误 alert、`aria-busy` 已清；
+- 点击结果后该行 `aria-current=true`，上下文切换到 `Browser QA Fix Loop · Team Run #e4bebff8`，画布加载 **3 个节点**；清空搜索后恢复 20 个初始根；
+- 所有 13 个 checks 为 true，console errors / page errors 均为空。证据：`check-command-center-history-search.cjs`、`command-center-history-search.json` / `.log`、`command-center-history-search-1440x900.png`、`command-center-history-search-selected-1440x900.png`（截图）。
+
+自动化：`npx vitest run src/app/pages/agent-command-center/api.test.ts src/app/pages/AgentCommandCenterPage.test.tsx` → **16 passed**（API 7 + page 9；`vitest-search-targeted.log`），页面的新回归覆盖“在服务端搜索历史运行，清空后恢复最近列表”；`pytest -q tests/test_workbench_api.py` → **3 passed，11.96s**（`pytest-search.log`），新增用例覆盖 q 搜索、roots_only（含 legacy 根）、`%`/`_` 字面量转义和 121 字符验证失败；相关 5 个后端文件 → **47 passed，27.73s**（`pytest-search-related.log`）。全量 Vitest **73 files / 497 tests passed，5.17s**（`vitest-search.log`），typecheck RC0（`typecheck-search.log`），build RC0 14.04s（`desktop-build-search.log`，只有既有大 chunk warning）。OpenAPI snapshot、doc_facts（V156）与 diff check 在提交前复核。
+
+## 10. 边界
+
+当前六刀仍只是 P2 的开头，不等同 P2 完成：Agent Command Center 的任务树/Agent Tree/依赖 DAG 展开、节点边交互、Inspector 的数据覆盖、时间线过滤与回放、多 Run 切换、事件 SSE 去重/重连、长时运行性能、网格拖拽/键盘完整路径仍未在这轮重做；P1 的完整组件 token/density 与逐页验收也仍未完成。本轮没有新增端点，不改变 tenant/user scope 或权限边界；只给既有 `/api/agent/runs` 增加可选搜索/过滤参数。Task Navigator 已可通过服务端 q 搜索账号历史运行，仍限制在每次最多返回 100 条匹配根运行并取 20 条，无分页/翻页；超大同词命中的更早结果仍会被截断，公开搜索路径也未做特殊按相关度排序。旧运行也可凭显式深链（例如 Team Run 的「打开指挥中心」）到达。直接以 child id 进入指挥中心时地址仍保留 child id，画面显示其归属根 TeamRun，当前选中项为根节点。Canvas 自动适配现在覆盖容器尺寸变化（用户手动缩放/重置/拖动优先，点「适配」或按 `0` 恢复跟随），本轮没有新增拖拽节点坐标或自动聚焦。

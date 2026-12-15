@@ -351,4 +351,39 @@ describe("AgentCommandCenterPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "显示 Agent 详情" }));
     expect(await screen.findByRole("complementary", { name: "Agent 详情" })).toBeTruthy();
   });
+
+  it("任务导航在服务端搜索历史运行，清空后恢复最近列表", async () => {
+    mockCenter();
+    const fallback = request.getMockImplementation()!;
+    const historical = run("historical-1", {
+      root_run_id: null,
+      question: "修复闭环 历史任务",
+      agent_name: "Browser QA",
+      status: "completed",
+    });
+    const searchUrl =
+      "/agent/runs?limit=100&q=%E4%BF%AE%E5%A4%8D%E9%97%AD%E7%8E%AF&roots_only=true";
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === searchUrl) return [historical];
+      return fallback(path);
+    });
+
+    render(<AgentCommandCenterPage />);
+
+    const nav = await screen.findByRole("navigation", { name: "多 Agent 任务" });
+    await within(nav).findByRole("button", { name: /分析财报/ });
+    const input = within(nav).getByRole("searchbox", { name: "搜索任务或 Agent" });
+    fireEvent.change(input, { target: { value: " 修复闭环 " } });
+
+    expect(await screen.findByText("正在搜索历史运行…")).toBeTruthy();
+    expect(
+      await within(nav).findByRole("button", { name: /修复闭环 历史任务/ }),
+    ).toBeTruthy();
+    expect(request).toHaveBeenCalledWith(searchUrl);
+    expect(within(nav).queryByRole("button", { name: /分析财报/ })).toBeNull();
+
+    fireEvent.change(input, { target: { value: "" } });
+    expect(await within(nav).findByRole("button", { name: /分析财报/ })).toBeTruthy();
+  });
 });

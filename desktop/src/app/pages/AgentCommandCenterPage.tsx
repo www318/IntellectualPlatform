@@ -105,6 +105,10 @@ export function AgentCommandCenterPage() {
   const [childStreams, setChildStreams] = useState<Record<string, ChildStream>>({});
   const [liveRunId, setLiveRunId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [searchRoots, setSearchRoots] = useState<AgentNode[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchNonce, setSearchNonce] = useState(0);
   const [focusMode, setFocusMode] = useState(false);
   const [teamBoard, setTeamBoard] = useState<TeamBoard | null>(null);
   const [layoutMenuAnchor, setLayoutMenuAnchor] = useState<HTMLElement | null>(null);
@@ -113,6 +117,8 @@ export function AgentCommandCenterPage() {
   const treeRequestRef = useRef(0);
   /** 同上：Team Run 看板也必须只接受当前根运行的结果。 */
   const teamRequestRef = useRef(0);
+  /** 只接受最新一次历史任务搜索的结果，避免慢响应覆盖新关键词。 */
+  const searchRequestRef = useRef(0);
 
   useEffect(() => {
     writeCenterLayout(prefs);
@@ -298,6 +304,38 @@ export function AgentCommandCenterPage() {
     void loadRoots();
   }, [loadRoots]);
 
+  const searchText = query.trim();
+  const visibleRoots = searchText ? (searchRoots ?? []) : roots;
+  const searchBusy =
+    Boolean(searchText) && !searchError && (searching || searchRoots === null);
+
+  useEffect(() => {
+    if (!searchText) {
+      searchRequestRef.current += 1;
+      setSearchRoots(null);
+      setSearching(false);
+      setSearchError(null);
+      return undefined;
+    }
+    const request = ++searchRequestRef.current;
+    setSearching(true);
+    setSearchError(null);
+    const timer = window.setTimeout(() => {
+      void fetchActiveRootRuns(20, searchText)
+        .then((list) => {
+          if (request !== searchRequestRef.current) return;
+          setSearchRoots(list);
+          setSearching(false);
+        })
+        .catch((cause) => {
+          if (request !== searchRequestRef.current) return;
+          setSearchError(cause instanceof Error ? cause.message : "搜索任务失败");
+          setSearching(false);
+        });
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchNonce, searchText]);
+
   // 子运行的状态变化不一定产生根事件，任务树与 Team Run 看板继续按固定间隔刷新。
   useEffect(() => {
     if (!activeRootId) return undefined;
@@ -468,10 +506,10 @@ export function AgentCommandCenterPage() {
     [activeRootId, runs],
   );
   const filteredRoots = useMemo(() => {
-    const text = query.trim().toLowerCase();
-    if (!text) return roots;
-    return roots.filter((run) => matchesRun(run, text));
-  }, [query, roots]);
+    const text = searchText.toLowerCase();
+    if (!text) return visibleRoots;
+    return visibleRoots.filter((run) => matchesRun(run, text));
+  }, [searchText, visibleRoots]);
   const filteredTasks = useMemo(() => {
     if (!teamBoard) return [];
     const text = query.trim().toLowerCase();
@@ -597,35 +635,52 @@ export function AgentCommandCenterPage() {
           <nav className="acc-nav" aria-label="多 Agent 任务">
             <header className="acc-nav-head">
               <strong>任务导航</strong>
-              <span className="acc-nav-count">{roots.length}</span>
+              <span className="acc-nav-count">{visibleRoots.length}</span>
             </header>
             <label className="acc-nav-search">
-              <span className="acc-sr-only">筛选任务或 Agent</span>
+              <span className="acc-sr-only">搜索任务或 Agent</span>
               <input
                 type="search"
                 value={query}
-                placeholder="筛选任务或 Agent"
+                placeholder="搜索任务或 Agent（含历史）"
                 onChange={(event) => setQuery(event.target.value)}
               />
             </label>
-            <div className="acc-nav-scroll">
+            <div className="acc-nav-scroll" aria-busy={searchBusy ? "true" : undefined}>
               {loading && !roots.length ? <LoadingState rows={3} label="正在读取任务列表" /> : null}
-              {listError ? (
+              {!searchText && listError ? (
                 <ErrorState
                   title="无法读取任务列表"
                   message={listError}
                   retry={() => void loadRoots()}
                 />
               ) : null}
-              {!loading && !listError && !roots.length ? (
+              {searchBusy ? (
+                <p className="acc-nav-note" role="status">正在搜索历史运行…</p>
+              ) : null}
+              {searchError ? (
+                <ErrorState
+                  title="搜索任务失败"
+                  message={searchError}
+                  retry={() => setSearchNonce((value) => value + 1)}
+                />
+              ) : null}
+              {!loading && !searchText && !listError && !roots.length ? (
                 <EmptyState
                   title="还没有多 Agent 任务"
                   description="在会话里让 Agent 使用委派工具，或从运行列表打开一个父子运行。"
                   action={<Button size="sm" onClick={() => navigate("tasks")}>打开任务中心</Button>}
                 />
               ) : null}
+              {searchText && !searchBusy && !searchError && !visibleRoots.length ? (
+                <EmptyState
+                  title="没有匹配的历史任务"
+                  description="搜索范围是当前账号的历史运行，可换一个任务标题、Agent 名称或运行 ID。"
+                  action={<Button size="sm" variant="secondary" onClick={() => setQuery("")}>清除搜索</Button>}
+                />
+              ) : null}
 
-              {roots.length ? (
+              {visibleRoots.length ? (
                 <>
                   <div className="acc-nav-label">TEAM RUNS <b>{filteredRoots.length}</b></div>
                   <ul className="acc-nav-list">

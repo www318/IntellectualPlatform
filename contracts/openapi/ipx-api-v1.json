@@ -40606,7 +40606,7 @@
     },
     "/api/agent/runs": {
       "get": {
-        "description": "The signed-in user's recent runs, newest first.\n\nThe workbench shows this as 最近任务；admin views use /api/tool-executions\nand the audit log instead, so this endpoint never widens to the tenant.",
+        "description": "The signed-in user's recent runs, newest first.\n\nThe workbench shows this as 最近任务；admin views use /api/tool-executions\nand the audit log instead, so this endpoint never widens to the tenant.\nOptional `q` and `roots_only` power Command Center's historical task search\nwithout changing the default recent-task response.",
         "operationId": "list_agent_runs_api_agent_runs_get",
         "parameters": [
           {
@@ -40619,6 +40619,27 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 120,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "roots_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Roots Only",
+              "type": "boolean"
             }
           },
           {

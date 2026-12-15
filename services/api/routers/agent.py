@@ -2528,12 +2528,25 @@ def get_agent_run_files_scope_audit(run_id: str, auth=Depends(current_user), db=
 
 @router.get("/api/agent/runs", response_model=list[AgentRunListItem], response_model_exclude_unset=True)
 def list_agent_runs(limit: int = Query(default=20, ge=1, le=100),
+                    q: str = Query(default="", max_length=120),
+                    roots_only: bool = Query(default=False),
                     auth=Depends(current_user), db=Depends(get_db)):
     """The signed-in user's recent runs, newest first.
 
     The workbench shows this as 最近任务；admin views use /api/tool-executions
     and the audit log instead, so this endpoint never widens to the tenant.
+    Optional `q` and `roots_only` power Command Center's historical task search
+    without changing the default recent-task response.
     """
+    where = ["r.tenant_id=?", "r.user_id=?"]
+    params: list = [auth["tenant"], auth["sub"]]
+    keyword = q.strip()
+    if keyword:
+        escaped = keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        where.append("(r.question ILIKE ? ESCAPE '\\' OR r.id::text ILIKE ? ESCAPE '\\' OR a.name ILIKE ? ESCAPE '\\')")
+        params.extend([f"%{escaped}%", f"%{escaped}%", f"%{escaped}%"])
+    if roots_only:
+        where.append("(r.root_run_id = r.id OR (r.root_run_id IS NULL AND r.parent_run_id IS NULL))")
     rows = db.execute(
         "SELECT r.id,r.parent_run_id,r.root_run_id,r.question,r.status,r.created_at,r.updated_at,r.conversation_id,r.agent_id,"
         "r.knowledge_base_id,r.permission_mode,r.definition_snapshot,a.name AS agent_name,k.name AS knowledge_base_name,"
@@ -2541,8 +2554,8 @@ def list_agent_runs(limit: int = Query(default=20, ge=1, le=100),
         "FROM agent_runs r "
         "LEFT JOIN agent_definitions a ON a.id=r.agent_id AND a.tenant_id=r.tenant_id "
         "LEFT JOIN knowledge_bases k ON k.id=r.knowledge_base_id AND k.tenant_id=r.tenant_id "
-        "WHERE r.tenant_id=? AND r.user_id=? ORDER BY r.created_at DESC LIMIT ?",
-        (auth["tenant"], auth["sub"], limit),
+        f"WHERE {' AND '.join(where)} ORDER BY r.created_at DESC LIMIT ?",
+        (*params, limit),
     ).fetchall()
     result = []
     for row in rows:
