@@ -629,4 +629,40 @@ describe("RunDetailPage basic information", () => {
     await waitFor(() => expect(infoValue(malformed.container, "工具白名单")).toBe("未提供"));
     expect(infoTitle(malformed.container, "工具白名单")).toBe("运行详情 allowed_tools 无法解析");
   });
+
+  it("shows the persisted agent version, project and task references from the run detail", async () => {
+    mockDetail({
+      agent_version_id: "a01e47f1-8d96-40cb-8e69-7b2d39c79666",
+      project_id: "2db2ca1c-7c6e-46c1-a218-524ccbceb359",
+      task_id: "26861f4e-2d4f-4dd1-b1c1-8f12d3ebbd24",
+    });
+    const { container } = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    await waitFor(() =>
+      expect(infoValue(container, "Agent 版本")).toBe("a01e47f1-8d96-40cb-8e69-7b2d39c79666"),
+    );
+    expect(infoTitle(container, "Agent 版本")).toBe("运行详情中的 agent_version_id");
+    expect(infoValue(container, "项目")).toBe("2db2ca1c-7c6e-46c1-a218-524ccbceb359");
+    expect(infoTitle(container, "项目")).toBe("运行详情中的 project_id");
+    expect(infoValue(container, "任务")).toBe("26861f4e-2d4f-4dd1-b1c1-8f12d3ebbd24");
+    expect(infoTitle(container, "任务")).toBe("运行详情中的 task_id");
+  });
+
+  it("keeps missing or blank run references unavailable instead of inventing ids", async () => {
+    mockDetail({
+      agent_version_id: null,
+      project_id: "   ",
+      task_id: undefined,
+    });
+    const { container } = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    await waitFor(() => expect(infoValue(container, "Agent 版本")).toBe("未提供"));
+    expect(infoTitle(container, "Agent 版本")).toBe("运行详情未提供 agent_version_id");
+    expect(infoValue(container, "项目")).toBe("未提供");
+    expect(infoTitle(container, "项目")).toBe("运行详情未提供 project_id");
+    expect(infoValue(container, "任务")).toBe("未提供");
+    expect(infoTitle(container, "任务")).toBe("运行详情未提供 task_id");
+  });
 });

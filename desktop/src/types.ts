@@ -121,7 +121,10 @@ export interface AgentRunDetail {
   answer?: string | null;
   error?: string | null;
   agent_id?: string | null;
+  agent_version_id?: string | null;
   knowledge_base_id?: string | null;
+  project_id?: string | null;
+  task_id?: string | null;
   conversation_id?: string | null;
   /** Persisted tool-name allowlist; empty means no name restriction, not unrestricted execution. */
   allowed_tools?: string | string[] | null;

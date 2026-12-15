@@ -587,6 +587,9 @@ export function RunDetailPage({ runId }: { runId: string }) {
     detail.model?.trim() || detail.model_profile_name?.trim() || runModelFromDefinition(detail) || "未提供";
   const knowledgeBaseId = detail.knowledge_base_id?.trim() || null;
   const knowledgeBaseSubtitle = knowledgeBaseId ? knowledgeBaseId.slice(0, 8) : "未提供";
+  const agentVersionId = detail.agent_version_id?.trim() || null;
+  const projectId = detail.project_id?.trim() || null;
+  const taskId = detail.task_id?.trim() || null;
   const allowedTools = parseAllowedTools(detail.allowed_tools);
   const allowedToolsMissingTitle =
     detail.allowed_tools == null
@@ -701,6 +704,30 @@ export function RunDetailPage({ runId }: { runId: string }) {
                     <span title="运行详情 allowed_tools 为空：不按工具名称设置白名单；仍受风险上限与沙箱约束">
                       未限制（空名单）
                     </span>
+                  )}
+                </dd>
+                <dt>Agent 版本</dt>
+                <dd className={agentVersionId ? "mono" : undefined}>
+                  {agentVersionId ? (
+                    <code title="运行详情中的 agent_version_id">{agentVersionId}</code>
+                  ) : (
+                    <span title="运行详情未提供 agent_version_id">未提供</span>
+                  )}
+                </dd>
+                <dt>项目</dt>
+                <dd className={projectId ? "mono" : undefined}>
+                  {projectId ? (
+                    <code title="运行详情中的 project_id">{projectId}</code>
+                  ) : (
+                    <span title="运行详情未提供 project_id">未提供</span>
+                  )}
+                </dd>
+                <dt>任务</dt>
+                <dd className={taskId ? "mono" : undefined}>
+                  {taskId ? (
+                    <code title="运行详情中的 task_id">{taskId}</code>
+                  ) : (
+                    <span title="运行详情未提供 task_id">未提供</span>
                   )}
                 </dd>
                 <dt>失败步骤</dt>
