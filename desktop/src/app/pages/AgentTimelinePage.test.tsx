@@ -284,6 +284,16 @@ describe("AgentTimelinePage run status", () => {
           sse_url: "/api/runs/supervisor-1/events?after=5",
         };
       }
+      if (url === "/task-control/tasks/supervisor-1/events?after=5") {
+        return {
+          task_id: "supervisor-1",
+          status: "completed",
+          events: [],
+          next_after: null,
+          terminal: true,
+          sse_url: "/api/runs/supervisor-1/events?after=5",
+        };
+      }
       throw new Error(`未预期的请求 ${url}`);
     });
 
@@ -302,5 +312,76 @@ describe("AgentTimelinePage run status", () => {
     expect(page.items.map((item) => item.event_id)).toEqual(["evt-4", "evt-5"]);
     expect(page.items.map((item) => item.aggregate_version)).toEqual([4, 5]);
     expect(page.items[0].event_type).toBe("step.completed");
+    expect(request).toHaveBeenCalledWith("/task-control/tasks/supervisor-1/events?after=5");
+  });
+
+  it("walks every page of a terminal control-task snapshot before finishing recovery", async () => {
+    let recoveryPageCalls = 0;
+    const firstPage = Array.from({ length: 200 }, (_, index) => ({
+      event_id: `evt-${index + 4}`,
+      event_type: "step.completed",
+      aggregate_version: index + 4,
+      occurred_at: "2026-12-15T01:30:04Z",
+      payload: {},
+    }));
+    const lastPage = [204, 205].map((sequence) => ({
+      event_id: `evt-${sequence}`,
+      event_type: "step.completed",
+      aggregate_version: sequence,
+      occurred_at: "2026-12-15T01:30:05Z",
+      payload: {},
+    }));
+    const page = (events: unknown[], nextAfter: number | null) => {
+      recoveryPageCalls += 1;
+      return {
+        task_id: "supervisor-1",
+        status: "completed",
+        events,
+        next_after: nextAfter,
+        terminal: true,
+        sse_url: `/api/runs/supervisor-1/events?after=${nextAfter ?? ""}`,
+      };
+    };
+
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/agent/runs?limit=50") return [summary];
+      if (url === "/agent/runs/supervisor-1") {
+        return { ...summary, steps: [], answer: null, error: null };
+      }
+      if (url === "/agent/runs/supervisor-1/tool-executions") {
+        return { run_id: "supervisor-1", executions: [], uncertain_count: 0 };
+      }
+      if (url === "/costs?limit=200") return [];
+      if (url === "/task-control/tasks/supervisor-1/events?after=3") {
+        return page(firstPage, 203);
+      }
+      if (url === "/task-control/tasks/supervisor-1/events?after=203") {
+        return page(lastPage, 205);
+      }
+      if (url === "/task-control/tasks/supervisor-1/events?after=205") {
+        return page([], null);
+      }
+      throw new Error(`未预期的请求 ${url}`);
+    });
+
+    render(<AgentTimelinePage runId="supervisor-1" />);
+    await screen.findByText(/已结束 · 部分完成/);
+    const source = realtime.source;
+    expect(source?.recover).toBeTypeOf("function");
+
+    const recovered = await source!.recover!(3, new AbortController().signal);
+    expect(recoveryPageCalls).toBe(3);
+    expect(request).toHaveBeenCalledWith("/task-control/tasks/supervisor-1/events?after=3");
+    expect(request).toHaveBeenCalledWith("/task-control/tasks/supervisor-1/events?after=203");
+    expect(request).toHaveBeenCalledWith("/task-control/tasks/supervisor-1/events?after=205");
+    expect(recovered.items).toHaveLength(202);
+    expect(recovered.items[0].aggregate_version).toBe(4);
+    expect(recovered.items[199].aggregate_version).toBe(203);
+    expect(recovered.items[200].aggregate_version).toBe(204);
+    expect(recovered.items[201].aggregate_version).toBe(205);
+    expect(recovered.items[201].event_id).toBe("evt-205");
+    expect(recovered.cursor).toBe(205);
+    expect(recovered.terminal).toBe(true);
   });
 });

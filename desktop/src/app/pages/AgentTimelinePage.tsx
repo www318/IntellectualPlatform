@@ -634,15 +634,25 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
           keyOf: (item) => item.event_id,
           // SSE 的断开不是运行结束：先用任务事件快照补齐缺失序号，再继续续传。
           // terminal 只在快照明确报告运行时才会结束订阅。
-          recover: async (after) => {
-            const page = await getControlTaskEvents(runId, after);
-            return {
-              items: (page.events as unknown as Envelope[]).map((event, index) =>
-                toItem(event, after + index + 1),
-              ),
-              cursor: page.next_after ?? after,
-              terminal: page.terminal,
-            };
+          recover: async (after, signal) => {
+            const items: RunEventItem[] = [];
+            let cursor = after;
+            let terminal = false;
+            for (;;) {
+              const page = await getControlTaskEvents(runId, cursor, signal);
+              const pageStart = cursor;
+              terminal = page.terminal;
+              cursor = page.next_after ?? cursor;
+              items.push(
+                ...(page.events as unknown as Envelope[]).map((event, index) =>
+                  toItem(event, pageStart + index + 1),
+                ),
+              );
+              // terminal 只说明 run 已结束，不代表这一页取完了全部事件。
+              // 终态快照继续翻页直到空页；非终态的尾部交给 SSE 从 cursor 续传。
+              if (!terminal || page.events.length === 0 || cursor <= pageStart) break;
+            }
+            return { items, cursor, terminal };
           },
         }
       : null,
