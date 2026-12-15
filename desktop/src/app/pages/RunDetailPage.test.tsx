@@ -998,3 +998,132 @@ describe("RunDetailPage capability snapshot", () => {
     expect(capabilitySection(malformed.container)?.querySelector(".more")?.textContent).toBe("未提供");
   });
 });
+
+describe("RunDetailPage definition snapshot", () => {
+  function mockDefinitionDetail(definition_snapshot: unknown) {
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/agent/runs/run-1") return { ...detail, definition_snapshot };
+      if (url === "/runs/run-1/changes") return { run_id: "run-1", status: "none", files: [] };
+      if (url === "/runs/run-1/deliveries") return [];
+      if (url === "/runs/run-1/events?format=json&after=0&limit=500") return { events: [] };
+      if (url === "/costs?execution_id=run-1&limit=500") return [];
+      throw new Error(`未预期的请求 ${url}`);
+    });
+  }
+
+  function definitionSection(container: HTMLElement): Element | null {
+    return (
+      [...container.querySelectorAll("section.panel")].find(
+        (panel) => panel.querySelector("h2")?.textContent === "运行定义",
+      ) ?? null
+    );
+  }
+
+  function definitionValue(container: HTMLElement, label: string): Element | null {
+    const section = definitionSection(container);
+    const dt = [...(section?.querySelectorAll("dt") ?? [])].find(
+      (item) => item.textContent?.trim() === label,
+    );
+    return dt?.nextElementSibling ?? null;
+  }
+
+  it("shows the persisted definition name, version, model, max steps, tools and description", async () => {
+    mockDefinitionDetail(
+      JSON.stringify({
+        name: "Browser QA",
+        agent_version: 1,
+        run_model: "deepseek-flash",
+        harness_id: null,
+        max_steps: 12,
+        description: "Verifies web pages in a real browser and publishes a verdict.",
+        tools: [
+          { name: "artifact_list" },
+          { name: "artifact_read" },
+          { name: "ask_user" },
+          { name: "browser_task_cancel" },
+          { name: "browser_task_create" },
+          { name: "browser_task_get" },
+          { name: "browser_task_get_result" },
+          { name: "browser_task_list" },
+          { name: "publish_artifact" },
+        ],
+        policy: { max_steps: 99 },
+        system_prompt: "must not be rendered by the summary",
+      }),
+    );
+    const { container } = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    await waitFor(() => expect(definitionValue(container, "定义名称")?.textContent).toBe("Browser QA"));
+    const section = definitionSection(container);
+    expect(section?.querySelector(".more")?.textContent).toBe("Browser QA v1 · 9 项工具");
+    expect(
+      definitionValue(container, "定义名称")?.querySelector("[title]")?.getAttribute("title"),
+    ).toBe("运行详情中的 definition_snapshot.name");
+    expect(definitionValue(container, "定义版本")?.textContent).toBe("v1");
+    expect(
+      definitionValue(container, "定义版本")?.querySelector("[title]")?.getAttribute("title"),
+    ).toBe("运行详情中的 definition_snapshot.agent_version");
+    expect(definitionValue(container, "定义模型")?.textContent).toBe("deepseek-flash");
+    expect(
+      definitionValue(container, "定义模型")?.querySelector("[title]")?.getAttribute("title"),
+    ).toBe("运行详情中的 definition_snapshot.run_model");
+    expect(definitionValue(container, "最大步数")?.textContent).toBe("12");
+    expect(
+      definitionValue(container, "最大步数")?.querySelector("[title]")?.getAttribute("title"),
+    ).toBe("运行详情中的 definition_snapshot.max_steps");
+    expect(definitionValue(container, "定义工具")?.textContent).toBe(
+      "9 项（显示前 6 项）：artifact_list、artifact_read、ask_user、browser_task_cancel、browser_task_create、browser_task_get",
+    );
+    expect(
+      definitionValue(container, "定义工具")?.querySelector("[title]")?.getAttribute("title"),
+    ).toBe("运行详情中的 definition_snapshot.tools");
+    expect(definitionValue(container, "定义说明")?.textContent).toBe(
+      "Verifies web pages in a real browser and publishes a verdict.",
+    );
+    expect(
+      definitionValue(container, "定义说明")?.querySelector("[title]")?.getAttribute("title"),
+    ).toBe("运行详情中的 definition_snapshot.description");
+    expect(section?.textContent).not.toContain("must not be rendered by the summary");
+  });
+
+  it("keeps empty, malformed and missing definition snapshots distinct", async () => {
+    mockDefinitionDetail(JSON.stringify({}));
+    const empty = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    await waitFor(() => expect(definitionSection(empty.container)?.querySelector(".more")?.textContent).toBe("空快照"));
+    expect(definitionValue(empty.container, "定义名称")?.textContent).toBe("未提供");
+    expect(
+      definitionValue(empty.container, "定义名称")?.querySelector("[title]")?.getAttribute("title"),
+    ).toBe("运行定义快照未提供 name");
+    expect(definitionValue(empty.container, "定义版本")?.textContent).toBe("未提供");
+    expect(definitionValue(empty.container, "定义模型")?.textContent).toBe("未提供");
+    expect(definitionValue(empty.container, "最大步数")?.textContent).toBe("未提供");
+    expect(definitionValue(empty.container, "定义工具")?.textContent).toBe("未提供");
+    expect(definitionValue(empty.container, "定义说明")?.textContent).toBe("未提供");
+    empty.unmount();
+
+    mockDefinitionDetail(undefined);
+    const missing = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+    await waitFor(() =>
+      expect(definitionSection(missing.container)?.textContent).toContain(
+        "运行详情未提供 definition_snapshot",
+      ),
+    );
+    expect(definitionSection(missing.container)?.querySelector(".more")?.textContent).toBe("未提供");
+    missing.unmount();
+
+    mockDefinitionDetail("{not-json");
+    const malformed = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+    await waitFor(() =>
+      expect(definitionSection(malformed.container)?.textContent).toContain(
+        "运行详情 definition_snapshot 无法解析",
+      ),
+    );
+    expect(definitionSection(malformed.container)?.querySelector(".more")?.textContent).toBe("未提供");
+  });
+});

@@ -28,7 +28,11 @@ import { parseAllowedTools } from "./agent-command-center/allowedTools";
 import { parseCapability, summarizeCapabilityTools } from "./agent-command-center/capabilitySnapshot";
 import { parseFilesScope, RunFilesScopeValue } from "./agent-command-center/filesScope";
 import { effectiveRiskCeiling } from "./agent-command-center/riskPolicy";
-import { runModelFromDefinition, runNameFromDefinition } from "./agent-command-center/runDefinition";
+import {
+  runModelFromDefinition,
+  runNameFromDefinition,
+  summarizeRunDefinition,
+} from "./agent-command-center/runDefinition";
 import { verificationSummaryLabel } from "./agent-command-center/verificationSummary";
 import { RunDeliveries } from "./RunDeliveries";
 import { runDetailTraceEntry } from "./runDetailTrace";
@@ -618,6 +622,26 @@ export function RunDetailPage({ runId }: { runId: string }) {
     detail.capability_snapshot_json == null
       ? "运行详情未提供 capability_snapshot_json"
       : "运行详情 capability_snapshot_json 无法解析";
+  const definition = summarizeRunDefinition(detail);
+  const definitionHasData =
+    definition !== null &&
+    Boolean(
+      definition.name ||
+        definition.agentVersion ||
+        definition.runModel ||
+        definition.description ||
+        definition.maxSteps !== null ||
+        (definition.tools?.length ?? 0) > 0,
+    );
+  const definitionMore = definition
+    ? definitionHasData
+      ? `${definition.name ?? "未命名定义"}${definition.agentVersion ? ` v${definition.agentVersion}` : ""} · ${definition.tools?.length ?? 0} 项工具`
+      : "空快照"
+    : "未提供";
+  const definitionMissingTitle =
+    detail.definition_snapshot == null
+      ? "运行详情未提供 definition_snapshot"
+      : "运行详情 definition_snapshot 无法解析";
   const connectionMeta = CONNECTION_META[connection];
   const eventsError = error ?? runEvents.error;
   const elapsed = fmtDuration(detail.created_at, detail.updated_at);
@@ -895,6 +919,83 @@ export function RunDetailPage({ runId }: { runId: string }) {
               ) : (
                 <div className="muted-box" title={capabilityMissingTitle}>
                   {capabilityMissingTitle}
+                </div>
+              )}
+            </div>
+          </section>
+
+          <section className="panel">
+            <div className="panel-head">
+              <h2>运行定义</h2>
+              <span className="more">{definitionMore}</span>
+            </div>
+            <div className="panel-body">
+              {definition ? (
+                <dl className="kv two">
+                  <dt>定义名称</dt>
+                  <dd>
+                    {definition.name ? (
+                      <code title="运行详情中的 definition_snapshot.name">{definition.name}</code>
+                    ) : (
+                      <span title="运行定义快照未提供 name">未提供</span>
+                    )}
+                  </dd>
+                  <dt>定义版本</dt>
+                  <dd>
+                    {definition.agentVersion ? (
+                      <code title="运行详情中的 definition_snapshot.agent_version">
+                        {`v${definition.agentVersion}`}
+                      </code>
+                    ) : (
+                      <span title="运行定义快照未提供 agent_version">未提供</span>
+                    )}
+                  </dd>
+                  <dt>定义模型</dt>
+                  <dd>
+                    {definition.runModel ? (
+                      <code title="运行详情中的 definition_snapshot.run_model">
+                        {definition.runModel}
+                      </code>
+                    ) : (
+                      <span title="运行定义快照未提供 run_model">未提供</span>
+                    )}
+                  </dd>
+                  <dt>最大步数</dt>
+                  <dd>
+                    {definition.maxSteps !== null ? (
+                      <span title="运行详情中的 definition_snapshot.max_steps">
+                        {definition.maxSteps}
+                      </span>
+                    ) : (
+                      <span title="运行定义快照未提供 max_steps">未提供</span>
+                    )}
+                  </dd>
+                  <dt>定义工具</dt>
+                  <dd>
+                    {definition.tools && definition.tools.length > 0 ? (
+                      <span title="运行详情中的 definition_snapshot.tools">
+                        {definition.tools.length <= 6
+                          ? `${definition.tools.length} 项：${definition.tools.join("、")}`
+                          : `${definition.tools.length} 项（显示前 6 项）：${definition.tools.slice(0, 6).join("、")}`}
+                      </span>
+                    ) : (
+                      <span title="运行定义快照未提供 tools">未提供</span>
+                    )}
+                  </dd>
+                  <dt>定义说明</dt>
+                  <dd>
+                    {definition.description ? (
+                      <span title="运行详情中的 definition_snapshot.description">
+                        {definition.description}
+                      </span>
+                    ) : (
+                      <span title="运行定义快照未提供 description">未提供</span>
+                    )}
+                  </dd>
+                </dl>
+              ) : (
+                <div className="muted-box" title={definitionMissingTitle}>
+                  {definitionMissingTitle}
                 </div>
               )}
             </div>
