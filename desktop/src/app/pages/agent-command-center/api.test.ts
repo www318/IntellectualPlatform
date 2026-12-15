@@ -7,6 +7,7 @@ import {
   fetchActiveRootRuns,
   fetchRunChildren,
   fetchRunEvents,
+  fetchRunLineageTree,
   fetchRunTree,
   mergeTimelineEntries,
 } from "./api";
@@ -23,6 +24,49 @@ describe("agent-command-center api", () => {
     await fetchRunChildren("run/1");
     expect(request.mock.calls[0][0]).toBe("/runs/run%2F1/tree");
     expect(request.mock.calls[1][0]).toBe("/runs/run%2F1/children");
+  });
+
+  it("子运行的详情血缘先升级到真实根，再返回整棵树", async () => {
+    request
+      .mockResolvedValueOnce({
+        root_run_id: "child",
+        runs: [{ run_id: "child", parent_run_id: "root", root_run_id: "root" }],
+        count: 1,
+      })
+      .mockResolvedValueOnce({
+        root_run_id: "root",
+        runs: [
+          { run_id: "root", parent_run_id: null, root_run_id: null },
+          { run_id: "child", parent_run_id: "root", root_run_id: "root" },
+        ],
+        count: 2,
+      });
+
+    const tree = await fetchRunLineageTree("child");
+
+    expect(request.mock.calls.map((call) => call[0])).toEqual([
+      "/runs/child/tree",
+      "/runs/root/tree",
+    ]);
+    expect(tree.count).toBe(2);
+  });
+
+  it("根运行和没有 root_run_id 的旧数据不会多发一次血缘请求", async () => {
+    request
+      .mockResolvedValueOnce({
+        root_run_id: "root",
+        runs: [{ run_id: "root", parent_run_id: null, root_run_id: "root" }],
+        count: 1,
+      })
+      .mockResolvedValueOnce({
+        root_run_id: "legacy",
+        runs: [{ run_id: "legacy", parent_run_id: null, root_run_id: null }],
+        count: 1,
+      });
+
+    expect((await fetchRunLineageTree("root")).count).toBe(1);
+    expect((await fetchRunLineageTree("legacy")).count).toBe(1);
+    expect(request).toHaveBeenCalledTimes(2);
   });
 
   it("根运行列表先取最大窗口，子运行不会挤掉根", async () => {

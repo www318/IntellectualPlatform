@@ -21,6 +21,7 @@ import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
 import { TraceFeed } from "../ui";
 import { goBack, useNavigate } from "../router";
 import { currentWorkspaceRoot } from "../workspace-root";
+import { fetchRunLineageTree } from "./agent-command-center/api";
 import { RunTree } from "./agent-command-center/RunTree";
 import type { AgentNode } from "./agent-command-center/types";
 import { RunDeliveries } from "./RunDeliveries";
@@ -279,14 +280,13 @@ export function RunDetailPage({ runId }: { runId: string }) {
     };
   }, [runId]);
 
-  // 血缘只读：旧运行可能没有 tree 记录，失败时隐藏而不是打断详情页。
+  // 血缘只读：子运行要先回到真正根节点才能看到完整 TeamRun 树；失败时隐藏而不是打断详情页。
   useEffect(() => {
     let alive = true;
     setLineage(undefined);
-    client
-      .request<{ runs?: AgentNode[] }>(`/runs/${encodeURIComponent(runId)}/tree`)
+    fetchRunLineageTree(runId)
       .then((tree) => {
-        if (alive) setLineage(tree.runs ?? []);
+        if (alive) setLineage(tree.runs);
       })
       .catch(() => {
         if (alive) setLineage(null);

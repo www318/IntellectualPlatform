@@ -1,6 +1,6 @@
 # IPX Desktop 2.0 — P2 Agent Command Center
 
-日期：2026-12-15。状态：**进行中，已完成十刀：Run Context Bar 操作分层与信息密度、真实长标题/多 Agent 回退修正、Team Run → 指挥中心深链接修正、画布容器自适应、Task Navigator 根运行过滤、服务端历史任务搜索、Inspector 上下文的真实风险/委派状态、Inspector 执行页签的真实直接子运行，时间线事件行不再把历史快照当作当前运行状态，以及任务详情的事件行同样不再把历史快照显示成当前状态**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置主题与组件契约见 [P1 Design System](ipx-desktop-2.0-p1-design-system.md)。
+日期：2026-12-15。状态：**进行中，已完成十一刀：Run Context Bar 操作分层与信息密度、真实长标题/多 Agent 回退修正、Team Run → 指挥中心深链接修正、画布容器自适应、Task Navigator 根运行过滤、服务端历史任务搜索、Inspector 上下文的真实风险/委派状态、Inspector 执行页签的真实直接子运行，时间线事件行不再把历史快照当作当前运行状态，任务详情的事件行同样不再把历史快照显示成当前状态，并让任务详情中的子运行显示其所属完整 TeamRun 血缘**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置主题与组件契约见 [P1 Design System](ipx-desktop-2.0-p1-design-system.md)。
 
 ## 1. 这刀改什么
 
@@ -262,6 +262,27 @@
 
 **边界**：这次只清除 RunDetail 事件行的历史快照 chip，未修改共享 `TraceFeed`、RunDetail 其它布局/横向排版、路径或 SSE。事件真实取数仍是 RunDetail 的既有 SSE 与恢复流程；状态分布、顶栏、步骤耗时和其它数据覆盖未在本轮重做。
 
-## 14. 边界
+## 14. 第十一轮：任务详情中的子运行展示所属的完整 TeamRun 血缘
 
-当前十刀仍只是 P2 的开头，不等同 P2 完成：Agent Command Center 的任务树/Agent Tree/依赖 DAG 展开、节点边交互、Inspector 的数据覆盖、时间线过滤与回放、多 Run 切换、事件 SSE 去重/重连、长时运行性能、网格拖拽/键盘完整路径仍未在这轮重做；P1 的完整组件 token/density 与逐页验收也仍未完成。本轮没有新增端点，不改变 tenant/user scope 或权限边界；只给既有 `/api/agent/runs` 增加可选搜索/过滤参数，以及两处纯前端的时间线展示修正。Task Navigator 已可通过服务端 q 搜索账号历史运行，仍限制在每次最多返回 100 条匹配根运行并取 20 条，无分页/翻页；超大同词命中的更早结果仍会被截断，公开搜索路径也未做特殊按相关度排序。旧运行也可凭显式深链（例如 Team Run 的「打开指挥中心」）到达。直接以 child id 进入指挥中心时地址仍保留 child id，画面显示其归属根 TeamRun，当前选中项为根节点。Canvas 自动适配现在覆盖容器尺寸变化（用户手动缩放/重置/拖动优先，点「适配」或按 `0` 恢复跟随），本轮没有新增拖拽节点坐标或自动聚焦。Inspector 已让「风险天花板」「委派工具」「委派子运行」三项来自真实记录或 tree；其余数据覆盖、事件/文件审计和整页验收仍按 `未提供` 或真实记录展示，未新增服务端能力。第十轮之后，Task Navigator/Deep link/Canvas 等前九刀边界保持原样；当前四处 TraceFeed 调用点都不再把事件 payload.status 当作当前事件行状态。
+第十轮之后遗留的同一条详情页仍有一个信息错误：真实 Chrome 打开已完成的子运行 `a92a4014-53ef-411f-b8a2-49e054778201`，页头是「已完成」，但右侧「运行血缘」只有「1 个运行」，并写「该运行没有父/子运行记录。」——同一个子运行在 Agent Command Center 的画布里属于 `d424c017-0fcd-4c7d-88f1-4a017dac0a05` 的 3 节点 TeamRun（根 Browser QA、Workspace Coder `dcab7779…`、Browser QA `a92a4014…`）。
+
+根因是 `GET /api/runs/{id}/tree` 的语义：它把传入 id 当子树的根，所以用 child id 请求只返回该 child（`count:1`，顶层 `root_run_id` 就是 child id），但该节点行自己的 `root_run_id` 是 `d424…`、`parent_run_id` 也是 `d424…`；用真正的根 id 请求才会返回 `count:3`。Command Center 的深链接入口已经会沿节点 `root_run_id` 升级，但 `RunDetailPage` 的「运行血缘」只请求了一次，于是把「子树根不是自己」误读成「没有父/子记录」。
+
+改动：
+
+- `desktop/src/app/pages/agent-command-center/api.ts` 新增 `fetchRunLineageTree(runId, options?)`：先调 `fetchRunTree(runId)`；在当前 `runs` 中找到 `run_id === runId` 的节点，若 `node.root_run_id` 存在、不是自己且树里还没有这个根节点，再 `fetchRunTree(rootId)` 返回整棵树；根运行和缺少 `root_run_id` 的旧记录保持只请求一次。不新增或改变后端端点/字段/权限。
+- `desktop/src/app/pages/RunDetailPage.tsx` 的只读血缘 effect 改用 `fetchRunLineageTree(runId).then(tree => setLineage(tree.runs))`；失败仍按原来的 `null` 处理（显示「不可用」），不打断详情页。
+- `desktop/src/app/pages/agent-command-center/api.test.ts` 新增两条回归：child 树只有一行且 `root_run_id=root` 时依次请求 `/runs/child/tree`、`/runs/root/tree` 并返回 2 节点；root 和没有 root_run_id 的 legacy 只发一次请求。目标 API 测试 **9 passed**；全量 **75 test files / 508 tests passed，4.95s**；typecheck RC0；build RC0 **12.98s**（既有大 chunk warning）。
+
+真实 1440×900 Chrome（`check-run-detail-lineage.cjs`，灯色主题）：
+
+| 阶段 | 「运行血缘」计数 | 列表 | 请求的 tree |
+|---|---|---|---|
+| before（HEAD 前代码） | 1 个运行 | 0 行，文案「该运行没有父/子运行记录。」 | `/runs/a92a…/tree` ×2（开发模式 effect 两次） |
+| after | **3 个运行** | **3 行**：`d424c017` → `dcab7779` → `a92a4014`（选中子运行） | `/runs/a92a…/tree`、`/runs/d424…/tree`（各 ×2） |
+
+9 项检查均通过（completed 详情、child tree 只含自己并指向 root、root tree 含 3 个 run、before 空、after 3 行且当前 child 选中、console/page errors 空）。证据：`run-detail-lineage-{before,after}.json`、`run-detail-lineage-panel-{before,after}.png`、`run-detail-lineage-{before,after}-1440x900.png`、`check-run-detail-lineage{.cjs,-before.log,-after.log}`、`vitest-run-lineage*.log`。
+
+## 15. 边界
+
+当前十一刀仍只是 P2 的开头，不等同 P2 完成：Agent Command Center 的任务树/Agent Tree/依赖 DAG 展开、节点边交互、Inspector 的数据覆盖、时间线过滤与回放、多 Run 切换、事件 SSE 去重/重连、长时运行性能、网格拖拽/键盘完整路径仍未在这轮重做；P1 的完整组件 token/density 与逐页验收也仍未完成。本轮没有新增端点，不改变 tenant/user scope 或权限边界；只给既有 `/api/agent/runs` 增加可选搜索/过滤参数，以及三处纯前端展示修正（两处时间线状态和一处血缘）。Task Navigator 已可通过服务端 q 搜索账号历史运行，仍限制在每次最多返回 100 条匹配根运行并取 20 条，无分页/翻页；超大同词命中的更早结果仍会被截断，公开搜索路径也未做特殊按相关度排序。旧运行也可凭显式深链（例如 Team Run 的「打开指挥中心」）到达。直接以 child id 进入指挥中心时地址仍保留 child id，画面显示其归属根 TeamRun，当前选中项为根节点。Canvas 自动适配现在覆盖容器尺寸变化（用户手动缩放/重置/拖动优先，点「适配」或按 `0` 恢复跟随），本轮没有新增拖拽节点坐标或自动聚焦。Inspector 已让「风险天花板」「委派工具」「委派子运行」三项来自真实记录或 tree；其余数据覆盖、事件/文件审计和整页验收仍按 `未提供` 或真实记录展示，未新增服务端能力。第十轮之后，Task Navigator/Deep link/Canvas 等前九刀边界保持原样；当前四处 TraceFeed 调用点都不再把事件 payload.status 当作当前事件行状态。第十一轮只让 RunDetail 子运行的血缘解析到其真实根树，不改 API、权限或数据。

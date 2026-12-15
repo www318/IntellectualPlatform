@@ -30,6 +30,27 @@ export function fetchRunTree(runId: string, options: RequestOptions = {}): Promi
   });
 }
 
+/**
+ * 从一个运行节点读取它所属的完整血缘。
+ *
+ * `GET /runs/{id}/tree` 以传入 id 为子树根：传子运行只会返回它自己。
+ * 详情页拿到的可能是子运行，此时行上的 root_run_id 才指向真正的 TeamRun。
+ * 如果请求的不是根节点，就再用该根 id 取一次全树；响应里已经有根节点时
+ * 不再多发请求，旧数据缺少 root_run_id 时保留原来的单节点结果。
+ */
+export async function fetchRunLineageTree(
+  runId: string,
+  options: RequestOptions = {},
+): Promise<AgentTree> {
+  const tree = await fetchRunTree(runId, options);
+  const current = tree.runs.find((run) => run.run_id === runId);
+  const rootId = current?.root_run_id;
+  if (!rootId || rootId === runId || tree.runs.some((run) => run.run_id === rootId)) {
+    return tree;
+  }
+  return fetchRunTree(rootId, options);
+}
+
 /** 单个运行的直接子运行，按 child_sequence 升序。 */
 export function fetchRunChildren(
   runId: string,
