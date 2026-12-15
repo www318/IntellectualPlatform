@@ -122,6 +122,13 @@ describe("design token guard", () => {
     }
     expect(offenders).toEqual([]);
   });
+
+  it("紧凑按钮的 28px 高度不会被基础 .btn 的 min-height 撑大", () => {
+    const text = readFileSync(join(root, "herdr-19-ipx-refresh.css"), "utf8");
+    const block = text.match(/\.btn\.sm\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(block).toMatch(/height:\s*var\(--ipx-control-h-xs\)/);
+    expect(block).toMatch(/min-height:\s*var\(--ipx-control-h-xs\)/);
+  });
 });
 
 describe("ui kit guard", () => {

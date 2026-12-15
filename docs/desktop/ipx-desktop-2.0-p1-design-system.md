@@ -1,6 +1,6 @@
 # IPX Desktop 2.0 — P1 Design System
 
-日期：2026-12-15。状态：**进行中，已完成主题域、对比度、旧 root 覆盖收敛与 legacy alias 退休；组件 token 与逐页验收待续**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置工程审计见 [P0 基线与深审计](ipx-desktop-2.0-p0-baseline.md)。
+日期：2026-12-15。状态：**进行中，已完成主题域、对比度、旧 root 覆盖收敛、legacy alias 退休与组件级第一轮（compact heights / on-brand）；完整组件 token、density 与逐页验收待续**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置工程审计见 [P0 基线与深审计](ipx-desktop-2.0-p0-baseline.md)。
 
 ## 1. 为什么先修主题域
 
@@ -89,12 +89,25 @@ cd desktop && npm run -s typecheck && npm run -s test && npm run -s build
 - `theme-after-convergence.json`、`theme-after-convergence-{light,dark}-1440x900.png`、`contrast-after-convergence.json`、`code-health-after-convergence.json`
 - `vitest-convergence.log`、`desktop-build-convergence.log`、`typecheck-convergence.log`
 - `legacy-token-migration.json`（36 个旧名 → canonical 映射、758 处替换、逐文件计数）、`style-guard-legacy-migration.log`、`theme-after-token-migration.json`、`theme-after-token-migration-{light,dark}-1440x900.png`、`theme-after-token-migration.cjs`、`contrast-after-token-migration.{json,log}`、`code-health-after-token-migration.json`、`vitest-token-migration.log`、`desktop-build-token-migration.log`、`typecheck-token-migration.log`
+- `component-control-heights.json` / `.log`（真实浏览器 computed 控件尺寸）、`check-button-control-heights.mjs`、`component-contrast-after.json`、`typecheck-component-contract.log`、`vitest-component-contract.log`、`desktop-build-component-contract.log`（第四轮组件级结果）
 
 对比度脚本见 [scripts/audit_design_contrast.py](../../scripts/audit_design_contrast.py)；它是只读检查，不修改源代码。
 
-## 7. 还没有做（P1 继续）
+## 7. 组件级第一步：控制高度与 on-brand（第四轮）
+
+前三轮把 token 的来源和主题域收敛后，这一轮开始检查组件级状态契约，首先测控件的真实计算样式（Playwright + 本地 Vite 1420 + API 18000，1440×900，light/dark）。
+
+- 发现 `herdr-19-ipx-refresh.css` 的 `.btn { min-height: 32px; }` 与 `style-02-shell-dashboard.css` 的 `.btn.sm { height: 28px; }` 冲突：`height` 有值但 `min-height` 仍由更晚的 `.btn` 规则接管，所有 compact 按钮实测 **32px** 而不是 28px。68 处 `btn sm` 使用受影响；`.btn.sm.ui-btn-icon` 是 28px 宽 × 32px 高，不是正方形。
+- 同时 `.btn.sm`（specificity 0,2）覆盖了 `herdr-18-ui-kit.css` 的 `.ui-btn-icon { padding: 0 }`（0,1），造成图标按钮仍带 8px 左右内边距。另 `.send` 的 icon 颜色来自 `--ipx-surface`，没有跟随 `--ipx-on-brand`（dark theme 的 on-brand 是 `#061c33`）。
+- 改动只在 `desktop/src/herdr-19-ipx-refresh.css`：给 `.btn.sm` 同时设置 `height` 与 `min-height: var(--ipx-control-h-xs)`；以更高 specificity 的 `.btn.sm.ui-btn-icon { padding: 0 }` 恢复图标按钮原有意图；`.btn.lg` 补 `min-height: var(--ipx-control-h-lg)`；`.send { color: var(--ipx-on-brand) }` 对齐品牌背景上的语义文字色。没有改页面业务代码或后端。
+- **真实 computed 验证（两个主题一致）**：默认 `.btn` 32px，`.btn.sm` **28px**，`.btn.sm.ui-btn-icon` **28×28** 且 padding 0，`.btn.lg` 38px，`.btn.wide` 34px，`.ui-input` 34px。`component-control-heights.json` 记录逐控件颜色/背景/高度；`component-contrast-after.json` 的 18 个 enabled 组件文字/背景对均 ≥4.5:1（最小 5.00，light ghost；disabled 用 opacity，按 WCAG disabled 豁免且不计入）。这不是全界面合规结论。
+- `style-guard.test.ts` 新增“紧凑按钮 28px 不被基础 min-height 撑大”断言（第三轮 488，本轮 +1 到 489）。typecheck、Vitest **72 files / 489 tests**（4.68s）、build（13.46s，仍大 chunk 警告）均通过。
+
+**边界**：这是组件级第一刀，不是完整的状态/密度契约。disabled 的 opacity、hover/active 的更细状态、`--acc-*` 局部变量与 hard-coded 颜色仍未系统收敛；也还没有做逐页七项验收。
+
+## 8. 还没有做（P1 继续）
 
 - legacy palette/alias 已退休；仍待收敛的是 47 个多重定义 custom property（尤其 `--acc-*` 组件局部值 vs 最终层）、hard-coded 旧颜色字面量与组件 token 的三层命名/归属。
-- 还没有建立组件 token 与组件状态（hover/active/destructive/disabled）、密度、focus ring、typography scale 的正式契约；`herdr-19` 仍是过渡样式层。
+- 组件的 compact 高度、on-brand 与图标按钮 padding 已在第一轮对齐；组件状态（hover/active/destructive/disabled）、密度、focus ring、typography scale 的正式契约仍不完整，`herdr-19` 还是过渡样式层。
 - 也还没有逐页七项验收（PageHead、操作栏、Loading/Empty/Error/Success、键盘可达、真实 API 权限、响应式、两种主题）；这部分需要 P1 后续和 P2/P3 联动。
 - 本轮未改 backend，也未改变权限或安全边界。

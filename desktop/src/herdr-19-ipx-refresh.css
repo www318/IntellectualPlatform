@@ -404,6 +404,19 @@
     box-shadow var(--ipx-duration-fast) var(--ipx-ease-out);
 }
 
+.btn.sm {
+  height: var(--ipx-control-h-xs);
+  min-height: var(--ipx-control-h-xs);
+}
+
+.btn.sm.ui-btn-icon {
+  padding: 0;
+}
+
+.btn.lg {
+  min-height: var(--ipx-control-h-lg);
+}
+
 .btn.primary {
   background: var(--ipx-brand);
   border-color: var(--ipx-brand);
@@ -414,6 +427,10 @@
 .btn.primary:hover {
   background: var(--ipx-brand-hover);
   border-color: var(--ipx-brand-hover);
+  color: var(--ipx-on-brand);
+}
+
+.send {
   color: var(--ipx-on-brand);
 }
 
