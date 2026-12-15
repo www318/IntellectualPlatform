@@ -410,6 +410,36 @@ describe("AgentCommandCenterPage", () => {
     expect(await within(nav).findByRole("button", { name: /分析财报/ })).toBeTruthy();
   });
 
+  it("任务导航不把服务端按委派 Agent 命中的根运行再次过滤掉", async () => {
+    mockCenter();
+    const fallback = request.getMockImplementation()!;
+    const delegatedRoot = run("delegated-root", {
+      root_run_id: "delegated-root",
+      question: "验收浏览器回归任务",
+      agent_name: "Browser QA",
+      status: "completed",
+    });
+    const searchUrl = "/agent/runs?limit=100&q=Workspace%20Coder&roots_only=true";
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === searchUrl) return [delegatedRoot];
+      return fallback(path);
+    });
+
+    render(<AgentCommandCenterPage />);
+
+    const nav = await screen.findByRole("navigation", { name: "多 Agent 任务" });
+    await within(nav).findByRole("button", { name: /分析财报/ });
+    fireEvent.change(within(nav).getByRole("searchbox", { name: "搜索任务或 Agent" }), {
+      target: { value: "Workspace Coder" },
+    });
+
+    expect(
+      await within(nav).findByRole("button", { name: /验收浏览器回归任务/ }),
+    ).toBeTruthy();
+    expect(within(nav).queryByRole("button", { name: /分析财报/ })).toBeNull();
+  });
+
   it("TeamRun 的 partial 状态按运行语义显示，并计入独立的统计", async () => {
     mockCenter();
     const fallback = request.getMockImplementation()!;

@@ -153,6 +153,7 @@ def test_agent_run_search_is_scoped_to_roots_and_escapes_like_wildcards():
     db = database.connect(tenant_id)
     try:
         agent_id = seed_agent(db, tenant_id, user_id, "Search Worker")
+        specialist_id = seed_agent(db, tenant_id, user_id, "Delegated Specialist")
         root_id = seed_root_run(db, tenant_id, user_id, agent_id)
         legacy_id = seed_root_run(db, tenant_id, user_id, agent_id)
         child_id = seed_child_run(
@@ -164,12 +165,25 @@ def test_agent_run_search_is_scoped_to_roots_and_escapes_like_wildcards():
             root_run_id=root_id,
             step_id="search-1",
         )
+        specialist_child_id = seed_child_run(
+            db,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            agent_id=specialist_id,
+            parent_run_id=root_id,
+            root_run_id=root_id,
+            step_id="search-2",
+        )
         db.execute("UPDATE agent_runs SET question=? WHERE id=?", ("修复闭环 旧任务", root_id))
         db.execute(
             "UPDATE agent_runs SET question=?, root_run_id=NULL WHERE id=?",
             ("修复闭环 旧格式", legacy_id),
         )
         db.execute("UPDATE agent_runs SET question=? WHERE id=?", ("修复闭环 子任务", child_id))
+        db.execute(
+            "UPDATE agent_runs SET question=? WHERE id=?",
+            ("委派专属 子任务", specialist_child_id),
+        )
         db.commit()
     finally:
         db.close()
@@ -184,6 +198,26 @@ def test_agent_run_search_is_scoped_to_roots_and_escapes_like_wildcards():
 
         mixed = client.get("/api/agent/runs?q=修复闭环&limit=10", headers=headers)
         assert {item["id"] for item in mixed.json()} == {root_id, legacy_id, child_id}
+
+        # The root is a match when a delegated child ran as the searched Agent.
+        delegated = client.get(
+            "/api/agent/runs?q=Delegated%20Specialist&roots_only=true&limit=10", headers=headers
+        )
+        assert delegated.status_code == 200
+        assert [item["id"] for item in delegated.json()] == [root_id]
+
+        # Child questions and IDs are also searchable without surfacing the child as a root.
+        for term in ("委派专属", specialist_child_id):
+            matched = client.get(
+                f"/api/agent/runs?q={term}&roots_only=true&limit=10", headers=headers
+            )
+            assert [item["id"] for item in matched.json()] == [root_id]
+        assert {
+            item["id"]
+            for item in client.get(
+                "/api/agent/runs?q=Delegated%20Specialist&limit=10", headers=headers
+            ).json()
+        } == {root_id, specialist_child_id}
 
         # q is a literal search term, not a raw LIKE pattern.
         assert client.get("/api/agent/runs?q=%25&limit=10", headers=headers).json() == []

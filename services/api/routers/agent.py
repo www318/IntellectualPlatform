@@ -2543,8 +2543,17 @@ def list_agent_runs(limit: int = Query(default=20, ge=1, le=100),
     keyword = q.strip()
     if keyword:
         escaped = keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        where.append("(r.question ILIKE ? ESCAPE '\\' OR r.id::text ILIKE ? ESCAPE '\\' OR a.name ILIKE ? ESCAPE '\\')")
-        params.extend([f"%{escaped}%", f"%{escaped}%", f"%{escaped}%"])
+        # A TeamRun is also searchable by the agent a delegated child ran as.
+        where.append(
+            "(r.question ILIKE ? ESCAPE '\\' OR r.id::text ILIKE ? ESCAPE '\\' OR a.name ILIKE ? ESCAPE '\\' "
+            "OR EXISTS ("
+            "SELECT 1 FROM agent_runs c "
+            "LEFT JOIN agent_definitions ca ON ca.id=c.agent_id AND ca.tenant_id=c.tenant_id "
+            "WHERE c.tenant_id=r.tenant_id AND c.user_id=r.user_id AND c.id<>r.id "
+            "AND (c.root_run_id=r.id OR c.parent_run_id=r.id) "
+            "AND (c.question ILIKE ? ESCAPE '\\' OR c.id::text ILIKE ? ESCAPE '\\' OR ca.name ILIKE ? ESCAPE '\\')))"
+        )
+        params.extend([f"%{escaped}%"] * 6)
     if roots_only:
         where.append("(r.root_run_id = r.id OR (r.root_run_id IS NULL AND r.parent_run_id IS NULL))")
     rows = db.execute(

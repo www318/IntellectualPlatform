@@ -511,11 +511,6 @@ export function AgentCommandCenterPage() {
     () => runs.filter((run) => run.run_id !== activeRootId),
     [activeRootId, runs],
   );
-  const filteredRoots = useMemo(() => {
-    const text = searchText.toLowerCase();
-    if (!text) return visibleRoots;
-    return visibleRoots.filter((run) => matchesRun(run, text));
-  }, [searchText, visibleRoots]);
   const filteredTasks = useMemo(() => {
     if (!teamBoard) return [];
     const text = query.trim().toLowerCase();
@@ -689,9 +684,9 @@ export function AgentCommandCenterPage() {
 
               {visibleRoots.length ? (
                 <>
-                  <div className="acc-nav-label">TEAM RUNS <b>{filteredRoots.length}</b></div>
+                  <div className="acc-nav-label">TEAM RUNS <b>{visibleRoots.length}</b></div>
                   <ul className="acc-nav-list">
-                    {filteredRoots.map((root) => {
+                    {visibleRoots.map((root) => {
                       const meta = runStatusMeta(root.status);
                       return (
                         <li key={root.run_id}>
