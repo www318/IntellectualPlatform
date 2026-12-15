@@ -409,4 +409,46 @@ describe("AgentCommandCenterPage", () => {
     fireEvent.change(input, { target: { value: "" } });
     expect(await within(nav).findByRole("button", { name: /分析财报/ })).toBeTruthy();
   });
+
+  it("TeamRun 的 partial 状态按运行语义显示，并计入独立的统计", async () => {
+    mockCenter();
+    const fallback = request.getMockImplementation()!;
+    const root = run("root-1", {
+      status: "partial",
+      question: "部分验收的团队任务",
+      agent_name: "研究助手",
+    });
+    const child = run("child-1", {
+      parent_run_id: "root-1",
+      child_sequence: 0,
+      delegation_depth: 1,
+      agent_name: "数据助手",
+      status: "completed",
+      question: "汇总数据",
+    });
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/agent/runs?limit=100") return [root];
+      if (url === "/runs/root-1/tree") {
+        return { root_run_id: "root-1", runs: [root, child], count: 2 };
+      }
+      return fallback(path);
+    });
+
+    const { container } = render(<AgentCommandCenterPage />);
+    const contextbar = container.querySelector(".acc-contextbar") as HTMLElement;
+
+    expect(await within(contextbar).findByText("部分完成 1")).toBeTruthy();
+    expect(within(contextbar).getByText("部分完成")).toBeTruthy();
+    expect(within(contextbar).getByText("完成 1")).toBeTruthy();
+    expect(within(contextbar).getByText("运行中 0")).toBeTruthy();
+    expect(within(contextbar).getByText("失败 0")).toBeTruthy();
+    expect(within(contextbar).queryByText("存在缺口")).toBeNull();
+
+    const canvas = await screen.findByRole("group", { name: "Agent 任务拓扑" });
+    expect(
+      within(canvas).getByRole("button", { name: /研究助手，部分完成/ }),
+    ).toBeTruthy();
+    expect(screen.queryByText("partial")).toBeNull();
+  });
 });

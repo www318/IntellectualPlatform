@@ -73,6 +73,7 @@ function shortStatus(status: string): string {
     waiting_approval: "待审批",
     waiting_input: "待输入",
     paused: "已暂停",
+    partial: "部分完成",
     partially_succeeded: "部分成功",
   };
   return labels[status] ?? status;

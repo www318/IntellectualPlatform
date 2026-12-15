@@ -15,7 +15,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { Button, EmptyState, Tabs } from "../../ui";
-import { fmtDuration, fmtTime, statusMeta } from "../../../ui";
+import { fmtDuration, fmtTime, runStatusMeta } from "../../../ui";
 import { eventLabel } from "../../event-labels";
 import { CONNECTION_META } from "../../realtime/labels";
 import type { RealtimeConnection } from "../../realtime/realtime";
@@ -178,7 +178,7 @@ export function AgentInspector({
     );
   }
 
-  const meta = statusMeta(node.status);
+  const meta = runStatusMeta(node.status);
   const liveMeta = CONNECTION_META[connection];
   const activeLabel = TABS.find((item) => item.id === tab)?.label ?? "";
   const detail = metrics?.detail ?? null;

@@ -19,6 +19,7 @@ export type AgentRunState =
   | "waiting_input"
   | "paused"
   | "blocked"
+  | "partial"
   | "partially_succeeded";
 
 export interface AgentNode {

@@ -8,7 +8,7 @@
 
 import { useMemo } from "react";
 
-import { statusMeta } from "../../../ui";
+import { runStatusMeta } from "../../../ui";
 import type { AgentNode } from "./types";
 
 interface Props {
@@ -33,7 +33,7 @@ export function RunTree({ runs, selectedRunId = null, onSelect, onOpen }: Props)
   return (
     <ul className="acc-run-tree" aria-label="运行树">
       {rows.map(({ node, depth }) => {
-        const meta = statusMeta(node.status);
+        const meta = runStatusMeta(node.status);
         const selected = node.run_id === selectedRunId;
         return (
           <li key={node.run_id}>

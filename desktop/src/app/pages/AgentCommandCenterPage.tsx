@@ -27,7 +27,7 @@ import {
 } from "react";
 
 import { Button, EmptyState, ErrorState, LoadingState, Popover } from "../ui";
-import { fmtDuration, statusMeta, toast } from "../../ui";
+import { fmtDuration, runStatusMeta, statusMeta, toast } from "../../ui";
 import type { TeamBoard } from "../../types";
 import { CONNECTION_META } from "../realtime/labels";
 import type { RealtimeConnection } from "../realtime/realtime";
@@ -464,6 +464,12 @@ export function AgentCommandCenterPage() {
 
   const runningCount = runs.filter((run) => run.status === "running" || run.status === "in_progress").length;
   const doneCount = runs.filter((run) => run.status === "completed" || run.status === "succeeded").length;
+  const partialCount = runs.filter(
+    (run) =>
+      run.status === "partial" ||
+      run.status === "partially_succeeded" ||
+      run.status === "partially_completed",
+  ).length;
   const failedCount = runs.filter((run) => isFailedStatus(run.status)).length;
   const conn = CONNECTION_META[stream.connection];
   const childError = streamRunIds
@@ -477,7 +483,7 @@ export function AgentCommandCenterPage() {
       : stream.connection;
   const selectedStreamError = selectedChildStream?.error || stream.error || null;
 
-  const rootMeta = statusMeta((teamBoard?.run.status ?? activeRoot?.status ?? "queued").toLowerCase());
+  const rootMeta = runStatusMeta((teamBoard?.run.status ?? activeRoot?.status ?? "queued").toLowerCase());
   const liveTokens = useMemo(() => {
     let total = 0;
     let reported = false;
@@ -541,6 +547,7 @@ export function AgentCommandCenterPage() {
           </span>
           <span className="chip brand">运行中 {runningCount}</span>
           <span className="chip ok">完成 {doneCount}</span>
+          {partialCount > 0 ? <span className="chip warn">部分完成 {partialCount}</span> : null}
           <span className="chip danger">失败 {failedCount}</span>
           <span className="ctx-stat"><em>Agents</em><b>{runs.length}</b></span>
           <span className="ctx-stat">
@@ -685,7 +692,7 @@ export function AgentCommandCenterPage() {
                   <div className="acc-nav-label">TEAM RUNS <b>{filteredRoots.length}</b></div>
                   <ul className="acc-nav-list">
                     {filteredRoots.map((root) => {
-                      const meta = statusMeta(root.status);
+                      const meta = runStatusMeta(root.status);
                       return (
                         <li key={root.run_id}>
                           <button
@@ -752,7 +759,7 @@ export function AgentCommandCenterPage() {
                   <div className="acc-nav-label">执行节点 <b>{filteredChildren.length}</b></div>
                   <ul className="acc-nav-list">
                     {filteredChildren.map((run) => {
-                      const meta = statusMeta(run.status);
+                      const meta = runStatusMeta(run.status);
                       return (
                         <li key={run.run_id}>
                           <button
