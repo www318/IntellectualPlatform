@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const request = vi.fn();
@@ -15,10 +15,13 @@ const realtime = vi.hoisted(() => ({
   source: null as CapturedSource | null,
   items: [] as Array<Record<string, unknown>>,
 }));
+const getControlTask = vi.hoisted(() =>
+  vi.fn(() => Promise.reject(new Error("control task unavailable"))),
+);
 
 vi.mock("../api", () => ({
   client: { request: (...args: unknown[]) => request(...args) },
-  getControlTask: () => Promise.reject(new Error("control task unavailable")),
+  getControlTask: (taskId: string) => getControlTask(taskId),
   getControlTaskEvents: (taskId: string, after = 0, signal?: AbortSignal) =>
     request(`/task-control/tasks/${encodeURIComponent(taskId)}/events?after=${after}`, { signal }),
   answerControlTask: vi.fn(),
@@ -71,6 +74,8 @@ afterEach(() => {
   vi.useRealTimers();
   realtime.source = null;
   realtime.items = [];
+  getControlTask.mockReset();
+  getControlTask.mockRejectedValue(new Error("control task unavailable"));
 });
 
 describe("RunDetailPage timeline recovery", () => {
@@ -255,5 +260,56 @@ describe("RunDetailPage timeline recovery", () => {
     expect(screen.queryByRole("group", { name: "事件回放" })).toBeNull();
     expect(screen.getByRole("button", { name: "回放事件" })).toBeTruthy();
     expect(document.querySelectorAll(".trace-row")).toHaveLength(3);
+  });
+
+  it("does not show the previous run's control actions while the next control snapshot is loading", async () => {
+    const oldControl = {
+      id: "run-1",
+      kind: "agent",
+      status: "waiting_approval",
+      created_at: "2026-12-15T01:30:00Z",
+      next_sequence: 1,
+      actions: {
+        pause: { supported: false, reason: "当前 Harness 不支持运行中暂停，请取消或等待完成" },
+        resume: { supported: true, states: ["waiting_approval"] },
+        cancel: { supported: true, states: ["waiting_approval"] },
+      },
+    };
+    let resolveSecondControl: ((value: unknown) => void) | null = null;
+    const secondControl = new Promise((resolve) => {
+      resolveSecondControl = resolve;
+    });
+    getControlTask.mockImplementation((taskId: unknown) => {
+      if (taskId === "run-1") return Promise.resolve(oldControl);
+      if (taskId === "run-2") return secondControl;
+      return Promise.reject(new Error("unknown run"));
+    });
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/agent/runs/run-1") return { ...detail, status: "failed" };
+      if (url === "/agent/runs/run-2") return { ...detail, id: "run-2", question: "第二条运行" };
+      if (url.startsWith("/runs/")) {
+        return url.endsWith("/deliveries") ? [] : { run_id: "run-1", status: "none", files: [] };
+      }
+      throw new Error(`未预期的请求 ${url}`);
+    });
+
+    const { rerender } = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "恢复运行" })).toBeTruthy());
+    expect(screen.getByRole("button", { name: "取消任务" })).toBeTruthy();
+
+    rerender(<RunDetailPage runId="run-2" />);
+    await screen.findByRole("heading", { level: 1, name: "第二条运行" });
+    expect(screen.queryByRole("button", { name: "恢复运行" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "取消任务" })).toBeNull();
+    expect(screen.queryByText("当前 Harness 不支持运行中暂停，请取消或等待完成")).toBeNull();
+
+    await act(async () => {
+      resolveSecondControl?.({ ...oldControl, id: "run-2", status: "succeeded" });
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("button", { name: "恢复运行" })).toBeNull();
+    expect(screen.getByRole("heading", { level: 1, name: "第二条运行" })).toBeTruthy();
   });
 });

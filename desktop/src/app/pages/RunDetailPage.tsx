@@ -273,6 +273,9 @@ export function RunDetailPage({ runId }: { runId: string }) {
   const replayActive = eventReplay.replayActive;
   const replayIndex = eventReplay.replayIndex;
   const displayedEvents = replayActive ? events.slice(0, replayIndex + 1) : events;
+  // 切换运行后，上一运行的 TaskControl 在下一份快照返回前仍留在 state 中。
+  // 只使用属于当前运行的快照，避免旧「恢复运行/取消任务」按钮落到新运行上。
+  const currentControl = control?.id === runId ? control : null;
 
   useEffect(() => {
     let alive = true;
@@ -532,7 +535,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
     (file) => !changeFiles.some((change) => change.path === file.path),
   );
   const meta = runStatusMeta(detail.status);
-  const controlStatus = control?.status || detail.status;
+  const controlStatus = currentControl?.status || detail.status;
   const terminal = ["succeeded", "failed", "cancelled"].includes(controlStatus);
   const title = detail.question?.trim() || "（无问题描述）";
   const connectionMeta = CONNECTION_META[connection];
@@ -558,7 +561,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
             </span>
           ) : null}
           <RunStatusChip status={detail.status} />
-          {control?.actions.cancel?.supported && !terminal ? (
+          {currentControl?.actions.cancel?.supported && !terminal ? (
             <button
               className="btn sm"
               type="button"
@@ -568,7 +571,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
               取消任务
             </button>
           ) : null}
-          {control?.actions.resume?.supported && controlStatus === "waiting_approval" ? (
+          {currentControl?.actions.resume?.supported && controlStatus === "waiting_approval" ? (
             <button
               className="btn sm primary"
               type="button"
@@ -618,22 +621,22 @@ export function RunDetailPage({ runId }: { runId: string }) {
                 <dt>失败步骤</dt>
                 <dd>{failedSteps}</dd>
                 <dt>暂停能力</dt>
-                <dd>{control?.actions.pause?.reason || "当前 Harness 不支持运行中暂停"}</dd>
+                <dd>{currentControl?.actions.pause?.reason || "当前 Harness 不支持运行中暂停"}</dd>
               </dl>
             </div>
           </section>
 
-          {control?.pending_question ? (
+          {currentControl?.pending_question ? (
             <section className="panel">
               <div className="panel-head">
                 <h2>等待回答</h2>
                 <span className="more">运行已暂停</span>
               </div>
               <div className="panel-body">
-                <p>{control.pending_question.question}</p>
-                {control.pending_question.options.length > 0 ? (
+                <p>{currentControl.pending_question.question}</p>
+                {currentControl.pending_question.options.length > 0 ? (
                   <div className="actions" style={{ flexWrap: "wrap", marginBottom: 8 }}>
-                    {control.pending_question.options.map((option) => (
+                    {currentControl.pending_question.options.map((option) => (
                       <button
                         className="btn sm"
                         type="button"
