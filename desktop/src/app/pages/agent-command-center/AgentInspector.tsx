@@ -14,7 +14,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-import { Button, EmptyState, Tabs } from "../../ui";
+import { Button, EmptyState, EventPayloadDetail, Tabs } from "../../ui";
 import { fmtDuration, fmtTime, runStatusMeta } from "../../../ui";
 import { eventLabel } from "../../event-labels";
 import { CONNECTION_META } from "../../realtime/labels";
@@ -108,6 +108,7 @@ export function AgentInspector({
   const [metrics, setMetrics] = useState<RunMetrics | null>(null);
   const [metricsError, setMetricsError] = useState<string | null>(null);
   const [metricsLoading, setMetricsLoading] = useState(false);
+  const [expandedEventKey, setExpandedEventKey] = useState<string | null>(null);
   const runId = node?.run_id ?? null;
   const isChild = Boolean(node && node.run_id !== rootRunId);
   const nodeEntries = useMemo(
@@ -117,6 +118,14 @@ export function AgentInspector({
         : [],
     [entries, runId],
   );
+  useEffect(() => {
+    if (
+      expandedEventKey &&
+      !nodeEntries.some((entry) => `${entry.run_id}-${entry.sequence}` === expandedEventKey)
+    ) {
+      setExpandedEventKey(null);
+    }
+  }, [expandedEventKey, nodeEntries]);
   // 运行中也能实时涨 Token：优先用已经收到的事件，快照只作为补齐来源。
   const liveTokens = useMemo(() => {
     let total = 0;
@@ -392,13 +401,36 @@ export function AgentInspector({
             </p>
             {nodeEntries.length ? (
               <ol className="acc-event-list">
-                {nodeEntries.map((entry) => (
-                  <li key={`${entry.run_id}-${entry.sequence}`}>
-                    <span className="acc-event-type" title={entry.type}>{eventLabel(entry.type)}</span>
-                    <span className="acc-event-detail">{entry.detail || entry.tool || ""}</span>
-                    {entry.duration_ms ? <span className="acc-event-ms">{entry.duration_ms}ms</span> : null}
-                  </li>
-                ))}
+                {nodeEntries.map((entry) => {
+                  const eventKey = `${entry.run_id}-${entry.sequence}`;
+                  const expanded = expandedEventKey === eventKey;
+                  return (
+                    <li key={eventKey} className={expanded ? "has-detail" : undefined}>
+                      <span className="acc-event-type" title={entry.type}>{eventLabel(entry.type)}</span>
+                      <span className="acc-event-detail">
+                        {entry.detail || entry.tool || ""}
+                        <button
+                          type="button"
+                          className="trace-event-toggle"
+                          aria-expanded={expanded}
+                          aria-label={`${expanded ? "收起" : "查看"} #${entry.sequence} 事件详情`}
+                          onClick={() => setExpandedEventKey(expanded ? null : eventKey)}
+                        >
+                          {expanded ? "收起" : "详情"}
+                        </button>
+                      </span>
+                      {entry.duration_ms ? <span className="acc-event-ms">{entry.duration_ms}ms</span> : null}
+                      {expanded ? (
+                        <EventPayloadDetail
+                          eventId={eventKey}
+                          sequence={entry.sequence}
+                          type={entry.type}
+                          payload={entry.raw}
+                        />
+                      ) : null}
+                    </li>
+                  );
+                })}
               </ol>
             ) : (
               <EmptyState

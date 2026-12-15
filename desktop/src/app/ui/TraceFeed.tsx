@@ -44,6 +44,38 @@ export interface TraceFeedProps {
   className?: string;
 }
 
+export interface EventPayloadDetailProps {
+  eventId: string;
+  sequence?: number | null;
+  type: string;
+  payload: unknown;
+}
+
+/** Shared raw-payload disclosure used by event streams that expose real payloads. */
+export function EventPayloadDetail({
+  eventId,
+  sequence,
+  type,
+  payload,
+}: EventPayloadDetailProps) {
+  return (
+    <div
+      className="trace-event-detail"
+      role="region"
+      aria-label={`事件 #${sequence ?? eventId} 原始载荷`}
+    >
+      <div className="trace-event-detail-meta">
+        <span>事件 ID</span>
+        <code>{eventId}</code>
+        <span>事件类型</span>
+        <code>{type}</code>
+        <span>事件发生时的原始载荷</span>
+      </div>
+      <pre>{JSON.stringify(payload, null, 2)}</pre>
+    </div>
+  );
+}
+
 export function TraceFeed({
   entries,
   labelOf = defaultEventLabel,
@@ -160,20 +192,12 @@ export function TraceFeed({
                 </button>
               ) : null}
               {expanded ? (
-                <div
-                  className="trace-event-detail"
-                  role="region"
-                  aria-label={`事件 #${entry.sequence ?? entry.id} 原始载荷`}
-                >
-                  <div className="trace-event-detail-meta">
-                    <span>事件 ID</span>
-                    <code>{entry.id}</code>
-                    <span>事件类型</span>
-                    <code>{entry.type}</code>
-                    <span>事件发生时的原始载荷</span>
-                  </div>
-                  <pre>{JSON.stringify(entry.payload, null, 2)}</pre>
-                </div>
+                <EventPayloadDetail
+                  eventId={entry.id}
+                  sequence={entry.sequence}
+                  type={entry.type}
+                  payload={entry.payload}
+                />
               ) : null}
             </li>
           );

@@ -37,5 +37,11 @@ export {
 export { Tabs, type TabItem, type TabsProps } from "./Tabs";
 export { Textarea, type TextareaProps } from "./Textarea";
 export { ToastProvider, useToast, type ToastKind, type ToastOptions } from "./Toast";
-export { TraceFeed, type TraceEntry, type TraceFeedProps } from "./TraceFeed";
+export {
+  EventPayloadDetail,
+  TraceFeed,
+  type EventPayloadDetailProps,
+  type TraceEntry,
+  type TraceFeedProps,
+} from "./TraceFeed";
 export { useLocalPagination, type LocalPagination } from "./useLocalPagination";

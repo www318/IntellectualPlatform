@@ -2585,6 +2585,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+.acc-event-detail .trace-event-toggle {
+  margin-left: 6px;
+}
+
+.acc-event-list .trace-event-detail {
+  grid-column: 1 / -1;
+  margin: 2px 0;
+}
+
 /* ---------- 下：执行时间线 ---------- */
 
 .acc-timeline-resizer {

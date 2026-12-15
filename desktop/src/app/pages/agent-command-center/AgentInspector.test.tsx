@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { describeDelegateTool, effectiveRiskCeiling, AgentInspector } from "./AgentInspector";
-import type { AgentNode, RunDetail, RunMetrics } from "./types";
+import type { AgentNode, RunDetail, RunMetrics, TimelineEntry } from "./types";
 
 const fetchRunMetrics = vi.hoisted(() => vi.fn());
 vi.mock("./api", () => ({ fetchRunMetrics }));
@@ -350,5 +350,135 @@ describe("AgentInspector verification summary", () => {
 
     const unknown = renderResults({ id: "run-1", status: "completed", verification_summary: "quorum_lost" });
     await waitFor(() => expect(kvValue(unknown.container, "验证摘要")).toBe("quorum_lost"));
+  });
+});
+
+describe("AgentInspector event payload details", () => {
+  const events: TimelineEntry[] = [
+    {
+      sequence: 1,
+      type: "execution.step.started",
+      run_id: "run-1",
+      detail: "开始读取文件",
+      timestamp: "2026-12-15T01:30:01Z",
+      raw: { tool: "local_read_file", path: "README.md" },
+    },
+    {
+      sequence: 2,
+      type: "execution.step.failed",
+      run_id: "run-1",
+      detail: "路径参数缺失",
+      timestamp: "2026-12-15T01:30:02Z",
+      duration_ms: 34,
+      raw: {
+        tool: "local_read_file",
+        path: "README.md",
+        error: "argument 'path' is required",
+      },
+    },
+    {
+      sequence: 3,
+      type: "execution.step.completed",
+      run_id: "run-1",
+      detail: "完成",
+      timestamp: "2026-12-15T01:30:03Z",
+      raw: { tool: "local_read_file" },
+    },
+  ];
+
+  function eventInspector(selected: AgentNode, items: TimelineEntry[]) {
+    return (
+      <AgentInspector
+        node={selected}
+        rootRunId={selected.run_id}
+        runs={[selected]}
+        entries={items}
+        connection="live"
+        streamError={null}
+        teamBoard={null}
+        onOpenRun={vi.fn()}
+        onOpenTrace={vi.fn()}
+        onSelectRun={vi.fn()}
+      />
+    );
+  }
+
+  function renderEvents(items: TimelineEntry[] = events, selected = node()) {
+    fetchRunMetrics.mockResolvedValue(metrics({ id: selected.run_id, status: selected.status }));
+    const result = render(eventInspector(selected, items));
+    fireEvent.click(screen.getByRole("tab", { name: "事件" }));
+    return result;
+  }
+
+  it("opens one event's raw payload at a time and closes it again", () => {
+    renderEvents();
+
+    expect(screen.getAllByRole("button", { name: /事件详情$/ })).toHaveLength(3);
+    expect(screen.queryByRole("region", { name: "事件 #2 原始载荷" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "查看 #2 事件详情" }));
+    const detail = screen.getByRole("region", { name: "事件 #2 原始载荷" });
+    expect(detail.textContent).toContain("execution.step.failed");
+    expect(detail.textContent).toContain(`"error": "argument 'path' is required"`);
+    expect(detail.textContent).toContain('"path": "README.md"');
+    expect(
+      screen.getByRole("button", { name: "收起 #2 事件详情" }).getAttribute("aria-expanded"),
+    ).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "查看 #1 事件详情" }));
+    expect(screen.getAllByRole("region", { name: /事件 #\d+ 原始载荷/ })).toHaveLength(1);
+    expect(screen.getByRole("region", { name: "事件 #1 原始载荷" }).textContent).toContain(
+      '"tool": "local_read_file"',
+    );
+    expect(screen.queryByRole("region", { name: "事件 #2 原始载荷" })).toBeNull();
+    expect(document.querySelectorAll(".acc-event-list li")).toHaveLength(3);
+
+    fireEvent.click(screen.getByRole("button", { name: "收起 #1 事件详情" }));
+    expect(screen.queryByRole("region")).toBeNull();
+  });
+
+  it("clears the expanded detail when another run is selected", async () => {
+    const view = renderEvents();
+    fireEvent.click(screen.getByRole("button", { name: "查看 #2 事件详情" }));
+    expect(screen.getByRole("region", { name: "事件 #2 原始载荷" })).toBeTruthy();
+
+    const selected = node({ run_id: "run-2", root_run_id: "run-2", question: "另一个运行" });
+    const otherEvents: TimelineEntry[] = [
+      {
+        sequence: 2,
+        type: "execution.step.failed",
+        run_id: "run-2",
+        timestamp: "2026-12-15T01:31:00Z",
+        raw: { error: "other run's payload" },
+      },
+    ];
+    view.rerender(eventInspector(selected, otherEvents));
+    expect(screen.queryByRole("region", { name: "事件 #2 原始载荷" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "查看 #2 事件详情" }).getAttribute("aria-expanded"),
+    ).toBe("false");
+
+    view.rerender(eventInspector(node(), events));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "查看 #2 事件详情" }).getAttribute("aria-expanded"),
+      ).toBe("false"),
+    );
+  });
+
+  it("keeps a disappeared event closed when it returns to the list", async () => {
+    const view = renderEvents();
+    fireEvent.click(screen.getByRole("button", { name: "查看 #2 事件详情" }));
+    expect(screen.getByRole("region", { name: "事件 #2 原始载荷" })).toBeTruthy();
+
+    view.rerender(eventInspector(node(), events.filter((event) => event.sequence !== 2)));
+    expect(screen.queryByRole("region", { name: "事件 #2 原始载荷" })).toBeNull();
+
+    view.rerender(eventInspector(node(), events));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "查看 #2 事件详情" }).getAttribute("aria-expanded"),
+      ).toBe("false"),
+    );
   });
 });
