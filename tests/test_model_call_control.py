@@ -387,6 +387,121 @@ def test_timeout_is_unknown_and_not_retried_or_refunded(monkeypatch):
         db.close()
 
 
+def test_r04_lost_response_blocks_retry_fallback_and_memory_after_restart(monkeypatch):
+    """After a request may have landed, a restarted gateway must not send it again."""
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        raise httpx.ReadTimeout("response lost after the request was sent", request=request)
+
+    monkeypatch.setattr("services.model_gateway.client.time.sleep", lambda *_: None)
+    db, tenant, run_id, row = _setup(max_requests=5, allow_fallback=True)
+    try:
+        call_control.install_call_context(row)
+        primary = OpenAIChatClient(
+            "http://gateway.test/v1", "k", "primary", max_retries=2,
+            transport=httpx.MockTransport(handler),
+        )
+        with pytest.raises(call_control.ModelCallDenied) as denied:
+            primary.complete([{"role": "user", "content": "hi"}])
+        assert denied.value.code == "unknown_outcome"
+        assert calls == 1
+
+        # A fresh process reads the authorization again; it is still the same
+        # run's grant, not a new allowance or a different request key.
+        fresh = db.execute(
+            "SELECT * FROM model_call_authorizations WHERE id=?", (row["id"],),
+        ).fetchone()
+        assert fresh is not None
+        call_control.install_call_context(fresh)
+        backup_calls = 0
+
+        def backup_handler(request: httpx.Request) -> httpx.Response:
+            nonlocal backup_calls
+            backup_calls += 1
+            return httpx.Response(200, json={
+                "choices": [{"message": {"content": "must not happen"}}],
+                "model": "backup",
+            })
+
+        fallback = FallbackChatClient([
+            OpenAIChatClient(
+                "http://gateway.test/v1", "k", "primary", max_retries=2,
+                transport=httpx.MockTransport(handler),
+            ),
+            OpenAIChatClient(
+                "http://gateway.test/v1", "k", "backup", max_retries=0,
+                transport=httpx.MockTransport(backup_handler),
+            ),
+        ])
+        with pytest.raises(call_control.ModelCallDenied) as denied_again:
+            fallback.complete([{"role": "user", "content": "hi"}])
+        assert denied_again.value.code == "unknown_outcome"
+        assert calls == 1 and backup_calls == 0
+
+        call_control.clear_call_context()
+        call_control.install_call_context(fresh, purpose="memory")
+        with pytest.raises(call_control.ModelCallDenied) as denied_memory:
+            call_control.claim_model_request("memory:after-unknown", model="primary")
+        assert denied_memory.value.code == "unknown_outcome"
+        assert calls == 1 and backup_calls == 0
+
+        auth = db.execute(
+            "SELECT used_requests FROM model_call_authorizations WHERE id=?", (row["id"],),
+        ).fetchone()
+        assert auth["used_requests"] == 1
+        claims = db.execute(
+            "SELECT status,reason FROM model_call_requests WHERE authorization_id=? ORDER BY created_at",
+            (row["id"],),
+        ).fetchall()
+        assert [item["status"] for item in claims].count("unknown") == 1
+        assert "unknown_outcome" in [item["reason"] for item in claims]
+        summary = call_control.run_model_call_summary(db, tenant, run_id)
+        authorization = summary["authorizations"][0]
+        assert authorization["used_requests"] == 1
+        assert authorization["remaining_requests"] == 4
+        assert authorization["unresolved_unknown_requests"] == 1
+        assert authorization["paused_for_unknown"] is True
+    finally:
+        call_control.clear_call_context()
+        db.close()
+
+
+def test_r04_read_error_after_request_is_unknown_and_not_retried():
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        raise httpx.ReadError("response was lost", request=request)
+
+    db, tenant, run_id, row = _setup(max_requests=2)
+    try:
+        call_control.install_call_context(row)
+        client = OpenAIChatClient(
+            "http://gateway.test/v1", "k", "m", max_retries=2,
+            transport=httpx.MockTransport(handler),
+        )
+        with pytest.raises(call_control.ModelCallDenied) as denied:
+            client.complete([{"role": "user", "content": "hi"}])
+        assert denied.value.code == "unknown_outcome"
+        assert calls == 1
+        statuses = [
+            item["status"] for item in db.execute(
+                "SELECT status FROM model_call_requests WHERE authorization_id=?", (row["id"],),
+            ).fetchall()
+        ]
+        assert statuses.count("unknown") == 1
+        assert db.execute(
+            "SELECT used_requests FROM model_call_authorizations WHERE id=?", (row["id"],),
+        ).fetchone()["used_requests"] == 1
+    finally:
+        call_control.clear_call_context()
+        db.close()
+
+
 def test_fallback_is_blocked_unless_the_authorization_allows_it():
     db, tenant, run_id, row = _setup(max_requests=3, allow_fallback=False)
     try:
@@ -740,7 +855,7 @@ def test_m03_disabled_explicit_model_is_refused_without_any_fallback_call(monkey
         db.close()
 
 
-def test_m04_stream_disconnect_is_recorded_once_and_never_retried():
+def test_m04_stream_disconnect_is_recorded_as_unknown_and_never_retried():
     """A broken SSE stream keeps its claimed slot; the client does not silently start again."""
     import asyncio
 
@@ -777,7 +892,7 @@ def test_m04_stream_disconnect_is_recorded_once_and_never_retried():
         claims = db.execute(
             "SELECT status FROM model_call_requests WHERE authorization_id=?", (row["id"],),
         ).fetchall()
-        assert [item["status"] for item in claims] == ["failed"]
+        assert [item["status"] for item in claims] == ["unknown"]
         used = db.execute(
             "SELECT used_requests FROM model_call_authorizations WHERE id=?", (row["id"],),
         ).fetchone()

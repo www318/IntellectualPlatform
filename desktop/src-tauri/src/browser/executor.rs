@@ -772,22 +772,26 @@ fn record_outcome(manager: &mut BrowserManager, task_id: &str, job: &Job, outcom
                 task.usage.consecutive_failures += 1;
             }
             Outcome::Uncertain(error) => {
-                if let Some(step) = task.step_mut(job.sequence) {
-                    step.mark_uncertain(&format!("动作结果不确定：{error}"));
-                    task.uncertain_step_id = Some(step.id.clone());
-                }
-                task.usage.consecutive_failures += 1;
-                // 不确定步骤必须人工确认，任务挂起等待用户。
-                let _ = task.transition(BrowserTaskStatus::NeedsUserInput);
-                task.error = Some(format!(
-                    "步骤 {} 结果不确定，已停止自动执行：{error}",
-                    job.sequence
-                ));
+                mark_uncertain_outcome(task, job.sequence, &error);
             }
         }
         task.touch();
     }
     flush(manager, task_id);
+}
+
+/// 一次已派发但未拿到确定回执的副作用步骤：保留原尝试次数，任务停下等人工确认。
+fn mark_uncertain_outcome(task: &mut BrowserTask, sequence: u32, error: &str) {
+    if let Some(step) = task.step_mut(sequence) {
+        step.mark_uncertain(&format!("动作结果不确定：{error}"));
+        task.uncertain_step_id = Some(step.id.clone());
+    }
+    task.usage.consecutive_failures += 1;
+    // 不确定步骤必须人工确认，任务挂起等待用户。
+    let _ = task.transition(BrowserTaskStatus::NeedsUserInput);
+    task.error = Some(format!(
+        "步骤 {sequence} 结果不确定，已停止自动执行：{error}"
+    ));
 }
 
 /// 期望结果校验（可选）：input.expect.contains。
@@ -1088,8 +1092,12 @@ pub fn skip_unsettled(task: &mut BrowserTask) {
 
 #[cfg(test)]
 mod tests {
-    use super::resolve_step_ref;
+    use super::{error_means_uncertain, mark_uncertain_outcome, resolve_step_ref};
     use crate::browser::snapshot::{BrowserElement, BrowserSnapshot};
+    use crate::browser::task::BrowserTask;
+    use crate::browser::task_policy::TaskBudget;
+    use crate::browser::task_state::BrowserTaskStatus;
+    use crate::browser::task_step::{BrowserTaskStep, StepStatus};
 
     fn element(ref_id: &str, name: &str) -> BrowserElement {
         BrowserElement {
@@ -1141,5 +1149,57 @@ mod tests {
         let ambiguous = snapshot(vec![element("7_4", "删除"), element("7_5", "删除")]);
         assert_eq!(resolve_step_ref(&ambiguous, "name:删除"), None);
         assert_eq!(resolve_step_ref(&ambiguous, "name:"), None);
+    }
+
+    #[test]
+    fn r07_lost_click_response_is_uncertain_and_cannot_dispatch_a_second_submit() {
+        // A submit button is a click step. If the tool call times out (or the
+        // response is lost after dispatch), the error is not a pre-dispatch
+        // validation failure: the page may already have accepted the form.
+        assert!(error_means_uncertain("browser_click 执行超时"));
+        assert!(error_means_uncertain("发送失败：connection closed before response"));
+
+        let mut step = BrowserTaskStep::new("t1", 2, "click", serde_json::json!({"ref": "e1"}));
+        step.begin_attempt();
+        step.mark_uncertain("动作结果不确定：browser_click 执行超时");
+        assert_eq!(step.status, StepStatus::Uncertain);
+        assert_eq!(step.attempts, 1);
+        assert!(!step.can_replay());
+
+        // Simulate the scheduler seeing this step after a restart: only a
+        // replayable step is dispatched; this submit stays frozen at count 1.
+        let mut submits = 1;
+        if step.can_replay() {
+            submits += 1;
+        }
+        assert_eq!(submits, 1);
+    }
+
+    #[test]
+    fn r07_pre_dispatch_validation_failures_are_not_treated_as_uncertain() {
+        assert!(!error_means_uncertain("目标元素不可见"));
+        assert!(!error_means_uncertain("策略禁止访问该页面"));
+        assert!(!error_means_uncertain("审批未通过"));
+    }
+
+    #[test]
+    fn r07_uncertain_click_parks_the_task_without_a_second_attempt() {
+        let mut task = BrowserTask::new("submit the form once", "run-r07", None, TaskBudget::default());
+        task.status = BrowserTaskStatus::Running;
+        let task_id = task.id.clone();
+        let mut step = BrowserTaskStep::new(&task_id, 1, "click", serde_json::json!({"ref": "submit"}));
+        step.begin_attempt();
+        task.steps.push(step);
+
+        mark_uncertain_outcome(&mut task, 1, "browser_click 执行超时");
+
+        assert_eq!(task.status, BrowserTaskStatus::NeedsUserInput);
+        assert_eq!(task.uncertain_step_id, Some(format!("{task_id}_s1")));
+        assert_eq!(task.step(1).unwrap().status, StepStatus::Uncertain);
+        assert_eq!(task.step(1).unwrap().attempts, 1);
+        assert!(!task.step(1).unwrap().can_replay());
+        assert!(task.error.as_deref().unwrap_or_default().contains("结果不确定"));
+        assert!(task.has_uncertain_step());
+        assert!(task.next_pending_step().is_none());
     }
 }

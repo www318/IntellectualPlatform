@@ -289,10 +289,23 @@ def claim_model_request(request_key: str, *, model: str = "") -> ClaimedModelReq
             ).fetchone()
             if existing is not None:
                 raise ModelCallDenied("duplicate_request", "该模型请求已经提交过，未重复发送。")
+            unresolved = conn.execute(
+                "SELECT id FROM model_call_requests "
+                "WHERE authorization_id=? AND status='unknown' LIMIT 1",
+                (context.authorization_id,),
+            ).fetchone()
             expires_at = row["expires_at"]
             if expires_at is not None and getattr(expires_at, "tzinfo", None) is None:
                 expires_at = expires_at.replace(tzinfo=UTC)
-            if row["status"] == "active" and expires_at is not None and expires_at <= datetime.now(UTC):
+            if unresolved is not None:
+                denial = _claim_denied(
+                    conn, context, reason="unknown_outcome", model=model, key=key,
+                    message=(
+                        "上一次模型请求的结果未知，可能已经送达。为避免重复外发，"
+                        "本次不重试，也不会切换备用模型；请先核对服务端结果。"
+                    ),
+                )
+            elif row["status"] == "active" and expires_at is not None and expires_at <= datetime.now(UTC):
                 conn.execute(
                     "UPDATE model_call_authorizations SET status='expired', updated_at=now() WHERE id=?",
                     (context.authorization_id,),
@@ -375,13 +388,21 @@ def finish_model_request(request_id: str, status: str, *, reason: str = "", tena
 
 
 def failure_status(error: BaseException) -> str:
-    """Classify a transport failure: a timeout means the request may have landed."""
+    """Classify a transport failure conservatively.
+
+    A timeout or a failure while reading/writing the response can happen after
+    the provider received and billed the request. Those outcomes are unknown,
+    not failures that the gateway may immediately retry.
+    """
     if isinstance(error, (TimeoutError,)):
         return "unknown"
     try:
         import httpx
 
-        if isinstance(error, (httpx.TimeoutException, httpx.ReadTimeout, httpx.WriteTimeout, httpx.ConnectTimeout)):
+        if isinstance(error, (
+            httpx.TimeoutException, httpx.ReadTimeout, httpx.WriteTimeout, httpx.ConnectTimeout,
+            httpx.ReadError, httpx.WriteError, httpx.RemoteProtocolError,
+        )):
             return "unknown"
     except Exception:
         pass
@@ -418,6 +439,7 @@ def run_model_call_summary(db, tenant_id: str, run_id: str) -> dict[str, Any]:
     allowed = [item for item in str(authorization.get("allowed_purposes") or "").split(",") if item]
     max_requests = int(authorization.get("max_requests") or 0)
     used = int(authorization.get("used_requests") or 0)
+    unresolved_unknown = sum(1 for item in requests if item.get("status") == "unknown")
     auth_view = {
         "id": str(authorization["id"]),
         "run_id": str(authorization.get("run_id") or run_id),
@@ -425,6 +447,8 @@ def run_model_call_summary(db, tenant_id: str, run_id: str) -> dict[str, Any]:
         "max_requests": max_requests,
         "used_requests": used,
         "remaining_requests": max(0, max_requests - used),
+        "unresolved_unknown_requests": unresolved_unknown,
+        "paused_for_unknown": unresolved_unknown > 0,
         "allowed_purposes": allowed,
         "allow_fallback": bool(authorization.get("allow_fallback")),
         "status": str(authorization.get("status") or "active"),

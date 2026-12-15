@@ -68,6 +68,96 @@ def test_interrupted_call_never_replays_automatically(tmp_path, monkeypatch):
     db.close()
 
 
+def test_r05_interrupted_file_write_is_verified_and_the_patch_is_not_applied_twice(tmp_path, monkeypatch):
+    """A written file with a lost receipt stays uncertain until its digest is checked."""
+    import hashlib
+
+    from services.agent_runtime.durable import digest, uncertain_calls
+
+    db, tenant, run = _run_db(tmp_path, monkeypatch)
+    target = tmp_path / "public" / "index.html"
+    target.parent.mkdir(parents=True)
+    before = "header\ncount = count;\nfooter\n"
+    after = "header\ncount = count - 1;\nfooter\n"
+    target.write_text(before, encoding="utf-8")
+    arguments = {
+        "path": "public/index.html",
+        "edits": [{"old": "count = count;", "new": "count = count - 1;"}],
+    }
+    step = PlanStep("write1", "local_apply_patch", arguments)
+    calls = []
+
+    async def write_then_lose_receipt(_step, got):
+        calls.append(got)
+        target.write_text(after, encoding="utf-8")
+        raise TimeoutError("file write landed, but the receipt was not returned")
+
+    try:
+        executor = durable_executor(db, tenant, run, write_then_lose_receipt)
+        try:
+            asyncio.run(executor(step, arguments))
+        except TransientToolError as error:
+            assert error.reason == "uncertain"
+        else:
+            raise AssertionError("a lost write receipt must stay uncertain")
+        assert calls == [arguments]
+        row = db.execute(
+            "SELECT id,status,tool_name,arguments_sha256,arguments_json,attempt_count,result_json "
+            "FROM agent_tool_executions WHERE run_id=?",
+            (run,),
+        ).fetchone()
+        assert row["status"] == "UNCERTAIN" and row["tool_name"] == "local_apply_patch"
+        assert row["attempt_count"] == 1 and row["result_json"] in (None, "{}")
+        assert row["arguments_sha256"] == digest(arguments)
+        assert "count = count - 1;" in row["arguments_json"]
+        assert uncertain_calls(db, tenant, run) == 1
+
+        # "Restart": a fresh connection and executor see the same claim. They
+        # must stop before the delegate, so the file and call count do not move.
+        fresh = database.connect(tenant)
+        try:
+            again = durable_executor(fresh, tenant, run, write_then_lose_receipt)
+            try:
+                asyncio.run(again(step, arguments))
+            except TransientToolError as error:
+                assert error.reason == "uncertain"
+            else:
+                raise AssertionError("restart must not dispatch the uncertain write again")
+            assert len(calls) == 1
+            assert target.read_text(encoding="utf-8") == after
+            after_bytes = target.read_bytes()
+            after_sha256 = hashlib.sha256(after_bytes).hexdigest()
+            assert after_sha256 == hashlib.sha256(after.encode("utf-8")).hexdigest()
+            assert after_bytes.count(b"count = count - 1;") == 1
+            assert after_bytes.count(b"count = count;") == 0
+
+            # The operator compares that post-write digest with the stored
+            # write, then records the reconciliation. The next pass replays
+            # the saved result and still does not call the writer again.
+            confirmed = {
+                "path": "public/index.html",
+                "bytes_after": len(after_bytes),
+                "sha256": after_sha256,
+            }
+            fresh.execute(
+                "UPDATE agent_tool_executions SET status='SUCCEEDED',result_json=?,"
+                "reconciliation_outcome='succeeded',reconciliation_note=?,"
+                "reconciled_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP "
+                "WHERE run_id=?",
+                (json.dumps(confirmed, ensure_ascii=False), "写后 SHA-256 与预期补丁结果一致", run),
+            )
+            fresh.commit()
+            assert uncertain_calls(fresh, tenant, run) == 0
+            replay = durable_executor(fresh, tenant, run, write_then_lose_receipt)
+            assert asyncio.run(replay(step, arguments)) == confirmed
+            assert len(calls) == 1
+            assert target.read_bytes() == after_bytes
+        finally:
+            fresh.close()
+    finally:
+        db.close()
+
+
 def test_every_attempt_is_counted_even_when_the_claim_is_released(tmp_path, monkeypatch):
     """可重放调用失败时释放 claim，但尝试次数不能因此归零。
 
