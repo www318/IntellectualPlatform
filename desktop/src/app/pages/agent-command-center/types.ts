@@ -83,7 +83,41 @@ export interface RunMetrics {
   costUsd: number | null;
   eventCount: number | null;
   filesAudit: FilesScopeAuditEntry[];
+  /** 该运行已保存的上下文快照；最新一项带真实 items，取不到为 null。 */
+  contextSnapshots: RunContextSnapshot[] | null;
   error: string | null;
+}
+
+export interface RunContextSnapshotItem {
+  item_id: string;
+  kind: string;
+  label?: string | null;
+  status: string;
+  reason_code?: string | null;
+  estimated_tokens?: number;
+  chars?: number;
+  [key: string]: unknown;
+}
+
+/** `/agent/runs/{id}/context-snapshots` 的只读元数据；本轮只使用最新一项的 items。 */
+export interface RunContextSnapshot {
+  snapshot_id: string;
+  phase: string;
+  attempt: number;
+  model?: string | null;
+  status: string;
+  coverage?: string | null;
+  estimate_method?: string | null;
+  estimated_input_tokens?: number;
+  budget_tokens?: number;
+  context_window?: number;
+  max_output_tokens?: number;
+  truncated?: boolean;
+  included_count?: number;
+  omitted_count?: number;
+  created_at: string;
+  items?: RunContextSnapshotItem[];
+  content_retained?: boolean;
 }
 
 /** `/agent/runs/{id}` 的只读视图；这里只声明指挥中心要用的字段。 */

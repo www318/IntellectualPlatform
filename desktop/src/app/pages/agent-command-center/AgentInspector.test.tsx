@@ -3,7 +3,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { describeDelegateTool, effectiveRiskCeiling, AgentInspector } from "./AgentInspector";
-import type { AgentNode, RunDetail, RunMetrics, TimelineEntry } from "./types";
+import type {
+  AgentNode,
+  RunContextSnapshot,
+  RunDetail,
+  RunMetrics,
+  TimelineEntry,
+} from "./types";
 
 const fetchRunMetrics = vi.hoisted(() => vi.fn());
 vi.mock("./api", () => ({ fetchRunMetrics }));
@@ -29,8 +35,19 @@ function node(overrides: Partial<AgentNode> = {}): AgentNode {
   };
 }
 
-function metrics(detail: RunDetail): RunMetrics {
-  return { detail, tokens: null, costUsd: null, eventCount: null, filesAudit: [], error: null };
+function metrics(
+  detail: RunDetail,
+  contextSnapshots: RunMetrics["contextSnapshots"] = [],
+): RunMetrics {
+  return {
+    detail,
+    tokens: null,
+    costUsd: null,
+    eventCount: null,
+    filesAudit: [],
+    contextSnapshots,
+    error: null,
+  };
 }
 
 function kvValue(container: HTMLElement, label: string): string | null {
@@ -38,6 +55,13 @@ function kvValue(container: HTMLElement, label: string): string | null {
     (item) => item.textContent?.trim() === label,
   );
   return dt?.nextElementSibling?.textContent?.replace(/\s+/g, " ").trim() ?? null;
+}
+
+function kvTitle(container: HTMLElement, label: string): string | null {
+  const dt = [...container.querySelectorAll(".acc-kv dt")].find(
+    (item) => item.textContent?.trim() === label,
+  );
+  return dt?.nextElementSibling?.querySelector("[title]")?.getAttribute("title") ?? null;
 }
 
 function renderContext(detail: RunDetail) {
@@ -480,5 +504,111 @@ describe("AgentInspector event payload details", () => {
         screen.getByRole("button", { name: "查看 #2 事件详情" }).getAttribute("aria-expanded"),
       ).toBe("false"),
     );
+  });
+});
+
+describe("AgentInspector context snapshot memory evidence", () => {
+  function contextSnapshot(overrides: Partial<RunContextSnapshot> = {}): RunContextSnapshot {
+    return {
+      snapshot_id: "snapshot-1",
+      phase: "answer_after_tools",
+      attempt: 1,
+      status: "dispatched",
+      created_at: "2026-12-15T14:59:26+00:00",
+      items: [],
+      ...overrides,
+    };
+  }
+
+  function renderSnapshotInspector(
+    detail: RunDetail,
+    snapshots: RunMetrics["contextSnapshots"],
+  ) {
+    fetchRunMetrics.mockResolvedValue(metrics(detail, snapshots));
+    return render(
+      <AgentInspector
+        node={node()}
+        rootRunId="run-1"
+        runs={[node()]}
+        entries={[]}
+        connection="live"
+        streamError={null}
+        teamBoard={null}
+        onOpenRun={vi.fn()}
+        onOpenTrace={vi.fn()}
+        onSelectRun={vi.fn()}
+      />,
+    );
+  }
+
+  it("shows the latest snapshot memory section and replaces the old API-missing placeholder", async () => {
+    const older = contextSnapshot({
+      snapshot_id: "snapshot-old",
+      created_at: "2026-12-15T13:00:00+00:00",
+      items: [{ item_id: "old-memory", kind: "memory", label: "memories", status: "included" }],
+    });
+    const latest = contextSnapshot({
+      snapshot_id: "snapshot-new",
+      attempt: 2,
+      created_at: "2026-12-15T14:59:26+00:00",
+      items: [
+        {
+          item_id: "new-memory",
+          kind: "retrieval",
+          label: "preferences",
+          status: "partial",
+          reason_code: "section_truncated",
+        },
+      ],
+    });
+    const view = renderSnapshotInspector(
+      { id: "run-1", status: "completed" },
+      [older, latest],
+    );
+
+    await waitFor(() => expect(kvValue(view.container, "Memory")).toContain("部分纳入"));
+    expect(kvValue(view.container, "Memory")).toContain("上下文快照 · answer_after_tools · #2");
+    expect(view.container.textContent).not.toContain("当前 API 尚未按运行返回 Memory 快照");
+
+    fireEvent.click(screen.getByRole("tab", { name: "上下文" }));
+    expect(kvValue(view.container, "Memory 快照")).toContain("部分纳入");
+    expect(kvValue(view.container, "Memory 快照")).toContain(
+      "上下文快照 · answer_after_tools · #2",
+    );
+  });
+
+  it("accepts a memory-kind item and keeps missing snapshots or sections honest", async () => {
+    const legacy = renderSnapshotInspector(
+      { id: "run-1", status: "completed" },
+      [
+        contextSnapshot({
+          items: [{ item_id: "legacy-memory", kind: "memory", label: "memories", status: "included" }],
+        }),
+      ],
+    );
+    await waitFor(() => expect(kvValue(legacy.container, "Memory")).toContain("已纳入"));
+    expect(kvValue(legacy.container, "Memory")).toContain("上下文快照 · answer_after_tools · #1");
+    legacy.unmount();
+
+    const noSection = renderSnapshotInspector(
+      { id: "run-1", status: "completed" },
+      [
+        contextSnapshot({
+          items: [{ item_id: "convention", kind: "convention", label: "conventions", status: "included" }],
+        }),
+      ],
+    );
+    await waitFor(() => expect(kvValue(noSection.container, "Memory")).toBe("未提供"));
+    expect(kvTitle(noSection.container, "Memory")).toBe("最新上下文快照未记录偏好与记忆分区");
+    noSection.unmount();
+
+    const empty = renderSnapshotInspector({ id: "run-1", status: "completed" }, []);
+    await waitFor(() => expect(kvValue(empty.container, "Memory")).toBe("未提供"));
+    expect(kvTitle(empty.container, "Memory")).toBe("该运行没有已保存的上下文快照");
+    empty.unmount();
+
+    const failed = renderSnapshotInspector({ id: "run-1", status: "completed" }, null);
+    await waitFor(() => expect(kvValue(failed.container, "Memory")).toBe("未提供"));
+    expect(kvTitle(failed.container, "Memory")).toBe("上下文快照读取失败");
   });
 });

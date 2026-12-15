@@ -8,6 +8,7 @@ import {
   fetchRunChildren,
   fetchRunEvents,
   fetchRunLineageTree,
+  fetchRunMetrics,
   fetchRunTree,
   mergeTimelineEntries,
 } from "./api";
@@ -157,6 +158,84 @@ describe("agent-command-center api", () => {
     expect(result.nextAfter).toBe(12);
     expect(result.terminal).toBe(false);
     expect(result.entries[0]).toMatchObject({ sequence: 12, type: "step_finished", tool: "grep" });
+  });
+
+  it("运行指标读取最新上下文快照的详情，并保留最早快照的位置", async () => {
+    const older = {
+      snapshot_id: "snapshot-old",
+      phase: "answer",
+      attempt: 1,
+      status: "dispatched",
+      created_at: "2026-12-15T14:00:00+00:00",
+      items: [],
+    };
+    const latest = {
+      snapshot_id: "snapshot-new",
+      phase: "answer_after_tools",
+      attempt: 2,
+      status: "dispatched",
+      created_at: "2026-12-15T14:59:26+00:00",
+      items: [],
+    };
+    const detail = {
+      ...latest,
+      items: [
+        {
+          item_id: "memory-1",
+          kind: "retrieval",
+          label: "preferences",
+          status: "included",
+        },
+      ],
+      content_retained: false,
+    };
+    request.mockImplementation(async (url: string) => {
+      if (url === "/agent/runs/run-1") return { id: "run-1", status: "completed" };
+      if (url === "/runs/run-1/events?format=json&after=0&limit=500") return { events: [] };
+      if (url === "/costs?limit=500") return [];
+      if (url === "/agent/runs/run-1/files-scope-audit") return [];
+      if (url === "/agent/runs/run-1/context-snapshots") {
+        return { run_id: "run-1", snapshots: [latest, older], count: 2 };
+      }
+      if (url === "/agent/runs/run-1/context-snapshots/snapshot-new") return detail;
+      throw new Error(`未预期的请求 ${url}`);
+    });
+
+    const result = await fetchRunMetrics("run-1", new AbortController().signal);
+
+    expect(result.error).toBeNull();
+    expect(result.contextSnapshots?.map((snapshot) => snapshot.snapshot_id)).toEqual([
+      "snapshot-old",
+      "snapshot-new",
+    ]);
+    expect(result.contextSnapshots?.[1].items?.[0]).toMatchObject({
+      kind: "retrieval",
+      label: "preferences",
+      status: "included",
+    });
+    expect(request.mock.calls.map((call) => call[0])).toContain(
+      "/agent/runs/run-1/context-snapshots/snapshot-new",
+    );
+  });
+
+  it("上下文快照读取失败只标记该数据源，不影响其它运行指标", async () => {
+    request.mockImplementation(async (url: string) => {
+      if (url === "/agent/runs/run-1") return { id: "run-1", status: "completed" };
+      if (url === "/runs/run-1/events?format=json&after=0&limit=500") {
+        return { events: [{ event_type: "execution.usage.reported", payload: { prompt_tokens: 7 } }] };
+      }
+      if (url === "/costs?limit=500") return [];
+      if (url === "/agent/runs/run-1/files-scope-audit") return [];
+      if (url === "/agent/runs/run-1/context-snapshots") throw new Error("快照接口不可用");
+      throw new Error(`未预期的请求 ${url}`);
+    });
+
+    const result = await fetchRunMetrics("run-1", new AbortController().signal);
+
+    expect(result.detail).toMatchObject({ id: "run-1", status: "completed" });
+    expect(result.tokens).toBe(7);
+    expect(result.contextSnapshots).toBeNull();
+    expect(result.error).toBe("部分指标不可用：上下文快照");
   });
 });
 

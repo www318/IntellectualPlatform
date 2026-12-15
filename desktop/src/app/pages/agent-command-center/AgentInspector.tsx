@@ -24,6 +24,7 @@ import { fetchRunMetrics } from "./api";
 import type {
   AgentNode,
   RunCapabilitySnapshot,
+  RunContextSnapshotItem,
   RunDetail,
   RunFilesScope,
   RunMetrics,
@@ -55,6 +56,17 @@ const VERIFICATION_SUMMARY_LABEL: Record<string, string> = {
   mixed: "部分通过",
   not_run: "未运行",
 };
+
+const SNAPSHOT_ITEM_STATUS_LABEL: Record<string, string> = {
+  included: "已纳入",
+  partial: "部分纳入",
+  omitted: "已省略",
+  blocked: "已拦截",
+};
+
+function isMemorySnapshotItem(item: RunContextSnapshotItem): boolean {
+  return item.kind === "memory" || item.label === "memories" || item.label === "preferences";
+}
 
 const RISK_ORDER: Record<string, number> = {
   LOW: 1,
@@ -224,6 +236,29 @@ export function AgentInspector({
       ? "未提供"
       : `$${metrics.costUsd.toFixed(4)}`;
   const audit = metrics?.filesAudit ?? [];
+  const contextSnapshots = metrics?.contextSnapshots ?? null;
+  const latestContextSnapshot = contextSnapshots?.length
+    ? contextSnapshots[contextSnapshots.length - 1]
+    : null;
+  const memorySnapshot = latestContextSnapshot?.items?.find(isMemorySnapshotItem) ?? null;
+  const memorySnapshotMissingTitle = !contextSnapshots
+    ? "上下文快照读取失败"
+    : !latestContextSnapshot
+      ? "该运行没有已保存的上下文快照"
+      : "最新上下文快照未记录偏好与记忆分区";
+  const memorySnapshotValue =
+    metricsLoading ? (
+      "…"
+    ) : memorySnapshot && latestContextSnapshot ? (
+      <>
+        {SNAPSHOT_ITEM_STATUS_LABEL[memorySnapshot.status] ?? memorySnapshot.status}
+        <small className="acc-kv-hint">
+          上下文快照 · {latestContextSnapshot.phase} · #{latestContextSnapshot.attempt}
+        </small>
+      </>
+    ) : (
+      <Missing title={memorySnapshotMissingTitle} />
+    );
   const detailScope = parseFilesScope(detail?.files_scope);
   const filesScope = teamBoard?.run.files_scope ?? detailScope;
   const worktree =
@@ -364,7 +399,7 @@ export function AgentInspector({
             <dt>成本</dt>
             <dd>{costValue}</dd>
             <dt>Memory</dt>
-            <dd><Missing title="当前 API 尚未按运行返回 Memory 快照" /></dd>
+            <dd>{memorySnapshotValue}</dd>
             <dt>Skill 快照</dt>
             <dd>{renderSkills(capability, metricsLoading)}</dd>
             {node.error ? (
@@ -571,7 +606,7 @@ export function AgentInspector({
                 )}
               </dd>
               <dt>Memory 快照</dt>
-              <dd><Missing title="当前 API 尚未按运行返回 Memory 快照" /></dd>
+              <dd>{memorySnapshotValue}</dd>
               <dt>Skill 快照</dt>
               <dd>{renderSkills(capability, metricsLoading)}</dd>
               <dt>能力模式</dt>

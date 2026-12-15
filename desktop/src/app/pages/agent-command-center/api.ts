@@ -12,6 +12,7 @@ import type {
   AgentNode,
   AgentTree,
   FilesScopeAuditEntry,
+  RunContextSnapshot,
   RunDetail,
   RunMetrics,
   TimelineEntry,
@@ -265,29 +266,63 @@ export async function fetchRunCost(
 }
 
 /**
+ * 读取一次运行保存的上下文快照，并为最新一项补上真实 items。
+ *
+ * 列表接口只给摘要，detail 才包含条目；后端按 created_at 升序返回，这里仍
+ * 排序后取最后一项，并保留所有摘要以便 Inspector 以后扩展。旧服务端直接
+ * 返回数组时兼容，缺少 snapshots 数组则明确失败。
+ */
+export async function fetchRunContextSnapshots(
+  runId: string,
+  options: RequestOptions = {},
+): Promise<RunContextSnapshot[]> {
+  const encodedRunId = encodeURIComponent(runId);
+  const payload = await client.request<
+    RunContextSnapshot[] | { run_id?: string; snapshots?: RunContextSnapshot[]; count?: number }
+  >(`/agent/runs/${encodedRunId}/context-snapshots`, { signal: options.signal });
+  const rows = Array.isArray(payload) ? payload : payload?.snapshots;
+  if (!Array.isArray(rows)) throw new Error("上下文快照响应格式无效");
+  if (!rows.length) return [];
+  const sorted = [...rows].sort((left, right) =>
+    String(left.created_at ?? "").localeCompare(String(right.created_at ?? "")),
+  );
+  const latest = sorted[sorted.length - 1];
+  if (!latest?.snapshot_id) throw new Error("上下文快照缺少 snapshot_id");
+  const detail = await client.request<RunContextSnapshot>(
+    `/agent/runs/${encodedRunId}/context-snapshots/${encodeURIComponent(latest.snapshot_id)}`,
+    { signal: options.signal },
+  );
+  sorted[sorted.length - 1] = detail;
+  return sorted;
+}
+
+/**
  * Inspector 的一次性指标读取。
  *
- * 四个数据源各自失败都不应拖垮整块面板：成功的字段照常展示，失败的项目在
+ * 五个数据源各自失败都不应拖垮整块面板：成功的字段照常展示，失败的项目在
  * `error` 里说明，UI 对 null 显示「未提供」。
  */
 export async function fetchRunMetrics(runId: string, signal: AbortSignal): Promise<RunMetrics> {
-  const [detail, events, cost, audit] = await Promise.allSettled([
+  const [detail, events, cost, audit, contextSnapshots] = await Promise.allSettled([
     fetchRunDetail(runId, { signal }),
     fetchRunEventSummary(runId, { signal }),
     fetchRunCost(runId, { signal }),
     fetchRunFilesScopeAudit(runId, signal),
+    fetchRunContextSnapshots(runId, { signal }),
   ]);
   const problems: string[] = [];
   if (detail.status === "rejected") problems.push("运行详情");
   if (events.status === "rejected") problems.push("Token");
   if (cost.status === "rejected") problems.push("成本");
   if (audit.status === "rejected") problems.push("文件访问");
+  if (contextSnapshots.status === "rejected") problems.push("上下文快照");
   return {
     detail: detail.status === "fulfilled" ? detail.value : null,
     tokens: events.status === "fulfilled" ? events.value.tokens : null,
     eventCount: events.status === "fulfilled" ? events.value.eventCount : null,
     costUsd: cost.status === "fulfilled" ? cost.value : null,
     filesAudit: audit.status === "fulfilled" ? audit.value : [],
+    contextSnapshots: contextSnapshots.status === "fulfilled" ? contextSnapshots.value : null,
     error: problems.length ? `部分指标不可用：${problems.join("、")}` : null,
   };
 }
