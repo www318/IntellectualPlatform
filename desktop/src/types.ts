@@ -1624,7 +1624,8 @@ export interface AgentDelegation {
 
 export interface CostEntry {
   id: string;
-  execution_id: string;
+  /** 成本账本允许没有关联运行（例如 code_review 用量），API 会返回 null。 */
+  execution_id: string | null;
   agent_run_id: string | null;
   usage_record_id: string | null;
   price_id: string | null;
