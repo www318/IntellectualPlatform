@@ -519,3 +519,42 @@
 .agent-event-filter .btn {
   flex: 0 0 auto;
 }
+
+.agent-event-replay {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--ipx-muted);
+  font-size: var(--ipx-text-12);
+}
+
+.agent-event-replay-hint {
+  flex: 1 1 240px;
+}
+
+.agent-event-replay-position {
+  flex: 1 1 auto;
+  color: var(--ipx-ink);
+}
+
+.agent-event-replay-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-event-replay-speed {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0 2px;
+}
+
+.agent-event-replay-speed .tab {
+  min-width: 30px;
+  height: 28px;
+  padding: 0 7px;
+}

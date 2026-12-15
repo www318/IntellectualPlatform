@@ -55,6 +55,19 @@ const EVENT_SCOPE_OPTIONS: Array<{ value: EventScope; label: string }> = [
   { value: "tools", label: "步骤与工具" },
 ];
 
+type EventReplayState = {
+  active: boolean;
+  index: number;
+  playing: boolean;
+  speed: number;
+};
+
+const EVENT_REPLAY_SPEEDS = [1, 2, 4] as const;
+
+function eventReplayDelay(speed: number): number {
+  return Math.max(200, Math.round(900 / Math.max(1, speed)));
+}
+
 function isActiveRunStatus(status: string | null | undefined): boolean {
   if (!status) return false;
   return NEEDS_STATUSES.has(status) || WORKING_STATUSES.has(status);
@@ -304,6 +317,88 @@ function EventFilterBar({
           清除筛选
         </button>
       ) : null}
+    </div>
+  );
+}
+
+function EventReplayBar({
+  active,
+  index,
+  playing,
+  speed,
+  total,
+  onStart,
+  onStep,
+  onTogglePlay,
+  onSpeedChange,
+  onExit,
+}: {
+  active: boolean;
+  index: number;
+  playing: boolean;
+  speed: number;
+  total: number;
+  onStart: () => void;
+  onStep: (delta: number) => void;
+  onTogglePlay: () => void;
+  onSpeedChange: (speed: number) => void;
+  onExit: () => void;
+}) {
+  if (!active || total === 0) {
+    return (
+      <div className="agent-event-replay">
+        <span className="agent-event-replay-hint">
+          按当前筛选结果，从第一条事件逐步回放；不会改变运行状态。
+        </span>
+        <button className="btn sm" type="button" onClick={onStart} disabled={total === 0}>
+          回放事件
+        </button>
+      </div>
+    );
+  }
+  const position = Math.min(index, total - 1) + 1;
+  return (
+    <div className="agent-event-replay" role="group" aria-label="事件回放">
+      <span className="agent-event-replay-position">
+        回放 <strong>{position} / {total}</strong>
+      </span>
+      <div className="agent-event-replay-controls">
+        <button className="btn sm" type="button" onClick={() => onStep(-1)} disabled={position <= 1}>
+          上一步
+        </button>
+        <button
+          className="btn sm primary"
+          type="button"
+          onClick={onTogglePlay}
+          disabled={total <= 1}
+        >
+          {playing ? "暂停" : "播放"}
+        </button>
+        <button
+          className="btn sm"
+          type="button"
+          onClick={() => onStep(1)}
+          disabled={position >= total}
+        >
+          下一步
+        </button>
+        <span className="agent-event-replay-speed" aria-label="回放速度">
+          {EVENT_REPLAY_SPEEDS.map((rate) => (
+            <button
+              key={rate}
+              className={`tab${speed === rate ? " active" : ""}`}
+              type="button"
+              aria-pressed={speed === rate}
+              onClick={() => onSpeedChange(rate)}
+            >
+              {rate}x
+            </button>
+          ))}
+        </span>
+        <button className="btn sm" type="button" onClick={onExit}>
+          退出回放
+        </button>
+      </div>
     </div>
   );
 }
@@ -590,6 +685,66 @@ function DetailPanel({
   const retryable = ["failed", "cancelled", "canceled", "dispatch_failed"].includes(status);
   const filteredEvents = filterTimelineEvents(events, eventQuery, eventScope);
   const eventFilterActive = eventQuery.trim() !== "" || eventScope !== "all";
+  const [replay, setReplay] = useState<EventReplayState>({
+    active: false,
+    index: 0,
+    playing: false,
+    speed: 1,
+  });
+  const replayActive = replay.active && filteredEvents.length > 0;
+  const replayIndex = replayActive ? Math.min(replay.index, filteredEvents.length - 1) : 0;
+  const displayedEvents = replayActive ? filteredEvents.slice(0, replayIndex + 1) : filteredEvents;
+
+  useLayoutEffect(() => {
+    setReplay({ active: false, index: 0, playing: false, speed: 1 });
+  }, [runId, eventQuery, eventScope]);
+
+  useEffect(() => {
+    if (!replayActive || !replay.playing) return;
+    if (filteredEvents.length <= 1) {
+      setReplay((current) => (current.playing ? { ...current, playing: false } : current));
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setReplay((current) => {
+        if (!current.active || !current.playing) return current;
+        if (current.index >= filteredEvents.length - 1) return { ...current, playing: false };
+        return { ...current, index: current.index + 1 };
+      });
+    }, eventReplayDelay(replay.speed));
+    return () => window.clearInterval(timer);
+  }, [filteredEvents.length, replayActive, replay.playing, replay.speed]);
+
+  function startEventReplay() {
+    if (filteredEvents.length === 0) return;
+    setReplay({ active: true, index: 0, playing: false, speed: 1 });
+  }
+
+  function stepEventReplay(delta: number) {
+    setReplay((current) => {
+      if (filteredEvents.length === 0) return { ...current, active: false, index: 0, playing: false };
+      const last = filteredEvents.length - 1;
+      const at = Math.min(current.index, last);
+      return { ...current, index: Math.max(0, Math.min(last, at + delta)), playing: false };
+    });
+  }
+
+  function toggleEventReplay() {
+    setReplay((current) => {
+      if (filteredEvents.length <= 1) return { ...current, playing: false };
+      if (current.playing) return { ...current, playing: false };
+      return {
+        ...current,
+        active: true,
+        index: current.index >= filteredEvents.length - 1 ? 0 : current.index,
+        playing: true,
+      };
+    });
+  }
+
+  function exitEventReplay() {
+    setReplay((current) => ({ ...current, active: false, index: 0, playing: false }));
+  }
 
   return (
     <div className="agent-timeline-main">
@@ -658,7 +813,11 @@ function DetailPanel({
             <div className="panel-head">
               <h2>执行事件</h2>
               <span className="more">
-                {eventFilterActive ? `${filteredEvents.length} / ${events.length} 条` : `${events.length} 条`}
+                {replayActive
+                  ? `${replayIndex + 1} / ${filteredEvents.length} 条`
+                  : eventFilterActive
+                    ? `${filteredEvents.length} / ${events.length} 条`
+                    : `${events.length} 条`}
               </span>
             </div>
             <div className="panel-body">
@@ -670,7 +829,22 @@ function DetailPanel({
                 onScopeChange={onEventScopeChange}
                 onClear={onClearEventFilter}
               />
-              <EventsPanel events={filteredEvents} filtered={eventFilterActive} />
+              <EventReplayBar
+                active={replayActive}
+                index={replayIndex}
+                playing={replay.playing}
+                speed={replay.speed}
+                total={filteredEvents.length}
+                onStart={startEventReplay}
+                onStep={stepEventReplay}
+                onTogglePlay={toggleEventReplay}
+                onSpeedChange={(speed) => setReplay((current) => ({ ...current, speed }))}
+                onExit={exitEventReplay}
+              />
+              <EventsPanel
+                events={displayedEvents}
+                filtered={eventFilterActive || replayActive}
+              />
             </div>
           </section>
 

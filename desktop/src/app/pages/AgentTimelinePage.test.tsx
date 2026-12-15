@@ -499,4 +499,147 @@ describe("AgentTimelinePage run status", () => {
     expect(document.querySelectorAll(".trace-row")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "清除筛选" })).toBeNull();
   });
+
+  it("replays events step by step, auto-plays at the selected speed, and exits cleanly", async () => {
+    vi.useFakeTimers();
+    realtime.items = [
+      {
+        event_id: "evt-1",
+        event_type: "execution.run.started",
+        aggregate_version: 1,
+        occurred_at: "2026-12-15T01:30:04Z",
+        payload: { tool: "alpha" },
+      },
+      {
+        event_id: "evt-2",
+        event_type: "execution.step.failed",
+        aggregate_version: 2,
+        occurred_at: "2026-12-15T01:30:05Z",
+        payload: { tool: "beta", error: "boom" },
+      },
+      {
+        event_id: "evt-3",
+        event_type: "execution.step.succeeded",
+        aggregate_version: 3,
+        occurred_at: "2026-12-15T01:30:06Z",
+        payload: { tool: "beta" },
+      },
+    ];
+    mockTimeline();
+    render(<AgentTimelinePage runId="supervisor-1" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    const eventPanel = () =>
+      [...document.querySelectorAll(".panel")].find(
+        (panel) => panel.querySelector("h2")?.textContent === "执行事件",
+      )!;
+    const rows = () => eventPanel().querySelectorAll(".trace-row");
+    const count = () => eventPanel().querySelector(".panel-head .more")?.textContent;
+    expect(rows()).toHaveLength(3);
+    expect(count()).toBe("3 条");
+
+    fireEvent.click(screen.getByRole("button", { name: "回放事件" }));
+    expect(rows()).toHaveLength(1);
+    expect(count()).toBe("1 / 3 条");
+    expect((screen.getByRole("button", { name: "上一步" }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
+    expect(rows()).toHaveLength(2);
+    expect(rows()[1].textContent).toContain("boom");
+    expect(count()).toBe("2 / 3 条");
+
+    fireEvent.click(screen.getByRole("button", { name: "4x" }));
+    fireEvent.click(screen.getByRole("button", { name: "播放" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(225);
+    });
+    expect(rows()).toHaveLength(3);
+    expect(count()).toBe("3 / 3 条");
+    expect(screen.getByRole("button", { name: "暂停" })).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(225);
+    });
+    expect(screen.getByRole("button", { name: "播放" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: "下一步" }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "上一步" }));
+    expect(rows()).toHaveLength(2);
+    expect(count()).toBe("2 / 3 条");
+
+    fireEvent.click(screen.getByRole("button", { name: "退出回放" }));
+    expect(rows()).toHaveLength(3);
+    expect(count()).toBe("3 条");
+    expect(screen.queryByRole("group", { name: "事件回放" })).toBeNull();
+    expect(screen.getByRole("button", { name: "回放事件" })).toBeTruthy();
+  });
+
+  it("leaves replay mode when the filter changes and resets it after selecting another run", async () => {
+    realtime.items = [
+      {
+        event_id: "evt-1",
+        event_type: "execution.run.started",
+        aggregate_version: 1,
+        occurred_at: "2026-12-15T01:30:04Z",
+        payload: { tool: "alpha" },
+      },
+      {
+        event_id: "evt-2",
+        event_type: "execution.step.failed",
+        aggregate_version: 2,
+        occurred_at: "2026-12-15T01:30:05Z",
+        payload: { tool: "beta", error: "boom" },
+      },
+      {
+        event_id: "evt-3",
+        event_type: "execution.step.succeeded",
+        aggregate_version: 3,
+        occurred_at: "2026-12-15T01:30:06Z",
+        payload: { tool: "beta" },
+      },
+    ];
+    const second = { ...summary, id: "supervisor-2", question: "第二条运行" };
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/agent/runs?limit=50") return [summary, second];
+      if (url === "/agent/runs/supervisor-1") {
+        return { ...summary, steps: [], answer: null, error: null };
+      }
+      if (url === "/agent/runs/supervisor-2") {
+        return { ...second, steps: [], answer: null, error: null };
+      }
+      if (url.endsWith("/tool-executions")) {
+        return { run_id: "supervisor", executions: [], uncertain_count: 0 };
+      }
+      if (url === "/costs?limit=200") return [];
+      throw new Error(`未预期的请求 ${url}`);
+    });
+
+    const { rerender } = render(<AgentTimelinePage runId="supervisor-1" />);
+    await screen.findByText("执行事件");
+    fireEvent.click(screen.getByRole("button", { name: "回放事件" }));
+    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
+    expect(document.querySelectorAll(".trace-row")).toHaveLength(2);
+    expect(screen.getByRole("group", { name: "事件回放" })).toBeTruthy();
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "搜索执行事件" }), {
+      target: { value: "beta" },
+    });
+    expect(screen.queryByRole("group", { name: "事件回放" })).toBeNull();
+    expect(screen.getByRole("button", { name: "回放事件" })).toBeTruthy();
+    expect(document.querySelectorAll(".trace-row")).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
+    fireEvent.click(screen.getByRole("button", { name: "回放事件" }));
+    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
+    expect(document.querySelectorAll(".trace-row")).toHaveLength(2);
+
+    rerender(<AgentTimelinePage runId="supervisor-2" />);
+    await waitFor(() => expect(document.querySelector("h2")?.textContent).toBe("第二条运行"));
+    expect(screen.queryByRole("group", { name: "事件回放" })).toBeNull();
+    expect(screen.getByRole("button", { name: "回放事件" })).toBeTruthy();
+    expect(document.querySelectorAll(".trace-row")).toHaveLength(3);
+  });
 });
