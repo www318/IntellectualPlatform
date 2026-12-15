@@ -107,6 +107,7 @@ export function AgentCommandCenterPage() {
   const [liveRunId, setLiveRunId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [searchRoots, setSearchRoots] = useState<AgentNode[] | null>(null);
+  const [searchResultText, setSearchResultText] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchNonce, setSearchNonce] = useState(0);
@@ -307,16 +308,20 @@ export function AgentCommandCenterPage() {
   }, [loadRoots]);
 
   const searchText = query.trim();
-  const visibleRoots = searchText ? (searchRoots ?? []) : roots;
+  const searchResultReady = Boolean(searchText) && searchResultText === searchText;
+  const visibleRoots = searchText ? (searchResultReady ? (searchRoots ?? []) : []) : roots;
   const displayedRoots = visibleRoots.slice(0, rootLimit);
   const searchBusy =
-    Boolean(searchText) && !searchError && (searching || searchRoots === null);
+    Boolean(searchText) &&
+    !searchError &&
+    (searching || searchRoots === null || !searchResultReady);
 
   useEffect(() => {
     setRootLimit(ROOT_PAGE_SIZE);
     if (!searchText) {
       searchRequestRef.current += 1;
       setSearchRoots(null);
+      setSearchResultText("");
       setSearching(false);
       setSearchError(null);
       return undefined;
@@ -324,11 +329,13 @@ export function AgentCommandCenterPage() {
     const request = ++searchRequestRef.current;
     setSearching(true);
     setSearchError(null);
+    setSearchRoots(null);
     const timer = window.setTimeout(() => {
       void fetchActiveRootRuns(100, searchText)
         .then((list) => {
           if (request !== searchRequestRef.current) return;
           setSearchRoots(list);
+          setSearchResultText(searchText);
           setSearching(false);
         })
         .catch((cause) => {

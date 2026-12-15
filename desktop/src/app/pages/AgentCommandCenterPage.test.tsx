@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const navigate = vi.fn();
@@ -409,6 +409,47 @@ describe("AgentCommandCenterPage", () => {
 
     fireEvent.change(input, { target: { value: "" } });
     expect(await within(nav).findByRole("button", { name: /分析财报/ })).toBeTruthy();
+  });
+
+  it("任务导航改搜时隐藏上一次结果，失败后也不残留旧结果", async () => {
+    mockCenter();
+    const fallback = request.getMockImplementation()!;
+    const first = run("first-match", {
+      root_run_id: null,
+      question: "首次检索任务",
+      agent_name: "Browser QA",
+      status: "completed",
+    });
+    const firstUrl = `/agent/runs?limit=100&q=${encodeURIComponent("首次检索")}&roots_only=true`;
+    const secondUrl = `/agent/runs?limit=100&q=${encodeURIComponent("第二次检索")}&roots_only=true`;
+    let rejectSecond: ((error: Error) => void) | null = null;
+    request.mockImplementation((path: unknown) => {
+      const url = String(path);
+      if (url === firstUrl) return [first];
+      if (url === secondUrl) {
+        return new Promise((_resolve, reject) => {
+          rejectSecond = reject;
+        });
+      }
+      return fallback(path);
+    });
+
+    render(<AgentCommandCenterPage />);
+
+    const nav = await screen.findByRole("navigation", { name: "多 Agent 任务" });
+    await within(nav).findByRole("button", { name: /分析财报/ });
+    const input = within(nav).getByRole("searchbox", { name: "搜索任务或 Agent" });
+    fireEvent.change(input, { target: { value: "首次检索" } });
+    expect(await within(nav).findByRole("button", { name: /首次检索任务/ })).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: "第二次检索" } });
+    expect(await screen.findByText("正在搜索历史运行…")).toBeTruthy();
+    expect(within(nav).queryByRole("button", { name: /首次检索任务/ })).toBeNull();
+
+    await waitFor(() => expect(rejectSecond).not.toBeNull());
+    rejectSecond!(new Error("搜索任务失败"));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(within(nav).queryByRole("button", { name: /首次检索任务/ })).toBeNull();
   });
 
   it("任务导航不把服务端按委派 Agent 命中的根运行再次过滤掉", async () => {
