@@ -595,6 +595,9 @@ button:focus-visible {
 .acc-tabs { padding-inline:12px; }
 .acc-tabs .tab { height:30px; padding-inline:10px; border-radius:7px 7px 0 0; }
 .acc-inspector-body { padding:12px 14px; }
+.acc-child-links { display:flex; flex-wrap:wrap; gap:3px 8px; margin-top:4px; }
+.acc-child-links .linklike { border-radius:3px; text-align:left; }
+.acc-child-links .linklike:focus-visible { outline:2px solid var(--ipx-brand); outline-offset:2px; }
 .acc-timeline { background:var(--ipx-surface); border-top-color:var(--ipx-line); }
 .acc-timeline-head { min-height:42px; padding:8px 14px; background:var(--ipx-surface-2); border-bottom:1px solid var(--ipx-line); }
 .acc-timeline-head h3,.acc-timeline-head strong { font-size:12px; font-weight:700; }

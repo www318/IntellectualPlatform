@@ -840,12 +840,14 @@ export function AgentCommandCenterPage() {
           <AgentInspector
             node={selectedNode}
             rootRunId={activeRootId}
+            runs={runs}
             entries={timelineEntries}
             connection={selectedConnection}
             streamError={selectedStreamError}
             teamBoard={teamBoard}
             onOpenRun={handleOpenRun}
             onOpenTrace={handleOpenTrace}
+            onSelectRun={setSelectedRunId}
           />
         ) : null}
       </div>

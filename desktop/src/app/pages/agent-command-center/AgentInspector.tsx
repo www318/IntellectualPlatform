@@ -68,6 +68,8 @@ interface Props {
   node: AgentNode | null;
   /** 根运行 ID，用于区分根运行与子 Agent 的文案。 */
   rootRunId: string | null;
+  /** 当前根运行树的全部节点；直接子运行由 parent_run_id 得出，不能靠层级或任务绑定猜。 */
+  runs: AgentNode[];
   /** 页面合并后的时间线事件，已包含选中 Agent 的实时事件。 */
   entries: TimelineEntry[];
   /** 选中 Agent 的事件连接状态。 */
@@ -77,17 +79,21 @@ interface Props {
   teamBoard: TeamBoard | null;
   onOpenRun: (runId: string) => void;
   onOpenTrace: (runId: string) => void;
+  /** 在指挥中心内选中同树的另一个运行。 */
+  onSelectRun: (runId: string) => void;
 }
 
 export function AgentInspector({
   node,
   rootRunId,
+  runs,
   entries,
   connection,
   streamError,
   teamBoard,
   onOpenRun,
   onOpenTrace,
+  onSelectRun,
 }: Props) {
   const [tab, setTab] = useState<Tab>("overview");
   const [metrics, setMetrics] = useState<RunMetrics | null>(null);
@@ -150,6 +156,16 @@ export function AgentInspector({
     () => teamBoard?.tasks.find((task) => task.child_run_id === node?.run_id) ?? null,
     [node?.run_id, teamBoard],
   );
+  const childRuns = useMemo(() => {
+    if (!node) return [];
+    return runs
+      .filter((run) => run.parent_run_id === node.run_id)
+      .sort(
+        (left, right) =>
+          left.child_sequence - right.child_sequence ||
+          (left.created_at ?? "").localeCompare(right.created_at ?? ""),
+      );
+  }, [node, runs]);
 
   if (!node) {
     return (
@@ -388,7 +404,29 @@ export function AgentInspector({
             ) : null}
             <dl className="acc-kv acc-kv-spaced">
               <dt>委派子运行</dt>
-              <dd>{teamTask ? "1 个任务绑定" : node.delegation_depth === 0 ? "根运行" : "—"}</dd>
+              <dd>
+                {childRuns.length === 0 ? (
+                  "0 个直接子运行"
+                ) : (
+                  <>
+                    <span>{childRuns.length} 个直接子运行</span>
+                    <span className="acc-child-links">
+                      {childRuns.map((child) => (
+                        <button
+                          key={child.run_id}
+                          type="button"
+                          className="linklike"
+                          title={`选择子运行 ${child.run_id}`}
+                          aria-label={`选择子运行 ${child.agent_name || "未命名 Agent"} ${child.run_id.slice(0, 8)}`}
+                          onClick={() => onSelectRun(child.run_id)}
+                        >
+                          {child.agent_name || "未命名 Agent"} · {child.run_id.slice(0, 8)}
+                        </button>
+                      ))}
+                    </span>
+                  </>
+                )}
+              </dd>
               <dt>事件数</dt>
               <dd>{metricsLoading && !nodeEntries.length ? "…" : eventCount == null ? <Missing /> : formatInt(eventCount)}</dd>
               <dt>审批次数</dt>

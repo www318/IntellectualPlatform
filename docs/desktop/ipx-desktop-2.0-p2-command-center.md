@@ -1,6 +1,6 @@
 # IPX Desktop 2.0 — P2 Agent Command Center
 
-日期：2026-12-15。状态：**进行中，已完成七刀：Run Context Bar 操作分层与信息密度、真实长标题/多 Agent 回退修正、Team Run → 指挥中心深链接修正、画布容器自适应、Task Navigator 根运行过滤、服务端历史任务搜索，以及 Inspector 上下文的真实风险/委派状态**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置主题与组件契约见 [P1 Design System](ipx-desktop-2.0-p1-design-system.md)。
+日期：2026-12-15。状态：**进行中，已完成八刀：Run Context Bar 操作分层与信息密度、真实长标题/多 Agent 回退修正、Team Run → 指挥中心深链接修正、画布容器自适应、Task Navigator 根运行过滤、服务端历史任务搜索、Inspector 上下文的真实风险/委派状态，以及 Inspector 执行页签的真实直接子运行**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置主题与组件契约见 [P1 Design System](ipx-desktop-2.0-p1-design-system.md)。
 
 ## 1. 这刀改什么
 
@@ -178,6 +178,32 @@
 
 **边界**：生效上限是前端按当前 runtime 两条明确规则镜像出来的展示结论，后端仍没有返回名为 effective_policy 的字段；如果 runtime 以后增加别的收紧规则，这里需要同步。能力快照是运行启动时的历史状态，并非委派成功的承诺，真实调用仍会校验深度/并发/额度。此轮只修 Inspector 的上下文页签显示，没有运行任何写操作、没有改权限或审批、也没有把 Inspector 其他字段补齐。
 
-## 11. 边界
+## 11. 第八轮：Inspector 的执行页签用真实节点列出直接子运行
 
-当前七刀仍只是 P2 的开头，不等同 P2 完成：Agent Command Center 的任务树/Agent Tree/依赖 DAG 展开、节点边交互、Inspector 的数据覆盖、时间线过滤与回放、多 Run 切换、事件 SSE 去重/重连、长时运行性能、网格拖拽/键盘完整路径仍未在这轮重做；P1 的完整组件 token/density 与逐页验收也仍未完成。本轮没有新增端点，不改变 tenant/user scope 或权限边界；只给既有 `/api/agent/runs` 增加可选搜索/过滤参数。Task Navigator 已可通过服务端 q 搜索账号历史运行，仍限制在每次最多返回 100 条匹配根运行并取 20 条，无分页/翻页；超大同词命中的更早结果仍会被截断，公开搜索路径也未做特殊按相关度排序。旧运行也可凭显式深链（例如 Team Run 的「打开指挥中心」）到达。直接以 child id 进入指挥中心时地址仍保留 child id，画面显示其归属根 TeamRun，当前选中项为根节点。Canvas 自动适配现在覆盖容器尺寸变化（用户手动缩放/重置/拖动优先，点「适配」或按 `0` 恢复跟随），本轮没有新增拖拽节点坐标或自动聚焦。Inspector 本轮只让「风险天花板」「委派工具」两项停止由 sandbox 推断；其余字段、事件/文件审计和整页验收仍按 `未提供` 或真实记录展示，未新增服务端能力。
+第七轮之后继续读 Inspector，发现「执行」页签的「委派子运行」仍不是来自运行树：`teamTask ? "1 个任务绑定" : node.delegation_depth === 0 ? "根运行" : "—"`。它既有二义性，也会在**有子节点的根运行**上显示错误答案：真实 Chrome 打开旧 TeamRun 根 `d424c017-0fcd-4c7d-88f1-4a017dac0a05`（`Browser QA Fix Loop · Team Run #b97ca877`）的「执行」页签时，该字段显示「根运行」，而 `/api/runs/{id}/tree` 实际返回 **2 个直接子节点**：`dcab7779…` Workspace Coder、`a92a4014…` Browser QA，二者的 `parent_run_id` 都等于 d424。`teamTask` 仅是按 `child_run_id` 找到的 Team 任务绑定，不能代表子运行集合；子节点的 `delegation_depth` 也不能说明它是否有孩子。
+
+修正（只读展示与本地选中，不改后端/权限/路由）：
+
+- `desktop/src/app/pages/agent-command-center/AgentInspector.tsx` 的 `Props` 新增 `runs: AgentNode[]` 与 `onSelectRun(runId)`。组件用 `useMemo` 从 `runs.filter(run => run.parent_run_id === node.run_id)` 计算 `childRuns`，按 `child_sequence`、`created_at` 排序，与画布布局顺序一致。
+- 执行页签的「委派子运行」现在显示 `<N> 个直接子运行`；每个直接子运行是显示 `Agent 名 · 运行短 ID` 的 `linklike` 按钮，hover title / aria-label 带完整或可读的 ID，点击调用 `onSelectRun(child.run_id)` 在指挥中心内选中该子节点。`0 个直接子运行` 是叶子时的确定答案；不再根据 `delegation_depth` 或 `teamTask` 猜。`teamTask` 仍保留给 Worktree 等已有数据来源。
+- `desktop/src/app/pages/AgentCommandCenterPage.tsx:840-853` 把已加载的 `runs` 与 `setSelectedRunId` 传给 Inspector；直接子运行还能沿当前树继续选择。
+- `desktop/src/herdr-19-ipx-refresh.css` 增加 `.acc-child-links`（换行、间距）和 `linklike` 的 focus-visible 样式；复用既有品牌 token，不引入新颜色。
+- `AgentInspector.test.tsx` 由 4 例增到 6 例：根节点有两个直接子节点时显示 2 个、按钮按 `child_sequence` 排序、点击调用 `onSelectRun`，叶子显示 0 个且没有按钮。页面级测试 9 例仍通过。
+
+**真实 Chrome 证据**（1440×900、light，脚本 `build/desktop/qa/desktop-2.0/p2/check-command-center-inspector-children.cjs` 的 before/after；fixture 为上述 d424 三节点 tree）：
+
+| 检查项 | 修前 | 修后 |
+|---|---|---|
+| d424 根「委派子运行」 | `根运行` | **`2 个直接子运行`** |
+| 直接子运行入口 | 0 个按钮 | **2 个**：`Workspace Coder · dcab7779`、`Browser QA · a92a4014`（title 含完整 id） |
+| 点击最后一个子运行 | — | Inspector sub 变为 `运行 a92a4014 · 层级 1`；选中仍然在指挥中心内 |
+| 该叶子「委派子运行」 | — | **`0 个直接子运行`**，没有子运行按钮 |
+| browser checks | 6 false / 2 true（8 项，仅无 error 为 true） | **8/8 true**；console errors、page errors 均为 `[]` |
+
+证据：`command-center-inspector-children-{before,after}.json`、对应 `.log` 与 `...-{before,after}-1440x900.png`（after 可见根节点列出两个可点直接子运行，before 显示「根运行」）。自动化：`npx vitest run src/app/pages/agent-command-center/AgentInspector.test.tsx src/app/pages/AgentCommandCenterPage.test.tsx` → **15 passed**（`vitest-inspector-children-targeted.log`）；全量 Vitest **74 files / 503 tests passed，5.08s**（`vitest-inspector-children.log`）；typecheck RC0（`typecheck-inspector-children.log`）；build RC0 **13.54s**（`desktop-build-inspector-children.log`，仅既有大 chunk warning）。
+
+边界：`childRuns` 仅列当前已加载运行树里的**直接**子运行，不承诺递归后代数量；点击后复用现有选中状态，不改变路由，也不启动/取消任何运行。空值文案「0 个直接子运行」只表示返回的 tree 中没有以该节点为 `parent_run_id` 的节点，不对历史缺失数据作推断。
+
+## 12. 边界
+
+当前八刀仍只是 P2 的开头，不等同 P2 完成：Agent Command Center 的任务树/Agent Tree/依赖 DAG 展开、节点边交互、Inspector 的数据覆盖、时间线过滤与回放、多 Run 切换、事件 SSE 去重/重连、长时运行性能、网格拖拽/键盘完整路径仍未在这轮重做；P1 的完整组件 token/density 与逐页验收也仍未完成。本轮没有新增端点，不改变 tenant/user scope 或权限边界；只给既有 `/api/agent/runs` 增加可选搜索/过滤参数。Task Navigator 已可通过服务端 q 搜索账号历史运行，仍限制在每次最多返回 100 条匹配根运行并取 20 条，无分页/翻页；超大同词命中的更早结果仍会被截断，公开搜索路径也未做特殊按相关度排序。旧运行也可凭显式深链（例如 Team Run 的「打开指挥中心」）到达。直接以 child id 进入指挥中心时地址仍保留 child id，画面显示其归属根 TeamRun，当前选中项为根节点。Canvas 自动适配现在覆盖容器尺寸变化（用户手动缩放/重置/拖动优先，点「适配」或按 `0` 恢复跟随），本轮没有新增拖拽节点坐标或自动聚焦。Inspector 已让「风险天花板」「委派工具」「委派子运行」三项来自真实记录或 tree；其余数据覆盖、事件/文件审计和整页验收仍按 `未提供` 或真实记录展示，未新增服务端能力。

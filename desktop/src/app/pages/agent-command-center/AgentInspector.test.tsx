@@ -42,16 +42,19 @@ function kvValue(container: HTMLElement, label: string): string | null {
 
 function renderContext(detail: RunDetail) {
   fetchRunMetrics.mockResolvedValue(metrics(detail));
+  const selected = node({ sandbox_profile: detail.sandbox_profile ?? "standard" });
   const result = render(
     <AgentInspector
-      node={node({ sandbox_profile: detail.sandbox_profile ?? "standard" })}
+      node={selected}
       rootRunId="run-1"
+      runs={[selected]}
       entries={[]}
       connection="live"
       streamError={null}
       teamBoard={null}
       onOpenRun={vi.fn()}
       onOpenTrace={vi.fn()}
+      onSelectRun={vi.fn()}
     />,
   );
   fireEvent.click(screen.getByRole("tab", { name: "上下文" }));
@@ -151,5 +154,67 @@ describe("Inspector policy helpers", () => {
     });
     expect(describeDelegateTool({ tools: [], skills: [] })).toBeNull();
     expect(describeDelegateTool(null)).toBeNull();
+  });
+});
+
+describe("AgentInspector delegated child runs", () => {
+  function renderExecution(selected: AgentNode, runs: AgentNode[]) {
+    fetchRunMetrics.mockResolvedValue(metrics({ id: selected.run_id, status: selected.status }));
+    const onSelectRun = vi.fn();
+    const result = render(
+      <AgentInspector
+        node={selected}
+        rootRunId="run-1"
+        runs={runs}
+        entries={[]}
+        connection="live"
+        streamError={null}
+        teamBoard={null}
+        onOpenRun={vi.fn()}
+        onOpenTrace={vi.fn()}
+        onSelectRun={onSelectRun}
+      />,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "执行" }));
+    return { ...result, onSelectRun };
+  }
+
+  it("counts direct children from parent_run_id and lets the user select one in place", async () => {
+    const root = node({ run_id: "run-1", root_run_id: "run-1" });
+    const first = node({
+      run_id: "run-child-a",
+      parent_run_id: "run-1",
+      root_run_id: "run-1",
+      delegation_depth: 1,
+      agent_name: "Workspace Coder",
+      child_sequence: 1,
+    });
+    const second = node({
+      run_id: "run-child-b",
+      parent_run_id: "run-1",
+      root_run_id: "run-1",
+      delegation_depth: 1,
+      agent_name: "Browser QA",
+      child_sequence: 2,
+    });
+    const { container, onSelectRun } = renderExecution(root, [root, second, first]);
+
+    await waitFor(() => expect(kvValue(container, "委派子运行")).toContain("2 个直接子运行"));
+    expect(kvValue(container, "委派子运行")).not.toContain("根运行");
+    const links = screen.getAllByRole("button", { name: /选择子运行/ });
+    expect(links.map((link) => link.textContent)).toEqual([
+      "Workspace Coder · run-chil",
+      "Browser QA · run-chil",
+    ]);
+    fireEvent.click(links[1]);
+    expect(onSelectRun).toHaveBeenCalledWith("run-child-b");
+  });
+
+  it("shows zero direct children for a leaf instead of inferring a status from depth", async () => {
+    const leaf = node({ run_id: "run-child", parent_run_id: "run-1", root_run_id: "run-1", delegation_depth: 1 });
+    const { container } = renderExecution(leaf, [leaf]);
+
+    await waitFor(() => expect(kvValue(container, "委派子运行")).toBe("0 个直接子运行"));
+    expect(screen.queryByRole("button", { name: /选择子运行/ })).toBeNull();
   });
 });
