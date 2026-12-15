@@ -49,6 +49,29 @@ function StatusChip({ status }: { status: string }) {
   return <span className={`chip${tone ? ` ${tone}` : ""}`}>{label}</span>;
 }
 
+/** Keep the run picker in step with a board poll without replacing the whole list. */
+export function syncRunSummaryFromBoard(runs: TeamRunSummary[], board: TeamBoard): TeamRunSummary[] {
+  let changed = false;
+  const next = runs.map((run) => {
+    if (run.id !== board.run.id) return run;
+    if (
+      run.status === board.run.status &&
+      run.completed_at === board.run.completed_at &&
+      run.task_count === board.stats.total
+    ) {
+      return run;
+    }
+    changed = true;
+    return {
+      ...run,
+      status: board.run.status,
+      completed_at: board.run.completed_at,
+      task_count: board.stats.total,
+    };
+  });
+  return changed ? next : runs;
+}
+
 function RunRow({
   run,
   selected,
@@ -290,7 +313,11 @@ export function TeamsPage(props: { initialRunId?: string | null }) {
     client
       .request<TeamBoard>(`/team-runs/${encodeURIComponent(selectedRunId)}/board`)
       .then((payload) => {
-        if (live) { setBoard(payload); setError(null); }
+        if (live) {
+          setBoard(payload);
+          setRuns((current) => syncRunSummaryFromBoard(current, payload));
+          setError(null);
+        }
       })
       .catch((cause: unknown) => {
         if (live && !(cause instanceof ApiError && cause.status === 404)) setError(cause instanceof Error ? cause.message : String(cause));
