@@ -35,6 +35,25 @@ function toItem(envelope: Envelope, sequence: number): RunEventItem {
 const NEEDS_STATUSES = new Set(["waiting_approval", "waiting_input", "paused"]);
 const WORKING_STATUSES = new Set(["queued", "running", "in_progress"]);
 const ACTIVE_RUN_REFRESH_MS = 8_000;
+const FAILURE_EVENT_PARTS = new Set([
+  "failed",
+  "error",
+  "cancelled",
+  "canceled",
+  "blocked",
+  "aborted",
+  "rejected",
+  "timeout",
+  "timed_out",
+]);
+
+type EventScope = "all" | "errors" | "tools";
+
+const EVENT_SCOPE_OPTIONS: Array<{ value: EventScope; label: string }> = [
+  { value: "all", label: "全部事件" },
+  { value: "errors", label: "错误与失败" },
+  { value: "tools", label: "步骤与工具" },
+];
 
 function isActiveRunStatus(status: string | null | undefined): boolean {
   if (!status) return false;
@@ -122,6 +141,33 @@ function eventSummary(event: RunEventItem): string {
   return parts.join(" · ");
 }
 
+function eventMatchesScope(event: RunEventItem, scope: EventScope): boolean {
+  if (scope === "all") return true;
+  const parts = event.event_type.toLowerCase().split(".");
+  if (scope === "errors") return parts.some((part) => FAILURE_EVENT_PARTS.has(part));
+  return (
+    (parts[0] === "execution" && (parts[1] === "step" || parts[1] === "tool")) ||
+    Boolean(event.payload?.tool)
+  );
+}
+
+function filterTimelineEvents(events: RunEventItem[], query: string, scope: EventScope): RunEventItem[] {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return events.filter((event) => {
+    if (!eventMatchesScope(event, scope)) return false;
+    if (terms.length === 0) return true;
+    const searchable = [
+      `#${event.aggregate_version}`,
+      event.event_type,
+      eventLabel(event.event_type),
+      eventSummary(event),
+    ]
+      .join(" ")
+      .toLowerCase();
+    return terms.every((term) => searchable.includes(term));
+  });
+}
+
 function runTone(status: string): string {
   if (status === "failed" || status === "cancelled" || status === "canceled") return "error";
   if (status === "waiting_approval" || status === "waiting_input" || status === "paused") return "waiting";
@@ -187,7 +233,7 @@ function currentActivity(detail: AgentRunDetail | null, events: RunEventItem[]):
   return "等待事件";
 }
 
-function EventsPanel({ events }: { events: RunEventItem[] }) {
+function EventsPanel({ events, filtered = false }: { events: RunEventItem[]; filtered?: boolean }) {
   const ordered = [...events].sort((a, b) => a.aggregate_version - b.aggregate_version).slice(-200);
   return (
     <TraceFeed
@@ -201,9 +247,64 @@ function EventsPanel({ events }: { events: RunEventItem[] }) {
       showSequence
       scrollable
       maxHeight={420}
-      emptyTitle="还没有执行事件"
-      emptyDescription="该运行还没有持久化事件，运行中会自动刷新。"
+      emptyTitle={filtered ? "没有匹配的事件" : "还没有执行事件"}
+      emptyDescription={
+        filtered
+          ? "换一个关键词或范围，或清除筛选查看全部事件。"
+          : "该运行还没有持久化事件，运行中会自动刷新。"
+      }
     />
+  );
+}
+
+function EventFilterBar({
+  query,
+  scope,
+  active,
+  onQueryChange,
+  onScopeChange,
+  onClear,
+}: {
+  query: string;
+  scope: EventScope;
+  active: boolean;
+  onQueryChange: (value: string) => void;
+  onScopeChange: (value: EventScope) => void;
+  onClear: () => void;
+}) {
+  return (
+    <div className="agent-event-filter" role="search" aria-label="筛选执行事件">
+      <label className="agent-event-filter-query">
+        <span>搜索事件</span>
+        <input
+          type="search"
+          aria-label="搜索执行事件"
+          placeholder="事件类型、工具或详情"
+          autoComplete="off"
+          value={query}
+          onChange={(event) => onQueryChange(event.target.value)}
+        />
+      </label>
+      <label className="agent-event-filter-scope">
+        <span>范围</span>
+        <select
+          aria-label="事件范围"
+          value={scope}
+          onChange={(event) => onScopeChange(event.target.value as EventScope)}
+        >
+          {EVENT_SCOPE_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {active ? (
+        <button className="btn sm" type="button" onClick={onClear}>
+          清除筛选
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -446,6 +547,8 @@ function DetailPanel({
   detail,
   ledger,
   events,
+  eventQuery,
+  eventScope,
   terminal,
   costs,
   loading,
@@ -453,12 +556,17 @@ function DetailPanel({
   onRetry,
   onDetail,
   onSubmitReconcile,
+  onEventQueryChange,
+  onEventScopeChange,
+  onClearEventFilter,
 }: {
   runs: AgentRunSummary[];
   runId: string | null;
   detail: AgentRunDetail | null;
   ledger: AgentToolLedger | null;
   events: RunEventItem[];
+  eventQuery: string;
+  eventScope: EventScope;
   terminal: boolean;
   costs: CostEntry[];
   loading: boolean;
@@ -466,6 +574,9 @@ function DetailPanel({
   onRetry: () => void;
   onDetail: () => void;
   onSubmitReconcile: (event: FormEvent<HTMLFormElement>, executionId: string) => void;
+  onEventQueryChange: (value: string) => void;
+  onEventScopeChange: (value: EventScope) => void;
+  onClearEventFilter: () => void;
 }) {
   const summary = runs.find((run) => run.id === runId);
   const title = summary?.question?.trim() || detail?.question?.trim() || "（无问题描述）";
@@ -477,6 +588,8 @@ function DetailPanel({
   const duration = formatRunDuration(summary?.created_at, active ? null : summary?.updated_at);
   const uncertain = ledger?.uncertain_count ?? 0;
   const retryable = ["failed", "cancelled", "canceled", "dispatch_failed"].includes(status);
+  const filteredEvents = filterTimelineEvents(events, eventQuery, eventScope);
+  const eventFilterActive = eventQuery.trim() !== "" || eventScope !== "all";
 
   return (
     <div className="agent-timeline-main">
@@ -544,10 +657,20 @@ function DetailPanel({
           <section className="panel">
             <div className="panel-head">
               <h2>执行事件</h2>
-              <span className="more">{events.length} 条</span>
+              <span className="more">
+                {eventFilterActive ? `${filteredEvents.length} / ${events.length} 条` : `${events.length} 条`}
+              </span>
             </div>
             <div className="panel-body">
-              <EventsPanel events={events} />
+              <EventFilterBar
+                query={eventQuery}
+                scope={eventScope}
+                active={eventFilterActive}
+                onQueryChange={onEventQueryChange}
+                onScopeChange={onEventScopeChange}
+                onClear={onClearEventFilter}
+              />
+              <EventsPanel events={filteredEvents} filtered={eventFilterActive} />
             </div>
           </section>
 
@@ -621,6 +744,8 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [pollTick, setPollTick] = useState(0);
+  const [eventQuery, setEventQuery] = useState("");
+  const [eventScope, setEventScope] = useState<EventScope>("all");
 
   const runEvents = useRealtimeEvents<RunEventItem, Envelope>(
     runId
@@ -705,6 +830,8 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
     setCosts([]);
     setError(null);
     setDetailLoading(true);
+    setEventQuery("");
+    setEventScope("all");
   }, [runId]);
 
   useEffect(() => {
@@ -812,6 +939,8 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
               detail={detail}
               ledger={ledger}
               events={events}
+              eventQuery={eventQuery}
+              eventScope={eventScope}
               terminal={terminal}
               costs={costs}
               loading={detailLoading}
@@ -819,6 +948,12 @@ export function AgentTimelinePage({ runId }: { runId: string | null }) {
               onRetry={() => void retry(runId)}
               onDetail={() => navigate("task-detail", runId)}
               onSubmitReconcile={(event, executionId) => void submitReconcile(event, executionId)}
+              onEventQueryChange={setEventQuery}
+              onEventScopeChange={setEventScope}
+              onClearEventFilter={() => {
+                setEventQuery("");
+                setEventScope("all");
+              }}
             />
           ) : (
             <div className="agent-timeline-main">

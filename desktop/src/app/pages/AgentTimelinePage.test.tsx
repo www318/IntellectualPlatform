@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const request = vi.fn();
@@ -12,7 +12,10 @@ interface CapturedSource {
     terminal?: boolean;
   }>;
 }
-const realtime = vi.hoisted(() => ({ source: null as CapturedSource | null }));
+const realtime = vi.hoisted(() => ({
+  source: null as CapturedSource | null,
+  items: [] as Array<Record<string, unknown>>,
+}));
 
 vi.mock("../api", () => ({
   client: { request: (...args: unknown[]) => request(...args) },
@@ -24,7 +27,7 @@ vi.mock("../realtime/useRealtimeEvents", () => ({
   useRealtimeEvents: (source: CapturedSource) => {
     realtime.source = source;
     return {
-      items: [],
+      items: realtime.items,
       connection: "idle",
       error: "",
       cursor: 0,
@@ -69,6 +72,7 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.useRealTimers();
   realtime.source = null;
+  realtime.items = [];
 });
 
 describe("AgentTimelinePage run status", () => {
@@ -298,7 +302,7 @@ describe("AgentTimelinePage run status", () => {
     });
 
     render(<AgentTimelinePage runId="supervisor-1" />);
-    await screen.findByText(/已结束 · 部分完成/);
+    await screen.findByText("执行事件");
 
     const source = realtime.source;
     expect(source).not.toBeNull();
@@ -366,7 +370,7 @@ describe("AgentTimelinePage run status", () => {
     });
 
     render(<AgentTimelinePage runId="supervisor-1" />);
-    await screen.findByText(/已结束 · 部分完成/);
+    await screen.findByText("执行事件");
     const source = realtime.source;
     expect(source?.recover).toBeTypeOf("function");
 
@@ -383,5 +387,116 @@ describe("AgentTimelinePage run status", () => {
     expect(recovered.items[201].event_id).toBe("evt-205");
     expect(recovered.cursor).toBe(205);
     expect(recovered.terminal).toBe(true);
+  });
+
+  it("filters timeline events by text and scope, shows matched totals, and clears back to all", async () => {
+    realtime.items = [
+      {
+        event_id: "evt-1",
+        event_type: "execution.run.started",
+        aggregate_version: 1,
+        occurred_at: "2026-12-15T01:30:04Z",
+        payload: { tool: "alpha" },
+      },
+      {
+        event_id: "evt-2",
+        event_type: "execution.step.failed",
+        aggregate_version: 2,
+        occurred_at: "2026-12-15T01:30:05Z",
+        payload: { tool: "beta", error: "boom" },
+      },
+      {
+        event_id: "evt-3",
+        event_type: "execution.step.succeeded",
+        aggregate_version: 3,
+        occurred_at: "2026-12-15T01:30:06Z",
+        payload: { tool: "beta" },
+      },
+    ];
+    mockTimeline();
+    render(<AgentTimelinePage runId="supervisor-1" />);
+    await screen.findByText("执行事件");
+
+    const eventPanel = () =>
+      [...document.querySelectorAll(".panel")].find(
+        (panel) => panel.querySelector("h2")?.textContent === "执行事件",
+      )!;
+    const rows = () => eventPanel().querySelectorAll(".trace-row");
+    const count = () => eventPanel().querySelector(".panel-head .more")?.textContent;
+    expect(rows()).toHaveLength(3);
+    expect(count()).toBe("3 条");
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "搜索执行事件" }), {
+      target: { value: "BETA" },
+    });
+    expect(rows()).toHaveLength(2);
+    expect(count()).toBe("2 / 3 条");
+
+    fireEvent.change(screen.getByRole("combobox", { name: "事件范围" }), {
+      target: { value: "tools" },
+    });
+    expect(rows()).toHaveLength(2);
+    expect(count()).toBe("2 / 3 条");
+
+    fireEvent.change(screen.getByRole("combobox", { name: "事件范围" }), {
+      target: { value: "errors" },
+    });
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].textContent).toContain("步骤失败");
+    expect(count()).toBe("1 / 3 条");
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "搜索执行事件" }), {
+      target: { value: "does-not-exist" },
+    });
+    expect(rows()).toHaveLength(0);
+    expect(screen.getByText("没有匹配的事件")).toBeTruthy();
+    expect(count()).toBe("0 / 3 条");
+
+    fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
+    expect(rows()).toHaveLength(3);
+    expect(count()).toBe("3 条");
+    expect(screen.queryByRole("button", { name: "清除筛选" })).toBeNull();
+  });
+
+  it("resets event filters when another run is selected", async () => {
+    realtime.items = [
+      {
+        event_id: "evt-1",
+        event_type: "execution.step.failed",
+        aggregate_version: 1,
+        occurred_at: "2026-12-15T01:30:04Z",
+        payload: { tool: "beta", error: "boom" },
+      },
+    ];
+    const second = { ...summary, id: "supervisor-2", question: "第二条运行" };
+    request.mockImplementation(async (path: unknown) => {
+      const url = String(path);
+      if (url === "/agent/runs?limit=50") return [summary, second];
+      if (url === "/agent/runs/supervisor-1") {
+        return { ...summary, steps: [], answer: null, error: null };
+      }
+      if (url === "/agent/runs/supervisor-2") {
+        return { ...second, steps: [], answer: null, error: null };
+      }
+      if (url.endsWith("/tool-executions")) {
+        return { run_id: "supervisor", executions: [], uncertain_count: 0 };
+      }
+      if (url === "/costs?limit=200") return [];
+      throw new Error(`未预期的请求 ${url}`);
+    });
+
+    const { rerender } = render(<AgentTimelinePage runId="supervisor-1" />);
+    await screen.findByText("执行事件");
+    fireEvent.change(screen.getByRole("searchbox", { name: "搜索执行事件" }), {
+      target: { value: "beta" },
+    });
+    expect(document.querySelectorAll(".trace-row")).toHaveLength(1);
+
+    rerender(<AgentTimelinePage runId="supervisor-2" />);
+    await waitFor(() => expect(screen.getByRole("searchbox", { name: "搜索执行事件" })).toBeTruthy());
+    expect((screen.getByRole("searchbox", { name: "搜索执行事件" }) as HTMLInputElement).value).toBe("");
+    expect((screen.getByRole("combobox", { name: "事件范围" }) as HTMLSelectElement).value).toBe("all");
+    expect(document.querySelectorAll(".trace-row")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "清除筛选" })).toBeNull();
   });
 });
