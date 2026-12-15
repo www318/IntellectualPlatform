@@ -37,8 +37,8 @@ export function LoginPage() {
         <div className="brand">
           <img src="/horse-logo.png" width="36" height="36" alt="" />
           <div className="brand-text">
-            <strong>Pegasus</strong>
-            <small>Desktop</small>
+            <strong>IPX</strong>
+            <small>Enterprise AI Workspace</small>
           </div>
         </div>
 
