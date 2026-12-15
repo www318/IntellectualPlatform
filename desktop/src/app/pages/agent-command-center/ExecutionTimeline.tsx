@@ -296,7 +296,9 @@ export function ExecutionTimeline({
               durationMs: entry.duration_ms,
               lane: names.get(entry.run_id) ?? entry.run_id.slice(0, 8),
               laneId: entry.run_id,
-              status: entry.status,
+              // 事件里的 payload.status 是事件发生时的运行快照，不是当前位置的
+              // 运行状态。历史事件行不再把它显示成「运行中」；当前状态由上方
+              // 泳道和画布/Inspector 的 run 真值呈现。
             }))}
             onLaneClick={onJumpToRun}
             activeLaneId={selectedRunId}

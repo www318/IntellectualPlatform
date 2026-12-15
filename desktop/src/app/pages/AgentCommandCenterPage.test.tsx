@@ -283,6 +283,29 @@ describe("AgentCommandCenterPage", () => {
     expect(screen.getByText("检索财报")).toBeTruthy();
   });
 
+  it("事件行不把事件发生时保存的运行状态当成当前运行状态", async () => {
+    mockCenter({
+      events: [
+        event(1, "execution.step.started", {
+          tool: "search_docs",
+          detail: "检索财报",
+          status: "running",
+        }),
+        event(2, "execution.run.succeeded", { status: "succeeded" }),
+      ],
+      childEvents: [],
+    });
+
+    render(<AgentCommandCenterPage />);
+
+    expect(await screen.findByText("检索财报")).toBeTruthy();
+    const feed = document.querySelector(".acc-timeline-feed") as HTMLElement;
+    expect(feed.querySelectorAll(".trace-row").length).toBeGreaterThan(0);
+    // payload.status 是历史快照（succeeded 运行的历史事件仍可能保存 running）。
+    // 状态以泳道和 Agent 节点为准，历史事件行不应输出「运行中」或「已成功」chip。
+    expect(feed.querySelectorAll(".trace-row .chip")).toHaveLength(0);
+  });
+
   it("任务列表加载失败展示错误态，重试后恢复", async () => {
     const { child } = mockCenter();
     let failing = true;
