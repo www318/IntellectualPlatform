@@ -184,6 +184,10 @@ export function AgentInspector({
   const activeLabel = TABS.find((item) => item.id === tab)?.label ?? "";
   const detail = metrics?.detail ?? null;
   const permission = detail?.permission_mode ? permissionLabel(detail.permission_mode) : null;
+  const runModel =
+    detail?.model?.trim() ||
+    detail?.model_profile_name?.trim() ||
+    runModelFromDefinition(detail);
   const duration = fmtDuration(node.created_at, node.updated_at);
   const tokens = liveTokens ?? metrics?.tokens ?? null;
   const eventCount = Math.max(metrics?.eventCount ?? 0, nodeEntries.length) || null;
@@ -324,7 +328,7 @@ export function AgentInspector({
               )}
             </dd>
             <dt>运行模型</dt>
-            <dd>{metricsLoading ? "…" : detail?.model || detail?.model_profile_name || <Missing />}</dd>
+            <dd>{metricsLoading ? "…" : runModel || <Missing />}</dd>
             <dt>Harness</dt>
             <dd>
               {metricsLoading ? "…" : detail?.harness_id || capability?.harness ? (
@@ -707,6 +711,22 @@ function parseCapability(raw: string | null | undefined): RunCapabilitySnapshot 
   } catch {
     return null;
   }
+}
+
+function runModelFromDefinition(detail: RunDetail | null): string | null {
+  const raw = detail?.definition_snapshot;
+  if (!raw) return null;
+  let snapshot: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      snapshot = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return null;
+  const value = (snapshot as Record<string, unknown>).run_model;
+  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 function uniqueValue(values: Array<string | null | undefined>): string | null {

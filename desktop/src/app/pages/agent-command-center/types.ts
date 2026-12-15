@@ -99,6 +99,8 @@ export interface RunDetail {
   model_profile_name?: string | null;
   model_provider_name?: string | null;
   harness_id?: string | null;
+  /** 运行落库时的定义快照，包含实际选用的 run_model（可能以 JSON 字符串返回）。 */
+  definition_snapshot?: string | Record<string, unknown> | null;
   created_at?: string | null;
   updated_at?: string | null;
   approval_count?: number;

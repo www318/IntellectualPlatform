@@ -244,3 +244,66 @@ describe("AgentInspector delegated child runs", () => {
     expect(screen.queryByRole("button", { name: /选择子运行/ })).toBeNull();
   });
 });
+
+describe("AgentInspector run model coverage", () => {
+  function renderInspector(detail: RunDetail) {
+    fetchRunMetrics.mockResolvedValue(metrics(detail));
+    return render(
+      <AgentInspector
+        node={node()}
+        rootRunId="run-1"
+        runs={[node()]}
+        entries={[]}
+        connection="live"
+        streamError={null}
+        teamBoard={null}
+        onOpenRun={vi.fn()}
+        onOpenTrace={vi.fn()}
+        onSelectRun={vi.fn()}
+      />,
+    );
+  }
+
+  it("shows the persisted run_model from definition_snapshot when the run detail has no flat model", async () => {
+    const { container } = renderInspector({
+      id: "run-1",
+      status: "completed",
+      definition_snapshot: JSON.stringify({
+        name: "Code Explorer",
+        run_model: " deepseek-flash ",
+      }),
+    });
+
+    await waitFor(() => expect(kvValue(container, "运行模型")).toBe("deepseek-flash"));
+    const modelLabel = [...container.querySelectorAll(".acc-kv dt")].find(
+      (item) => item.textContent?.trim() === "运行模型",
+    );
+    expect(modelLabel?.nextElementSibling?.querySelector(".acc-missing")).toBeNull();
+  });
+
+  it("keeps a flat run model ahead of the snapshot and ignores malformed snapshot JSON", async () => {
+    const explicit = renderInspector({
+      id: "run-1",
+      status: "completed",
+      model: "flash-direct",
+      definition_snapshot: JSON.stringify({ run_model: "snapshot-model" }),
+    });
+    await waitFor(() => expect(kvValue(explicit.container, "运行模型")).toBe("flash-direct"));
+    explicit.unmount();
+
+    const malformed = renderInspector({
+      id: "run-1",
+      status: "completed",
+      definition_snapshot: "{not-json",
+    });
+    await waitFor(() => expect(kvValue(malformed.container, "运行模型")).toBe("未提供"));
+    malformed.unmount();
+
+    const blank = renderInspector({
+      id: "run-1",
+      status: "completed",
+      definition_snapshot: JSON.stringify({ run_model: "   " }),
+    });
+    await waitFor(() => expect(kvValue(blank.container, "运行模型")).toBe("未提供"));
+  });
+});
