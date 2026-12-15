@@ -102,6 +102,9 @@ export interface RunDetail {
   updated_at?: string | null;
   approval_count?: number;
   resume_count?: number;
+  /** 运行记录里保存的风险上限；可能还被 sandbox/read-only 进一步收紧。 */
+  max_risk_level?: string | null;
+  sandbox_profile?: string | null;
   /** 运行落库时的能力快照（技能 / 工具），JSON 字符串；缺失表示旧运行没有记录。 */
   capability_snapshot_json?: string | null;
   /** 运行步骤；`/agent/runs/{id}` 额外返回的只读列表。 */

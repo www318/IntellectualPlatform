@@ -1,0 +1,155 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { describeDelegateTool, effectiveRiskCeiling, AgentInspector } from "./AgentInspector";
+import type { AgentNode, RunDetail, RunMetrics } from "./types";
+
+const fetchRunMetrics = vi.hoisted(() => vi.fn());
+vi.mock("./api", () => ({ fetchRunMetrics }));
+
+function node(overrides: Partial<AgentNode> = {}): AgentNode {
+  return {
+    run_id: "run-1",
+    parent_run_id: null,
+    root_run_id: "run-1",
+    delegation_step_id: null,
+    child_sequence: 0,
+    delegation_depth: 0,
+    agent_id: "agent-1",
+    agent_name: "Browser QA",
+    status: "completed",
+    sandbox_profile: "standard",
+    question: "验证上下文页签",
+    answer: null,
+    error: null,
+    created_at: "2026-12-04T10:00:00Z",
+    updated_at: "2026-12-04T10:01:00Z",
+    ...overrides,
+  };
+}
+
+function metrics(detail: RunDetail): RunMetrics {
+  return { detail, tokens: null, costUsd: null, eventCount: null, filesAudit: [], error: null };
+}
+
+function kvValue(container: HTMLElement, label: string): string | null {
+  const dt = [...container.querySelectorAll(".acc-kv dt")].find(
+    (item) => item.textContent?.trim() === label,
+  );
+  return dt?.nextElementSibling?.textContent?.replace(/\s+/g, " ").trim() ?? null;
+}
+
+function renderContext(detail: RunDetail) {
+  fetchRunMetrics.mockResolvedValue(metrics(detail));
+  const result = render(
+    <AgentInspector
+      node={node({ sandbox_profile: detail.sandbox_profile ?? "standard" })}
+      rootRunId="run-1"
+      entries={[]}
+      connection="live"
+      streamError={null}
+      teamBoard={null}
+      onOpenRun={vi.fn()}
+      onOpenTrace={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole("tab", { name: "上下文" }));
+  return result;
+}
+
+afterEach(cleanup);
+beforeEach(() => {
+  fetchRunMetrics.mockReset();
+});
+
+describe("AgentInspector Context policy", () => {
+  it("reads the risk ceiling and delegation availability from the run, not sandbox_profile", async () => {
+    const snapshot = JSON.stringify({
+      tools: [
+        { name: "delegate_to_agent", status: "unavailable", reasons: ["not_bound"] },
+      ],
+      skills: [],
+    });
+    const { container } = renderContext({
+      id: "run-1",
+      status: "completed",
+      permission_mode: "default",
+      sandbox_profile: "standard",
+      max_risk_level: "MEDIUM",
+      capability_snapshot_json: snapshot,
+    });
+
+    await waitFor(() => expect(kvValue(container, "沙箱档位")).toBe("standard"));
+    expect(kvValue(container, "风险天花板")).toBe("MEDIUM");
+    expect(kvValue(container, "委派工具")).toContain("快照不可用");
+    expect(kvValue(container, "委派工具")).toContain("未绑定");
+    expect([...container.querySelectorAll(".acc-kv dt")].map((dt) => dt.textContent)).not.toContain(
+      "可再委派",
+    );
+  });
+
+  it("shows the restricted clamp and does not invent delegation when a legacy run has no snapshot", async () => {
+    const { container } = renderContext({
+      id: "run-1",
+      status: "completed",
+      permission_mode: "default",
+      sandbox_profile: "restricted",
+      max_risk_level: "CRITICAL",
+      capability_snapshot_json: null,
+    });
+
+    await waitFor(() => expect(kvValue(container, "沙箱档位")).toBe("restricted"));
+    expect(kvValue(container, "风险天花板")).toContain("MEDIUM");
+    expect(kvValue(container, "风险天花板")).toContain("收紧");
+    expect(kvValue(container, "风险天花板")).toContain("CRITICAL");
+    expect(kvValue(container, "委派工具")).toBe("未提供");
+  });
+});
+
+describe("Inspector policy helpers", () => {
+  it("mirrors the runtime's read_only and restricted risk clamps", () => {
+    expect(
+      effectiveRiskCeiling(
+        { max_risk_level: "CRITICAL", permission_mode: "read_only", sandbox_profile: "standard" },
+        "standard",
+      ),
+    ).toBe("LOW");
+    expect(
+      effectiveRiskCeiling(
+        { max_risk_level: "CRITICAL", permission_mode: "default", sandbox_profile: "restricted" },
+        "standard",
+      ),
+    ).toBe("MEDIUM");
+    expect(
+      effectiveRiskCeiling(
+        { max_risk_level: "HIGH", permission_mode: "auto", sandbox_profile: "standard" },
+        "standard",
+      ),
+    ).toBe("HIGH");
+    expect(
+      effectiveRiskCeiling(
+        { max_risk_level: null, permission_mode: "default", sandbox_profile: "standard" },
+        "standard",
+      ),
+    ).toBeNull();
+  });
+
+  it("maps capability snapshot reasons and never promises that delegation will succeed", () => {
+    const available = describeDelegateTool({
+      tools: [{ name: "delegate_to_agent", status: "available", reasons: [] }],
+      skills: [],
+    });
+    expect(available).toEqual({ label: "快照可用", hint: "仍需校验深度与配额" });
+    const blocked = describeDelegateTool({
+      tools: [{ name: "delegate_to_agent", status: "requires_approval", reasons: ["risk_exceeds_policy"] }],
+      skills: [],
+    });
+    expect(blocked).toEqual({
+      label: "快照可用 · 需审批",
+      hint: "超过风险上限 · 仍需校验深度与配额",
+    });
+    expect(describeDelegateTool({ tools: [], skills: [] })).toBeNull();
+    expect(describeDelegateTool(null)).toBeNull();
+  });
+});

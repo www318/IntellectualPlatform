@@ -24,6 +24,7 @@ import { fetchRunMetrics } from "./api";
 import type {
   AgentNode,
   RunCapabilitySnapshot,
+  RunDetail,
   RunMetrics,
   RunStep,
   TimelineEntry,
@@ -44,6 +45,23 @@ const PERMISSION_LABEL: Record<string, string> = {
   default: "默认（按策略审批）",
   auto: "自动执行",
   read_only: "只读",
+};
+
+const RISK_ORDER: Record<string, number> = {
+  LOW: 1,
+  MEDIUM: 2,
+  HIGH: 3,
+  CRITICAL: 4,
+};
+
+const TOOL_REASON_LABEL: Record<string, string> = {
+  not_bound: "未绑定",
+  disabled: "已停用",
+  risk_exceeds_policy: "超过风险上限",
+  device_offline: "设备离线",
+  device_status_unknown: "设备状态未知",
+  server_inactive: "服务不可用",
+  credential_missing: "凭据缺失",
 };
 
 interface Props {
@@ -152,6 +170,14 @@ export function AgentInspector({
   const duration = fmtDuration(node.created_at, node.updated_at);
   const tokens = liveTokens ?? metrics?.tokens ?? null;
   const eventCount = Math.max(metrics?.eventCount ?? 0, nodeEntries.length) || null;
+  const riskCeiling = effectiveRiskCeiling(detail, node.sandbox_profile);
+  const recordedRisk = detail?.max_risk_level?.trim().toUpperCase() || null;
+  const riskTightened = Boolean(riskCeiling && recordedRisk && riskCeiling !== recordedRisk);
+  const riskTightenedBy =
+    detail?.permission_mode === "read_only"
+      ? "只读模式"
+      : "restricted 沙箱";
+  const delegateTool = describeDelegateTool(capability);
   const tokenValue = metricsLoading && liveTokens == null ? "…" : tokens == null ? "未提供" : formatInt(tokens);
   const costValue = metricsLoading
     ? "…"
@@ -389,9 +415,47 @@ export function AgentInspector({
               <dt>权限模式</dt>
               <dd>{metricsLoading ? "…" : permission ?? <Missing />}</dd>
               <dt>风险天花板</dt>
-              <dd>{node.sandbox_profile === "restricted" ? "MEDIUM" : "CRITICAL"}</dd>
-              <dt>可再委派</dt>
-              <dd>{node.sandbox_profile === "restricted" ? "否（工具不可见）" : "是"}</dd>
+              <dd
+                title={`生效上限=${riskCeiling ?? "未提供"}；运行记录 max_risk_level=${recordedRisk ?? "未提供"}${
+                  riskTightened ? `；由${riskTightenedBy}进一步收紧` : ""
+                }`}
+              >
+                {metricsLoading ? (
+                  "…"
+                ) : riskCeiling ? (
+                  <>
+                    {riskCeiling}
+                    {riskTightened ? (
+                      <small className="acc-kv-hint">
+                        由{riskTightenedBy}收紧（记录 {recordedRisk}）
+                      </small>
+                    ) : null}
+                  </>
+                ) : (
+                  <Missing title="运行详情未提供 max_risk_level" />
+                )}
+              </dd>
+              <dt>委派工具</dt>
+              <dd title="启动能力快照中的 delegate_to_agent 状态；真实委派还会校验深度、并发与配额上限。">
+                {metricsLoading ? (
+                  "…"
+                ) : delegateTool ? (
+                  <>
+                    {delegateTool.label}
+                    {delegateTool.hint ? (
+                      <small className="acc-kv-hint">{delegateTool.hint}</small>
+                    ) : null}
+                  </>
+                ) : (
+                  <Missing
+                    title={
+                      capability
+                        ? "该运行的能力快照未包含 delegate_to_agent"
+                        : "该运行没有 capability_snapshot_json"
+                    }
+                  />
+                )}
+              </dd>
               <dt>Memory 快照</dt>
               <dd><Missing title="当前 API 尚未按运行返回 Memory 快照" /></dd>
               <dt>Skill 快照</dt>
@@ -582,4 +646,60 @@ function formatInt(value: number): string {
 
 function permissionLabel(mode: string): string {
   return PERMISSION_LABEL[mode] ?? mode;
+}
+
+/**
+ * The ceiling the runtime enforces after applying its tightening rules.
+ *
+ * The stored max_risk_level is the requested policy, not always the effective
+ * one: Team Run roots are inserted as restricted with the default CRITICAL
+ * value, and read-only runs are clamped to LOW in resolve_policy(). Mirror the
+ * deliberate clamping from services/agent_runtime/tool_policy.py here so the
+ * Context tab cannot advertise a wider policy than the run actually received.
+ */
+export function effectiveRiskCeiling(
+  detail: Pick<RunDetail, "max_risk_level" | "permission_mode" | "sandbox_profile"> | null,
+  fallbackSandboxProfile: string | null,
+): string | null {
+  const recorded = detail?.max_risk_level?.trim().toUpperCase() || null;
+  if (!recorded) return null;
+  if (detail?.permission_mode === "read_only") return "LOW";
+  const sandbox = (detail?.sandbox_profile ?? fallbackSandboxProfile ?? "").trim().toLowerCase();
+  if (sandbox === "restricted" && (RISK_ORDER[recorded] ?? 99) > RISK_ORDER.MEDIUM) {
+    return "MEDIUM";
+  }
+  return recorded;
+}
+
+interface DelegateToolView {
+  label: string;
+  hint: string | null;
+}
+
+/**
+ * Read delegation availability from the saved capability snapshot instead of
+ * guessing from sandbox_profile. The snapshot is historical information: the
+ * real delegation call still checks depth, concurrency and quota limits.
+ */
+export function describeDelegateTool(
+  capability: RunCapabilitySnapshot | null,
+): DelegateToolView | null {
+  const tool = capability?.tools.find((item) => item.name === "delegate_to_agent");
+  if (!tool) return null;
+  const label =
+    tool.status === "available"
+      ? "快照可用"
+      : tool.status === "requires_approval"
+        ? "快照可用 · 需审批"
+        : tool.status === "unavailable"
+          ? "快照不可用"
+          : "快照状态未知";
+  const reasons = (tool.reasons ?? []).map((code) => TOOL_REASON_LABEL[code] ?? code);
+  const hint = [
+    ...reasons,
+    ...(tool.status === "available" || tool.status === "requires_approval"
+      ? ["仍需校验深度与配额"]
+      : []),
+  ].join(" · ");
+  return { label, hint: hint || null };
 }

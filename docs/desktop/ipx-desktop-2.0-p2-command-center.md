@@ -1,6 +1,6 @@
 # IPX Desktop 2.0 — P2 Agent Command Center
 
-日期：2026-12-15。状态：**进行中，已完成六刀：Run Context Bar 操作分层与信息密度、真实长标题/多 Agent 回退修正、Team Run → 指挥中心深链接修正、画布容器自适应、Task Navigator 根运行过滤，以及服务端历史任务搜索**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置主题与组件契约见 [P1 Design System](ipx-desktop-2.0-p1-design-system.md)。
+日期：2026-12-15。状态：**进行中，已完成七刀：Run Context Bar 操作分层与信息密度、真实长标题/多 Agent 回退修正、Team Run → 指挥中心深链接修正、画布容器自适应、Task Navigator 根运行过滤、服务端历史任务搜索，以及 Inspector 上下文的真实风险/委派状态**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置主题与组件契约见 [P1 Design System](ipx-desktop-2.0-p1-design-system.md)。
 
 ## 1. 这刀改什么
 
@@ -145,6 +145,39 @@
 
 自动化：`npx vitest run src/app/pages/agent-command-center/api.test.ts src/app/pages/AgentCommandCenterPage.test.tsx` → **16 passed**（API 7 + page 9；`vitest-search-targeted.log`），页面的新回归覆盖“在服务端搜索历史运行，清空后恢复最近列表”；`pytest -q tests/test_workbench_api.py` → **3 passed，11.96s**（`pytest-search.log`），新增用例覆盖 q 搜索、roots_only（含 legacy 根）、`%`/`_` 字面量转义和 121 字符验证失败；相关 5 个后端文件 → **47 passed，27.73s**（`pytest-search-related.log`）。全量 Vitest **73 files / 497 tests passed，5.17s**（`vitest-search.log`），typecheck RC0（`typecheck-search.log`），build RC0 14.04s（`desktop-build-search.log`，只有既有大 chunk warning）。OpenAPI snapshot、doc_facts（V156）与 diff check 在提交前复核。
 
-## 10. 边界
+## 10. 第七轮：Inspector 上下文页签不再用 sandbox 推断权限与委派
 
-当前六刀仍只是 P2 的开头，不等同 P2 完成：Agent Command Center 的任务树/Agent Tree/依赖 DAG 展开、节点边交互、Inspector 的数据覆盖、时间线过滤与回放、多 Run 切换、事件 SSE 去重/重连、长时运行性能、网格拖拽/键盘完整路径仍未在这轮重做；P1 的完整组件 token/density 与逐页验收也仍未完成。本轮没有新增端点，不改变 tenant/user scope 或权限边界；只给既有 `/api/agent/runs` 增加可选搜索/过滤参数。Task Navigator 已可通过服务端 q 搜索账号历史运行，仍限制在每次最多返回 100 条匹配根运行并取 20 条，无分页/翻页；超大同词命中的更早结果仍会被截断，公开搜索路径也未做特殊按相关度排序。旧运行也可凭显式深链（例如 Team Run 的「打开指挥中心」）到达。直接以 child id 进入指挥中心时地址仍保留 child id，画面显示其归属根 TeamRun，当前选中项为根节点。Canvas 自动适配现在覆盖容器尺寸变化（用户手动缩放/重置/拖动优先，点「适配」或按 `0` 恢复跟随），本轮没有新增拖拽节点坐标或自动聚焦。
+第六轮之后继续核对 Inspector（`desktop/src/app/pages/agent-command-center/AgentInspector.tsx`）时发现，「上下文」页签的两个状态并非来自运行事实：
+
+- 风险天花板写死为 `node.sandbox_profile === "restricted" ? "MEDIUM" : "CRITICAL"`；
+- 可再委派写死为 `restricted ? "否（工具不可见）" : "是"`。
+
+这与同文件“取不到时显示未提供、不用演示值冒充”的注释相矛盾，且真实的 `GET /api/agent/runs/{id}` 已返回 `max_risk_level`、`sandbox_profile`、`permission_mode` 与 `capability_snapshot_json`，只是前端 `RunDetail` 类型漏了前两者。真实 100 条窗口里有 20 条 `default/standard/MEDIUM` 带能力快照，UI 却把它们显示为 `CRITICAL` / `可再委派 是`（例如 `1abf4b7a…` 的能力快照里 `delegate_to_agent` 为 `unavailable`、`reasons: ["not_bound"]`）；19 条旧 Team Run 根（`restricted`、落库 `max_risk_level=CRITICAL`、无快照）则被显示为 `否（工具不可见）`，同样是凭 sandbox 猜的。
+
+**生效上限的规则**：`services/agent_runtime/tool_policy.py` 的 `DEFAULT_MAX_RISK = "CRITICAL"`，restricted 沙箱把高于 `MEDIUM` 的上限收紧到 `MEDIUM`；`services/agent_runtime/run/setup.py:63-68` 的 `resolve_policy` 最后对 `permission_mode=read_only` 设 `LOW`。Team Run 根在创建时直接写入 `sandbox_profile='restricted'` 而未写 `max_risk_level`，所以记录值为 `CRITICAL`，实际执行前才被 resolve 到 `MEDIUM`。显示既不能用 raw `max_risk_level` 原样冒充，也不能只按 sandbox 猜。
+
+**修正**（仅展示层，没有后端/权限/路由改动）：
+
+- `desktop/src/app/pages/agent-command-center/types.ts:106-107` 给 `RunDetail` 补 `max_risk_level?` 与 `sandbox_profile?`。
+- `desktop/src/app/pages/agent-command-center/AgentInspector.tsx:660` 新增 `effectiveRiskCeiling(detail, fallbackSandboxProfile)`：`read_only → LOW`，`restricted` 且记录值高于 `MEDIUM` → `MEDIUM`，否则使用记录的 `max_risk_level`；空值返回 null。`:173-180` 由它计算 `riskCeiling`，上下文 `<dd>`（`:419-434`）在收紧时显示真实值 `MEDIUM` 加 `由restricted 沙箱收紧（记录 CRITICAL）`；缺少记录值显示 `未提供` 而非 CRITICAL。
+- `AgentInspector.tsx:684` 新增 `describeDelegateTool(capability)`，只在能力快照里找 `delegate_to_agent`，映射 `available` / `requires_approval` / `unavailable` 与 reasons（`not_bound` → 未绑定等）；把原先的「可再委派」改为「委派工具」（`:438`），显示 snapshot 状态并注明真实委派仍需校验深度、并发与配额。没有快照或条目时显示 `未提供`，不再由 sandbox 推断“是/否”。
+- 新 `desktop/src/app/pages/agent-command-center/AgentInspector.test.tsx`（4 例）：(1) `standard/MEDIUM` + snapshot 的 `delegate_to_agent unavailable/not_bound` 必须显示 `MEDIUM`、`快照不可用未绑定` 且没有旧「可再委派」；(2) legacy `restricted/CRITICAL` 无快照显示 `MEDIUM` + 收紧提示、委派 `未提供`；(3) `read_only → LOW`、restricted clamp、HIGH 保持不变和空值；(4) snapshot reasons 映射，且 available 也只写“仍需校验深度与配额”。
+
+**真实 Chrome 证据**（1440×900、light、真实登录；脚本 `build/desktop/qa/desktop-2.0/p2/check-command-center-inspector-policy.cjs` 的 before/after）：
+
+| 检查项 | 修前 | 修后 |
+|---|---|---|
+| `1abf4b7a…`（standard / 记录 MEDIUM / 带 snapshot）风险天花板 | `CRITICAL` | **`MEDIUM`** |
+| 同上「委派工具」 | 旧“可再委派：是” | **快照不可用 · 未绑定** |
+| `fe75ca7a…`（restricted / 记录 CRITICAL / 无 snapshot）风险天花板 | `MEDIUM`（猜对但无来源） | **MEDIUM，注明由 restricted 沙箱收紧（记录 CRITICAL）** |
+| 同上委派状态 | 旧“可再委派：否（工具不可见）” | **未提供** |
+| before checks | 4 false / 2 true | — |
+| after checks | — | **6/6 true**，console/page errors 均为 [] |
+
+证据：`command-center-inspector-policy-{before,after}.json/.log`、`command-center-inspector-policy-{before,after}-1440x900.png`、`command-center-inspector-policy-legacy-after-1440x900.png`。自动化：`npx vitest run src/app/pages/agent-command-center/AgentInspector.test.tsx` → **4 passed**（`vitest-inspector-policy-targeted.log`）；全量 Vitest **74 files / 501 tests passed，5.10s**（`vitest-inspector-policy.log`）；typecheck RC0（`typecheck-inspector-policy.log`）；build RC0 **14.27s**（`desktop-build-inspector-policy.log`，仅既有大 chunk warning）。
+
+**边界**：生效上限是前端按当前 runtime 两条明确规则镜像出来的展示结论，后端仍没有返回名为 effective_policy 的字段；如果 runtime 以后增加别的收紧规则，这里需要同步。能力快照是运行启动时的历史状态，并非委派成功的承诺，真实调用仍会校验深度/并发/额度。此轮只修 Inspector 的上下文页签显示，没有运行任何写操作、没有改权限或审批、也没有把 Inspector 其他字段补齐。
+
+## 11. 边界
+
+当前七刀仍只是 P2 的开头，不等同 P2 完成：Agent Command Center 的任务树/Agent Tree/依赖 DAG 展开、节点边交互、Inspector 的数据覆盖、时间线过滤与回放、多 Run 切换、事件 SSE 去重/重连、长时运行性能、网格拖拽/键盘完整路径仍未在这轮重做；P1 的完整组件 token/density 与逐页验收也仍未完成。本轮没有新增端点，不改变 tenant/user scope 或权限边界；只给既有 `/api/agent/runs` 增加可选搜索/过滤参数。Task Navigator 已可通过服务端 q 搜索账号历史运行，仍限制在每次最多返回 100 条匹配根运行并取 20 条，无分页/翻页；超大同词命中的更早结果仍会被截断，公开搜索路径也未做特殊按相关度排序。旧运行也可凭显式深链（例如 Team Run 的「打开指挥中心」）到达。直接以 child id 进入指挥中心时地址仍保留 child id，画面显示其归属根 TeamRun，当前选中项为根节点。Canvas 自动适配现在覆盖容器尺寸变化（用户手动缩放/重置/拖动优先，点「适配」或按 `0` 恢复跟随），本轮没有新增拖拽节点坐标或自动聚焦。Inspector 本轮只让「风险天花板」「委派工具」两项停止由 sandbox 推断；其余字段、事件/文件审计和整页验收仍按 `未提供` 或真实记录展示，未新增服务端能力。
