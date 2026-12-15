@@ -67,6 +67,8 @@ function mockRunDetail() {
     if (url === "/agent/runs/run-1") return detail;
     if (url === "/runs/run-1/changes") return { run_id: "run-1", status: "none", files: [] };
     if (url === "/runs/run-1/deliveries") return [];
+    if (url === "/runs/run-1/events?format=json&after=0&limit=500") return { events: [] };
+    if (url === "/costs?limit=500") return [];
     throw new Error(`未预期的请求 ${url}`);
   });
 }
@@ -114,6 +116,8 @@ describe("RunDetailPage timeline recovery", () => {
       if (url === "/agent/runs/run-1") return detail;
       if (url === "/runs/run-1/changes") return { run_id: "run-1", status: "none", files: [] };
       if (url === "/runs/run-1/deliveries") return [];
+      if (url === "/runs/run-1/events?format=json&after=0&limit=500") return { events: [] };
+      if (url === "/costs?limit=500") return [];
       if (url === "/task-control/tasks/run-1/events?after=3") return page(firstPage, 203);
       if (url === "/task-control/tasks/run-1/events?after=203") return page(lastPage, 205);
       if (url === "/task-control/tasks/run-1/events?after=205") return page([], null);
@@ -245,6 +249,8 @@ describe("RunDetailPage timeline recovery", () => {
       const url = String(path);
       if (url === "/agent/runs/run-1") return detail;
       if (url === "/agent/runs/run-2") return { ...detail, id: "run-2", question: "第二条运行" };
+      if (url.includes("/events?format=json&after=0&limit=500")) return { events: [] };
+      if (url === "/costs?limit=500") return [];
       if (url.startsWith("/runs/")) return url.endsWith("/deliveries") ? [] : { run_id: "run-1", status: "none", files: [] };
       throw new Error(`未预期的请求 ${url}`);
     });
@@ -294,6 +300,8 @@ describe("RunDetailPage timeline recovery", () => {
       const url = String(path);
       if (url === "/agent/runs/run-1") return { ...detail, status: "failed" };
       if (url === "/agent/runs/run-2") return { ...detail, id: "run-2", question: "第二条运行" };
+      if (url.includes("/events?format=json&after=0&limit=500")) return { events: [] };
+      if (url === "/costs?limit=500") return [];
       if (url.startsWith("/runs/")) {
         return url.endsWith("/deliveries") ? [] : { run_id: "run-1", status: "none", files: [] };
       }
@@ -377,12 +385,23 @@ describe("RunDetailPage basic information", () => {
     return dt?.nextElementSibling?.textContent?.replace(/\s+/g, " ").trim() ?? null;
   }
 
-  function mockDetail(overrides: Record<string, unknown>) {
+  function mockDetail(
+    overrides: Record<string, unknown>,
+    metricResponses: { events?: Record<string, unknown>[]; costs?: Record<string, unknown>[]; reject?: boolean } = {},
+  ) {
     request.mockImplementation(async (path: unknown) => {
       const url = String(path);
       if (url === "/agent/runs/run-1") return { ...detail, ...overrides };
       if (url === "/runs/run-1/changes") return { run_id: "run-1", status: "none", files: [] };
       if (url === "/runs/run-1/deliveries") return [];
+      if (url === "/runs/run-1/events?format=json&after=0&limit=500") {
+        if (metricResponses.reject) throw new Error("events failed");
+        return { events: metricResponses.events ?? [] };
+      }
+      if (url === "/costs?limit=500") {
+        if (metricResponses.reject) throw new Error("costs failed");
+        return metricResponses.costs ?? [];
+      }
       throw new Error(`未预期的请求 ${url}`);
     });
   }
@@ -478,5 +497,84 @@ describe("RunDetailPage basic information", () => {
     expect(document.querySelector(".detail-head")?.textContent).toContain("重连中");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("button", { name: "重新连接" })).toBeNull();
+  });
+
+  it("shows elapsed time plus token usage and cost totals from the read-only metric sources", async () => {
+    mockDetail(
+      { created_at: "2026-12-15T01:30:00Z", updated_at: "2026-12-15T01:30:09.500Z" },
+      {
+        events: [
+          { event_type: "execution.run.started", payload: {} },
+          {
+            event_type: "execution.usage.reported",
+            payload: { prompt_tokens: 1200, completion_tokens: 300 },
+          },
+          {
+            event_type: "execution.usage.reported",
+            payload: { prompt_tokens: 800, completion_tokens: 0 },
+          },
+        ],
+        costs: [
+          { agent_run_id: "run-1", amount: 0.0123, currency: "USD" },
+          { agent_run_id: "run-other", amount: 5, currency: "USD" },
+          { agent_run_id: "run-1", amount: 0.0012, currency: "USD" },
+        ],
+      },
+    );
+    const { container } = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    await waitFor(() => expect(infoValue(container, "Token")).toBe("2,300"));
+    expect(infoValue(container, "成本")).toBe("$0.0135");
+    expect(infoValue(container, "耗时")).toBe("9.5s");
+    expect(request).toHaveBeenCalledWith(
+      "/runs/run-1/events?format=json&after=0&limit=500",
+      expect.objectContaining({ signal: expect.anything() }),
+    );
+    expect(request).toHaveBeenCalledWith(
+      "/costs?limit=500",
+      expect.objectContaining({ signal: expect.anything() }),
+    );
+  });
+
+  it("keeps missing token and cost data unavailable instead of reporting zero", async () => {
+    mockDetail({});
+    const { container } = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    await waitFor(() => expect(infoValue(container, "Token")).toBe("未提供"));
+    expect(infoValue(container, "成本")).toBe("未提供");
+    expect(infoValue(container, "耗时")).toBe("1m00s");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("adds tokens from usage events that arrive on the live event stream", async () => {
+    mockDetail({});
+    const { container, rerender } = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+    await waitFor(() => expect(infoValue(container, "Token")).toBe("未提供"));
+
+    realtime.items = [
+      {
+        event_id: "evt-usage",
+        event_type: "execution.usage.reported",
+        aggregate_version: 1,
+        occurred_at: "2026-12-15T01:30:04Z",
+        payload: { prompt_tokens: 1000, completion_tokens: 250 },
+      },
+    ];
+    rerender(<RunDetailPage runId="run-1" />);
+    expect(infoValue(container, "Token")).toBe("1,250");
+  });
+
+  it("keeps the run readable and explains when an auxiliary metric source fails", async () => {
+    mockDetail({}, { reject: true });
+    const { container } = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    await waitFor(() => expect(infoValue(container, "Token")).toBe("未提供"));
+    expect(screen.getByRole("status").textContent).toContain("部分指标不可用：Token、成本");
+    expect(infoValue(container, "成本")).toBe("未提供");
+    expect(document.querySelectorAll(".trace-row")).toHaveLength(0);
   });
 });

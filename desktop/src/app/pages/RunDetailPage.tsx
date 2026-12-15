@@ -21,7 +21,7 @@ import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
 import { ErrorState, EventReplayBar, RunStatusChip, TraceFeed, useEventReplay } from "../ui";
 import { goBack, useNavigate } from "../router";
 import { currentWorkspaceRoot } from "../workspace-root";
-import { fetchRunLineageTree } from "./agent-command-center/api";
+import { fetchRunCost, fetchRunEventSummary, fetchRunLineageTree } from "./agent-command-center/api";
 import { RunTree } from "./agent-command-center/RunTree";
 import type { AgentNode } from "./agent-command-center/types";
 import { runModelFromDefinition, runNameFromDefinition } from "./agent-command-center/runDefinition";
@@ -237,6 +237,10 @@ export function RunDetailPage({ runId }: { runId: string }) {
   const [control, setControl] = useState<TaskControlSnapshot | null>(null);
   const [controlBusy, setControlBusy] = useState(false);
   const [answerText, setAnswerText] = useState("");
+  const [metrics, setMetrics] = useState<{ tokens: number | null; costUsd: number | null } | null>(null);
+  const [metricsLoading, setMetricsLoading] = useState(true);
+  const [metricsError, setMetricsError] = useState<string | null>(null);
+  const [metricsVersion, setMetricsVersion] = useState(0);
 
   const runEvents = useRealtimeEvents<RunEventItem, Envelope>({
     key: runId,
@@ -274,6 +278,14 @@ export function RunDetailPage({ runId }: { runId: string }) {
   const replayActive = eventReplay.replayActive;
   const replayIndex = eventReplay.replayIndex;
   const displayedEvents = replayActive ? events.slice(0, replayIndex + 1) : events;
+  // 运行中的用量事件到达后即时更新 Token；快照/账本只负责补齐历史累计。
+  let liveTokens: number | null = null;
+  for (const event of events) {
+    if (event.event_type !== "execution.usage.reported") continue;
+    const payload = (event.payload ?? {}) as Record<string, unknown>;
+    liveTokens =
+      (liveTokens ?? 0) + Number(payload.prompt_tokens ?? 0) + Number(payload.completion_tokens ?? 0);
+  }
   // 切换运行后，上一运行的 TaskControl 在下一份快照返回前仍留在 state 中。
   // 只使用属于当前运行的快照，避免旧「恢复运行/取消任务」按钮落到新运行上。
   const currentControl = control?.id === runId ? control : null;
@@ -299,6 +311,33 @@ export function RunDetailPage({ runId }: { runId: string }) {
       alive = false;
     };
   }, [runId]);
+
+  // Token 与成本是只读补充指标：两项各自失败不阻断详情，也不把缺失记成 0。
+  useEffect(() => {
+    const controller = new AbortController();
+    setMetrics(null);
+    setMetricsError(null);
+    setMetricsLoading(true);
+    Promise.allSettled([
+      fetchRunEventSummary(runId, { signal: controller.signal }),
+      fetchRunCost(runId, { signal: controller.signal }),
+    ])
+      .then(([eventsResult, costResult]) => {
+        if (controller.signal.aborted) return;
+        const problems: string[] = [];
+        if (eventsResult.status === "rejected") problems.push("Token");
+        if (costResult.status === "rejected") problems.push("成本");
+        setMetrics({
+          tokens: eventsResult.status === "fulfilled" ? eventsResult.value.tokens : null,
+          costUsd: costResult.status === "fulfilled" ? costResult.value : null,
+        });
+        setMetricsError(problems.length ? `部分指标不可用：${problems.join("、")}` : null);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setMetricsLoading(false);
+      });
+    return () => controller.abort();
+  }, [runId, metricsVersion]);
 
   // 血缘只读：子运行要先回到真正根节点才能看到完整 TeamRun 树；失败时隐藏而不是打断详情页。
   useEffect(() => {
@@ -455,6 +494,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
 
   function refreshDetail() {
     setLoading(true);
+    setMetricsVersion((version) => version + 1);
     client
       .request<AgentRunDetail>(`/agent/runs/${encodeURIComponent(runId)}`)
       .then((row) => {
@@ -548,6 +588,16 @@ export function RunDetailPage({ runId }: { runId: string }) {
   const knowledgeBaseSubtitle = knowledgeBaseId ? knowledgeBaseId.slice(0, 8) : "未提供";
   const connectionMeta = CONNECTION_META[connection];
   const eventsError = error ?? runEvents.error;
+  const elapsed = fmtDuration(detail.created_at, detail.updated_at);
+  const totalTokens = liveTokens ?? metrics?.tokens ?? null;
+  const tokenLabel =
+    metricsLoading && liveTokens === null
+      ? "…"
+      : totalTokens === null
+        ? "未提供"
+        : totalTokens.toLocaleString("zh-CN");
+  const costLabel =
+    metricsLoading ? "…" : metrics?.costUsd == null ? "未提供" : `$${metrics.costUsd.toFixed(4)}`;
 
   return (
     <section className="view active" data-panel="task-detail">
@@ -637,9 +687,20 @@ export function RunDetailPage({ runId }: { runId: string }) {
                 </dd>
                 <dt>失败步骤</dt>
                 <dd>{failedSteps}</dd>
+                <dt>耗时</dt>
+                <dd title="创建到最近一次更新的真实时间">{elapsed === "—" ? "未提供" : elapsed}</dd>
+                <dt>Token</dt>
+                <dd title="该运行全部 execution.usage.reported 的 prompt + completion">{tokenLabel}</dd>
+                <dt>成本</dt>
+                <dd title="按 agent_run_id 归集的成本账本">{costLabel}</dd>
                 <dt>暂停能力</dt>
                 <dd>{currentControl?.actions.pause?.reason || "当前 Harness 不支持运行中暂停"}</dd>
               </dl>
+              {metricsError ? (
+                <p className="muted-box" role="status">
+                  {metricsError}。缺失的指标会明确显示为「未提供」。
+                </p>
+              ) : null}
             </div>
           </section>
 
@@ -1070,7 +1131,9 @@ export function RunDetailPage({ runId }: { runId: string }) {
               <h2>说明</h2>
             </div>
             <div className="panel-body muted-box">
-              Token、成本与生成文件需要运行明细接口提供额外字段，当前先展示已有数据。
+              Token 为 execution.usage.reported 事件中 prompt + completion
+              的合计，成本按 agent_run_id 汇总成本账本；没有记录时显示「未提供」，不按 0
+              计算。生成文件来自本轮工具回执与工作区状态。
             </div>
           </section>
         </div>
