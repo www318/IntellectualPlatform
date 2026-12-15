@@ -4,12 +4,13 @@ import type { RunEventItem, RunEventPage } from "../../../types";
 const HISTORY_EVENT_PAGE_LIMIT = 500;
 
 /**
- * 读取一次运行的全部持久化事件。历史对话重新打开时只靠首屏 500 条会丢掉后续
- * 的过程、最终用量和上下文回执，因此沿服务端 next_after 翻到末页。
+ * 读取一次运行的完整持久化事件，也可从已经读到的游标继续。历史对话重新打开和
+ * 运行轮询收尾时只靠首屏事件会丢掉后续的过程、最终用量和上下文回执，因此沿
+ * 服务端 next_after 翻到末页。
  */
-export async function loadCompleteRunEvents(runId: string): Promise<RunEventItem[]> {
+export async function loadCompleteRunEvents(runId: string, startAfter = 0): Promise<RunEventItem[]> {
   const events: RunEventItem[] = [];
-  let after = 0;
+  let after = startAfter;
   for (;;) {
     const page = await client.request<RunEventPage>(
       `/runs/${encodeURIComponent(runId)}/events?format=json&after=${after}&limit=${HISTORY_EVENT_PAGE_LIMIT}`,
