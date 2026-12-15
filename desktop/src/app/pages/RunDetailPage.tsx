@@ -24,6 +24,7 @@ import { currentWorkspaceRoot } from "../workspace-root";
 import { RunTree } from "./agent-command-center/RunTree";
 import type { AgentNode } from "./agent-command-center/types";
 import { RunDeliveries } from "./RunDeliveries";
+import { runDetailTraceEntry } from "./runDetailTrace";
 
 function toItem(envelope: Envelope, fallbackVersion: number): RunEventItem {
   return {
@@ -974,25 +975,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
             </div>
             {events.length > 0 ? (
               <TraceFeed
-                entries={events.slice(-200).map((event) => {
-                  const payload = event.payload as Record<string, unknown>;
-                  const detail = [
-                    payload.tool ? String(payload.tool) : "",
-                    payload.step_id ? `步骤 ${String(payload.step_id)}` : "",
-                    payload.error ? String(payload.error).slice(0, 80) : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" · ");
-                  return {
-                    id: `${event.event_id}-${event.aggregate_version}`,
-                    sequence: event.aggregate_version,
-                    timestamp: event.occurred_at,
-                    type: event.event_type,
-                    detail,
-                    durationMs: typeof payload.latency_ms === "number" ? payload.latency_ms : null,
-                    status: typeof payload.status === "string" ? payload.status : null,
-                  };
-                })}
+                entries={events.slice(-200).map(runDetailTraceEntry)}
                 showSequence
                 scrollable
                 maxHeight={300}

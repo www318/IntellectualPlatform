@@ -1,6 +1,6 @@
 # IPX Desktop 2.0 — P2 Agent Command Center
 
-日期：2026-12-15。状态：**进行中，已完成九刀：Run Context Bar 操作分层与信息密度、真实长标题/多 Agent 回退修正、Team Run → 指挥中心深链接修正、画布容器自适应、Task Navigator 根运行过滤、服务端历史任务搜索、Inspector 上下文的真实风险/委派状态、Inspector 执行页签的真实直接子运行，以及时间线事件行不再把历史快照当作当前运行状态**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置主题与组件契约见 [P1 Design System](ipx-desktop-2.0-p1-design-system.md)。
+日期：2026-12-15。状态：**进行中，已完成十刀：Run Context Bar 操作分层与信息密度、真实长标题/多 Agent 回退修正、Team Run → 指挥中心深链接修正、画布容器自适应、Task Navigator 根运行过滤、服务端历史任务搜索、Inspector 上下文的真实风险/委派状态、Inspector 执行页签的真实直接子运行，时间线事件行不再把历史快照当作当前运行状态，以及任务详情的事件行同样不再把历史快照显示成当前状态**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置主题与组件契约见 [P1 Design System](ipx-desktop-2.0-p1-design-system.md)。
 
 ## 1. 这刀改什么
 
@@ -235,6 +235,33 @@
 
 **边界**：此轮只是不让 Command Center 把历史 `payload.status` 快照呈现在事件行；事件本身的持久化状态语义未修，`RunDetailPage` 的同类 TraceFeed 使用未改，时间线的回放/补拉 JSON 为空的现象仍在（真实事件来路是 SSE 子运行流）。未改后端、状态机、权限或 Run 控制。
 
-## 13. 边界
+## 13. 第十轮：任务详情的事件行也移除历史状态快照
 
-当前九刀仍只是 P2 的开头，不等同 P2 完成：Agent Command Center 的任务树/Agent Tree/依赖 DAG 展开、节点边交互、Inspector 的数据覆盖、时间线过滤与回放、多 Run 切换、事件 SSE 去重/重连、长时运行性能、网格拖拽/键盘完整路径仍未在这轮重做；P1 的完整组件 token/density 与逐页验收也仍未完成。本轮没有新增端点，不改变 tenant/user scope 或权限边界；只给既有 `/api/agent/runs` 增加可选搜索/过滤参数，以及一处纯前端的时间线展示修正。Task Navigator 已可通过服务端 q 搜索账号历史运行，仍限制在每次最多返回 100 条匹配根运行并取 20 条，无分页/翻页；超大同词命中的更早结果仍会被截断，公开搜索路径也未做特殊按相关度排序。旧运行也可凭显式深链（例如 Team Run 的「打开指挥中心」）到达。直接以 child id 进入指挥中心时地址仍保留 child id，画面显示其归属根 TeamRun，当前选中项为根节点。Canvas 自动适配现在覆盖容器尺寸变化（用户手动缩放/重置/拖动优先，点「适配」或按 `0` 恢复跟随），本轮没有新增拖拽节点坐标或自动聚焦。Inspector 已让「风险天花板」「委派工具」「委派子运行」三项来自真实记录或 tree；其余数据覆盖、事件/文件审计和整页验收仍按 `未提供` 或真实记录展示，未新增服务端能力。`RunDetailPage` 的 TraceFeed 仍会把事件发生时保存的 `payload.status` 显示成事件行状态，和本轮 Command Center 的处理尚未统一。
+第九轮在 Command Center 修掉的同一模式还存在于 `RunDetailPage` 的「执行事件」。真实 Chrome 打开已完成的子运行 `a92a4014-53ef-411f-b8a2-49e054778201`（`GET /api/agent/runs/{id}` 返回 `status:"completed"`，6 个步骤全部完成），`GET /api/runs/{id}/events?format=json&after=0&limit=200` 返回 36 条事件（`status:"succeeded"`、`terminal:true`）；事件 payload 的 status 分布为 `running` 27、`waiting_approval` 2、`succeeded` 7。修复前「执行事件」的 36 条 `.trace-row` 有 **36 个 chip**（`运行中`、`等待审批`、`已成功`），与页面顶栏「已完成」和状态分布「运行状态：已完成」矛盾。原因是 `RunDetailPage.tsx:993` 把 `typeof payload.status === "string" ? payload.status : null` 原样放进了 `TraceFeed`。
+
+**修正**（纯前端事件行展示，不改后端、SSE、状态机、权限或运行控制）：
+
+- 新增 `desktop/src/app/pages/runDetailTrace.ts`，导出 `runDetailTraceEntry(event: RunEventItem): TraceEntry`。这个纯映射保留 `id`（event_id-version）、`sequence`、`timestamp`、`type`、`detail`（tool / step_id / error）与真实 `durationMs`（`latency_ms`），但**不返回 `status`**；事件 payload 的 status 是事件发生时的快照，`TraceFeed` 不再为它渲染当前状态 chip。
+- `desktop/src/app/pages/RunDetailPage.tsx` 用 `events.slice(-200).map(runDetailTraceEntry)` 取代内联映射；页面顶栏、状态分布、工具调用与步骤记录仍是当前运行状态的来源。
+- 新增 `desktop/src/app/pages/runDetailTrace.test.ts` 两个测试：历史 `payload.status:"running"` 不会变成 `entry.status`；`search_docs · 步骤 step-1 · error…` 的 detail 与 `latency_ms:0` 等数据保留。`RunDetailPage` 所在页面用它构造 TraceFeed 的行。
+- 至此当前的四处 `TraceFeed` 调用点（Command Center、任务详情、Agent Timeline、Change Review）都不再把事件 payload.status 显示为行状态。共享 `TraceFeed` 的可选 `status` prop 保留给未来其它语义使用者；本次没有改它，也没有改事件存储/回放去重。
+
+**真实 Chrome 测量**（1440×900、light；脚本 `build/desktop/qa/desktop-2.0/p2/check-run-detail-timeline-status.cjs`，before/after 同一数据）：
+
+| 检查项 | 修前 | 修后 |
+|---|---|---|
+| 详情 API `status` | `completed` | `completed` |
+| 页面事件数 / 行数 | 36 / 36 | 36 / **36** |
+| `.trace-row .chip` | **36**（运行中/等待审批/已成功） | **0** |
+| 历史 payload status | running 27 / waiting_approval 2 / succeeded 7 | 相同 |
+| 浏览器 checks | 6/6（before 契约） | **6/6 true**：detailIsCompleted、historicalEventsAreLoaded、historicalSnapshotHadNonTerminalStatus、staleStatusChipCountMatchesStage、noBrowserConsoleErrors、noBrowserPageErrors |
+
+证据：`check-run-detail-timeline-status{.cjs, -before.log, -after.log}`、`run-detail-timeline-status-{before,after}.json`、`run-detail-timeline-status-{before,after}-1440x900.png`、更清晰的 `run-detail-timeline-panel-{before,after}.png`（元素截图显示修前每行右侧 chip；修后 36 行仍在、无 chip）。
+
+**自动化**：`npx vitest run src/app/pages/runDetailTrace.test.ts src/app/pages/AgentCommandCenterPage.test.tsx` → **2 files / 12 tests passed**（新 helper 2 个 + 原 Command Center 10 个；`vitest-run-detail-status-targeted.log`）；全量 Vitest **75 files / 506 tests passed，4.96s**（`vitest-run-detail-status.log`）；typecheck RC0（`typecheck-run-detail-status.log`）；build RC0 **12.95s**（`desktop-build-run-detail-status.log`，仅既有大 chunk warning）。
+
+**边界**：这次只清除 RunDetail 事件行的历史快照 chip，未修改共享 `TraceFeed`、RunDetail 其它布局/横向排版、路径或 SSE。事件真实取数仍是 RunDetail 的既有 SSE 与恢复流程；状态分布、顶栏、步骤耗时和其它数据覆盖未在本轮重做。
+
+## 14. 边界
+
+当前十刀仍只是 P2 的开头，不等同 P2 完成：Agent Command Center 的任务树/Agent Tree/依赖 DAG 展开、节点边交互、Inspector 的数据覆盖、时间线过滤与回放、多 Run 切换、事件 SSE 去重/重连、长时运行性能、网格拖拽/键盘完整路径仍未在这轮重做；P1 的完整组件 token/density 与逐页验收也仍未完成。本轮没有新增端点，不改变 tenant/user scope 或权限边界；只给既有 `/api/agent/runs` 增加可选搜索/过滤参数，以及两处纯前端的时间线展示修正。Task Navigator 已可通过服务端 q 搜索账号历史运行，仍限制在每次最多返回 100 条匹配根运行并取 20 条，无分页/翻页；超大同词命中的更早结果仍会被截断，公开搜索路径也未做特殊按相关度排序。旧运行也可凭显式深链（例如 Team Run 的「打开指挥中心」）到达。直接以 child id 进入指挥中心时地址仍保留 child id，画面显示其归属根 TeamRun，当前选中项为根节点。Canvas 自动适配现在覆盖容器尺寸变化（用户手动缩放/重置/拖动优先，点「适配」或按 `0` 恢复跟随），本轮没有新增拖拽节点坐标或自动聚焦。Inspector 已让「风险天花板」「委派工具」「委派子运行」三项来自真实记录或 tree；其余数据覆盖、事件/文件审计和整页验收仍按 `未提供` 或真实记录展示，未新增服务端能力。第十轮之后，Task Navigator/Deep link/Canvas 等前九刀边界保持原样；当前四处 TraceFeed 调用点都不再把事件 payload.status 当作当前事件行状态。
