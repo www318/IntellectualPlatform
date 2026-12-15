@@ -128,6 +128,11 @@ export interface RunDetail {
   answer?: string | null;
   error?: string | null;
   agent_id?: string | null;
+  /** 运行落库时绑定的知识库与对话；旧运行或未配置时可为空。 */
+  knowledge_base_id?: string | null;
+  conversation_id?: string | null;
+  /** 运行时实际采用的 Agent 版本快照；旧记录可能没有记录。 */
+  agent_version_id?: string | null;
   permission_mode?: string | null;
   model?: string | null;
   model_profile_name?: string | null;

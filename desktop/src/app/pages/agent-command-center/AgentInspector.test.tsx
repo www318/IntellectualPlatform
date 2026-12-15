@@ -612,3 +612,60 @@ describe("AgentInspector context snapshot memory evidence", () => {
     expect(kvTitle(failed.container, "Memory")).toBe("上下文快照读取失败");
   });
 });
+
+describe("AgentInspector persisted references", () => {
+  function renderOverview(detail: RunDetail) {
+    fetchRunMetrics.mockResolvedValue(metrics(detail));
+    return render(
+      <AgentInspector
+        node={node()}
+        rootRunId="run-1"
+        runs={[node()]}
+        entries={[]}
+        connection="live"
+        streamError={null}
+        teamBoard={null}
+        onOpenRun={vi.fn()}
+        onOpenTrace={vi.fn()}
+        onSelectRun={vi.fn()}
+      />,
+    );
+  }
+
+  it("shows the persisted knowledge base, conversation and agent version references", async () => {
+    const knowledgeBase = "179959b5-73b6-4aac-92c7-f43709983ae2";
+    const conversation = "74f74405-8b5c-4057-af02-c273bcc6d1bf";
+    const agentVersion = "a01e47f1-8d96-40cb-8e69-7b2d39c79666";
+    const { container } = renderOverview({
+      id: "run-1",
+      status: "completed",
+      knowledge_base_id: knowledgeBase,
+      conversation_id: conversation,
+      agent_version_id: agentVersion,
+    });
+
+    await waitFor(() => expect(kvValue(container, "知识库")).toBe(knowledgeBase));
+    expect(kvValue(container, "会话")).toBe(conversation);
+    expect(kvValue(container, "Agent 版本")).toBe(agentVersion);
+    expect(kvTitle(container, "知识库")).toBe("运行详情中的 knowledge_base_id");
+    expect(kvTitle(container, "会话")).toBe("运行详情中的 conversation_id");
+    expect(kvTitle(container, "Agent 版本")).toBe("运行详情中的 agent_version_id");
+  });
+
+  it("keeps missing or blank persisted references unavailable instead of inventing ids", async () => {
+    const { container } = renderOverview({
+      id: "run-1",
+      status: "completed",
+      knowledge_base_id: "   ",
+      conversation_id: null,
+      agent_version_id: undefined,
+    });
+
+    await waitFor(() => expect(kvValue(container, "知识库")).toBe("未提供"));
+    expect(kvValue(container, "会话")).toBe("未提供");
+    expect(kvValue(container, "Agent 版本")).toBe("未提供");
+    expect(kvTitle(container, "知识库")).toBe("运行详情未提供 knowledge_base_id");
+    expect(kvTitle(container, "会话")).toBe("运行详情未提供 conversation_id");
+    expect(kvTitle(container, "Agent 版本")).toBe("运行详情未提供 agent_version_id");
+  });
+});

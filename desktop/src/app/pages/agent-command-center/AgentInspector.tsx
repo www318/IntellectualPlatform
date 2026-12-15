@@ -214,6 +214,9 @@ export function AgentInspector({
   const detail = metrics?.detail ?? null;
   const permission = detail?.permission_mode ? permissionLabel(detail.permission_mode) : null;
   const verificationSummary = detail?.verification_summary?.trim() || null;
+  const knowledgeBaseId = detail?.knowledge_base_id?.trim() || null;
+  const conversationId = detail?.conversation_id?.trim() || null;
+  const agentVersionId = detail?.agent_version_id?.trim() || null;
   const runModel =
     detail?.model?.trim() ||
     detail?.model_profile_name?.trim() ||
@@ -359,6 +362,38 @@ export function AgentInspector({
             <dd>
               {duration}
               <small className="acc-kv-hint">创建 → 最近更新</small>
+            </dd>
+
+            <dt className="acc-kv-section">运行引用</dt>
+            <dt>知识库</dt>
+            <dd>
+              {metricsLoading ? (
+                "…"
+              ) : knowledgeBaseId ? (
+                <code title="运行详情中的 knowledge_base_id">{knowledgeBaseId}</code>
+              ) : (
+                <Missing title="运行详情未提供 knowledge_base_id" />
+              )}
+            </dd>
+            <dt>会话</dt>
+            <dd>
+              {metricsLoading ? (
+                "…"
+              ) : conversationId ? (
+                <code title="运行详情中的 conversation_id">{conversationId}</code>
+              ) : (
+                <Missing title="运行详情未提供 conversation_id" />
+              )}
+            </dd>
+            <dt>Agent 版本</dt>
+            <dd>
+              {metricsLoading ? (
+                "…"
+              ) : agentVersionId ? (
+                <code title="运行详情中的 agent_version_id">{agentVersionId}</code>
+              ) : (
+                <Missing title="运行详情未提供 agent_version_id" />
+              )}
             </dd>
 
             <dt className="acc-kv-section">执行环境</dt>
