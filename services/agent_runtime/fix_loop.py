@@ -15,6 +15,7 @@ MEDIUM 天花板不适用于本路径——修复 run 是 Team 子任务，不�
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any
 
@@ -196,3 +197,307 @@ def validate_regression(source: dict, content: str) -> list[str]:
             raise FixLoopError(f"回归项 {check['id']} 缺少新证据")
         evidence.update(ids)
     return sorted(evidence)
+
+
+def _step_json(step: dict[str, Any], key: str) -> dict[str, Any]:
+    """Read a step payload from either a run view (dict) or a DB row (JSON text)."""
+    value = step.get(key)
+    if value is None:
+        value = step.get(f"{key}_json")
+    if isinstance(value, str) and value:
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _step_completed(step: dict[str, Any]) -> bool:
+    return str(step.get("status") or "").lower() == "completed"
+
+
+def _sha256_text(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _stable_json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _browser_task_ids(steps: list[dict[str, Any]]) -> list[str]:
+    ids: list[str] = []
+    for step in steps:
+        if not _step_completed(step) or step.get("tool_name") != "browser_task_create":
+            continue
+        result = _step_json(step, "result")
+        task = result.get("task") if isinstance(result.get("task"), dict) else {}
+        task_id = str(task.get("id") or result.get("taskId") or result.get("task_id") or "").strip()
+        if task_id and task_id not in ids:
+            ids.append(task_id)
+    return ids
+
+
+def _patched_content(before: str, result: dict[str, Any]) -> str | None:
+    """Reconstruct the post-patch text from persisted read content and hunks.
+
+    ``local_apply_patch`` records the exact old/new text and its 1-based start
+    line for each applied edit. This fallback is only used when the Coder did
+    not read the file back. Any ambiguous, truncated or inconsistent hunk makes
+    the reconstruction return ``None`` rather than guessing at a content hash.
+    """
+    diff = result.get("diff_summary")
+    hunks = diff.get("hunks") if isinstance(diff, dict) else None
+    if not isinstance(hunks, list) or not hunks:
+        return None
+    current = before
+    for hunk in hunks:
+        if not isinstance(hunk, dict):
+            return None
+        old = hunk.get("before")
+        new = hunk.get("after")
+        start_line = hunk.get("start_line")
+        if (not isinstance(old, str) or not old or not isinstance(new, str)
+                or not isinstance(start_line, int) or start_line < 1):
+            return None
+        positions: list[int] = []
+        position = current.find(old)
+        while position != -1:
+            positions.append(position)
+            position = current.find(old, position + 1)
+        matches = [index for index in positions
+                   if current[:index].count("\n") + 1 == start_line]
+        if len(matches) != 1:
+            return None
+        index = matches[0]
+        current = current[:index] + new + current[index + len(old):]
+    expected_bytes = result.get("bytes_after")
+    if isinstance(expected_bytes, int) and len(current.encode("utf-8")) != expected_bytes:
+        return None
+    return current
+
+
+def _fix_delivery_changes(fix_steps: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Turn completed Coder write/read steps into a small, auditable manifest.
+
+    A file's *after* hash comes from the latest successful read after its last
+    write. If the Coder did not read the file back, a one-line/full ``patch``
+    hunk can be replayed exactly against the last persisted read. Otherwise we
+    keep the byte count and leave the hash empty instead of inventing content.
+    """
+    reads: dict[str, list[tuple[int, str]]] = {}
+    writes: dict[str, list[tuple[int, str, dict[str, Any]]]] = {}
+    for index, step in enumerate(fix_steps):
+        if not _step_completed(step):
+            continue
+        tool = str(step.get("tool_name") or "")
+        result = _step_json(step, "result")
+        if tool == "local_read_file":
+            path = str(result.get("path") or "")
+            content = result.get("content")
+            if path and isinstance(content, str):
+                reads.setdefault(path, []).append((index, content))
+        elif tool in {"local_write_file", "local_apply_patch"}:
+            arguments = _step_json(step, "arguments")
+            path = str(result.get("path") or arguments.get("path") or "")
+            if path:
+                writes.setdefault(path, []).append((index, tool, result))
+
+    changes: list[dict[str, Any]] = []
+    manifest_files: list[dict[str, Any]] = []
+    for path in sorted(writes):
+        index, tool, result = writes[path][-1]
+        prior_reads = [(item_index, content) for item_index, content in reads.get(path, [])
+                       if item_index < index]
+        later_reads = [(item_index, content) for item_index, content in reads.get(path, [])
+                       if item_index > index]
+        before_hashes = [_sha256_text(content) for _, content in prior_reads]
+        after_hashes = [_sha256_text(content) for _, content in later_reads]
+        if not after_hashes and tool == "local_apply_patch" and prior_reads:
+            read_index, read_content = prior_reads[-1]
+            no_intervening_write = not any(
+                read_index < item_index < index for item_index, _, _ in writes[path]
+            )
+            if no_intervening_write:
+                reconstructed = _patched_content(read_content, result)
+                if reconstructed is not None:
+                    after_hashes = [_sha256_text(reconstructed)]
+
+        def as_int(value: Any) -> int | None:
+            try:
+                return int(value) if value is not None else None
+            except (TypeError, ValueError):
+                return None
+
+        bytes_before = as_int(result.get("bytes_before"))
+        bytes_after = as_int(result.get("bytes_after") if result.get("bytes_after") is not None else result.get("bytes"))
+        change = {
+            "path": path,
+            "action": "created" if result.get("created") else "modified",
+            "bytesBefore": bytes_before,
+            "bytesAfter": bytes_after,
+            "beforeSha256": before_hashes[-1] if before_hashes else None,
+            "afterSha256": after_hashes[-1] if after_hashes else None,
+            "diffSummary": result.get("diff_summary") if isinstance(result.get("diff_summary"), dict) else {},
+        }
+        changes.append(change)
+        manifest_files.append({
+            "path": path,
+            "bytes": bytes_after,
+            "sha256": change["afterSha256"] or "",
+        })
+    return changes, manifest_files
+
+
+def build_delivery_attempt(
+    *,
+    team_run_id: str,
+    qa_run_id: str,
+    source_verdict: dict[str, Any],
+    source_verdict_artifact_id: str,
+    regression_verdict: dict[str, Any],
+    regression_verdict_artifact_id: str,
+    fix_run_id: str,
+    regression_run_id: str,
+    fix_steps: list[dict[str, Any]],
+    regression_steps: list[dict[str, Any]],
+    regression_evidence_ids: list[str],
+    worktrees: list[dict[str, Any]],
+    tasks: list[dict[str, Any]],
+    attempt_no: int = 1,
+) -> dict[str, Any]:
+    """Build the immutable delivery record for a successful QA fix loop.
+
+    The record is derived only from server-persisted evidence: the two child
+    runs, the source/regression verdict artifacts, the completed Coder writes
+    and the fresh Regression-QA browser evidence. It is never copied from a
+    model's prose answer.
+    """
+    changes, manifest_files = _fix_delivery_changes(fix_steps)
+    if not changes:
+        raise FixLoopError("修复步骤缺少已完成且可追溯的文件写入")
+
+    fix_worktree = worktrees[0] if worktrees else {}
+    regression_worktree = worktrees[1] if len(worktrees) > 1 else {}
+    base_commit = str(fix_worktree.get("base_commit") or "")
+    manifest = {
+        "baseCommit": base_commit,
+        "branch": str(fix_worktree.get("branch") or ""),
+        "files": manifest_files,
+    }
+    manifest_digest = hashlib.sha256(_stable_json(manifest).encode("utf-8")).hexdigest()
+    total_bytes = sum(item["bytes"] for item in manifest_files if isinstance(item["bytes"], int))
+    build = {
+        "version": f"fix-loop-{team_run_id[:8]}",
+        "sha256": manifest_digest,
+        "algorithm": "sha256-stable-json(manifest)",
+        "bytes": total_bytes,
+        "baseCommit": base_commit,
+        "branch": manifest["branch"],
+        "worktreeId": str(fix_worktree.get("id") or fix_worktree.get("worktree_id") or ""),
+        "manifest": {"sha256": manifest_digest, "files": manifest_files},
+    }
+
+    browser_task_ids = _browser_task_ids(regression_steps)
+    source_evidence_ids = sorted({
+        artifact_id for check in source_verdict.get("checks", []) for artifact_id in _artifact_ids(check)
+    })
+    regression_artifact_ids = sorted({
+        *(str(item) for item in regression_evidence_ids if str(item).strip()),
+        *(artifact_id for check in regression_verdict.get("checks", []) for artifact_id in _artifact_ids(check)),
+    })
+    evidence: list[str] = []
+
+    def add_evidence(value: str) -> None:
+        if value and value not in evidence:
+            evidence.append(value)
+
+    add_evidence(f"/api/runs/{team_run_id}")
+    add_evidence(f"/api/agent/runs/{fix_run_id}")
+    add_evidence(f"/api/agent/runs/{regression_run_id}")
+    add_evidence(f"/api/artifacts/{source_verdict_artifact_id}")
+    add_evidence(f"/api/artifacts/{regression_verdict_artifact_id}")
+    for artifact_id in [*source_evidence_ids, *regression_artifact_ids]:
+        add_evidence(f"/api/artifacts/{artifact_id}")
+    for task_id in browser_task_ids:
+        add_evidence(f"browser-task:{task_id}")
+
+    checks = []
+    for check in regression_verdict.get("checks", []):
+        ids = _artifact_ids(check)
+        evidence_text = "; ".join(
+            [f"/api/artifacts/{regression_verdict_artifact_id}"]
+            + [f"/api/artifacts/{artifact_id}" for artifact_id in ids]
+        )
+        checks.append({
+            "id": str(check.get("id") or ""),
+            "status": "passed" if check.get("verdict") == "PASS" else "failed",
+            "expected": str(check.get("title") or check.get("id") or ""),
+            "actual": "PASS" if check.get("verdict") == "PASS" else "FAIL",
+            "evidence": evidence_text,
+            "repro": str(check.get("repro") or ""),
+        })
+
+    plan_checks = [
+        {
+            "id": str(check.get("id") or ""),
+            "title": str(check.get("title") or ""),
+            "originalVerdict": str(check.get("verdict") or "FAIL"),
+            "repro": str(check.get("repro") or ""),
+        }
+        for check in source_verdict.get("checks", [])
+    ]
+    plan_tasks = [
+        {
+            "task_key": str(task.get("task_key") or ""),
+            "title": str(task.get("title") or ""),
+            "agent_id": str(task.get("agent_id") or ""),
+            "child_run_id": str(task.get("child_run_id") or ""),
+            "status": str(task.get("status") or ""),
+        }
+        for task in tasks
+    ]
+    worktree_plan = [
+        {
+            "role": role,
+            "id": str(worktree.get("id") or worktree.get("worktree_id") or ""),
+            "branch": str(worktree.get("branch") or ""),
+            "baseCommit": str(worktree.get("base_commit") or ""),
+        }
+        for role, worktree in (("fix", fix_worktree), ("regression", regression_worktree))
+        if worktree
+    ]
+    plan = {
+        "kind": "browser-qa-fix-loop",
+        "sourceQaRunId": qa_run_id,
+        "sourceVerdictArtifactId": source_verdict_artifact_id,
+        "regressionVerdictArtifactId": regression_verdict_artifact_id,
+        "checks": plan_checks,
+        "tasks": plan_tasks,
+        "worktrees": worktree_plan,
+        "browserTaskIds": browser_task_ids,
+    }
+
+    failed_checks = [str(check.get("id") or "") for check in source_verdict.get("failed", [])]
+    goal = (
+        "修复 Browser QA 失败项并完成回归验收："
+        + (str(source_verdict.get("summary") or "") or ", ".join(failed_checks) or "验收修复项")
+    )[:2000]
+    passed_checks = sum(1 for check in regression_verdict.get("checks", []) if check.get("verdict") == "PASS")
+    summary = (
+        f"Browser QA 的 {len(failed_checks)} 个 FAIL 项已由 Coder 修复；"
+        f"Regression QA 全量重测 {passed_checks}/{len(regression_verdict.get('checks', []))} 项 PASS。"
+        f"新验收结论：/api/artifacts/{regression_verdict_artifact_id}"
+    )[:4000]
+    return {
+        "attempt_no": attempt_no,
+        "parent_attempt_id": None,
+        "status": "passed",
+        "goal": goal,
+        "summary": summary,
+        "plan": plan,
+        "build": build,
+        "changes": changes,
+        "checks": checks,
+        "unresolved": [],
+        "evidence": evidence[:100],
+    }

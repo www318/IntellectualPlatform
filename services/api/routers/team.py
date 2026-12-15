@@ -616,6 +616,7 @@ async def run_fix_loop(team_id: str, body: TeamFixLoopRequest,
             worktrees.append(worktree)
         return {
             "team": team, "members": members, "qa_member": qa_member, "verdict": verdict,
+            "source_verdict_artifact_id": str(verdict_row["id"]),
             "tasks": tasks, "objective": objective, "team_run_id": team_run_id,
             "project_id": project_id, "business_task_id": business_task_id,
             "source_worktree": source_worktree, "worktrees": worktrees,
@@ -635,6 +636,10 @@ async def run_fix_loop(team_id: str, body: TeamFixLoopRequest,
     business_task_id = prepared["business_task_id"]
     source_worktree = prepared["source_worktree"]
     worktrees = prepared["worktrees"]
+    source_verdict_artifact_id = prepared["source_verdict_artifact_id"]
+    # Filled by validate_child only after the complete regression report has
+    # passed the server-side fresh-evidence checks.
+    verified: dict[str, Any] = {}
 
     def validate_child(child_db, task, result):
         child_id = result.get("run_id")
@@ -663,7 +668,8 @@ async def run_fix_loop(team_id: str, body: TeamFixLoopRequest,
         content = str(artifact.get("content") or "")
         if artifact.get("truncated") or hashlib.sha256(content.encode()).hexdigest() != row["sha256"]:
             raise fix_loop.FixLoopError("回归报告摘要不匹配或内容被截断")
-        for key in fix_loop.validate_regression(verdict, content):
+        fresh_evidence = fix_loop.validate_regression(verdict, content)
+        for key in fresh_evidence:
             evidence = child_db.execute(
                 "SELECT 1 FROM artifacts WHERE tenant_id=? AND run_id=? AND id=? "
                 "AND status='ready' AND sha256<>'' AND artifact_key LIKE 'browser-evidence/%'",
@@ -671,6 +677,11 @@ async def run_fix_loop(team_id: str, body: TeamFixLoopRequest,
             ).fetchone()
             if not evidence:
                 raise fix_loop.FixLoopError("回归证据不属于本次浏览器运行")
+        verified.update({
+            "artifact_id": str(row["id"]),
+            "verdict": fix_loop.parse_verdict(content, require_failure=False),
+            "evidence_ids": fresh_evidence,
+        })
         result["answer"] = f"回归通过，验收报告 /api/artifacts/{row['id']}\n" + str(result.get("answer") or "")
 
     def emit(event: dict) -> None:
@@ -713,6 +724,66 @@ async def run_fix_loop(team_id: str, body: TeamFixLoopRequest,
         audit(db, auth, "team.fix_loop", "agent_team_run", str(result["id"]),
               {"team_id": team_id, "qa_run_id": body.qa_run_id,
                "failed_checks": len(verdict["failed"])})
+
+        # BRT-13 / delivery：闭环通过后，把服务端证据自动汇总成一条可回溯的
+        # 交付尝试，写在 Team Run 自己身上（而不是源 QA run）。手动 delivery
+        # 入口继续可用；这里复用同一套校验、digest 与审计逻辑。
+        if str(result.get("status") or "").lower() == "completed" and verified:
+            from services.api.routers import runs as runs_router
+
+            def load_steps(run_id: str) -> list[dict[str, Any]]:
+                rows = db.execute(
+                    "SELECT step_index,tool_name,status,arguments_json,result_json "
+                    "FROM agent_run_steps WHERE tenant_id=? AND run_id=? ORDER BY step_index",
+                    (auth["tenant"], run_id),
+                ).fetchall()
+                return [
+                    {
+                        "step_index": row["step_index"],
+                        "tool_name": row["tool_name"],
+                        "status": row["status"],
+                        "arguments_json": row["arguments_json"],
+                        "result_json": row["result_json"],
+                    }
+                    for row in rows
+                ]
+
+            by_key = {str(task.get("task_key") or ""): task for task in result.get("tasks", [])}
+            fix_task = by_key.get("fix") or {}
+            regression_task = by_key.get("regression") or {}
+            fix_run_id = str(fix_task.get("child_run_id") or "")
+            regression_run_id = str(regression_task.get("child_run_id") or "")
+            if fix_run_id and regression_run_id:
+                existing_no = db.execute(
+                    "SELECT COALESCE(MAX(attempt_no),0) AS attempt_no FROM run_delivery_attempts "
+                    "WHERE tenant_id=? AND run_id=?",
+                    (auth["tenant"], str(result["id"])),
+                ).fetchone()
+                attempt_no = int(existing_no["attempt_no"] or 0) + 1
+                payload = fix_loop.build_delivery_attempt(
+                    team_run_id=str(result["id"]),
+                    qa_run_id=body.qa_run_id,
+                    source_verdict=verdict,
+                    source_verdict_artifact_id=source_verdict_artifact_id,
+                    regression_verdict=verified["verdict"],
+                    regression_verdict_artifact_id=verified["artifact_id"],
+                    fix_run_id=fix_run_id,
+                    regression_run_id=regression_run_id,
+                    fix_steps=load_steps(fix_run_id),
+                    regression_steps=load_steps(regression_run_id),
+                    regression_evidence_ids=verified["evidence_ids"],
+                    worktrees=worktrees,
+                    tasks=result.get("tasks", []),
+                    attempt_no=attempt_no,
+                )
+                recorded = runs_router.record_run_delivery(
+                    str(result["id"]), runs_router.DeliveryAttemptCreate.model_validate(payload),
+                    auth=auth, db=db,
+                )
+                result["delivery_attempt"] = {
+                    "id": recorded["id"], "attempt_no": recorded["attempt_no"],
+                    "status": recorded["status"], "digest": recorded["digest"],
+                }
         db.commit()
 
     await run_in_threadpool(finalize)

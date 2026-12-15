@@ -179,7 +179,7 @@ export function RunDeliveryAttemptsList({ attempts }: { attempts: readonly RunDe
   );
 }
 
-export function RunDeliveries({ runId }: { runId: string }) {
+export function RunDeliveries({ runId, revision = 0 }: { runId: string; revision?: string | number }) {
   const [attempts, setAttempts] = useState<RunDeliveryAttempt[] | null>(null);
   useEffect(() => {
     let alive = true;
@@ -196,6 +196,9 @@ export function RunDeliveries({ runId }: { runId: string }) {
     return () => {
       alive = false;
     };
-  }, [runId]);
+    // Delivery attempts are written after a run finishes. Pages that stay open
+    // while the run is in flight can bump this token (for example on a status
+    // transition) to reload without changing runId.
+  }, [runId, revision]);
   return attempts ? <RunDeliveryAttemptsList attempts={attempts} /> : null;
 }

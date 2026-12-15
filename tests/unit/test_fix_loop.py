@@ -1,6 +1,7 @@
 """BRT-13：修复闭环的 verdict 解析与确定性任务图（纯内存，不需要数据库）。"""
 from __future__ import annotations
 
+import hashlib
 import json
 
 import pytest
@@ -189,3 +190,185 @@ def test_regression_requires_all_original_checks_and_fresh_evidence():
     ]:
         with pytest.raises(fix_loop.FixLoopError):
             validate(invalid)
+
+
+def test_fix_loop_delivery_is_built_from_persisted_write_and_regression_evidence():
+    source = {
+        "summary": "计数器：减一没有生效",
+        "checks": [{
+            "id": "c1", "title": "减一后应显示 1", "verdict": "FAIL",
+            "evidence": {"artifact_ids": ["source-art-1"]},
+            "failure_summary": "点击减一后仍显示 2",
+            "repro": "打开 http://localhost:55083/ 并加减一",
+        }],
+        "failed": [{"id": "c1"}],
+    }
+    regression = {
+        "summary": "复测通过",
+        "checks": [{
+            "id": "c1", "title": "减一后应显示 1", "verdict": "PASS",
+            "evidence": {"artifact_ids": ["new-art-1"]}, "repro": "同上",
+        }],
+        "failed": [],
+    }
+    before = "count = count;\n"
+    after = "count = count - 1;\n"
+
+    def step(index, tool, *, args=None, result=None, status="completed"):
+        return {
+            "step_index": index, "tool_name": tool, "status": status,
+            "arguments_json": json.dumps(args or {}, ensure_ascii=False),
+            "result_json": json.dumps(result or {}, ensure_ascii=False),
+        }
+
+    fix_steps = [
+        step(1, "local_read_file", args={"path": "public/index.html"},
+             result={"path": "public/index.html", "bytes": len(before), "content": before}),
+        step(2, "local_apply_patch",
+             args={"path": "public/index.html", "edits": [{"old": "count = count;", "new": "count = count - 1;"}]},
+             result={
+                 "path": "public/index.html", "bytes_before": len(before), "bytes_after": len(after),
+                 "created": False, "diff_summary": {"added_lines": 1, "removed_lines": 1},
+             }),
+        step(3, "local_read_file", args={"path": "public/index.html"},
+             result={"path": "public/index.html", "bytes": len(after), "content": after}),
+    ]
+    regression_steps = [
+        step(1, "browser_task_create", result={"task": {"id": "bt_1"}, "status": "created"}),
+        step(2, "browser_task_get_result", result={"status": "completed"}),
+    ]
+    payload = fix_loop.build_delivery_attempt(
+        team_run_id="team-run-1",
+        qa_run_id="qa-run-1",
+        source_verdict=source,
+        source_verdict_artifact_id="source-verdict",
+        regression_verdict=regression,
+        regression_verdict_artifact_id="new-verdict",
+        fix_run_id="fix-run-1",
+        regression_run_id="reg-run-1",
+        fix_steps=fix_steps,
+        regression_steps=regression_steps,
+        regression_evidence_ids=["new-art-1"],
+        worktrees=[
+            {"id": "wt-fix", "branch": "ipx/fix", "base_commit": "abc123"},
+            {"id": "wt-reg", "branch": "ipx/fix", "base_commit": "abc123"},
+        ],
+        tasks=[
+            {"task_key": "fix", "title": "修复", "agent_id": "coder",
+             "child_run_id": "fix-run-1", "status": "SUCCEEDED"},
+            {"task_key": "regression", "title": "回归", "agent_id": "qa",
+             "child_run_id": "reg-run-1", "status": "SUCCEEDED"},
+        ],
+    )
+
+    assert payload["attempt_no"] == 1
+    assert payload["status"] == "passed"
+    assert payload["unresolved"] == []
+    assert payload["goal"].startswith("修复 Browser QA 失败项并完成回归验收：")
+    assert payload["changes"] == [{
+        "path": "public/index.html",
+        "action": "modified",
+        "bytesBefore": len(before),
+        "bytesAfter": len(after),
+        "beforeSha256": hashlib.sha256(before.encode()).hexdigest(),
+        "afterSha256": hashlib.sha256(after.encode()).hexdigest(),
+        "diffSummary": {"added_lines": 1, "removed_lines": 1},
+    }]
+    manifest = {
+        "baseCommit": "abc123", "branch": "ipx/fix",
+        "files": [{
+            "path": "public/index.html", "bytes": len(after),
+            "sha256": hashlib.sha256(after.encode()).hexdigest(),
+        }],
+    }
+    manifest_digest = hashlib.sha256(json.dumps(
+        manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode()).hexdigest()
+    assert payload["build"]["manifest"] == {"sha256": manifest_digest, "files": manifest["files"]}
+    assert payload["build"]["sha256"] == manifest_digest
+    assert payload["build"]["version"] == "fix-loop-team-run"
+    assert payload["build"]["bytes"] == len(after)
+    assert payload["plan"]["browserTaskIds"] == ["bt_1"]
+    assert payload["plan"]["sourceQaRunId"] == "qa-run-1"
+    assert payload["plan"]["checks"][0]["originalVerdict"] == "FAIL"
+    assert payload["checks"][0]["status"] == "passed"
+    assert payload["checks"][0]["expected"] == "减一后应显示 1"
+    assert payload["checks"][0]["actual"] == "PASS"
+    assert "new-art-1" in payload["checks"][0]["evidence"]
+    assert "/api/artifacts/source-art-1" in payload["evidence"]
+    assert "/api/artifacts/new-verdict" in payload["evidence"]
+    assert "browser-task:bt_1" in payload["evidence"]
+
+    # The API model is the final gate: the generated pending record must be
+    # accepted as a normal, immutable delivery attempt.
+    from services.api.routers.runs import DeliveryAttemptCreate
+
+    DeliveryAttemptCreate.model_validate(payload)
+
+
+def test_fix_loop_delivery_requires_an_actual_completed_write():
+    source = {"summary": "x", "checks": [{"id": "c1", "verdict": "FAIL", "title": "x"}],
+              "failed": [{"id": "c1"}]}
+    regression = {"checks": [{"id": "c1", "verdict": "PASS", "title": "x"}], "failed": []}
+    with pytest.raises(fix_loop.FixLoopError, match="缺少已完成且可追溯的文件写入"):
+        fix_loop.build_delivery_attempt(
+            team_run_id="t", qa_run_id="q", source_verdict=source,
+            source_verdict_artifact_id="v1", regression_verdict=regression,
+            regression_verdict_artifact_id="v2", fix_run_id="f", regression_run_id="r",
+            fix_steps=[{"tool_name": "local_read_file", "status": "completed",
+                        "result_json": "{}"}],
+            regression_steps=[], regression_evidence_ids=[],
+            worktrees=[], tasks=[],
+        )
+
+
+def test_fix_loop_delivery_reconstructs_hash_from_an_exact_patch_hunk_without_read_back():
+    before = "header\ncount = count;\nfooter\n"
+    after = "header\ncount = count - 1;\nfooter\n"
+
+    def step(index, tool, result):
+        return {
+            "step_index": index, "tool_name": tool, "status": "completed",
+            "arguments_json": "{}", "result_json": json.dumps(result, ensure_ascii=False),
+        }
+
+    fix_steps = [
+        step(1, "local_read_file", {"path": "public/index.html", "content": before},
+             ),
+        step(2, "local_apply_patch", {
+            "path": "public/index.html", "created": False,
+            "bytes_before": len(before.encode()), "bytes_after": len(after.encode()),
+            "diff_summary": {"hunks": [{
+                "start_line": 2, "before": "count = count;", "after": "count = count - 1;",
+            }]},
+        }),
+    ]
+    payload = fix_loop.build_delivery_attempt(
+        team_run_id="team-run-1", qa_run_id="qa-run-1",
+        source_verdict={"summary": "fail", "checks": [], "failed": []},
+        source_verdict_artifact_id="source-verdict",
+        regression_verdict={"summary": "pass", "checks": [], "failed": []},
+        regression_verdict_artifact_id="new-verdict",
+        fix_run_id="fix-run-1", regression_run_id="reg-run-1",
+        fix_steps=fix_steps, regression_steps=[], regression_evidence_ids=[],
+        worktrees=[{"id": "wt-fix"}, {"id": "wt-reg"}],
+        tasks=[],
+    )
+    assert payload["changes"][0]["afterSha256"] == hashlib.sha256(after.encode()).hexdigest()
+    assert payload["build"]["manifest"]["files"][0]["sha256"] == hashlib.sha256(after.encode()).hexdigest()
+
+    # A stale start line must not be used to claim an after-content hash.
+    fix_steps[1]["result_json"] = fix_steps[1]["result_json"].replace('"start_line": 2', '"start_line": 9')
+    payload = fix_loop.build_delivery_attempt(
+        team_run_id="team-run-1", qa_run_id="qa-run-1",
+        source_verdict={"summary": "fail", "checks": [], "failed": []},
+        source_verdict_artifact_id="source-verdict",
+        regression_verdict={"summary": "pass", "checks": [], "failed": []},
+        regression_verdict_artifact_id="new-verdict",
+        fix_run_id="fix-run-1", regression_run_id="reg-run-1",
+        fix_steps=fix_steps, regression_steps=[], regression_evidence_ids=[],
+        worktrees=[{"id": "wt-fix"}, {"id": "wt-reg"}],
+        tasks=[],
+    )
+    assert payload["changes"][0]["afterSha256"] is None
+    assert payload["build"]["manifest"]["files"][0]["sha256"] == ""

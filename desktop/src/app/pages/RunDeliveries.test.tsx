@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  RunDeliveries,
   RunDeliveryAttemptsList,
   deliveryBuildText,
   deliveryCheckLabel,
@@ -10,6 +11,9 @@ import {
   deliveryStatusLabel,
   type RunDeliveryAttempt,
 } from "./RunDeliveries";
+
+const request = vi.fn();
+vi.mock("../api", () => ({ client: { request: (...args: unknown[]) => request(...args) } }));
 
 afterEach(cleanup);
 
@@ -100,5 +104,27 @@ describe("RunDeliveryAttemptsList", () => {
     expect(document.body.textContent).toContain("检查（1）");
     expect(document.body.textContent).toContain("reset-zero");
     expect(document.body.textContent).toContain("期望 计数：0 · 实际 计数：0");
+  });
+});
+
+describe("RunDeliveries", () => {
+  it("loads the attempts for a Team Run again when it reaches completion", async () => {
+    request.mockResolvedValueOnce([]);
+    const view = render(<RunDeliveries runId="team-run-1" revision="running:" />);
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    expect(request).toHaveBeenLastCalledWith("/runs/team-run-1/deliveries");
+    expect(screen.queryByText("编程交付记录")).toBeNull();
+
+    request.mockResolvedValueOnce([
+      attempt(1, {
+        summary: "修复后全量回归通过",
+        checks: [{ id: "c1", status: "passed", expected: "减一后显示 1", actual: "PASS" }],
+      }),
+    ]);
+    view.rerender(<RunDeliveries runId="team-run-1" revision="completed:2026-12-15T09:00:00Z" />);
+    await waitFor(() => expect(screen.getByText("编程交付记录")).toBeTruthy());
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(document.body.textContent).toContain("修复后全量回归通过");
+    expect(document.body.textContent).toContain("减一后显示 1");
   });
 });

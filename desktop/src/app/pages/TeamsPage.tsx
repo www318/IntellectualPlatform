@@ -10,6 +10,7 @@ import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
 import { goBack, useNavigate } from "../router";
 import { Button, EmptyState, ErrorState, Insight, PageHead, StatsRow } from "../ui";
 import { CreateTeamRunDialog } from "./CreateTeamRunDialog";
+import { RunDeliveries } from "./RunDeliveries";
 
 function toItem(envelope: Envelope, sequence: number): RunEventItem {
   return {
@@ -442,6 +443,11 @@ export function TeamsPage() {
                   ))}
                 </div>
               </section>
+
+              <RunDeliveries
+                runId={board.run.id}
+                revision={`${board.run.status}:${board.run.completed_at ?? ""}`}
+              />
 
               <section className="panel replay-panel">
                 <div className="panel-head">
