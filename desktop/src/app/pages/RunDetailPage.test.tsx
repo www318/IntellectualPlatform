@@ -731,6 +731,80 @@ describe("RunDetailPage basic information", () => {
     expect(infoValue(container, "续跑次数")).toBe("未提供");
     expect(infoTitle(container, "续跑次数")).toBe("运行详情未提供 resume_count");
   });
+
+  it("shows the persisted worktree, device and files scope from the run detail", async () => {
+    mockDetail({
+      worktree_id: "e194aa2a-ca45-4b27-8b5f-469917a4387c",
+      device_id: "5b80b151-c217-4d03-b82d-1147798862b2",
+      files_scope: JSON.stringify({
+        version: 1,
+        allowed_paths: ["**"],
+        denied_paths: ["**/*.bak"],
+        read_permissions: true,
+        write_permissions: true,
+        delete_permissions: false,
+      }),
+    });
+    const { container } = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    await waitFor(() =>
+      expect(infoValue(container, "Worktree")).toBe("e194aa2a-ca45-4b27-8b5f-469917a4387c"),
+    );
+    expect(infoTitle(container, "Worktree")).toBe("运行详情中的 worktree_id");
+    expect(infoValue(container, "设备")).toBe("5b80b151-c217-4d03-b82d-1147798862b2");
+    expect(infoTitle(container, "设备")).toBe("运行详情中的 device_id");
+    expect(infoValue(container, "Files Scope")).toContain("**");
+    expect(infoValue(container, "Files Scope")).toContain("Read on · Write on · Delete off");
+    expect(infoValue(container, "Files Scope")).toContain("拒绝 **/*.bak");
+    expect(infoTitle(container, "Files Scope")).toBe("运行详情中的 files_scope");
+  });
+
+  it("keeps missing, blank or malformed execution environment details unavailable", async () => {
+    mockDetail({ worktree_id: "   ", device_id: undefined, files_scope: "{not-json" });
+    const malformed = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    await waitFor(() => expect(infoValue(malformed.container, "Worktree")).toBe("未提供"));
+    expect(infoTitle(malformed.container, "Worktree")).toBe("运行详情未提供 worktree_id");
+    expect(infoValue(malformed.container, "设备")).toBe("未提供");
+    expect(infoTitle(malformed.container, "设备")).toBe("运行详情未提供 device_id");
+    expect(infoValue(malformed.container, "Files Scope")).toBe("未提供");
+    expect(infoTitle(malformed.container, "Files Scope")).toBe("运行详情 files_scope 无法解析");
+    malformed.unmount();
+
+    mockDetail({ worktree_id: null, device_id: "  ", files_scope: null });
+    const missing = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+    await waitFor(() => expect(infoValue(missing.container, "Files Scope")).toBe("未提供"));
+    expect(infoTitle(missing.container, "Files Scope")).toBe("运行详情未提供 files_scope");
+  });
+
+  it("renders an already parsed files scope and explicit empty permissions without inventing grants", async () => {
+    mockDetail({
+      files_scope: {
+        allowed_paths: ["src/**", "docs/**"],
+        denied_paths: [],
+        read_permissions: true,
+        write_permissions: false,
+        delete_permissions: false,
+      },
+    });
+    const parsed = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+    await waitFor(() => expect(infoValue(parsed.container, "Files Scope")).toContain("src/**、docs/**"));
+    expect(infoValue(parsed.container, "Files Scope")).toContain("Read on · Write off · Delete off");
+    expect(infoValue(parsed.container, "Files Scope")).toContain("无拒绝路径");
+    expect(infoTitle(parsed.container, "Files Scope")).toBe("运行详情中的 files_scope");
+    parsed.unmount();
+
+    mockDetail({ files_scope: {} });
+    const empty = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+    await waitFor(() => expect(infoValue(empty.container, "Files Scope")).toContain("无允许路径"));
+    expect(infoValue(empty.container, "Files Scope")).toContain("Read off · Write off · Delete off");
+    expect(infoValue(empty.container, "Files Scope")).toContain("无拒绝路径");
+  });
 });
 
 describe("RunDetailPage verification summary", () => {

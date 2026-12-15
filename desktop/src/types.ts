@@ -144,6 +144,21 @@ export interface AgentRunDetail {
   /** 运行落库时记录的风险上限与沙箱档位；实际生效上限还可能被只读/restricted 收紧。 */
   max_risk_level?: string | null;
   sandbox_profile?: string | null;
+  /** 运行绑定的 worktree / 设备；旧运行可能没有记录。 */
+  worktree_id?: string | null;
+  device_id?: string | null;
+  /** 运行记录保存的受控文件访问范围；接口通常按 JSON 字符串返回。 */
+  files_scope?:
+    | string
+    | {
+        version?: number;
+        allowed_paths?: string[];
+        denied_paths?: string[];
+        read_permissions?: boolean;
+        write_permissions?: boolean;
+        delete_permissions?: boolean;
+      }
+    | null;
 }
 
 /** 一轮运行中被 Agent 写过的本地文件与人工审阅结论。 */

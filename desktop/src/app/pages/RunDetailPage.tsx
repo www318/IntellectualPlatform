@@ -25,6 +25,7 @@ import { fetchRunCost, fetchRunEventSummary, fetchRunLineageTree } from "./agent
 import { RunTree } from "./agent-command-center/RunTree";
 import type { AgentNode } from "./agent-command-center/types";
 import { parseAllowedTools } from "./agent-command-center/allowedTools";
+import { parseFilesScope, RunFilesScopeValue } from "./agent-command-center/filesScope";
 import { effectiveRiskCeiling } from "./agent-command-center/riskPolicy";
 import { runModelFromDefinition, runNameFromDefinition } from "./agent-command-center/runDefinition";
 import { verificationSummaryLabel } from "./agent-command-center/verificationSummary";
@@ -602,6 +603,11 @@ export function RunDetailPage({ runId }: { runId: string }) {
   const riskTightened = Boolean(riskCeiling && recordedRisk && riskCeiling !== recordedRisk);
   const riskTightenedBy = detail.permission_mode === "read_only" ? "只读模式" : "restricted 沙箱";
   const sandboxProfile = detail.sandbox_profile?.trim() || null;
+  const worktreeId = detail.worktree_id?.trim() || null;
+  const deviceId = detail.device_id?.trim() || null;
+  const filesScope = parseFilesScope(detail.files_scope);
+  const filesScopeMissingTitle =
+    detail.files_scope == null ? "运行详情未提供 files_scope" : "运行详情 files_scope 无法解析";
   const verificationSummary = detail.verification_summary?.trim() || null;
   const connectionMeta = CONNECTION_META[connection];
   const eventsError = error ?? runEvents.error;
@@ -780,6 +786,26 @@ export function RunDetailPage({ runId }: { runId: string }) {
                   ) : (
                     <span title="运行详情未提供 task_id">未提供</span>
                   )}
+                </dd>
+                <dt>Worktree</dt>
+                <dd className={worktreeId ? "mono" : undefined}>
+                  {worktreeId ? (
+                    <code title="运行详情中的 worktree_id">{worktreeId}</code>
+                  ) : (
+                    <span title="运行详情未提供 worktree_id">未提供</span>
+                  )}
+                </dd>
+                <dt>设备</dt>
+                <dd className={deviceId ? "mono" : undefined}>
+                  {deviceId ? (
+                    <code title="运行详情中的 device_id">{deviceId}</code>
+                  ) : (
+                    <span title="运行详情未提供 device_id">未提供</span>
+                  )}
+                </dd>
+                <dt>Files Scope</dt>
+                <dd>
+                  <RunFilesScopeValue scope={filesScope} missingTitle={filesScopeMissingTitle} />
                 </dd>
                 <dt>失败步骤</dt>
                 <dd>{failedSteps}</dd>
