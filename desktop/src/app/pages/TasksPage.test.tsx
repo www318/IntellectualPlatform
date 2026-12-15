@@ -66,3 +66,23 @@ it("运行中、排队中和待审批分别显示与状态一致的任务", asyn
     expect(screen.getAllByText(/^任务 \d+$/)).toHaveLength(1);
   }
 });
+
+it("partial 任务显示为部分完成，计入统计并可按该状态筛选", async () => {
+  request.mockResolvedValue([
+    { ...run(1), status: "partial", question: "部分完成的任务" },
+    { ...run(2), status: "completed", question: "已完成的任务" },
+  ]);
+  const { container } = render(<TasksPage />);
+
+  expect(await screen.findByText("部分完成的任务")).toBeTruthy();
+  const stats = container.querySelector(".task-stat-row");
+  expect(stats?.textContent).toMatch(/部分完成\s*1/);
+  expect(stats?.textContent).not.toContain("存在缺口");
+  const rowChips = Array.from(container.querySelectorAll(".task-table .chip")).map((chip) => chip.textContent);
+  expect(rowChips).toContain("部分完成");
+  expect(rowChips).not.toContain("存在缺口");
+
+  fireEvent.click(screen.getByRole("tab", { name: "部分完成" }));
+  expect(screen.getByText("部分完成的任务")).toBeTruthy();
+  expect(screen.queryByText("已完成的任务")).toBeNull();
+});

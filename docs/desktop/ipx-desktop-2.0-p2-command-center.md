@@ -1,6 +1,6 @@
 # IPX Desktop 2.0 — P2 Agent Command Center
 
-日期：2026-12-15。状态：**进行中，已完成十七刀：Run Context Bar 操作分层与信息密度、真实长标题/多 Agent 回退修正、Team Run → 指挥中心深链接修正、画布容器自适应、Task Navigator 根运行过滤、服务端历史任务搜索、Inspector 上下文的真实风险/委派状态、Inspector 执行页签的真实直接子运行，时间线事件行不再把历史快照当作当前运行状态，任务详情的事件行同样不再把历史快照显示成当前状态，并让任务详情中的子运行显示其所属完整 TeamRun 血缘、修复 RunDetail 右列因血缘 nowrap 文本撑宽的横向溢出，让 TeamRun 的 partial 状态按运行语义显示并计入独立摘要，并让任务详情的 partial 状态同样使用运行语义，进一步把共享 `RunStatusChip` 迁移到 Team 看板与 Agent Timeline 的 partial 运行显示，并修复 Agent Board 将 partial 运行排除在已结束列之外、且用通用账本文案显示的问题，并让「恢复上次工作」的卡片按运行语义显示 partial TeamRun 的「部分完成」**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置主题与组件契约见 [P1 Design System](ipx-desktop-2.0-p1-design-system.md)。
+日期：2026-12-15。状态：**进行中，已完成十八刀：Run Context Bar 操作分层与信息密度、真实长标题/多 Agent 回退修正、Team Run → 指挥中心深链接修正、画布容器自适应、Task Navigator 根运行过滤、服务端历史任务搜索、Inspector 上下文的真实风险/委派状态、Inspector 执行页签的真实直接子运行，时间线事件行不再把历史快照当作当前运行状态，任务详情的事件行同样不再把历史快照显示成当前状态，并让任务详情中的子运行显示其所属完整 TeamRun 血缘、修复 RunDetail 右列因血缘 nowrap 文本撑宽的横向溢出，让 TeamRun 的 partial 状态按运行语义显示并计入独立摘要，并让任务详情的 partial 状态同样使用运行语义，进一步把共享 `RunStatusChip` 迁移到 Team 看板与 Agent Timeline 的 partial 运行显示，并修复 Agent Board 将 partial 运行排除在已结束列之外、且用通用账本文案显示的问题，并让「恢复上次工作」的卡片按运行语义显示 partial TeamRun 的「部分完成」，并让任务中心把 partial 运行计入摘要、按运行语义显示并支持筛选**。方案见 [IPX Desktop 2.0 — Unified AI Workspace](ipx-desktop-2.0-plan.md)，前置主题与组件契约见 [P1 Design System](ipx-desktop-2.0-p1-design-system.md)。
 
 ## 1. 这刀改什么
 
@@ -396,7 +396,26 @@ after 四档无横向溢出；1440 与 1280 的 lineage question 仍在（297/52
 
 **边界**：本轮只把「恢复上次工作」的运行状态文本迁到 `runStatusMeta`；不改 `recoveryPhase`、存储索引结构、按钮行为、服务端/API/权限；部分完成仍不会自动通过。浏览器只测 1440×900 light；其他入口继续按各自语义词保留。
 
-## 21. 边界
+## 21. 第十八轮：任务中心把 partial 运行计入摘要、显示为部分完成并支持筛选
+
+真实 `/api/agent/runs?limit=100` 当前返回 100 条：75 completed、17 failed、8 partial。任务中心首屏统计只看 running、queued、completed、failed，8 条 partial 完全不计入；运行表的状态列仍用通用 `statusMeta`，翻到第 2 页时两条 partial 行的状态显示「存在缺口」；`FILTERS` 没有「部分完成」，这 8 条也没有可选的筛选入口。partial 分页位置为第 36、40、55、59、63、67、71、74 条，前 20 条不含 partial，所以真实页面证据需要翻到第 2 页。
+
+改动：
+
+- `desktop/src/app/pages/TasksPage.tsx`：`FILTERS` 在「已完成」和「失败」之间加入 `{ key: "partial", label: "部分完成" }`；删除本地 `StatusChip`，运行表、运行任务树和子任务状态统一用共享 `RunStatusChip`（来自 `../ui`，`succeeded`/`failed` 等已有 task 文案不变）。摘要增加 `partial` 计数，并在「已完成」与「失败」之间新增「部分完成」cell；摘要容器加 `task-stat-row` 类。
+- `desktop/src/style-05-tasks-knowledge.css`：新增 `.task-stat-row` 为五列 `minmax(0,1fr)`，其他页面的 `.stat-row` 仍四列。≤900px 时它回到两列，偶数 cell 去右边框、第三格起加顶边框，最后一个「部分完成」cell 跨两列；1440/1024/768 下 `statRowScrollWidth == statRowClientWidth`，documentWidth 等于视口宽。
+- `desktop/src/app/pages/TasksPage.test.tsx` 新增「partial 任务显示为部分完成，计入统计并可按该状态筛选」：mock 2 条任务（1 partial + 1 completed），断言摘要出现「部分完成 1」、运行表 chip 是「部分完成」且无「存在缺口」，点击「部分完成」tab 只保留 partial 任务。该文件现 3 tests passed。
+
+真实 Chrome（`check-tasks-partial-status.cjs before|after`，1440×900 light，并切 1024/768）：
+
+- 使用实时 `/agent/runs?limit=100` 的 100 条真实运行，不拦截或改写 API 响应；点击任务中心运行表的分页「下一页」记录第 2 页（20 行，含第 36/40 条两条 partial）。
+- 修前：摘要为 `运行中 0 / 排队中 0 / 已完成 75 / 失败 17`（partial 整体缺失）；tabs 为 `全部、运行中、排队中、待审批、已完成、失败`；第 2 页 partial 行 chip 为「存在缺口」，页面无「部分完成」。修后：摘要为 `运行中 0 / 排队中 0 / 已完成 75 / 部分完成 8 / 失败 17`；tabs 增加「部分完成」；第 2 页两条 partial 行 chip 变为「部分完成」且无「存在缺口」；点击「部分完成」后共 8 行，8 个 chip 全是「部分完成」、无「存在缺口」。14 项 checks 修后全 true、修前 5 项 false（partial 摘要、筛选 tab、第 2 页运行语义、无账本 gap、筛选视图），其余 fixture、已完成/失败保留计数、三档布局、错误检查保持通过；console/page errors 为空，2 次 `/api/health` ERR_ABORTED 是视口切换导致的中止。
+
+**自动化**：`npx vitest run src/app/pages/TasksPage.test.tsx` → 1 file / 3 tests passed；全量 **79 files / 520 tests passed，4.81s**；typecheck RC0；build RC0 **12.71s**（既有大 chunk warning）。日志 `vitest-tasks-partial-targeted.log`、`vitest-tasks-partial.log`、`typecheck-tasks-partial.log`、`desktop-build-tasks-partial.log`。证据 `check-tasks-partial-status.cjs`、`tasks-partial-{before,after}.json`、对应 log，以及 `tasks-partial-{before,after}-{1440x900,1024x900,768x900,page2-1440x900}.png` 和一张 `tasks-partial-after-filtered-1440x900.png`。
+
+**边界**：本轮只处理任务中心的 partial 运行计数、运行语义状态文案、筛选与摘要响应式布局；其他 running/queued/waiting_approval 过滤和统计逻辑、步骤/工具/task 的通用 `statusMeta` 语义不变，不改 API、SSE、权限、运行控制或后端聚合。`TaskControlSnapshot` 的状态展示随共享 `RunStatusChip` 仍兼容现有 succeeded/failed 文案；本轮未单独验证其未知状态。
+
+## 22. 边界
 
 
-当前十七刀仍只是 P2 的开头，不等同 P2 完成：Agent Command Center 的任务树/Agent Tree/依赖 DAG 展开、节点边交互、Inspector 的数据覆盖、时间线过滤与回放、多 Run 切换、事件 SSE 去重/重连、长时运行性能、网格拖拽/键盘完整路径仍未在这轮重做；P1 的完整组件 token/density 与逐页验收也仍未完成。本轮没有新增端点，不改变 tenant/user scope 或权限边界；只给既有 `/api/agent/runs` 增加可选搜索/过滤参数，以及三处纯前端展示修正（两处时间线状态和一处血缘）。Task Navigator 已可通过服务端 q 搜索账号历史运行，仍限制在每次最多返回 100 条匹配根运行并取 20 条，无分页/翻页；超大同词命中的更早结果仍会被截断，公开搜索路径也未做特殊按相关度排序。旧运行也可凭显式深链（例如 Team Run 的「打开指挥中心」）到达。直接以 child id 进入指挥中心时地址仍保留 child id，画面显示其归属根 TeamRun，当前选中项为根节点。Canvas 自动适配现在覆盖容器尺寸变化（用户手动缩放/重置/拖动优先，点「适配」或按 `0` 恢复跟随），本轮没有新增拖拽节点坐标或自动聚焦。Inspector 已让「风险天花板」「委派工具」「委派子运行」三项来自真实记录或 tree；其余数据覆盖、事件/文件审计和整页验收仍按 `未提供` 或真实记录展示，未新增服务端能力。第十轮之后，Task Navigator/Deep link/Canvas 等前九刀边界保持原样；当前四处 TraceFeed 调用点都不再把事件 payload.status 当作当前事件行状态。第十一轮只让 RunDetail 子运行的血缘解析到其真实根树，不改 API、权限或数据。第十二轮只修 RunDetail/PluginDetail 共享 `.detail-col` 的隐式网格轨道溢出（`grid-template-columns: minmax(0, 1fr)`），未改 DOM、数据、API 或权限。 第十三轮只把 Command Center 的运行状态文案改为 `runStatusMeta` 并增加 partial 摘要，未改全局账本 `statusMeta`、Team 聚合、SSE/API 或权限。第十四轮把 RunDetail 的顶层运行状态（页头、基本信息、状态分布）也迁到 `runStatusMeta`，步骤状态仍用通用 `StatusChip`；其它页面尚未迁移。第十五轮把 `RunStatusChip` 提升为共享 UI 组件，Team 看板（运行列表与看板头）及 Agent Timeline（页头与当前活动）的 partial 运行改用运行语义；第十六轮让 Agent Board 的 partial 回到已结束分组，并把其运行卡、最近运行、活动兜底与 Agent 目录 last-run 标签改用运行语义。Task/step/ledger 与 Agent 目录状态保持各自映射，其他运行状态入口仍未迁移。第十七轮只把「恢复上次工作」的运行状态标签从通用 `statusMeta` 改为 `runStatusMeta`；`recoveryPhase`、按钮、只读请求与人工决定逻辑不变，partial 仍不会被自动视为通过。
+当前十八刀仍只是 P2 的开头，不等同 P2 完成：Agent Command Center 的任务树/Agent Tree/依赖 DAG 展开、节点边交互、Inspector 的数据覆盖、时间线过滤与回放、多 Run 切换、事件 SSE 去重/重连、长时运行性能、网格拖拽/键盘完整路径仍未在这轮重做；P1 的完整组件 token/density 与逐页验收也仍未完成。本轮没有新增端点，不改变 tenant/user scope 或权限边界；只给既有 `/api/agent/runs` 增加可选搜索/过滤参数，以及三处纯前端展示修正（两处时间线状态和一处血缘）。Task Navigator 已可通过服务端 q 搜索账号历史运行，仍限制在每次最多返回 100 条匹配根运行并取 20 条，无分页/翻页；超大同词命中的更早结果仍会被截断，公开搜索路径也未做特殊按相关度排序。旧运行也可凭显式深链（例如 Team Run 的「打开指挥中心」）到达。直接以 child id 进入指挥中心时地址仍保留 child id，画面显示其归属根 TeamRun，当前选中项为根节点。Canvas 自动适配现在覆盖容器尺寸变化（用户手动缩放/重置/拖动优先，点「适配」或按 `0` 恢复跟随），本轮没有新增拖拽节点坐标或自动聚焦。Inspector 已让「风险天花板」「委派工具」「委派子运行」三项来自真实记录或 tree；其余数据覆盖、事件/文件审计和整页验收仍按 `未提供` 或真实记录展示，未新增服务端能力。第十轮之后，Task Navigator/Deep link/Canvas 等前九刀边界保持原样；当前四处 TraceFeed 调用点都不再把事件 payload.status 当作当前事件行状态。第十一轮只让 RunDetail 子运行的血缘解析到其真实根树，不改 API、权限或数据。第十二轮只修 RunDetail/PluginDetail 共享 `.detail-col` 的隐式网格轨道溢出（`grid-template-columns: minmax(0, 1fr)`），未改 DOM、数据、API 或权限。 第十三轮只把 Command Center 的运行状态文案改为 `runStatusMeta` 并增加 partial 摘要，未改全局账本 `statusMeta`、Team 聚合、SSE/API 或权限。第十四轮把 RunDetail 的顶层运行状态（页头、基本信息、状态分布）也迁到 `runStatusMeta`，步骤状态仍用通用 `StatusChip`；其它页面尚未迁移。第十五轮把 `RunStatusChip` 提升为共享 UI 组件，Team 看板（运行列表与看板头）及 Agent Timeline（页头与当前活动）的 partial 运行改用运行语义；第十六轮让 Agent Board 的 partial 回到已结束分组，并把其运行卡、最近运行、活动兜底与 Agent 目录 last-run 标签改用运行语义。Task/step/ledger 与 Agent 目录状态保持各自映射，其他运行状态入口仍未迁移。第十七轮只把「恢复上次工作」的运行状态标签从通用 `statusMeta` 改为 `runStatusMeta`；`recoveryPhase`、按钮、只读请求与人工决定逻辑不变，partial 仍不会被自动视为通过。第十八轮只把任务中心的 partial 运行纳入摘要与筛选并迁到运行语义状态文案，同时为五格摘要补了三档宽度与 ≤900px 两列布局；未改 API、SSE、权限、运行控制或其他状态语义。

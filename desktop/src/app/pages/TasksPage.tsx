@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
 
 import type { AgentRunSummary } from "../../types";
-import { fmtTime, statusMeta } from "../../ui";
+import { fmtTime } from "../../ui";
 import { cancelControlTask, client, listControlTasks } from "../api";
 import type { TaskControlSnapshot } from "../api";
 import { useNavigate } from "../router";
-import { DataTable, EmptyState, ErrorState, PageHead, TablePager, Tabs, useLocalPagination } from "../ui";
+import {
+  DataTable,
+  EmptyState,
+  ErrorState,
+  PageHead,
+  RunStatusChip,
+  TablePager,
+  Tabs,
+  useLocalPagination,
+} from "../ui";
 import type { DataTableColumn } from "../ui";
 
 /**
@@ -20,13 +29,9 @@ const FILTERS = [
   { key: "queued", label: "排队中" },
   { key: "waiting_approval", label: "待审批" },
   { key: "completed", label: "已完成" },
+  { key: "partial", label: "部分完成" },
   { key: "failed", label: "失败" },
 ];
-
-function StatusChip({ status }: { status: string }) {
-  const { label, tone } = statusMeta(status);
-  return <span className={`chip${tone ? ` ${tone}` : ""}`}>{label}</span>;
-}
 
 const RUN_COLUMNS: DataTableColumn<AgentRunSummary>[] = [
   {
@@ -40,7 +45,7 @@ const RUN_COLUMNS: DataTableColumn<AgentRunSummary>[] = [
     ),
   },
   { key: "agent", header: "Agent", width: 140, render: (run) => run.agent_name || "自动路由" },
-  { key: "status", header: "状态", width: 90, render: (run) => <StatusChip status={run.status} /> },
+  { key: "status", header: "状态", width: 90, render: (run) => <RunStatusChip status={run.status} /> },
   { key: "created_at", header: "创建时间", width: 120, render: (run) => fmtTime(run.created_at) },
 ];
 
@@ -121,6 +126,7 @@ export function TasksPage() {
   const running = runs.filter((run) => run.status === "running").length;
   const queued = runs.filter((run) => run.status === "queued").length;
   const completed = runs.filter((run) => run.status === "completed").length;
+  const partial = runs.filter((run) => run.status === "partial").length;
   const failed = runs.filter((run) => run.status === "failed").length;
   const visible = runs.filter((run) => filter === "all" || run.status === filter);
   const paged = useLocalPagination(visible, 20);
@@ -146,10 +152,11 @@ export function TasksPage() {
       />
 
       {runs.length > 0 ? (
-        <div className="stat-row">
+        <div className="stat-row task-stat-row">
           <div className="stat-cell"><span>运行中</span><strong>{running}</strong></div>
           <div className="stat-cell"><span>排队中</span><strong>{queued}</strong></div>
           <div className="stat-cell"><span>已完成</span><strong>{completed}</strong></div>
+          <div className="stat-cell"><span>部分完成</span><strong>{partial}</strong></div>
           <div className="stat-cell">
             <span>失败</span>
             <strong style={{ color: "var(--ipx-danger)" }}>{failed}</strong>
@@ -218,7 +225,7 @@ export function TasksPage() {
                       </span>
                     </span>
                     <span className="who">{task.agent?.agent_name || "自动路由"}</span>
-                    <StatusChip status={task.status} />
+                    <RunStatusChip status={task.status} />
                     <button
                       className="btn sm"
                       type="button"
@@ -262,7 +269,7 @@ export function TasksPage() {
                         </span>
                         <span className="task-sub">{`${child.id.slice(0, 8)} · ${child.kind}`}</span>
                       </span>
-                      <StatusChip status={child.status} />
+                      <RunStatusChip status={child.status} />
                     </div>
                   ))}
                 </div>

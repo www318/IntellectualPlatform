@@ -9,6 +9,11 @@
   overflow: hidden;
 }
 
+/* 任务中心把「部分完成」也作为独立结果计数；其他页面仍是四格摘要。 */
+.task-stat-row {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
 .stat-cell {
   padding: 12px 14px;
   border-right: 1px solid var(--ipx-line);
@@ -16,6 +21,24 @@
 
 .stat-cell:last-child {
   border-right: 0;
+}
+
+@media (max-width: 900px) {
+  .stat-row.task-stat-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .task-stat-row .stat-cell:nth-child(2n) {
+    border-right: 0;
+  }
+
+  .task-stat-row .stat-cell:nth-child(n + 3) {
+    border-top: 1px solid var(--ipx-line);
+  }
+
+  .task-stat-row .stat-cell:last-child {
+    grid-column: 1 / -1;
+  }
 }
 
 .stat-cell span {
@@ -780,4 +803,3 @@ button.cite-card:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
