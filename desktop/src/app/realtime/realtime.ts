@@ -71,6 +71,12 @@ export interface RealtimeHandlers<T> {
   onSettled(): void;
 }
 
+/** 手动续传的起点：从已有游标继续，并记住已经展示过的业务键。 */
+export interface RealtimeResume {
+  cursor?: number;
+  seen?: Iterable<RealtimeKey>;
+}
+
 const DEFAULT_RETRY_DELAY_MS = 3000;
 
 /**
@@ -108,11 +114,12 @@ export async function runRealtimeLoop<T, Raw>(
   source: RealtimeSource<T, Raw>,
   handlers: RealtimeHandlers<T>,
   signal: AbortSignal,
+  resume?: RealtimeResume,
 ): Promise<void> {
   const reconnect = source.reconnect !== false;
   const retryDelayMs = source.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
-  const seen = new Set<RealtimeKey>();
-  let cursor = 0;
+  const seen = new Set<RealtimeKey>(resume?.seen ?? []);
+  let cursor = resume?.cursor ?? 0;
   let alive = true;
 
   const stop = () => {
