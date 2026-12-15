@@ -385,6 +385,16 @@ describe("RunDetailPage basic information", () => {
     return dt?.nextElementSibling?.textContent?.replace(/\s+/g, " ").trim() ?? null;
   }
 
+  function infoTitle(container: HTMLElement, label: string): string | null {
+    const section = [...container.querySelectorAll("section.panel")].find(
+      (panel) => panel.querySelector("h2")?.textContent === "基本信息",
+    );
+    const dt = [...(section?.querySelectorAll("dt") ?? [])].find(
+      (item) => item.textContent?.trim() === label,
+    );
+    return dt?.nextElementSibling?.querySelector("[title]")?.getAttribute("title") ?? null;
+  }
+
   function mockDetail(
     overrides: Record<string, unknown>,
     metricResponses: { events?: Record<string, unknown>[]; costs?: Record<string, unknown>[]; reject?: boolean } = {},
@@ -576,5 +586,47 @@ describe("RunDetailPage basic information", () => {
     expect(screen.getByRole("status").textContent).toContain("部分指标不可用：Token、成本");
     expect(infoValue(container, "成本")).toBe("未提供");
     expect(document.querySelectorAll(".trace-row")).toHaveLength(0);
+  });
+
+  it("shows the persisted tool allowlist and its source on the full run details", async () => {
+    mockDetail({ allowed_tools: JSON.stringify(["knowledge_search", " local_list_dir "]) });
+    const { container } = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    await waitFor(() =>
+      expect(infoValue(container, "工具白名单")).toBe("knowledge_search、local_list_dir"),
+    );
+    expect(infoTitle(container, "工具白名单")).toBe("运行详情中的 allowed_tools");
+    expect(
+      [...container.querySelectorAll(".kv dd")].some(
+        (dd) =>
+          dd.textContent === "knowledge_search、local_list_dir" && dd.querySelector("code") !== null,
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps the empty allowlist distinct from missing or malformed policy data", async () => {
+    mockDetail({ allowed_tools: "[]" });
+    const empty = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+
+    await waitFor(() => expect(infoValue(empty.container, "工具白名单")).toBe("未限制（空名单）"));
+    expect(infoTitle(empty.container, "工具白名单")).toBe(
+      "运行详情 allowed_tools 为空：不按工具名称设置白名单；仍受风险上限与沙箱约束",
+    );
+    empty.unmount();
+
+    mockDetail({});
+    const missing = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+    await waitFor(() => expect(infoValue(missing.container, "工具白名单")).toBe("未提供"));
+    expect(infoTitle(missing.container, "工具白名单")).toBe("运行详情未提供 allowed_tools");
+    missing.unmount();
+
+    mockDetail({ allowed_tools: "{not-json" });
+    const malformed = render(<RunDetailPage runId="run-1" />);
+    await screen.findByRole("heading", { level: 1, name: "恢复后的执行事件" });
+    await waitFor(() => expect(infoValue(malformed.container, "工具白名单")).toBe("未提供"));
+    expect(infoTitle(malformed.container, "工具白名单")).toBe("运行详情 allowed_tools 无法解析");
   });
 });

@@ -24,6 +24,7 @@ import { currentWorkspaceRoot } from "../workspace-root";
 import { fetchRunCost, fetchRunEventSummary, fetchRunLineageTree } from "./agent-command-center/api";
 import { RunTree } from "./agent-command-center/RunTree";
 import type { AgentNode } from "./agent-command-center/types";
+import { parseAllowedTools } from "./agent-command-center/allowedTools";
 import { runModelFromDefinition, runNameFromDefinition } from "./agent-command-center/runDefinition";
 import { RunDeliveries } from "./RunDeliveries";
 import { runDetailTraceEntry } from "./runDetailTrace";
@@ -586,6 +587,11 @@ export function RunDetailPage({ runId }: { runId: string }) {
     detail.model?.trim() || detail.model_profile_name?.trim() || runModelFromDefinition(detail) || "未提供";
   const knowledgeBaseId = detail.knowledge_base_id?.trim() || null;
   const knowledgeBaseSubtitle = knowledgeBaseId ? knowledgeBaseId.slice(0, 8) : "未提供";
+  const allowedTools = parseAllowedTools(detail.allowed_tools);
+  const allowedToolsMissingTitle =
+    detail.allowed_tools == null
+      ? "运行详情未提供 allowed_tools"
+      : "运行详情 allowed_tools 无法解析";
   const connectionMeta = CONNECTION_META[connection];
   const eventsError = error ?? runEvents.error;
   const elapsed = fmtDuration(detail.created_at, detail.updated_at);
@@ -684,6 +690,18 @@ export function RunDetailPage({ runId }: { runId: string }) {
                   {PERMISSION_LABEL[String(detail.permission_mode || "default")] ||
                     detail.permission_mode ||
                     "default"}
+                </dd>
+                <dt>工具白名单</dt>
+                <dd>
+                  {allowedTools === null ? (
+                    <span title={allowedToolsMissingTitle}>未提供</span>
+                  ) : allowedTools.length ? (
+                    <code title="运行详情中的 allowed_tools">{allowedTools.join("、")}</code>
+                  ) : (
+                    <span title="运行详情 allowed_tools 为空：不按工具名称设置白名单；仍受风险上限与沙箱约束">
+                      未限制（空名单）
+                    </span>
+                  )}
                 </dd>
                 <dt>失败步骤</dt>
                 <dd>{failedSteps}</dd>
