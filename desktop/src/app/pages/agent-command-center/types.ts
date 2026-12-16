@@ -149,6 +149,10 @@ export interface RunDetail {
   updated_at?: string | null;
   approval_count?: number;
   resume_count?: number;
+  /** 续跑/接管的租约代次与当前持有者；完成后所有者与到期时间可能被清空。 */
+  lease_generation?: number | null;
+  resume_owner?: string | null;
+  resume_lease_expires_at?: string | null;
   /** 运行收尾时按步骤验证结果汇总的 passed / failed / mixed / not_run。 */
   verification_summary?: string | null;
   /** 运行记录里保存的风险上限；可能还被 sandbox/read-only 进一步收紧。 */

@@ -210,6 +210,9 @@ export function AgentInspector({
   const knowledgeBaseId = detail?.knowledge_base_id?.trim() || null;
   const conversationId = detail?.conversation_id?.trim() || null;
   const agentVersionId = detail?.agent_version_id?.trim() || null;
+  const leaseGeneration = detail?.lease_generation ?? null;
+  const resumeOwner = detail?.resume_owner?.trim() || null;
+  const resumeLeaseExpiresAt = detail?.resume_lease_expires_at?.trim() || null;
   const runModel =
     detail?.model?.trim() ||
     detail?.model_profile_name?.trim() ||
@@ -565,6 +568,38 @@ export function AgentInspector({
               <dd>{metricsLoading ? "…" : detail?.approval_count == null ? <Missing /> : detail.approval_count}</dd>
               <dt>续跑次数</dt>
               <dd>{metricsLoading ? "…" : detail?.resume_count == null ? <Missing /> : detail.resume_count}</dd>
+              <dt>租约代次</dt>
+              <dd>
+                {metricsLoading ? (
+                  "…"
+                ) : leaseGeneration == null ? (
+                  <Missing title="运行详情未提供 lease_generation" />
+                ) : (
+                  <span title="运行详情中的 lease_generation">{leaseGeneration}</span>
+                )}
+              </dd>
+              <dt>租约持有者</dt>
+              <dd>
+                {metricsLoading ? (
+                  "…"
+                ) : resumeOwner ? (
+                  <code title="运行详情中的 resume_owner">{resumeOwner}</code>
+                ) : (
+                  <Missing title="运行详情未提供 resume_owner" />
+                )}
+              </dd>
+              <dt>租约到期</dt>
+              <dd>
+                {metricsLoading ? (
+                  "…"
+                ) : resumeLeaseExpiresAt ? (
+                  <span title="运行详情中的 resume_lease_expires_at">
+                    {fmtTime(resumeLeaseExpiresAt)}
+                  </span>
+                ) : (
+                  <Missing title="运行详情未提供 resume_lease_expires_at" />
+                )}
+              </dd>
               <dt>变更文件</dt>
               <dd>{changedFiles(steps).length ? changedFiles(steps).join("、") : <Missing title="步骤记录未提供 changed_files" />}</dd>
             </dl>

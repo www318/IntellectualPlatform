@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { describeDelegateTool, effectiveRiskCeiling, AgentInspector } from "./AgentInspector";
+import { fmtTime } from "../../../ui";
 import type {
   AgentNode,
   RunContextSnapshot,
@@ -731,5 +732,74 @@ describe("AgentInspector tool allowlist policy", () => {
     const missing = renderContextPolicy({ id: "run-1", status: "completed" });
     await waitFor(() => expect(kvValue(missing, "工具白名单")).toBe("未提供"));
     expect(kvTitle(missing, "工具白名单")).toBe("运行详情未提供 allowed_tools");
+  });
+});
+
+describe("AgentInspector resume lease", () => {
+  function renderExecutionLease(detail: RunDetail) {
+    fetchRunMetrics.mockResolvedValue(metrics(detail));
+    return render(
+      <AgentInspector
+        node={node()}
+        rootRunId="run-1"
+        runs={[node()]}
+        entries={[]}
+        connection="live"
+        streamError={null}
+        teamBoard={null}
+        onOpenRun={vi.fn()}
+        onOpenTrace={vi.fn()}
+        onSelectRun={vi.fn()}
+      />,
+    );
+  }
+
+  function openExecution(view: ReturnType<typeof render>) {
+    fireEvent.click(screen.getByRole("tab", { name: "执行" }));
+    return view;
+  }
+
+  it("shows the persisted resume lease in the execution tab", async () => {
+    const expires = "2026-12-14T17:27:35.941276Z";
+    const { container } = openExecution(
+      renderExecutionLease({
+        id: "run-1",
+        status: "completed",
+        lease_generation: 2,
+        resume_owner: " resume:holder-77 ",
+        resume_lease_expires_at: ` ${expires} `,
+      }),
+    );
+
+    await waitFor(() => expect(kvValue(container, "租约代次")).toBe("2"));
+    expect(kvValue(container, "租约持有者")).toBe("resume:holder-77");
+    expect(kvValue(container, "租约到期")).toBe(fmtTime(expires));
+    expect(kvTitle(container, "租约代次")).toBe("运行详情中的 lease_generation");
+    expect(kvTitle(container, "租约持有者")).toBe("运行详情中的 resume_owner");
+    expect(kvTitle(container, "租约到期")).toBe("运行详情中的 resume_lease_expires_at");
+  });
+
+  it("keeps generation zero valid and cleared lease fields unavailable", async () => {
+    const unleased = openExecution(
+      renderExecutionLease({ id: "run-1", status: "completed", lease_generation: 0 }),
+    );
+
+    await waitFor(() => expect(kvValue(unleased.container, "租约代次")).toBe("0"));
+    expect(kvTitle(unleased.container, "租约代次")).toBe("运行详情中的 lease_generation");
+    expect(kvValue(unleased.container, "租约持有者")).toBe("未提供");
+    expect(kvTitle(unleased.container, "租约持有者")).toBe("运行详情未提供 resume_owner");
+    expect(kvValue(unleased.container, "租约到期")).toBe("未提供");
+    expect(kvTitle(unleased.container, "租约到期")).toBe(
+      "运行详情未提供 resume_lease_expires_at",
+    );
+    unleased.unmount();
+
+    const missing = openExecution(
+      renderExecutionLease({ id: "run-1", status: "completed" }),
+    );
+    await waitFor(() => expect(kvValue(missing.container, "租约代次")).toBe("未提供"));
+    expect(kvTitle(missing.container, "租约代次")).toBe(
+      "运行详情未提供 lease_generation",
+    );
   });
 });
