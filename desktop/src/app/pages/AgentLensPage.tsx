@@ -80,6 +80,12 @@ interface Snapshot {
   items?: SnapshotItem[];
 }
 
+interface SnapshotList {
+  run_id: string;
+  snapshots: Snapshot[];
+  count: number;
+}
+
 const SECTION_LABELS: Record<string, string> = {
   conventions: "企业规范",
   experience: "历史经验",
@@ -177,9 +183,13 @@ export function AgentLensPage() {
     setDetail(null);
     setDetailError("");
     try {
-      const rows = await client.request<Snapshot[]>(
+      const payload = await client.request<Snapshot[] | SnapshotList>(
         `/agent/runs/${encodeURIComponent(id)}/context-snapshots`,
       );
+      // 当前后端返回 {run_id, snapshots, count}；旧服务端/兼容响应可能直接给数组。
+      // 其它形状不能当作「没有快照」，否则会把真实失败伪装成空数据。
+      const rows = Array.isArray(payload) ? payload : payload?.snapshots;
+      if (!Array.isArray(rows)) throw new Error("上下文快照响应格式无效");
       setSnapshots(rows);
     } catch (cause) {
       setSnapshotError(message(cause));

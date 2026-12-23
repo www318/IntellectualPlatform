@@ -82,13 +82,21 @@ const CONFIG: AgentConfig = {
 function mockBoard(payload: {
   runs: AgentRunSummary[];
   agents: AgentDirectoryEntry[];
+  costs?: Array<Record<string, unknown>>;
+  costsByExecution?: Record<string, Array<Record<string, unknown>>>;
 }): void {
   request.mockImplementation(async (path: unknown) => {
     const url = String(path);
     if (url.startsWith("/agent/runs")) return payload.runs;
     if (url === "/tool-approvals") return [];
     if (url.startsWith("/tool-executions")) return [];
-    if (url.startsWith("/costs")) return [];
+    if (url.startsWith("/costs")) {
+      const executionId = url.includes("execution_id=")
+        ? new URLSearchParams(url.split("?")[1]).get("execution_id")
+        : null;
+      if (executionId) return payload.costsByExecution?.[executionId] ?? [];
+      return payload.costs ?? [];
+    }
     if (url === "/agents/directory") return payload.agents;
     if (url === "/harnesses") return [];
     if (url === "/model-profiles") return [];
@@ -189,5 +197,116 @@ describe("AgentBoardPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
 
     expect(await screen.findByText("问答 working")).toBeTruthy();
+  });
+
+  it("把 partial 运行放回已结束列，并在运行卡、目录与最近运行中使用部分完成", async () => {
+    const partialAgent = {
+      ...directoryAgent("agent-1", "知识助手"),
+      last_run_status: "partial",
+    };
+    mockBoard({
+      agents: [partialAgent],
+      runs: [run("partial", "partial"), run("finished", "completed")],
+    });
+
+    render(<AgentBoardPage />);
+
+    const partialCard = (await screen.findByText("问答 partial")).closest(".agent-card") as HTMLElement;
+    expect(partialCard.textContent).toContain("部分完成");
+    expect(partialCard.textContent).not.toContain("存在缺口");
+
+    const statRow = screen.getByText("需要你处理").closest(".stat-row") as HTMLElement;
+    const statValues = Array.from(statRow.querySelectorAll(".stat-cell strong")).map(
+      (node) => node.textContent,
+    );
+    expect(statValues).toEqual(["0", "0", "0", "2"]);
+    expect(document.querySelector(".agent-board-agent-last")?.textContent).toContain("部分完成");
+
+    fireEvent.click(screen.getByRole("tab", { name: "最近运行 2" }));
+    const runList = document.querySelector(".agent-board-run-list") as HTMLElement;
+    expect(runList.querySelectorAll(":scope > button").length).toBe(2);
+    expect(runList.textContent).toContain("部分完成");
+    expect(screen.queryByText("存在缺口")).toBeNull();
+  });
+
+  it("缺失运行元数据时显示未提供，不猜测 Agent、知识库或模型", async () => {
+    mockBoard({
+      agents: [directoryAgent("agent-1", "知识助手")],
+      runs: [{
+        ...run("bare", "completed"),
+        agent_id: null,
+        agent_name: null,
+        knowledge_base_id: "",
+        knowledge_base_name: null,
+        model: null,
+        model_profile_name: null,
+      }],
+    });
+
+    render(<AgentBoardPage />);
+
+    const card = (await screen.findByText("问答 bare")).closest(".agent-card") as HTMLElement;
+    const meta = Array.from(
+      card.querySelectorAll(".agent-card-meta > span:not(.agent-card-sep)"),
+    ).map((node) => node.textContent);
+    expect(meta).toEqual(["未提供", "未提供", "未提供"]);
+    expect(card.textContent).not.toContain("自动路由");
+    expect(card.textContent).not.toContain("全部知识库");
+    expect(card.textContent).not.toContain("默认模型");
+  });
+
+  it("按 execution_id 把成本归到运行卡，不只依赖旧 agent_run_id 字段", async () => {
+    mockBoard({
+      agents: [directoryAgent("agent-1", "知识助手")],
+      runs: [run("run-cost", "completed")],
+      costsByExecution: {
+        "run-cost": [
+          { execution_id: "run-cost", agent_run_id: null, amount: 0.0123, currency: "USD" },
+          { execution_id: "other-run", agent_run_id: "run-cost", amount: 5, currency: "USD" },
+        ],
+      },
+    });
+
+    render(<AgentBoardPage />);
+
+    const card = (await screen.findByText("问答 run-cost")).closest(".agent-card") as HTMLElement;
+    expect(card.textContent).toContain("$0.01");
+    expect(card.textContent).not.toContain("$5.00");
+  });
+
+  it("按每个运行读取 execution_id 成本，不被租户最近 100 条账本窗口截断", async () => {
+    mockBoard({
+      agents: [directoryAgent("agent-1", "知识助手")],
+      runs: [run("run-older-than-window", "completed")],
+      costs: [
+        { execution_id: "another-run", agent_run_id: null, amount: 5, currency: "USD" },
+      ],
+      costsByExecution: {
+        "run-older-than-window": [
+          {
+            execution_id: "run-older-than-window",
+            agent_run_id: null,
+            amount: 0.0123,
+            currency: "USD",
+          },
+        ],
+      },
+    });
+
+    render(<AgentBoardPage />);
+
+    const card = (await screen.findByText("问答 run-older-than-window")).closest(
+      ".agent-card",
+    ) as HTMLElement;
+    expect(card.textContent).toContain("$0.01");
+    expect(card.textContent).not.toContain("$5.00");
+
+    const costRequests = request.mock.calls
+      .map(([path]) => String(path))
+      .filter((url) => url.startsWith("/costs"));
+    expect(costRequests).toContain(
+      "/costs?execution_id=run-older-than-window&limit=500",
+    );
+    expect(costRequests).not.toContain("/costs?limit=100");
   });
 });

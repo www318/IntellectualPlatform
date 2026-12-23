@@ -563,10 +563,16 @@ export interface paths {
         };
         /**
          * List Agent Runs
-         * @description The signed-in user's recent runs, newest first.
+         * @description The signed-in user's recent runs, newest first unless searching.
          *
          *     The workbench shows this as 最近任务；admin views use /api/tool-executions
          *     and the audit log instead, so this endpoint never widens to the tenant.
+         *     Optional `q` and `roots_only` power Command Center's historical task search
+         *     without changing the default recent-task response. With `q`, relevant
+         *     matches come first: exact root run id, then exact question or owning Agent
+         *     name, prefix matches, substring matches, root id fragments, and finally runs
+         *     found only through a delegated child. Ties stay newest first and `offset`
+         *     walks the same ranked order until a short page says there is nothing more.
          */
         get: operations["list_agent_runs_api_agent_runs_get"];
         put?: never;
@@ -5734,6 +5740,31 @@ export interface paths {
         patch: operations["update_profile_api_model_profiles__profile_id__patch"];
         trace?: never;
     };
+    "/api/model-profiles/{profile_id}/test-connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Model Profile Connection
+         * @description Check a model configuration; optionally send exactly one inference request.
+         *
+         *     Configuration mode is local-only. Inference mode never retries, never uses a
+         *     fallback provider and never schedules memory extraction: one click = at most
+         *     one outbound request. A failure after dispatch is reported as a consumed
+         *     attempt rather than retried.
+         */
+        post: operations["test_model_profile_connection_api_model_profiles__profile_id__test_connection_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/model-providers": {
         parameters: {
             query?: never;
@@ -6655,6 +6686,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Run Deliveries
+         * @description 按 attempt 顺序返回这次运行的编程交付记录（含未通过的轮次）。
+         */
+        get: operations["list_run_deliveries_api_runs__run_id__deliveries_get"];
+        put?: never;
+        /**
+         * Record Run Delivery
+         * @description 保存一轮编程交付的不可变证据：计划、构建摘要、检查结果和未通过项。
+         *
+         *     记录由工作台汇总写入；模型用量与文件审阅继续保存在各自的表里，通过
+         *     ``run_id`` 关联。失败轮次不需要覆盖：新轮次用新的 ``attempt_no``，并通过
+         *     ``parent_attempt_id`` 指向前一轮。
+         */
+        post: operations["record_run_delivery_api_runs__run_id__deliveries_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/events": {
         parameters: {
             query?: never;
@@ -6664,6 +6723,26 @@ export interface paths {
         };
         /** Get Run Events */
         get: operations["get_run_events_api_runs__run_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/model-calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Run Model Calls
+         * @description This run's model-call authorization, ledger and per-purpose usage.
+         */
+        get: operations["get_run_model_calls_api_runs__run_id__model_calls_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8122,8 +8201,29 @@ export interface components {
             knowledge_base_id?: string | null;
             /** Messages */
             messages?: components["schemas"]["AgentMessage"][];
+            /** Runs */
+            runs?: components["schemas"]["AgentConversationRun"][];
             /** Title */
             title: string;
+            /** Updated At */
+            updated_at?: unknown;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AgentConversationRun */
+        AgentConversationRun: {
+            /** Answer */
+            answer?: string | null;
+            /** Created At */
+            created_at?: unknown;
+            /** Error */
+            error?: string | null;
+            /** Id */
+            id: string;
+            /** Question */
+            question?: string | null;
+            /** Status */
+            status: string;
             /** Updated At */
             updated_at?: unknown;
         } & {
@@ -8595,10 +8695,14 @@ export interface components {
             model_profile_name?: string | null;
             /** Model Provider Name */
             model_provider_name?: string | null;
+            /** Parent Run Id */
+            parent_run_id?: string | null;
             /** Permission Mode */
             permission_mode: string;
             /** Question */
             question: string;
+            /** Root Run Id */
+            root_run_id?: string | null;
             /** Status */
             status: string;
             /** Step Count */
@@ -8662,6 +8766,7 @@ export interface components {
             agent_id?: string | null;
             /** Allowed Tools */
             allowed_tools?: string[];
+            call_limits?: components["schemas"]["CallLimitsRequest"] | null;
             /** Capability Context */
             capability_context?: {
                 [key: string]: unknown;
@@ -8682,6 +8787,8 @@ export interface components {
              * @enum {string}
              */
             max_risk_level: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+            /** Memory Extraction */
+            memory_extraction?: boolean | null;
             /** Model Profile Id */
             model_profile_id?: string | null;
             /**
@@ -10040,6 +10147,30 @@ export interface components {
             total: number;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * CallLimitsRequest
+         * @description Upper bounds for one run's outbound model requests.
+         *
+         *     ``None`` on a request means the platform default. The authorization is
+         *     created when the run starts and every attempt (including retries, fallback
+         *     models and background memory extraction) claims against it atomically.
+         */
+        CallLimitsRequest: {
+            /** Allow Fallback */
+            allow_fallback?: boolean | null;
+            /** Allowed Purposes */
+            allowed_purposes?: ("answer" | "planner" | "memory" | "tool" | "rerank")[];
+            /**
+             * Max Requests
+             * @default 16
+             */
+            max_requests: number;
+            /**
+             * Ttl Seconds
+             * @default 3600
+             */
+            ttl_seconds: number;
         };
         /** CandidateDecisionRequest */
         CandidateDecisionRequest: {
@@ -12118,6 +12249,107 @@ export interface components {
             files: components["schemas"]["DeliveryApplyFileResult"][];
             /** Reused */
             reused: boolean;
+        };
+        /** DeliveryAttempt */
+        DeliveryAttempt: {
+            /** Attempt No */
+            attempt_no: number;
+            /** Build */
+            build?: {
+                [key: string]: unknown;
+            };
+            /** Changes */
+            changes?: {
+                [key: string]: unknown;
+            }[];
+            /** Checks */
+            checks?: {
+                [key: string]: unknown;
+            }[];
+            /** Created At */
+            created_at?: unknown;
+            /** Created By */
+            created_by?: string | null;
+            /** Digest */
+            digest: string;
+            /** Evidence */
+            evidence?: string[];
+            /** Goal */
+            goal: string;
+            /** Id */
+            id: string;
+            /** Operation Id */
+            operation_id?: string | null;
+            /** Parent Attempt Id */
+            parent_attempt_id?: string | null;
+            /** Plan */
+            plan?: {
+                [key: string]: unknown;
+            };
+            /** Run Id */
+            run_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "passed" | "failed";
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /** Unresolved */
+            unresolved?: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * DeliveryAttemptCreate
+         * @description 一次编程交付尝试（修复轮次），由已完成的验证/构建证据汇总而来。
+         *
+         *     ``plan`` 在编程前固定；``build`` 记录构建版本与内容摘要；``checks`` 保留
+         *     每一步的预期、实际与证据位置；``changes`` 只列授权改动的文件。失败尝试
+         *     同样保存，下一轮通过 ``parent_attempt_id`` 指向它，不覆盖旧证据。
+         */
+        DeliveryAttemptCreate: {
+            /** Attempt No */
+            attempt_no: number;
+            /** Build */
+            build?: {
+                [key: string]: unknown;
+            };
+            /** Changes */
+            changes?: {
+                [key: string]: unknown;
+            }[];
+            /** Checks */
+            checks?: {
+                [key: string]: unknown;
+            }[];
+            /** Evidence */
+            evidence?: string[];
+            /** Goal */
+            goal: string;
+            /** Operation Id */
+            operation_id?: string | null;
+            /** Parent Attempt Id */
+            parent_attempt_id?: string | null;
+            /** Plan */
+            plan?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "passed" | "failed";
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /** Unresolved */
+            unresolved?: string[];
         };
         /**
          * DeliveryAudit
@@ -14730,6 +14962,7 @@ export interface components {
             agent_id?: string | null;
             /** Allowed Tools */
             allowed_tools?: string[];
+            call_limits?: components["schemas"]["CallLimitsRequest"] | null;
             /** Conversation Id */
             conversation_id?: string | null;
             /** Knowledge Base Id */
@@ -14745,6 +14978,8 @@ export interface components {
              * @enum {string}
              */
             max_risk_level: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+            /** Memory Extraction */
+            memory_extraction?: boolean | null;
             /** Model Profile Id */
             model_profile_id?: string | null;
             /**
@@ -16541,6 +16776,169 @@ export interface components {
             /** Provider */
             provider: string;
         };
+        /** ModelCallAuthorizationView */
+        ModelCallAuthorizationView: {
+            /**
+             * Allow Fallback
+             * @default false
+             */
+            allow_fallback: boolean;
+            /**
+             * Allowed Purposes
+             * @default []
+             */
+            allowed_purposes: string[];
+            /** Conversation Id */
+            conversation_id?: string | null;
+            /** Created At */
+            created_at?: unknown;
+            /** Expires At */
+            expires_at?: unknown;
+            /** Id */
+            id: string;
+            /** Max Requests */
+            max_requests: number;
+            /** Remaining Requests */
+            remaining_requests: number;
+            /**
+             * Requests
+             * @default []
+             */
+            requests: components["schemas"]["ModelCallRequestView"][];
+            /** Run Id */
+            run_id: string;
+            /** Status */
+            status: string;
+            /** Updated At */
+            updated_at?: unknown;
+            /** Used Requests */
+            used_requests: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ModelCallRequestView */
+        ModelCallRequestView: {
+            /** Authorization Id */
+            authorization_id: string;
+            /** Created At */
+            created_at?: unknown;
+            /** Finished At */
+            finished_at?: unknown;
+            /** Id */
+            id: string;
+            /**
+             * Model
+             * @default
+             */
+            model: string;
+            /** Purpose */
+            purpose: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Request Key */
+            request_key: string;
+            /** Status */
+            status: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ModelConnectionTestCheck */
+        ModelConnectionTestCheck: {
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /** Key */
+            key: string;
+            /** Ok */
+            ok: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ModelConnectionTestRequest */
+        ModelConnectionTestRequest: {
+            /**
+             * Mode
+             * @default config
+             * @enum {string}
+             */
+            mode: "config" | "inference";
+        };
+        /** ModelConnectionTestResult */
+        ModelConnectionTestResult: {
+            /**
+             * Checks
+             * @default []
+             */
+            checks: components["schemas"]["ModelConnectionTestCheck"][];
+            /**
+             * Completion Tokens
+             * @default 0
+             */
+            completion_tokens: number;
+            /**
+             * Latency Ms
+             * @default 0
+             */
+            latency_ms: number;
+            /**
+             * Max Requests
+             * @default 0
+             */
+            max_requests: number;
+            /**
+             * Memory Extraction
+             * @default false
+             */
+            memory_extraction: boolean;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /** Mode */
+            mode: string;
+            /**
+             * Model
+             * @default
+             */
+            model: string;
+            /** Ok */
+            ok: boolean;
+            /** Profile Id */
+            profile_id: string;
+            /**
+             * Prompt Tokens
+             * @default 0
+             */
+            prompt_tokens: number;
+            /**
+             * Provider Id
+             * @default
+             */
+            provider_id: string;
+            /**
+             * Provider Name
+             * @default
+             */
+            provider_name: string;
+            /**
+             * Reply
+             * @default
+             */
+            reply: string;
+            /**
+             * Retries
+             * @default 0
+             */
+            retries: number;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * ModelPrice
          * @description One price version (the shape of ``_price()``).
@@ -18051,6 +18449,7 @@ export interface components {
         QueryRequest: {
             /** Agent Id */
             agent_id?: string | null;
+            call_limits?: components["schemas"]["CallLimitsRequest"] | null;
             /** Capability Context */
             capability_context?: {
                 [key: string]: unknown;
@@ -18065,6 +18464,8 @@ export interface components {
              * @default 5
              */
             limit: number;
+            /** Memory Extraction */
+            memory_extraction?: boolean | null;
             /** Model Profile Id */
             model_profile_id?: string | null;
             /**
@@ -18991,6 +19392,72 @@ export interface components {
             source: string;
             /** Tenant Id */
             tenant_id: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** RunModelCallsView */
+        RunModelCallsView: {
+            /**
+             * Authorizations
+             * @default []
+             */
+            authorizations: components["schemas"]["ModelCallAuthorizationView"][];
+            /** Run Id */
+            run_id: string;
+            /**
+             * Usage
+             * @default []
+             */
+            usage: components["schemas"]["RunModelUsageRow"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** RunModelUsageRow */
+        RunModelUsageRow: {
+            /**
+             * Cached Input Tokens
+             * @default 0
+             */
+            cached_input_tokens: number;
+            /**
+             * Completion Tokens
+             * @default 0
+             */
+            completion_tokens: number;
+            /** Cost Usd */
+            cost_usd?: number | null;
+            /**
+             * Latency Ms
+             * @default 0
+             */
+            latency_ms: number;
+            /**
+             * Model
+             * @default
+             */
+            model: string;
+            /**
+             * Prompt Tokens
+             * @default 0
+             */
+            prompt_tokens: number;
+            /** Purpose */
+            purpose: string;
+            /**
+             * Reasoning Tokens
+             * @default 0
+             */
+            reasoning_tokens: number;
+            /**
+             * Records
+             * @default 0
+             */
+            records: number;
+            /**
+             * Unknown Cost
+             * @default false
+             */
+            unknown_cost: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -20893,6 +21360,8 @@ export interface components {
             id: string;
             /** Objective */
             objective: string;
+            /** Project Id */
+            project_id?: string | null;
             /** Status */
             status: string;
             /** Supervisor Run Id */
@@ -23346,6 +23815,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                offset?: number;
             };
             header?: {
                 authorization?: string | null;
@@ -23515,6 +23985,9 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                q?: string;
+                roots_only?: boolean;
+                offset?: number;
             };
             header?: {
                 authorization?: string | null;
@@ -24684,6 +25157,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                offset?: number;
             };
             header?: {
                 authorization?: string | null;
@@ -34439,6 +34913,43 @@ export interface operations {
             };
         };
     };
+    test_model_profile_connection_api_model_profiles__profile_id__test_connection_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelConnectionTestRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelConnectionTestResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_model_providers_api_model_providers_get: {
         parameters: {
             query?: never;
@@ -36724,6 +37235,76 @@ export interface operations {
             };
         };
     };
+    list_run_deliveries_api_runs__run_id__deliveries_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryAttempt"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_run_delivery_api_runs__run_id__deliveries_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryAttemptCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryAttempt"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_run_events_api_runs__run_id__events_get: {
         parameters: {
             query?: {
@@ -36749,6 +37330,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_run_model_calls_api_runs__run_id__model_calls_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunModelCallsView"];
                 };
             };
             /** @description Validation Error */

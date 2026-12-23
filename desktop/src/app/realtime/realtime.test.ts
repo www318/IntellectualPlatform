@@ -170,6 +170,34 @@ describe("runRealtimeLoop", () => {
     expect(seen.items).toEqual([1]);
   });
 
+  it("clears the transient error after a successful recovery snapshot", async () => {
+    let opens = 0;
+    const source = rawSource(
+      () => {
+        opens += 1;
+        return (async function* (): AsyncGenerator<Raw> {
+          throw new Error("connection reset");
+        })();
+      },
+      {
+        recover: async () => ({
+          items: [{ id: 1 }],
+          cursor: 1,
+          terminal: true,
+        }),
+      },
+    );
+    const seen = collector();
+
+    await runRealtimeLoop(source, seen.handlers, new AbortController().signal);
+
+    expect(opens).toBe(1);
+    expect(seen.errors).toContain("connection reset");
+    expect(seen.errors.at(-1)).toBe("");
+    expect(seen.items).toEqual([1]);
+    expect(seen.states.at(-1)).toBe("closed");
+  });
+
   it("stops instead of retrying a deterministic 4xx failure", async () => {
     let opens = 0;
     const source = rawSource(() => {

@@ -203,9 +203,14 @@ export function getControlTask(taskId: string): Promise<TaskControlSnapshot> {
   return client.request<TaskControlSnapshot>(`/task-control/tasks/${encodeURIComponent(taskId)}`);
 }
 
-export function getControlTaskEvents(taskId: string, after = 0): Promise<TaskControlEventPage> {
+export function getControlTaskEvents(
+  taskId: string,
+  after = 0,
+  signal?: AbortSignal,
+): Promise<TaskControlEventPage> {
   return client.request<TaskControlEventPage>(
     `/task-control/tasks/${encodeURIComponent(taskId)}/events?after=${after}`,
+    { signal },
   );
 }
 

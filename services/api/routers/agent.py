@@ -642,6 +642,8 @@ class AgentRunListItem(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     id: str
+    parent_run_id: str | None = None
+    root_run_id: str | None = None
     question: str
     status: str
     created_at: Any = None
@@ -2526,21 +2528,78 @@ def get_agent_run_files_scope_audit(run_id: str, auth=Depends(current_user), db=
 
 @router.get("/api/agent/runs", response_model=list[AgentRunListItem], response_model_exclude_unset=True)
 def list_agent_runs(limit: int = Query(default=20, ge=1, le=100),
+                    q: str = Query(default="", max_length=120),
+                    roots_only: bool = Query(default=False),
+                    offset: int = Query(default=0, ge=0),
                     auth=Depends(current_user), db=Depends(get_db)):
-    """The signed-in user's recent runs, newest first.
+    """The signed-in user's recent runs, newest first unless searching.
 
     The workbench shows this as 最近任务；admin views use /api/tool-executions
     and the audit log instead, so this endpoint never widens to the tenant.
+    Optional `q` and `roots_only` power Command Center's historical task search
+    without changing the default recent-task response. With `q`, relevant
+    matches come first: exact root run id, then exact question or owning Agent
+    name, prefix matches, substring matches, root id fragments, and finally runs
+    found only through a delegated child. Ties stay newest first and `offset`
+    walks the same ranked order until a short page says there is nothing more.
     """
+    where = ["r.tenant_id=?", "r.user_id=?"]
+    params: list = [auth["tenant"], auth["sub"]]
+    keyword = q.strip()
+    rank_case = ""
+    rank_params: list = []
+    if keyword:
+        escaped = keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        prefix_pattern = f"{escaped}%"
+        contains_pattern = f"%{escaped}%"
+        # A TeamRun is also searchable by the agent a delegated child ran as.
+        where.append(
+            "(r.question ILIKE ? ESCAPE '\\' OR r.id::text ILIKE ? ESCAPE '\\' OR a.name ILIKE ? ESCAPE '\\' "
+            "OR EXISTS ("
+            "SELECT 1 FROM agent_runs c "
+            "LEFT JOIN agent_definitions ca ON ca.id=c.agent_id AND ca.tenant_id=c.tenant_id "
+            "WHERE c.tenant_id=r.tenant_id AND c.user_id=r.user_id AND c.id<>r.id "
+            "AND (c.root_run_id=r.id OR c.parent_run_id=r.id) "
+            "AND (c.question ILIKE ? ESCAPE '\\' OR c.id::text ILIKE ? ESCAPE '\\' OR ca.name ILIKE ? ESCAPE '\\')))"
+        )
+        params.extend([f"%{escaped}%"] * 6)
+        # Rank in SQL before LIMIT so page one holds the best matches and offset
+        # walks one stable order. Every pattern is escaped and parameterized.
+        rank_case = (
+            "CASE "
+            "WHEN r.id::text ILIKE ? ESCAPE '\\' THEN 0 "
+            "WHEN btrim(r.question) ILIKE ? ESCAPE '\\' "
+            "OR btrim(a.name) ILIKE ? ESCAPE '\\' THEN 1 "
+            "WHEN btrim(r.question) ILIKE ? ESCAPE '\\' "
+            "OR btrim(a.name) ILIKE ? ESCAPE '\\' THEN 2 "
+            "WHEN r.question ILIKE ? ESCAPE '\\' OR a.name ILIKE ? ESCAPE '\\' THEN 3 "
+            "WHEN r.id::text ILIKE ? ESCAPE '\\' THEN 4 "
+            "WHEN r.id::text ILIKE ? ESCAPE '\\' THEN 5 "
+            "ELSE 6 END"
+        )
+        rank_params = [
+            escaped,
+            escaped,
+            escaped,
+            prefix_pattern,
+            prefix_pattern,
+            contains_pattern,
+            contains_pattern,
+            prefix_pattern,
+            contains_pattern,
+        ]
+    if roots_only:
+        where.append("(r.root_run_id = r.id OR (r.root_run_id IS NULL AND r.parent_run_id IS NULL))")
     rows = db.execute(
-        "SELECT r.id,r.question,r.status,r.created_at,r.updated_at,r.conversation_id,r.agent_id,"
+        "SELECT r.id,r.parent_run_id,r.root_run_id,r.question,r.status,r.created_at,r.updated_at,r.conversation_id,r.agent_id,"
         "r.knowledge_base_id,r.permission_mode,r.definition_snapshot,a.name AS agent_name,k.name AS knowledge_base_name,"
         "(SELECT COUNT(*) FROM agent_run_steps s WHERE s.run_id=r.id) AS step_count "
         "FROM agent_runs r "
         "LEFT JOIN agent_definitions a ON a.id=r.agent_id AND a.tenant_id=r.tenant_id "
         "LEFT JOIN knowledge_bases k ON k.id=r.knowledge_base_id AND k.tenant_id=r.tenant_id "
-        "WHERE r.tenant_id=? AND r.user_id=? ORDER BY r.created_at DESC LIMIT ?",
-        (auth["tenant"], auth["sub"], limit),
+        f"WHERE {' AND '.join(where)} ORDER BY {rank_case + ', ' if rank_case else ''}"
+        "r.created_at DESC, r.id DESC LIMIT ? OFFSET ?",
+        (*params, *rank_params, limit, offset),
     ).fetchall()
     result = []
     for row in rows:
@@ -2577,6 +2636,7 @@ def list_agent_runs(limit: int = Query(default=20, ge=1, le=100),
     response_model_exclude_unset=True,
 )
 def list_agent_conversations(limit: int = Query(default=20, ge=1, le=100),
+                             offset: int = Query(default=0, ge=0),
                              auth=Depends(current_user), db=Depends(get_db)):
     """Conversation list for the workbench sidebar, with a last-message preview."""
     rows = db.execute(
@@ -2586,8 +2646,8 @@ def list_agent_conversations(limit: int = Query(default=20, ge=1, le=100),
         "AS last_role,(SELECT COUNT(*) FROM agent_messages m WHERE m.conversation_id=c.id) AS message_count "
         "FROM agent_conversations c "
         "LEFT JOIN knowledge_bases k ON k.id=c.knowledge_base_id AND k.tenant_id=c.tenant_id "
-        "WHERE c.tenant_id=? AND c.user_id=? ORDER BY c.updated_at DESC LIMIT ?",
-        (auth["tenant"], auth["sub"], limit),
+        "WHERE c.tenant_id=? AND c.user_id=? ORDER BY c.updated_at DESC, c.id DESC LIMIT ? OFFSET ?",
+        (auth["tenant"], auth["sub"], limit, offset),
     ).fetchall()
     return [dict(row) for row in rows]
 

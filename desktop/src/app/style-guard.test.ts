@@ -44,7 +44,7 @@ describe("style guard", () => {
       const text = readFileSync(file, "utf8");
       const imports = text.match(/import\s+"[^"]+\.css"/g) ?? [];
       for (const line of imports) {
-        expect(line).toMatch(/^import "(\.\.\/)+(tokens|style|herdr|enterprise|first-session|change-review|context-workspace|admin-workspace)\.css"$|^import "\.\/mount\.css"$/);
+        expect(line).toMatch(/^import "(\.\.\/)+(tokens|style|herdr|enterprise|first-session|change-review|context-workspace|admin-workspace|herdr-19-ipx-refresh)\.css"$|^import "\.\/mount\.css"$/);
       }
     }
   });
@@ -91,6 +91,19 @@ describe("design token guard", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("平台样式和页面源码不再引用已退休的旧别名", () => {
+    const legacy = /var\(\s*--(?:brand(?:-[a-z-]+)?|ink(?:-[23])?|muted(?:-2)?|line(?:-2)?|surface|panel(?:-soft)?|ok(?:-soft)?|warn(?:-soft)?|danger(?:-soft)?|info(?:-soft)?|radius(?:-(?:xs|sm|lg|xl))?|shadow(?:-(?:xs|sm|md|lg|brand))?|space-(?:1|2|3|4|5|6|8|10)|violet|cyan)(?![-\w])/g;
+    const offenders: string[] = [];
+    for (const { file, text } of platformCss) {
+      for (const match of text.matchAll(legacy)) offenders.push(`${file}: ${match[0]}`);
+    }
+    for (const file of sources) {
+      const text = readFileSync(file, "utf8");
+      for (const match of text.matchAll(legacy)) offenders.push(`${file.slice(APP_DIR.length)}: ${match[0]}`);
+    }
+    expect(offenders).toEqual([]);
+  });
+
   it("引用的 CSS 变量必须已定义，或带显式回退", () => {
     const files = readdirSync(root).filter((entry) => entry.endsWith(".css"));
     const defined = new Set<string>();
@@ -108,6 +121,30 @@ describe("design token guard", () => {
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  it("紧凑按钮的 28px 高度不会被基础 .btn 的 min-height 撑大", () => {
+    const text = readFileSync(join(root, "herdr-19-ipx-refresh.css"), "utf8");
+    const block = text.match(/\.btn\.sm\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(block).toMatch(/height:\s*var\(--ipx-control-h-xs\)/);
+    expect(block).toMatch(/min-height:\s*var\(--ipx-control-h-xs\)/);
+  });
+
+  it("Run Context Bar 的长标题只会收缩标题，不会挤压操作组或统计内容", () => {
+    const text = readFileSync(join(root, "herdr-19-ipx-refresh.css"), "utf8");
+    const actions = text.match(/\.acc-ctx-actions\s*\{([^}]*)\}/)?.[1] ?? "";
+    const stats = text.match(/\.acc-ctx-stats\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(actions).toMatch(/flex-wrap:\s*nowrap/);
+    expect(actions).toMatch(/flex-shrink:\s*0/);
+    expect(stats).toMatch(/flex:\s*1\s+0\s+auto/);
+    // Narrower than the one-line budget: wrap the whole header rather than clipping its contents.
+    expect(text).toContain("@media (max-width:1279px) { .acc-contextbar { flex-wrap:wrap; min-height:0; } }");
+  });
+
+  it("任务详情的单列卡片轨道可以被 nowrap 文本收缩，而不会撑破右列", () => {
+    const text = readFileSync(join(root, "style-05-tasks-knowledge.css"), "utf8");
+    const detailCol = text.match(/\.detail-col\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(detailCol).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/);
   });
 });
 

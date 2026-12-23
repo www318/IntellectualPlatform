@@ -712,3 +712,9 @@ def test_organization_departments_users_and_audit_admin_surface():
         assert len(client.get("/api/audit-logs?limit=1", headers=_headers(owner)).json()) == 1
         assert len(client.get("/api/audit-logs?limit=0", headers=_headers(owner)).json()) == 1
         assert client.get("/api/audit-logs?limit=not-a-number", headers=_headers(owner)).status_code == 422
+        first_page = client.get("/api/audit-logs?limit=2&offset=0", headers=_headers(owner)).json()
+        second_page = client.get("/api/audit-logs?limit=2&offset=2", headers=_headers(owner)).json()
+        assert first_page == entries[:2]
+        assert second_page == entries[2:4]
+        assert client.get("/api/audit-logs?limit=2&offset=100000", headers=_headers(owner)).json() == []
+        assert client.get("/api/audit-logs?limit=2&offset=-1", headers=_headers(owner)).status_code == 422

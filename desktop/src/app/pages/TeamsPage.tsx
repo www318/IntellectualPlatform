@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiError } from "@ipx/ui-contract";
 
 import type { RunEventItem, TeamBoard, TeamRunSummary, TeamTask } from "../../types";
-import { fmtTime, statusMeta } from "../../ui";
+import { fmtTime, runStatusMeta, statusMeta } from "../../ui";
 import { client } from "../api";
 import { useAuth } from "../auth";
 import { notifyRecoveryChanged, rememberRecoveryEntry } from "../recovery";
@@ -10,7 +10,7 @@ import { openRunEventStream } from "../realtime/run-events";
 import type { RunEventEnvelope as Envelope } from "../realtime/run-events";
 import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
 import { goBack, useNavigate } from "../router";
-import { Button, EmptyState, ErrorState, Insight, PageHead, StatsRow } from "../ui";
+import { Button, EmptyState, ErrorState, Insight, PageHead, RunStatusChip, StatsRow } from "../ui";
 import { CreateTeamRunDialog } from "./CreateTeamRunDialog";
 import { RunDeliveries } from "./RunDeliveries";
 
@@ -42,11 +42,6 @@ const COLUMNS: { key: TeamTask["column"]; label: string; tone: string }[] = [
 
 function replayDelay(speed: number): number {
   return Math.max(200, Math.round(900 / Math.max(1, speed)));
-}
-
-function StatusChip({ status }: { status: string }) {
-  const { label, tone } = statusMeta(status);
-  return <span className={`chip${tone ? ` ${tone}` : ""}`}>{label}</span>;
 }
 
 /** Keep the run picker in step with a board poll without replacing the whole list. */
@@ -85,7 +80,7 @@ function RunRow({
     <button className={`team-run${selected ? " active" : ""}`} type="button" onClick={onSelect}>
       <span className="team-run-top">
         <strong>{run.team_name || "Agent Team"}</strong>
-        <StatusChip status={run.status} />
+        <RunStatusChip status={run.status} />
       </span>
       <span className="team-run-objective">
         {run.objective.length > 70 ? `${run.objective.slice(0, 70)}…` : run.objective}
@@ -238,7 +233,8 @@ export function TeamsPage(props: { initialRunId?: string | null }) {
   const eventsLoading =
     Boolean(selectedRunId) &&
     (runEvents.connection === "connecting" || runEvents.connection === "live");
-  const eventsError = runEvents.error || null;
+  const eventsReconnecting =
+    runEvents.connection === "reconnecting" || runEvents.connection === "polling";
 
   const eventsRef = useRef(events);
   eventsRef.current = events;
@@ -248,6 +244,21 @@ export function TeamsPage(props: { initialRunId?: string | null }) {
   useEffect(() => {
     if (initialRunId) setSelectedRunId(initialRunId);
   }, [initialRunId]);
+
+  // Selecting another run invalidates its board before paint. Keep this keyed
+  // to selectedRunId only so manual refresh and polling can retain the current
+  // board while their request is in flight.
+  useLayoutEffect(() => {
+    setBoard(null);
+    setError(null);
+  }, [selectedRunId]);
+
+  // An active run polls its board; that refresh must not rewind a replay the
+  // user is stepping through or clear the task they selected.
+  useEffect(() => {
+    setReplay({ index: 0, playing: false, speed: replayRef.current.speed });
+    setTaskFilter(null);
+  }, [selectedRunId, reloadKey]);
 
   const lastEventSeq = events.reduce(
     (max, event) => Math.max(max, Number(event.aggregate_version) || 0),
@@ -307,8 +318,6 @@ export function TeamsPage(props: { initialRunId?: string | null }) {
       return;
     }
     let live = true;
-    setReplay({ index: 0, playing: false, speed: replayRef.current.speed });
-    setTaskFilter(null);
 
     client
       .request<TeamBoard>(`/team-runs/${encodeURIComponent(selectedRunId)}/board`)
@@ -420,7 +429,7 @@ export function TeamsPage(props: { initialRunId?: string | null }) {
               ? "本次团队运行全部任务完成；可在下方 Replay 按事件回放执行过程。"
               : board.run.status === "partial"
                 ? `本次团队运行部分失败${board.run.error ? `：${board.run.error}` : ""}；失败任务保留在看板最后一列。`
-                : `团队运行状态：${board.run.status}；看板会随任务更新。`
+                : `团队运行状态：${runStatusMeta(board.run.status).label}；看板会随任务更新。`
           }
           tone={board.stats.failed > 0 ? "warn" : "ok"}
         />
@@ -460,7 +469,7 @@ export function TeamsPage(props: { initialRunId?: string | null }) {
                   <h2>{board.run.team_name || "Agent Team"}</h2>
                   <div className="team-board-actions">
                     <span className="more">
-                      {board.run.status} · {board.run.total_tokens.toLocaleString()} tokens · ${board.run.total_cost_usd.toFixed(4)} · {fmtTime(board.run.created_at)}
+                      {runStatusMeta(board.run.status).label} · {board.run.total_tokens.toLocaleString()} tokens · ${board.run.total_cost_usd.toFixed(4)} · {fmtTime(board.run.created_at)}
                     </span>
                     {board.run.supervisor_run_id ? <Button size="sm" onClick={() => navigate("agent-command-center", board.run.supervisor_run_id)}>打开指挥中心</Button> : null}
                     {["running", "pending", "queued"].includes(board.run.status.toLowerCase()) ? <Button size="sm" onClick={() => void cancelSelectedRun()}>取消运行</Button> : null}
@@ -553,26 +562,42 @@ export function TeamsPage(props: { initialRunId?: string | null }) {
                     </button>
                   ))}
                 </div>
-                {eventsError ? (
-                  <div className="panel-body muted-box">{eventsError}</div>
-                ) : eventsLoading ? (
+                {runEvents.connection === "failed" ? (
+                  <div className="panel-body">
+                    <ErrorState
+                      title="事件流连接失败"
+                      message={runEvents.error || "实时事件订阅已停止，无法接收后续事件。"}
+                      retry={runEvents.reconnect}
+                      retryLabel="重新连接"
+                    />
+                  </div>
+                ) : eventsReconnecting ? (
+                  <div className="panel-body muted-box" role="status">
+                    正在重连事件流
+                  </div>
+                ) : null}
+                {eventsLoading ? (
                   <div className="panel-body muted-box">正在读取事件…</div>
-                ) : events.length === 0 ? (
+                ) : !eventsReconnecting &&
+                  runEvents.connection !== "failed" &&
+                  events.length === 0 ? (
                   <div className="panel-body muted-box">该运行没有事件记录（可能是升级前创建的旧运行）</div>
                 ) : (
-                  <div className="replay-list">
-                    {events.map((event, index) => (
-                      <EventLine
-                        key={`${event.event_id}-${index}`}
-                        event={event}
-                        active={index === replay.index}
-                        onJump={() => {
-                          stopPlayback();
-                          applyIndex(Number(event.aggregate_version) - 1);
-                        }}
-                      />
-                    ))}
-                  </div>
+                  events.length > 0 && (
+                    <div className="replay-list">
+                      {events.map((event, index) => (
+                        <EventLine
+                          key={`${event.event_id}-${index}`}
+                          event={event}
+                          active={index === replay.index}
+                          onJump={() => {
+                            stopPlayback();
+                            applyIndex(Number(event.aggregate_version) - 1);
+                          }}
+                        />
+                      ))}
+                    </div>
+                  )
                 )}
               </section>
             </>

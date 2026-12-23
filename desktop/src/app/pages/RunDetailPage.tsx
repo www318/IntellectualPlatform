@@ -10,7 +10,7 @@ import type {
   RunEventItem,
 } from "../../types";
 import type { GitFile } from "../../workspace";
-import { fmtBytes, fmtDuration, fmtTime, statusMeta, toast } from "../../ui";
+import { fmtBytes, fmtDuration, fmtTime, runStatusMeta, statusMeta, toast } from "../../ui";
 import { openFileDiff, revertLocalWrite, showRevertConflict } from "../../file-history";
 import { client, answerControlTask, cancelControlTask, getControlTask, getControlTaskEvents, resumeControlTask } from "../api";
 import type { TaskControlSnapshot } from "../api";
@@ -18,12 +18,24 @@ import { CONNECTION_META } from "../realtime/labels";
 import { openRunEventStream } from "../realtime/run-events";
 import type { RunEventEnvelope as Envelope } from "../realtime/run-events";
 import { useRealtimeEvents } from "../realtime/useRealtimeEvents";
-import { TraceFeed } from "../ui";
+import { ErrorState, EventReplayBar, RunStatusChip, TraceFeed, useEventReplay } from "../ui";
 import { goBack, useNavigate } from "../router";
 import { currentWorkspaceRoot } from "../workspace-root";
+import { fetchRunCost, fetchRunEventSummary, fetchRunLineageTree } from "./agent-command-center/api";
 import { RunTree } from "./agent-command-center/RunTree";
 import type { AgentNode } from "./agent-command-center/types";
+import { parseAllowedTools } from "./agent-command-center/allowedTools";
+import { parseCapability, summarizeCapabilityTools } from "./agent-command-center/capabilitySnapshot";
+import { parseFilesScope, RunFilesScopeValue } from "./agent-command-center/filesScope";
+import { effectiveRiskCeiling } from "./agent-command-center/riskPolicy";
+import {
+  runModelFromDefinition,
+  runNameFromDefinition,
+  summarizeRunDefinition,
+} from "./agent-command-center/runDefinition";
+import { verificationSummaryLabel } from "./agent-command-center/verificationSummary";
 import { RunDeliveries } from "./RunDeliveries";
+import { runDetailTraceEntry } from "./runDetailTrace";
 
 function toItem(envelope: Envelope, fallbackVersion: number): RunEventItem {
   return {
@@ -234,6 +246,10 @@ export function RunDetailPage({ runId }: { runId: string }) {
   const [control, setControl] = useState<TaskControlSnapshot | null>(null);
   const [controlBusy, setControlBusy] = useState(false);
   const [answerText, setAnswerText] = useState("");
+  const [metrics, setMetrics] = useState<{ tokens: number | null; costUsd: number | null } | null>(null);
+  const [metricsLoading, setMetricsLoading] = useState(true);
+  const [metricsError, setMetricsError] = useState<string | null>(null);
+  const [metricsVersion, setMetricsVersion] = useState(0);
 
   const runEvents = useRealtimeEvents<RunEventItem, Envelope>({
     key: runId,
@@ -244,17 +260,44 @@ export function RunDetailPage({ runId }: { runId: string }) {
       return { item, cursor: next, terminal: item.event_type === "done" };
     },
     keyOf: (item) => item.event_id,
-    recover: async (after) => {
-      const page = await getControlTaskEvents(runId, after);
-      return {
-        items: (page.events as unknown as Envelope[]).map((event) => toItem(event, after + 1)),
-        cursor: page.next_after ?? after,
-        terminal: page.terminal,
-      };
+    recover: async (after, signal) => {
+      const items: RunEventItem[] = [];
+      let cursor = after;
+      let terminal = false;
+      for (;;) {
+        const page = await getControlTaskEvents(runId, cursor, signal);
+        const pageStart = cursor;
+        terminal = page.terminal;
+        cursor = page.next_after ?? cursor;
+        items.push(
+          ...(page.events as unknown as Envelope[]).map((event, index) =>
+            toItem(event, pageStart + index + 1),
+          ),
+        );
+        // terminal 只说明 run 已结束，不代表这一页取完了全部事件。
+        // 终态快照继续翻页直到空页；非终态的尾部交给 SSE 从 cursor 续传。
+        if (!terminal || page.events.length === 0 || cursor <= pageStart) break;
+      }
+      return { items, cursor, terminal };
     },
   });
   const events = runEvents.items;
   const connection = runEvents.connection;
+  const eventReplay = useEventReplay(events.length, runId);
+  const replayActive = eventReplay.replayActive;
+  const replayIndex = eventReplay.replayIndex;
+  const displayedEvents = replayActive ? events.slice(0, replayIndex + 1) : events;
+  // 运行中的用量事件到达后即时更新 Token；快照/账本只负责补齐历史累计。
+  let liveTokens: number | null = null;
+  for (const event of events) {
+    if (event.event_type !== "execution.usage.reported") continue;
+    const payload = (event.payload ?? {}) as Record<string, unknown>;
+    liveTokens =
+      (liveTokens ?? 0) + Number(payload.prompt_tokens ?? 0) + Number(payload.completion_tokens ?? 0);
+  }
+  // 切换运行后，上一运行的 TaskControl 在下一份快照返回前仍留在 state 中。
+  // 只使用属于当前运行的快照，避免旧「恢复运行/取消任务」按钮落到新运行上。
+  const currentControl = control?.id === runId ? control : null;
 
   useEffect(() => {
     let alive = true;
@@ -278,14 +321,40 @@ export function RunDetailPage({ runId }: { runId: string }) {
     };
   }, [runId]);
 
-  // 血缘只读：旧运行可能没有 tree 记录，失败时隐藏而不是打断详情页。
+  // Token 与成本是只读补充指标：两项各自失败不阻断详情，也不把缺失记成 0。
+  useEffect(() => {
+    const controller = new AbortController();
+    setMetrics(null);
+    setMetricsError(null);
+    setMetricsLoading(true);
+    Promise.allSettled([
+      fetchRunEventSummary(runId, { signal: controller.signal }),
+      fetchRunCost(runId, { signal: controller.signal }),
+    ])
+      .then(([eventsResult, costResult]) => {
+        if (controller.signal.aborted) return;
+        const problems: string[] = [];
+        if (eventsResult.status === "rejected") problems.push("Token");
+        if (costResult.status === "rejected") problems.push("成本");
+        setMetrics({
+          tokens: eventsResult.status === "fulfilled" ? eventsResult.value.tokens : null,
+          costUsd: costResult.status === "fulfilled" ? costResult.value : null,
+        });
+        setMetricsError(problems.length ? `部分指标不可用：${problems.join("、")}` : null);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setMetricsLoading(false);
+      });
+    return () => controller.abort();
+  }, [runId, metricsVersion]);
+
+  // 血缘只读：子运行要先回到真正根节点才能看到完整 TeamRun 树；失败时隐藏而不是打断详情页。
   useEffect(() => {
     let alive = true;
     setLineage(undefined);
-    client
-      .request<{ runs?: AgentNode[] }>(`/runs/${encodeURIComponent(runId)}/tree`)
+    fetchRunLineageTree(runId)
       .then((tree) => {
-        if (alive) setLineage(tree.runs ?? []);
+        if (alive) setLineage(tree.runs);
       })
       .catch(() => {
         if (alive) setLineage(null);
@@ -434,6 +503,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
 
   function refreshDetail() {
     setLoading(true);
+    setMetricsVersion((version) => version + 1);
     client
       .request<AgentRunDetail>(`/agent/runs/${encodeURIComponent(runId)}`)
       .then((row) => {
@@ -514,12 +584,84 @@ export function RunDetailPage({ runId }: { runId: string }) {
   const workspaceFiles = workspaceChanges.filter(
     (file) => !changeFiles.some((change) => change.path === file.path),
   );
-  const meta = statusMeta(detail.status);
-  const controlStatus = control?.status || detail.status;
+  const meta = runStatusMeta(detail.status);
+  const controlStatus = currentControl?.status || detail.status;
   const terminal = ["succeeded", "failed", "cancelled"].includes(controlStatus);
   const title = detail.question?.trim() || "（无问题描述）";
+  const agentName = runNameFromDefinition(detail);
+  const agentLabel = agentName || detail.agent_id?.trim() || "未提供";
+  const agentSubtitle = agentName || (detail.agent_id?.trim() ? detail.agent_id.trim().slice(0, 8) : "未提供");
+  const modelLabel =
+    detail.model?.trim() || detail.model_profile_name?.trim() || runModelFromDefinition(detail) || "未提供";
+  const knowledgeBaseId = detail.knowledge_base_id?.trim() || null;
+  const knowledgeBaseSubtitle = knowledgeBaseId ? knowledgeBaseId.slice(0, 8) : "未提供";
+  const agentVersionId = detail.agent_version_id?.trim() || null;
+  const projectId = detail.project_id?.trim() || null;
+  const taskId = detail.task_id?.trim() || null;
+  const allowedTools = parseAllowedTools(detail.allowed_tools);
+  const allowedToolsMissingTitle =
+    detail.allowed_tools == null
+      ? "运行详情未提供 allowed_tools"
+      : "运行详情 allowed_tools 无法解析";
+  const recordedRisk = detail.max_risk_level?.trim().toUpperCase() || null;
+  const riskCeiling = effectiveRiskCeiling(detail, null);
+  const riskTightened = Boolean(riskCeiling && recordedRisk && riskCeiling !== recordedRisk);
+  const riskTightenedBy = detail.permission_mode === "read_only" ? "只读模式" : "restricted 沙箱";
+  const sandboxProfile = detail.sandbox_profile?.trim() || null;
+  const worktreeId = detail.worktree_id?.trim() || null;
+  const deviceId = detail.device_id?.trim() || null;
+  const filesScope = parseFilesScope(detail.files_scope);
+  const filesScopeMissingTitle =
+    detail.files_scope == null ? "运行详情未提供 files_scope" : "运行详情 files_scope 无法解析";
+  const leaseGeneration = detail.lease_generation ?? null;
+  const resumeOwner = detail.resume_owner?.trim() || null;
+  const resumeLeaseExpiresAt = detail.resume_lease_expires_at?.trim() || null;
+  const verificationSummary = detail.verification_summary?.trim() || null;
+  const capability = parseCapability(detail.capability_snapshot_json);
+  const capabilityTools = capability ? summarizeCapabilityTools(capability) : null;
+  const capabilityMode = capability?.mode?.trim() || null;
+  const capabilityHarness = capability?.harness?.trim() || null;
+  const capabilityMissingTitle =
+    detail.capability_snapshot_json == null
+      ? "运行详情未提供 capability_snapshot_json"
+      : "运行详情 capability_snapshot_json 无法解析";
+  const definition = summarizeRunDefinition(detail);
+  const definitionHasData =
+    definition !== null &&
+    Boolean(
+      definition.name ||
+        definition.agentVersion ||
+        definition.runModel ||
+        definition.description ||
+        definition.maxSteps !== null ||
+        (definition.tools?.length ?? 0) > 0,
+    );
+  const definitionMore = definition
+    ? definitionHasData
+      ? `${definition.name ?? "未命名定义"}${definition.agentVersion ? ` v${definition.agentVersion}` : ""} · ${definition.tools?.length ?? 0} 项工具`
+      : "空快照"
+    : "未提供";
+  const definitionMissingTitle =
+    detail.definition_snapshot == null
+      ? "运行详情未提供 definition_snapshot"
+      : "运行详情 definition_snapshot 无法解析";
+  const rootRunId = detail.root_run_id?.trim() || null;
+  const parentRunId = detail.parent_run_id?.trim() || null;
+  const delegationDepth = detail.delegation_depth ?? null;
+  const childSequence = detail.child_sequence ?? null;
+  const delegationStepId = detail.delegation_step_id?.trim() || null;
   const connectionMeta = CONNECTION_META[connection];
   const eventsError = error ?? runEvents.error;
+  const elapsed = fmtDuration(detail.created_at, detail.updated_at);
+  const totalTokens = liveTokens ?? metrics?.tokens ?? null;
+  const tokenLabel =
+    metricsLoading && liveTokens === null
+      ? "…"
+      : totalTokens === null
+        ? "未提供"
+        : totalTokens.toLocaleString("zh-CN");
+  const costLabel =
+    metricsLoading ? "…" : metrics?.costUsd == null ? "未提供" : `$${metrics.costUsd.toFixed(4)}`;
 
   return (
     <section className="view active" data-panel="task-detail">
@@ -532,7 +674,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
         </button>
         <div style={{ minWidth: 0 }}>
           <h1>{title.length > 72 ? `${title.slice(0, 72)}…` : title}</h1>
-          <p>{`${detail.id.slice(0, 8)} · 自动路由 · 全部知识库 · ${fmtTime(null)}`}</p>
+          <p>{`${detail.id.slice(0, 8)} · ${agentSubtitle} · ${knowledgeBaseSubtitle} · ${fmtTime(detail.created_at)}`}</p>
         </div>
         <div className="actions">
           {connection ? (
@@ -540,8 +682,8 @@ export function RunDetailPage({ runId }: { runId: string }) {
               {connectionMeta.label}
             </span>
           ) : null}
-          <StatusChip status={detail.status} />
-          {control?.actions.cancel?.supported && !terminal ? (
+          <RunStatusChip status={detail.status} />
+          {currentControl?.actions.cancel?.supported && !terminal ? (
             <button
               className="btn sm"
               type="button"
@@ -551,7 +693,7 @@ export function RunDetailPage({ runId }: { runId: string }) {
               取消任务
             </button>
           ) : null}
-          {control?.actions.resume?.supported && controlStatus === "waiting_approval" ? (
+          {currentControl?.actions.resume?.supported && controlStatus === "waiting_approval" ? (
             <button
               className="btn sm primary"
               type="button"
@@ -567,6 +709,15 @@ export function RunDetailPage({ runId }: { runId: string }) {
         </div>
       </div>
 
+      {connection === "failed" ? (
+        <ErrorState
+          title="事件流连接失败"
+          message={runEvents.error || "实时事件订阅已停止，无法接收后续事件。"}
+          retry={runEvents.reconnect}
+          retryLabel="重新连接"
+        />
+      ) : null}
+
       <div className="detail-grid">
         <div className="detail-col">
           <section className="panel">
@@ -581,15 +732,15 @@ export function RunDetailPage({ runId }: { runId: string }) {
                 <dt>步骤数</dt>
                 <dd>{steps.length}</dd>
                 <dt>Agent</dt>
-                <dd>自动路由</dd>
+                <dd title={detail.agent_id ? `Agent ID: ${detail.agent_id}` : undefined}>{agentLabel}</dd>
                 <dt>模型</dt>
-                <dd title="">平台默认模型</dd>
+                <dd>{modelLabel}</dd>
                 <dt>知识库</dt>
-                <dd>—</dd>
+                <dd className={knowledgeBaseId ? "mono" : undefined}>{knowledgeBaseId || "未提供"}</dd>
                 <dt>开始</dt>
-                <dd>{fmtTime(null)}</dd>
+                <dd>{fmtTime(detail.created_at)}</dd>
                 <dt>更新</dt>
-                <dd>{fmtTime(null)}</dd>
+                <dd>{fmtTime(detail.updated_at)}</dd>
                 <dt>会话</dt>
                 <dd className="mono">{detail.conversation_id || "—"}</dd>
                 <dt>权限模式</dt>
@@ -598,25 +749,303 @@ export function RunDetailPage({ runId }: { runId: string }) {
                     detail.permission_mode ||
                     "default"}
                 </dd>
+                <dt>工具白名单</dt>
+                <dd>
+                  {allowedTools === null ? (
+                    <span title={allowedToolsMissingTitle}>未提供</span>
+                  ) : allowedTools.length ? (
+                    <code title="运行详情中的 allowed_tools">{allowedTools.join("、")}</code>
+                  ) : (
+                    <span title="运行详情 allowed_tools 为空：不按工具名称设置白名单；仍受风险上限与沙箱约束">
+                      未限制（空名单）
+                    </span>
+                  )}
+                </dd>
+                <dt>风险天花板</dt>
+                <dd>
+                  {riskCeiling ? (
+                    <span
+                      title={`生效上限=${riskCeiling}；运行记录 max_risk_level=${recordedRisk ?? "未提供"}${
+                        riskTightened ? `；由${riskTightenedBy}进一步收紧` : ""
+                      }`}
+                    >
+                      {riskCeiling}
+                      {riskTightened ? (
+                        <small className="acc-kv-hint">
+                          由{riskTightenedBy}收紧（记录 {recordedRisk}）
+                        </small>
+                      ) : null}
+                    </span>
+                  ) : (
+                    <span title="运行详情未提供 max_risk_level">未提供</span>
+                  )}
+                </dd>
+                <dt>沙箱档位</dt>
+                <dd>
+                  {sandboxProfile ? (
+                    <code title="运行详情中的 sandbox_profile">{sandboxProfile}</code>
+                  ) : (
+                    <span title="运行详情未提供 sandbox_profile">未提供</span>
+                  )}
+                </dd>
+                <dt>审批次数</dt>
+                <dd>
+                  {detail.approval_count == null ? (
+                    <span title="运行详情未提供 approval_count">未提供</span>
+                  ) : (
+                    <span title="运行详情中的 approval_count">{detail.approval_count}</span>
+                  )}
+                </dd>
+                <dt>续跑次数</dt>
+                <dd>
+                  {detail.resume_count == null ? (
+                    <span title="运行详情未提供 resume_count">未提供</span>
+                  ) : (
+                    <span title="运行详情中的 resume_count">{detail.resume_count}</span>
+                  )}
+                </dd>
+                <dt>租约代次</dt>
+                <dd>
+                  {leaseGeneration == null ? (
+                    <span title="运行详情未提供 lease_generation">未提供</span>
+                  ) : (
+                    <span title="运行详情中的 lease_generation">{leaseGeneration}</span>
+                  )}
+                </dd>
+                <dt>租约持有者</dt>
+                <dd>
+                  {resumeOwner ? (
+                    <code title="运行详情中的 resume_owner">{resumeOwner}</code>
+                  ) : (
+                    <span title="运行详情未提供 resume_owner">未提供</span>
+                  )}
+                </dd>
+                <dt>租约到期</dt>
+                <dd>
+                  {resumeLeaseExpiresAt ? (
+                    <span title="运行详情中的 resume_lease_expires_at">
+                      {fmtTime(resumeLeaseExpiresAt)}
+                    </span>
+                  ) : (
+                    <span title="运行详情未提供 resume_lease_expires_at">未提供</span>
+                  )}
+                </dd>
+                <dt>Agent 版本</dt>
+                <dd className={agentVersionId ? "mono" : undefined}>
+                  {agentVersionId ? (
+                    <code title="运行详情中的 agent_version_id">{agentVersionId}</code>
+                  ) : (
+                    <span title="运行详情未提供 agent_version_id">未提供</span>
+                  )}
+                </dd>
+                <dt>项目</dt>
+                <dd className={projectId ? "mono" : undefined}>
+                  {projectId ? (
+                    <code title="运行详情中的 project_id">{projectId}</code>
+                  ) : (
+                    <span title="运行详情未提供 project_id">未提供</span>
+                  )}
+                </dd>
+                <dt>任务</dt>
+                <dd className={taskId ? "mono" : undefined}>
+                  {taskId ? (
+                    <code title="运行详情中的 task_id">{taskId}</code>
+                  ) : (
+                    <span title="运行详情未提供 task_id">未提供</span>
+                  )}
+                </dd>
+                <dt>Worktree</dt>
+                <dd className={worktreeId ? "mono" : undefined}>
+                  {worktreeId ? (
+                    <code title="运行详情中的 worktree_id">{worktreeId}</code>
+                  ) : (
+                    <span title="运行详情未提供 worktree_id">未提供</span>
+                  )}
+                </dd>
+                <dt>设备</dt>
+                <dd className={deviceId ? "mono" : undefined}>
+                  {deviceId ? (
+                    <code title="运行详情中的 device_id">{deviceId}</code>
+                  ) : (
+                    <span title="运行详情未提供 device_id">未提供</span>
+                  )}
+                </dd>
+                <dt>Files Scope</dt>
+                <dd>
+                  <RunFilesScopeValue scope={filesScope} missingTitle={filesScopeMissingTitle} />
+                </dd>
                 <dt>失败步骤</dt>
                 <dd>{failedSteps}</dd>
+                <dt>耗时</dt>
+                <dd title="创建到最近一次更新的真实时间">{elapsed === "—" ? "未提供" : elapsed}</dd>
+                <dt>Token</dt>
+                <dd title="该运行全部 execution.usage.reported 的 prompt + completion">{tokenLabel}</dd>
+                <dt>成本</dt>
+                <dd title="按 execution_id 归集的成本账本">{costLabel}</dd>
                 <dt>暂停能力</dt>
-                <dd>{control?.actions.pause?.reason || "当前 Harness 不支持运行中暂停"}</dd>
+                <dd>{currentControl?.actions.pause?.reason || "当前 Harness 不支持运行中暂停"}</dd>
               </dl>
+              {metricsError ? (
+                <p className="muted-box" role="status">
+                  {metricsError}。缺失的指标会明确显示为「未提供」。
+                </p>
+              ) : null}
             </div>
           </section>
 
-          {control?.pending_question ? (
+          <section className="panel">
+            <div className="panel-head">
+              <h2>能力快照</h2>
+              <span className="more">
+                {capability
+                  ? `${capability.tools.length} 项工具 · ${capability.skills.length} 项技能`
+                  : "未提供"}
+              </span>
+            </div>
+            <div className="panel-body">
+              {capability && capabilityTools ? (
+                <dl className="kv two">
+                  <dt>能力模式</dt>
+                  <dd>
+                    {capabilityMode ? (
+                      <code title="运行详情中的 capability_snapshot_json.mode">{capabilityMode}</code>
+                    ) : (
+                      <span title="能力快照未提供 mode">未提供</span>
+                    )}
+                  </dd>
+                  <dt>Harness</dt>
+                  <dd>
+                    {capabilityHarness ? (
+                      <code title="运行详情中的 capability_snapshot_json.harness">{capabilityHarness}</code>
+                    ) : (
+                      <span title="能力快照未提供 harness">未提供</span>
+                    )}
+                  </dd>
+                  <dt>技能快照</dt>
+                  <dd>
+                    {capability.skills.length > 0 ? (
+                      <span
+                        className="acc-skill-list"
+                        title="运行详情中的 capability_snapshot_json.skills"
+                      >
+                        {capability.skills.slice(0, 4).map((skill, index) => (
+                          <code key={skill.id ?? skill.name ?? index} title={skill.id ?? undefined}>
+                            {skill.name || skill.id || "未命名技能"}
+                            {skill.version ? ` v${skill.version}` : ""}
+                            {skill.pinned ? " · pinned" : ""}
+                          </code>
+                        ))}
+                        {capability.skills.length > 4 ? (
+                          <small>+{capability.skills.length - 4}</small>
+                        ) : null}
+                      </span>
+                    ) : (
+                      <span title="能力快照未包含 skills">无技能</span>
+                    )}
+                  </dd>
+                  <dt>工具快照</dt>
+                  <dd>
+                    <span title="从 capability_snapshot_json.tools 逐项统计；不采用 summary 汇总">
+                      {`可用 ${capabilityTools.available} · 需审批 ${capabilityTools.requiresApproval} · 不可用 ${capabilityTools.unavailable} · 未知 ${capabilityTools.unknown}`}
+                    </span>
+                  </dd>
+                </dl>
+              ) : (
+                <div className="muted-box" title={capabilityMissingTitle}>
+                  {capabilityMissingTitle}
+                </div>
+              )}
+            </div>
+          </section>
+
+          <section className="panel">
+            <div className="panel-head">
+              <h2>运行定义</h2>
+              <span className="more">{definitionMore}</span>
+            </div>
+            <div className="panel-body">
+              {definition ? (
+                <dl className="kv two">
+                  <dt>定义名称</dt>
+                  <dd>
+                    {definition.name ? (
+                      <code title="运行详情中的 definition_snapshot.name">{definition.name}</code>
+                    ) : (
+                      <span title="运行定义快照未提供 name">未提供</span>
+                    )}
+                  </dd>
+                  <dt>定义版本</dt>
+                  <dd>
+                    {definition.agentVersion ? (
+                      <code title="运行详情中的 definition_snapshot.agent_version">
+                        {`v${definition.agentVersion}`}
+                      </code>
+                    ) : (
+                      <span title="运行定义快照未提供 agent_version">未提供</span>
+                    )}
+                  </dd>
+                  <dt>定义模型</dt>
+                  <dd>
+                    {definition.runModel ? (
+                      <code title="运行详情中的 definition_snapshot.run_model">
+                        {definition.runModel}
+                      </code>
+                    ) : (
+                      <span title="运行定义快照未提供 run_model">未提供</span>
+                    )}
+                  </dd>
+                  <dt>最大步数</dt>
+                  <dd>
+                    {definition.maxSteps !== null ? (
+                      <span title="运行详情中的 definition_snapshot.max_steps">
+                        {definition.maxSteps}
+                      </span>
+                    ) : (
+                      <span title="运行定义快照未提供 max_steps">未提供</span>
+                    )}
+                  </dd>
+                  <dt>定义工具</dt>
+                  <dd>
+                    {definition.tools && definition.tools.length > 0 ? (
+                      <span title="运行详情中的 definition_snapshot.tools">
+                        {definition.tools.length <= 6
+                          ? `${definition.tools.length} 项：${definition.tools.join("、")}`
+                          : `${definition.tools.length} 项（显示前 6 项）：${definition.tools.slice(0, 6).join("、")}`}
+                      </span>
+                    ) : (
+                      <span title="运行定义快照未提供 tools">未提供</span>
+                    )}
+                  </dd>
+                  <dt>定义说明</dt>
+                  <dd>
+                    {definition.description ? (
+                      <span title="运行详情中的 definition_snapshot.description">
+                        {definition.description}
+                      </span>
+                    ) : (
+                      <span title="运行定义快照未提供 description">未提供</span>
+                    )}
+                  </dd>
+                </dl>
+              ) : (
+                <div className="muted-box" title={definitionMissingTitle}>
+                  {definitionMissingTitle}
+                </div>
+              )}
+            </div>
+          </section>
+
+          {currentControl?.pending_question ? (
             <section className="panel">
               <div className="panel-head">
                 <h2>等待回答</h2>
                 <span className="more">运行已暂停</span>
               </div>
               <div className="panel-body">
-                <p>{control.pending_question.question}</p>
-                {control.pending_question.options.length > 0 ? (
+                <p>{currentControl.pending_question.question}</p>
+                {currentControl.pending_question.options.length > 0 ? (
                   <div className="actions" style={{ flexWrap: "wrap", marginBottom: 8 }}>
-                    {control.pending_question.options.map((option) => (
+                    {currentControl.pending_question.options.map((option) => (
                       <button
                         className="btn sm"
                         type="button"
@@ -929,6 +1358,70 @@ export function RunDetailPage({ runId }: { runId: string }) {
               ) : (
                 <div className="muted-box">该运行没有父/子运行记录。</div>
               )}
+              <dl className="kv two detail-block" aria-label="委派元数据">
+                <dt>委派层级</dt>
+                <dd>
+                  {delegationDepth == null ? (
+                    <span title="运行详情未提供 delegation_depth">未提供</span>
+                  ) : (
+                    <span title="运行详情中的 delegation_depth">{delegationDepth}</span>
+                  )}
+                </dd>
+                <dt>子运行序号</dt>
+                <dd>
+                  {childSequence == null ? (
+                    <span title="运行详情未提供 child_sequence">未提供</span>
+                  ) : (
+                    <span title="运行详情中的 child_sequence">{childSequence}</span>
+                  )}
+                </dd>
+                <dt>根运行</dt>
+                <dd>
+                  {rootRunId ? (
+                    rootRunId === runId ? (
+                      <code title="运行详情中的 root_run_id">{rootRunId}</code>
+                    ) : (
+                      <button
+                        type="button"
+                        className="linklike"
+                        title="运行详情中的 root_run_id"
+                        onClick={() => navigate("task-detail", rootRunId)}
+                      >
+                        {rootRunId}
+                      </button>
+                    )
+                  ) : (
+                    <span title="运行详情未提供 root_run_id">未提供</span>
+                  )}
+                </dd>
+                <dt>父运行</dt>
+                <dd>
+                  {parentRunId ? (
+                    parentRunId === runId ? (
+                      <code title="运行详情中的 parent_run_id">{parentRunId}</code>
+                    ) : (
+                      <button
+                        type="button"
+                        className="linklike"
+                        title="运行详情中的 parent_run_id"
+                        onClick={() => navigate("task-detail", parentRunId)}
+                      >
+                        {parentRunId}
+                      </button>
+                    )
+                  ) : (
+                    <span title="运行详情中的 parent_run_id 为空">根运行</span>
+                  )}
+                </dd>
+                <dt>委派步骤</dt>
+                <dd>
+                  {delegationStepId ? (
+                    <code title="运行详情中的 delegation_step_id">{delegationStepId}</code>
+                  ) : (
+                    <span title="运行详情未提供 delegation_step_id">未提供</span>
+                  )}
+                </dd>
+              </dl>
             </div>
           </section>
 
@@ -949,7 +1442,17 @@ export function RunDetailPage({ runId }: { runId: string }) {
               <dl className="kv">
                 <dt>运行状态</dt>
                 <dd>
-                  <StatusChip status={detail.status} />
+                  <RunStatusChip status={detail.status} />
+                </dd>
+                <dt>验证摘要</dt>
+                <dd>
+                  {verificationSummary ? (
+                    <span title="运行详情中的 verification_summary">
+                      {verificationSummaryLabel(verificationSummary)}
+                    </span>
+                  ) : (
+                    <span title="运行详情未提供 verification_summary">未提供</span>
+                  )}
                 </dd>
                 <dt>成功步骤</dt>
                 <dd>{steps.filter((step) => stepSucceeded(step.status) && !step.error).length}</dd>
@@ -967,41 +1470,44 @@ export function RunDetailPage({ runId }: { runId: string }) {
             <div className="panel-head">
               <h2>执行事件</h2>
               <span className="more">
-                {events.length > 0
-                  ? `${events.length} 条 · #${events[events.length - 1].aggregate_version}`
-                  : "无记录"}
+                {replayActive
+                  ? `${replayIndex + 1} / ${events.length} 条`
+                  : events.length > 0
+                    ? `${events.length} 条 · #${events[events.length - 1].aggregate_version}`
+                    : "无记录"}
               </span>
             </div>
             {events.length > 0 ? (
-              <TraceFeed
-                entries={events.slice(-200).map((event) => {
-                  const payload = event.payload as Record<string, unknown>;
-                  const detail = [
-                    payload.tool ? String(payload.tool) : "",
-                    payload.step_id ? `步骤 ${String(payload.step_id)}` : "",
-                    payload.error ? String(payload.error).slice(0, 80) : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" · ");
-                  return {
-                    id: `${event.event_id}-${event.aggregate_version}`,
-                    sequence: event.aggregate_version,
-                    timestamp: event.occurred_at,
-                    type: event.event_type,
-                    detail,
-                    durationMs: typeof payload.latency_ms === "number" ? payload.latency_ms : null,
-                    status: typeof payload.status === "string" ? payload.status : null,
-                  };
-                })}
-                showSequence
-                scrollable
-                maxHeight={300}
-              />
+              <>
+                <div className="panel-body run-detail-event-replay">
+                  <EventReplayBar
+                    active={replayActive}
+                    index={replayIndex}
+                    playing={eventReplay.replay.playing}
+                    speed={eventReplay.replay.speed}
+                    total={events.length}
+                    hint="按当前事件逐步回放；不会改变运行状态。"
+                    onStart={eventReplay.start}
+                    onStep={eventReplay.step}
+                    onTogglePlay={eventReplay.togglePlay}
+                    onSpeedChange={eventReplay.setSpeed}
+                    onExit={eventReplay.exit}
+                  />
+                </div>
+                <TraceFeed
+                  entries={displayedEvents.slice(-200).map(runDetailTraceEntry)}
+                  showSequence
+                  scrollable
+                  maxHeight={300}
+                />
+              </>
             ) : (
               <div className="panel-body muted-box">
-                {eventsError
-                  ? eventsError
-                  : connection === "connecting"
+                {connection === "failed"
+                  ? "事件流连接失败；重新连接后会重新读取执行事件。"
+                  : eventsError
+                    ? eventsError
+                    : connection === "connecting"
                     ? "正在读取持久化事件…"
                     : detail.status === "queued" ||
                         detail.status === "running" ||
@@ -1030,7 +1536,9 @@ export function RunDetailPage({ runId }: { runId: string }) {
               <h2>说明</h2>
             </div>
             <div className="panel-body muted-box">
-              Token、成本与生成文件需要运行明细接口提供额外字段，当前先展示已有数据。
+              Token 为 execution.usage.reported 事件中 prompt + completion
+              的合计，成本按 execution_id 汇总成本账本；没有记录时显示「未提供」，不按 0
+              计算。生成文件来自本轮工具回执与工作区状态。
             </div>
           </section>
         </div>

@@ -30,6 +30,7 @@ interface Props {
   selectedRunId: string | null;
   connection: RealtimeConnection;
   error: string | null;
+  onReconnect: () => void;
 }
 
 const FILTERS: Array<{ key: "all" | "errors" | "tools"; label: string }> = [
@@ -73,6 +74,7 @@ export function ExecutionTimeline({
   selectedRunId,
   connection,
   error,
+  onReconnect,
 }: Props) {
   const names = useMemo(() => {
     const map = new Map<string, string>();
@@ -214,9 +216,14 @@ export function ExecutionTimeline({
       </header>
 
       {error ? (
-        <p className="acc-timeline-note" role="status">
-          事件连接异常：{error}。已收到的事件仍保留，连接恢复后会按 sequence 续传。
-        </p>
+        <div className="acc-timeline-note" role="alert">
+          <span>
+            事件连接异常：{error}。已收到的事件仍保留；重新连接会重新读取运行事件。
+          </span>
+          <Button size="sm" variant="secondary" onClick={onReconnect}>
+            重新连接
+          </Button>
+        </div>
       ) : null}
 
       {domain && lanes.length ? (
@@ -296,7 +303,9 @@ export function ExecutionTimeline({
               durationMs: entry.duration_ms,
               lane: names.get(entry.run_id) ?? entry.run_id.slice(0, 8),
               laneId: entry.run_id,
-              status: entry.status,
+              // 事件里的 payload.status 是事件发生时的运行快照，不是当前位置的
+              // 运行状态。历史事件行不再把它显示成「运行中」；当前状态由上方
+              // 泳道和画布/Inspector 的 run 真值呈现。
             }))}
             onLaneClick={onJumpToRun}
             activeLaneId={selectedRunId}

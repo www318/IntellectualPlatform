@@ -6,6 +6,7 @@ import { applyEvent, type ChatFileContext, type ChatStreamEvent, type ChatTurn }
 import { processFromRunEvents, processUsage } from "./process";
 import { type FrozenChatContext } from "@ipx/ui-contract";
 import { turnId, basename, sleep, explicitModelProfileId, modelSelectionIssue, callLimitsPayload } from "./chat-panel-utils";
+import { loadCompleteRunEvents } from "./chat-history-events";
 
 import type { ChatPanelCore } from "./useChatPanelCore";
 
@@ -207,6 +208,29 @@ export function useChatPanelStream(core: ChatPanelCore) {
         const finish = (patch: Partial<ChatTurn>) => {
           finishTurn(assistantId, { streaming: false, runId, ...patch });
         };
+        const terminal =
+          status === "completed" ||
+          status === "failed" ||
+          status === "cancelled" ||
+          status === "waiting_approval" ||
+          status === "waiting_input";
+        if (terminal) {
+          try {
+            const remaining = await loadCompleteRunEvents(runId, after);
+            if (token !== turnTokenRef.current) return;
+            if (remaining.length) {
+              collected = [...collected, ...remaining];
+              const usage = processUsage(collected);
+              patchTurn(assistantId, {
+                process: processFromRunEvents(collected),
+                runId,
+                ...(usage ? { usage } : {}),
+              });
+            }
+          } catch {
+            // 事件只是过程信息，读取失败不应阻止状态收尾。
+          }
+        }
         if (status === "completed") {
           finish({ text: detail.answer || "（没有返回答案）" });
           setPendingQuestion(null);
@@ -293,13 +317,11 @@ export function useChatPanelStream(core: ChatPanelCore) {
             turn.approvalId
               ? client.request<ToolApproval>(`/tool-approvals/${encodeURIComponent(turn.approvalId)}`)
               : Promise.resolve(null),
-            client.request<RunEventPage>(
-              `/runs/${encodeURIComponent(turn.runId)}/events?format=json&after=0&limit=200`,
-            ),
+            loadCompleteRunEvents(turn.runId),
           ]);
           if (!alive) return;
-          if (eventsResult.status === "fulfilled" && eventsResult.value.events?.length) {
-            const events = eventsResult.value.events;
+          if (eventsResult.status === "fulfilled" && eventsResult.value.length) {
+            const events = eventsResult.value;
             const usage = processUsage(events);
             patchTurn(turn.id, {
               process: processFromRunEvents(events),

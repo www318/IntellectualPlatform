@@ -121,16 +121,56 @@ export interface AgentRunDetail {
   answer?: string | null;
   error?: string | null;
   agent_id?: string | null;
-  knowledge_base_id?: string;
+  agent_version_id?: string | null;
+  knowledge_base_id?: string | null;
+  project_id?: string | null;
+  task_id?: string | null;
   conversation_id?: string | null;
+  /** 持久化的委派血缘与子运行序号；旧运行可能没有记录。 */
+  root_run_id?: string | null;
+  parent_run_id?: string | null;
+  delegation_depth?: number | null;
+  child_sequence?: number | null;
+  delegation_step_id?: string | null;
+  /** 续跑/接管的租约代次与当前持有者；完成后所有者与到期时间可能被清空。 */
+  lease_generation?: number | null;
+  resume_owner?: string | null;
+  resume_lease_expires_at?: string | null;
+  /** Persisted tool-name allowlist; empty means no name restriction, not unrestricted execution. */
+  allowed_tools?: string | string[] | null;
   permission_mode?: PermissionMode;
   model_profile_name?: string | null;
   model?: string | null;
   model_provider_name?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  /** Persisted definition snapshot (including the actual name and run_model chosen for this run). */
+  definition_snapshot?: string | Record<string, unknown> | null;
   steps: AgentRunStep[];
   pending_approval_id?: string | null;
   approval_count?: number;
   resume_count?: number;
+  verification_summary?: string | null;
+  /** 运行启动时保存的能力快照（工具可用性与选中的技能），JSON 字符串。 */
+  capability_snapshot_json?: string | null;
+  /** 运行落库时记录的风险上限与沙箱档位；实际生效上限还可能被只读/restricted 收紧。 */
+  max_risk_level?: string | null;
+  sandbox_profile?: string | null;
+  /** 运行绑定的 worktree / 设备；旧运行可能没有记录。 */
+  worktree_id?: string | null;
+  device_id?: string | null;
+  /** 运行记录保存的受控文件访问范围；接口通常按 JSON 字符串返回。 */
+  files_scope?:
+    | string
+    | {
+        version?: number;
+        allowed_paths?: string[];
+        denied_paths?: string[];
+        read_permissions?: boolean;
+        write_permissions?: boolean;
+        delete_permissions?: boolean;
+      }
+    | null;
 }
 
 /** 一轮运行中被 Agent 写过的本地文件与人工审阅结论。 */
@@ -1620,7 +1660,8 @@ export interface AgentDelegation {
 
 export interface CostEntry {
   id: string;
-  execution_id: string;
+  /** 成本账本允许没有关联运行（例如 code_review 用量），API 会返回 null。 */
+  execution_id: string | null;
   agent_run_id: string | null;
   usage_record_id: string | null;
   price_id: string | null;

@@ -7,6 +7,8 @@ import { useAuth } from "../auth";
 import { AdminWorkspaceNav } from "../AdminWorkspaceNav";
 import { Button, DataTable, EmptyState, ErrorState, Input, LoadingState, PageHead, Panel, useLocalPagination } from "../ui";
 
+const AUDIT_PAGE_SIZE = 200;
+
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
@@ -30,26 +32,53 @@ export function AuditPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
+  const [nextAuditOffset, setNextAuditOffset] = useState<number | null>(null);
+  const [loadingMoreAudits, setLoadingMoreAudits] = useState(false);
+  const [moreAuditsError, setMoreAuditsError] = useState<string | null>(null);
   const requestId = useRef(0);
 
   const load = useCallback(async () => {
     const request = ++requestId.current;
     setLoading(true);
     setError(null);
+    setLoadingMoreAudits(false);
+    setMoreAuditsError(null);
     try {
       const [auditLogs, userList] = await Promise.all([
-        client.request<AuditLog[]>("/audit-logs?limit=200"),
+        client.request<AuditLog[]>(`/audit-logs?limit=${AUDIT_PAGE_SIZE}`),
         client.request<User[]>("/users"),
       ]);
       if (request !== requestId.current) return;
       setLogs(auditLogs);
       setUsers(userList);
+      setNextAuditOffset(auditLogs.length === AUDIT_PAGE_SIZE ? auditLogs.length : null);
     } catch (cause) {
       if (request === requestId.current) setError(message(cause));
     } finally {
       if (request === requestId.current) setLoading(false);
     }
   }, []);
+
+  async function loadMoreAudits() {
+    if (loadingMoreAudits || nextAuditOffset === null) return;
+    const request = requestId.current;
+    const offset = nextAuditOffset;
+    setLoadingMoreAudits(true);
+    setMoreAuditsError(null);
+    try {
+      const rows = await client.request<AuditLog[]>(`/audit-logs?limit=${AUDIT_PAGE_SIZE}&offset=${offset}`);
+      if (request !== requestId.current) return;
+      setLogs((current) => {
+        const known = new Set(current.map((entry) => entry.id));
+        return [...current, ...rows.filter((entry) => !known.has(entry.id))];
+      });
+      setNextAuditOffset(rows.length === AUDIT_PAGE_SIZE ? offset + rows.length : null);
+    } catch (cause) {
+      if (request === requestId.current) setMoreAuditsError(message(cause));
+    } finally {
+      if (request === requestId.current) setLoadingMoreAudits(false);
+    }
+  }
 
   useEffect(() => {
     if (!canManage) return;
@@ -115,7 +144,7 @@ export function AuditPage() {
 
       <div className="ep-note">
         <strong>当前可用范围</strong>
-        <p>展示最近 200 条审计记录，支持按操作、资源与用户关键词过滤；导出、保留期限与告警规则尚未提供界面。</p>
+        <p>先展示最近 200 条审计记录，可按需加载更早记录；支持按操作、资源与用户关键词过滤；导出、保留期限与告警规则尚未提供界面。</p>
       </div>
 
       {error && <ErrorState title="审计加载失败" message={error} retry={() => void load()} />}
@@ -163,6 +192,20 @@ export function AuditPage() {
                 onRowClick={(log) => setSelectedLog(log)}
                 rowClassName={(log) => log === selected ? "aw-row-selected" : undefined}
               />
+          )}
+          {(nextAuditOffset !== null || moreAuditsError) && (
+            <div className="audit-load-more">
+              <Button
+                size="sm"
+                disabled={loadingMoreAudits}
+                onClick={() => void loadMoreAudits()}
+              >
+                {loadingMoreAudits ? "正在加载更多审计记录…" : "加载更多审计记录"}
+              </Button>
+              {moreAuditsError && (
+                <span className="audit-load-more-error" role="alert">加载更多审计记录失败：{moreAuditsError}</span>
+              )}
+            </div>
           )}
         </section>
       )}

@@ -14,7 +14,7 @@
   flex-direction: column;
   gap: 6px;
   overflow-y: auto;
-  border-right: 1px solid var(--line);
+  border-right: 1px solid var(--ipx-line);
   padding-right: 10px;
 }
 
@@ -24,20 +24,20 @@
   gap: 3px;
   text-align: left;
   padding: 8px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 8px;
   background: transparent;
   cursor: pointer;
-  color: var(--ink);
+  color: var(--ipx-ink);
 }
 
 .ws-browser-task-item:hover {
-  border-color: var(--brand);
+  border-color: var(--ipx-brand);
 }
 
 .ws-browser-task-item.active {
-  border-color: var(--brand);
-  background: color-mix(in srgb, var(--brand) 8%, transparent);
+  border-color: var(--ipx-brand);
+  background: color-mix(in srgb, var(--ipx-brand) 8%, transparent);
 }
 
 .ws-browser-task-goal {
@@ -52,7 +52,7 @@
   justify-content: space-between;
   gap: 6px;
   font-size: 11px;
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .ws-browser-task-detail {
@@ -70,15 +70,15 @@
   padding: 1px 7px;
   border-radius: 999px;
   font-size: 11px;
-  border: 1px solid var(--line);
-  color: var(--muted);
+  border: 1px solid var(--ipx-line);
+  color: var(--ipx-muted);
   flex: none;
 }
 
 .ws-browser-task-chip.running,
 .ws-browser-task-chip.recovering {
-  color: var(--brand);
-  border-color: var(--brand);
+  color: var(--ipx-brand);
+  border-color: var(--ipx-brand);
 }
 
 .ws-browser-task-chip.waitingApproval,
@@ -107,7 +107,7 @@
 .ws-browser-task-goal-title {
   font-size: 13px;
   font-weight: 600;
-  color: var(--ink);
+  color: var(--ipx-ink);
   flex: 1;
   min-width: 0;
 }
@@ -137,7 +137,7 @@
 
 .ws-browser-approval-reason {
   font-size: 11px;
-  color: var(--ink);
+  color: var(--ipx-ink);
 }
 
 .ws-browser-step {
@@ -145,7 +145,7 @@
   align-items: baseline;
   gap: 8px;
   padding: 6px 8px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--ipx-line);
   font-size: 11px;
 }
 
@@ -155,7 +155,7 @@
 
 .ws-browser-step-seq {
   flex: none;
-  color: var(--muted);
+  color: var(--ipx-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -167,7 +167,7 @@
 .ws-browser-step-summary {
   flex: 1;
   min-width: 0;
-  color: var(--muted);
+  color: var(--ipx-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -193,20 +193,20 @@
   flex-direction: column;
   gap: 3px;
   font-size: 11px;
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .ws-browser-budget-bar {
   height: 4px;
   border-radius: 2px;
-  background: var(--line);
+  background: var(--ipx-line);
   overflow: hidden;
 }
 
 .ws-browser-budget-bar > span {
   display: block;
   height: 100%;
-  background: var(--brand);
+  background: var(--ipx-brand);
 }
 
 .ws-browser-budget-bar > span.over {
@@ -214,7 +214,7 @@
 }
 
 .ws-browser-task-result {
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 8px;
   padding: 8px;
   font-size: 11px;
@@ -222,14 +222,14 @@
   word-break: break-all;
   max-height: 260px;
   overflow-y: auto;
-  color: var(--ink);
-  background: color-mix(in srgb, var(--ink) 3%, transparent);
+  color: var(--ipx-ink);
+  background: color-mix(in srgb, var(--ipx-ink) 3%, transparent);
 }
 
 .ws-browser-task-section-title {
   font-size: 11px;
   font-weight: 600;
-  color: var(--muted);
+  color: var(--ipx-muted);
   margin-top: 4px;
 }
 
@@ -239,7 +239,7 @@
   margin: 4px 0 0;
   font-size: 11px;
   line-height: 1.5;
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .ws-browser-egress {
@@ -253,7 +253,7 @@
   padding: 10px;
   font-size: 12px;
   line-height: 1.5;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
 }
 
 .ws-browser-egress-status.ok {
@@ -273,7 +273,7 @@
   align-items: baseline;
   gap: 8px;
   padding: 6px 8px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--ipx-line);
   font-size: 11px;
 }
 
@@ -284,7 +284,7 @@
 .ws-browser-egress-kind {
   flex: none;
   font-family: var(--mono, ui-monospace, monospace);
-  color: var(--muted);
+  color: var(--ipx-muted);
 }
 
 .ws-browser-egress-target {
@@ -298,64 +298,10 @@
 .ws-browser-egress-reason {
   flex: none;
   max-width: 40%;
-  color: var(--muted);
+  color: var(--ipx-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* ===========================================================================
-   Pegasus graphite theme (UX-23)
-
-   tokens.css 是跨端生成物；这里只对桌面端做覆盖：中性石墨底色 + Pegasus 蓝，
-   去掉旧版偏蓝灰、多层叠色带来的「企业管理后台」观感。
-   语义色（ok / warn / danger / info）仍沿用共享 Token，不在此重定义。
-   =========================================================================== */
-
-:root[data-theme="dark"] {
-  --ipx-bg: #18191b;
-  --ipx-surface: #202124;
-  --ipx-surface-2: #27282c;
-  --ipx-raised: #2c2d31;
-  --ipx-hover: #2c2d31;
-  --ipx-line: #2d2e32;
-  --ipx-line-strong: #3a3b40;
-  --ipx-ink: #e5e5e7;
-  --ipx-ink-2: #b7b8bd;
-  --ipx-ink-3: #8b8c92;
-  --ipx-muted: #8b8c92;
-  --ipx-muted-2: #66676d;
-  --ipx-brand: #5b9bea;
-  --ipx-brand-hover: #7db2f2;
-  --ipx-brand-active: #7db2f2;
-  --ipx-brand-soft: rgba(91, 155, 234, 0.14);
-  --ipx-brand-line: rgba(91, 155, 234, 0.36);
-  --ipx-selected: rgba(91, 155, 234, 0.16);
-  --ipx-rail: #131416;
-  --ipx-sidebar: #17181a;
-}
-
-:root[data-theme="light"] {
-  --ipx-bg: #f6f6f7;
-  --ipx-surface: #ffffff;
-  --ipx-surface-2: #f4f4f6;
-  --ipx-raised: #ffffff;
-  --ipx-hover: #e7e7eb;
-  --ipx-line: #dedee3;
-  --ipx-line-strong: #c9c9d0;
-  --ipx-ink: #1a1b1e;
-  --ipx-ink-2: #47484e;
-  --ipx-ink-3: #5d5e65;
-  --ipx-muted: #6d6e75;
-  --ipx-muted-2: #94959c;
-  --ipx-brand: #2f76cf;
-  --ipx-brand-hover: #1f63b8;
-  --ipx-brand-active: #1a56a3;
-  --ipx-brand-soft: rgba(47, 118, 207, 0.10);
-  --ipx-brand-line: rgba(47, 118, 207, 0.30);
-  --ipx-selected: rgba(47, 118, 207, 0.08);
-  --ipx-rail: #ececee;
-  --ipx-sidebar: #f0f0f2;
 }
 
 .titlebar {

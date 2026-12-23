@@ -12,6 +12,7 @@ import type {
   AgentNode,
   AgentTree,
   FilesScopeAuditEntry,
+  RunContextSnapshot,
   RunDetail,
   RunMetrics,
   TimelineEntry,
@@ -30,6 +31,27 @@ export function fetchRunTree(runId: string, options: RequestOptions = {}): Promi
   });
 }
 
+/**
+ * 从一个运行节点读取它所属的完整血缘。
+ *
+ * `GET /runs/{id}/tree` 以传入 id 为子树根：传子运行只会返回它自己。
+ * 详情页拿到的可能是子运行，此时行上的 root_run_id 才指向真正的 TeamRun。
+ * 如果请求的不是根节点，就再用该根 id 取一次全树；响应里已经有根节点时
+ * 不再多发请求，旧数据缺少 root_run_id 时保留原来的单节点结果。
+ */
+export async function fetchRunLineageTree(
+  runId: string,
+  options: RequestOptions = {},
+): Promise<AgentTree> {
+  const tree = await fetchRunTree(runId, options);
+  const current = tree.runs.find((run) => run.run_id === runId);
+  const rootId = current?.root_run_id;
+  if (!rootId || rootId === runId || tree.runs.some((run) => run.run_id === rootId)) {
+    return tree;
+  }
+  return fetchRunTree(rootId, options);
+}
+
 /** 单个运行的直接子运行，按 child_sequence 升序。 */
 export function fetchRunChildren(
   runId: string,
@@ -43,15 +65,36 @@ export function fetchRunChildren(
 /**
  * 正在执行的根运行，作为指挥中心的任务入口列表。
  *
- * `/agent/runs` 按最近更新返回，子运行也占名额；只取 `limit` 条再过滤会把
- * 根运行挤出列表。这里先取可用的最大窗口，过滤后再按更新时间截断。
+ * `/agent/runs` 默认按最近更新返回，子运行也占名额；只取 `limit` 条再过滤会把
+ * 根运行挤出列表。服务端会同时返回 lineage（老服务端没有时退回 parent_run_id），
+ * 这里统一只取根运行并拿到最大窗口。没有 query 时按更新时间截断，让任务导航
+ * 可以按需展开超出首屏的历史任务。有 query 时由同一账号范围的 API 扫描历史匹配
+ * 并按相关度返回根运行，这里必须保留服务端顺序，不能再按更新时间重排。
+ * 取满一个 100 条的窗口之后，用 offset 沿同一排序继续读更早的一页。
  */
-export async function fetchActiveRootRuns(limit = 20): Promise<AgentNode[]> {
-  const raw = await client.request<Record<string, unknown>[]>(`/agent/runs?limit=100`);
-  return (raw ?? [])
+export async function fetchActiveRootRuns(
+  limit = 20,
+  query = "",
+  offset = 0,
+): Promise<AgentNode[]> {
+  const text = query.trim();
+  const search = text ? `&q=${encodeURIComponent(text)}` : "";
+  const paging = offset > 0 ? `&offset=${offset}` : "";
+  const raw = await client.request<Record<string, unknown>[]>(
+    `/agent/runs?limit=100${search}&roots_only=true${paging}`,
+  );
+  const roots = (raw ?? [])
     .map(normalizeRun)
-    .filter((run) => !run.parent_run_id)
-    .sort((a, b) => timestamp(b.updated_at ?? b.created_at) - timestamp(a.updated_at ?? a.created_at))
+    .filter(
+      (run) =>
+        run.root_run_id === run.run_id || (!run.root_run_id && !run.parent_run_id),
+    );
+  if (text) return roots.slice(0, limit);
+  return roots
+    .sort(
+      (a, b) =>
+        timestamp(b.updated_at ?? b.created_at) - timestamp(a.updated_at ?? a.created_at),
+    )
     .slice(0, limit);
 }
 
@@ -180,72 +223,123 @@ export function fetchRunDetail(runId: string, options: RequestOptions = {}): Pro
 /**
  * 一次运行的全部事件快照，用于汇总 Token 与事件数。
  *
- * Token 按既有约定从 `execution.usage.reported` 累加；没有任何用量事件时返回
- * null，而不是 0——0 会被误读成“确实没有消耗”。
+ * 按服务端的 `next_after` 翻完所有页，不能只统计第一页 500 条。Token 按既有
+ * 约定从 `execution.usage.reported` 累加；没有任何用量事件时返回 null，而不是
+ * 0——0 会被误读成“确实没有消耗”。
  */
 export async function fetchRunEventSummary(
   runId: string,
   options: RequestOptions = {},
 ): Promise<{ tokens: number | null; eventCount: number }> {
-  const page = await client.request<{ events?: Record<string, unknown>[] }>(
-    `${BASE}/${encodeURIComponent(runId)}/events?format=json&after=0&limit=500`,
-    { signal: options.signal },
-  );
-  const events = page.events ?? [];
   let tokens = 0;
   let reported = false;
-  for (const event of events) {
-    if (String(event.event_type ?? "") !== "execution.usage.reported") continue;
-    const payload = (event.payload ?? {}) as Record<string, unknown>;
-    tokens += Number(payload.prompt_tokens ?? 0) + Number(payload.completion_tokens ?? 0);
-    reported = true;
+  let eventCount = 0;
+  let after = 0;
+  for (;;) {
+    const page = await client.request<{
+      events?: Record<string, unknown>[];
+      next_after?: number | null;
+    }>(`${BASE}/${encodeURIComponent(runId)}/events?format=json&after=${after}&limit=500`, {
+      signal: options.signal,
+    });
+    const events = page.events ?? [];
+    eventCount += events.length;
+    for (const event of events) {
+      if (String(event.event_type ?? "") !== "execution.usage.reported") continue;
+      const payload = (event.payload ?? {}) as Record<string, unknown>;
+      tokens += Number(payload.prompt_tokens ?? 0) + Number(payload.completion_tokens ?? 0);
+      reported = true;
+    }
+    const lastSequence = events.length ? Number(events[events.length - 1].sequence) : NaN;
+    const nextAfter = page.next_after === undefined ? lastSequence : page.next_after;
+    // 空页、没有游标、或游标没有前进（坏响应）都必须停下来，不能无限翻页。
+    if (events.length === 0 || nextAfter === null || !Number.isFinite(nextAfter) || nextAfter <= after) {
+      break;
+    }
+    after = nextAfter;
   }
-  return { tokens: reported ? tokens : null, eventCount: events.length };
+  return { tokens: reported ? tokens : null, eventCount };
 }
 
 /**
  * 该运行的成本。
  *
- * 成本账本按 `agent_run_id` 归集，但现有接口只支持按 execution_id 过滤，所以
- * 读取最近一页后在前端筛选。没有匹配条目时返回 null，明确表示“账本未记录”，
- * 不把它当成 0 成本。
+ * 模型调用把 Agent Run 的 id 写入成本账本的 execution_id；agent_run_id 是
+ * 额外的归因字段，普通 Agent 调用通常为空。直接让账本按 execution_id 过滤，
+ * 不再拿最近一页的 agent_run_id 当运行归属。没有匹配条目时返回 null，明确
+ * 表示“账本未记录”，不把它当成 0 成本。
  */
 export async function fetchRunCost(
   runId: string,
   options: RequestOptions = {},
 ): Promise<number | null> {
-  const rows = await client.request<Record<string, unknown>[]>("/costs?limit=500", {
-    signal: options.signal,
-  });
-  const matches = (rows ?? []).filter((row) => String(row.agent_run_id ?? "") === runId);
+  const rows = await client.request<Record<string, unknown>[]>(
+    `/costs?execution_id=${encodeURIComponent(runId)}&limit=500`,
+    { signal: options.signal },
+  );
+  const matches = (rows ?? []).filter((row) => String(row.execution_id ?? "") === runId);
   if (!matches.length) return null;
   return matches.reduce((sum, row) => sum + Number(row.amount ?? 0), 0);
 }
 
 /**
+ * 读取一次运行保存的上下文快照，并为最新一项补上真实 items。
+ *
+ * 列表接口只给摘要，detail 才包含条目；后端按 created_at 升序返回，这里仍
+ * 排序后取最后一项，并保留所有摘要以便 Inspector 以后扩展。旧服务端直接
+ * 返回数组时兼容，缺少 snapshots 数组则明确失败。
+ */
+export async function fetchRunContextSnapshots(
+  runId: string,
+  options: RequestOptions = {},
+): Promise<RunContextSnapshot[]> {
+  const encodedRunId = encodeURIComponent(runId);
+  const payload = await client.request<
+    RunContextSnapshot[] | { run_id?: string; snapshots?: RunContextSnapshot[]; count?: number }
+  >(`/agent/runs/${encodedRunId}/context-snapshots`, { signal: options.signal });
+  const rows = Array.isArray(payload) ? payload : payload?.snapshots;
+  if (!Array.isArray(rows)) throw new Error("上下文快照响应格式无效");
+  if (!rows.length) return [];
+  const sorted = [...rows].sort((left, right) =>
+    String(left.created_at ?? "").localeCompare(String(right.created_at ?? "")),
+  );
+  const latest = sorted[sorted.length - 1];
+  if (!latest?.snapshot_id) throw new Error("上下文快照缺少 snapshot_id");
+  const detail = await client.request<RunContextSnapshot>(
+    `/agent/runs/${encodedRunId}/context-snapshots/${encodeURIComponent(latest.snapshot_id)}`,
+    { signal: options.signal },
+  );
+  sorted[sorted.length - 1] = detail;
+  return sorted;
+}
+
+/**
  * Inspector 的一次性指标读取。
  *
- * 四个数据源各自失败都不应拖垮整块面板：成功的字段照常展示，失败的项目在
+ * 五个数据源各自失败都不应拖垮整块面板：成功的字段照常展示，失败的项目在
  * `error` 里说明，UI 对 null 显示「未提供」。
  */
 export async function fetchRunMetrics(runId: string, signal: AbortSignal): Promise<RunMetrics> {
-  const [detail, events, cost, audit] = await Promise.allSettled([
+  const [detail, events, cost, audit, contextSnapshots] = await Promise.allSettled([
     fetchRunDetail(runId, { signal }),
     fetchRunEventSummary(runId, { signal }),
     fetchRunCost(runId, { signal }),
     fetchRunFilesScopeAudit(runId, signal),
+    fetchRunContextSnapshots(runId, { signal }),
   ]);
   const problems: string[] = [];
   if (detail.status === "rejected") problems.push("运行详情");
   if (events.status === "rejected") problems.push("Token");
   if (cost.status === "rejected") problems.push("成本");
   if (audit.status === "rejected") problems.push("文件访问");
+  if (contextSnapshots.status === "rejected") problems.push("上下文快照");
   return {
     detail: detail.status === "fulfilled" ? detail.value : null,
     tokens: events.status === "fulfilled" ? events.value.tokens : null,
     eventCount: events.status === "fulfilled" ? events.value.eventCount : null,
     costUsd: cost.status === "fulfilled" ? cost.value : null,
     filesAudit: audit.status === "fulfilled" ? audit.value : [],
+    contextSnapshots: contextSnapshots.status === "fulfilled" ? contextSnapshots.value : null,
     error: problems.length ? `部分指标不可用：${problems.join("、")}` : null,
   };
 }

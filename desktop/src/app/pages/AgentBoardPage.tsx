@@ -1,10 +1,10 @@
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 
 import type { AgentConfig, AgentDirectoryEntry, AgentRunSummary, AgentTool, CostEntry, Harness, ModelProfile, ToolApproval, ToolExecution } from "../../types";
-import { fmtTime, statusMeta, toast } from "../../ui";
+import { fmtTime, runStatusMeta, statusMeta, toast } from "../../ui";
 import { client } from "../api";
 import { useNavigate } from "../router";
-import { Button, EmptyState, ErrorState, Input, LoadingState, PageHead, Select, Tabs } from "../ui";
+import { Button, EmptyState, ErrorState, Input, LoadingState, PageHead, RunStatusChip, Select, Tabs } from "../ui";
 
 /** 看板是"当前正在发生什么"，所以保持与经典界面一致的轮询节奏。 */
 const REFRESH_MS = 20_000;
@@ -13,7 +13,7 @@ type DetailTab = "overview" | "tools" | "config" | "runs";
 
 const NEEDS_STATUSES = new Set(["waiting_approval", "waiting_input", "paused"]);
 const WORKING_STATUSES = new Set(["queued", "running", "in_progress"]);
-const DONE_STATUSES = new Set(["completed", "succeeded", "failed", "cancelled", "canceled"]);
+const DONE_STATUSES = new Set(["completed", "succeeded", "failed", "cancelled", "canceled", "partial"]);
 
 function isActiveRunStatus(status: string | null | undefined): boolean {
   if (!status) return false;
@@ -69,11 +69,11 @@ function latestExecutionByRun(executions: ToolExecution[]): Map<string, ToolExec
 function costByRun(costs: CostEntry[]): Map<string, { amount: number; currency: string }> {
   const totals = new Map<string, { amount: number; currency: string }>();
   for (const entry of costs) {
-    if (!entry.agent_run_id) continue;
-    const current = totals.get(entry.agent_run_id) ?? { amount: 0, currency: entry.currency || "" };
+    if (!entry.execution_id) continue;
+    const current = totals.get(entry.execution_id) ?? { amount: 0, currency: entry.currency || "" };
     current.amount += Number(entry.amount) || 0;
     if (!current.currency && entry.currency) current.currency = entry.currency;
-    totals.set(entry.agent_run_id, current);
+    totals.set(entry.execution_id, current);
   }
   return totals;
 }
@@ -159,11 +159,6 @@ const RISK: Record<string, { label: string; tone: string }> = {
   CRITICAL: { label: "极高风险", tone: "danger" },
 };
 
-function StatusChip({ status }: { status: string }) {
-  const { label, tone } = statusMeta(status);
-  return <span className={`chip${tone ? ` ${tone}` : ""}`}>{label}</span>;
-}
-
 function RiskChip({ level }: { level?: string | null }) {
   const meta = RISK[(level ?? "").toUpperCase()];
   if (!meta) return <span className="chip">{level || "未分级"}</span>;
@@ -193,7 +188,7 @@ function activityText(
   if (run.status === "running") return "Agent 正在规划步骤";
   if (run.status === "waiting_approval") return "等待人工审批";
   if (run.status === "waiting_input") return "等待回答 Agent 的追问";
-  return statusMeta(run.status).label;
+  return runStatusMeta(run.status).label;
 }
 
 function RunCard({
@@ -217,9 +212,9 @@ function RunCard({
   const active = isActiveRunStatus(run.status);
   const duration = formatRunDuration(run.created_at, active ? null : run.updated_at);
   const meta = [
-    run.agent_name || "自动路由",
-    run.knowledge_base_name || "全部知识库",
-    run.model || "默认模型",
+    run.agent_name?.trim() || run.agent_id?.trim() || "未提供",
+    run.knowledge_base_name?.trim() || run.knowledge_base_id?.trim() || "未提供",
+    run.model?.trim() || run.model_profile_name?.trim() || "未提供",
   ];
 
   return (
@@ -232,7 +227,7 @@ function RunCard({
       >
         <span className="agent-card-head">
           <span className="agent-card-title">{title}</span>
-          <StatusChip status={run.status} />
+          <RunStatusChip status={run.status} />
         </span>
         <span className="agent-card-meta">
           {meta.map((item, index) => (
@@ -353,15 +348,24 @@ export function AgentBoardPage() {
   const load = useCallback(async (alive: () => boolean, silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const [runList, pending, ledger, spend, directory, harnessList, profileList] = await Promise.all([
+      const [runList, pending, ledger, directory, harnessList, profileList] = await Promise.all([
         client.request<AgentRunSummary[]>("/agent/runs?limit=50"),
         client.request<ToolApproval[]>("/tool-approvals"),
         client.request<ToolExecution[]>("/tool-executions?limit=50"),
-        client.request<CostEntry[]>("/costs?limit=100"),
         client.request<AgentDirectoryEntry[]>("/agents/directory"),
         client.request<Harness[]>("/harnesses"),
         client.request<ModelProfile[]>("/model-profiles"),
       ]);
+      // The ledger has no cursor; ask for each loaded run by its execution_id so
+      // cards are not limited to the tenant's latest 100 ledger entries.
+      const spendByRun = await Promise.all(
+        runList.map((run) =>
+          client.request<CostEntry[]>(
+            `/costs?execution_id=${encodeURIComponent(run.id)}&limit=500`,
+          ),
+        ),
+      );
+      const spend = spendByRun.flat();
       if (!alive()) return;
       setRuns(runList);
       setApprovals(pending);
@@ -525,7 +529,7 @@ export function AgentBoardPage() {
               <span className="agent-board-agent-copy"><strong>{agent.name}</strong><small>{agent.description || "企业数字员工"}</small></span>
               <span className={`agent-board-agent-state${activeRuns.length ? " is-running" : ""}`}><i aria-hidden="true" />{activeRuns.length ? "运行中" : agentStatusLabel(agent.status)}</span>
               <span className="agent-board-agent-meta">{agent.tool_count} 工具 · {agent.skill_count} 技能 · {agent.run_count} 次运行</span>
-              <span className="agent-board-agent-last">{lastStatus ? `${statusMeta(lastStatus).label} · ${fmtTime(lastAt)}` : "尚无运行记录"}</span>
+              <span className="agent-board-agent-last">{lastStatus ? `${runStatusMeta(lastStatus).label} · ${fmtTime(lastAt)}` : "尚无运行记录"}</span>
             </button>;
           })}
         </div> : error ? <p className="agent-board-inline-hint">Agent 目录暂时不可用，稍后重试。</p> : loading ? <LoadingState rows={2} label="正在读取 Agent 目录" /> : <EmptyState title="还没有可用 Agent" description="先在 IPX Web 中创建 Agent 并绑定工具，创建后会显示在这里。" />}
@@ -580,7 +584,7 @@ export function AgentBoardPage() {
                     : <EmptyState title="执行配置不可用" description="请稍后重试，或切换到其他 Agent。" />
             ) : null}
             {detailTab === "runs" ? (
-              agentRuns.length ? <div className="agent-board-run-list">{agentRuns.map((run) => <button key={run.id} type="button" onClick={() => navigate("task-detail", run.id)}><span><strong>{run.question || "（无问题描述）"}</strong><small>{run.step_count} 步 · {fmtTime(run.updated_at)}</small></span><StatusChip status={run.status} /></button>)}</div>
+              agentRuns.length ? <div className="agent-board-run-list">{agentRuns.map((run) => <button key={run.id} type="button" onClick={() => navigate("task-detail", run.id)}><span><strong>{run.question || "（无问题描述）"}</strong><small>{run.step_count} 步 · {fmtTime(run.updated_at)}</small></span><RunStatusChip status={run.status} /></button>)}</div>
                 : <EmptyState title="该 Agent 尚无运行记录" description="从工作台发起一次任务后，运行记录会出现在这里。" action={<Button size="sm" onClick={() => navigate("workspace")}>发起任务</Button>} />
             ) : null}
           </div>

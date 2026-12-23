@@ -15,27 +15,57 @@ const KIND_LABEL: Record<string, string> = {
   failure: "失败",
 };
 
+const RUN_PAGE_SIZE = 50;
+
 export function ActivityPage() {
   const [runs, setRuns] = useState<AgentRunSummary[]>([]);
   const [inbox, setInbox] = useState<InboxResponse | null>(null);
   const [filter, setFilter] = useState<ActivityFilter>("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [nextRunOffset, setNextRunOffset] = useState<number | null>(null);
+  const [loadingMoreRuns, setLoadingMoreRuns] = useState(false);
+  const [moreRunsError, setMoreRunsError] = useState<string | null>(null);
   const navigate = useNavigate();
 
   const load = useCallback(async (alive: () => boolean = () => true) => {
     setLoading(true);
+    setMoreRunsError(null);
     const [runResult, inboxResult] = await Promise.allSettled([
-      client.request<AgentRunSummary[]>("/agent/runs?limit=50"),
+      client.request<AgentRunSummary[]>(`/agent/runs?limit=${RUN_PAGE_SIZE}`),
       client.request<InboxResponse>("/inbox"),
     ]);
     if (!alive()) return;
-    if (runResult.status === "fulfilled") setRuns(runResult.value);
+    if (runResult.status === "fulfilled") {
+      setRuns(runResult.value);
+      setNextRunOffset(runResult.value.length === RUN_PAGE_SIZE ? runResult.value.length : null);
+    }
     if (inboxResult.status === "fulfilled") setInbox(inboxResult.value);
     const failure = runResult.status === "rejected" ? runResult.reason : inboxResult.status === "rejected" ? inboxResult.reason : null;
     setError(failure ? (failure instanceof Error ? failure.message : String(failure)) : null);
     setLoading(false);
   }, []);
+
+  async function loadMoreRuns() {
+    if (loadingMoreRuns || nextRunOffset === null) return;
+    const offset = nextRunOffset;
+    setLoadingMoreRuns(true);
+    setMoreRunsError(null);
+    try {
+      const rows = await client.request<AgentRunSummary[]>(
+        `/agent/runs?limit=${RUN_PAGE_SIZE}&offset=${offset}`,
+      );
+      setRuns((current) => {
+        const known = new Set(current.map((run) => run.id));
+        return [...current, ...rows.filter((run) => !known.has(run.id))];
+      });
+      setNextRunOffset(rows.length === RUN_PAGE_SIZE ? offset + rows.length : null);
+    } catch (cause) {
+      setMoreRunsError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setLoadingMoreRuns(false);
+    }
+  }
 
   useEffect(() => {
     let live = true;
@@ -50,7 +80,7 @@ export function ActivityPage() {
     })),
     ...runs.map((run) => ({
       id: `run-${run.id}`, kind: "run", title: run.question || "（无问题描述）",
-      detail: `${run.agent_name || "自动路由"} · ${run.step_count} 步`, at: run.created_at,
+      detail: `${run.agent_name?.trim() || run.agent_id?.trim() || "未提供"} · ${run.step_count} 步`, at: run.created_at,
       runId: run.id, approval: false,
     })),
   ].filter((item) => filter === "all" || item.kind === filter)
@@ -108,6 +138,16 @@ export function ActivityPage() {
         empty={<EmptyState title="暂无活动" description="运行任务或产生审批后会出现在这里" />}
         pagination={paged.pagination}
       />
+      {(filter === "all" || filter === "run") && (nextRunOffset !== null || moreRunsError) ? (
+        <div className="task-load-more">
+          {nextRunOffset !== null ? (
+            <button className="btn sm" type="button" disabled={loadingMoreRuns} onClick={() => void loadMoreRuns()}>
+              {loadingMoreRuns ? "正在加载更多运行…" : "加载更多运行"}
+            </button>
+          ) : null}
+          {moreRunsError ? <span className="task-load-more-error" role="alert">加载更多运行失败：{moreRunsError}</span> : null}
+        </div>
+      ) : null}
     </section>
   </section>;
 }

@@ -48,6 +48,46 @@ const BUNDLE = {
   prompt: "PROMPT",
 };
 
+const SNAPSHOT = {
+  snapshot_id: "8fff6b28-39d3-46fb-b683-0d4b07566102",
+  phase: "answer_after_tools",
+  attempt: 1,
+  invocation_id: "",
+  model: "deepseek-flash",
+  status: "dispatched",
+  coverage: "model_request",
+  estimate_method: "chars_per_model",
+  estimated_input_tokens: 1014,
+  budget_tokens: 13312,
+  context_window: 16384,
+  max_output_tokens: 2048,
+  truncated: false,
+  included_count: 6,
+  omitted_count: 0,
+  provider_usage: { prompt_tokens: 929, completion_tokens: 598 },
+  created_at: "2026-12-15T14:59:26.818348+00:00",
+};
+
+const SNAPSHOT_DETAIL = {
+  ...SNAPSHOT,
+  content_retained: false,
+  items: [
+    {
+      item_id: "999933ea-fc01-40c4-8c92-f86723a6d4a6",
+      item_ref: "",
+      kind: "convention",
+      label: "conventions",
+      status: "included",
+      reason_code: "",
+      source_version: "",
+      estimated_tokens: 0,
+      chars: 0,
+      line_range: null,
+      content: null,
+    },
+  ],
+};
+
 afterEach(() => {
   cleanup();
   request.mockReset();
@@ -69,7 +109,7 @@ describe("AgentLensPage", () => {
 
   it("没有快照时显示明确缺失态，不生成推算值", async () => {
     request.mockResolvedValueOnce({ ...BUNDLE, items: [], empty: true, bill: { ...BUNDLE.bill, sections: [], tokens: 0 } });
-    request.mockResolvedValueOnce([]);
+    request.mockResolvedValueOnce({ run_id: "run-1", snapshots: [], count: 0 });
     render(<AgentLensPage />);
 
     await waitFor(() => expect(screen.getByText("没有注入项")).toBeTruthy());
@@ -77,5 +117,32 @@ describe("AgentLensPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "加载快照" }));
 
     await waitFor(() => expect(screen.getByText("这个 Run 没有上下文快照")).toBeTruthy());
+  });
+
+  it("按后端包装读取 Run 上下文快照，并加载条目的真实元数据", async () => {
+    request.mockResolvedValueOnce(BUNDLE);
+    request.mockResolvedValueOnce({ run_id: "run-1", snapshots: [SNAPSHOT], count: 1 });
+    request.mockResolvedValueOnce(SNAPSHOT_DETAIL);
+    render(<AgentLensPage />);
+
+    await waitFor(() => expect(screen.getByText("分区账单")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Run ID"), { target: { value: "run-1" } });
+    fireEvent.click(screen.getByRole("button", { name: "加载快照" }));
+
+    await waitFor(() => expect(screen.getByText("answer_after_tools · #1")).toBeTruthy());
+    expect(screen.getByText("1014/13312")).toBeTruthy();
+    expect(screen.getByText("6 included · 0 omitted")).toBeTruthy();
+    expect(request.mock.calls[1][0]).toBe("/agent/runs/run-1/context-snapshots");
+
+    fireEvent.click(screen.getByRole("button", { name: "8fff6b28-3" }));
+    await waitFor(() =>
+      expect(screen.getByText("正文未保留或已过保留期，仅保留元信息。")).toBeTruthy(),
+    );
+    expect(screen.getByText("conventions")).toBeTruthy();
+    expect(screen.getByText("included")).toBeTruthy();
+    expect(screen.getByText(/context 16384 · output 2048/)).toBeTruthy();
+    expect(request.mock.calls[2][0]).toBe(
+      "/agent/runs/run-1/context-snapshots/8fff6b28-39d3-46fb-b683-0d4b07566102",
+    );
   });
 });

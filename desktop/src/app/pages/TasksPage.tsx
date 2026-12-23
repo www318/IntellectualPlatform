@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
 
 import type { AgentRunSummary } from "../../types";
-import { fmtTime, statusMeta } from "../../ui";
+import { fmtTime } from "../../ui";
 import { cancelControlTask, client, listControlTasks } from "../api";
 import type { TaskControlSnapshot } from "../api";
 import { useNavigate } from "../router";
-import { DataTable, EmptyState, ErrorState, PageHead, TablePager, Tabs, useLocalPagination } from "../ui";
+import {
+  DataTable,
+  EmptyState,
+  ErrorState,
+  PageHead,
+  RunStatusChip,
+  TablePager,
+  Tabs,
+  useLocalPagination,
+} from "../ui";
 import type { DataTableColumn } from "../ui";
 
 /**
@@ -20,13 +29,11 @@ const FILTERS = [
   { key: "queued", label: "排队中" },
   { key: "waiting_approval", label: "待审批" },
   { key: "completed", label: "已完成" },
+  { key: "partial", label: "部分完成" },
   { key: "failed", label: "失败" },
 ];
 
-function StatusChip({ status }: { status: string }) {
-  const { label, tone } = statusMeta(status);
-  return <span className={`chip${tone ? ` ${tone}` : ""}`}>{label}</span>;
-}
+const RUN_PAGE_SIZE = 100;
 
 const RUN_COLUMNS: DataTableColumn<AgentRunSummary>[] = [
   {
@@ -39,8 +46,8 @@ const RUN_COLUMNS: DataTableColumn<AgentRunSummary>[] = [
       </>
     ),
   },
-  { key: "agent", header: "Agent", width: 140, render: (run) => run.agent_name || "自动路由" },
-  { key: "status", header: "状态", width: 90, render: (run) => <StatusChip status={run.status} /> },
+  { key: "agent", header: "Agent", width: 140, render: (run) => run.agent_name?.trim() || run.agent_id?.trim() || "未提供" },
+  { key: "status", header: "状态", width: 90, render: (run) => <RunStatusChip status={run.status} /> },
   { key: "created_at", header: "创建时间", width: 120, render: (run) => fmtTime(run.created_at) },
 ];
 
@@ -49,6 +56,9 @@ export function TasksPage() {
   const [filter, setFilter] = useState("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [nextRunOffset, setNextRunOffset] = useState<number | null>(null);
+  const [loadingMoreRuns, setLoadingMoreRuns] = useState(false);
+  const [moreRunsError, setMoreRunsError] = useState<string | null>(null);
   const [controlRows, setControlRows] = useState<TaskControlSnapshot[]>([]);
   const [controlChildren, setControlChildren] = useState<Record<string, TaskControlSnapshot[]>>({});
   const [controlBusy, setControlBusy] = useState<string | null>(null);
@@ -56,10 +66,12 @@ export function TasksPage() {
 
   const load = useCallback(async (alive: () => boolean) => {
     setLoading(true);
+    setMoreRunsError(null);
     try {
-      const rows = await client.request<AgentRunSummary[]>("/agent/runs?limit=100");
+      const rows = await client.request<AgentRunSummary[]>(`/agent/runs?limit=${RUN_PAGE_SIZE}`);
       if (alive()) {
         setRuns(rows);
+        setNextRunOffset(rows.length === RUN_PAGE_SIZE ? rows.length : null);
         setError(null);
       }
     } catch (cause) {
@@ -86,6 +98,27 @@ export function TasksPage() {
 
   function refresh() {
     void load(() => true);
+  }
+
+  async function loadMoreRuns() {
+    if (loadingMoreRuns || nextRunOffset === null) return;
+    const offset = nextRunOffset;
+    setLoadingMoreRuns(true);
+    setMoreRunsError(null);
+    try {
+      const rows = await client.request<AgentRunSummary[]>(
+        `/agent/runs?limit=${RUN_PAGE_SIZE}&offset=${offset}`,
+      );
+      setRuns((current) => {
+        const known = new Set(current.map((run) => run.id));
+        return [...current, ...rows.filter((run) => !known.has(run.id))];
+      });
+      setNextRunOffset(rows.length === RUN_PAGE_SIZE ? offset + rows.length : null);
+    } catch (cause) {
+      setMoreRunsError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setLoadingMoreRuns(false);
+    }
   }
 
   async function toggleChildren(taskId: string) {
@@ -121,6 +154,7 @@ export function TasksPage() {
   const running = runs.filter((run) => run.status === "running").length;
   const queued = runs.filter((run) => run.status === "queued").length;
   const completed = runs.filter((run) => run.status === "completed").length;
+  const partial = runs.filter((run) => run.status === "partial").length;
   const failed = runs.filter((run) => run.status === "failed").length;
   const visible = runs.filter((run) => filter === "all" || run.status === filter);
   const paged = useLocalPagination(visible, 20);
@@ -146,13 +180,14 @@ export function TasksPage() {
       />
 
       {runs.length > 0 ? (
-        <div className="stat-row">
+        <div className="stat-row task-stat-row">
           <div className="stat-cell"><span>运行中</span><strong>{running}</strong></div>
           <div className="stat-cell"><span>排队中</span><strong>{queued}</strong></div>
           <div className="stat-cell"><span>已完成</span><strong>{completed}</strong></div>
+          <div className="stat-cell"><span>部分完成</span><strong>{partial}</strong></div>
           <div className="stat-cell">
             <span>失败</span>
-            <strong style={{ color: "var(--danger)" }}>{failed}</strong>
+            <strong style={{ color: "var(--ipx-danger)" }}>{failed}</strong>
           </div>
         </div>
       ) : null}
@@ -181,6 +216,25 @@ export function TasksPage() {
           }
           pagination={paged.pagination}
         />
+        {nextRunOffset !== null || moreRunsError ? (
+          <div className="task-load-more">
+            {nextRunOffset !== null ? (
+              <button
+                className="btn sm"
+                type="button"
+                disabled={loadingMoreRuns}
+                onClick={() => void loadMoreRuns()}
+              >
+                {loadingMoreRuns ? "正在加载更多任务…" : "加载更多任务"}
+              </button>
+            ) : null}
+            {moreRunsError ? (
+              <span className="task-load-more-error" role="alert">
+                加载更多任务失败：{moreRunsError}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
       </section>
 
       <section className="panel task-table">
@@ -217,8 +271,8 @@ export function TasksPage() {
                         {`${task.id.slice(0, 8)} · ${task.kind} · ${task.answer_preview || "等待结果"}`}
                       </span>
                     </span>
-                    <span className="who">{task.agent?.agent_name || "自动路由"}</span>
-                    <StatusChip status={task.status} />
+                    <span className="who">{task.agent?.agent_name?.trim() || task.agent?.id?.trim() || "未提供"}</span>
+                    <RunStatusChip status={task.status} />
                     <button
                       className="btn sm"
                       type="button"
@@ -262,7 +316,7 @@ export function TasksPage() {
                         </span>
                         <span className="task-sub">{`${child.id.slice(0, 8)} · ${child.kind}`}</span>
                       </span>
-                      <StatusChip status={child.status} />
+                      <RunStatusChip status={child.status} />
                     </div>
                   ))}
                 </div>

@@ -4,7 +4,7 @@
   gap: 4px;
   margin-bottom: 12px;
   padding: 3px;
-  border: 1px solid var(--ipx-line-2, var(--line-2));
+  border: 1px solid var(--ipx-line-2, var(--ipx-line));
   border-radius: var(--ipx-radius-md, 8px);
   background: var(--ipx-surface-2);
 }
@@ -37,7 +37,7 @@
 .ctx-add-row button {
   height: 24px;
   padding: 0 9px;
-  border: 1px solid var(--ipx-line-2, var(--line-2));
+  border: 1px solid var(--ipx-line-2, var(--ipx-line));
   border-radius: 6px;
   background: var(--ipx-surface);
   color: var(--ipx-ink-2);
@@ -65,7 +65,7 @@
   justify-content: space-between;
   align-items: flex-start;
   padding: 7px 8px;
-  border: 1px solid var(--ipx-line-2, var(--line-2));
+  border: 1px solid var(--ipx-line-2, var(--ipx-line));
   border-radius: 7px;
   background: var(--ipx-surface);
 }
@@ -131,7 +131,7 @@
 }
 
 .ctx-attachment-actions button:hover {
-  border-color: var(--ipx-line-2, var(--line-2));
+  border-color: var(--ipx-line-2, var(--ipx-line));
   color: var(--ipx-ink);
 }
 
@@ -155,7 +155,7 @@
   flex-direction: column;
   gap: 2px;
   padding: 7px 8px;
-  border: 1px solid var(--ipx-line-2, var(--line-2));
+  border: 1px solid var(--ipx-line-2, var(--ipx-line));
   border-radius: 7px;
   background: var(--ipx-surface-2);
 }
@@ -228,7 +228,7 @@
 
 .ctx-preview {
   margin-top: 10px;
-  border: 1px solid var(--ipx-line-2, var(--line-2));
+  border: 1px solid var(--ipx-line-2, var(--ipx-line));
   border-radius: 8px;
   background: var(--ipx-surface);
   overflow: hidden;
@@ -292,7 +292,7 @@
 .ctx-preview-summary {
   margin-top: 8px;
   padding: 8px;
-  border: 1px dashed var(--ipx-line-2, var(--line-2));
+  border: 1px dashed var(--ipx-line-2, var(--ipx-line));
   border-radius: 8px;
   background: var(--ipx-surface-2);
 }
@@ -526,23 +526,23 @@
 
 .ws-review-scope-filters li {
   padding: 1px 7px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 999px;
-  color: var(--muted);
+  color: var(--ipx-muted);
   font-size: 10.5px;
   line-height: 16px;
 }
 
 .ws-review-included {
   margin-top: 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 8px;
   background: var(--ipx-surface-2);
 }
 
 .ws-review-included > summary {
   padding: 6px 10px;
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
   font-size: 12px;
   cursor: pointer;
   list-style: none;
@@ -554,7 +554,7 @@
 
 .ws-review-included > summary::before {
   content: "▸ ";
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
 }
 
 .ws-review-included[open] > summary::before {
@@ -567,7 +567,7 @@
   padding: 4px 8px 8px;
   overflow: auto;
   list-style: none;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--ipx-line);
 }
 
 .ws-review-included li {
@@ -584,7 +584,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--ink-2);
+  color: var(--ipx-ink-2);
   font: 11px var(--mono);
   text-align: left;
   overflow: hidden;
@@ -594,17 +594,17 @@
 }
 
 .ws-review-included li button:hover {
-  color: var(--brand);
+  color: var(--ipx-brand);
 }
 
 .ws-review-state {
   flex-shrink: 0;
-  color: var(--ink-3);
+  color: var(--ipx-ink-3);
   font-size: 10.5px;
 }
 
 .ws-review-state.muted {
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
 }
 
 /* ── AI 变更审阅：分批 ─────────────────────────────────────────── */
@@ -613,7 +613,7 @@
 }
 
 .ws-review-batch-head {
-  color: var(--muted);
+  color: var(--ipx-muted);
   font-size: 11px;
 }
 
@@ -630,27 +630,27 @@
   gap: 5px;
   height: 22px;
   padding: 0 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 999px;
   background: transparent;
-  color: var(--ink-3);
+  color: var(--ipx-ink-3);
   font-size: 10.5px;
   cursor: pointer;
 }
 
 .ws-review-batch span {
-  color: var(--muted-2);
+  color: var(--ipx-muted-2);
   font-size: 11px;
 }
 
 .ws-review-batch.active {
-  border-color: var(--brand-line);
-  background: var(--brand-soft);
-  color: var(--brand-deep);
+  border-color: var(--ipx-brand-line);
+  background: var(--ipx-brand-soft);
+  color: var(--ipx-brand-hover);
 }
 
 .ws-review-batch.active span {
-  color: var(--brand-deep);
+  color: var(--ipx-brand-hover);
 }
 
 .ws-review-batch-summary {
@@ -660,17 +660,17 @@
   gap: 4px 10px;
   margin-top: 8px;
   padding: 6px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ipx-line);
   border-radius: 8px;
   background: var(--ipx-surface-2);
-  color: var(--muted);
+  color: var(--ipx-muted);
   font-size: 10.5px;
 }
 
 .ws-review-history {
   margin-top: 12px;
   padding-top: 10px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--ipx-line);
 }
 
 .ws-review-history-head {
@@ -696,7 +696,7 @@
   flex-wrap: wrap;
   gap: 6px 10px;
   padding: 5px 0;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--ipx-line);
   font-size: 11px;
 }
 
@@ -715,21 +715,21 @@
 }
 
 .ws-review-history-open:hover span:first-child {
-  color: var(--brand-deep);
+  color: var(--ipx-brand-hover);
   text-decoration: underline;
 }
 
 .ws-review-coverage {
   margin-top: 8px;
   padding: 8px 10px;
-  border: 1px solid var(--brand-line);
+  border: 1px solid var(--ipx-brand-line);
   border-radius: 8px;
-  background: var(--brand-soft);
+  background: var(--ipx-brand-soft);
   font-size: 11px;
 }
 
 .ws-review-coverage-line {
-  color: var(--brand-deep);
+  color: var(--ipx-brand-hover);
   font-weight: 600;
 }
 

@@ -84,7 +84,7 @@ export function useChangeReviewEventStream(
       }
     : null;
 
-  const state = useRealtimeEvents(source, { enabled });
+  const state = useRealtimeEvents(source, { enabled, resumeOnReconnect: true });
   const connection: EventConnectionState =
     state.connection === "polling"
       ? "reconnecting"

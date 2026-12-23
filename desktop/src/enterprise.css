@@ -698,6 +698,68 @@
   flex-shrink: 0;
 }
 
+.trace-row.has-detail {
+  flex-wrap: wrap;
+}
+
+.trace-event-toggle {
+  flex-shrink: 0;
+  border: 0;
+  padding: 0 2px;
+  background: transparent;
+  color: var(--ipx-brand);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.trace-event-toggle:hover {
+  text-decoration: underline;
+}
+
+.trace-event-toggle:focus-visible {
+  outline: 2px solid var(--ipx-brand-line);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.trace-event-detail {
+  flex: 0 0 100%;
+  min-width: 0;
+  margin: 4px 0 2px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--ipx-brand);
+  border-radius: 0 var(--ipx-radius-sm) var(--ipx-radius-sm) 0;
+  background: var(--ipx-bg);
+  color: var(--ipx-ink);
+  font-size: 11px;
+}
+
+.trace-event-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin-bottom: 6px;
+  color: var(--ipx-muted);
+}
+
+.trace-event-detail-meta code {
+  color: var(--ipx-ink);
+  font-family: var(--ipx-mono);
+  overflow-wrap: anywhere;
+}
+
+.trace-event-detail pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ipx-ink);
+  font-family: var(--ipx-mono);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
 .ep-filter {
   display: flex;
   align-items: center;
@@ -1506,6 +1568,15 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
+}
+
+.acc-nav-more {
+  padding: 7px 4px 3px;
+}
+
+.acc-nav-more .btn {
+  width: 100%;
+  justify-content: center;
 }
 
 .acc-nav .ui-loading {
@@ -2514,6 +2585,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+.acc-event-detail .trace-event-toggle {
+  margin-left: 6px;
+}
+
+.acc-event-list .trace-event-detail {
+  grid-column: 1 / -1;
+  margin: 2px 0;
+}
+
 /* ---------- 下：执行时间线 ---------- */
 
 .acc-timeline-resizer {
@@ -2591,11 +2671,27 @@
 }
 
 .acc-timeline-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
   margin: 0;
   padding: 5px 12px;
   border-bottom: 1px solid var(--ipx-line);
   color: var(--ipx-danger);
   font-size: 10.5px;
+}
+
+.acc-timeline-note span {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.acc-timeline-note .btn {
+  flex: none;
+  height: 23px;
+  padding: 0 8px;
+  font-size: 10px;
 }
 
 .acc-timeline-lanes {

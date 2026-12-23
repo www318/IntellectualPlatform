@@ -83,6 +83,20 @@ export function statusMeta(status: string): { label: string; tone: string } {
   return STATUS[status] ?? { label: status || "未知", tone: "" };
 }
 
+/**
+ * 运行状态与账本状态都有 `partial`，但含义并不相同：运行表示部分步骤完成，
+ * 账本表示数据存在缺口。运行相关的界面统一用这里的文案，避免把「存在缺口」
+ * 当成任务结果，也避免把 `partially_succeeded` 这类状态直接显示成英文。
+ */
+export function runStatusMeta(status: string): { label: string; tone: string } {
+  const key = status.toLowerCase();
+  if (key === "partial") return { label: "部分完成", tone: "warn" };
+  if (key === "partially_succeeded") return { label: "部分成功", tone: "warn" };
+  if (key === "blocked") return { label: "已阻塞", tone: "danger" };
+  if (key === "replayed") return { label: "已复用", tone: "" };
+  return statusMeta(status);
+}
+
 export function statusChip(status: string): string {
   const { label, tone } = statusMeta(status);
   return `<span class="chip${tone ? ` ${tone}` : ""}">${esc(label)}</span>`;

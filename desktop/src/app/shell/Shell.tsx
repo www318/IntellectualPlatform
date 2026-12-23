@@ -100,7 +100,8 @@ export function Shell({
           <span className="titlebar-brand" aria-hidden="true">
             <img className="titlebar-brand-logo" src="/horse-logo.png" alt="" />
           </span>
-          <strong>Pegasus</strong>
+          <strong>IPX</strong>
+          <small className="titlebar-product">Enterprise AI Workspace</small>
           <span className="brand-sep" aria-hidden="true">/</span>
           <button
             className="ws-chip"

@@ -12,7 +12,7 @@ import uuid
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
@@ -350,10 +350,10 @@ def create_organization(body: OrganizationRequest, auth=Depends(current_user), d
 
 
 @router.get("/api/audit-logs", response_model=list[AuditLog], response_model_exclude_unset=True)
-def list_audit_logs(limit: int = 100, auth=Depends(current_user), db=Depends(get_db)):
+def list_audit_logs(limit: int = 100, offset: int = Query(default=0, ge=0), auth=Depends(current_user), db=Depends(get_db)):
     require_admin(db, auth)
     limit = max(1, min(limit, 500))
     return [dict(row) for row in db.execute(
         "SELECT id,user_id,action,resource_type,resource_id,details,created_at FROM audit_logs "
-        "WHERE tenant_id=? ORDER BY created_at DESC LIMIT ?", (auth["tenant"], limit)
+        "WHERE tenant_id=? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?", (auth["tenant"], limit, offset)
     ).fetchall()]

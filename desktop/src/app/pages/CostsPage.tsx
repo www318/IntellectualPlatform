@@ -235,7 +235,12 @@ export function CostsPage() {
             {entries.length ? (
               <DataTable<CostEntry>
                 columns={[
-                  { key: "execution_id", header: "运行", render: (entry) => <code>{entry.execution_id.slice(0, 12)}</code> },
+                  {
+                    key: "execution_id",
+                    header: "运行",
+                    render: (entry) =>
+                      entry.execution_id ? <code>{entry.execution_id.slice(0, 12)}</code> : "未归属运行",
+                  },
                   { key: "cost_type", header: "类型", render: (entry) => entry.cost_type },
                   { key: "quantity", header: "数量", render: (entry) => entry.quantity },
                   { key: "unit_price", header: "单价", render: (entry) => `$${Number(entry.unit_price).toFixed(6)}` },

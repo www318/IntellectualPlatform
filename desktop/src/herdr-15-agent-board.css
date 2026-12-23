@@ -298,6 +298,21 @@
   font-size: var(--ipx-text-11);
 }
 
+.agent-run-list-more {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--ipx-line);
+}
+
+.agent-run-list-more-error {
+  color: var(--ipx-danger);
+  font-size: var(--ipx-text-12);
+  overflow-wrap: anywhere;
+}
+
 .agent-run-list-empty {
   padding: 16px 12px;
   color: var(--ipx-muted);
@@ -468,3 +483,97 @@
   font-size: var(--ipx-text-11);
 }
 
+.agent-event-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.agent-event-filter label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--ipx-muted);
+  font-size: var(--ipx-text-11);
+}
+
+.agent-event-filter-query {
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+
+.agent-event-filter select,
+.agent-event-filter input {
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--ipx-line);
+  border-radius: var(--ipx-radius-sm);
+  background: var(--ipx-surface);
+  color: var(--ipx-ink);
+  font: inherit;
+  font-size: var(--ipx-text-12);
+}
+
+.agent-event-filter-query input {
+  width: 100%;
+}
+
+.agent-event-filter select {
+  min-width: 128px;
+}
+
+.agent-event-filter select:focus,
+.agent-event-filter input:focus {
+  border-color: var(--ipx-brand-line);
+  outline: 0;
+  box-shadow: 0 0 0 3px var(--ipx-brand-soft);
+}
+
+.agent-event-filter .btn {
+  flex: 0 0 auto;
+}
+
+.agent-event-replay {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--ipx-muted);
+  font-size: var(--ipx-text-12);
+}
+
+.agent-event-replay-hint {
+  flex: 1 1 240px;
+}
+
+.agent-event-replay-position {
+  flex: 1 1 auto;
+  color: var(--ipx-ink);
+}
+
+.agent-event-replay-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-event-replay-speed {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0 2px;
+}
+
+.agent-event-replay-speed .tab {
+  min-width: 30px;
+  height: 28px;
+  padding: 0 7px;
+}
+
+.run-detail-event-replay {
+  padding-bottom: 0;
+}
