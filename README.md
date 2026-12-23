@@ -92,7 +92,6 @@ make web-dev   # 开发服务器 http://localhost:5173，/api 代理到 18000
 
 ## 相关仓库
 
-- 精简展示版：[www318/IPX](https://github.com/www318/IPX)
 - 机械臂视觉抓取平台：[www318/EmbodiedRoboticsLab](https://github.com/www318/EmbodiedRoboticsLab)
 
 ## 许可证
