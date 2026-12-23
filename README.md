@@ -4,6 +4,39 @@
 
 IPX（Intellectual Platform）是一个面向企业场景的 AI 基础设施平台，覆盖文档接入与知识检索、Agent 运行时与多智能体协作、MCP / A2A 工具接入、工作流编排与人工审批、多租户身份与权限、桌面端工作台及插件生态。
 
+## 5 分钟导读
+
+**一句话了解**：企业知识如何被安全检索、多智能体如何可靠协作、工具调用如何受控执行。
+
+```mermaid
+flowchart LR
+    U[Web 控制台 / Tauri 桌面端 / CLI] --> G[API Gateway]
+    G --> I[Identity 身份与多租户<br/>Java 17 + Spring Boot]
+    G --> K[Knowledge 知识检索<br/>Python + FastAPI + Qdrant / ES]
+    G --> A[Agent Runtime 与 Team<br/>DAG 编排 + 上下文记忆]
+    A --> T[Tool Runtime / MCP / A2A<br/>工具审批与审计]
+    G --> W[Workflow 与 Approval<br/>Temporal 工作流]
+    K --> P[(PostgreSQL)]
+    A --> P
+    W --> P
+```
+
+| 核心模块 | 关注点 | 关键入口 |
+|---|---|---|
+| 知识检索 | BM25 与向量混合召回、权限与文档版本过滤、引用追踪 | `services/retrieval_api/`、`services/api/retrieval.py` |
+| 多智能体协作 | DAG 任务编排、并发控制、失败恢复与人工接管 | `services/agent_runtime/`、`services/team/` |
+| 身份与多租户 | 注册登录、JWT、RBAC、PostgreSQL 租户隔离 | `services/identity-java/` |
+| 工具与工作流 | MCP 工具注册与审批、审计、Temporal 审批流 | `services/tool_runtime/`、`services/approval_workflow/` |
+
+**快速验证**：
+
+```bash
+make unit        # 不依赖外部基础设施的纯内存单元测试
+make contracts   # OpenAPI / 事件契约校验
+```
+
+更多架构与进度说明见 [docs/README.md](docs/README.md) 和 [docs/progress.md](docs/progress.md)。
+
 ## 核心能力
 
 - **知识检索**：文档解析与分块、BM25 与向量混合检索、重排、引用追踪与知识图谱
