@@ -101,7 +101,7 @@ def answer(query: str, hits: list[dict]) -> str:
     if "变化" in query:
         for index, hit in enumerate(hits[:5], start=1):
             raw = str(hit.get("text") or "")
-            sections = re.search(r"个贷核心变化点[:：](.*?)置换核心变化点[:：](.*?)(?:奇瑞品牌营销中心|（转下页）|$)", raw, re.S)
+            sections = re.search(r"个贷核心变化点[:：](.*?)置换核心变化点[:：](.*?)(?:（转下页）|$)", raw, re.S)
             if not sections:
                 continue
             lines = []
