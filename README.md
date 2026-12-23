@@ -37,6 +37,16 @@ make contracts   # OpenAPI / 事件契约校验
 
 更多架构与进度说明见 [docs/README.md](docs/README.md) 和 [docs/progress.md](docs/progress.md)。
 
+## 界面截图
+
+> 以下界面由 `web/` 控制台以演示模式（`http://127.0.0.1:5173/static/?demo=1`）实际运行截取。
+
+| 总览 | Agent 团队 |
+|---|---|
+| ![总览](docs/screenshots/overview.png) | ![Agent 团队](docs/screenshots/agent-teams.png) |
+
+![审批中心](docs/screenshots/approvals.png)
+
 ## 核心能力
 
 - **知识检索**：文档解析与分块、BM25 与向量混合检索、重排、引用追踪与知识图谱
